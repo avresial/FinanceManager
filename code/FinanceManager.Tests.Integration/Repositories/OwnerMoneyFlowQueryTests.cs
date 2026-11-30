@@ -1,11 +1,11 @@
 using FinanceManager.Domain.Assets.Entities;
-using FinanceManager.Domain.FinancialAccounts.Bond.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Investments.Entities;
-using FinanceManager.Domain.FinancialAccounts.Shared.Entities;
-using FinanceManager.Infrastructure.Features.FinancialAccounts.Investments.Repositories;
+using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Cash.Entities;
+using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
+using FinanceManager.Infrastructure.Features.Transactions.Investments.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -53,9 +53,9 @@ public sealed class OwnerMoneyFlowQueryTests : IDisposable
         _connection.Dispose();
     }
 
-    private async Task AddCash(int owner, int? currency, DateTime date, decimal change, int? account = null, string description = "", string? contractor = null, params FinancialLabel[] labels)
+    private async Task AddCash(int owner, int currency, DateTime date, decimal change, int? account = null, string description = "", string? contractor = null, params FinancialLabel[] labels)
     {
-        _context.CurrencyEntries.Add(new CurrencyAccountEntry(account, 0, date, 999, change) { UserId = owner, CurrencyId = currency, Description = description, ContractorDetails = contractor, Labels = labels });
+        _context.CurrencyEntries.Add(new CashEntry(0, date, change) { UserId = owner, CurrencyId = currency, Description = description, ContractorDetails = contractor, Labels = labels });
         await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
@@ -63,7 +63,6 @@ public sealed class OwnerMoneyFlowQueryTests : IDisposable
     public async Task Cash_HasAnyEntries_SeesLinkedAndUnlinkedRowsOfTheOwnerOnly()
     {
         await AddCash(_other, 0, _jan1, 5);
-        await AddCash(_owner, null, _jan1, 5); // no currency: not part of the pooled ledger
         Assert.False(await _cash.HasAnyEntries(_owner, TestContext.Current.CancellationToken));
 
         await AddCash(_owner, 0, _jan1, 5);
@@ -77,11 +76,11 @@ public sealed class OwnerMoneyFlowQueryTests : IDisposable
     [Fact]
     public async Task Bond_HasAnyEntries_SeesLinkedAndUnlinkedRowsOfTheOwnerOnly()
     {
-        _context.BondEntries.Add(new BondAccountEntry(null, 0, _jan1, 0, 1, 5) { UserId = _other });
+        _context.BondEntries.Add(new BondEntry(0, _jan1, 1, 5) { UserId = _other });
         await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
         Assert.False(await _bonds.HasAnyEntries(_owner, TestContext.Current.CancellationToken));
 
-        _context.BondEntries.Add(new BondAccountEntry(null, 0, _jan1, 0, 1, 5) { UserId = _guest });
+        _context.BondEntries.Add(new BondEntry(0, _jan1, 1, 5) { UserId = _guest });
         await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         Assert.True(await _bonds.HasAnyEntries(_guest, TestContext.Current.CancellationToken));
@@ -96,7 +95,6 @@ public sealed class OwnerMoneyFlowQueryTests : IDisposable
         await AddCash(_owner, 0, _jan1.AddDays(2), -7); // no label
         await AddCash(_owner, 0, _jan1.AddDays(5), 1000, labels: [_salary]); // on the window end: counts
         await AddCash(_owner, 0, _jan1.AddDays(6), 5000, labels: [_salary]); // after the window
-        await AddCash(_owner, null, _jan1, 5000, labels: [_salary]); // no currency
         await AddCash(_other, 0, _jan1, 9999, labels: [_salary]);
 
         var totals = await _cash.GetLabelTotals(_owner, _jan1, _jan1.AddDays(5), TestContext.Current.CancellationToken);
@@ -149,7 +147,6 @@ public sealed class OwnerMoneyFlowQueryTests : IDisposable
         await AddCash(_owner, 2, _jan1.AddDays(1), -40, account: 9, labels: [_rent, _salary]);
         await AddCash(_owner, 0, _jan1.AddDays(2), -7);
         await AddCash(_owner, 0, _jan1.AddDays(3), 60, labels: [_salary]);
-        await AddCash(_owner, null, _jan1.AddDays(1), 8000, labels: [_salary]);
         await AddCash(_other, 0, _jan1.AddDays(1), 9999, labels: [_salary]);
         var ct = TestContext.Current.CancellationToken;
 
@@ -186,16 +183,13 @@ public sealed class OwnerMoneyFlowQueryTests : IDisposable
         await AddCash(_owner, 2, _jan1.AddDays(1), 500, description: "Salary");
         await AddCash(_owner, 0, _jan1.AddDays(2), 0, description: "Zero");
         await AddCash(_owner, 0, _jan1.AddDays(3), -1, description: "On the end");
-        await AddCash(_owner, null, _jan1.AddDays(1), -9, description: "No currency");
         await AddCash(_other, 0, _jan1.AddDays(1), -9999, description: "Someone else");
 
         var candidates = await _cash.GetRecurringCandidates(_owner, _jan1, _jan1.AddDays(3), TestContext.Current.CancellationToken);
 
         Assert.Equal(["Rent", "Salary"], candidates.OrderBy(c => c.PostingDate).Select(c => c.Description));
         var rent = candidates.Single(c => c.Description == "Rent");
-        Assert.Equal(9, rent.AccountId);
         Assert.Equal("Landlord", rent.ContractorDetails);
-        Assert.Null(candidates.Single(c => c.Description == "Salary").AccountId);
         Assert.Empty(await _cash.GetRecurringCandidates(_owner, _jan1.AddDays(3), _jan1, TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _cash.GetRecurringCandidates(0, _jan1, _jan1.AddDays(1), TestContext.Current.CancellationToken));
     }
@@ -208,7 +202,6 @@ public sealed class OwnerMoneyFlowQueryTests : IDisposable
         InvestmentTransaction Trade(long user, int? account) => new()
         {
             UserId = user,
-            AccountId = account,
             AssetListingId = 11,
             Type = InvestmentTransactionType.Buy,
             Quantity = 1,

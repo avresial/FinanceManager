@@ -1,6 +1,6 @@
-using FinanceManager.Contracts.FinancialAccounts.Investments;
+using FinanceManager.Contracts.Transactions.Investments;
 
 namespace FinanceManager.Contracts.Dashboard;
 
-public record InvestmentTransactionLogItemDto(int? LegacyAccountId, InvestmentTransactionDto Transaction)
-    : TransactionLogItemDto(LegacyAccountId);
+public record InvestmentTransactionLogItemDto(InvestmentTransactionDto Transaction)
+    : TransactionLogItemDto;

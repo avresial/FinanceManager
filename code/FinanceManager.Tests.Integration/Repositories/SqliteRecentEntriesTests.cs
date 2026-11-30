@@ -1,6 +1,6 @@
-using FinanceManager.Domain.FinancialAccounts.Bond.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Infrastructure.Features.FinancialAccounts.Bond.Repositories;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
 using FinanceManager.Infrastructure.Persistence;
@@ -40,10 +40,10 @@ public sealed class SqliteRecentEntriesTests : IDisposable
     public async Task CurrencyRecentRead_FiltersAndOrdersAcrossAccounts()
     {
         _context.CurrencyEntries.AddRange(
-            new CurrencyAccountEntry(1, 10, new DateTime(2024, 3, 1), 100, 1) { UserId = 1, CurrencyId = 1 },
-            new CurrencyAccountEntry(2, 11, new DateTime(2024, 3, 3), 100, 1) { UserId = 1, CurrencyId = 1 },
-            new CurrencyAccountEntry(1, 12, new DateTime(2024, 3, 2), 100, 1) { UserId = 1, CurrencyId = 1 },
-            new CurrencyAccountEntry(3, 13, new DateTime(2024, 3, 4), 100, 1) { UserId = 2, CurrencyId = 1 });
+            new CashEntry(10, new DateTime(2024, 3, 1), 1) { UserId = 1, CurrencyId = 1 },
+            new CashEntry(11, new DateTime(2024, 3, 3), 1) { UserId = 1, CurrencyId = 1 },
+            new CashEntry(12, new DateTime(2024, 3, 2), 1) { UserId = 1, CurrencyId = 1 },
+            new CashEntry(13, new DateTime(2024, 3, 4), 1) { UserId = 2, CurrencyId = 1 });
         await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
         _commands.Reset();
 
@@ -59,10 +59,10 @@ public sealed class SqliteRecentEntriesTests : IDisposable
     public async Task BondRecentRead_FiltersAndOrdersAcrossAccounts()
     {
         _context.BondEntries.AddRange(
-            new BondAccountEntry(1, 10, new DateTime(2024, 3, 1), 100, 1, 7) { UserId = 1 },
-            new BondAccountEntry(2, 11, new DateTime(2024, 3, 3), 100, 1, 7) { UserId = 1 },
-            new BondAccountEntry(1, 12, new DateTime(2024, 3, 2), 100, 1, 7) { UserId = 1 },
-            new BondAccountEntry(3, 13, new DateTime(2024, 3, 4), 100, 1, 7) { UserId = 2 });
+            new BondEntry(10, new DateTime(2024, 3, 1), 1, 7) { UserId = 1 },
+            new BondEntry(11, new DateTime(2024, 3, 3), 1, 7) { UserId = 1 },
+            new BondEntry(12, new DateTime(2024, 3, 2), 1, 7) { UserId = 1 },
+            new BondEntry(13, new DateTime(2024, 3, 4), 1, 7) { UserId = 2 });
         await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
         _commands.Reset();
 
@@ -83,18 +83,12 @@ public sealed class SqliteRecentEntriesTests : IDisposable
         var accountIds = Enumerable.Range(1, accountCount).ToArray();
         foreach (var accountId in accountIds)
         {
-            _context.CurrencyEntries.Add(new CurrencyAccountEntry(
-                accountId,
-                0,
+            _context.CurrencyEntries.Add(new CashEntry(0,
                 new DateTime(2024, 1, accountId % 28 + 1, 0, 0, 0, DateTimeKind.Utc),
-                100,
                 accountId)
             { UserId = 1, CurrencyId = 1 });
-            _context.CurrencyEntries.Add(new CurrencyAccountEntry(
-                accountId,
-                0,
+            _context.CurrencyEntries.Add(new CashEntry(0,
                 new DateTime(2024, 2, accountId % 28 + 1, 0, 0, 0, DateTimeKind.Utc),
-                100,
                 accountId)
             { UserId = 1, CurrencyId = 1 });
         }
@@ -125,19 +119,13 @@ public sealed class SqliteRecentEntriesTests : IDisposable
         var accountIds = Enumerable.Range(1, accountCount).ToArray();
         foreach (var accountId in accountIds)
         {
-            _context.BondEntries.Add(new BondAccountEntry(
-                accountId,
-                0,
+            _context.BondEntries.Add(new BondEntry(0,
                 new DateTime(2024, 1, accountId % 28 + 1, 0, 0, 0, DateTimeKind.Utc),
-                100,
                 accountId,
                 1)
             { UserId = 1 });
-            _context.BondEntries.Add(new BondAccountEntry(
-                accountId,
-                0,
+            _context.BondEntries.Add(new BondEntry(0,
                 new DateTime(2024, 2, accountId % 28 + 1, 0, 0, 0, DateTimeKind.Utc),
-                100,
                 accountId,
                 1)
             { UserId = 1 });
@@ -167,11 +155,8 @@ public sealed class SqliteRecentEntriesTests : IDisposable
         var accountIds = Enumerable.Range(1, accountCount).ToArray();
         foreach (var accountId in accountIds)
         {
-            _context.CurrencyEntries.Add(new CurrencyAccountEntry(
-                accountId,
-                0,
+            _context.CurrencyEntries.Add(new CashEntry(0,
                 new DateTime(2024, 2, 1, 0, 0, 0, DateTimeKind.Utc),
-                100,
                 accountId)
             { UserId = 1, CurrencyId = 1 });
         }

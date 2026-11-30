@@ -1,15 +1,13 @@
 using FinanceManager.Api.Features.MoneyFlow.Controllers;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Repositories;
-using FinanceManager.Domain.FinancialAccounts.Investments.Dtos;
-using FinanceManager.Domain.FinancialAccounts.Investments.Entities;
-using FinanceManager.Domain.FinancialAccounts.Investments.Services;
-using FinanceManager.Domain.FinancialAccounts.Shared.Repositories;
-using FinanceManager.Domain.FinancialAccounts.Shared.Services;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
+using FinanceManager.Domain.Portfolio.FeeDrag.Dtos;
+using FinanceManager.Domain.Portfolio.FeeDrag.Services;
+using FinanceManager.Domain.Portfolio.Valuation.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
@@ -28,7 +26,6 @@ public class AssetsControllerTests
     private readonly Mock<IFeeDragService> _feeDragServiceMock = new();
     private readonly Mock<ICurrencyRepository> _currencyRepositoryMock = new();
     private readonly Mock<IInvestmentAppreciationService> _investmentAppreciationServiceMock = new();
-    private readonly Mock<IAccountRepository<InvestmentAccount>> _accountRepositoryMock = new();
     private readonly Mock<IMoneyWeightedReturnService> _moneyWeightedReturnServiceMock = new();
     private readonly Mock<ITimeWeightedReturnService> _timeWeightedReturnServiceMock = new();
     private readonly Mock<IPortfolioReturnAttributionService> _portfolioReturnAttributionServiceMock = new();
@@ -46,7 +43,6 @@ public class AssetsControllerTests
             _feeDragServiceMock.Object,
             _currencyRepositoryMock.Object,
             _investmentAppreciationServiceMock.Object,
-            _accountRepositoryMock.Object,
             _moneyWeightedReturnServiceMock.Object,
             _timeWeightedReturnServiceMock.Object,
             _portfolioReturnAttributionServiceMock.Object)

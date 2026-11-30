@@ -1,7 +1,8 @@
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Shared.Entities;
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.TransactionRules;
 using FinanceManager.Domain.TransactionRules.Models;
+using FinanceManager.Domain.Transactions.Cash.Dtos;
+using FinanceManager.Domain.Transactions.Cash.Entities;
 
 namespace FinanceManager.Application.TransactionRules;
 
@@ -12,7 +13,7 @@ public sealed class TransactionRuleApplication(
     IReadOnlyCollection<TransactionRule> rules,
     IReadOnlyCollection<FinancialLabel> availableLabels)
 {
-    public bool ApplyTo(CurrencyAccountEntry entry)
+    public bool ApplyTo(CashEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
         var facts = ToFacts(entry);
@@ -53,12 +54,28 @@ public sealed class TransactionRuleApplication(
         return label;
     }
 
-    internal static TransactionFacts ToFacts(CurrencyAccountEntry entry) =>
-        new(entry.ContractorDetails ?? string.Empty, entry.Description, entry.AccountId,
-            Math.Abs(entry.ValueChange), entry.ValueChange switch
-            {
-                > 0 => TransactionDirection.Income,
-                < 0 => TransactionDirection.Expense,
-                _ => TransactionDirection.Transfer
-            }, entry.Labels.Select(label => label.Name).ToList());
+    internal static TransactionFacts ToFacts(CashEntry entry) =>
+        new(entry.ContractorDetails ?? string.Empty, entry.Description, Math.Abs(entry.ValueChange), DirectionOf(entry.ValueChange),
+            entry.Labels.Select(label => label.Name).ToList());
+
+    internal static TransactionFacts ToFacts(CashLogEntry entry) =>
+        new(entry.ContractorDetails ?? string.Empty, entry.Description, Math.Abs(entry.ValueChange), DirectionOf(entry.ValueChange),
+            entry.Labels.Select(label => label.Name).ToList());
+
+    /// <summary>A detached copy of a history row the rules can be applied to, so previews resolve labels exactly like a real write without touching storage.</summary>
+    internal static CashEntry ToSandboxEntry(CashLogEntry entry) =>
+        new(entry.EntryId, entry.PostingDate, entry.ValueChange)
+        {
+            CurrencyId = entry.CurrencyId,
+            Description = entry.Description,
+            ContractorDetails = entry.ContractorDetails,
+            Labels = [.. entry.Labels]
+        };
+
+    private static TransactionDirection DirectionOf(decimal valueChange) => valueChange switch
+    {
+        > 0 => TransactionDirection.Income,
+        < 0 => TransactionDirection.Expense,
+        _ => TransactionDirection.Transfer
+    };
 }

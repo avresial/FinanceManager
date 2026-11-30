@@ -113,17 +113,17 @@ sequenceDiagram
     Client-->>UI: Render result
 ```
 
-Evidence: [typed client](../../code/FinanceManager.Components/Features/FinancialAccounts/HttpClients/InvestmentValuationHttpClient.cs), [controller](../../code/FinanceManager.Api/Features/FinancialAccounts/Investments/Controllers/InvestmentValuationController.cs), [valuation](../../code/FinanceManager.Application/FinancialAccounts/Investments/Valuation/InvestmentValuationService.cs), [price provider](../../code/FinanceManager.Application/Assets/Pricing/InvestmentPriceProvider.cs), [quote ingestion](../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteIngestionService.cs), [quote repository](../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/PriceQuoteRepository.cs).
+Evidence: [typed client](../../code/FinanceManager.Components/Features/Portfolio/HttpClients/InvestmentValuationHttpClient.cs), [controller](../../code/FinanceManager.Api/Features/Portfolio/Controllers/InvestmentValuationController.cs), [valuation](../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentValuationService.cs), [price provider](../../code/FinanceManager.Application/Assets/Pricing/InvestmentPriceProvider.cs), [quote ingestion](../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteIngestionService.cs), [quote repository](../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/PriceQuoteRepository.cs).
 
-Capital (remaining cost basis) and benchmark series are separate services beside account valuation: [capital series](../../code/FinanceManager.Application/FinancialAccounts/Investments/Valuation/InvestmentCapitalSeriesService.cs) and [contribution-matched benchmark](../../code/FinanceManager.Application/FinancialAccounts/Investments/Valuation/InvestmentBenchmarkService.cs).
+Capital (remaining cost basis) and benchmark series are separate services alongside portfolio valuation: [capital series](../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentCapitalSeriesService.cs) and [contribution-matched benchmark](../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentBenchmarkService.cs).
 
-Historical purchase valuation follows a separate currency boundary: [transaction valuation](../../code/FinanceManager.Application/FinancialAccounts/Investments/Valuation/InvestmentTransactionValuationService.cs), remaining-buy cost and capital flows convert the recorded transaction amounts using their transaction currency. Filling an incomplete listing's currency later changes quote metadata, not historical trade denominations. The investment transaction list, history page and holding metadata endpoints await missing-price recovery before returning their responses. The operation requests a price in the recorded transaction currency and saves it to the trade. [Price recovery](../../code/FinanceManager.Application/FinancialAccounts/Investments/Transactions/InvestmentTransactionPriceRecoveryService.cs). [Financial semantics](08-crosscutting-concepts.md#81-domain-and-financial-semantics).
+Historical purchase valuation follows a separate currency boundary: [transaction valuation](../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentTransactionValuationService.cs), remaining-buy cost and capital flows convert the recorded transaction amounts using their transaction currency. Filling an incomplete listing's currency later changes quote metadata, not historical trade denominations. The investment transaction list, history page and holding metadata endpoints await missing-price recovery before returning their responses. The operation requests a price in the recorded transaction currency and saves it to the trade. [Price recovery](../../code/FinanceManager.Application/Transactions/Investments/InvestmentTransactionPriceRecoveryService.cs). [Financial semantics](08-crosscutting-concepts.md#81-domain-and-financial-semantics).
 
 Important branches:
 
 - The controller returns missing-account/currency and forbidden-owner responses before valuation. Date-range endpoints reject reversed ranges.
 - Price cache hits avoid repository reads. Stored quotes use latest-on-or-before semantics, and weekends map to a prior market day; this is not a guarantee of a newly published quote for every requested date.
-- Fetching orders enabled listing symbols by provider priority and primary status, serializes per listing, and records failed/successful attempts. Recent symbol failures have a 15-minute cooldown. Registered daily sources include Alpha Vantage, Twelve Data, and EODHD; [fallback source](../../code/FinanceManager.Application/FinancialAccounts/Stock/Pricing/FallbackStockPriceSource.cs) returns empty on exhausted failures while honoring caller cancellation.
+- Fetching orders enabled listing symbols by provider priority and primary status, serializes per listing, and records failed/successful attempts. Recent symbol failures have a 15-minute cooldown. Registered daily sources include Alpha Vantage, Twelve Data, and EODHD; [fallback source](../../code/FinanceManager.Application/Assets/Pricing/FallbackStockPriceSource.cs) returns empty on exhausted failures while honoring caller cancellation.
 - Provider quotes are multiplied by the listing price multiplier and normalized from minor quote units such as GBX into GBP before storage. Raw price/currency and provider metadata remain in the quote.
 - Typed price results can report `NotYetPublished` with a retry time. The scalar `GetPricePerUnitAsync` wrapper maps unavailable results to zero; account valuation omits nonpositive prices. A numeric total therefore can represent partial pricing rather than complete valuation.
 - Historical conversion can fall back to USD when the requested FX is unavailable. Such fallback values are not cached under the requested-currency key; the remaining interpretation risk is recorded in [chapter 11](11-risks-and-technical-debt.md).
@@ -134,15 +134,15 @@ Important branches:
 ```mermaid
 sequenceDiagram
     participant Browser as Import component / job tracker
-    participant API as CurrencyAccountImportController
-    participant Store as CurrencyImportJobStore
-    participant Queue as CurrencyImportJobChannel
-    participant Worker as CurrencyImportBackgroundService
-    participant Import as CurrencyAccountImportService
-    participant Hub as CurrencyImportHub
-    Browser->>API: StartAsyncImport(entries, account id)
-    API->>API: Validate entries and account ownership
-    API->>Store: CreateJob(user, account, total)
+    participant API as CashTransactionsController
+    participant Store as CashImportJobStore
+    participant Queue as CashImportJobChannel
+    participant Worker as CashImportBackgroundService
+    participant Import as CashImportService
+    participant Hub as CashImportHub
+    Browser->>API: StartImport(currency id, entries)
+    API->>API: Resolve owner and validate currency
+    API->>Store: CreateOwnerJob(user, currency, total)
     API->>Queue: QueueJob(job request)
     API-->>Browser: 202 Accepted with job id
     Browser->>Hub: JoinJob(job id), authenticated
@@ -151,7 +151,7 @@ sequenceDiagram
     Queue-->>Worker: Read queued job
     Worker->>Store: TrySetRunning
     Worker->>Worker: Create DI scope
-    Worker->>Import: ImportEntries with progress/conflict callbacks
+    Worker->>Import: ImportOwnerEntries with progress/conflict callbacks
     loop Batches / discovered conflicts
         Import-->>Worker: Progress and non-exact conflicts
         Worker->>Store: Update counters / add conflict
@@ -162,27 +162,25 @@ sequenceDiagram
     Worker->>Worker: Evaluate financial alerts
     Worker->>Store: Mark completed, or failed on exception
     Worker->>Hub: Publish final status
-    Browser->>API: ImportStatus(job id), authenticated
+    Browser->>API: GET import/jobs/{jobId}, authenticated
     API->>Store: Get status scoped to user
     API-->>Browser: Status or 404
     opt User selects sides for conflicts
-        Browser->>API: ResolveAsyncImportConflicts(job, decisions)
+        Browser->>API: POST import/jobs/{jobId}/resolve
         API->>API: Require exactly one selected side per decision
         API->>Store: Resolve owned conflicts
-        API->>Import: ApplyResolvedConflicts
+        API->>Import: ApplyOwnerConflict for each approved addition
         API->>API: Invalidate user cache and evaluate alerts
         API->>Hub: Publish updated status
         API-->>Browser: Updated status
     end
 ```
 
-Evidence: [controller](../../code/FinanceManager.Api/Features/FinancialAccounts/Currencies/Controllers/CurrencyAccountImportController.cs), [channel](../../code/FinanceManager.Api/Features/FinancialAccounts/Currencies/Services/CurrencyImportJobChannel.cs), [worker](../../code/FinanceManager.Api/Features/FinancialAccounts/Currencies/Services/CurrencyImportBackgroundService.cs), [job store](../../code/FinanceManager.Api/Features/FinancialAccounts/Currencies/Services/CurrencyImportJobStore.cs), [hub](../../code/FinanceManager.Api/Features/FinancialAccounts/Currencies/Hubs/CurrencyImportHub.cs), [import service](../../code/FinanceManager.Application/FinancialAccounts/Currencies/Import/CurrencyAccountImportService.cs), [browser tracker](../../code/FinanceManager.Components/Features/FinancialAccounts/Services/CurrencyImportJobTracker.cs).
+Evidence: [controller](../../code/FinanceManager.Api/Features/Transactions/Cash/Controllers/CashTransactionsController.cs), [channel](../../code/FinanceManager.Api/Features/Transactions/Cash/Services/CashImportJobChannel.cs), [worker](../../code/FinanceManager.Api/Features/Transactions/Cash/Services/CashImportBackgroundService.cs), [job store](../../code/FinanceManager.Api/Features/Transactions/Cash/Services/CashImportJobStore.cs), [hub](../../code/FinanceManager.Api/Features/Transactions/Cash/Hubs/CashImportHub.cs), [import service](../../code/FinanceManager.Application/Transactions/Import/CashImportService.cs), [browser tracker](../../code/FinanceManager.Components/Features/Transactions/Cash/Services/CurrencyImportJobTracker.cs).
 
 The queue is bounded to 256 requests, uses one reader, and waits when full; `202` follows successful queue admission, not completed persistence. The worker publishes progress with a 200 ms throttling interval and a final update. Status polling complements events that can race group subscription. Store and queue are process-local; restart does not preserve queued jobs/status. The worker uses the host shutdown token, not the original HTTP request token. Shutdown cancellation exits processing; other exceptions mark the job failed and publish status. Import effects and job metadata have different persistence lifetimes.
 
-Owner cash imports use the same flow with `POST api/transactions/cash/import?currencyId=`: the job store records the owner and currency as the job scope at creation, the worker calls `ImportOwnerEntries` for a job without an account, and status, hub join and conflict decisions are authorized by the owner alone. A decision on an owner job only adds the reviewed incoming row (picking the existing side is a skip and never deletes a row); the plan limit is rechecked per approved addition, and a decision that cannot be saved is reopened so it can be retried while earlier decisions stay resolved. Owner bond imports are synchronous and return their conflicts directly.
-
-Synchronous import and synchronous conflict resolution also exist. They validate account ownership, invoke the same import service, invalidate user cache, and evaluate alerts before responding. Async conflict resolution validates/store-resolves each decision before applying resolved changes, so do not assume the entire submitted list is one atomic operation. The diagram does not claim all-or-nothing admission or transactional processing of a whole import.
+Cash imports start with `POST api/transactions/cash/import?currencyId=`: the job store records the owner and currency as the job scope at creation, the worker calls `ImportOwnerEntries` for the stored owner and currency, and status, hub join and conflict decisions are authorized by the owner alone. A decision on an owner job only adds the reviewed incoming row (picking the existing side is a skip and never deletes a row); the plan limit is rechecked per approved addition, and a decision that cannot be saved is reopened so it can be retried while earlier decisions stay resolved. Owner bond imports are synchronous and return their conflicts directly.
 
 ## 6.4 Browser login and token refresh
 
@@ -254,7 +252,7 @@ sequenceDiagram
 
 Evidence: [MCP registration/mapping](../../code/FinanceManager.Api/Features/Mcp/McpFeatureExtensions.cs), [security](../../code/FinanceManager.Api/ApiSecurityExtensions.cs) and [OpenIddict setup](../../code/FinanceManager.Api/Features/Mcp/OAuth/McpOAuthServiceCollectionExtensions.cs), [authorize controller](../../code/FinanceManager.Api/Features/Mcp/Controllers/McpOAuthController.cs), [bridge](../../code/FinanceManager.Api/Features/Mcp/Controllers/McpOAuthBridgeController.cs), [return URL/token validation](../../code/FinanceManager.Api/Features/Mcp/OAuth/McpOAuthAuthentication.cs), [McpUserContext](../../code/FinanceManager.Api/Features/Mcp/McpUserContext.cs), [tool groups](../../code/FinanceManager.Api/Features/Mcp/Tools).
 
-MCP uses stateless HTTP transport and tool groups for identity, financial accounts, transactions, investments, and reference data. Server instructions ask the client to call `who_am_i` before user-specific work; tool-side identity scoping is the enforceable boundary. Authorization uses reference tokens and validates persisted authorization/token entries. Ordinary browser JWTs are only used to establish the short-lived bridge session; the MCP endpoint requires its dedicated policy, `mcp` scope, and configured resource audience. The authorize controller rejects invalid resource/scopes; the bridge rejects guest identities and return URLs outside the configured authorization origin/path. PKCE plain is disabled; configured clients control PKCE requirements.
+MCP uses stateless HTTP transport and tool groups for identity (`who_am_i`), transactions (`list_transactions`, `get_transaction`, addressed by `kind` and `transactionId`), investments (`get_investment_portfolio`), and reference data (`list_reference_data`). The transaction tools merge the owner cash, bond and investment streams newest first (posting time, then id, then kind), match `query` only against descriptions and labels, and never expose or search the cash counterparty or a trade note. Server instructions ask the client to call `who_am_i` before user-specific work; tool-side identity scoping is the enforceable boundary. Authorization uses reference tokens and validates persisted authorization/token entries. Ordinary browser JWTs are only used to establish the short-lived bridge session; the MCP endpoint requires its dedicated policy, `mcp` scope, and configured resource audience. The authorize controller rejects invalid resource/scopes; the bridge rejects guest identities and return URLs outside the configured authorization origin/path. PKCE plain is disabled; configured clients control PKCE requirements.
 
 When `McpOAuth:Enabled` is false, the MCP endpoint/discovery mappings return 404 and authorization/bridge actions are disabled. The committed Production overlay sets it false; enabling it requires valid clients, issuer/resource URLs and production signing/encryption certificates. Configuration does not establish that a production rollout has occurred. [MCP tests](../../code/FinanceManager.Tests.Integration/Features/Mcp) cover selected endpoint/security behavior; [integrations](concepts/integrations.md) provides configuration details.
 
@@ -262,4 +260,10 @@ When `McpOAuth:Enabled` is false, the MCP endpoint/discovery mappings return 404
 
 The Transactions page loads currency choices independently of the first page of events. Changing the date range, kind, currency or search cancels the old request and resets the cursor. Later pages append to the existing day groups. The feed gets owner identity from the authenticated request and reads events by persisted owner. A successful mutation reloads the active selection from the first page. Every row edits and deletes through the owner routes of its kind, so linked and unlinked rows behave alike.
 
-The page writes as well as reads. The Add button opens one dialog with a cash, bond or investment toggle, which hosts the entry forms in owner mode (no account, the owner comes from the principal) and calls `api/transactions/cash`, `bonds` or `investment`. Cash and bond saves announce the change through `AccountDataSynchronizationService`, which reloads the list; the investment form does not, so the dialog raises `OnSaved` and the page reloads on it. Import opens the cash or bond wizard on `/Transactions/Import/{kind}`: a cash import first picks the currency and then follows the asynchronous job flow of 6.3, and a bond import posts all rows (any mix of bond definitions) to `bonds/import` and re-submits the rows of each accepted conflict key to `bonds/import/resolve`. Export is a dialog rather than a page because it starts from the page's own range and filters; it downloads one currency's cash entries or one bond's entries.
+The page writes as well as reads. The Add button opens one dialog with a cash, bond or investment toggle, which hosts the entry forms (the owner comes from the principal) and calls `api/transactions/cash`, `bonds` or `investment`. Cash and bond saves announce the change through `TransactionDataSynchronizationService`, which reloads the list; the investment form does not, so the dialog raises `OnSaved` and the page publishes the same event (its own subscriber then reloads the list once and the menu refreshes its Assets and Liabilities flags). The cash and bond import wizards publish it as well once entries are committed (a bond import with imported rows, accepted conflicts, a finished cash job with imported rows). `?dialog=add-entry` is removed from the URL once the dialog closes. Import opens the cash or bond wizard on `/Transactions/Import/{kind}`: a cash import first picks the currency and then follows the asynchronous job flow of 6.3, and a bond import posts all rows (any mix of bond definitions) to `bonds/import` and re-submits the rows of each accepted conflict key to `bonds/import/resolve`. Export is a dialog rather than a page because it starts from the page's own range and filters; it downloads one currency's cash entries or one bond's entries.
+
+## 6.7 First run: Welcome or Dashboard
+
+`Home` (`/`) decides what a signed-in user sees. It reads `NavMenuStateCacheService`, which holds `HasTransactions` (whether the owner has recorded any cash, bond, investment or dividend entry, from the short-circuiting `GET api/TransactionLog/Exists/{userId}`) next to the Assets and Liabilities link flags. A cached `HasTransactions == true` renders the Dashboard without a request. Anything else, a missing entry or a cached `false`, refreshes the cache first, so the first transaction a new user adds shows the Dashboard on the next visit. A failed check shows a retry alert rather than guessing.
+
+A user without transactions gets `WelcomePage`: three tiles (cash, bond, investment) that open `/Transactions?dialog=add-entry&kind=…`, and an Import CSV button each on the cash and bond tiles that open `/Transactions/Import/cash` and `/Transactions/Import/bond`. The navigation menu has no Accounts section; the Assets link is shown while the user holds assets or has recorded dividends.

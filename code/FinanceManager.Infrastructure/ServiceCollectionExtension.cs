@@ -1,7 +1,7 @@
+using FinanceManager.Application.Assets.Discovery;
+using FinanceManager.Application.Assets.Pricing;
+using FinanceManager.Application.Assets.Resolution;
 using FinanceManager.Application.Backfill.Currencies;
-using FinanceManager.Application.FinancialAccounts.Investments.Discovery;
-using FinanceManager.Application.FinancialAccounts.Stock.Pricing;
-using FinanceManager.Application.FinancialAccounts.Stock.Resolution;
 using FinanceManager.Application.Insights.Generation;
 using FinanceManager.Application.Labels.Setter;
 using FinanceManager.Application.Labels.Suggestions;
@@ -12,47 +12,47 @@ using FinanceManager.Domain.Administration.Logging;
 using FinanceManager.Domain.Administration.Monitoring;
 using FinanceManager.Domain.Alerts.Repositories;
 using FinanceManager.Domain.Assets.Repositories;
+using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Dashboard.Services;
-using FinanceManager.Domain.FinancialAccounts.Bond.Entities;
-using FinanceManager.Domain.FinancialAccounts.Bond.Repositories;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Repositories;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Services;
-using FinanceManager.Domain.FinancialAccounts.Investments.Entities;
-using FinanceManager.Domain.FinancialAccounts.Investments.Repositories;
-using FinanceManager.Domain.FinancialAccounts.Shared.Repositories;
-using FinanceManager.Domain.FinancialAccounts.Shared.Services;
 using FinanceManager.Domain.Identity.GiftCodes;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Insights.Repositories;
 using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.MoneyFlow.Services;
+using FinanceManager.Domain.Portfolio.Dividends.Repositories;
 using FinanceManager.Domain.Shared.Ai.Repositories;
 using FinanceManager.Domain.Shared.Charting;
 using FinanceManager.Domain.Shared.ExternalServices.Repositories;
 using FinanceManager.Domain.Shared.Maintenance.Repositories;
 using FinanceManager.Domain.TransactionRules.Repositories;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
+using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
+using FinanceManager.Domain.Transactions.Import.Repositories;
+using FinanceManager.Domain.Transactions.Investments.Repositories;
+using FinanceManager.Domain.Transactions.Shared.Repositories;
 using FinanceManager.Infrastructure.Features.Administration.Repositories;
 using FinanceManager.Infrastructure.Features.Administration.Services;
 using FinanceManager.Infrastructure.Features.Alerts.Repositories;
 using FinanceManager.Infrastructure.Features.Assets.Providers;
 using FinanceManager.Infrastructure.Features.Assets.Repositories;
-using FinanceManager.Infrastructure.Features.FinancialAccounts.Bond.Repositories;
-using FinanceManager.Infrastructure.Features.FinancialAccounts.Currencies.Providers;
-using FinanceManager.Infrastructure.Features.FinancialAccounts.Currencies.Repositories;
-using FinanceManager.Infrastructure.Features.FinancialAccounts.Investments.Repositories;
-using FinanceManager.Infrastructure.Features.FinancialAccounts.Shared.Repositories;
+using FinanceManager.Infrastructure.Features.Currencies.Providers;
+using FinanceManager.Infrastructure.Features.Currencies.Repositories;
 using FinanceManager.Infrastructure.Features.Identity.Repositories;
 using FinanceManager.Infrastructure.Features.Insights.Repositories;
 using FinanceManager.Infrastructure.Features.Labels.Repositories;
 using FinanceManager.Infrastructure.Features.Mcp.OAuth;
 using FinanceManager.Infrastructure.Features.MoneyFlow.Providers;
+using FinanceManager.Infrastructure.Features.Portfolio.Dividends.Repositories;
 using FinanceManager.Infrastructure.Features.TransactionRules.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
+using FinanceManager.Infrastructure.Features.Transactions.Import.Repositories;
+using FinanceManager.Infrastructure.Features.Transactions.Investments.Repositories;
+using FinanceManager.Infrastructure.Features.Transactions.Shared.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Infrastructure.Shared.Ai;
 using FinanceManager.Infrastructure.Shared.Persistence;
@@ -124,15 +124,11 @@ public static class ServiceCollectionExtension
                 .AddScoped<IDividendPaymentRepository, DividendPaymentRepository>()
                 .AddScoped<IAtomicOperation, EfAtomicOperation>()
                 .AddScoped<IPriceQuoteRepository, PriceQuoteRepository>()
-                .AddScoped<IFinancialAccountRepository, AccountRepository>()
                 .AddScoped<IUserRepository, UserRepository>()
                 .AddScoped<IGiftCodeRepository, GiftCodeRepository>()
                 .AddScoped<IRefreshTokenRepository, RefreshTokenRepository>()
                 .AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>()
                 .AddScoped<IActiveUsersRepository, ActiveUsersRepository>()
-                .AddScoped<IAccountRepository<InvestmentAccount>, InvestmentAccountRepository>()
-                .AddScoped<IAccountRepository<BondAccount>, BondAccountRepository>()
-                .AddScoped<ICurrencyAccountRepository<CurrencyAccount>, CurrencyAccountRepository>()
                 .AddScoped<INewVisitsRepository, NewVisitsRepository>()
                 .AddScoped<IFinancialInsightsRepository, FinancialInsightsRepository>()
                 .AddScoped<IFinancialLabelsRepository, FinancialLabelsRepository>()
@@ -160,34 +156,12 @@ public static class ServiceCollectionExtension
         return services;
     }
 
-    // Account entry repositories are registered as inner concrete services wrapped by HybridCache decorators
-    // (CachedAccountEntryRepository<T>) that cache point-reads and month-bucket range reads, and bust the
-    // owner's cache on every write. The owner resolver translates accountId → userId for per-user tags.
-    // See issues #455 (point-read cache) and #456 (range/bucket cache).
     private static void AddCachedEntryRepositories(IServiceCollection services)
     {
-        services.AddSingleton(new EntryRangeCacheOptions());
-        services.AddScoped<IAccountUserResolver, AccountUserResolver>();
-
-        services.AddScoped<CurrencyEntryRepository>();
-        services.AddScoped<IAccountEntryRepository<CurrencyAccountEntry>>(sp =>
-            new CachedAccountEntryRepository<CurrencyAccountEntry>(
-                sp.GetRequiredService<CurrencyEntryRepository>(),
-                sp.GetRequiredService<IAccountUserResolver>(),
-                sp.GetRequiredService<ICacheInvalidator>(),
-                sp.GetRequiredService<HybridCache>(),
-                sp.GetRequiredService<EntryRangeCacheOptions>()));
-
-        services.AddScoped<BondEntryRepository>();
-        services.AddScoped<CachedBondEntryRepository>(sp =>
-            new CachedBondEntryRepository(
-                sp.GetRequiredService<BondEntryRepository>(),
-                sp.GetRequiredService<IAccountUserResolver>(),
-                sp.GetRequiredService<ICacheInvalidator>(),
-                sp.GetRequiredService<HybridCache>(),
-                sp.GetRequiredService<EntryRangeCacheOptions>()));
-        services.AddScoped<IBondAccountEntryRepository<BondAccountEntry>>(sp => sp.GetRequiredService<CachedBondEntryRepository>());
-        services.AddScoped<IAccountEntryRepository<BondAccountEntry>>(sp => sp.GetRequiredService<CachedBondEntryRepository>());
+        services.AddScoped<ITransactionEntryRepository<CashEntry>, CashEntryRepository>()
+            .Decorate<ITransactionEntryRepository<CashEntry>, CachedTransactionEntryRepository<CashEntry>>();
+        services.AddScoped<ITransactionEntryRepository<BondEntry>, BondEntryRepository>()
+            .Decorate<ITransactionEntryRepository<BondEntry>, CachedTransactionEntryRepository<BondEntry>>();
     }
 
     public static IServiceCollection AddDatabase(this IServiceCollection services, IConfigurationManager configuration)
@@ -289,5 +263,4 @@ public static class ServiceCollectionExtension
 
         return configuredProvider;
     }
-
 }

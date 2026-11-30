@@ -1,6 +1,6 @@
 using FinanceManager.Application.MoneyFlow.NetWorth;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Repositories;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
@@ -57,7 +57,6 @@ public class LiabilitiesServiceTests
 
         Assert.Equal([("PLN", -200m), ("EUR", -20m)], list.Select(x => (x.Name, x.Value)));
         Assert.Equal(["PLN", "EUR"], list.Select(x => x.CurrencyCode));
-        Assert.All(list, x => Assert.Null(x.AccountId));
     }
 
     [Fact]
@@ -90,7 +89,19 @@ public class LiabilitiesServiceTests
         var result = Assert.Single(list);
         Assert.Equal("Cash", result.Name);
         Assert.Equal(-150m, result.Value);
-        Assert.Null(result.AccountId);
+        // A mix of currencies has no single code to claim.
+        Assert.Null(result.CurrencyCode);
+    }
+
+    [Fact]
+    public async Task GetEndLiabilitiesPerType_NamesTheCurrency_WhenEveryLiabilityIsInOne()
+    {
+        _ledger.Add(_eurId, _day, -30m).Add(_eurId, _day.AddDays(1), -10m).Add(_plnId, _day, 900m);
+
+        var result = Assert.Single(await _service.GetEndLiabilitiesPerType(1, _day, _day.AddDays(2)).ToListAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(-40m, result.Value);
+        Assert.Equal("EUR", result.CurrencyCode);
     }
 
     [Fact]

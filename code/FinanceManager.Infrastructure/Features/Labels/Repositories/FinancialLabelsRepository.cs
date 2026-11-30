@@ -1,5 +1,5 @@
-using FinanceManager.Domain.FinancialAccounts.Shared.Entities;
 using FinanceManager.Domain.Identity.Repositories;
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -25,13 +25,6 @@ internal class FinancialLabelsRepository(AppDbContext context) : IFinancialLabel
     public Task<int> GetCount(CancellationToken cancellationToken = default) => context.FinancialLabels.AsNoTracking().CountAsync(cancellationToken);
     public IAsyncEnumerable<FinancialLabel> GetLabels(CancellationToken cancellationToken = default) =>
         context.FinancialLabels.AsNoTracking().Include(x => x.Classifications).AsAsyncEnumerable();
-
-    public IAsyncEnumerable<FinancialLabel> GetLabelsByAccountId(int accountId, CancellationToken cancellationToken = default) =>
-        context.CurrencyEntries.AsNoTracking().Where(x => x.AccountId == accountId)
-            .SelectMany(x => x.Labels)
-            .Include(x => x.Classifications)
-            .Distinct()
-            .AsAsyncEnumerable();
 
     public Task<FinancialLabel> GetLabelsById(int id, CancellationToken cancellationToken = default) =>
         context.FinancialLabels.AsNoTracking().Include(x => x.Classifications).SingleAsync(x => x.Id == id, cancellationToken);

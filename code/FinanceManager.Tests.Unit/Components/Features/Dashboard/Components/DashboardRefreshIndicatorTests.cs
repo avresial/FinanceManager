@@ -8,12 +8,11 @@ using FinanceManager.Components.Features.Dashboard.Components.Cards.TimeSeries;
 using FinanceManager.Components.Features.Dashboard.HttpClients;
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Dashboard.Services;
-using FinanceManager.Components.Features.FinancialAccounts.Services;
 using FinanceManager.Components.Shared.Components;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Dtos;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
@@ -98,7 +97,8 @@ public class DashboardRefreshIndicatorTests
         cut.WaitForAssertion(() => Assert.Contains("Individual cards use the time", cut.Find(".mud-alert").TextContent), _timeout);
         Assert.Equal(fallback, cut.FindComponent<Stub<NetWorthTimeSeriesCard>>().Instance.Parameters.Get(x => x.EndDateTime));
 
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Retry").Click();
+        // A late re-render can replace the button between finding and clicking it; retry with a fresh lookup.
+        cut.WaitForAssertion(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Retry").Click(), _timeout);
         cut.WaitForAssertion(() => Assert.Equal(handler.RequestUri(0), handler.RequestUri(2)), _timeout);
     }
 
@@ -378,7 +378,6 @@ public class DashboardRefreshIndicatorTests
         context.Services.AddSingleton(login.Object);
         context.Services.AddSingleton(settings.Object);
         context.Services.AddSingleton(snapshots.Object);
-        context.Services.AddSingleton(Mock.Of<IFinancialAccountService>());
         context.Services.AddSingleton<ISnapshotRefreshCoordinator>(
             new SnapshotRefreshCoordinator(snapshots.Object, NullLogger<SnapshotRefreshCoordinator>.Instance));
         context.Services.AddSingleton(new DashboardCardVisibilityService(

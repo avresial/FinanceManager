@@ -1,5 +1,4 @@
 using FinanceManager.Components.Features.Transactions.Shared.HttpClients;
-using FinanceManager.Contracts.FinancialAccounts.Investments;
 using FinanceManager.Contracts.Transactions.Investments;
 using System.Net.Http.Json;
 
@@ -9,6 +8,10 @@ namespace FinanceManager.Components.Features.Transactions.Investments.HttpClient
 public class InvestmentTradesHttpClient(HttpClient httpClient)
 {
     private string Endpoint => $"{httpClient.BaseAddress}api/transactions/investment";
+
+    public async Task<IReadOnlyList<InvestmentHoldingDto>> GetHoldingsAsync(DateOnly asOf, CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<List<InvestmentHoldingDto>>($"{Endpoint}/holdings?asOf={asOf:yyyy-MM-dd}", cancellationToken)
+            ?? throw new InvalidOperationException("The server returned no holdings response.");
 
     public async Task<InvestmentTransactionDto> CreateAsync(CreateInvestmentTradeRequest request, CancellationToken cancellationToken = default)
     {

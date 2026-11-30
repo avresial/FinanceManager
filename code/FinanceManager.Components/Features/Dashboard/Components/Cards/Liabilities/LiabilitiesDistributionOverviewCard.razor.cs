@@ -4,8 +4,7 @@ using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Shared.Services;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Shared.Services;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using Microsoft.AspNetCore.Components;
@@ -184,5 +183,5 @@ public partial class LiabilitiesDistributionOverviewCard
 
     // Liabilities are returned as negative magnitudes; flip them so the pie and legend show positive amounts.
     private static List<NameValueResult> ToPositive(IEnumerable<NameValueResult> data) =>
-        [.. data.Select(x => new NameValueResult { Name = x.Name, Value = Math.Abs(x.Value), AccountId = x.AccountId, Kind = x.Kind, CurrencyCode = x.CurrencyCode })];
+        [.. data.Select(x => new NameValueResult { Name = x.Name, Value = Math.Abs(x.Value), Kind = x.Kind, CurrencyCode = x.CurrencyCode })];
 }

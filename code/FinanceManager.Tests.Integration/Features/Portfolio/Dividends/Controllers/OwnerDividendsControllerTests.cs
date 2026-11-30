@@ -1,10 +1,9 @@
 using FinanceManager.Domain.Assets.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Investments.Dtos;
-using FinanceManager.Domain.FinancialAccounts.Investments.Entities;
-using FinanceManager.Domain.FinancialAccounts.Shared.Dtos;
-using FinanceManager.Domain.FinancialAccounts.Shared.Entities;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Portfolio.Dividends.Dtos;
+using FinanceManager.Domain.Portfolio.Dividends.Entities;
+using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Tests.Integration.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -19,7 +18,6 @@ namespace FinanceManager.Tests.Integration.Features.Portfolio.Dividends.Controll
 public class OwnerDividendsControllerTests(OptionsProvider optionsProvider) : ControllerTests(optionsProvider)
 {
     private const string _route = "api/dividends";
-    private const int _accountId = 4;
     private TestDatabase? _database;
 
     protected override void ConfigureServices(IServiceCollection services)
@@ -34,7 +32,6 @@ public class OwnerDividendsControllerTests(OptionsProvider optionsProvider) : Co
 
     private void Seed()
     {
-        Db.Accounts.Add(new FinancialAccountBaseDto { AccountId = _accountId, UserId = 1, Name = "Broker", AccountType = AccountType.Stock });
         Db.Currencies.Add(new Currency(1, "USD", "$"));
         Db.Assets.Add(new Asset
         {
@@ -47,7 +44,7 @@ public class OwnerDividendsControllerTests(OptionsProvider optionsProvider) : Co
                 new() { Id = 9, Ticker = "OTHR", ExchangeMic = "XNAS", TradingCurrency = "USD" }
             ]
         });
-        Db.InvestmentTransactions.Add(new InvestmentTransaction { UserId = 1, AccountId = _accountId, AssetListingId = 8, Type = InvestmentTransactionType.Buy, Quantity = 3, UnitPrice = 100, Currency = "USD", TradeDate = new(2019, 1, 1) });
+        Db.InvestmentTransactions.Add(new InvestmentTransaction { UserId = 1, AssetListingId = 8, Type = InvestmentTransactionType.Buy, Quantity = 3, UnitPrice = 100, Currency = "USD", TradeDate = new(2019, 1, 1) });
         Db.SaveChanges();
     }
 
@@ -83,11 +80,9 @@ public class OwnerDividendsControllerTests(OptionsProvider optionsProvider) : Co
         var id = await added.Content.ReadFromJsonAsync<long>(ct);
         var stored = await Db.DividendPayments.SingleAsync(ct);
         Assert.Equal(1, stored.UserId);
-        Assert.Null(stored.AccountId);
 
         var page = await Client.GetFromJsonAsync<DividendPaymentPage>(_route, ct);
         var item = Assert.Single(page!.Items);
-        Assert.Null(item.AccountId);
         Assert.Equal("Test fund", item.HoldingName);
 
         Assert.Equal(HttpStatusCode.NoContent, (await Client.PutAsJsonAsync($"{_route}/{id}", Request(25), ct)).StatusCode);
@@ -97,13 +92,26 @@ public class OwnerDividendsControllerTests(OptionsProvider optionsProvider) : Co
     }
 
     [Fact]
-    public async Task History_CoversAccountLinkedAndUnlinkedPayments_ButNotOtherOwners()
+    public async Task AssetsNavigation_IncludesOwnersWithOnlyDividends()
+    {
+        Seed();
+        var ct = TestContext.Current.CancellationToken;
+        Db.DividendPayments.Add(new DividendPayment { UserId = -2, AssetListingId = 8, PaymentDate = new(2020, 1, 1), Amount = 1, Currency = "USD" });
+        await Db.SaveChangesAsync(ct);
+        Authorize("guest", -2, UserRole.User);
+        Assert.True(await Client.GetFromJsonAsync<bool>("api/Assets/IsAnyAccountWithAssets/-2", ct));
+        Authorize("other", -3, UserRole.User);
+        Assert.False(await Client.GetFromJsonAsync<bool>("api/Assets/IsAnyAccountWithAssets/-3", ct));
+    }
+
+    [Fact]
+    public async Task History_CoversTheOwnerPayments_ButNotOtherOwners()
     {
         Seed();
         Db.DividendPayments.AddRange(
-            new DividendPayment { UserId = 1, AccountId = _accountId, AssetListingId = 8, PaymentDate = new(2020, 1, 1), Amount = 1, Currency = "USD" },
-            new DividendPayment { UserId = 1, AccountId = null, AssetListingId = 8, PaymentDate = new(2020, 1, 1), Amount = 2, Currency = "USD" },
-            new DividendPayment { UserId = 2, AccountId = null, AssetListingId = 8, PaymentDate = new(2020, 1, 1), Amount = 99, Currency = "USD" });
+            new DividendPayment { UserId = 1, AssetListingId = 8, PaymentDate = new(2020, 1, 1), Amount = 1, Currency = "USD" },
+            new DividendPayment { UserId = 1, AssetListingId = 8, PaymentDate = new(2020, 1, 1), Amount = 2, Currency = "USD" },
+            new DividendPayment { UserId = 2, AssetListingId = 8, PaymentDate = new(2020, 1, 1), Amount = 99, Currency = "USD" });
         await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
         Authorize("owner", 1, UserRole.User);
         var ct = TestContext.Current.CancellationToken;
@@ -161,24 +169,5 @@ public class OwnerDividendsControllerTests(OptionsProvider optionsProvider) : Co
         Assert.Equal(8, Assert.Single(holdings!).AssetListingId);
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync(_route, Request(listing: 9), ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Client.PostAsJsonAsync(_route, Request(), ct)).StatusCode);
-    }
-
-    [Fact]
-    public async Task UnlinkedPayment_SurvivesDeletingTheAccount_ButLinkedOnesDoNot()
-    {
-        Seed();
-        Db.DividendPayments.Add(new DividendPayment { UserId = 1, AccountId = _accountId, AssetListingId = 8, PaymentDate = new(2020, 1, 1), Amount = 1, Currency = "USD" });
-        await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        Authorize("owner", 1, UserRole.User);
-        var ct = TestContext.Current.CancellationToken;
-        (await Client.PostAsJsonAsync(_route, Request(7), ct)).EnsureSuccessStatusCode();
-
-        using var removed = await Client.DeleteAsync($"api/InvestmentAccount/Delete/{_accountId}", ct);
-        removed.EnsureSuccessStatusCode();
-
-        Db.ChangeTracker.Clear();
-        var remaining = await Db.DividendPayments.SingleAsync(ct);
-        Assert.Equal(7m, remaining.Amount);
-        Assert.Null(remaining.AccountId);
     }
 }

@@ -1,6 +1,7 @@
-using FinanceManager.Components.Features.FinancialAccounts.HttpClients;
+using FinanceManager.Components.Features.Assets.HttpClients;
+using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Domain.Assets.Dtos;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.Extensions.Logging;
 
@@ -14,7 +15,7 @@ public class UserSettingsService(
     ILoginService loginService,
     IUserService userService,
     CurrencyHttpClient currencyHttpClient,
-    InvestmentTransactionHttpClient investmentTransactionHttpClient,
+    InstrumentSearchHttpClient instrumentSearchHttpClient,
     ILogger<UserSettingsService> logger) : ISettingsService
 {
     private Currency? _cachedCurrency;
@@ -75,7 +76,7 @@ public class UserSettingsService(
             var loggedUser = await loginService.GetLoggedUser();
             var user = loggedUser is null ? null : await userService.GetUser(loggedUser.UserId);
             if (user?.PreferredBenchmarkListingId is long listingId)
-                _cachedBenchmark = await investmentTransactionHttpClient.GetListingAsync(listingId);
+                _cachedBenchmark = await instrumentSearchHttpClient.GetListingAsync(listingId);
         }
         catch (Exception ex)
         {

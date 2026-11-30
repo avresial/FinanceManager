@@ -1,7 +1,7 @@
-using FinanceManager.Application.FinancialAccounts.Currencies.Assets;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Repositories;
-using FinanceManager.Domain.FinancialAccounts.Investments.Entities;
+using FinanceManager.Application.MoneyFlow.Assets;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Transactions.Investments.Entities;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
@@ -51,7 +51,6 @@ public class AssetsServiceCurrencyTests
         var distribution = await _service.GetEndAssetsDistribution(1, _pln, _end, TestContext.Current.CancellationToken);
 
         Assert.Equal([("PLN", 15m), ("EUR", 7m)], distribution.PerAccount.Select(x => (x.Name, x.Value)));
-        Assert.All(distribution.PerAccount, x => Assert.Null(x.AccountId));
         // Each balance stays in its own currency, which the row carries.
         Assert.Equal([("Cash", "PLN"), ("Cash", "EUR")], distribution.PerAccount.Select(x => (x.Kind, x.CurrencyCode)));
         var total = Assert.Single(distribution.PerType);

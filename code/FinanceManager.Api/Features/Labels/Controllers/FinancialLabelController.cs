@@ -1,7 +1,6 @@
 using FinanceManager.Application.Labels.Suggestions;
-using FinanceManager.Domain.FinancialAccounts.Shared.Commands;
-using FinanceManager.Domain.FinancialAccounts.Shared.Entities;
 using FinanceManager.Domain.Identity.Repositories;
+using FinanceManager.Domain.Labels.Commands;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
 using Microsoft.AspNetCore.Authorization;
@@ -22,11 +21,6 @@ public class FinancialLabelController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById([FromQuery] int id, CancellationToken cancellationToken = default) =>
         Ok(await financialLabelsRepository.GetLabelsById(id, cancellationToken));
-
-    [HttpGet("get-by-account-id")]
-    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<FinancialLabel>))]
-    public async Task<IActionResult> GetByAccountId([FromQuery] int accountId, CancellationToken cancellationToken = default) =>
-        Ok(await financialLabelsRepository.GetLabelsByAccountId(accountId, cancellationToken).ToListAsync(cancellationToken));
 
     [HttpGet("get-by-index-and-count")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<FinancialLabel>))]

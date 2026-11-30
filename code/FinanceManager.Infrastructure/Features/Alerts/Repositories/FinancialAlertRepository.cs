@@ -2,7 +2,9 @@ using FinanceManager.Domain.Alerts.Entities;
 using FinanceManager.Domain.Alerts.Enums;
 using FinanceManager.Domain.Alerts.Models;
 using FinanceManager.Domain.Alerts.Repositories;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
+using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Domain.Transactions.Cash.Dtos;
+using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -102,7 +104,7 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
         var evaluationQuery = matchingQuery is null
             ? aggregateQuery
             : aggregateQuery.Concat(matchingQuery);
-        var matchingTransactions = new Dictionary<Guid, List<CurrencyAccountEntry>>();
+        var matchingTransactions = new Dictionary<Guid, List<CashLogEntry>>();
         foreach (var row in await evaluationQuery.ToListAsync(cancellationToken))
         {
             if (row.MatchingEntryId is long)
@@ -130,18 +132,18 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
         return result;
     }
 
-    private IQueryable<CurrencyAccountEntry> GetUserEntries(int userId, DateTime endDate) =>
+    private IQueryable<CashEntry> GetUserEntries(int userId, DateTime endDate) =>
         context.CurrencyEntries
             .AsNoTracking()
-            .Where(entry => entry.PostingDate <= endDate)
-            .Where(entry => entry.AccountId.HasValue && context.Accounts
-                .AsNoTracking()
-                .Where(account => account.UserId == userId)
-                .Select(account => account.AccountId)
-                .Contains(entry.AccountId.Value));
+            .Where(entry => entry.UserId == userId && entry.PostingDate <= endDate);
 
-    private static IQueryable<CurrencyAccountEntry> BuildMatchingEntries(
-        IQueryable<CurrencyAccountEntry> entries,
+    private static IQueryable<CashEntry> InCurrency(IQueryable<CashEntry> entries, FinancialAlert alert) =>
+        alert.CurrencyId is int currencyId
+            ? entries.Where(entry => entry.CurrencyId == currencyId)
+            : entries.Where(_ => false);
+
+    private static IQueryable<CashEntry> BuildMatchingEntries(
+        IQueryable<CashEntry> entries,
         FinancialAlert alert) => alert.AlertType switch
         {
             AlertType.CategorySpending => BuildCategoryEntries(entries, alert),
@@ -151,11 +153,11 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
         };
 
     private static IQueryable<AlertEvaluationAggregateRow> BuildMatchingTransactionRows(
-        IQueryable<CurrencyAccountEntry> entries,
+        IQueryable<CashEntry> entries,
         FinancialAlert alert,
         bool includeAllMatchingTransactions)
     {
-        IQueryable<CurrencyAccountEntry> matchingEntries = BuildMatchingEntries(entries, alert)
+        IQueryable<CashEntry> matchingEntries = BuildMatchingEntries(entries, alert)
             .OrderByDescending(entry => -entry.ValueChange)
             .ThenByDescending(entry => entry.PostingDate)
             .ThenByDescending(entry => entry.EntryId);
@@ -168,30 +170,26 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
             AlertId = alert.Id,
             TotalSpend = 0m,
             TransactionCount = 0,
-            LargestAccountId = null,
+            LargestCurrencyId = null,
             LargestEntryId = null,
             LargestPostingDate = null,
-            LargestValue = null,
             LargestValueChange = null,
             LargestDescription = null,
             LargestContractorDetails = null,
-            MatchingAccountId = entry.AccountId,
+            MatchingCurrencyId = entry.CurrencyId,
             MatchingEntryId = entry.EntryId,
             MatchingPostingDate = entry.PostingDate,
-            MatchingValue = entry.Value,
             MatchingValueChange = entry.ValueChange,
             MatchingDescription = entry.Description,
             MatchingContractorDetails = entry.ContractorDetails
         });
     }
 
-    private static IQueryable<CurrencyAccountEntry> BuildCategoryEntries(
-        IQueryable<CurrencyAccountEntry> entries,
+    private static IQueryable<CashEntry> BuildCategoryEntries(
+        IQueryable<CashEntry> entries,
         FinancialAlert alert)
     {
-        entries = entries.Where(entry => entry.ValueChange < 0);
-        if (alert.AccountId is int accountId)
-            entries = entries.Where(entry => entry.AccountId == accountId);
+        entries = InCurrency(entries, alert).Where(entry => entry.ValueChange < 0);
 
         if (alert.LabelId is int labelId)
         {
@@ -210,13 +208,11 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
         return entries;
     }
 
-    private static IQueryable<CurrencyAccountEntry> BuildMerchantEntries(
-        IQueryable<CurrencyAccountEntry> entries,
+    private static IQueryable<CashEntry> BuildMerchantEntries(
+        IQueryable<CashEntry> entries,
         FinancialAlert alert)
     {
-        entries = entries.Where(entry => entry.ValueChange < 0);
-        if (alert.AccountId is int accountId)
-            entries = entries.Where(entry => entry.AccountId == accountId);
+        entries = InCurrency(entries, alert).Where(entry => entry.ValueChange < 0);
 
         var merchantName = alert.MerchantName?.Trim().ToLowerInvariant() ?? string.Empty;
         if (merchantName.Length > 0)
@@ -229,12 +225,11 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
         return entries;
     }
 
-    private static IQueryable<CurrencyAccountEntry> BuildLargeTransactionEntries(
-        IQueryable<CurrencyAccountEntry> entries,
+    private static IQueryable<CashEntry> BuildLargeTransactionEntries(
+        IQueryable<CashEntry> entries,
         FinancialAlert alert)
     {
-        if (alert.AccountId is int accountId)
-            entries = entries.Where(entry => entry.AccountId == accountId);
+        entries = InCurrency(entries, alert);
         if (alert.CreatedAt != default)
             entries = entries.Where(entry => entry.PostingDate >= alert.CreatedAt.Date);
 
@@ -253,7 +248,7 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
     }
 
     private static IQueryable<AlertEvaluationAggregateRow> BuildCategoryAggregate(
-        IQueryable<CurrencyAccountEntry> entries,
+        IQueryable<CashEntry> entries,
         FinancialAlert alert)
     {
         entries = BuildCategoryEntries(entries, alert);
@@ -265,17 +260,15 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
                 AlertId = alert.Id,
                 TotalSpend = group.Sum(entry => -entry.ValueChange),
                 TransactionCount = group.Count(),
-                LargestAccountId = null,
+                LargestCurrencyId = null,
                 LargestEntryId = null,
                 LargestPostingDate = null,
-                LargestValue = null,
                 LargestValueChange = null,
                 LargestDescription = null,
                 LargestContractorDetails = null,
-                MatchingAccountId = null,
+                MatchingCurrencyId = null,
                 MatchingEntryId = null,
                 MatchingPostingDate = null,
-                MatchingValue = null,
                 MatchingValueChange = null,
                 MatchingDescription = null,
                 MatchingContractorDetails = null
@@ -283,7 +276,7 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
     }
 
     private static IQueryable<AlertEvaluationAggregateRow> BuildMerchantAggregate(
-        IQueryable<CurrencyAccountEntry> entries,
+        IQueryable<CashEntry> entries,
         FinancialAlert alert)
     {
         entries = BuildMerchantEntries(entries, alert);
@@ -295,17 +288,15 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
                 AlertId = alert.Id,
                 TotalSpend = group.Sum(entry => -entry.ValueChange),
                 TransactionCount = group.Count(),
-                LargestAccountId = null,
+                LargestCurrencyId = null,
                 LargestEntryId = null,
                 LargestPostingDate = null,
-                LargestValue = null,
                 LargestValueChange = null,
                 LargestDescription = null,
                 LargestContractorDetails = null,
-                MatchingAccountId = null,
+                MatchingCurrencyId = null,
                 MatchingEntryId = null,
                 MatchingPostingDate = null,
-                MatchingValue = null,
                 MatchingValueChange = null,
                 MatchingDescription = null,
                 MatchingContractorDetails = null
@@ -313,7 +304,7 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
     }
 
     private static IQueryable<AlertEvaluationAggregateRow> BuildLargeTransactionAggregate(
-        IQueryable<CurrencyAccountEntry> entries,
+        IQueryable<CashEntry> entries,
         FinancialAlert alert)
     {
         entries = BuildLargeTransactionEntries(entries, alert);
@@ -327,17 +318,15 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
                 AlertId = alert.Id,
                 TotalSpend = 0m,
                 TransactionCount = entries.Count(),
-                LargestAccountId = entry.AccountId,
+                LargestCurrencyId = entry.CurrencyId,
                 LargestEntryId = entry.EntryId,
                 LargestPostingDate = entry.PostingDate,
-                LargestValue = entry.Value,
                 LargestValueChange = entry.ValueChange,
                 LargestDescription = entry.Description,
                 LargestContractorDetails = entry.ContractorDetails,
-                MatchingAccountId = null,
+                MatchingCurrencyId = null,
                 MatchingEntryId = null,
                 MatchingPostingDate = null,
-                MatchingValue = null,
                 MatchingValueChange = null,
                 MatchingDescription = null,
                 MatchingContractorDetails = null
@@ -350,56 +339,48 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
         public Guid AlertId { get; init; }
         public decimal TotalSpend { get; init; }
         public int TransactionCount { get; init; }
-        public int? LargestAccountId { get; init; }
+        public int? LargestCurrencyId { get; init; }
         public long? LargestEntryId { get; init; }
         public DateTime? LargestPostingDate { get; init; }
-        public decimal? LargestValue { get; init; }
         public decimal? LargestValueChange { get; init; }
         public string? LargestDescription { get; init; }
         public string? LargestContractorDetails { get; init; }
-        public int? MatchingAccountId { get; init; }
+        public int? MatchingCurrencyId { get; init; }
         public long? MatchingEntryId { get; init; }
         public DateTime? MatchingPostingDate { get; init; }
-        public decimal? MatchingValue { get; init; }
         public decimal? MatchingValueChange { get; init; }
         public string? MatchingDescription { get; init; }
         public string? MatchingContractorDetails { get; init; }
 
         public FinancialAlertEvaluationData ToEvaluationData()
         {
-            CurrencyAccountEntry? largestTransaction = null;
-            if (LargestAccountId is int accountId
+            CashLogEntry? largestTransaction = null;
+            if (LargestCurrencyId is int currencyId
                 && LargestEntryId is long entryId
                 && LargestPostingDate is DateTime postingDate
-                && LargestValue is decimal value
                 && LargestValueChange is decimal valueChange)
             {
-                largestTransaction = new CurrencyAccountEntry(accountId, entryId, postingDate, value, valueChange)
-                {
-                    Description = LargestDescription ?? string.Empty,
-                    ContractorDetails = LargestContractorDetails
-                };
+                largestTransaction = ToLogEntry(entryId, postingDate, valueChange, LargestDescription, currencyId, LargestContractorDetails);
             }
 
             return new FinancialAlertEvaluationData(TotalSpend, TransactionCount, largestTransaction);
         }
 
-        public CurrencyAccountEntry ToMatchingTransaction()
+        public CashLogEntry ToMatchingTransaction()
         {
-            if (MatchingAccountId is not int accountId
+            if (MatchingCurrencyId is not int currencyId
                 || MatchingEntryId is not long entryId
                 || MatchingPostingDate is not DateTime postingDate
-                || MatchingValue is not decimal value
                 || MatchingValueChange is not decimal valueChange)
             {
                 throw new InvalidOperationException("A matching transaction row is incomplete.");
             }
 
-            return new CurrencyAccountEntry(accountId, entryId, postingDate, value, valueChange)
-            {
-                Description = MatchingDescription ?? string.Empty,
-                ContractorDetails = MatchingContractorDetails
-            };
+            return ToLogEntry(entryId, postingDate, valueChange, MatchingDescription, currencyId, MatchingContractorDetails);
         }
+
+        // The currency code stays null so the whole evaluation remains one SQL command; the evaluators resolve it from the snapshot.
+        private static CashLogEntry ToLogEntry(long entryId, DateTime postingDate, decimal valueChange, string? description, int currencyId, string? contractorDetails) =>
+            new(entryId, postingDate, valueChange, description ?? string.Empty, currencyId, null, contractorDetails, Array.Empty<FinancialLabel>());
     }
 }

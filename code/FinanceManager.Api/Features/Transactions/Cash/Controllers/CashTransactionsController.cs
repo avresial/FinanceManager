@@ -1,26 +1,32 @@
 using FinanceManager.Api.Features.Dashboard.Extensions;
-using FinanceManager.Api.Features.FinancialAccounts.Currencies.Services;
+using FinanceManager.Api.Features.Labels.Services;
+using FinanceManager.Api.Features.Transactions.Cash.Hubs;
+using FinanceManager.Api.Features.Transactions.Cash.Services;
 using FinanceManager.Api.Features.Transactions.Shared.Validation;
 using FinanceManager.Api.Shared.Helpers;
 using FinanceManager.Application.Alerts.Services;
-using FinanceManager.Application.FinancialAccounts.Currencies.Import;
-using FinanceManager.Application.FinancialAccounts.Shared.Exports;
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Application.TransactionRules.Services;
+using FinanceManager.Application.Transactions.Export;
+using FinanceManager.Application.Transactions.Import;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Contracts.Transactions.Cash;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Dashboard.Dtos;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Dtos;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Exports;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Repositories;
-using FinanceManager.Domain.FinancialAccounts.Shared.Entities;
-using FinanceManager.Domain.FinancialAccounts.Shared.Repositories;
+using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
+using FinanceManager.Domain.Transactions.Cash.Dtos;
+using FinanceManager.Domain.Transactions.Cash.Entities;
+using FinanceManager.Domain.Transactions.Cash.Exports;
+using FinanceManager.Domain.Transactions.Cash.Repositories;
+using FinanceManager.Domain.Transactions.Shared.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.SignalR;
 using System.ComponentModel.DataAnnotations;
 using System.Text;
 
@@ -36,14 +42,35 @@ namespace FinanceManager.Api.Features.Transactions.Cash.Controllers;
 [Tags("Owner Cash Transactions")]
 [ProducesResponseType(StatusCodes.Status401Unauthorized)]
 public class CashTransactionsController(
-    IAccountEntryRepository<CurrencyAccountEntry> entryRepository,
+    ITransactionEntryRepository<CashEntry> entryRepository,
     ICurrencyRepository currencyRepository,
     IFinancialLabelsRepository labelsRepository,
     IUserPlanVerifier userPlanVerifier,
     ITransactionRuleService transactionRuleService,
     IFinancialAlertService financialAlertService,
-    IAccountCsvExportService<CurrencyAccountExportDto> csvExportService) : ControllerBase
+    ICashTransactionReader cashTransactionReader,
+    ILabelSetterChannel labelSetterChannel,
+    IGuestSessionAccessor guestSessionAccessor,
+    ICsvExportService<CashExportDto> csvExportService) : ControllerBase
 {
+    private const int _maxBatchEntryIds = 100;
+
+    /// <summary>The caller's entries with exactly these ids (1 to 100), newest first. Ids that are missing or belong to someone else are skipped.</summary>
+    [HttpGet]
+    [ProducesResponseType<IReadOnlyList<CurrencyTransactionLogItemDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> GetByIds([FromQuery] long[] entryIds, CancellationToken cancellationToken = default)
+    {
+        if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
+
+        var ids = entryIds.Distinct().ToArray();
+        if (ids.Length is 0 or > _maxBatchEntryIds || ids.Any(id => id <= 0))
+            return BadRequest($"Provide between 1 and {_maxBatchEntryIds} positive entry ids.");
+
+        var entries = await cashTransactionReader.GetByIds(ownerId, ids, cancellationToken);
+        return Ok(entries.Select(entry => entry.ToLogItemDto()).ToList());
+    }
+
     [HttpPost]
     [ProducesResponseType<CurrencyTransactionLogItemDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -60,7 +87,7 @@ public class CashTransactionsController(
         if (!await userPlanVerifier.CanAddMoreEntries(ownerId))
             return BadRequest("Too many entries. In order to add this entry upgrade to higher tier or delete existing one.");
 
-        var entry = new CurrencyAccountEntry(null, 0, request.PostingDate, 0, request.ValueChange)
+        var entry = new CashEntry(0, request.PostingDate, request.ValueChange)
         {
             UserId = ownerId,
             CurrencyId = currency.Id,
@@ -70,8 +97,9 @@ public class CashTransactionsController(
         };
         await transactionRuleService.ApplyToEntryAsync(ownerId, entry, cancellationToken);
 
-        if (!await entryRepository.Add(entry, recalculate: false, cancellationToken)) return BadRequest("Cannot add this entry.");
+        if (!await entryRepository.Add(entry, cancellationToken)) return BadRequest("Cannot add this entry.");
 
+        await QueueLabeling(ownerId, entry, cancellationToken);
         await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
         return await Persisted(ownerId, entry.EntryId, currency.ShortName, cancellationToken);
     }
@@ -98,7 +126,7 @@ public class CashTransactionsController(
         if (labels is null) return BadRequest("Unknown label ID.");
 
         // The entry keeps its persisted currency, and its owner and account link never come from the request.
-        var entry = new CurrencyAccountEntry(existing.AccountId, entryId, request.PostingDate, existing.Value, request.ValueChange)
+        var entry = new CashEntry(entryId, request.PostingDate, request.ValueChange)
         {
             UserId = ownerId,
             CurrencyId = existing.CurrencyId,
@@ -133,9 +161,8 @@ public class CashTransactionsController(
     public async Task<IActionResult> StartImport(
         [FromQuery, BindRequired] int currencyId,
         [FromBody] IReadOnlyList<CurrencyEntryImportRecordDto> entries,
-        [FromServices] ICurrencyImportJobStore jobStore,
-        [FromServices] ICurrencyImportJobChannel jobChannel,
-        [FromServices] IGuestSessionAccessor guestSessionAccessor,
+        [FromServices] ICashImportJobStore jobStore,
+        [FromServices] ICashImportJobChannel jobChannel,
         CancellationToken cancellationToken = default)
     {
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
@@ -143,7 +170,7 @@ public class CashTransactionsController(
         if (await currencyRepository.GetCurrency(currencyId, cancellationToken) is null) return BadRequest("Unknown currency.");
 
         var jobId = jobStore.CreateOwnerJob(ownerId, currencyId, entries.Count);
-        await jobChannel.QueueJob(new CurrencyImportJobRequest(jobId, ownerId, null, entries, guestSessionAccessor.GuestUserId, currencyId), cancellationToken);
+        await jobChannel.QueueJob(new CashImportJobRequest(jobId, ownerId, currencyId, entries, guestSessionAccessor.GuestUserId), cancellationToken);
 
         return Accepted(new CurrencyImportJobStartResponseDto(jobId));
     }
@@ -169,13 +196,127 @@ public class CashTransactionsController(
         return File(Encoding.UTF8.GetBytes(csv), "text/csv", fileName);
     }
 
+    // Guest sandboxes are ephemeral and never reach the shared label worker; only real owners' unlabelled, described entries are queued.
+    private async Task QueueLabeling(int ownerId, CashEntry entry, CancellationToken cancellationToken)
+    {
+        if (guestSessionAccessor.IsGuest || ownerId <= 0 || entry.EntryId == 0 || entry.Labels.Count != 0) return;
+        if (string.IsNullOrWhiteSpace(entry.Description) && string.IsNullOrWhiteSpace(entry.ContractorDetails)) return;
+
+        await labelSetterChannel.QueueEntries(ownerId, [entry.EntryId], cancellationToken);
+    }
+
     // The exact row the write produced, read back by its generated id with its labels.
     private async Task<IActionResult> Persisted(int ownerId, long entryId, string? currencyCode, CancellationToken cancellationToken)
     {
         var saved = await entryRepository.GetByOwner(ownerId, entryId, cancellationToken);
         if (saved is null) return NotFound();
 
-        currencyCode ??= saved.CurrencyId is int currencyId ? (await currencyRepository.GetCurrency(currencyId, cancellationToken))?.ShortName : null;
+        currencyCode ??= (await currencyRepository.GetCurrency(saved.CurrencyId, cancellationToken))?.ShortName;
         return Ok(saved.ToLogItemDto(currencyCode));
+    }
+
+    [HttpGet("import/jobs/{jobId:guid}")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(CurrencyImportJobStatusDto))]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public IActionResult ImportStatus(
+        Guid jobId,
+        [FromServices] ICashImportJobStore jobStore)
+    {
+        if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var userId)) return Forbid();
+        if (!jobStore.TryGetStatus(jobId, userId, out var status) || status is null)
+            return NotFound("Import job not found.");
+
+        return Ok(status);
+    }
+
+    [HttpPost("import/jobs/{jobId:guid}/resolve")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(CurrencyImportJobStatusDto))]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ResolveAsyncImportConflicts(
+        Guid jobId,
+        [FromBody] CurrencyImportResolveConflictsRequestDto request,
+        [FromServices] ICashImportService importService,
+        [FromServices] ICacheInvalidator dashboardCacheInvalidator,
+        [FromServices] ILogger<CashTransactionsController> logger,
+        [FromServices] ICashImportJobStore jobStore,
+        [FromServices] IHubContext<CashImportHub> hub)
+    {
+        if (request is null || request.JobId != jobId || request.Decisions.Count == 0)
+            return BadRequest("Provide conflict decisions for the requested job.");
+
+        if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var userId)) return Forbid();
+
+        if (!jobStore.TryGetCurrencyId(jobId, userId, out var currencyId))
+            return NotFound("Import job not found.");
+
+        if (request.Decisions.Any(decision => decision.PickImported == decision.PickExisting))
+            return BadRequest("Each decision must pick exactly one side.");
+        if (!jobStore.TryGetStatus(jobId, userId, out var current) || current is null)
+            return NotFound("Import job not found.");
+        var unknown = request.Decisions.FirstOrDefault(decision => current.Conflicts.All(conflict => conflict.ConflictId != decision.ConflictId));
+        if (unknown is not null)
+            return NotFound($"Conflict {unknown.ConflictId} was not found.");
+
+        var anyApplied = false;
+        try
+        {
+            foreach (var decision in request.Decisions)
+            {
+                if (!jobStore.TryResolveConflict(jobId, userId, decision, out var addition))
+                    return NotFound($"Conflict {decision.ConflictId} was not found.");
+                // An already resolved decision comes back empty and stays a no-op.
+                if (addition is null)
+                    continue;
+
+                bool added;
+                try
+                {
+                    added = await importService.ApplyOwnerConflict(userId, currencyId, addition, HttpContext.RequestAborted);
+                }
+                catch
+                {
+                    jobStore.TryReopenConflict(jobId, userId, decision.ConflictId);
+                    throw;
+                }
+
+                if (!added)
+                {
+                    jobStore.TryReopenConflict(jobId, userId, decision.ConflictId);
+                    return Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Could not save the decision.",
+                        detail: $"Conflict {decision.ConflictId} could not be saved; check the import status and retry.");
+                }
+
+                anyApplied = true;
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The plan limit is rechecked for every approved addition.
+            return BadRequest(ex.Message);
+        }
+        finally
+        {
+            if (anyApplied)
+            {
+                await dashboardCacheInvalidator.InvalidateUser(userId);
+                // Alerts are a side effect: a failure here must not replace the response the decisions earned.
+                try
+                {
+                    await financialAlertService.EvaluateAlertsAsync(userId, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Alert evaluation failed after resolving import conflicts.");
+                }
+            }
+        }
+
+        if (!jobStore.TryGetStatus(jobId, userId, out var status) || status is null)
+            return NotFound("Import job not found.");
+
+        await hub.Clients.Group(CashImportHub.GetJobGroupName(jobId)).SendAsync("ImportStatusUpdated", status);
+        return Ok(status);
     }
 }

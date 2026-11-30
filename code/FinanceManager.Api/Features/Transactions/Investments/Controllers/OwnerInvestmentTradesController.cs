@@ -1,14 +1,13 @@
 using FinanceManager.Api.Shared.Helpers;
 using FinanceManager.Application.Alerts.Services;
-using FinanceManager.Application.FinancialAccounts.Investments.Transactions;
-using FinanceManager.Contracts.FinancialAccounts.Investments;
+using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Dashboard.Services;
-using FinanceManager.Domain.FinancialAccounts.Investments.Entities;
-using FinanceManager.Domain.FinancialAccounts.Investments.Repositories;
-using FinanceManager.Domain.FinancialAccounts.Investments.ValueObjects;
 using FinanceManager.Domain.Labels.Repositories;
+using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Domain.Transactions.Investments.Repositories;
+using FinanceManager.Domain.Transactions.Investments.ValueObjects;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
@@ -76,8 +75,26 @@ public class OwnerInvestmentTradesController(
     {
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
 
-        var holdings = await transactionRepository.GetHoldingsByUserAsOf(ownerId, asOf ?? DateOnly.FromDateTime(DateTime.UtcNow), cancellationToken);
-        return Ok(holdings.Select(x => x.ToDto()).ToList());
+        var date = asOf ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var holdings = await transactionRepository.GetHoldingsByUserAsOf(ownerId, date, cancellationToken);
+        if (holdings.Count == 0) return Ok(Array.Empty<InvestmentHoldingDto>());
+
+        var prices = (await transactionRepository.GetLatestPricesByUserAsOf(ownerId, date,
+            holdings.Select(h => h.AssetListingId).ToList(), cancellationToken)).ToDictionary(p => p.AssetListingId);
+        var missing = prices.Values.Where(p => p.UnitPrice <= 0).Select(p => p.AssetListingId).ToList();
+        if (missing.Count > 0)
+        {
+            var trades = await transactionRepository.GetLatestUnpricedTradesByUserAsOf(ownerId, date, missing, cancellationToken);
+            await priceRecoveryService.RecoverMissingPricesAsync(trades, ownerId, cancellationToken);
+            foreach (var trade in trades)
+                prices[trade.AssetListingId] = new(trade.AssetListingId, trade.Currency, trade.UnitPrice);
+        }
+
+        return Ok(holdings.Where(h => prices.ContainsKey(h.AssetListingId)).Select(h =>
+        {
+            var price = prices[h.AssetListingId];
+            return h.ToDto(price.Currency, price.UnitPrice);
+        }).ToList());
     }
 
     [HttpGet("{id:long}")]

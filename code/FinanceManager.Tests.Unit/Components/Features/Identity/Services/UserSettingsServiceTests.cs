@@ -1,6 +1,7 @@
-using FinanceManager.Components.Features.FinancialAccounts.HttpClients;
+using FinanceManager.Components.Features.Assets.HttpClients;
+using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Identity.Services;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -88,7 +89,7 @@ public class UserSettingsServiceTests
             loginService.Object,
             userService.Object,
             new CurrencyHttpClient(httpClient),
-            new InvestmentTransactionHttpClient(httpClient),
+            new InstrumentSearchHttpClient(httpClient),
             NullLogger<UserSettingsService>.Instance);
     }
 }

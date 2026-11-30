@@ -1,11 +1,11 @@
 using FinanceManager.Domain.Assets.Entities;
-using FinanceManager.Domain.FinancialAccounts.Bond.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Investments.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Cash.Entities;
+using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
-using FinanceManager.Infrastructure.Features.FinancialAccounts.Investments.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
+using FinanceManager.Infrastructure.Features.Transactions.Investments.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -49,15 +49,15 @@ public sealed class SqliteOwnerLedgerReadTests : IDisposable
         _connection.Dispose();
     }
 
-    private async Task AddCash(int owner, int? currency, DateTime date, decimal change, int? account = null, decimal storedValue = 999)
+    private async Task AddCash(int owner, int currency, DateTime date, decimal change, int? account = null, decimal storedValue = 999)
     {
-        _context.CurrencyEntries.Add(new CurrencyAccountEntry(account, 0, date, storedValue, change) { UserId = owner, CurrencyId = currency });
+        _context.CurrencyEntries.Add(new CashEntry(0, date, change) { UserId = owner, CurrencyId = currency });
         await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     private async Task AddBond(int owner, int bond, DateTime date, decimal change, int? account = null)
     {
-        _context.BondEntries.Add(new BondAccountEntry(account, 0, date, 999, change, bond) { UserId = owner });
+        _context.BondEntries.Add(new BondEntry(0, date, change, bond) { UserId = owner });
         await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
@@ -75,9 +75,8 @@ public sealed class SqliteOwnerLedgerReadTests : IDisposable
     }
 
     [Fact]
-    public async Task Cash_GetPositions_IgnoresRowsWithoutACurrency_OtherOwners_AndLaterRows_AndAcceptsGuestIds()
+    public async Task Cash_GetPositions_IgnoresOtherOwnersAndLaterRows_AndAcceptsGuestIds()
     {
-        await AddCash(_owner, null, _jan1, 50);
         await AddCash(_other, 0, _jan1, 70);
         await AddCash(_guest, 0, _jan1, 9);
         await AddCash(_guest, 0, _jan1.AddDays(3), 1);
@@ -181,7 +180,6 @@ public sealed class SqliteOwnerLedgerReadTests : IDisposable
         InvestmentTransaction Trade(long user, int? account, long listing, InvestmentTransactionType type, decimal quantity, DateTime date) => new()
         {
             UserId = user,
-            AccountId = account,
             AssetListingId = listing,
             Type = type,
             Quantity = quantity,

@@ -1,6 +1,6 @@
-using FinanceManager.Domain.FinancialAccounts.Bond.Entities;
-using FinanceManager.Domain.FinancialAccounts.Shared.Entities;
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Dtos;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Infrastructure.Features.Transactions.Shared;
@@ -37,7 +37,7 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         }
 
         var page = await rows.OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
-            .Take(query.Take).Select(x => new BondLogEntry(x.Entry.AccountId, x.Entry.EntryId, x.Entry.PostingDate,
+            .Take(query.Take).Select(x => new BondLogEntry(x.Entry.EntryId, x.Entry.PostingDate,
                 x.Entry.ValueChange, x.Entry.Description, x.Entry.BondDetailsId, x.Currency, x.BondName, Array.Empty<FinancialLabel>())).ToListAsync(ct);
         if (!query.IncludeDetails || page.Count == 0) return page;
 
@@ -54,6 +54,19 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
                 }).ToList()
             }).ToDictionaryAsync(x => x.EntryId, x => x.Labels, ct);
         return [.. page.Select(x => x with { Labels = labels.GetValueOrDefault(x.EntryId) ?? [] })];
+    }
+
+    public async Task<BondLogEntry?> GetById(int userId, long entryId, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        // A bond definition that is missing keeps its entry visible, just without a currency or name.
+        return await (from e in context.BondEntries.AsNoTracking().Where(e => e.UserId == userId && e.EntryId == entryId)
+                      join b in context.Bonds on e.BondDetailsId equals b.Id into bonds
+                      from b in bonds.DefaultIfEmpty()
+                      select new BondLogEntry(e.EntryId, e.PostingDate, e.ValueChange, e.Description, e.BondDetailsId,
+                          b != null ? b.Currency.ShortName : null, b != null ? b.Name : null,
+                          e.Labels.Select(l => new FinancialLabel { Id = l.Id, Name = l.Name, Classifications = l.Classifications.ToList() }).ToList()))
+            .AsSplitQuery().FirstOrDefaultAsync(ct);
     }
 
     public async Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default)
@@ -91,8 +104,8 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         return await OwnerEntries(userId).AnyAsync(ct);
     }
 
-    private IQueryable<BondAccountEntry> OwnerEntries(int userId) => context.BondEntries.AsNoTracking().Where(e => e.UserId == userId);
+    private IQueryable<BondEntry> OwnerEntries(int userId) => context.BondEntries.AsNoTracking().Where(e => e.UserId == userId);
 
-    private static IQueryable<OwnerLedgerPosition> Positions(IQueryable<BondAccountEntry> entries) =>
+    private static IQueryable<OwnerLedgerPosition> Positions(IQueryable<BondEntry> entries) =>
         entries.GroupBy(e => e.BondDetailsId).Select(g => new OwnerLedgerPosition(g.Key, g.Sum(e => e.ValueChange), g.Max(e => e.PostingDate)));
 }

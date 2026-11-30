@@ -1,6 +1,6 @@
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Shared.Entities;
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
+using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Infrastructure.Features.Transactions.Shared;
@@ -15,7 +15,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         if (query.Take <= 0) return [];
-        var entries = context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId && e.CurrencyId != null);
+        var entries = context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId);
         if (query.Start is DateTime start) entries = entries.Where(e => e.PostingDate >= start);
         if (query.End is DateTime end) entries = entries.Where(e => e.PostingDate <= end);
         if (query.Boundary is OwnerHistoryBoundary cursor)
@@ -37,29 +37,41 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         }
 
         var page = await rows.OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
-            .Take(query.Take).Select(x => new CashLogEntry(x.Entry.AccountId, x.Entry.EntryId, x.Entry.PostingDate,
-                x.Entry.ValueChange, x.Entry.Description, x.Entry.CurrencyId!.Value, x.Currency, x.Entry.ContractorDetails, Array.Empty<FinancialLabel>())).ToListAsync(ct);
+            .Take(query.Take).Select(x => new CashLogEntry(x.Entry.EntryId, x.Entry.PostingDate,
+                x.Entry.ValueChange, x.Entry.Description, x.Entry.CurrencyId, x.Currency, x.Entry.ContractorDetails, Array.Empty<FinancialLabel>())).ToListAsync(ct);
         if (!query.IncludeDetails || page.Count == 0) return page;
 
-        var ids = page.Select(x => x.EntryId).ToArray();
-        var labels = await context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId && ids.Contains(e.EntryId))
-            .AsSplitQuery().Select(e => new
-            {
-                e.EntryId,
-                Labels = e.Labels.Select(l => new FinancialLabel
-                {
-                    Id = l.Id,
-                    Name = l.Name,
-                    Classifications = l.Classifications.ToList()
-                }).ToList()
-            }).ToDictionaryAsync(x => x.EntryId, x => x.Labels, ct);
+        var labels = await LabelsByEntry(userId, [.. page.Select(x => x.EntryId)], ct);
         return [.. page.Select(x => x with { Labels = labels.GetValueOrDefault(x.EntryId) ?? [] })];
+    }
+
+    public async Task<IReadOnlyList<CashLogEntry>> GetByIds(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        var ids = entryIds.Distinct().ToArray();
+        if (ids.Length == 0) return [];
+
+        var rows = await context.CurrencyEntries.AsNoTracking()
+            .Where(e => e.UserId == userId && ids.Contains(e.EntryId))
+            .Select(e => new
+            {
+                Entry = e,
+                Currency = context.Currencies.Where(c => c.Id == e.CurrencyId).Select(c => c.ShortName).FirstOrDefault()
+            })
+            .OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
+            .Select(x => new CashLogEntry(x.Entry.EntryId, x.Entry.PostingDate, x.Entry.ValueChange,
+                x.Entry.Description, x.Entry.CurrencyId, x.Currency, x.Entry.ContractorDetails, Array.Empty<FinancialLabel>()))
+            .ToListAsync(ct);
+        if (rows.Count == 0) return rows;
+
+        var labels = await LabelsByEntry(userId, [.. rows.Select(x => x.EntryId)], ct);
+        return [.. rows.Select(x => x with { Labels = labels.GetValueOrDefault(x.EntryId) ?? [] })];
     }
 
     public async Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
-        var currencyIds = context.CurrencyEntries.Where(e => e.UserId == userId && e.CurrencyId != null).Select(e => e.CurrencyId);
+        var currencyIds = context.CurrencyEntries.Where(e => e.UserId == userId).Select(e => e.CurrencyId);
         return await context.Currencies.AsNoTracking().Where(c => currencyIds.Contains(c.Id)).Select(c => c.ShortName).Distinct().ToListAsync(ct);
     }
 
@@ -81,7 +93,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         var opening = await Positions(OwnerEntries(userId).Where(e => e.PostingDate < startUtc)).ToListAsync(ct);
         var points = await OwnerEntries(userId).Where(e => e.PostingDate >= startUtc && e.PostingDate <= endUtc)
             .OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)
-            .Select(e => new OwnerLedgerPoint(e.CurrencyId!.Value, e.EntryId, e.PostingDate, e.ValueChange)).ToListAsync(ct);
+            .Select(e => new OwnerLedgerPoint(e.CurrencyId, e.EntryId, e.PostingDate, e.ValueChange)).ToListAsync(ct);
         return new OwnerLedgerRange(opening, points);
     }
 
@@ -116,7 +128,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         if (labelId is int label) entries = entries.Where(e => e.Labels.Any(l => l.Id == label));
 
         // Two reads over the same predicate (no id list to outgrow a parameter limit): the entries, then their label links.
-        var rows = await entries.Select(e => new { e.EntryId, CurrencyId = e.CurrencyId!.Value, e.PostingDate, e.ValueChange }).ToListAsync(ct);
+        var rows = await entries.Select(e => new { e.EntryId, CurrencyId = e.CurrencyId, e.PostingDate, e.ValueChange }).ToListAsync(ct);
         if (rows.Count == 0) return [];
 
         var labelLinks = await LabelLinks(entries).Select(x => new { x.EntryId, x.LabelId }).ToListAsync(ct);
@@ -132,11 +144,25 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         if (endUtc <= startUtc) return [];
 
         return await EntriesBetween(userId, startUtc, endUtc, endInclusive: false).Where(e => e.ValueChange != 0)
-            .Select(e => new RecurringCashCandidate(e.EntryId, e.AccountId, e.PostingDate, e.ValueChange, e.Description, e.ContractorDetails)).ToListAsync(ct);
+            .Select(e => new RecurringCashCandidate(e.EntryId, e.PostingDate, e.ValueChange, e.Description, e.ContractorDetails)).ToListAsync(ct);
     }
 
+    // The labels of the owner's given entries in a second, split query, so the history rows stay one flat read.
+    private async Task<Dictionary<long, List<FinancialLabel>>> LabelsByEntry(int userId, long[] ids, CancellationToken ct) =>
+        await context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId && ids.Contains(e.EntryId))
+            .AsSplitQuery().Select(e => new
+            {
+                e.EntryId,
+                Labels = e.Labels.Select(l => new FinancialLabel
+                {
+                    Id = l.Id,
+                    Name = l.Name,
+                    Classifications = l.Classifications.ToList()
+                }).ToList()
+            }).ToDictionaryAsync(x => x.EntryId, x => x.Labels, ct);
+
     // The entries' label links as plain join-table rows: a join the database plans freely, where navigating the collection would need APPLY.
-    private IQueryable<EntryLabelLink> LabelLinks(IQueryable<CurrencyAccountEntry> entries) =>
+    private IQueryable<EntryLabelLink> LabelLinks(IQueryable<CashEntry> entries) =>
         context.Set<Dictionary<string, object>>("CurrencyAccountEntryFinancialLabel")
             .Join(entries, link => EF.Property<long>(link, "CurrencyAccountEntryEntryId"), entry => entry.EntryId,
                 (link, entry) => new EntryLabelLink { EntryId = entry.EntryId, LabelId = EF.Property<int>(link, "LabelsId"), ValueChange = entry.ValueChange });
@@ -148,7 +174,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         public decimal ValueChange { get; init; }
     }
 
-    private IQueryable<CurrencyAccountEntry> EntriesBetween(int userId, DateTime start, DateTime end, bool endInclusive)
+    private IQueryable<CashEntry> EntriesBetween(int userId, DateTime start, DateTime end, bool endInclusive)
     {
         var startUtc = OwnerLedgerTimestamps.ToUtc(start);
         var endUtc = OwnerLedgerTimestamps.ToUtc(end);
@@ -156,8 +182,8 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         return endInclusive ? entries.Where(e => e.PostingDate <= endUtc) : entries.Where(e => e.PostingDate < endUtc);
     }
 
-    private IQueryable<CurrencyAccountEntry> OwnerEntries(int userId) => context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId && e.CurrencyId != null);
+    private IQueryable<CashEntry> OwnerEntries(int userId) => context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId);
 
-    private static IQueryable<OwnerLedgerPosition> Positions(IQueryable<CurrencyAccountEntry> entries) =>
-        entries.GroupBy(e => e.CurrencyId!.Value).Select(g => new OwnerLedgerPosition(g.Key, g.Sum(e => e.ValueChange), g.Max(e => e.PostingDate)));
+    private static IQueryable<OwnerLedgerPosition> Positions(IQueryable<CashEntry> entries) =>
+        entries.GroupBy(e => e.CurrencyId).Select(g => new OwnerLedgerPosition(g.Key, g.Sum(e => e.ValueChange), g.Max(e => e.PostingDate)));
 }

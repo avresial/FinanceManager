@@ -1,8 +1,8 @@
-using FinanceManager.Application.FinancialAccounts.Bond.Details;
-using FinanceManager.Domain.FinancialAccounts.Bond.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Services;
+using FinanceManager.Application.Transactions.Bonds.Details;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Shared;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Moq;
 
@@ -28,7 +28,6 @@ public class BondUnrealizedGainLossCalculatorTests
         var result = await _calculator.CalculateAsync(position, details, DefaultCurrency.PLN, _asOf);
 
         Assert.NotNull(result);
-        Assert.Null(result.AccountId);
         Assert.Equal("Bonds", result.AccountName);
         Assert.Equal("5", result.InstrumentId);
         Assert.Equal(10m, result.Quantity);

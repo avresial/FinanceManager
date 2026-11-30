@@ -1,10 +1,7 @@
 using FinanceManager.Components.Features.Dashboard.Models;
-using FinanceManager.Components.Features.FinancialAccounts.HttpClients;
+using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
-using FinanceManager.Domain.FinancialAccounts.Bond.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Shared.Entities;
 using System.Globalization;
 using System.Net.Http.Json;
 
@@ -18,6 +15,9 @@ public class TransactionLogHttpClient(HttpClient httpClient)
         var result = await httpClient.GetFromJsonAsync<List<TransactionLogEntryDto>>(endpoint);
         return result ?? [];
     }
+
+    public async Task<bool> HasAnyTransactions(int userId, CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<bool>($"api/TransactionLog/Exists/{userId}", cancellationToken);
 
     public async Task<List<string>> GetCurrencies(int userId, CancellationToken cancellationToken = default) =>
         await httpClient.GetFromJsonAsync<List<string>>($"api/TransactionLog/Currencies/{userId}", cancellationToken) ?? [];
@@ -33,7 +33,7 @@ public class TransactionLogHttpClient(HttpClient httpClient)
         var items = page.Items.Select<TransactionLogItemDto, TransactionHistoryItem>(item => item switch
         {
             CurrencyTransactionLogItemDto e => new CurrencyTransactionHistoryItem(
-                e.Currency ?? string.Empty, new(e.LegacyAccountId, e.EntryId, e.PostingDate, 0, e.ValueChange)
+                e.Currency ?? string.Empty, new(e.EntryId, e.PostingDate, e.ValueChange)
                 {
                     Description = e.Description,
                     ContractorDetails = e.ContractorDetails,
@@ -41,7 +41,7 @@ public class TransactionLogHttpClient(HttpClient httpClient)
                     Labels = [.. e.Labels.Select(FinancialLabelMapping.ToDomain)]
                 }),
             BondTransactionLogItemDto e => new BondTransactionHistoryItem(
-                new(e.LegacyAccountId, e.EntryId, e.PostingDate, 0, e.ValueChange, e.BondDetailsId)
+                new(e.EntryId, e.PostingDate, e.ValueChange, e.BondDetailsId)
                 {
                     Description = e.Description,
                     Labels = [.. e.Labels.Select(FinancialLabelMapping.ToDomain)]

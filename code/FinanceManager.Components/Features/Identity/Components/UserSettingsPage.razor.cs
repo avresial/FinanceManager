@@ -1,10 +1,10 @@
 using FinanceManager.Application.Identity.Users;
-using FinanceManager.Components.Features.FinancialAccounts.HttpClients;
+using FinanceManager.Components.Features.Assets.HttpClients;
+using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Identity.HttpClients;
 using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Domain.Assets.Dtos;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Shared.Services;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.GiftCodes;
 using FinanceManager.Domain.Identity.Services;
@@ -57,7 +57,7 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
     [Inject] public required IUserService UserService { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required CurrencyHttpClient CurrencyHttpClient { get; set; }
-    [Inject] public required InvestmentTransactionHttpClient InvestmentTransactionHttpClient { get; set; }
+    [Inject] public required InstrumentSearchHttpClient InstrumentSearchHttpClient { get; set; }
     [Inject] public required UserSettingsService UserSettingsService { get; set; }
     [Inject] public required GiftCodeHttpClient GiftCodeHttpClient { get; set; }
     [Inject] public required NavigationManager NavigationManager { get; set; }
@@ -360,7 +360,7 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(value)) return [];
-        return await InvestmentTransactionHttpClient.SearchListingsAsync(
+        return await InstrumentSearchHttpClient.SearchListingsAsync(
             value,
             cancellationToken: cancellationToken);
     }
@@ -395,5 +395,4 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
             return Color.Error;
         return Color.Primary;
     }
-
 }

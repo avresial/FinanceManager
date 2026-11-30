@@ -1,13 +1,12 @@
-using FinanceManager.Application.FinancialAccounts.Bond.Assets;
-using FinanceManager.Application.FinancialAccounts.Bond.Details;
-using FinanceManager.Application.FinancialAccounts.Bond.Valuation;
-using FinanceManager.Domain.FinancialAccounts.Bond.Entities;
-using FinanceManager.Domain.FinancialAccounts.Bond.Repositories;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Entities;
-using FinanceManager.Domain.FinancialAccounts.Currencies.Services;
-using FinanceManager.Domain.FinancialAccounts.Investments.Entities;
-using FinanceManager.Domain.FinancialAccounts.Shared.Repositories;
+using FinanceManager.Application.MoneyFlow.Assets;
+using FinanceManager.Application.Transactions.Bonds.Details;
+using FinanceManager.Application.Transactions.Bonds.Valuation;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Shared;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Repositories;
+using FinanceManager.Domain.Transactions.Investments.Entities;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
@@ -41,7 +40,6 @@ public class AssetsServiceBondTests
         var distribution = await _service.GetEndAssetsDistribution(1, DefaultCurrency.PLN, _day.AddHours(12), TestContext.Current.CancellationToken);
 
         Assert.Equal([("Bond 1", 12m), ("Bond 2", 5m)], distribution.PerAccount.Select(x => (x.Name, x.Value)));
-        Assert.All(distribution.PerAccount, x => Assert.Null(x.AccountId));
         // Bond values stay in the bond's own currency, and the row says which class it is.
         Assert.All(distribution.PerAccount, x => Assert.Equal(("Bond", "PLN"), (x.Kind, x.CurrencyCode)));
         var total = Assert.Single(distribution.PerType);
@@ -144,8 +142,6 @@ public class AssetsServiceBondTests
         var owner = Assert.Single(await _service.GetUnrealizedGainLossPerAccount(-8, DefaultCurrency.PLN, _day.AddHours(12)));
 
         Assert.Equal([("Bond 1", 12m), ("Bond 2", 5m)], instruments.Select(x => (x.InstrumentName, x.Quantity)));
-        Assert.All(instruments, x => Assert.Null(x.AccountId));
-        Assert.Null(owner.AccountId);
         Assert.Equal("Bonds", owner.AccountName);
         Assert.Equal(17m, owner.CostBasis);
         Assert.Equal(17m, owner.CurrentValue);
