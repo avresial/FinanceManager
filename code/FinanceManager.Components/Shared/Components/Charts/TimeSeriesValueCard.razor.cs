@@ -30,6 +30,10 @@ public partial class TimeSeriesValueCard
     private ApexChart<TimeSeriesModel>? _drawnChart;
     private List<(string Name, string Color, DateTime DateTime, decimal Value)> _drawnPoints = [];
 
+    // What the card shows: the headline, the chart series, the axis and the tooltip all read this one
+    // series, so they cannot disagree on sign. Debt is stored as a negative balance and is shown owed (positive).
+    private IReadOnlyList<TimeSeriesModel> _plotted = [];
+
     /// <summary>Card title shown top-left (e.g. "Assets value over time").</summary>
     /// <summary>Extra attributes (such as <c>data-testid</c>) put on the card element.</summary>
     [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? AdditionalAttributes { get; set; }
@@ -40,10 +44,6 @@ public partial class TimeSeriesValueCard
     /// stored (negative) balances; the card plots and prints them as positive amounts.
     /// </summary>
     [Parameter] public IReadOnlyList<TimeSeriesModel> Data { get; set; } = [];
-
-    // What the card shows: the headline, the chart series, the axis and the tooltip all read this one
-    // series, so they cannot disagree on sign. Debt is stored as a negative balance and is shown owed (positive).
-    private IReadOnlyList<TimeSeriesModel> _plotted = [];
 
     [Parameter] public IReadOnlyList<TimeSeriesOverlay> Overlays { get; set; } = [];
     [Parameter] public decimal? DeltaBaseline { get; set; }
@@ -73,7 +73,7 @@ public partial class TimeSeriesValueCard
     /// positive amount owed in the headline, chart, axis and tooltip. The delta chip then
     /// describes the debt in plain terms ("Debt [down arrow] 400.00 PLN"): the arrow follows the debt amount
     /// (a balance moving toward zero is debt going down) and the colour follows good/bad (less debt
-    /// is green).
+    /// is green). Only <see cref="Data"/> is flipped; <see cref="SummaryValue"/> and <see cref="Overlays"/> are shown as given.
     /// </summary>
     [Parameter] public bool IsDebt { get; set; }
 
