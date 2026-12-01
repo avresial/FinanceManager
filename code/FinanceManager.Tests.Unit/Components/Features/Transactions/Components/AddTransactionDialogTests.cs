@@ -167,6 +167,8 @@ public class AddTransactionDialogTests
         await Select(cut, "Dividend");
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<MudSelect<long>>(), s => s.Instance.Label == "Holding"));
 
+        var datePicker = cut.FindComponent<MudDatePicker>();
+        await cut.InvokeAsync(() => datePicker.Instance.DateChanged.InvokeAsync(new DateTime(2026, 9, 15)));
         var cashField = cut.FindComponents<MudNumericField<decimal?>>().Single(f => f.Instance.Label == "Cash received");
         await cut.InvokeAsync(() => cashField.Instance.ValueChanged.InvokeAsync(125.50m));
         var notesField = cut.FindComponents<MudTextField<string>>().Single(f => f.Instance.Label == "Notes (optional)");
@@ -180,12 +182,54 @@ public class AddTransactionDialogTests
         var payload = JsonSerializer.Deserialize<DividendPaymentRequest>(post.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.NotNull(payload);
         Assert.Equal(42, payload!.AssetListingId);
+        Assert.Equal(new DateOnly(2026, 9, 15), payload.PaymentDate);
         Assert.Equal(125.50m, payload.Amount);
         Assert.Equal("USD", payload.Currency);
         Assert.Equal("Quarterly payout", payload.Notes);
         Assert.Contains(snackbar.ShownSnackbars, s => s.Message == "Dividend recorded.");
         Assert.Equal(1, saved);
         Assert.False(visible);
+    }
+
+    [Fact]
+    public async Task PressingEscapeMidDividendSave_DoesNotCloseOrAbort_AndCompletesSave()
+    {
+        var postStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var postResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var postCancelled = false;
+        using var handler = new DelayedDividendSaveHandler(postStarted, postResponse, () => postCancelled = true);
+        await using var context = CreateContext(handler);
+        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var saved = 0;
+        bool? visible = null;
+        var cut = context.Render<AddTransactionDialog>(p => p
+            .Add(x => x.Visible, true)
+            .Add(x => x.InitialKind, AddTransactionKind.Dividend)
+            .Add(x => x.OnSaved, () => saved++)
+            .Add(x => x.VisibleChanged, value => visible = value));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<MudSelect<long>>(), s => s.Instance.Label == "Holding"));
+
+        var cashField = cut.FindComponents<MudNumericField<decimal?>>().Single(f => f.Instance.Label == "Cash received");
+        await cut.InvokeAsync(() => cashField.Instance.ValueChanged.InvokeAsync(50m));
+
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+        await postStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+
+        Assert.True(cut.FindComponent<MudToggleGroup<AddTransactionKind>>().Instance.Disabled);
+        await cut.Find("[data-testid=add-transaction-dialog]").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        Assert.Null(visible);
+        Assert.Single(cut.FindComponents<DividendPaymentFormBody>());
+        Assert.False(postCancelled);
+
+        postResponse.SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(701L) });
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(1, saved);
+            Assert.False(visible);
+        });
+        Assert.False(postCancelled);
+        Assert.Contains(snackbar.ShownSnackbars, s => s.Message == "Dividend recorded.");
     }
 
     [Fact]
@@ -224,12 +268,14 @@ public class AddTransactionDialogTests
     private static Task Select(IRenderedComponent<AddTransactionDialog> cut, string text) =>
         cut.InvokeAsync(() => cut.FindComponents<MudToggleItem<AddTransactionKind>>().Single(item => item.Instance.Text == text).Find("button, .mud-toggle-item").Click());
 
-    private static BunitContext CreateContext(RecordingHttpHandler? handler = null)
+    private static BunitContext CreateContext(HttpMessageHandler? handler = null)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
-        var http = (handler ?? RecordingHttpHandler.ForEntryForms()).CreateClient();
+        var http = handler is null
+            ? RecordingHttpHandler.ForEntryForms().CreateClient()
+            : new HttpClient(handler, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") };
         context.Services.AddSingleton(new CurrencyHttpClient(http));
         context.Services.AddSingleton(new FinancialLabelHttpClient(http));
         context.Services.AddSingleton(new BondDetailsHttpClient(http));
@@ -244,5 +290,27 @@ public class AddTransactionDialogTests
         context.Services.AddSingleton(settings.Object);
         context.Services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
         return context;
+    }
+
+    private sealed class DelayedDividendSaveHandler(
+        TaskCompletionSource postStarted,
+        TaskCompletionSource<HttpResponseMessage> postResponse,
+        Action onPostCancelled) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/api/Currency/GetAll")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new List<Currency> { DefaultCurrency.PLN, DefaultCurrency.USD }) };
+            if (path == "/api/dividends/holdings")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new DividendHoldingOption(42, "Vanguard FTSE All-World", "VWCE", "XLON", "USD") }) };
+            if (path == "/api/dividends" && request.Method == HttpMethod.Post)
+            {
+                using var registration = cancellationToken.Register(onPostCancelled);
+                postStarted.TrySetResult();
+                return await postResponse.Task.WaitAsync(cancellationToken);
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<int>()) };
+        }
     }
 }

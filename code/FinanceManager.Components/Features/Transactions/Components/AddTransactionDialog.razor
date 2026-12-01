@@ -6,6 +6,7 @@
         <MudText Typo="Typo.h6" Class="mb-3">Add transaction</MudText>
         <div class="fm-view-toggle fm-view-toggle--block mb-4">
             <MudToggleGroup T="AddTransactionKind" Value="_kind" ValueChanged="OnKindChanged"
+                            Disabled="_isSaving"
                             SelectionMode="SelectionMode.SingleSelection" Size="Size.Small" Color="Color.Default"
                             aria-label="Transaction kind" data-testid="add-transaction-kind">
                 <MudToggleItem Value="AddTransactionKind.Cash" Text="Cash" />
@@ -24,7 +25,9 @@
                 <InvestmentTransactionFormBody @key="_kind" OnSaved="OnEntrySavedAsync" OnCancel="CloseAsync" />
                 break;
             case AddTransactionKind.Dividend:
-                <DividendPaymentFormBody @key="_kind" DefaultCurrency="@DefaultCurrencyCode" OnSaved="OnEntrySavedAsync" OnCancel="CloseAsync" />
+                <DividendPaymentFormBody @key="_kind" DefaultCurrency="@DefaultCurrencyCode"
+                                         OnSaved="OnEntrySavedAsync" OnCancel="CloseAsync"
+                                         IsSavingChanged="OnSavingChanged" />
                 break;
             default:
                 <AddCurrencyEntry @key="_kind" ActionCompleted="CloseAsync" />

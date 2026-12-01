@@ -76,12 +76,8 @@ public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
         _loadError = null;
         try
         {
-            var holdingsTask = Holdings is not null
-                ? Task.FromResult<IReadOnlyList<DividendHoldingOption>>(Holdings)
-                : DividendPaymentHttpClient.GetHoldingsAsync(ct);
-            var currenciesTask = AvailableCurrencies is not null
-                ? Task.FromResult<IReadOnlyList<string>>(AvailableCurrencies)
-                : LoadCurrenciesAsync(ct);
+            var holdingsTask = DividendPaymentHttpClient.GetHoldingsAsync(ct);
+            var currenciesTask = LoadCurrenciesAsync(ct);
 
             await Task.WhenAll(holdingsTask, currenciesTask);
             if (ct.IsCancellationRequested || !_lookupGate.IsCurrent(version)) return;
@@ -173,6 +169,7 @@ public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
         if (!CanSave) return;
         var ct = _lifetime.Token;
         var creating = Payment is null;
+        var saved = false;
         await SetSavingAsync(true);
         _formError = null;
         try
@@ -190,8 +187,7 @@ public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
             if (ct.IsCancellationRequested) return;
 
             Snackbar.Add(creating ? "Dividend recorded." : "Dividend updated.", Severity.Success);
-            await SetSavingAsync(false);
-            await OnSaved.InvokeAsync();
+            saved = true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (HttpRequestException ex)
@@ -205,13 +201,16 @@ public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
         catch (Exception)
         {
             if (!ct.IsCancellationRequested)
-                _formError = "Could not confirm the save. Refresh the history before retrying.";
+                _formError = "Could not confirm the save. Check the Dividend income card on Assets before retrying.";
         }
         finally
         {
             if (!ct.IsCancellationRequested)
                 await SetSavingAsync(false);
         }
+
+        if (saved && !ct.IsCancellationRequested)
+            await OnSaved.InvokeAsync();
     }
 
     private async Task SetSavingAsync(bool saving)

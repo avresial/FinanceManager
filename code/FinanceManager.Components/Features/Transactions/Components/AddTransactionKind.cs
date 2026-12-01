@@ -6,8 +6,8 @@ namespace FinanceManager.Components.Features.Transactions.Components;
 /// </summary>
 public enum AddTransactionKind
 {
-    Cash = 0,
-    Bond = 1,
-    Investment = 2,
-    Dividend = 3
+    Cash,
+    Bond,
+    Investment,
+    Dividend
 }

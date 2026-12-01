@@ -10,6 +10,7 @@ public partial class AddTransactionDialog : ComponentBase
     private AddTransactionKind _kind = AddTransactionKind.Cash;
     private bool _wasVisible;
     private bool _focusPending;
+    private bool _isSaving;
     private ElementReference _dialogBody;
 
     [Inject] public required ISettingsService SettingsService { get; set; }
@@ -26,13 +27,14 @@ public partial class AddTransactionDialog : ComponentBase
     /// </summary>
     [Parameter] public EventCallback OnSaved { get; set; }
 
-    private string DefaultCurrencyCode => SettingsService.GetCurrency()?.ShortName ?? string.Empty;
+    private string DefaultCurrencyCode => SettingsService.GetCurrency().ShortName;
 
     protected override void OnParametersSet()
     {
         if (Visible && !_wasVisible)
         {
             _kind = InitialKind;
+            _isSaving = false;
             _focusPending = true;
         }
         _wasVisible = Visible;
@@ -53,11 +55,16 @@ public partial class AddTransactionDialog : ComponentBase
         }
     }
 
-    private Task OnKeyDown(KeyboardEventArgs args) => args.Key == "Escape" ? CloseAsync() : Task.CompletedTask;
+    private Task OnKeyDown(KeyboardEventArgs args) => args.Key == "Escape" && !_isSaving ? CloseAsync() : Task.CompletedTask;
 
-    private void OnKindChanged(AddTransactionKind kind) => _kind = kind;
+    private void OnKindChanged(AddTransactionKind kind)
+    {
+        if (!_isSaving) _kind = kind;
+    }
 
-    private Task CloseAsync() => VisibleChanged.InvokeAsync(false);
+    private void OnSavingChanged(bool saving) => _isSaving = saving;
+
+    private Task CloseAsync() => _isSaving ? Task.CompletedTask : VisibleChanged.InvokeAsync(false);
 
     private async Task OnEntrySavedAsync()
     {
