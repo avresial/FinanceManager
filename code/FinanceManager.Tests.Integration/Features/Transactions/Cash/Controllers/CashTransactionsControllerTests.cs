@@ -401,6 +401,8 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         var conflict = Assert.Single(actionable);
         Assert.Equal("surplus on the same day", conflict.Conflict.ImportEntry!.Description);
         Assert.Null(conflict.Conflict.ExistingEntry);
+        Assert.Equal(0, conflict.Conflict.ExistingMatchCount);
+        Assert.Null(conflict.Conflict.MatchedExistingEntry);
 
         // Another owner never sees the job; an unknown conflict id is rejected.
         Authorize("other", _other, UserRole.User);
@@ -436,6 +438,9 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         using var start = await Client.PostAsJsonAsync($"{_route}/import?currencyId={_pln}", rows, ct);
         var jobId = (await start.Content.ReadFromJsonAsync<CurrencyImportJobStartResponseDto>(ct))!.JobId;
         var conflict = Assert.Single((await WaitForJob(jobId, ct)).Conflicts, c => !c.Conflict.IsExactMatch);
+        Assert.Equal(1, conflict.Conflict.ExistingMatchCount);
+        Assert.NotNull(conflict.Conflict.MatchedExistingEntry);
+        Assert.Equal(10m, conflict.Conflict.MatchedExistingEntry.ValueChange);
         var request = new CurrencyImportResolveConflictsRequestDto { JobId = jobId, Decisions = [new(conflict.ConflictId, PickImported: true, PickExisting: false)] };
 
         // The plan limit is rechecked for the approved addition: refused, nothing saved, the decision stays open.
@@ -487,6 +492,9 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         using var start = await Client.PostAsJsonAsync($"{_route}/import?currencyId={currencyId}", rows, ct);
         var jobId = (await start.Content.ReadFromJsonAsync<CurrencyImportJobStartResponseDto>(ct))!.JobId;
         var conflict = Assert.Single((await WaitForJob(jobId, ct)).Conflicts, c => !c.Conflict.IsExactMatch);
+        Assert.Equal(1, conflict.Conflict.ExistingMatchCount);
+        Assert.NotNull(conflict.Conflict.MatchedExistingEntry);
+        Assert.Equal(10m, conflict.Conflict.MatchedExistingEntry.ValueChange);
         return (jobId, conflict.ConflictId);
     }
 

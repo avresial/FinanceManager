@@ -123,8 +123,39 @@ public partial class CurrencyEntryConflictResolver
         StateHasChanged();
     }
 
+    private static List<SurplusMatchSummary> GetSurplusMatches(DayGroup day)
+    {
+        var existingKeys = day.Conflicts
+            .Where(c => c.Conflict.ExistingEntry is not null)
+            .Select(c => (TruncateToSecond(c.Conflict.ExistingEntry!.PostingDate), c.Conflict.ExistingEntry.ValueChange))
+            .ToHashSet();
+
+        return day.Conflicts
+            .Where(c => c.Conflict.ExistingEntry is null &&
+                        c.Conflict.ExistingMatchCount > 0 &&
+                        (c.Conflict.MatchedExistingEntry is not null || c.Conflict.ImportEntry is not null))
+            .Select(c =>
+            {
+                var matched = c.Conflict.MatchedExistingEntry;
+                var postingDate = matched?.PostingDate ?? c.Conflict.ImportEntry!.PostingDate;
+                var valueChange = matched?.ValueChange ?? c.Conflict.ImportEntry!.ValueChange;
+                return new SurplusMatchSummary(postingDate, valueChange, c.Conflict.ExistingMatchCount);
+            })
+            .Where(m => !existingKeys.Contains((TruncateToSecond(m.PostingDate), m.ValueChange)))
+            .GroupBy(m => (TruncateToSecond(m.PostingDate), m.ValueChange))
+            .Select(g => g.First())
+            .ToList();
+    }
+
+    private static string FormatRecordedCount(int count) =>
+        count == 1 ? "1 identical entry already recorded" : $"{count} identical entries already recorded";
+
+    private static DateTime TruncateToSecond(DateTime d) =>
+        new(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second);
+
     public enum ResolveChoice { Imported, Existing }
 
     private sealed record ResolverConflict(ImportConflict Conflict, string ConflictId);
     private sealed record DayGroup(DateTime Date, List<ResolverConflict> Conflicts);
+    private sealed record SurplusMatchSummary(DateTime PostingDate, decimal ValueChange, int Count);
 }

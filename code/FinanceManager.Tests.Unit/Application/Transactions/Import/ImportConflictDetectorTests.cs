@@ -8,14 +8,16 @@ public class ImportConflictDetectorTests
     private record Row(int Key, string Label);
 
     [Fact]
-    public void GetImportsMissingFromExisting_ReportsTheTrailingSurplus_EachWithItsOwnMetadata()
+    public void GetImportsMissingFromExisting_ReportsTheTrailingSurplus_WithExistingMatchCountAndSample()
     {
         Row[] imports = [new(1, "a"), new(1, "b"), new(1, "c"), new(2, "d")];
         Row[] existing = [new(1, "x")];
 
         var surplus = ImportConflictDetector.GetImportsMissingFromExisting(imports, existing, i => i.Key, e => e.Key).ToList();
 
-        Assert.Equal(["b", "c", "d"], surplus.Select(x => x.Label));
+        Assert.Equal(["b", "c", "d"], surplus.Select(x => x.Import.Label));
+        Assert.Equal([1, 1, 0], surplus.Select(x => x.ExistingMatchCount));
+        Assert.Equal(["x", "x", null], surplus.Select(x => x.ExistingSample?.Label));
     }
 
     [Fact]

@@ -26,9 +26,10 @@ public static class ImportConflictDetector
         }
     }
 
-    // Imports whose key occurs more often in the import set than in existing entries.
+    // Imports whose key occurs more often in the import set than in existing entries, paired with
+    // how many matching existing entries are already recorded (and one sample when count > 0).
     // The surplus is the trailing imports of the group, so each one keeps its own description and contractor.
-    public static IEnumerable<TImport> GetImportsMissingFromExisting<TImport, TExisting, TKey>(
+    public static IEnumerable<(TImport Import, int ExistingMatchCount, TExisting? ExistingSample)> GetImportsMissingFromExisting<TImport, TExisting, TKey>(
         IReadOnlyCollection<TImport> imports,
         IReadOnlyCollection<TExisting> existing,
         Func<TImport, TKey> importKey,
@@ -37,10 +38,11 @@ public static class ImportConflictDetector
         foreach (var group in imports.GroupBy(importKey))
         {
             var importItems = group.ToList();
-            var matchingExistingCount = existing.Count(e => EqualityComparer<TKey>.Default.Equals(existingKey(e), group.Key));
+            var matchingExisting = existing.Where(e => EqualityComparer<TKey>.Default.Equals(existingKey(e), group.Key)).ToList();
+            var sample = matchingExisting.Count > 0 ? matchingExisting[0] : default;
 
-            for (int i = matchingExistingCount; i < importItems.Count; i++)
-                yield return importItems[i];
+            for (int i = matchingExisting.Count; i < importItems.Count; i++)
+                yield return (importItems[i], matchingExisting.Count, sample);
         }
     }
 

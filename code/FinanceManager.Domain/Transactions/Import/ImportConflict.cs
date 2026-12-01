@@ -3,7 +3,13 @@ using FinanceManager.Domain.Transactions.Cash.Imports;
 
 namespace FinanceManager.Domain.Transactions.Import;
 
-public record ImportConflict(CurrencyEntryImport? ImportEntry, CashEntry? ExistingEntry, string Reason, string? ConflictId = null)
+public record ImportConflict(
+    CurrencyEntryImport? ImportEntry,
+    CashEntry? ExistingEntry,
+    string Reason,
+    string? ConflictId = null,
+    int ExistingMatchCount = 0,
+    CashEntry? MatchedExistingEntry = null)
 {
     // Posting dates are stored/compared at second precision across the app. Truncating
     // both sides keeps legacy fractional-second DB entries comparable with second-precision

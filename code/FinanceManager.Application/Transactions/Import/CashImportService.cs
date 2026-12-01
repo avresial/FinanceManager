@@ -71,7 +71,12 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
             {
                 var dailyConflicts = new List<ImportConflict>();
                 dailyConflicts.AddRange(exactMatches.Select(x => new ImportConflict(x.Import, x.Existing, "Exact match")));
-                dailyConflicts.AddRange(importsOnly.Select(x => new ImportConflict(x, null, "Import not found in existing")));
+                dailyConflicts.AddRange(importsOnly.Select(x => new ImportConflict(
+                    x.Import,
+                    null,
+                    "Import not found in existing",
+                    ExistingMatchCount: x.ExistingMatchCount,
+                    MatchedExistingEntry: x.ExistingSample)));
 
                 conflicts.AddRange(dailyConflicts);
 

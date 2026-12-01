@@ -144,7 +144,36 @@ public partial class BondEntryConflictResolver
     public string GetBondName(int bondDetailsId) =>
         _bondNamesById.TryGetValue(bondDetailsId, out var name) ? name : $"Bond #{bondDetailsId}";
 
+    private static List<SurplusMatchSummary> GetSurplusMatches(DayGroup day)
+    {
+        var existingKeys = day.Conflicts
+            .Where(c => c.ExistingEntry is not null)
+            .Select(c => (Truncate(c.ExistingEntry!.PostingDate), c.ExistingEntry.ValueChange, c.ExistingEntry.BondDetailsId))
+            .ToHashSet();
+
+        return day.Conflicts
+            .Where(c => c.ExistingEntry is null &&
+                        c.ExistingMatchCount > 0 &&
+                        (c.MatchedExistingEntry is not null || c.ImportEntry is not null))
+            .Select(c =>
+            {
+                var matched = c.MatchedExistingEntry;
+                var postingDate = matched?.PostingDate ?? c.ImportEntry!.PostingDate;
+                var valueChange = matched?.ValueChange ?? c.ImportEntry!.ValueChange;
+                var bondDetailsId = matched?.BondDetailsId ?? c.ImportEntry!.BondDetailsId;
+                return new SurplusMatchSummary(postingDate, valueChange, bondDetailsId, c.ExistingMatchCount);
+            })
+            .Where(m => !existingKeys.Contains((Truncate(m.PostingDate), m.ValueChange, m.BondDetailsId)))
+            .GroupBy(m => (Truncate(m.PostingDate), m.ValueChange, m.BondDetailsId))
+            .Select(g => g.First())
+            .ToList();
+    }
+
+    private static string FormatRecordedCount(int count) =>
+        count == 1 ? "1 identical entry already recorded" : $"{count} identical entries already recorded";
+
     public enum ResolveChoice { Imported, Existing }
 
     private sealed record DayGroup(DateTime Date, List<BondImportConflict> Conflicts);
+    private sealed record SurplusMatchSummary(DateTime PostingDate, decimal ValueChange, int BondDetailsId, int Count);
 }
