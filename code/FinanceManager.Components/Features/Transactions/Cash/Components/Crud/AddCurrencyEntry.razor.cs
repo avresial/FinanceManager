@@ -1,6 +1,7 @@
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
+using FinanceManager.Components.Features.Transactions.Cash.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Contracts.Transactions.Cash;
 using FinanceManager.Domain.Currencies.Entities;
@@ -34,6 +35,9 @@ public partial class AddCurrencyEntry : ComponentBase
     [Parameter] public RenderFragment? CustomButton { get; set; }
     [Parameter] public EventCallback ActionCompleted { get; set; }
 
+    /// <summary>Opens the form filled in, e.g. with the proceeds of a sale. Read once, when the form loads; the user can still change every field.</summary>
+    [Parameter] public CashEntryPrefill? Prefill { get; set; }
+
     [Inject] public required CashTransactionsHttpClient CashTransactionsHttpClient { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required ILogger<AddCurrencyEntry> Logger { get; set; }
@@ -54,6 +58,20 @@ public partial class AddCurrencyEntry : ComponentBase
         _currencies = [.. (await CurrencyHttpClient.GetAll()).OrderBy(x => x.ShortName)];
         var preferred = SettingsService.GetCurrency();
         _currency = _currencies.FirstOrDefault(x => x.Id == preferred.Id) ?? _currencies.FirstOrDefault() ?? preferred;
+        ApplyPrefill();
+    }
+
+    private void ApplyPrefill()
+    {
+        if (Prefill is null) return;
+
+        _postingDate = Prefill.Date.ToDateTime(TimeOnly.MinValue);
+        Description = Prefill.Description;
+        // An amount in a currency the user cannot pick would be booked in the wrong one, so it is left for them to fill in.
+        if (_currencies.FirstOrDefault(x => string.Equals(x.ShortName, Prefill.CurrencyCode, StringComparison.OrdinalIgnoreCase)) is not Currency currency) return;
+
+        _currency = currency;
+        BalanceChange = Prefill.Amount;
     }
 
     public async Task Add()

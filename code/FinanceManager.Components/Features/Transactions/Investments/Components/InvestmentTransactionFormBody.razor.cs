@@ -21,6 +21,9 @@ public partial class InvestmentTransactionFormBody : ComponentBase
 
     [Parameter] public InvestmentTransactionDto? Transaction { get; set; }
     [Parameter] public EventCallback OnSaved { get; set; }
+
+    /// <summary>Raised with the trade the server created, before <see cref="OnSaved"/>. Not raised for an edit or a failed save.</summary>
+    [Parameter] public EventCallback<InvestmentTransactionDto> OnAdded { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
 
     [Inject] public required InstrumentSearchHttpClient InstrumentSearch { get; set; }
@@ -346,6 +349,8 @@ public partial class InvestmentTransactionFormBody : ComponentBase
                     Snackbar.Add(_unpricedInstrumentAddedMessage, Severity.Info);
                 else
                     Snackbar.Add("Transaction added.", Severity.Success);
+
+                await OnAdded.InvokeAsync(added);
             }
 
             await OnSaved.InvokeAsync();
