@@ -35,7 +35,9 @@ public static class DistributionSlices
         {
             var rest = sorted.Skip(MaxNamedSlices).ToList();
             var otherValue = rest.Sum(x => x.Value);
-            slices.Add(new DistributionSlice(OtherName, otherValue, Percent(otherValue, total), ColorsProvider.OtherColor, rest));
+            // Without a conversion the grouped items keep their own currency, so "Other" is in it too when they all share one.
+            var otherCurrency = rest.Select(x => x.CurrencyCode).Distinct().ToList() is [string shared] ? shared : null;
+            slices.Add(new DistributionSlice(OtherName, otherValue, Percent(otherValue, total), ColorsProvider.OtherColor, rest, otherCurrency));
         }
 
         return slices;

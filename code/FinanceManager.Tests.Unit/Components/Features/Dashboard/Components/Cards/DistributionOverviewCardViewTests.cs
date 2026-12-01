@@ -385,6 +385,66 @@ public class DistributionOverviewCardViewTests
     }
 
     [Fact]
+    public async Task LiabilitiesCurrencyView_LabelsASingleForeignCurrencyTotalInThatCurrency()
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<LiabilitiesDistributionOverviewCardView>(p => p
+            .Add(x => x.TypeData, [new("Cash", 500m)])
+            .Add(x => x.AccountData, [new("USD", 500m) { CurrencyCode = "USD" }]));
+
+        cut.FindAll("button").Single(x => x.TextContent.Contains("Currency")).Click();
+
+        cut.WaitForAssertion(() => AssertLegendLabelCurrency(cut, "500[.,]00 USD"), TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task AssetsHoldingsView_LabelsASingleForeignCurrencyTotalInThatCurrency()
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<AssetsDistributionOverviewCardView>(p => p
+            .Add(x => x.TypeData, [new("Cash", 500m)])
+            .Add(x => x.WalletData, [new("USD", 500m) { Kind = "Cash", CurrencyCode = "USD" }]));
+
+        cut.FindAll("button").Single(x => x.TextContent.Contains("Holdings")).Click();
+
+        cut.WaitForAssertion(() => AssertLegendLabelCurrency(cut, "500[.,]00 USD"), TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task LiabilitiesCurrencyView_ShowsTheSharedForeignCurrencyOnTheDonutTotalAndOtherRow()
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<LiabilitiesDistributionOverviewCardView>(p => p
+            .Add(x => x.TypeData, [new("Cash", 800m)])
+            .Add(x => x.AccountData,
+            [
+                new("Cash", 300m) { Kind = "Cash", CurrencyCode = "USD" },
+                new("Bond A", 200m) { Kind = "Bond", CurrencyCode = "USD" },
+                new("Bond B", 100m) { Kind = "Bond", CurrencyCode = "USD" },
+                new("Bond C", 90m) { Kind = "Bond", CurrencyCode = "USD" },
+                new("Bond D", 50m) { Kind = "Bond", CurrencyCode = "USD" },
+                new("Bond E", 40m) { Kind = "Bond", CurrencyCode = "USD" },
+                new("Bond F", 20m) { Kind = "Bond", CurrencyCode = "USD" },
+            ]));
+
+        cut.FindAll("button").Single(x => x.TextContent.Contains("Currency")).Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            AssertLegendLabelCurrency(cut, "800[.,]00 USD");
+            Assert.Matches("800[.,]00 USD", cut.Find(".fm-distribution-total-value").TextContent.Replace("\u00A0", " "));
+            Assert.Matches("60[.,]00 USD", cut.Find(".fm-distribution-row--other .fm-legend-amt").TextContent.Replace("\u00A0", " "));
+        }, TimeSpan.FromSeconds(3));
+    }
+
+    private static void AssertLegendLabelCurrency(IRenderedComponent<IComponent> cut, string expectedTotalPattern)
+    {
+        var label = cut.Find("[data-testid=distribution-legend]").GetAttribute("aria-label")!.Replace("\u00A0", " ");
+        Assert.Matches(expectedTotalPattern, label);
+        Assert.DoesNotContain("PLN", label);
+    }
+
+    [Fact]
     public async Task Liabilities_CurrencyToggle_SwitchesBetweenFigureAndChart()
     {
         await using var context = CreateContext();
