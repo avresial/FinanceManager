@@ -6,10 +6,19 @@
                 <FocusOnNavigate RouteData="@routeData" Selector="h1" />
             </Found>
             <NotFound>
-                <PageTitle>Not found</PageTitle>
-                <LayoutView Layout="@typeof(MainLayout)">
-                    <p role="alert">Sorry, there's nothing at this address.</p>
-                </LayoutView>
+                <PageTitle>Page not found</PageTitle>
+                <AuthorizeView>
+                    <Authorized>
+                        <LayoutView Layout="@typeof(MainLayout)">
+                            <NotFoundPage />
+                        </LayoutView>
+                    </Authorized>
+                    <NotAuthorized>
+                        <LayoutView Layout="@typeof(NoNavbarLayout)">
+                            <NotFoundPage />
+                        </LayoutView>
+                    </NotAuthorized>
+                </AuthorizeView>
             </NotFound>
         </Router>
     </CascadingValue>
