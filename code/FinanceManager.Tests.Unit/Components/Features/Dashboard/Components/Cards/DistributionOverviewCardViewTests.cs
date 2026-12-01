@@ -258,6 +258,8 @@ public class DistributionOverviewCardViewTests
             Assert.Empty(cut.FindAll(".fm-legend-pct"));
             Assert.Empty(cut.FindAll("[data-testid=distribution-total]"));
             Assert.Empty(cut.FindComponents<ApexChart<DistributionSlice>>());
+            // Mixed currencies have no single total, so the screen-reader label names the card only.
+            Assert.DoesNotContain("total", cut.Find("[data-testid=distribution-legend]").GetAttribute("aria-label"));
             // The list starts under the header instead of being centred in the fixed-height card.
             Assert.Contains("fm-distribution-container--top", cut.Find(".fm-distribution-container").ClassList);
         }, TimeSpan.FromSeconds(3));
