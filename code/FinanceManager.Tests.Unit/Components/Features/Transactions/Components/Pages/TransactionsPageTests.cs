@@ -23,8 +23,10 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
+using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -911,6 +913,7 @@ public sealed class TransactionsPageTests
         context.Services.AddSingleton(new CurrencyHttpClient(forms));
         context.Services.AddSingleton(new BondDetailsHttpClient(forms));
         context.Services.AddSingleton(new FinanceManager.Components.Features.Labels.HttpClients.FinancialLabelHttpClient(forms));
+        context.Services.AddSingleton<IDateTimeProvider>(new FakeDateTimeProvider(DateTime.UtcNow));
         context.Services.AddSingleton<TransactionDataSynchronizationService>();
         var settings = new Mock<ISettingsService>();
         settings.Setup(service => service.GetCurrencyAsync()).ReturnsAsync(DefaultCurrency.PLN);

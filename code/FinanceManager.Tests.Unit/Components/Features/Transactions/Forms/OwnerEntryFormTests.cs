@@ -12,14 +12,17 @@ using FinanceManager.Contracts.Transactions.Cash;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
+using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MudBlazor;
 using MudBlazor.Services;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Forms;
 
@@ -27,6 +30,10 @@ namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Forms;
 [Trait("Category", "Unit")]
 public class OwnerEntryFormTests
 {
+    // Mid-afternoon with seconds, well in the past so the not-in-the-future validation never fires: it is neither the old 01:00 default
+    // nor a midnight that hides a wrong time or a date shift.
+    private static readonly DateTime _now = new(2026, 3, 15, 14, 37, 45, DateTimeKind.Utc);
+    private static readonly Regex _postingDateWithOffset = new("\"postingDate\":\"[^\"]+(Z|[+-]\\d\\d:\\d\\d)\"", RegexOptions.IgnoreCase);
     private static readonly JsonSerializerOptions _web = new(JsonSerializerDefaults.Web);
     private static readonly FinancialLabel _food = new() { Id = 5, Name = "Food" };
     private static readonly BondDetails _bond = new() { Id = 3, Name = "EDO1234", Type = default, Currency = DefaultCurrency.PLN };
@@ -53,7 +60,90 @@ public class OwnerEntryFormTests
         var body = JsonSerializer.Deserialize<CreateCashEntryRequest>(request.Body, _web)!;
         Assert.Equal((DefaultCurrency.USD.Id, -12.5m, "Lunch"), (body.CurrencyId, body.ValueChange, body.Description));
         Assert.Equal([5], body.LabelIds);
-        Assert.Equal(DateTime.Today, body.PostingDate);
+        Assert.Equal(_now.ToLocalTime().Date, body.PostingDate.ToLocalTime());
+    }
+
+    [Fact]
+    public async Task AddCash_DefaultsToTheLocalNow_TruncatedToTheMinute()
+    {
+        await using var context = CreateContext(RecordingHttpHandler.ForEntryForms([_food], saved: CashItem()));
+
+        var cut = context.Render<AddCurrencyEntry>();
+
+        var expected = _now.ToLocalTime();
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("input"), input => input.GetAttribute("value") == expected.ToString("HH:mm")));
+        Assert.Equal(expected.Date, cut.FindComponent<MudDatePicker>().Instance.Date);
+        Assert.Equal(new TimeSpan(expected.Hour, expected.Minute, 0), cut.FindComponent<MudTimePicker>().Instance.Time);
+    }
+
+    [Fact]
+    public async Task AddBond_DefaultsToTheLocalNow_TruncatedToTheMinute()
+    {
+        await using var context = CreateContext(RecordingHttpHandler.ForEntryForms([_food], [_bond], saved: BondItem()));
+
+        var cut = context.Render<AddBondEntry>();
+
+        var expected = _now.ToLocalTime();
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("input"), input => input.GetAttribute("value") == expected.ToString("HH:mm")));
+        Assert.Equal(expected.Date, cut.FindComponent<MudDatePicker>().Instance.Date);
+        Assert.Equal(new TimeSpan(expected.Hour, expected.Minute, 0), cut.FindComponent<MudTimePicker>().Instance.Time);
+    }
+
+    [Fact]
+    public async Task AddCash_PostsTheLocalTimeAsAnInstant_SoTheServerStoresItAsUtc()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms([_food], saved: CashItem());
+        await using var context = CreateContext(handler);
+        var cut = context.Render<AddCurrencyEntry>();
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("input")));
+        await cut.InvokeAsync(() => cut.FindComponent<MudSelect<Currency>>().Instance.ValueChanged.InvokeAsync(DefaultCurrency.PLN));
+        cut.Instance.BalanceChange = -1m;
+        cut.Instance.Description = "Coffee";
+        cut.Render();
+
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").Click());
+
+        var request = Assert.Single(handler.Requests, r => r.PathAndQuery == "/api/transactions/cash");
+        // A timestamp without an offset is read by the server as UTC, which would shift the time by the user's UTC offset.
+        Assert.Matches(_postingDateWithOffset, request.Body);
+        var body = JsonSerializer.Deserialize<CreateCashEntryRequest>(request.Body, _web)!;
+        Assert.Equal(new DateTime(_now.Year, _now.Month, _now.Day, _now.Hour, _now.Minute, 0, DateTimeKind.Utc), body.PostingDate.ToUniversalTime());
+    }
+
+    [Fact]
+    public async Task EditCash_SavedUnchanged_KeepsTheStoredInstant()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms([_food], saved: CashItem());
+        await using var context = CreateContext(handler);
+        var entry = new CashEntry(42, new DateTime(2026, 11, 23, 10, 15, 30, DateTimeKind.Utc), -3m) { Description = "Old", CurrencyId = DefaultCurrency.USD.Id };
+        var cut = context.Render<UpdateCurrencyEntry>(p => p.Add(x => x.CashEntry, entry));
+        cut.WaitForAssertion(() => Assert.Contains("Edit cash entry", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains(DefaultCurrency.USD.ShortName, cut.Find(".mud-typography-subtitle1").TextContent));
+
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Update").Click());
+
+        var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
+        Assert.Matches(_postingDateWithOffset, request.Body);
+        var body = JsonSerializer.Deserialize<UpdateCashEntryRequest>(request.Body, _web)!;
+        Assert.Equal(entry.PostingDate, body.PostingDate.ToUniversalTime());
+    }
+
+    [Fact]
+    public async Task EditBond_SavedUnchanged_KeepsTheStoredInstant()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms([], [_bond], saved: BondItem());
+        await using var context = CreateContext(handler);
+        var entry = new BondEntry(9, new DateTime(2026, 11, 23, 10, 15, 30, DateTimeKind.Utc), 2m, _bond.Id) { Description = "Old" };
+        var cut = context.Render<UpdateBondEntry>(p => p.Add(x => x.BondEntry, entry));
+        cut.WaitForAssertion(() => Assert.Contains("Edit bond entry", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("EDO1234", cut.Markup));
+
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Update").Click());
+
+        var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
+        Assert.Matches(_postingDateWithOffset, request.Body);
+        var body = JsonSerializer.Deserialize<SaveBondEntryRequest>(request.Body, _web)!;
+        Assert.Equal(entry.PostingDate, body.PostingDate.ToUniversalTime());
     }
 
     [Fact]
@@ -147,6 +237,7 @@ public class OwnerEntryFormTests
         context.Services.AddSingleton(new BondDetailsHttpClient(http));
         context.Services.AddSingleton(new CashTransactionsHttpClient(http));
         context.Services.AddSingleton(new BondTransactionsHttpClient(http));
+        context.Services.AddSingleton<IDateTimeProvider>(new FakeDateTimeProvider(_now));
         context.Services.AddSingleton<TransactionDataSynchronizationService>();
         var settings = new Mock<ISettingsService>();
         settings.Setup(service => service.GetCurrency()).Returns(DefaultCurrency.PLN);

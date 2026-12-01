@@ -98,7 +98,7 @@ public partial class UpdateCurrencyEntry
             if (!_postingDate.HasValue) return;
             if (!_time.HasValue) return;
 
-            DateTime date = new(_postingDate.Value.Year, _postingDate.Value.Month, _postingDate.Value.Day, _time.Value.Hours, _time.Value.Minutes, _time.Value.Seconds);
+            DateTime date = PostingTimestamp.FromLocal(_postingDate.Value, _time.Value);
 
             // Clear a previous failure so a successful retry closes the editor.
             _errors = [];

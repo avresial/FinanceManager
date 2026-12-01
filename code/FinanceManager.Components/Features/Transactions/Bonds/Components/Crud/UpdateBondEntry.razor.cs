@@ -95,7 +95,7 @@ public partial class UpdateBondEntry
             if (!_time.HasValue) return;
             if (_selectedBond is null) return;
 
-            DateTime date = new(_postingDate.Value.Year, _postingDate.Value.Month, _postingDate.Value.Day, _time.Value.Hours, _time.Value.Minutes, _time.Value.Seconds);
+            DateTime date = PostingTimestamp.FromLocal(_postingDate.Value, _time.Value);
             var description = _description?.Trim() ?? string.Empty;
 
             // Clear a previous failure so a successful retry closes the editor.
