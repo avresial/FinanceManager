@@ -115,7 +115,7 @@ public class OwnerEntryFormTests
     {
         var handler = RecordingHttpHandler.ForEntryForms([_food], saved: CashItem());
         await using var context = CreateContext(handler);
-        var entry = new CashEntry(42, new DateTime(2026, 11, 23, 10, 15, 30, DateTimeKind.Utc), -3m) { Description = "Old", CurrencyId = DefaultCurrency.USD.Id };
+        var entry = new CashEntry(42, new DateTime(2026, 11, 23, 10, 15, 30, DateTimeKind.Utc).AddMilliseconds(500), -3m) { Description = "Old", CurrencyId = DefaultCurrency.USD.Id };
         var cut = context.Render<UpdateCurrencyEntry>(p => p.Add(x => x.CashEntry, entry));
         cut.WaitForAssertion(() => Assert.Contains("Edit cash entry", cut.Markup));
         cut.WaitForAssertion(() => Assert.Contains(DefaultCurrency.USD.ShortName, cut.Find(".mud-typography-subtitle1").TextContent));
@@ -133,7 +133,7 @@ public class OwnerEntryFormTests
     {
         var handler = RecordingHttpHandler.ForEntryForms([], [_bond], saved: BondItem());
         await using var context = CreateContext(handler);
-        var entry = new BondEntry(9, new DateTime(2026, 11, 23, 10, 15, 30, DateTimeKind.Utc), 2m, _bond.Id) { Description = "Old" };
+        var entry = new BondEntry(9, new DateTime(2026, 11, 23, 10, 15, 30, DateTimeKind.Utc).AddMilliseconds(500), 2m, _bond.Id) { Description = "Old" };
         var cut = context.Render<UpdateBondEntry>(p => p.Add(x => x.BondEntry, entry));
         cut.WaitForAssertion(() => Assert.Contains("Edit bond entry", cut.Markup));
         cut.WaitForAssertion(() => Assert.Contains("EDO1234", cut.Markup));

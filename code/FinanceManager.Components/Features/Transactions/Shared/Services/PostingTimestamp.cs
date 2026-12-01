@@ -20,13 +20,16 @@ internal static class PostingTimestamp
         new DateTime(date.Year, date.Month, date.Day, 0, 0, 0, DateTimeKind.Local).Add(time);
 
     /// <summary>
-    /// The timestamp to send for an edited entry: the stored instant when the picked local date and time still show it,
-    /// otherwise <see cref="FromLocal"/>. Rebuilding an unchanged time from the wall clock would move an entry from the
-    /// repeated hour of a DST fall-back to its other occurrence.
+    /// The timestamp to send for an edited entry: the stored instant when the picked local date and time still show it (at the
+    /// form's whole-second precision), otherwise <see cref="FromLocal"/>. Rebuilding an unchanged time from the wall clock would
+    /// drop sub-second precision and move an entry from the repeated hour of a DST fall-back to its other occurrence. A time the
+    /// user changes into that repeated hour is ambiguous; the form offers no offset choice, so it resolves to the standard-time
+    /// (later) occurrence, as .NET does for ambiguous local times.
     /// </summary>
     public static DateTime FromEdit(DateTime date, TimeSpan time, DateTime stored)
     {
         var shown = stored.ToLocalTime();
-        return shown.Date == date.Date && shown.TimeOfDay == time ? stored : FromLocal(date, time);
+        var shownTime = new TimeSpan(shown.Hour, shown.Minute, shown.Second);
+        return shown.Date == date.Date && shownTime == time ? stored : FromLocal(date, time);
     }
 }
