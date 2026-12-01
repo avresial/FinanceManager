@@ -144,6 +144,9 @@ public class AddTransactionDialogTests
 
         var prompt = Assert.Single(snackbar.ShownSnackbars);
         Assert.Equal("Sale added. Record the 245.00 USD proceeds as cash?", prompt.Message);
+        // The prompt is neutral and carries the class that scopes its one-line action style in app.css.
+        Assert.Equal(Severity.Normal, prompt.Severity);
+        provider.WaitForAssertion(() => Assert.Single(provider.FindAll(".fm-sale-proceeds-prompt")));
         provider.WaitForAssertion(() => Assert.Single(provider.FindAll("button"), button => button.TextContent.Trim() == "Record cash"));
         Assert.DoesNotContain(http.Requests, request => request.Method == HttpMethod.Post && request.PathAndQuery.Contains("/cash", StringComparison.OrdinalIgnoreCase));
     }

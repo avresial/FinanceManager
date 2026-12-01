@@ -87,6 +87,8 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
         {
             _proceedsPrompt = Snackbar.Add($"Sale added. Record the {proceeds.Amount:N2} {proceeds.CurrencyCode} proceeds as cash?", Severity.Normal, config =>
             {
+                // Appended: the property already holds MudBlazor's severity classes. Scopes the one-line action style in app.css.
+                config.SnackbarTypeClass += " fm-sale-proceeds-prompt";
                 config.Icon = Icons.Material.Filled.CheckCircle;
                 config.IconColor = Color.Success;
                 config.Action = "Record cash";
