@@ -165,7 +165,7 @@ else if (_dayGroups.Any())
                                                         </MudText>
                                                         @if (row.MatchCount is int count)
                                                         {
-                                                            <MudText Inline="true" Typo="Typo.body2" Class="ml-1"><b>×@count</b></MudText>
+                                                            <MudText Inline="true" Typo="Typo.body2" Class="ml-1 text-nowrap"><b>×@count</b></MudText>
                                                         }
                                                     </td>
                                                     <td>@GetBondName(row.BondDetailsId)</td>

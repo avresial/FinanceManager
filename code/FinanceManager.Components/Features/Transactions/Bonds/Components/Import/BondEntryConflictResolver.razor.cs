@@ -154,7 +154,6 @@ public partial class BondEntryConflictResolver
         var surplusMatches = ImportConflictExistingDisplay.GroupSurplusMatches(
             day.Conflicts,
             c => c.ImportEntry,
-            c => c.ExistingEntry is not null,
             c => c.ExistingMatchCount,
             e => (ImportConflictExistingDisplay.TruncateToSecond(e.PostingDate), e.ValueChange, e.BondDetailsId));
 

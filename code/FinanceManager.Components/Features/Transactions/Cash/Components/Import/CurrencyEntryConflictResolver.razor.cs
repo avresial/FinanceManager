@@ -136,7 +136,6 @@ public partial class CurrencyEntryConflictResolver
         var surplusMatches = ImportConflictExistingDisplay.GroupSurplusMatches(
             day.Conflicts,
             c => c.Conflict.ImportEntry,
-            c => c.Conflict.ExistingEntry is not null,
             c => c.Conflict.ExistingMatchCount,
             e => (ImportConflictExistingDisplay.TruncateToSecond(e.PostingDate), e.ValueChange));
 
