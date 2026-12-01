@@ -1,32 +1,57 @@
-<AuthorizeView>
-    <Authorized>
-        <PageHeader Title="Page not found" />
-        <MudContainer MaxWidth="MaxWidth.Small" Class="py-8 py-sm-12">
-            @Card("h2", "/", Icons.Material.Filled.Dashboard, "Back to dashboard", "not-found-dashboard-link")
-        </MudContainer>
-    </Authorized>
-    <NotAuthorized>
-        <div class="fm-not-found-anonymous">
-            <MudContainer MaxWidth="MaxWidth.Small">
-                @Card("h1", "/landingpage", Icons.Material.Filled.Home, "Go to home page", "not-found-landing-link")
-            </MudContainer>
-        </div>
-    </NotAuthorized>
-</AuthorizeView>
+@if (_sessionRestoreAttempted)
+{
+    <AuthorizeView>
+        <Authorized>
+            <LayoutView Layout="@typeof(MainLayout)">
+                <PageHeader Title="Page not found" />
+                <MudContainer MaxWidth="MaxWidth.Small" Class="py-8 py-sm-12">
+                    <MudPaper Outlined="true">
+                        <EmptyState Icon="@Icons.Material.Outlined.SearchOff"
+                                    Title="This link may be out of date"
+                                    TitleHtmlTag="h2"
+                                    Description="The page you're looking for doesn't exist or has been moved."
+                                    ActionLabel="Back to dashboard"
+                                    StartIcon="@Icons.Material.Filled.Dashboard"
+                                    Href="/"
+                                    ActionTestId="not-found-dashboard-link"
+                                    data-testid="not-found-page" />
+                    </MudPaper>
+                </MudContainer>
+            </LayoutView>
+        </Authorized>
+        <NotAuthorized>
+            <LayoutView Layout="@typeof(NoNavbarLayout)">
+                <div class="fm-not-found-anonymous">
+                    <MudContainer MaxWidth="MaxWidth.Small">
+                        <MudPaper Outlined="true">
+                            <EmptyState Icon="@Icons.Material.Outlined.SearchOff"
+                                        Title="Page not found"
+                                        TitleHtmlTag="h1"
+                                        Description="The page you're looking for doesn't exist or has been moved."
+                                        ActionLabel="Go to home page"
+                                        StartIcon="@Icons.Material.Filled.Home"
+                                        Href="/landingpage"
+                                        ActionTestId="not-found-landing-link"
+                                        data-testid="not-found-page" />
+                        </MudPaper>
+                    </MudContainer>
+                </div>
+            </LayoutView>
+        </NotAuthorized>
+    </AuthorizeView>
+}
 
 @code {
-    private static RenderFragment Card(string headingTag, string href, string icon, string actionLabel, string actionTestId) => __builder =>
+    [Inject] public ILoginService LoginService { get; set; } = default!;
+
+    private bool _sessionRestoreAttempted;
+
+    protected override async Task OnInitializedAsync()
     {
-        <MudPaper Outlined="true" Class="pa-6 pa-sm-8 d-flex flex-column align-center text-center gap-3" data-testid="not-found-page">
-            <MudIcon Icon="@Icons.Material.Outlined.SearchOff" Class="mud-text-secondary" Size="Size.Large" />
-            <MudText Typo="Typo.h5" HtmlTag="@headingTag">Page not found</MudText>
-            <MudText Typo="Typo.body1" Class="mud-text-secondary">
-                The page you're looking for doesn't exist or has been moved.
-            </MudText>
-            <MudButton Href="@href" Variant="Variant.Filled" Color="Color.Primary"
-                       StartIcon="@icon" Class="mt-2" data-testid="@actionTestId">
-                @actionLabel
-            </MudButton>
-        </MudPaper>
-    };
+        // Same one-shot refresh RedirectToLogin uses: a returning user's cold load on an unknown route
+        // restores the session before we pick a layout, so the signed-in shell renders without flashing
+        // the anonymous card first.
+        await LoginService.GetLoggedUser();
+        _sessionRestoreAttempted = true;
+    }
 }

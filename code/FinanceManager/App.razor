@@ -7,18 +7,7 @@
             </Found>
             <NotFound>
                 <PageTitle>Page not found</PageTitle>
-                <AuthorizeView>
-                    <Authorized>
-                        <LayoutView Layout="@typeof(MainLayout)">
-                            <NotFoundPage />
-                        </LayoutView>
-                    </Authorized>
-                    <NotAuthorized>
-                        <LayoutView Layout="@typeof(NoNavbarLayout)">
-                            <NotFoundPage />
-                        </LayoutView>
-                    </NotAuthorized>
-                </AuthorizeView>
+                <NotFoundPage />
             </NotFound>
         </Router>
     </CascadingValue>

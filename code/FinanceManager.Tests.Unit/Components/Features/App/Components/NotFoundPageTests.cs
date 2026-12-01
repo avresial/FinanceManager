@@ -1,7 +1,10 @@
 using Bunit;
+using Bunit.TestDoubles;
 using FinanceManager.Components.Features.App.Components;
+using FinanceManager.Components.Shared.Components;
 using FinanceManager.Components.Shared.Layout;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,10 +30,12 @@ public class NotFoundPageTests
         Assert.NotNull(cut.FindComponent<MainLayout>());
         Assert.Empty(cut.FindComponents<NoNavbarLayout>());
         Assert.NotNull(cut.FindComponent<NotFoundPage>());
+        Assert.NotNull(cut.FindComponent<EmptyState>());
         Assert.Equal("Page not found", cut.Find("header h1").TextContent.Trim());
 
         var card = cut.Find("[data-testid='not-found-page']");
-        Assert.Contains("Page not found", card.TextContent);
+        Assert.Equal("This link may be out of date", card.QuerySelector("h2")?.TextContent.Trim());
+        Assert.DoesNotContain("Page not found", card.TextContent);
         Assert.Contains("doesn't exist", card.TextContent);
 
         var dashboardLink = cut.Find("a[data-testid='not-found-dashboard-link']");
@@ -51,6 +56,7 @@ public class NotFoundPageTests
         Assert.NotNull(cut.FindComponent<NoNavbarLayout>());
         Assert.Empty(cut.FindComponents<MainLayout>());
         Assert.NotNull(cut.FindComponent<NotFoundPage>());
+        Assert.NotNull(cut.FindComponent<EmptyState>());
 
         var card = cut.Find("[data-testid='not-found-page']");
         Assert.Equal("Page not found", card.QuerySelector("h1")?.TextContent.Trim());
@@ -62,19 +68,63 @@ public class NotFoundPageTests
         Assert.EndsWith("/this-does-not-exist", navigation.Uri);
     }
 
-    private static BunitContext CreateContext(bool authenticated)
+    [Fact]
+    public async Task UnknownRoute_OnColdLoad_RestoresSessionBeforeRenderingAndShowsMainLayout()
+    {
+        var restoreTcs = new TaskCompletionSource<UserSession?>();
+        var loginService = new Mock<ILoginService>();
+        loginService.Setup(service => service.GetLoggedUser()).Returns(() => restoreTcs.Task);
+
+        await using var context = CreateContext(authenticated: false, loginService.Object, out var auth);
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("/AccountDetails");
+
+        var cut = context.Render<AppComponent>();
+
+        // Nothing renders while the one-shot session restore is still in flight (no anonymous flash).
+        Assert.Empty(cut.FindComponents<MainLayout>());
+        Assert.Empty(cut.FindComponents<NoNavbarLayout>());
+        Assert.Empty(cut.FindAll("[data-testid='not-found-page']"));
+
+        auth.SetAuthorized("testuser");
+        restoreTcs.SetResult(new UserSession
+        {
+            UserId = 1,
+            UserName = "testuser",
+            Password = string.Empty,
+            UserRole = UserRole.User,
+            Token = "restored-token",
+        });
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.NotNull(cut.FindComponent<MainLayout>());
+            Assert.Empty(cut.FindComponents<NoNavbarLayout>());
+            Assert.Equal("Page not found", cut.Find("header h1").TextContent.Trim());
+            var dashboardLink = cut.Find("a[data-testid='not-found-dashboard-link']");
+            Assert.Equal("/", dashboardLink.GetAttribute("href"));
+            Assert.Equal("Back to dashboard", dashboardLink.TextContent.Trim());
+        });
+
+        Assert.EndsWith("/AccountDetails", navigation.Uri);
+    }
+
+    private static BunitContext CreateContext(bool authenticated, ILoginService? loginService = null) =>
+        CreateContext(authenticated, loginService, out _);
+
+    private static BunitContext CreateContext(bool authenticated, ILoginService? loginService, out BunitAuthorizationContext auth)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
 
-        var auth = context.AddAuthorization();
+        auth = context.AddAuthorization();
         if (authenticated)
             auth.SetAuthorized("guest");
         else
             auth.SetNotAuthorized();
 
         context.Services.AddMudServices();
-        context.Services.AddSingleton(Mock.Of<ILoginService>());
+        context.Services.AddSingleton(loginService ?? Mock.Of<ILoginService>());
         context.Services.AddSingleton(Mock.Of<IUserService>());
         context.Services.AddSingleton(Mock.Of<ISettingsService>());
         context.Services.AddSingleton(new PageActivityTracker());
