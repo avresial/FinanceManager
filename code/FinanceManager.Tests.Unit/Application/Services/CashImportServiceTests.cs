@@ -122,9 +122,6 @@ public class CashImportServiceTests
         Assert.Equal("third", surplus.ImportEntry!.Description);
         Assert.Null(surplus.ExistingEntry);
         Assert.Equal(2, surplus.ExistingMatchCount);
-        Assert.NotNull(surplus.MatchedExistingEntry);
-        Assert.Equal(10m, surplus.MatchedExistingEntry.ValueChange);
-        Assert.Equal(date, surplus.MatchedExistingEntry.PostingDate);
         Assert.DoesNotContain(result.Conflicts, x => x.ExistingEntry?.EntryId == 3);
     }
 
@@ -145,7 +142,6 @@ public class CashImportServiceTests
         Assert.Equal("new row on overlapping day", unmatched.ImportEntry!.Description);
         Assert.Null(unmatched.ExistingEntry);
         Assert.Equal(0, unmatched.ExistingMatchCount);
-        Assert.Null(unmatched.MatchedExistingEntry);
     }
 
     [Fact]

@@ -8,8 +8,7 @@ public record ImportConflict(
     CashEntry? ExistingEntry,
     string Reason,
     string? ConflictId = null,
-    int ExistingMatchCount = 0,
-    CashEntry? MatchedExistingEntry = null)
+    int ExistingMatchCount = 0)
 {
     // Posting dates are stored/compared at second precision across the app. Truncating
     // both sides keeps legacy fractional-second DB entries comparable with second-precision

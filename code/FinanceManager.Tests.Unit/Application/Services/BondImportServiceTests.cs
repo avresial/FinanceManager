@@ -111,9 +111,6 @@ public class BondImportServiceTests
         Assert.Equal("third", surplus.ImportEntry!.Description);
         Assert.Null(surplus.ExistingEntry);
         Assert.Equal(2, surplus.ExistingMatchCount);
-        Assert.NotNull(surplus.MatchedExistingEntry);
-        Assert.Equal(10m, surplus.MatchedExistingEntry.ValueChange);
-        Assert.Equal(2, surplus.MatchedExistingEntry.BondDetailsId);
         Assert.DoesNotContain(result.Conflicts, x => x.ExistingEntry?.EntryId == 3);
         Assert.Contains(result.Conflicts, x => x.IsExactMatch && x.ExistingEntry!.EntryId == 1);
     }

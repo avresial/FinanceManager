@@ -83,20 +83,68 @@ public class BondEntryConflictResolverTests
             new BondEntryImport(_dayA, 10m, 1, "third"),
             ExistingEntry: null,
             Reason: "Import not found in existing",
-            ExistingMatchCount: 2,
-            MatchedExistingEntry: new BondEntry(1, _dayA, 10m, 1));
+            ExistingMatchCount: 2);
 
         var cut = context.Render<BondEntryConflictResolver>(p => p
             .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 10m, 1, "third")])
             .Add(x => x.Conflicts, [surplus]));
 
-        Assert.Contains("2 identical entries already recorded", cut.Markup);
+        Assert.Contains("<b>2 identical entries</b> already recorded", cut.Markup);
+        Assert.Contains("<b>×2</b>", cut.Markup);
+        Assert.DoesNotContain("Not in your transactions yet.", cut.Markup);
         Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
         Assert.Contains("EDO0130", cut.Markup);
     }
 
     [Fact]
-    public async Task UnmatchedImportOnlyConflict_StillRendersNoExistingEntriesMessage()
+    public async Task MultipleSurplusConflictsForSameKey_DeduplicatesExistingMatchSummary()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms(bonds: [new BondDetails { Id = 1, Name = "EDO0130", Type = BondType.InflationBond, Currency = DefaultCurrency.PLN }]);
+        await using var context = CreateContext(handler);
+        BondImportConflict[] conflicts =
+        [
+            new(new BondEntryImport(_dayA, 10m, 1, "third"), null, "Import not found in existing", ExistingMatchCount: 2),
+            new(new BondEntryImport(_dayA, 10m, 1, "fourth"), null, "Import not found in existing", ExistingMatchCount: 2),
+        ];
+
+        var cut = context.Render<BondEntryConflictResolver>(p => p
+            .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 10m, 1, "third"), new BondEntryImportRecordDto(_dayA, 10m, 1, "fourth")])
+            .Add(x => x.Conflicts, conflicts));
+
+        Assert.Contains("<b>2 identical entries</b> already recorded", cut.Markup);
+        Assert.DoesNotContain("4 identical entries", cut.Markup);
+        Assert.Single(cut.FindAll("b"), e => e.TextContent == "×2");
+    }
+
+    [Fact]
+    public async Task MultipleDistinctSurplusKeys_UsesMatchingWordAndShowsPerRowMultipliers()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms(bonds:
+        [
+            new BondDetails { Id = 1, Name = "EDO0130", Type = BondType.InflationBond, Currency = DefaultCurrency.PLN },
+            new BondDetails { Id = 2, Name = "COI0129", Type = BondType.InflationBond, Currency = DefaultCurrency.PLN },
+        ]);
+        await using var context = CreateContext(handler);
+        BondImportConflict[] conflicts =
+        [
+            new(new BondEntryImport(_dayA, 10m, 1, "bond A"), null, "Import not found in existing", ExistingMatchCount: 2),
+            new(new BondEntryImport(_dayA, 5m, 2, "bond B"), null, "Import not found in existing", ExistingMatchCount: 1),
+        ];
+
+        var cut = context.Render<BondEntryConflictResolver>(p => p
+            .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 10m, 1, "bond A"), new BondEntryImportRecordDto(_dayA, 5m, 2, "bond B")])
+            .Add(x => x.Conflicts, conflicts));
+
+        Assert.Contains("<b>3 matching entries</b> already recorded", cut.Markup);
+        Assert.DoesNotContain("identical", cut.Markup);
+        Assert.Contains("<b>×2</b>", cut.Markup);
+        Assert.Contains("<b>×1</b>", cut.Markup);
+        Assert.Contains("EDO0130", cut.Markup);
+        Assert.Contains("COI0129", cut.Markup);
+    }
+
+    [Fact]
+    public async Task UnmatchedImportOnlyConflict_RendersNotInYourTransactionsYet()
     {
         var handler = RecordingHttpHandler.ForEntryForms();
         await using var context = CreateContext(handler);
@@ -109,7 +157,8 @@ public class BondEntryConflictResolverTests
             .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 5m, 1, "new")])
             .Add(x => x.Conflicts, [unmatched]));
 
-        Assert.Contains("No existing entries for this day.", cut.Markup);
+        Assert.Contains("Not in your transactions yet.", cut.Markup);
+        Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
         Assert.DoesNotContain("already recorded", cut.Markup);
     }
 

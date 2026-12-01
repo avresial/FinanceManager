@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
+using FinanceManager.Components.Features.Transactions.Import.Components;
 using FinanceManager.Domain.Transactions.Bonds.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Imports;
 using Microsoft.AspNetCore.Components;
@@ -109,9 +110,9 @@ public partial class BondEntryConflictResolver
             // "Existing" skips: the import never deletes existing entries.
             var acceptedKeys = acceptedConflicts
                 .Where(c => c.ImportEntry is not null)
-                .Select(c => (Truncate(c.ImportEntry!.PostingDate), c.ImportEntry.ValueChange, c.ImportEntry.BondDetailsId))
+                .Select(c => (ImportConflictExistingDisplay.TruncateToSecond(c.ImportEntry!.PostingDate), c.ImportEntry.ValueChange, c.ImportEntry.BondDetailsId))
                 .ToHashSet();
-            var acceptedRows = ImportRows.Where(r => acceptedKeys.Contains((Truncate(r.PostingDate), r.ValueChange, r.BondDetailsId))).ToList();
+            var acceptedRows = ImportRows.Where(r => acceptedKeys.Contains((ImportConflictExistingDisplay.TruncateToSecond(r.PostingDate), r.ValueChange, r.BondDetailsId))).ToList();
             if (acceptedRows.Count > 0)
             {
                 var result = await BondTransactionsHttpClient.ResolveImportAsync(acceptedRows);
@@ -138,42 +139,33 @@ public partial class BondEntryConflictResolver
         StateHasChanged();
     }
 
-    // Posting dates match at second precision, as the conflict detection compares them.
-    private static DateTime Truncate(DateTime d) => new(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second);
-
     public string GetBondName(int bondDetailsId) =>
         _bondNamesById.TryGetValue(bondDetailsId, out var name) ? name : $"Bond #{bondDetailsId}";
 
-    private static List<SurplusMatchSummary> GetSurplusMatches(DayGroup day)
+    private static (List<ExistingDisplayRow> Rows, (int TotalCount, string Label)? SurplusSummary) GetExistingDisplay(DayGroup day)
     {
-        var existingKeys = day.Conflicts
-            .Where(c => c.ExistingEntry is not null)
-            .Select(c => (Truncate(c.ExistingEntry!.PostingDate), c.ExistingEntry.ValueChange, c.ExistingEntry.BondDetailsId))
-            .ToHashSet();
+        List<ExistingDisplayRow> rows =
+        [
+            .. day.Conflicts
+                .Where(c => c.ExistingEntry is not null)
+                .Select(c => new ExistingDisplayRow(c.ExistingEntry!.PostingDate, c.ExistingEntry.ValueChange, c.ExistingEntry.BondDetailsId, MatchCount: null))
+        ];
 
-        return day.Conflicts
-            .Where(c => c.ExistingEntry is null &&
-                        c.ExistingMatchCount > 0 &&
-                        (c.MatchedExistingEntry is not null || c.ImportEntry is not null))
-            .Select(c =>
-            {
-                var matched = c.MatchedExistingEntry;
-                var postingDate = matched?.PostingDate ?? c.ImportEntry!.PostingDate;
-                var valueChange = matched?.ValueChange ?? c.ImportEntry!.ValueChange;
-                var bondDetailsId = matched?.BondDetailsId ?? c.ImportEntry!.BondDetailsId;
-                return new SurplusMatchSummary(postingDate, valueChange, bondDetailsId, c.ExistingMatchCount);
-            })
-            .Where(m => !existingKeys.Contains((Truncate(m.PostingDate), m.ValueChange, m.BondDetailsId)))
-            .GroupBy(m => (Truncate(m.PostingDate), m.ValueChange, m.BondDetailsId))
-            .Select(g => g.First())
-            .ToList();
+        var surplusMatches = ImportConflictExistingDisplay.GroupSurplusMatches(
+            day.Conflicts,
+            c => c.ImportEntry,
+            c => c.ExistingEntry is not null,
+            c => c.ExistingMatchCount,
+            e => (ImportConflictExistingDisplay.TruncateToSecond(e.PostingDate), e.ValueChange, e.BondDetailsId));
+
+        rows.AddRange(surplusMatches.Select(m => new ExistingDisplayRow(m.Entry.PostingDate, m.Entry.ValueChange, m.Entry.BondDetailsId, m.Count)));
+
+        var summary = ImportConflictExistingDisplay.DescribeSurplusSummary(surplusMatches.Count, surplusMatches.Sum(m => m.Count));
+        return (rows, summary);
     }
-
-    private static string FormatRecordedCount(int count) =>
-        count == 1 ? "1 identical entry already recorded" : $"{count} identical entries already recorded";
 
     public enum ResolveChoice { Imported, Existing }
 
     private sealed record DayGroup(DateTime Date, List<BondImportConflict> Conflicts);
-    private sealed record SurplusMatchSummary(DateTime PostingDate, decimal ValueChange, int BondDetailsId, int Count);
+    private sealed record ExistingDisplayRow(DateTime PostingDate, decimal ValueChange, int BondDetailsId, int? MatchCount);
 }

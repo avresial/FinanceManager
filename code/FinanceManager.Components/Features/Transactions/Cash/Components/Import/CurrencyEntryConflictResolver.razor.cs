@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
+using FinanceManager.Components.Features.Transactions.Import.Components;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Import;
 using Microsoft.AspNetCore.Components;
@@ -123,39 +124,31 @@ public partial class CurrencyEntryConflictResolver
         StateHasChanged();
     }
 
-    private static List<SurplusMatchSummary> GetSurplusMatches(DayGroup day)
+    private static (List<ExistingDisplayRow> Rows, (int TotalCount, string Label)? SurplusSummary) GetExistingDisplay(DayGroup day)
     {
-        var existingKeys = day.Conflicts
-            .Where(c => c.Conflict.ExistingEntry is not null)
-            .Select(c => (TruncateToSecond(c.Conflict.ExistingEntry!.PostingDate), c.Conflict.ExistingEntry.ValueChange))
-            .ToHashSet();
+        List<ExistingDisplayRow> rows =
+        [
+            .. day.Conflicts
+                .Where(c => c.Conflict.ExistingEntry is not null)
+                .Select(c => new ExistingDisplayRow(c.Conflict.ExistingEntry!.PostingDate, c.Conflict.ExistingEntry.ValueChange, MatchCount: null))
+        ];
 
-        return day.Conflicts
-            .Where(c => c.Conflict.ExistingEntry is null &&
-                        c.Conflict.ExistingMatchCount > 0 &&
-                        (c.Conflict.MatchedExistingEntry is not null || c.Conflict.ImportEntry is not null))
-            .Select(c =>
-            {
-                var matched = c.Conflict.MatchedExistingEntry;
-                var postingDate = matched?.PostingDate ?? c.Conflict.ImportEntry!.PostingDate;
-                var valueChange = matched?.ValueChange ?? c.Conflict.ImportEntry!.ValueChange;
-                return new SurplusMatchSummary(postingDate, valueChange, c.Conflict.ExistingMatchCount);
-            })
-            .Where(m => !existingKeys.Contains((TruncateToSecond(m.PostingDate), m.ValueChange)))
-            .GroupBy(m => (TruncateToSecond(m.PostingDate), m.ValueChange))
-            .Select(g => g.First())
-            .ToList();
+        var surplusMatches = ImportConflictExistingDisplay.GroupSurplusMatches(
+            day.Conflicts,
+            c => c.Conflict.ImportEntry,
+            c => c.Conflict.ExistingEntry is not null,
+            c => c.Conflict.ExistingMatchCount,
+            e => (ImportConflictExistingDisplay.TruncateToSecond(e.PostingDate), e.ValueChange));
+
+        rows.AddRange(surplusMatches.Select(m => new ExistingDisplayRow(m.Entry.PostingDate, m.Entry.ValueChange, m.Count)));
+
+        var summary = ImportConflictExistingDisplay.DescribeSurplusSummary(surplusMatches.Count, surplusMatches.Sum(m => m.Count));
+        return (rows, summary);
     }
-
-    private static string FormatRecordedCount(int count) =>
-        count == 1 ? "1 identical entry already recorded" : $"{count} identical entries already recorded";
-
-    private static DateTime TruncateToSecond(DateTime d) =>
-        new(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second);
 
     public enum ResolveChoice { Imported, Existing }
 
     private sealed record ResolverConflict(ImportConflict Conflict, string ConflictId);
     private sealed record DayGroup(DateTime Date, List<ResolverConflict> Conflicts);
-    private sealed record SurplusMatchSummary(DateTime PostingDate, decimal ValueChange, int Count);
+    private sealed record ExistingDisplayRow(DateTime PostingDate, decimal ValueChange, int? MatchCount);
 }

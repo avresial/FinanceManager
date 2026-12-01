@@ -60,8 +60,7 @@ public class BondImportService(
                     x.Import,
                     null,
                     "Import not found in existing",
-                    ExistingMatchCount: x.ExistingMatchCount,
-                    MatchedExistingEntry: x.ExistingSample)));
+                    ExistingMatchCount: x.ExistingMatchCount)));
                 continue;
             }
 

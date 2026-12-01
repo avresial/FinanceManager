@@ -6,8 +6,7 @@ public record BondImportConflict(
     BondEntryImport? ImportEntry,
     BondEntry? ExistingEntry,
     string Reason,
-    int ExistingMatchCount = 0,
-    BondEntry? MatchedExistingEntry = null)
+    int ExistingMatchCount = 0)
 {
     // Posting dates are stored/compared at second precision across the app. Truncating
     // both sides keeps legacy fractional-second DB entries comparable with second-precision

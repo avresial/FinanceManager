@@ -75,8 +75,7 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
                     x.Import,
                     null,
                     "Import not found in existing",
-                    ExistingMatchCount: x.ExistingMatchCount,
-                    MatchedExistingEntry: x.ExistingSample)));
+                    ExistingMatchCount: x.ExistingMatchCount)));
 
                 conflicts.AddRange(dailyConflicts);
 

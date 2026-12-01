@@ -1,3 +1,4 @@
+@using FinanceManager.Components.Features.Transactions.Import.Components
 @using MudBlazor
 
 @if (_isLoading)
@@ -55,11 +56,7 @@ else if (_dayGroups.Any())
                 .Where(c => c.ImportEntry is not null)
                 .Select(c => c.ImportEntry!)
                 .ToList();
-            var existingEntries = day.Conflicts
-                .Where(c => c.ExistingEntry is not null)
-                .Select(c => c.ExistingEntry!)
-                .ToList();
-            var surplusMatches = GetSurplusMatches(day);
+            var (existingRows, surplusSummary) = GetExistingDisplay(day);
 
             <MudStack Spacing="2">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mud-width-full">
@@ -136,73 +133,46 @@ else if (_dayGroups.Any())
                                              Variant="@(existingSelected ? Variant.Filled : Variant.Outlined)"
                                              Color="@(existingSelected ? Color.Primary : Color.Default)">IN YOUR TRANSACTIONS</MudChip>
                                 </MudStack>
-                                @if (existingEntries.Count == 0 && surplusMatches.Count == 0)
+                                @if (existingRows.Count == 0)
                                 {
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary"><em>No existing entries for this day.</em></MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary"><em>@ImportConflictExistingDisplay.EmptyMessage</em></MudText>
                                 }
                                 else
                                 {
-                                    @if (existingEntries.Count > 0)
+                                    @if (surplusSummary is (var recordedCount, var recordedLabel))
                                     {
-                                        <MudSimpleTable Dense="true" Hover="false" Elevation="0" Class="fm-mapped-preview" Style="overflow-x: auto;">
-                                            <thead>
-                                                <tr>
-                                                    <th>Posting date</th>
-                                                    <th>Units change</th>
-                                                    <th>Bond</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @foreach (var e in existingEntries)
-                                                {
-                                                    <tr>
-                                                        <td>@DateFormatter.Format(e.PostingDate)</td>
-                                                        <td>
-                                                            <MudText Inline="true" Typo="Typo.body2"
-                                                                     Color="@(e.ValueChange < 0 ? Color.Error : Color.Success)">
-                                                                @MoneyFormatter.FormatSigned(e.ValueChange)
-                                                            </MudText>
-                                                        </td>
-                                                        <td>@GetBondName(e.BondDetailsId)</td>
-                                                    </tr>
-                                                }
-                                            </tbody>
-                                        </MudSimpleTable>
-                                    }
-                                    @if (surplusMatches.Count > 0)
-                                    {
-                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                            @FormatRecordedCount(surplusMatches.Sum(m => m.Count))
+                                        <MudText Typo="Typo.body2">
+                                            <b>@recordedCount @recordedLabel</b> already recorded
                                         </MudText>
-                                        <MudSimpleTable Dense="true" Hover="false" Elevation="0" Class="fm-mapped-preview" Style="overflow-x: auto;">
-                                            <thead>
-                                                <tr>
-                                                    <th>Posting date</th>
-                                                    <th>Units change</th>
-                                                    <th>Bond</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @foreach (var m in surplusMatches)
-                                                {
-                                                    <tr>
-                                                        <td>@DateFormatter.Format(m.PostingDate)</td>
-                                                        <td>
-                                                            <MudText Inline="true" Typo="Typo.body2"
-                                                                     Color="@(m.ValueChange < 0 ? Color.Error : Color.Success)">
-                                                                @MoneyFormatter.FormatSigned(m.ValueChange)
-                                                            </MudText>
-                                                            @if (surplusMatches.Count > 1)
-                                                            {
-                                                                <MudText Inline="true" Typo="Typo.caption" Class="mud-text-secondary ml-1">(@(m.Count)×)</MudText>
-                                                            }
-                                                        </td>
-                                                        <td>@GetBondName(m.BondDetailsId)</td>
-                                                    </tr>
-                                                }
-                                            </tbody>
-                                        </MudSimpleTable>
                                     }
+                                    <MudSimpleTable Dense="true" Hover="false" Elevation="0" Class="fm-mapped-preview" Style="overflow-x: auto;">
+                                        <thead>
+                                            <tr>
+                                                <th>Posting date</th>
+                                                <th>Units change</th>
+                                                <th>Bond</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var row in existingRows)
+                                            {
+                                                <tr>
+                                                    <td>@DateFormatter.Format(row.PostingDate)</td>
+                                                    <td>
+                                                        <MudText Inline="true" Typo="Typo.body2"
+                                                                 Color="@(row.ValueChange < 0 ? Color.Error : Color.Success)">
+                                                            @MoneyFormatter.FormatSigned(row.ValueChange)
+                                                        </MudText>
+                                                        @if (row.MatchCount is int count)
+                                                        {
+                                                            <MudText Inline="true" Typo="Typo.body2" Class="ml-1"><b>×@count</b></MudText>
+                                                        }
+                                                    </td>
+                                                    <td>@GetBondName(row.BondDetailsId)</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </MudSimpleTable>
                                 }
                             </MudStack>
                         </MudPaper>

@@ -1,7 +1,6 @@
 using Bunit;
 using FinanceManager.Components.Features.Transactions.Cash.Components.Import;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
-using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Imports;
 using FinanceManager.Domain.Transactions.Import;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,7 +14,7 @@ public class CurrencyEntryConflictResolverTests
     private static readonly DateTime _day = new(2025, 3, 4, 10, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public async Task SurplusConflict_RendersExistingMatchCountAndDetails_InsteadOfEmptyMessage()
+    public async Task SurplusConflict_RendersExistingMatchCountAndRowMultiplier_InsteadOfEmptyMessage()
     {
         await using var context = CreateContext();
         var conflict = new ImportJobConflict(
@@ -24,21 +23,22 @@ public class CurrencyEntryConflictResolverTests
                 new CurrencyEntryImport(_day, -42.50m, "Corner Cafe", "Morning coffee"),
                 ExistingEntry: null,
                 Reason: "Import not found in existing",
-                ExistingMatchCount: 2,
-                MatchedExistingEntry: new CashEntry(1, _day, -42.50m)));
+                ExistingMatchCount: 2));
 
         var cut = context.Render<CurrencyEntryConflictResolver>(p => p
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.JobConflicts, [conflict]));
 
-        Assert.Contains("2 identical entries already recorded", cut.Markup);
+        Assert.Contains("<b>2 identical entries</b> already recorded", cut.Markup);
+        Assert.Contains("<b>×2</b>", cut.Markup);
+        Assert.DoesNotContain("Not in your transactions yet.", cut.Markup);
         Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
         Assert.Contains("4 Mar 2025", cut.Markup);
         Assert.Contains("-42.50", cut.Markup);
     }
 
     [Fact]
-    public async Task SurplusConflict_SingleMatch_UsesSingularText()
+    public async Task SurplusConflict_SingleMatch_UsesSingularTextAndRowMultiplier()
     {
         await using var context = CreateContext();
         var conflict = new ImportJobConflict(
@@ -47,38 +47,58 @@ public class CurrencyEntryConflictResolverTests
                 new CurrencyEntryImport(_day, 10m),
                 ExistingEntry: null,
                 Reason: "Import not found in existing",
-                ExistingMatchCount: 1,
-                MatchedExistingEntry: new CashEntry(1, _day, 10m)));
+                ExistingMatchCount: 1));
 
         var cut = context.Render<CurrencyEntryConflictResolver>(p => p
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.JobConflicts, [conflict]));
 
-        Assert.Contains("1 identical entry already recorded", cut.Markup);
-        Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
+        Assert.Contains("<b>1 identical entry</b> already recorded", cut.Markup);
+        Assert.Contains("<b>×1</b>", cut.Markup);
+        Assert.DoesNotContain("Not in your transactions yet.", cut.Markup);
     }
 
     [Fact]
     public async Task MultipleSurplusConflictsForSameKey_DeduplicatesExistingMatchSummary()
     {
         await using var context = CreateContext();
-        var matched = new CashEntry(1, _day, 10m);
         ImportJobConflict[] conflicts =
         [
-            new("c1", new ImportConflict(new CurrencyEntryImport(_day, 10m, Description: "third"), null, "Import not found in existing", ExistingMatchCount: 2, MatchedExistingEntry: matched)),
-            new("c2", new ImportConflict(new CurrencyEntryImport(_day, 10m, Description: "fourth"), null, "Import not found in existing", ExistingMatchCount: 2, MatchedExistingEntry: matched)),
+            new("c1", new ImportConflict(new CurrencyEntryImport(_day, 10m, Description: "third"), null, "Import not found in existing", ExistingMatchCount: 2)),
+            new("c2", new ImportConflict(new CurrencyEntryImport(_day, 10m, Description: "fourth"), null, "Import not found in existing", ExistingMatchCount: 2)),
         ];
 
         var cut = context.Render<CurrencyEntryConflictResolver>(p => p
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.JobConflicts, conflicts));
 
-        Assert.Contains("2 identical entries already recorded", cut.Markup);
-        Assert.DoesNotContain("4 identical entries already recorded", cut.Markup);
+        Assert.Contains("<b>2 identical entries</b> already recorded", cut.Markup);
+        Assert.DoesNotContain("4 identical entries", cut.Markup);
+        Assert.Single(cut.FindAll("b"), e => e.TextContent == "×2");
     }
 
     [Fact]
-    public async Task UnmatchedImportOnlyConflict_StillRendersNoExistingEntriesMessage()
+    public async Task MultipleDistinctSurplusKeys_UsesMatchingWordAndShowsPerRowMultipliers()
+    {
+        await using var context = CreateContext();
+        ImportJobConflict[] conflicts =
+        [
+            new("c1", new ImportConflict(new CurrencyEntryImport(_day, -42.50m), null, "Import not found in existing", ExistingMatchCount: 2)),
+            new("c2", new ImportConflict(new CurrencyEntryImport(_day.AddHours(2), -15m), null, "Import not found in existing", ExistingMatchCount: 1)),
+        ];
+
+        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
+            .Add(x => x.JobId, Guid.NewGuid())
+            .Add(x => x.JobConflicts, conflicts));
+
+        Assert.Contains("<b>3 matching entries</b> already recorded", cut.Markup);
+        Assert.DoesNotContain("identical", cut.Markup);
+        Assert.Contains("<b>×2</b>", cut.Markup);
+        Assert.Contains("<b>×1</b>", cut.Markup);
+    }
+
+    [Fact]
+    public async Task UnmatchedImportOnlyConflict_RendersNotInYourTransactionsYet()
     {
         await using var context = CreateContext();
         var conflict = new ImportJobConflict(
@@ -92,7 +112,8 @@ public class CurrencyEntryConflictResolverTests
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.JobConflicts, [conflict]));
 
-        Assert.Contains("No existing entries for this day.", cut.Markup);
+        Assert.Contains("Not in your transactions yet.", cut.Markup);
+        Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
         Assert.DoesNotContain("already recorded", cut.Markup);
     }
 
