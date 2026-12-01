@@ -35,8 +35,15 @@ public partial class TimeSeriesValueCard
     [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? AdditionalAttributes { get; set; }
     [Parameter] public string Title { get; set; } = string.Empty;
 
-    /// <summary>Series points, ascending by <see cref="TimeSeriesModel.DateTime"/>.</summary>
+    /// <summary>
+    /// Series points, ascending by <see cref="TimeSeriesModel.DateTime"/>. With <see cref="IsDebt"/> they are the
+    /// stored (negative) balances; the card plots and prints them as positive amounts.
+    /// </summary>
     [Parameter] public IReadOnlyList<TimeSeriesModel> Data { get; set; } = [];
+
+    // What the card shows: the headline, the chart series, the axis and the tooltip all read this one
+    // series, so they cannot disagree on sign. Debt is stored as a negative balance and is shown owed (positive).
+    private IReadOnlyList<TimeSeriesModel> _plotted = [];
 
     [Parameter] public IReadOnlyList<TimeSeriesOverlay> Overlays { get; set; } = [];
     [Parameter] public decimal? DeltaBaseline { get; set; }
@@ -62,7 +69,8 @@ public partial class TimeSeriesValueCard
     [Parameter] public bool DeltaPositiveWhenFalling { get; set; }
 
     /// <summary>
-    /// The series is a negative balance that represents debt (liabilities). The delta chip then
+    /// The series is a negative balance that represents debt (liabilities). The card displays it as a
+    /// positive amount owed in the headline, chart, axis and tooltip. The delta chip then
     /// describes the debt in plain terms ("Debt [down arrow] 400.00 PLN"): the arrow follows the debt amount
     /// (a balance moving toward zero is debt going down) and the colour follows good/bad (less debt
     /// is green).
@@ -118,9 +126,9 @@ public partial class TimeSeriesValueCard
     // tooltip; the header cannot follow them reliably because Blazor-ApexCharts' mouse-move
     // event reports the previously hovered index.
     private TimeSeriesModel Shown =>
-        Data.Count == 0
+        _plotted.Count == 0
             ? new TimeSeriesModel(DateTime.Today, 0m)
-            : Data[^1];
+            : _plotted[^1];
 
     // Percent change is only meaningful when the range opens with a non-zero
     // baseline; from a zero baseline the change is undefined (division by zero),
@@ -129,12 +137,12 @@ public partial class TimeSeriesValueCard
 
     // Percent change of the shown point versus the first point in range.
     private double DeltaPct =>
-        Data.Count == 0 || Data[0].Value == 0
+        _plotted.Count == 0 || _plotted[0].Value == 0
             ? 0
-            : (double)((Shown.Value - Data[0].Value) / Math.Abs(Data[0].Value)) * 100;
+            : (double)((Shown.Value - _plotted[0].Value) / Math.Abs(_plotted[0].Value)) * 100;
 
-    // Growth of the debt since the range start (positive = owing more). Debt is stored as a negative balance.
-    private decimal DebtChange => Data.Count == 0 ? 0m : -(Shown.Value - Data[0].Value);
+    // Growth of the debt since the range start (positive = owing more).
+    private decimal DebtChange => _plotted.Count == 0 ? 0m : Shown.Value - _plotted[0].Value;
 
     private bool DeltaIsUp => IsDebt ? DebtChange > 0 : DeltaPct >= 0;
     // A gain that rounds to 0.00 is neither good nor bad, so the chip stays neutral.
@@ -171,6 +179,8 @@ public partial class TimeSeriesValueCard
 
     protected override void OnParametersSet()
     {
+        _plotted = IsDebt ? [.. Data.Select(point => new TimeSeriesModel(point.DateTime, -point.Value, point.Name))] : Data;
+
         if (_options is null || _builtForAccent != ChartAccent || _builtForCurrency != CurrencyShortName
             || _options.Chart.Animations.Enabled != AnimateChart)
             BuildOptions();
@@ -187,7 +197,7 @@ public partial class TimeSeriesValueCard
         if (State != LoadState.Ready || _chart is null) return;
 
         // Compare lazily and only materialize the points when they are actually stored.
-        var points = Data.Select(p => (Title, ChartAccent, p.DateTime, p.Value))
+        var points = _plotted.Select(p => (Title, ChartAccent, p.DateTime, p.Value))
             .Concat(Overlays.SelectMany(s => s.Data.Select(p => (s.Name, s.Color, p.DateTime, p.Value))));
         if (!ReferenceEquals(_chart, _drawnChart))
         {
@@ -210,9 +220,9 @@ public partial class TimeSeriesValueCard
     private void ApplyYScale()
     {
         var axis = _options?.Yaxis?.FirstOrDefault();
-        if (axis is null || Data.Count == 0) return;
+        if (axis is null || _plotted.Count == 0) return;
 
-        var points = Data.Concat(Overlays.SelectMany(o => o.Data));
+        var points = _plotted.Concat(Overlays.SelectMany(o => o.Data));
         var scale = ChartHelper.GetYScaleWithLabelGutter(
             (double)points.Min(p => p.Value), (double)points.Max(p => p.Value), ChartHelper.GetYTargetBands(Height));
         axis.Min = scale.Min;
