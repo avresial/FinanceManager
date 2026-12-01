@@ -51,7 +51,14 @@
         // Same one-shot refresh RedirectToLogin uses: a returning user's cold load on an unknown route
         // restores the session before we pick a layout, so the signed-in shell renders without flashing
         // the anonymous card first.
-        await LoginService.GetLoggedUser();
-        _sessionRestoreAttempted = true;
+        try
+        {
+            await LoginService.GetLoggedUser();
+        }
+        finally
+        {
+            // A failed restore still renders a page (the anonymous one) rather than leaving it blank.
+            _sessionRestoreAttempted = true;
+        }
     }
 }
