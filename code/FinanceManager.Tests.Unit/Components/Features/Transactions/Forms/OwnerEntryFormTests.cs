@@ -167,7 +167,7 @@ public class OwnerEntryFormTests
         Assert.Equal("/api/transactions/cash/42", request.PathAndQuery);
         var body = JsonSerializer.Deserialize<UpdateCashEntryRequest>(request.Body, _web)!;
         Assert.Equal((-3m, "New"), (body.ValueChange, body.Description));
-        Assert.Equal(new DateTime(2026, 1, 2), body.PostingDate.Date);
+        Assert.Equal(entry.PostingDate, body.PostingDate.ToUniversalTime());
     }
 
     [Fact]

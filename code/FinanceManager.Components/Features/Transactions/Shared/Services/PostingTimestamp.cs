@@ -18,4 +18,15 @@ internal static class PostingTimestamp
     /// </summary>
     public static DateTime FromLocal(DateTime date, TimeSpan time) =>
         new DateTime(date.Year, date.Month, date.Day, 0, 0, 0, DateTimeKind.Local).Add(time);
+
+    /// <summary>
+    /// The timestamp to send for an edited entry: the stored instant when the picked local date and time still show it,
+    /// otherwise <see cref="FromLocal"/>. Rebuilding an unchanged time from the wall clock would move an entry from the
+    /// repeated hour of a DST fall-back to its other occurrence.
+    /// </summary>
+    public static DateTime FromEdit(DateTime date, TimeSpan time, DateTime stored)
+    {
+        var shown = stored.ToLocalTime();
+        return shown.Date == date.Date && shown.TimeOfDay == time ? stored : FromLocal(date, time);
+    }
 }

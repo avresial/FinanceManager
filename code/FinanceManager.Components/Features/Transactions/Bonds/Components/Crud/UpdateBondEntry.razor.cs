@@ -22,8 +22,8 @@ public partial class UpdateBondEntry
     private bool _isUpdating;
     private MudForm? _form;
 
-    private DateTime? _postingDate = DateTime.Today;
-    private TimeSpan? _time = new TimeSpan(01, 00, 00);
+    private DateTime? _postingDate;
+    private TimeSpan? _time;
 
     private decimal? _valueChange = 0;
 
@@ -95,7 +95,7 @@ public partial class UpdateBondEntry
             if (!_time.HasValue) return;
             if (_selectedBond is null) return;
 
-            DateTime date = PostingTimestamp.FromLocal(_postingDate.Value, _time.Value);
+            DateTime date = PostingTimestamp.FromEdit(_postingDate.Value, _time.Value, BondEntry.PostingDate);
             var description = _description?.Trim() ?? string.Empty;
 
             // Clear a previous failure so a successful retry closes the editor.
