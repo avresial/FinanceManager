@@ -1,4 +1,4 @@
-using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
@@ -7,22 +7,26 @@ namespace FinanceManager.Components.Features.Transactions.Components;
 
 public partial class AddTransactionDialog : ComponentBase
 {
-    private TransactionKind _kind = TransactionKind.Cash;
+    private AddTransactionKind _kind = AddTransactionKind.Cash;
     private bool _wasVisible;
     private bool _focusPending;
     private ElementReference _dialogBody;
+
+    [Inject] public required ISettingsService SettingsService { get; set; }
 
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
 
     /// <summary>The kind the dialog opens on.</summary>
-    [Parameter] public TransactionKind InitialKind { get; set; } = TransactionKind.Cash;
+    [Parameter] public AddTransactionKind InitialKind { get; set; } = AddTransactionKind.Cash;
 
     /// <summary>
-    /// Raised after an investment trade is saved. Cash and bond forms announce their saves through
-    /// <c>TransactionDataSynchronizationService</c> themselves; the investment form does not, so the host announces this one.
+    /// Raised after an investment trade or dividend payment is saved. Cash and bond forms announce their saves through
+    /// <c>TransactionDataSynchronizationService</c> themselves; the investment and dividend form bodies do not, so the host announces them.
     /// </summary>
     [Parameter] public EventCallback OnSaved { get; set; }
+
+    private string DefaultCurrencyCode => SettingsService.GetCurrency()?.ShortName ?? string.Empty;
 
     protected override void OnParametersSet()
     {
@@ -51,11 +55,11 @@ public partial class AddTransactionDialog : ComponentBase
 
     private Task OnKeyDown(KeyboardEventArgs args) => args.Key == "Escape" ? CloseAsync() : Task.CompletedTask;
 
-    private void OnKindChanged(TransactionKind kind) => _kind = kind;
+    private void OnKindChanged(AddTransactionKind kind) => _kind = kind;
 
     private Task CloseAsync() => VisibleChanged.InvokeAsync(false);
 
-    private async Task OnInvestmentSavedAsync()
+    private async Task OnEntrySavedAsync()
     {
         await OnSaved.InvokeAsync();
         await CloseAsync();

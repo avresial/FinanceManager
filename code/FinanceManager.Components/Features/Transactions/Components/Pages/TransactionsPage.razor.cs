@@ -71,12 +71,12 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool _investmentFormVisible;
 
     private bool _addVisible;
-    private TransactionKind _addKind = TransactionKind.Cash;
+    private AddTransactionKind _addKind = AddTransactionKind.Cash;
 
     /// <summary><c>?search=</c> pre-fills the text search, so a filtered view can be linked to directly.</summary>
     [SupplyParameterFromQuery(Name = "search")] public string? Search { get; set; }
 
-    /// <summary><c>?dialog=add-entry</c> opens the add dialog once on arrival; <c>?kind=</c> (cash, bond or investment) only picks the kind it opens on and is not a filter.</summary>
+    /// <summary><c>?dialog=add-entry</c> opens the add dialog once on arrival; <c>?kind=</c> (cash, bond, investment or dividend) only picks the kind it opens on and is not a filter.</summary>
     [SupplyParameterFromQuery(Name = "dialog")] public string? Dialog { get; set; }
 
     [SupplyParameterFromQuery(Name = "kind")] public string? Kind { get; set; }
@@ -118,7 +118,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         ApplyRange();
         if (string.Equals(Dialog, "add-entry", StringComparison.OrdinalIgnoreCase))
         {
-            _addKind = Enum.TryParse<TransactionKind>(Kind, ignoreCase: true, out var kind) && Enum.IsDefined(kind) ? kind : TransactionKind.Cash;
+            _addKind = Enum.TryParse<AddTransactionKind>(Kind, ignoreCase: true, out var kind) && Enum.IsDefined(kind) ? kind : AddTransactionKind.Cash;
             _addVisible = true;
         }
         // Rows publish this after a successful cash or bond edit/delete; the list then starts over so moved
@@ -411,9 +411,16 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     // Opens on the single kind the list is filtered to, else on cash.
     private void OpenAdd()
     {
-        _addKind = _filter.Kinds is [var only] ? only : TransactionKind.Cash;
+        _addKind = _filter.Kinds is [var only] ? ToAddKind(only) : AddTransactionKind.Cash;
         _addVisible = true;
     }
+
+    private static AddTransactionKind ToAddKind(TransactionKind kind) => kind switch
+    {
+        TransactionKind.Bond => AddTransactionKind.Bond,
+        TransactionKind.Investment => AddTransactionKind.Investment,
+        _ => AddTransactionKind.Cash
+    };
 
     private void OnAddVisibleChanged(bool visible)
     {
@@ -457,8 +464,10 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         return Task.CompletedTask;
     }
 
-    // The first buy can reveal Assets in the menu, so a save is published like a cash or bond edit: the menu and this
-    // page's own subscriber both reload from that one event, which keeps the list from reloading twice.
+    // The first buy or dividend can reveal Assets in the menu, so a save is published like a cash or bond edit: the menu
+    // and this page's own subscriber both reload from that one event, which keeps the list from reloading twice.
+    private Task OnEntrySavedAsync() => TransactionDataSynchronizationService.AccountChanged();
+
     private Task OnInvestmentSavedAsync()
     {
         _investmentFormVisible = false;
