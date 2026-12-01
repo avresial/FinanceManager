@@ -33,6 +33,27 @@ public class InvestmentSaleProceedsTests
         Assert.Equal("Sale of 0.5 BTC", InvestmentSaleProceeds.ForSale(Trade(quantity: 0.5m, unitPrice: 100m, ticker: "BTC"))!.Description);
 
     [Fact]
+    public void SaleQuotedInPence_IsBookedInPounds() =>
+        Assert.Equal(new CashEntryPrefill(878.50m, "GBP", new DateOnly(2026, 11, 20), "Sale of 10 VUSA"),
+            InvestmentSaleProceeds.ForSale(Trade(quantity: 10m, unitPrice: 8785m, currency: "GBX", ticker: "VUSA")));
+
+    [Theory]
+    [InlineData("GBX", "GBP")]
+    [InlineData("GBP.", "GBP")]
+    [InlineData("ZAC", "ZAR")]
+    [InlineData("ILA", "ILS")]
+    public void EveryMinorQuoteUnit_IsBookedInItsMajorCurrencyAtOneHundredth(string quoted, string major)
+    {
+        var prefill = InvestmentSaleProceeds.ForSale(Trade(quantity: 2m, unitPrice: 5000m, fee: 150m, currency: quoted))!;
+
+        Assert.Equal((98.50m, major), (prefill.Amount, prefill.CurrencyCode));
+    }
+
+    [Fact]
+    public void SaleQuotedInPence_WhoseFeeEatsEverything_HasNoProceeds() =>
+        Assert.Null(InvestmentSaleProceeds.ForSale(Trade(quantity: 1m, unitPrice: 100m, fee: 100m, currency: "GBX")));
+
+    [Fact]
     public void Buy_HasNoProceeds() =>
         Assert.Null(InvestmentSaleProceeds.ForSale(Trade(InvestmentTransactionTypeDto.Buy)));
 

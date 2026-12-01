@@ -6,6 +6,7 @@ using FinanceManager.Components.Features.Transactions.Bonds.Components.Crud;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.Components.Crud;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
+using FinanceManager.Components.Features.Transactions.Cash.Models;
 using FinanceManager.Components.Features.Transactions.Components;
 using FinanceManager.Components.Features.Transactions.Investments.Components;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
@@ -142,19 +143,70 @@ public class AddTransactionDialogTests
         await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell, quantity: 10m, unitPrice: 25m, fee: 5m));
 
         var prompt = Assert.Single(snackbar.ShownSnackbars);
-        Assert.Equal("Record the 245.00 USD proceeds as cash?", prompt.Message);
+        Assert.Equal("Sale added. Record the 245.00 USD proceeds as cash?", prompt.Message);
         provider.WaitForAssertion(() => Assert.Single(provider.FindAll("button"), button => button.TextContent.Trim() == "Record cash"));
         Assert.DoesNotContain(http.Requests, request => request.Method == HttpMethod.Post && request.PathAndQuery.Contains("/cash", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public async Task ASavedBuy_OffersNothing()
+    public async Task ASavedBuy_IsAnnouncedPlainly_WithoutAPrompt()
     {
         await using var context = CreateContext();
         var snackbar = context.Services.GetRequiredService<ISnackbar>();
         var cut = RenderOnInvestment(context);
 
         await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Buy));
+
+        Assert.Equal("Transaction added.", Assert.Single(snackbar.ShownSnackbars).Message);
+    }
+
+    [Fact]
+    public async Task ASaleWithNoProceeds_IsAnnouncedPlainly_WithoutAPrompt()
+    {
+        await using var context = CreateContext();
+        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var cut = RenderOnInvestment(context);
+
+        await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell, quantity: 1m, unitPrice: 5m, fee: 5m));
+
+        Assert.Equal("Transaction added.", Assert.Single(snackbar.ShownSnackbars).Message);
+    }
+
+    [Fact]
+    public async Task AnUnpricedInstrument_IsAnnouncedByTheForm_NotAgainByTheDialog()
+    {
+        await using var context = CreateContext();
+        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var cut = RenderOnInvestment(context);
+
+        await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Buy) with { AutomaticPricesAvailable = false });
+
+        Assert.Empty(snackbar.ShownSnackbars);
+    }
+
+    [Fact]
+    public async Task ASecondSale_ReplacesThePreviousPrompt()
+    {
+        await using var context = CreateContext();
+        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var cut = RenderOnInvestment(context);
+
+        await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell, quantity: 1m, unitPrice: 100m));
+        await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell, quantity: 3m, unitPrice: 100m));
+
+        Assert.Equal("Sale added. Record the 300.00 USD proceeds as cash?", Assert.Single(snackbar.ShownSnackbars).Message);
+    }
+
+    [Fact]
+    public async Task TheDialogLeaving_TakesItsPromptAway()
+    {
+        await using var context = CreateContext();
+        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var cut = RenderOnInvestment(context);
+        await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell));
+        Assert.Single(snackbar.ShownSnackbars);
+
+        cut.Instance.Dispose();
 
         Assert.Empty(snackbar.ShownSnackbars);
     }
@@ -203,6 +255,30 @@ public class AddTransactionDialogTests
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<InvestmentTransactionFormBody>()));
         Assert.Empty(cut.FindComponents<AddCurrencyEntry>());
+    }
+
+    [Fact]
+    public async Task APrefillInACurrencyThePickerLacks_FillsDateAndDescription_ButLeavesTheAmountAndCurrencyAlone()
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<AddCurrencyEntry>(p => p
+            .Add(x => x.Prefill, new CashEntryPrefill(878.50m, "XYZ", new DateOnly(2026, 11, 20), "Sale of 10 VUSA")));
+
+        cut.WaitForAssertion(() => Assert.Equal("Sale of 10 VUSA", cut.Instance.Description));
+        Assert.Null(cut.Instance.BalanceChange);
+        Assert.Equal(new DateTime(2026, 11, 20), cut.FindComponent<MudDatePicker>().Instance.Date);
+        Assert.Equal("PLN", cut.FindComponent<MudNumericField<decimal?>>().Instance.AdornmentText);
+    }
+
+    [Fact]
+    public async Task APrefillInAKnownCurrency_FillsTheAmountAndSelectsIt()
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<AddCurrencyEntry>(p => p
+            .Add(x => x.Prefill, new CashEntryPrefill(878.50m, "usd", new DateOnly(2026, 11, 20), "Sale of 10 VUSA")));
+
+        cut.WaitForAssertion(() => Assert.Equal(878.50m, cut.Instance.BalanceChange));
+        Assert.Equal("USD", cut.FindComponent<MudNumericField<decimal?>>().Instance.AdornmentText);
     }
 
     private static IRenderedComponent<AddTransactionDialog> RenderOnInvestment(BunitContext context)

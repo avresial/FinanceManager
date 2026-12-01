@@ -358,6 +358,16 @@ public class InvestmentTransactionFormTests
 
         Assert.Equal(9, added!.Id);
         Assert.Equal(["added", "saved"], order);
+        // The host announces a created trade it handles itself.
+        Assert.Empty(cut.Services.GetRequiredService<ISnackbar>().ShownSnackbars);
+    }
+
+    [Fact]
+    public async Task NewTrade_WithoutAHostHandlingIt_IsAnnouncedByTheForm()
+    {
+        var cut = await RenderBodyAndSaveNewTradeAsync(HttpStatusCode.Created, p => p.Add(x => x.OnSaved, () => { }));
+
+        Assert.Equal("Transaction added.", Assert.Single(cut.Services.GetRequiredService<ISnackbar>().ShownSnackbars).Message);
     }
 
     [Fact]

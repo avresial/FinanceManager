@@ -77,20 +77,30 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
         await CloseAsync();
     }
 
-    // A new sale moves no cash by itself, so Assets would show the sold amount as lost. The user is offered the matching
-    // inflow, prefilled; nothing is booked unless they accept.
+    // The form leaves the announcement to this host. A new sale moves no cash by itself, so Assets would show the sold
+    // amount as lost: one message says the sale was added and offers the matching inflow, prefilled. Nothing is booked
+    // unless the user accepts, and the prompt stays until they accept or close it.
     private Task OnInvestmentAddedAsync(InvestmentTransactionDto trade)
     {
-        if (InvestmentSaleProceeds.ForSale(trade) is not CashEntryPrefill proceeds) return Task.CompletedTask;
-
-        _proceedsPrompt = Snackbar.Add($"Record the {proceeds.Amount:N2} {proceeds.CurrencyCode} proceeds as cash?", Severity.Info, config =>
+        RemoveProceedsPrompt();
+        if (InvestmentSaleProceeds.ForSale(trade) is CashEntryPrefill proceeds)
         {
-            config.Action = "Record cash";
-            config.ActionColor = Color.Primary;
-            config.ShowCloseIcon = true;
-            config.VisibleStateDuration = 12000;
-            config.OnClick = _ => InvokeAsync(() => RecordProceedsAsync(proceeds));
-        });
+            _proceedsPrompt = Snackbar.Add($"Sale added. Record the {proceeds.Amount:N2} {proceeds.CurrencyCode} proceeds as cash?", Severity.Normal, config =>
+            {
+                config.Icon = Icons.Material.Filled.CheckCircle;
+                config.IconColor = Color.Success;
+                config.Action = "Record cash";
+                config.ActionVariant = Variant.Text;
+                config.ActionColor = Color.Inherit;
+                config.ShowCloseIcon = true;
+                config.RequireInteraction = true;
+                config.OnClick = _ => InvokeAsync(() => RecordProceedsAsync(proceeds));
+            });
+        }
+        // The form already said an unpriced instrument was added.
+        else if (trade.AutomaticPricesAvailable)
+            Snackbar.Add("Transaction added.", Severity.Success);
+
         return Task.CompletedTask;
     }
 
@@ -109,9 +119,12 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
         await VisibleChanged.InvokeAsync(true);
     }
 
-    public void Dispose()
+    // The prompt outlives the page in the snackbar provider; its action would reach a dialog that is gone.
+    public void Dispose() => RemoveProceedsPrompt();
+
+    private void RemoveProceedsPrompt()
     {
-        // The prompt outlives the page in the snackbar provider; its action would reach a dialog that is gone.
         if (_proceedsPrompt is not null) Snackbar.Remove(_proceedsPrompt);
+        _proceedsPrompt = null;
     }
 }

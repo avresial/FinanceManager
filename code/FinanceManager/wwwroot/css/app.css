@@ -410,3 +410,12 @@ code {
     background: var(--mud-palette-surface);
     z-index: 1;
 }
+
+/* A snackbar's action keeps its label on one line; a long message wraps instead of squeezing the button. */
+.mud-snackbar-content-action {
+    flex-shrink: 0;
+}
+
+.mud-snackbar-content-action > button {
+    white-space: nowrap;
+}
