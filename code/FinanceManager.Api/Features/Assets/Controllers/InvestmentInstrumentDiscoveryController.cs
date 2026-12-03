@@ -1,6 +1,7 @@
 using FinanceManager.Application.Assets.Discovery;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
+using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Entities;
@@ -60,7 +61,7 @@ public class InvestmentInstrumentDiscoveryController(
         if (string.IsNullOrWhiteSpace(q)) return Ok(Array.Empty<InstrumentSearchResultDto>());
         maxResults = Math.Clamp(maxResults, 1, 20);
         var listings = await assetListingRepository.SearchAsync(q, maxResults, cancellationToken);
-        return Ok(listings.Select(x => new InstrumentSearchResultDto(x.Id, x.Ticker, x.ExchangeName, x.TradingCurrency ?? string.Empty)).ToList());
+        return Ok(listings.Select(ToSearchResult).ToList());
     }
 
     [HttpGet("options")]
@@ -80,11 +81,14 @@ public class InvestmentInstrumentDiscoveryController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetListing(long listingId, CancellationToken cancellationToken = default)
     {
-        var listing = await assetListingRepository.Get(listingId, cancellationToken);
+        var listing = (await assetListingRepository.GetByIds([listingId], cancellationToken)).SingleOrDefault();
         return listing is null
             ? NotFound()
-            : Ok(new InstrumentSearchResultDto(listing.Id, listing.Ticker, listing.ExchangeName, listing.TradingCurrency ?? string.Empty));
+            : Ok(ToSearchResult(listing));
     }
+
+    private static InstrumentSearchResultDto ToSearchResult(AssetListing listing) =>
+        new(listing.Id, listing.Ticker, listing.ExchangeName, listing.TradingCurrency ?? string.Empty, listing.Asset.Name);
 
     [HttpGet("listings/{listingId:long}/price")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(ListingPriceDto))]
