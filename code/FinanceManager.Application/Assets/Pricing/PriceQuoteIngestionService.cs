@@ -1,6 +1,5 @@
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
-using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Investments.Entities;
@@ -23,10 +22,6 @@ public class PriceQuoteIngestionService(
 {
     private static readonly TimeSpan _failedFetchCooldown = TimeSpan.FromMinutes(15);
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> _fetchLocks = new();
-
-    // Minor "pence"-style quote units collapse to their major currency once PriceMultiplier is
-    // applied (1 GBX = 0.01 GBP), so FX conversion can use a currency the rate provider knows.
-    private static readonly IReadOnlyDictionary<string, string> _minorToMajorCurrency = DefaultCurrency.MinorQuoteUnits;
 
     public async Task FetchAndStoreAsync(AssetListing listing, DateTime start, DateTime end, CancellationToken ct = default)
     {
@@ -145,23 +140,7 @@ public class PriceQuoteIngestionService(
             return false;
         }
 
-        var normalizedCurrencyName = NormalizedCurrencyName(rawCurrencyName, listing.PriceMultiplier);
-        var quotes = prices
-            .Where(price => price.PricePerUnit > 0)
-            .Select(price => new PriceQuote
-            {
-                AssetListingId = listing.Id,
-                MarketDataSymbolId = symbol.Id,
-                Provider = symbol.Provider,
-                Price = price.PricePerUnit * listing.PriceMultiplier,
-                Currency = normalizedCurrencyName,
-                PriceTime = PriceQuoteCoverage.DayStart(price.Date),
-                QuoteType = PriceQuoteType.EndOfDay,
-                RawPrice = price.PricePerUnit,
-                RawCurrency = rawCurrencyName,
-                FetchedAt = DateTimeOffset.UtcNow
-            })
-            .ToList();
+        var quotes = PriceQuoteNormalizer.Normalize(listing, symbol, rawCurrencyName, prices);
 
         if (quotes.Count == 0)
             return false;
@@ -169,17 +148,5 @@ public class PriceQuoteIngestionService(
         await priceQuoteRepository.UpsertRange(quotes, ct);
         await symbolRepository.RecordFetchResult(symbol.Id, DateTimeOffset.UtcNow, null, ct);
         return true;
-    }
-
-    // Normalise from the currency the prices were actually fetched in (symbol currency, falling
-    // back to the listing's trading currency), so PriceQuote.Currency matches RawCurrency.
-    private static string NormalizedCurrencyName(string rawCurrencyName, decimal priceMultiplier)
-    {
-        if (priceMultiplier == 1m)
-            return rawCurrencyName;
-
-        return _minorToMajorCurrency.TryGetValue(rawCurrencyName, out var major)
-            ? major
-            : rawCurrencyName;
     }
 }
