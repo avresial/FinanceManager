@@ -88,7 +88,7 @@ public class InvestmentInstrumentDiscoveryController(
     }
 
     private static InstrumentSearchResultDto ToSearchResult(AssetListing listing) =>
-        new(listing.Id, listing.Ticker, listing.ExchangeName, listing.TradingCurrency ?? string.Empty, listing.Asset.Name);
+        new(listing.Id, listing.Ticker, listing.ExchangeName, listing.TradingCurrency ?? string.Empty, listing.Asset?.Name ?? listing.Ticker);
 
     [HttpGet("listings/{listingId:long}/price")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(ListingPriceDto))]

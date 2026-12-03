@@ -239,16 +239,27 @@ public class InvestmentTransactionFormTests
 
     [Theory]
     [InlineData("iShares Core S&P 500 UCITS ETF", "CSPX — iShares Core S&P 500 UCITS ETF")]
+    [InlineData("CSPX", "CSPX")]
     [InlineData(null, "CSPX")]
     public async Task EditForm_ShowsInstrumentLabel(string? name, string expectedLabel)
     {
         var listingResponse = name is null
             ? new HttpResponseMessage(HttpStatusCode.NotFound)
             : JsonResponse(new InstrumentSearchResultDto(3, "CSPX", "London Stock Exchange", "USD", name));
-        var handler = new StubHttpHandler(request => Task.FromResult(
+
+        await AssertEditFormInstrumentLabel(() => Task.FromResult(listingResponse), expectedLabel);
+    }
+
+    [Fact]
+    public async Task EditForm_ShowsSavedTicker_WhenTheListingLookupThrows() =>
+        await AssertEditFormInstrumentLabel(() => throw new HttpRequestException("Listing lookup failed"), "CSPX");
+
+    private static async Task AssertEditFormInstrumentLabel(Func<Task<HttpResponseMessage>> listingResponse, string expectedLabel)
+    {
+        var handler = new StubHttpHandler(request =>
             request.RequestUri!.AbsolutePath == "/api/investments/instruments/listings/3"
-                ? listingResponse
-                : JsonResponse(Array.Empty<Currency>())));
+                ? listingResponse()
+                : Task.FromResult(JsonResponse(Array.Empty<Currency>())));
         await using var context = CreateBunitContext(handler);
         var trade = new InvestmentTransactionDto(5, 1, 3, InvestmentTransactionTypeDto.Buy, 2m, 10m, "USD",
             new DateOnly(2026, 1, 1), null, null, "CSPX");
