@@ -2,6 +2,7 @@ using FinanceManager.Application.Assets.Discovery;
 using FinanceManager.Application.Transactions.Import;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Discovery;
+using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
@@ -24,6 +25,7 @@ public sealed class InvestmentTradeImportService(
         List<string> errors = [];
         List<ResolvedTrade> resolved = [];
         var searches = new Dictionary<string, IReadOnlyList<InvestmentInstrumentOptionDto>>(StringComparer.OrdinalIgnoreCase);
+        var catalogMatches = new Dictionary<string, AssetListing?>();
         foreach (var row in rows)
         {
             ct.ThrowIfCancellationRequested();
@@ -36,7 +38,7 @@ public sealed class InvestmentTradeImportService(
 
             try
             {
-                resolved.Add(await ResolveTradeAsync(row, searches, ct));
+                resolved.Add(await ResolveTradeAsync(row, searches, catalogMatches, ct));
             }
             catch (InvestmentTransactionCommandException ex)
             {
@@ -108,7 +110,10 @@ public sealed class InvestmentTradeImportService(
     }
 
     private async Task<ResolvedTrade> ResolveTradeAsync(
-        InvestmentTradeImportRow row, Dictionary<string, IReadOnlyList<InvestmentInstrumentOptionDto>> searches, CancellationToken ct)
+        InvestmentTradeImportRow row,
+        Dictionary<string, IReadOnlyList<InvestmentInstrumentOptionDto>> searches,
+        Dictionary<string, AssetListing?> catalogMatches,
+        CancellationToken ct)
     {
         var query = row.Instrument.Trim();
         var currency = row.Currency.Trim().ToUpperInvariant();
@@ -136,31 +141,53 @@ public sealed class InvestmentTradeImportService(
             var matches = options.Where(x => (Equal(query, x.Ticker) || Equal(query, x.Isin) || Equal(query, x.DisplayName))
                 && AcceptsListing(x.TradingCurrency, x.ExchangeMic, currency, mic)).ToList();
 
-            if (matches.Count == 0)
+            // Discovery can return the same ticker/venue without a currency alongside a confirmed match.
+            var confirmed = matches.Where(option => Equal(option.TradingCurrency, currency)).ToList();
+            var candidates = new List<(long? ListingId, InvestmentInstrumentOptionDto Option)>();
+            foreach (var option in matches)
+            {
+                if (option.AssetListingId is long existingId)
+                {
+                    candidates.Add((existingId, option));
+                    continue;
+                }
+
+                if (option.ExternalInstrument is not InstrumentDiscoveryResultDto instrument)
+                    continue;
+
+                // Use the writer's catalog identity rules before deciding that two results are distinct.
+                if (!catalogMatches.TryGetValue(option.ResultId, out var existing))
+                    catalogMatches[option.ResultId] = existing = await instrumentImport.FindExistingListingAsync(instrument, ct);
+
+                if (existing is not null)
+                {
+                    if (existing.IsActive && AcceptsListing(existing.TradingCurrency, existing.ExchangeMic, currency, mic))
+                        candidates.Add((existing.Id, option));
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(option.TradingCurrency) && !string.IsNullOrWhiteSpace(option.ExchangeMic)
+                    && confirmed.Any(match => Equal(match.Ticker, option.Ticker) && Equal(match.ExchangeMic, option.ExchangeMic)))
+                    continue;
+
+                candidates.Add((null, option));
+            }
+
+            var unique = candidates.DistinctBy(candidate => (candidate.ListingId,
+                candidate.ListingId is null ? candidate.Option.ResultId : null)).ToList();
+            if (unique.Count == 0)
                 throw new InvestmentTransactionCommandException("instrument_not_found",
-                    "No exact listing matched. Check the ticker or ISIN, trade currency and exchange MIC, or provide listing:<id>.");
-            if (matches.Count > 1)
+                    "No active listing matched. Check the ticker or ISIN, trade currency and exchange MIC, or provide listing:<id>.");
+            if (unique.Count > 1)
                 throw new InvestmentTransactionCommandException("instrument_ambiguous",
                     "Several listings matched. Supply the exchange MIC or use listing:<id>.");
 
-            var match = matches[0];
-            listingId = match.AssetListingId;
-            if (listingId is null && match.ExternalInstrument is InstrumentDiscoveryResultDto instrument)
+            var match = unique[0];
+            listingId = match.ListingId;
+            if (listingId is null)
             {
-                // Use the same catalog identity rules as the writer, including provider symbols.
-                var listing = await instrumentImport.FindExistingListingAsync(instrument, ct);
-                if (listing is not null)
-                {
-                    if (!listing.IsActive || !AcceptsListing(listing.TradingCurrency, listing.ExchangeMic, currency, mic))
-                        throw new InvestmentTransactionCommandException("listing_mismatch",
-                            "The catalog listing is inactive or does not match the trade currency or exchange MIC.");
-                    listingId = listing.Id;
-                }
-                else
-                {
-                    externalResultId = match.ResultId;
-                    discoveredInstrument = instrument;
-                }
+                externalResultId = match.Option.ResultId;
+                discoveredInstrument = match.Option.ExternalInstrument;
             }
         }
 

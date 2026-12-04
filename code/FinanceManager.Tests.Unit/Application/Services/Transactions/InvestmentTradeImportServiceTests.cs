@@ -4,6 +4,7 @@ using FinanceManager.Application.Transactions.Import;
 using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Discovery;
+using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
@@ -81,8 +82,34 @@ public class InvestmentTradeImportServiceTests
         Assert.Equal(2, result.Failed);
         Assert.Empty(result.Conflicts);
         Assert.Contains("CSV row 3 (SPY): Several listings matched", result.Errors[0]);
-        Assert.Contains("CSV row 4 (MISSING): No exact listing matched", result.Errors[1]);
+        Assert.Contains("CSV row 4 (MISSING): No active listing matched", result.Errors[1]);
         _writer.Verify(x => x.AddOwnerAsync(It.IsAny<CreateInvestmentTradeRequest>(), 7, ct), Times.Once);
+    }
+
+    [Fact]
+    public async Task DiscoveryResultsForTheSameCatalogListingAreNotAmbiguous()
+    {
+        _existing.Add(Existing());
+        var local = Listing(15, "XNAS");
+        var discoveredInstrument = new InstrumentDiscoveryResultDto { Ticker = "SPY", TradingCurrency = "USD" };
+        var external = local with
+        {
+            AssetListingId = null,
+            ResultId = "external",
+            Source = InstrumentOptionSource.External,
+            ExternalInstrument = discoveredInstrument
+        };
+        var incomplete = external with { ResultId = "incomplete", TradingCurrency = "", ExternalInstrument = new() { Ticker = "SPY" } };
+        _search.Setup(x => x.SearchAsync("SPY", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([local, external, incomplete]);
+        _instrumentImport.Setup(x => x.FindExistingListingAsync(discoveredInstrument, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AssetListing { Id = 15, Ticker = "SPY", ExchangeMic = "XNAS", TradingCurrency = "USD" });
+
+        var result = await Service().ImportAsync(7, [Row(2), Row(3)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.ExactMatches);
+        Assert.Equal(3, Assert.Single(result.Conflicts).Trade.Row.RowNumber);
+        Assert.Empty(result.Errors);
     }
 
     [Fact]
