@@ -14,6 +14,9 @@ public sealed class InstrumentImportService(
 {
     private readonly InstrumentCatalogMatcher _catalogMatcher = new(assetRepository, listingRepository, symbolRepository);
 
+    public async Task<AssetListing?> FindExistingListingAsync(InstrumentDiscoveryResultDto instrument, CancellationToken ct = default) =>
+        (await _catalogMatcher.FindExistingAsync(instrument, ct)).Listing;
+
     public async Task<InstrumentImportPreviewDto> GetImportPreviewAsync(InstrumentDiscoveryResultDto instrument, CancellationToken ct = default)
     {
         var (asset, listing, symbol) = await _catalogMatcher.FindExistingAsync(instrument, ct);

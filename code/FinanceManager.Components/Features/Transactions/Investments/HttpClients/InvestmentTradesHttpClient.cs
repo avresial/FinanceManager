@@ -21,6 +21,33 @@ public class InvestmentTradesHttpClient(HttpClient httpClient)
             ?? throw new InvalidOperationException("The server returned no trade.");
     }
 
+    public async Task<InvestmentImportJobStatus> StartImportAsync(
+        IReadOnlyList<InvestmentTradeImportRow> rows, CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.PostAsJsonAsync($"{Endpoint}/import", rows, cancellationToken);
+        return await ReadJobStatus(response, cancellationToken);
+    }
+
+    public async Task<InvestmentImportJobStatus> GetImportStatusAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.GetAsync($"{Endpoint}/import/jobs/{id}", cancellationToken);
+        return await ReadJobStatus(response, cancellationToken);
+    }
+
+    public async Task<InvestmentImportJobStatus> ResolveImportAsync(
+        Guid id, IReadOnlyCollection<int> acceptedRows, CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.PostAsJsonAsync($"{Endpoint}/import/jobs/{id}/resolve", acceptedRows, cancellationToken);
+        return await ReadJobStatus(response, cancellationToken);
+    }
+
+    private static async Task<InvestmentImportJobStatus> ReadJobStatus(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        await OwnerTransactionsHttpResponse.EnsureSuccess(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<InvestmentImportJobStatus>(cancellationToken)
+            ?? throw new InvalidOperationException("The server returned no import job.");
+    }
+
     public async Task UpdateAsync(long id, UpdateInvestmentTradeRequest request, CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.PutAsJsonAsync($"{Endpoint}/{id}", request, cancellationToken);

@@ -32,6 +32,10 @@ public static class MoneyFormatter
     /// <summary>Formats only the number part (<c>27,771.00</c>), for places where the currency is shown elsewhere.</summary>
     public static string FormatNumber(decimal amount) => Round(amount).ToString("N2", _culture);
 
+    /// <summary>Formats trade prices and fees to their stored precision, keeping at least two decimal places.</summary>
+    public static string FormatPrecise(decimal amount, string? currency = null) =>
+        WithCurrency(amount.ToString("#,0.00######", _culture), currency);
+
     // Rounding first avoids "-0.00" for tiny negatives.
     private static decimal Round(decimal amount) => Math.Round(amount, 2, MidpointRounding.AwayFromZero);
 

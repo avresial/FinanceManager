@@ -8,14 +8,21 @@ using FinanceManager.Components.Features.Transactions.Cash.Services;
 using FinanceManager.Components.Features.Transactions.Components.Pages;
 using FinanceManager.Components.Features.Transactions.Import.Components;
 using FinanceManager.Components.Features.Transactions.Import.HttpClients;
+using FinanceManager.Components.Features.Transactions.Investments.Components.Import;
+using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using MudBlazor;
+using MudBlazor.Extensions;
 using MudBlazor.Services;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Components.Pages;
 
@@ -46,9 +53,108 @@ public class TransactionsImportPageTests
         Assert.Empty(cut.FindComponents<ImportCurrencyEntriesComponent>());
     }
 
+    [Fact]
+    public async Task Investment_RendersTheTradeWizard()
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "investment"));
+
+        Assert.NotNull(cut.FindComponent<ImportInvestmentTradesComponent>());
+        Assert.Contains("Upload a CSV of buys and sells", cut.Markup);
+    }
+
+    [Theory]
+    [InlineData(null, 4)]
+    [InlineData("Keep all imported", 3, 4)]
+    [InlineData("Keep all existing")]
+    public async Task InvestmentReviewKeepsUnmatchedSellByDefaultAndSupportsBulkSelection(string? action, params int[] expectedRows)
+    {
+        var id = Guid.NewGuid();
+        var buy = new InvestmentTradeImportRow(3, new DateOnly(2026, 3, 16), "CSPX", InvestmentTransactionTypeDto.Buy, 1m, 500m, "USD");
+        var sell = buy with { RowNumber = 4, Type = InvestmentTransactionTypeDto.Sell };
+        var review = new InvestmentImportJobStatus(id, true, 0, 0, 1, 0, [], [new(buy, 1), new(sell, 0)]);
+        const string import = "/api/transactions/investment/import";
+        var resolve = $"{import}/jobs/{id}/resolve";
+        using var handler = new RecordingHttpHandler(request => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = request.RequestUri!.AbsolutePath switch
+            {
+                import => JsonContent.Create(review),
+                var path when path == resolve => JsonContent.Create(review with { Imported = expectedRows.Length, Conflicts = [] }),
+                _ => JsonContent.Create(Array.Empty<int>())
+            }
+        });
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "investment"));
+        var file = new Mock<IBrowserFile>();
+        const string csv = "Date,Instrument,Side,Quantity,Unit price,Currency\n2026-03-16,CSPX,Sell,1,500,USD\n";
+        file.SetupGet(x => x.Name).Returns("statement.csv");
+        file.SetupGet(x => x.Size).Returns(csv.Length);
+        file.Setup(x => x.OpenReadStream(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns(() => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(csv)));
+        await cut.InvokeAsync(() => cut.FindComponent<ImportCsvFileStep>().Instance.OnFilesChanged.InvokeAsync(new InputFileChangeEventArgs([file.Object])));
+
+        AngleSharp.Dom.IElement Button(string text) => cut.FindAll("button").Single(button => button.TextContent.Trim() == text);
+        await Button("Continue to mapping").ClickAsync(new());
+        await Button("Begin import").ClickAsync(new());
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("1 identical trade already recorded", cut.Markup);
+            Assert.Contains("0 identical trades already recorded", cut.Markup);
+            var choices = cut.FindComponents<MudCheckBox<bool>>();
+            Assert.Collection(choices, buyBox => Assert.False(buyBox.Instance.GetState(x => x.Value)), sellBox => Assert.True(sellBox.Instance.GetState(x => x.Value)));
+        });
+
+        if (action is not null)
+            await Button(action).ClickAsync(new());
+        await Button("Finish review").ClickAsync(new());
+
+        var submission = Assert.Single(handler.Requests, request => request.PathAndQuery == resolve);
+        Assert.Equal(expectedRows, JsonSerializer.Deserialize<int[]>(submission.Body)!.Order());
+    }
+
+    [Fact]
+    public async Task InvestmentImportRecoveredByRefreshStatus_SavesTheSubmittedMapping()
+    {
+        var id = Guid.NewGuid();
+        var running = new InvestmentImportJobStatus(id, false, 0, 0, 0, 0, [], []);
+        const string import = "/api/transactions/investment/import";
+        var status = $"{import}/jobs/{id}";
+        var polls = 0;
+        using var handler = new RecordingHttpHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            import => new HttpResponseMessage(HttpStatusCode.Accepted) { Content = JsonContent.Create(running) },
+            var path when path == status => Interlocked.Increment(ref polls) == 1
+                ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(running with { IsComplete = true, Imported = 1 }) },
+            _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<int>()) }
+        });
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "investment"));
+        var file = new Mock<IBrowserFile>();
+        const string csv = "Date,Instrument,Side,Quantity,Unit price,Currency\n2026-03-16,CSPX,Buy,1,500,USD\n";
+        file.SetupGet(x => x.Name).Returns("statement.csv");
+        file.SetupGet(x => x.Size).Returns(csv.Length);
+        file.Setup(x => x.OpenReadStream(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns(() => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(csv)));
+        await cut.InvokeAsync(() => cut.FindComponent<ImportCsvFileStep>().Instance.OnFilesChanged.InvokeAsync(new InputFileChangeEventArgs([file.Object])));
+
+        AngleSharp.Dom.IElement Button(string text) => cut.FindAll("button").Single(button => button.TextContent.Trim() == text);
+        await Button("Continue to mapping").ClickAsync(new());
+        await Button("Begin import").ClickAsync(new());
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("button"), button => button.TextContent.Trim() == "Refresh status"), TimeSpan.FromSeconds(10));
+        Assert.DoesNotContain(handler.Requests, request => request.PathAndQuery.Contains("SaveMappings"));
+
+        await Button("Refresh status").ClickAsync(new());
+
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests, request => request.PathAndQuery.Contains("SaveMappings")), TimeSpan.FromSeconds(10));
+    }
+
     [Theory]
     [InlineData("cash")]
     [InlineData("bond")]
+    [InlineData("investment")]
     public async Task EveryStep_OffersAWayBackToTransactions(string kind)
     {
         await using var context = CreateContext();
@@ -63,7 +169,7 @@ public class TransactionsImportPageTests
     {
         await using var context = CreateContext();
 
-        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "investment"));
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "unknown"));
 
         Assert.Empty(cut.FindComponents<ImportCurrencyEntriesComponent>());
         Assert.Equal("/Transactions", cut.Find(".mud-alert a").GetAttribute("href"));
@@ -115,6 +221,7 @@ public class TransactionsImportPageTests
         context.Services.AddSingleton(new BondDetailsHttpClient(http));
         context.Services.AddSingleton(new CashTransactionsHttpClient(http));
         context.Services.AddSingleton(new BondTransactionsHttpClient(http));
+        context.Services.AddSingleton(new InvestmentTradesHttpClient(http));
         context.Services.AddTransient<CashTransactionsHttpClient>();
         context.Services.AddTransient<CsvHeaderMappingHttpClient>();
         context.Services.AddScoped<CurrencyImportJobTracker>();

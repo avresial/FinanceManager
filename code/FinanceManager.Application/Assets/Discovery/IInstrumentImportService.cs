@@ -1,9 +1,11 @@
 using FinanceManager.Domain.Assets.Discovery;
+using FinanceManager.Domain.Assets.Entities;
 
 namespace FinanceManager.Application.Assets.Discovery;
 
 public interface IInstrumentImportService
 {
+    Task<AssetListing?> FindExistingListingAsync(InstrumentDiscoveryResultDto instrument, CancellationToken ct = default);
     Task<InstrumentImportPreviewDto> GetImportPreviewAsync(InstrumentDiscoveryResultDto instrument, CancellationToken ct = default);
     Task<ImportedInstrumentDto> ImportAsync(ImportInstrumentCommand command, CancellationToken ct = default);
 

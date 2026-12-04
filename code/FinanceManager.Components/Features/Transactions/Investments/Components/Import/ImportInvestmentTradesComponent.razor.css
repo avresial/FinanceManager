@@ -1,0 +1,13 @@
+.investment-mapped-preview {
+    overflow-x: auto;
+}
+
+.investment-mapped-preview ::deep table {
+    table-layout: fixed;
+}
+
+.investment-mapped-preview ::deep th,
+.investment-mapped-preview ::deep td {
+    overflow-wrap: anywhere;
+    vertical-align: top;
+}

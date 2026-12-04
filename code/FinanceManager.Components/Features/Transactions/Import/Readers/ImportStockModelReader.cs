@@ -20,7 +20,8 @@ public static class ImportStockModelReader
         return result;
     }
 
-    public static async Task<(List<string> Headers, List<List<string>> Data)?> Read(string content, string delimiter, CancellationToken cancellationToken = default)
+    public static async Task<(List<string> Headers, List<List<string>> Data)?> Read(string content, string delimiter,
+        CancellationToken cancellationToken = default, bool strict = false, bool preserveQuotedValues = false)
     {
         var allLines = content.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n').ToList();
 
@@ -34,8 +35,12 @@ public static class ImportStockModelReader
         {
             Delimiter = delimiter,
             HasHeaderRecord = true,
-            BadDataFound = null
+            DetectColumnCountChanges = strict,
+            ExceptionMessagesContainRawData = !strict
         };
+
+        if (!strict)
+            cfg.BadDataFound = null;
 
         using CsvReader csv = new(stringReader, cfg);
 
@@ -63,9 +68,9 @@ public static class ImportStockModelReader
                 try
                 {
                     var raw = csv.GetField(i) ?? string.Empty;
-                    row.Add(CleanData(raw));
+                    row.Add(preserveQuotedValues ? raw.Trim() : CleanData(raw));
                 }
-                catch
+                catch when (!strict)
                 {
                     row.Add(string.Empty);
                 }

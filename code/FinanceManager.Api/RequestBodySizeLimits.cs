@@ -9,12 +9,14 @@ internal static class RequestBodySizeLimits
     public const long ImportEndpointBytes = 30L * 1024 * 1024;
 
     public const string OwnerCashImportPath = "/api/transactions/cash/import";
+    public const string OwnerInvestmentImportPath = "/api/transactions/investment/import";
     public const string OwnerBondImportPath = "/api/transactions/bonds/import";
     public const string OwnerBondImportResolvePath = "/api/transactions/bonds/import/resolve";
 
     private static readonly HashSet<string> _importEndpointPaths = new(StringComparer.OrdinalIgnoreCase)
     {
         OwnerCashImportPath,
+        OwnerInvestmentImportPath,
         OwnerBondImportPath,
         OwnerBondImportResolvePath,
     };

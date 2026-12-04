@@ -1,0 +1,287 @@
+using FinanceManager.Application.Assets.Discovery;
+using FinanceManager.Application.Transactions.Import;
+using FinanceManager.Contracts.Transactions.Investments;
+using FinanceManager.Domain.Assets.Discovery;
+using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Repositories;
+using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Domain.Transactions.Investments.Repositories;
+using Microsoft.Extensions.Logging;
+using System.Globalization;
+
+namespace FinanceManager.Application.Transactions.Investments;
+
+public sealed class InvestmentTradeImportService(
+    IInvestmentInstrumentSearchService instrumentSearch,
+    IInstrumentImportService instrumentImport,
+    IAssetListingRepository listings,
+    IInvestmentTransactionRepository trades,
+    IInvestmentTransactionService writer,
+    ImportEntryLimitValidator entryLimit,
+    ILogger<InvestmentTradeImportService> logger)
+{
+    public const int MaxDistinctInstruments = 50;
+    private const string _listingIdPrefix = "listing:";
+
+    public async Task<Result> ImportAsync(int owner, IReadOnlyList<InvestmentTradeImportRow> rows, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (rows.Count == 0)
+            return new(0, 0, 0, [], []);
+        if (!await entryLimit.IsWithinPlanLimit(owner, rows.Count))
+            return new(0, rows.Count, 0, [ImportEntryLimitValidator.LimitExceededMessage], []);
+
+        var instrumentCount = rows.Select(row => row.Instrument?.Trim())
+            .Where(instrument => !string.IsNullOrEmpty(instrument) && !instrument.StartsWith(_listingIdPrefix, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(MaxDistinctInstruments + 1)
+            .Count();
+        if (instrumentCount > MaxDistinctInstruments)
+            return new(0, rows.Count, 0, [$"A CSV may contain up to {MaxDistinctInstruments} distinct instrument identifiers. Split the file and import each part separately."], []);
+
+        List<string> errors = [];
+        List<ResolvedTrade> resolved = [];
+        var searches = new Dictionary<string, IReadOnlyList<InvestmentInstrumentOptionDto>>(StringComparer.OrdinalIgnoreCase);
+        var catalogMatches = new Dictionary<string, AssetListing?>();
+        foreach (var row in rows)
+        {
+            ct.ThrowIfCancellationRequested();
+            var validationError = row.GetValidationError();
+            if (validationError is not null)
+            {
+                errors.Add(RowError(row, validationError));
+                continue;
+            }
+
+            try
+            {
+                resolved.Add(await ResolveTradeAsync(row, searches, catalogMatches, ct));
+            }
+            catch (InvestmentTransactionCommandException ex)
+            {
+                errors.Add(RowError(row, ex.Message));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Instrument lookup failed for investment import row {RowNumber}", row.RowNumber);
+                errors.Add(RowError(row, "Instrument search failed. Try the CSV again or use a listing ID."));
+            }
+        }
+
+        var existing = await ReadExistingAsync(owner, resolved, ct);
+        List<ResolvedTrade> additions = [];
+        List<Conflict> conflicts = [];
+        var exactMatches = 0;
+        foreach (var group in resolved.GroupBy(x => (x.Request.TradeDate, x.Request.AssetListingId)))
+        {
+            var imports = group.ToList();
+            var existingTrades = existing[group.Key].ToList();
+            var matches = group.Key.AssetListingId is null ? 0
+                : ImportConflictDetector.GetExactMatches(imports, existingTrades, ImportKey, ExistingKey).Count();
+            if (matches == 0)
+            {
+                additions.AddRange(imports);
+                continue;
+            }
+
+            exactMatches += matches;
+            foreach (var (surplus, existingCount) in ImportConflictDetector.GetImportsMissingFromExisting(imports, existingTrades, ImportKey, ExistingKey))
+                conflicts.Add(new(surplus, existingCount));
+        }
+
+        var (imported, failed) = await SaveAsync(owner, additions, errors, ct);
+        return new(imported, rows.Count - resolved.Count + failed, exactMatches, errors, conflicts);
+    }
+
+    public async Task<Result> ResolveAsync(int owner, Result previous, IReadOnlySet<int> acceptedRows, CancellationToken ct)
+    {
+        var accepted = previous.Conflicts.Where(x => acceptedRows.Contains(x.Trade.Row.RowNumber)).ToList();
+        var existing = (await ReadExistingAsync(owner, accepted.Select(x => x.Trade).ToList(), ct))
+            .SelectMany(group => group)
+            .CountBy(ExistingKey)
+            .ToDictionary();
+
+        // The user approved a number of additional occurrences over what was already present.
+        // Consume any occurrences added since review began, including by another import job.
+        var additions = accepted.GroupBy(x => ImportKey(x.Trade))
+            .SelectMany(group => group.Skip(Math.Max(0, existing.GetValueOrDefault(group.Key) - group.First().ExistingOccurrences)))
+            .Select(x => x.Trade)
+            .ToList();
+
+        List<string> errors = [.. previous.Errors];
+        var (imported, failed) = await SaveAsync(owner, additions, errors, ct);
+        return new(previous.Imported + imported, previous.Failed + failed, previous.ExactMatches, errors, [],
+            previous.Conflicts.Count - additions.Count);
+    }
+
+    private async Task<ILookup<(DateOnly TradeDate, long? AssetListingId), InvestmentTransaction>> ReadExistingAsync(int owner, IReadOnlyList<ResolvedTrade> rows, CancellationToken ct)
+    {
+        var catalogRows = rows.Where(x => x.Request.AssetListingId.HasValue).ToList();
+        if (catalogRows.Count == 0)
+            return Array.Empty<InvestmentTransaction>().ToLookup(x => (x.TradeDate, (long?)x.AssetListingId));
+
+        var existing = await trades.GetByUser(owner,
+            catalogRows.Min(x => x.Request.TradeDate), catalogRows.Max(x => x.Request.TradeDate), ct);
+        return existing.ToLookup(x => (x.TradeDate, (long?)x.AssetListingId));
+    }
+
+    private async Task<ResolvedTrade> ResolveTradeAsync(
+        InvestmentTradeImportRow row,
+        Dictionary<string, IReadOnlyList<InvestmentInstrumentOptionDto>> searches,
+        Dictionary<string, AssetListing?> catalogMatches,
+        CancellationToken ct)
+    {
+        var query = row.Instrument.Trim();
+        var currency = row.Currency.Trim().ToUpperInvariant();
+        var mic = row.ExchangeMic?.Trim();
+        long? listingId = null;
+        string? externalResultId = null;
+        InstrumentDiscoveryResultDto? discoveredInstrument = null;
+
+        if (query.StartsWith(_listingIdPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!long.TryParse(query.AsSpan(_listingIdPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                || id <= 0 || await listings.Get(id, ct) is not { IsActive: true } listing)
+                throw new InvestmentTransactionCommandException("listing_not_found", "Listing ID is invalid or inactive. Check the listing ID.");
+
+            if (!AcceptsListing(listing.TradingCurrency, listing.ExchangeMic, currency, mic))
+                throw new InvestmentTransactionCommandException("listing_mismatch", "The listing does not match the trade currency or exchange MIC.");
+
+            listingId = listing.Id;
+        }
+        else
+        {
+            if (!searches.TryGetValue(query, out var options))
+                searches[query] = options = await instrumentSearch.SearchAsync(query, 50, ct);
+
+            var matches = options.Where(x => (Equal(query, x.Ticker) || Equal(query, x.Isin) || Equal(query, x.DisplayName))
+                && AcceptsListing(x.TradingCurrency, x.ExchangeMic, currency, mic)).ToList();
+
+            // Discovery can return the same ticker/venue without a currency alongside a confirmed match.
+            var confirmed = matches.Where(option => Equal(option.TradingCurrency, currency)).ToList();
+            var candidates = new List<(long? ListingId, InvestmentInstrumentOptionDto Option)>();
+            foreach (var option in matches)
+            {
+                if (option.AssetListingId is long existingId)
+                {
+                    candidates.Add((existingId, option));
+                    continue;
+                }
+
+                if (option.ExternalInstrument is not InstrumentDiscoveryResultDto instrument)
+                    continue;
+
+                // Use the writer's catalog identity rules before deciding that two results are distinct.
+                if (!catalogMatches.TryGetValue(option.ResultId, out var existing))
+                    catalogMatches[option.ResultId] = existing = await instrumentImport.FindExistingListingAsync(instrument, ct);
+
+                if (existing is not null)
+                {
+                    if (existing.IsActive && AcceptsListing(existing.TradingCurrency, existing.ExchangeMic, currency, mic))
+                        candidates.Add((existing.Id, option));
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(option.TradingCurrency) && !string.IsNullOrWhiteSpace(option.ExchangeMic)
+                    && confirmed.Any(match => Equal(match.Ticker, option.Ticker) && Equal(match.ExchangeMic, option.ExchangeMic)))
+                    continue;
+
+                candidates.Add((null, option));
+            }
+
+            var unique = candidates.DistinctBy(candidate => (candidate.ListingId,
+                candidate.ListingId is null ? candidate.Option.ResultId : null)).ToList();
+            if (unique.Count == 0)
+                throw new InvestmentTransactionCommandException("instrument_not_found",
+                    "No active listing matched. Check the ticker or ISIN, trade currency and exchange MIC, or provide listing:<id>.");
+            if (unique.Count > 1)
+                throw new InvestmentTransactionCommandException("instrument_ambiguous",
+                    "Several listings matched. Supply the exchange MIC or use listing:<id>.");
+
+            var match = unique[0];
+            listingId = match.ListingId;
+            if (listingId is null)
+            {
+                externalResultId = match.Option.ResultId;
+                discoveredInstrument = match.Option.ExternalInstrument;
+            }
+        }
+
+        return new(row, new(listingId, row.Type, row.Quantity, row.UnitPrice, currency, row.TradeDate, row.Fee, row.Notes, externalResultId),
+            discoveredInstrument);
+    }
+
+    private async Task<(int Imported, int Failed)> SaveAsync(
+        int owner, IReadOnlyList<ResolvedTrade> additions, List<string> errors, CancellationToken ct)
+    {
+        if (additions.Count == 0)
+            return (0, 0);
+
+        try
+        {
+            await entryLimit.EnsureWithinPlanLimit(owner, additions.Count);
+        }
+        catch (InvalidOperationException ex)
+        {
+            errors.Add(ex.Message);
+            return (0, additions.Count);
+        }
+
+        var imported = 0;
+        var discoveredListings = new Dictionary<string, long>();
+        foreach (var addition in additions)
+        {
+            ct.ThrowIfCancellationRequested();
+            var request = addition.Request;
+            var externalId = request.ExternalInstrumentResultId;
+            if (externalId is not null && discoveredListings.TryGetValue(externalId, out var listingId))
+                request = request with { AssetListingId = listingId, ExternalInstrumentResultId = null };
+
+            try
+            {
+                var saved = request.ExternalInstrumentResultId is not null && addition.DiscoveredInstrument is InstrumentDiscoveryResultDto instrument
+                    ? await writer.AddDiscoveredOwnerAsync(request, owner, instrument, ct)
+                    : await writer.AddOwnerAsync(request, owner, ct);
+                if (externalId is not null)
+                    discoveredListings[externalId] = saved.AssetListingId;
+                imported++;
+            }
+            catch (InvestmentTransactionCommandException ex)
+            {
+                errors.Add(RowError(addition.Row, ex.Message));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Investment CSV row {RowNumber} could not be saved", addition.Row.RowNumber);
+                errors.Add(RowError(addition.Row, "The trade could not be saved. Try importing it again."));
+            }
+        }
+
+        return (imported, additions.Count - imported);
+    }
+
+    private static bool AcceptsListing(string? listingCurrency, string? listingMic, string currency, string? mic) =>
+        (string.IsNullOrWhiteSpace(listingCurrency) || Equal(listingCurrency, currency))
+        && (string.IsNullOrWhiteSpace(mic) || Equal(mic, listingMic));
+
+    private static bool Equal(string? left, string? right) => string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private static string RowError(InvestmentTradeImportRow row, string message) =>
+        $"CSV row {row.RowNumber} ({row.Instrument}): {message}";
+
+    private static TradeKey ImportKey(ResolvedTrade trade) => new(trade.Request.AssetListingId!.Value, trade.Request.TradeDate,
+        trade.Request.Type, trade.Request.Quantity, trade.Request.UnitPrice, trade.Request.Currency, trade.Request.Fee.GetValueOrDefault());
+
+    private static TradeKey ExistingKey(InvestmentTransaction trade) => new(trade.AssetListingId, trade.TradeDate,
+        (InvestmentTransactionTypeDto)trade.Type, trade.Quantity, trade.UnitPrice, trade.Currency.Trim().ToUpperInvariant(), trade.Fee.GetValueOrDefault());
+
+    private readonly record struct TradeKey(long ListingId, DateOnly Date, InvestmentTransactionTypeDto Type,
+        decimal Quantity, decimal UnitPrice, string Currency, decimal Fee);
+
+    public sealed record ResolvedTrade(InvestmentTradeImportRow Row, CreateInvestmentTradeRequest Request,
+        InstrumentDiscoveryResultDto? DiscoveredInstrument);
+
+    public sealed record Conflict(ResolvedTrade Trade, int ExistingOccurrences);
+
+    public sealed record Result(int Imported, int Failed, int ExactMatches, IReadOnlyList<string> Errors, IReadOnlyList<Conflict> Conflicts, int SkippedConflicts = 0);
+}

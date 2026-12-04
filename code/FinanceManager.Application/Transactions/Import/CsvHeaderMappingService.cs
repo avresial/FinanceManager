@@ -3,19 +3,24 @@ using FinanceManager.Domain.Transactions.Import;
 using FinanceManager.Domain.Transactions.Import.Dtos;
 using FinanceManager.Domain.Transactions.Import.Repositories;
 using Microsoft.Extensions.Logging;
+using System.ComponentModel.DataAnnotations;
 
 namespace FinanceManager.Application.Transactions.Import;
 
 public class CsvHeaderMappingService(ICsvHeaderMappingRepository mappingRepository, ILogger<CsvHeaderMappingService> logger) : ICsvHeaderMappingService
 {
     private const double _similarityThreshold = 0.7;
+    private const string _investmentPrefix = "Investment.";
 
-    public async Task<List<HeaderMappingResultDto>> GetSuggestedMappingsAsync(IEnumerable<string> headers)
+    public async Task<List<HeaderMappingResultDto>> GetSuggestedMappingsAsync(IEnumerable<string> headers, bool investment = false)
     {
-        var userMappings = await mappingRepository.GetAllMappings();
+        var userMappings = (await mappingRepository.GetAllMappings())
+            .Where(mapping => mapping.FieldName.StartsWith(_investmentPrefix, StringComparison.Ordinal) == investment)
+            .ToList();
         var results = new List<HeaderMappingResultDto>();
 
-        var standardFields = new[] { "PostingDate", "ValueChange", "ContractorDetails", "Description", "Ticker", "Bond" };
+        string[] standardFields = investment ? [] : ["PostingDate", "ValueChange", "ContractorDetails", "Description", "Ticker", "Bond"];
+        string FieldName(string field) => investment ? field[_investmentPrefix.Length..] : field;
 
         foreach (var header in headers)
         {
@@ -27,15 +32,15 @@ public class CsvHeaderMappingService(ICsvHeaderMappingRepository mappingReposito
 
             if (exactMatch is not null)
             {
-                results.Add(new HeaderMappingResultDto(header, exactMatch.FieldName));
+                results.Add(new HeaderMappingResultDto(header, FieldName(exactMatch.FieldName)));
                 continue;
             }
 
             // Second, try fuzzy matching with existing mappings
-            var fuzzyMatch = FindBestFuzzyMatch(header, userMappings, standardFields);
+            var fuzzyMatch = FindBestFuzzyMatch(header, userMappings);
             if (fuzzyMatch is not null)
             {
-                results.Add(new HeaderMappingResultDto(header, fuzzyMatch));
+                results.Add(new HeaderMappingResultDto(header, FieldName(fuzzyMatch)));
                 continue;
             }
 
@@ -50,8 +55,15 @@ public class CsvHeaderMappingService(ICsvHeaderMappingRepository mappingReposito
         return results;
     }
 
-    public async Task SaveMappingsAsync(SaveMappingRequestDto mappingRequest)
+    public async Task SaveMappingsAsync(SaveMappingRequestDto mappingRequest, bool investment = false)
     {
+        var investmentFieldNameLimit = CsvHeaderMapping.FieldNameMaxLength - _investmentPrefix.Length;
+        if (investment && mappingRequest.Mappings.Any(mapping => mapping.FieldName.Length > investmentFieldNameLimit))
+            throw new ValidationException($"Investment mapping field names may contain at most {investmentFieldNameLimit} characters.");
+        // The prefix is what separates investment mappings from cash and bond ones in the shared table.
+        if (!investment && mappingRequest.Mappings.Any(mapping => mapping.FieldName.StartsWith(_investmentPrefix, StringComparison.Ordinal)))
+            throw new ValidationException($"Field names may not start with the reserved \"{_investmentPrefix}\" prefix.");
+
         var mappingsToSave = new List<CsvHeaderMapping>();
 
         foreach (var item in mappingRequest.Mappings)
@@ -59,7 +71,7 @@ public class CsvHeaderMappingService(ICsvHeaderMappingRepository mappingReposito
             var mapping = new CsvHeaderMapping
             {
                 HeaderName = item.HeaderName,
-                FieldName = item.FieldName,
+                FieldName = investment ? _investmentPrefix + item.FieldName : item.FieldName,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
             };
@@ -84,7 +96,7 @@ public class CsvHeaderMappingService(ICsvHeaderMappingRepository mappingReposito
         }
     }
 
-    private string? FindBestFuzzyMatch(string header, List<CsvHeaderMapping> userMappings, string[] standardFields)
+    private string? FindBestFuzzyMatch(string header, List<CsvHeaderMapping> userMappings)
     {
         var bestScore = 0.0;
         string? bestMatch = null;

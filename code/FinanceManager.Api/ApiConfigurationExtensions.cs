@@ -6,6 +6,7 @@ using FinanceManager.Api.Features.Labels.Services;
 using FinanceManager.Api.Features.Maintenance.Services;
 using FinanceManager.Api.Features.Mcp.OAuth;
 using FinanceManager.Api.Features.Transactions.Cash.Services;
+using FinanceManager.Api.Features.Transactions.Investments.Services;
 using FinanceManager.Application.Shared.Options;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Infrastructure.Features.Mcp.OAuth;
@@ -113,6 +114,8 @@ public static class ApiConfigurationExtensions
         services.AddSingleton<ICashImportJobChannel, CashImportJobChannel>();
         services.AddSingleton<ICashImportJobStore, CashImportJobStore>();
         services.AddHostedService<CashImportBackgroundService>();
+        services.AddSingleton<InvestmentImportJobs>();
+        services.AddHostedService(sp => sp.GetRequiredService<InvestmentImportJobs>());
         services.AddSingleton<IPriceBackfillJobChannel, PriceBackfillJobChannel>();
         services.AddHostedService<PriceBackfillBackgroundService>();
         services.AddHostedService<StartupBackfillBackgroundService>();
