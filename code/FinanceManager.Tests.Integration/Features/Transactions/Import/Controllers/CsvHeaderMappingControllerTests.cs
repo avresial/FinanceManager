@@ -19,7 +19,7 @@ public class CsvHeaderMappingControllerTests(OptionsProvider optionsProvider) : 
         _mappingServiceMock.Reset();
 
         _mappingServiceMock
-            .Setup(x => x.GetSuggestedMappingsAsync(It.IsAny<IEnumerable<string>>()))
+            .Setup(x => x.GetSuggestedMappingsAsync(It.IsAny<IEnumerable<string>>(), false))
             .ReturnsAsync([new HeaderMappingResultDto("Posting Date", "PostingDate")]);
         services.AddSingleton(_mappingServiceMock.Object);
     }

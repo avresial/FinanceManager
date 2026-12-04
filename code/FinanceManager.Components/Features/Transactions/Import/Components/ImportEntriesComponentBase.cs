@@ -61,11 +61,14 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
     /// <summary>False while the wizard still needs a target (cash before a currency is picked), which keeps the first step from continuing.</summary>
     protected virtual bool HasImportTarget => true;
 
+    protected virtual string ConflictActionLabel => "Begin import";
+    protected virtual bool KeepEmptyPreviewColumns => false;
+
     protected string PrimaryLabel => _stepIndex switch
     {
         0 => "Continue to mapping",
         1 => "Begin import",
-        2 => "Begin import",
+        2 => ConflictActionLabel,
         _ => "Continue"
     };
 
@@ -113,7 +116,7 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
 
         try
         {
-            var preview = await ImportCsvPreviewReader.ReadAsync(_uploadedContent, Delimiter, ReadCsvAsync, cancellationToken);
+            var preview = await ImportCsvPreviewReader.ReadAsync(_uploadedContent, Delimiter, ReadCsvAsync, cancellationToken, KeepEmptyPreviewColumns);
             if (preview is null)
                 return;
 
@@ -245,14 +248,16 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
     protected async Task SaveMappingChoices(
         IReadOnlyCollection<HeaderMappingRequestItemDto> mappingItems,
         string successMessage,
-        string failureMessage)
+        string failureMessage,
+        bool investment = false,
+        CancellationToken cancellationToken = default)
     {
         try
         {
             if (mappingItems.Count == 0)
                 return;
 
-            await MappingHttpClient.SaveMappingsAsync(new SaveMappingRequestDto(mappingItems.ToList()));
+            await MappingHttpClient.SaveMappingsAsync(new SaveMappingRequestDto(mappingItems.ToList()), investment, cancellationToken);
             Logger.LogInformation(successMessage);
         }
         catch (Exception ex)

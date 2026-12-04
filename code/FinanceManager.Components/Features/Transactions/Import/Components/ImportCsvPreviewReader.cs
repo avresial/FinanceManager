@@ -6,7 +6,8 @@ public static class ImportCsvPreviewReader
         string content,
         string delimiter,
         Func<string, string, CancellationToken, Task<(List<string> Headers, List<List<string>> Data)?>> readCsv,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool keepEmptyColumns = false)
     {
         var result = await readCsv(content, delimiter, cancellationToken);
         if (result is null)
@@ -18,7 +19,8 @@ public static class ImportCsvPreviewReader
             ? allRows.Take(3).Select(row => row.ToList()).ToList()
             : [];
 
-        RemoveEmptyPreviewColumns(headers, rawPreview);
+        if (!keepEmptyColumns)
+            RemoveEmptyPreviewColumns(headers, rawPreview);
 
         return new ImportCsvPreviewResult(headers, rawPreview, allRows.Count);
     }

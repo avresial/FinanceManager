@@ -8,6 +8,8 @@ using FinanceManager.Components.Features.Transactions.Cash.Services;
 using FinanceManager.Components.Features.Transactions.Components.Pages;
 using FinanceManager.Components.Features.Transactions.Import.Components;
 using FinanceManager.Components.Features.Transactions.Import.HttpClients;
+using FinanceManager.Components.Features.Transactions.Investments.Components.Import;
+using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
@@ -46,9 +48,21 @@ public class TransactionsImportPageTests
         Assert.Empty(cut.FindComponents<ImportCurrencyEntriesComponent>());
     }
 
+    [Fact]
+    public async Task Investment_RendersTheTradeWizard()
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "investment"));
+
+        Assert.NotNull(cut.FindComponent<ImportInvestmentTradesComponent>());
+        Assert.Contains("Import investment trades", cut.Markup);
+    }
+
     [Theory]
     [InlineData("cash")]
     [InlineData("bond")]
+    [InlineData("investment")]
     public async Task EveryStep_OffersAWayBackToTransactions(string kind)
     {
         await using var context = CreateContext();
@@ -63,7 +77,7 @@ public class TransactionsImportPageTests
     {
         await using var context = CreateContext();
 
-        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "investment"));
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "unknown"));
 
         Assert.Empty(cut.FindComponents<ImportCurrencyEntriesComponent>());
         Assert.Equal("/Transactions", cut.Find(".mud-alert a").GetAttribute("href"));
@@ -115,6 +129,7 @@ public class TransactionsImportPageTests
         context.Services.AddSingleton(new BondDetailsHttpClient(http));
         context.Services.AddSingleton(new CashTransactionsHttpClient(http));
         context.Services.AddSingleton(new BondTransactionsHttpClient(http));
+        context.Services.AddSingleton(new InvestmentTradesHttpClient(http));
         context.Services.AddTransient<CashTransactionsHttpClient>();
         context.Services.AddTransient<CsvHeaderMappingHttpClient>();
         context.Services.AddScoped<CurrencyImportJobTracker>();

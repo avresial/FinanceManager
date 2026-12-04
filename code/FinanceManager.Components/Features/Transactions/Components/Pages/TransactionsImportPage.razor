@@ -1,3 +1,4 @@
+@using FinanceManager.Components.Features.Transactions.Investments.Components.Import
 @page "/Transactions/Import/{Kind}"
 <PageTitle>Import transactions</PageTitle>
 
@@ -13,11 +14,15 @@
     {
         <ImportBondEntriesComponent />
     }
+    else if (string.Equals(Kind, "investment", StringComparison.OrdinalIgnoreCase))
+    {
+        <ImportInvestmentTradesComponent />
+    }
     else
     {
         <PageHeader Title="Import" />
         <MudAlert Severity="Severity.Info">
-            Only cash and bond entries can be imported. <MudLink Href="/Transactions">Back to Transactions</MudLink>
+            Choose cash, bond, or investment from the Import / Export menu. <MudLink Href="/Transactions">Back to Transactions</MudLink>
         </MudAlert>
     }
 </TransactionFormContainer>

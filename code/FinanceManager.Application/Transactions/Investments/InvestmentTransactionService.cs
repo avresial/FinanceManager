@@ -25,10 +25,24 @@ public sealed class InvestmentTransactionService(
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> _externalAddGates = new(StringComparer.OrdinalIgnoreCase);
 
-    public async Task<InvestmentTransactionDto> AddOwnerAsync(
+    public Task<InvestmentTransactionDto> AddOwnerAsync(
         CreateInvestmentTradeRequest request,
         long userId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AddOwnerCoreAsync(request, userId, null, cancellationToken);
+
+    public Task<InvestmentTransactionDto> AddDiscoveredOwnerAsync(
+        CreateInvestmentTradeRequest request,
+        long userId,
+        InstrumentDiscoveryResultDto instrument,
+        CancellationToken cancellationToken = default) =>
+        AddOwnerCoreAsync(request, userId, instrument, cancellationToken);
+
+    private async Task<InvestmentTransactionDto> AddOwnerCoreAsync(
+        CreateInvestmentTradeRequest request,
+        long userId,
+        InstrumentDiscoveryResultDto? discoveredInstrument,
+        CancellationToken cancellationToken)
     {
         ValidateRequest(request);
         var normalizedCurrency = request.Currency.Trim().ToUpperInvariant();
@@ -39,7 +53,7 @@ public sealed class InvestmentTransactionService(
         ValidatedInstrumentImport? validated = null;
         if (external)
         {
-            instrument = await instrumentSearchService.ResolveExternalResultAsync(
+            instrument = discoveredInstrument ?? await instrumentSearchService.ResolveExternalResultAsync(
                 request.ExternalInstrumentResultId!, cancellationToken);
             if (instrument is null)
                 throw new InvestmentTransactionCommandException(

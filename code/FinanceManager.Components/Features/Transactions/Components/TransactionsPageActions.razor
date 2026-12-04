@@ -1,4 +1,4 @@
-@* The Transactions page's write actions: one Add button and an Import / Export menu (cash and bond only). *@
+@* The Transactions page's write actions: one Add button and an Import / Export menu. *@
 @if (IsMobile)
 {
     <MudMenu Icon="@Icons.Material.Filled.ImportExport" Variant="Variant.Outlined" Color="Color.Default"
@@ -22,6 +22,7 @@ else
     private RenderFragment Items => @<text>
         <MudMenuItem Href="/Transactions/Import/cash" Icon="@Icons.Material.Filled.Upload">Import cash CSV…</MudMenuItem>
         <MudMenuItem Href="/Transactions/Import/bond" Icon="@Icons.Material.Filled.Upload">Import bond CSV…</MudMenuItem>
+        <MudMenuItem Href="/Transactions/Import/investment" Icon="@Icons.Material.Filled.Upload">Import investment CSV…</MudMenuItem>
         <MudDivider />
         <MudMenuItem OnClick="OnExport" Icon="@Icons.Material.Filled.Download">Export CSV…</MudMenuItem>
     </text>;

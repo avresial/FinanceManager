@@ -1,0 +1,178 @@
+@using FinanceManager.Contracts.Transactions.Investments
+@inherits ImportEntriesComponentBase<ImportInvestmentTradesComponent>
+
+<PageHeader Title="Import investment trades" Subtitle="Upload a CSV of buys and sells, map the columns, and review duplicates." />
+
+<MudPaper Outlined="true" Elevation="0" Class="rounded-lg">
+    <MudStepper Class="fm-import-stepper" @bind-ActiveIndex="_stepIndex" OnPreviewInteraction="PreviewInteractionAsync">
+        <ChildContent>
+            <MudStep Title="@StepTitles[0]" SecondaryText="CSV upload" @bind-Completed="_step1Complete">
+                <ImportStepCaption ActiveIndex="_stepIndex" Steps="StepTitles" />
+                <ImportCsvFileStep Errors="_erorrs"
+                                   RawPreview="_rawPreview"
+                                   Headers="_headers"
+                                   IsLoading="_isImportingData"
+                                   FileName="@_fileName"
+                                   FileSize="_fileSize"
+                                   TotalRowCount="_totalRowCount"
+                                   Description="Include trade date, instrument, side, quantity, unit price, and trade currency."
+                                   DragClass="@_dragClass"
+                                   @bind-Delimiter="Delimiter"
+                                   OnFilesChanged="UploadFiles"
+                                   Clear="Clear"
+                                   SetDragClass="SetDragClass"
+                                   ClearDragClass="ClearDragClass" />
+            </MudStep>
+
+            <MudStep Title="@StepTitles[1]" SecondaryText="Required fields" @bind-Completed="_step2Complete" Disabled="@(!_step1Complete)">
+                <ImportStepCaption ActiveIndex="_stepIndex" Steps="StepTitles" />
+                <MudStack Spacing="3" Class="pa-4">
+                    <MudText Typo="Typo.subtitle2">Column mapping</MudText>
+                    <MudGrid Spacing="2">
+                        @foreach (var field in InvestmentImportMapper.Fields)
+                        {
+                            <MudItem xs="6" sm="4" @key="field.Name">
+                                <MudSelect T="string" Label="@field.Label" Required="field.Required" Clearable="@(!field.Required)"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="@field.Help"
+                                           Value="@_mapping.GetValueOrDefault(field.Name)"
+                                           ValueChanged="@(header => SetMapping(field.Name, header))">
+                                    @foreach (var header in _headers.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
+                                    {
+                                        <MudSelectItem T="string" Value="@header">@header</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                        }
+                    </MudGrid>
+
+                    @if (_mappedPreview.Count != 0)
+                    {
+                        <MudDivider />
+                        <MudText Typo="Typo.subtitle2">Mapped preview</MudText>
+                        <MudSimpleTable Dense="true" Style="overflow-x:auto;" Elevation="0" Class="fm-mapped-preview">
+                            <thead>
+                            <tr>
+                                <th>Trade date</th>
+                                <th>Instrument</th>
+                                <th>Side</th>
+                                <th>Quantity</th>
+                                <th>Unit price</th>
+                                <th>Fee</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            @foreach (var row in _mappedPreview)
+                            {
+                                <tr>
+                                    <td>@row.TradeDate.ToString("yyyy-MM-dd")</td>
+                                    <td>@row.Instrument @row.ExchangeMic</td>
+                                    <td>@row.Type</td>
+                                    <td>@row.Quantity</td>
+                                    <td>@row.UnitPrice @row.Currency</td>
+                                    <td>@row.Fee</td>
+                                </tr>
+                            }
+                            </tbody>
+                        </MudSimpleTable>
+                    }
+
+                    @foreach (var error in _erorrs)
+                    {
+                        <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@error</MudAlert>
+                    }
+                </MudStack>
+            </MudStep>
+
+            <MudStep Title="@StepTitles[2]" SecondaryText="Resolve conflicts" Completed="@ShowImportCompletedMessage" Disabled="@(!_step2Complete)">
+                <ImportStepCaption ActiveIndex="_stepIndex" Steps="StepTitles" />
+                <MudStack Spacing="3" Class="pa-4" aria-live="polite">
+                    @if (_isImportingData)
+                    {
+                        <MudProgressLinear Indeterminate="true" aria-label="Processing investment trades" />
+                        <MudText Typo="Typo.body2">Processing investment trades…</MudText>
+                    }
+
+                    @if (_operationError is not null)
+                    {
+                        <MudAlert Severity="Severity.Error">@_operationError</MudAlert>
+                        @if (_status is not null)
+                        {
+                            <MudButton OnClick="RefreshStatusAsync" Color="Color.Primary">Refresh status</MudButton>
+                        }
+                    }
+
+                    @foreach (var error in _erorrs)
+                    {
+                        <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@error</MudAlert>
+                    }
+                    @if (!_isImportingData && _status is null && (_operationError is not null || _erorrs.Count != 0))
+                    {
+                        <MudButton OnClick="BackToMapping" Color="Color.Primary">Back to mapping</MudButton>
+                    }
+
+                    @if (!_isImportingData && _status is { IsComplete: true } result)
+                    {
+                        @if (result.Errors.Count != 0)
+                        {
+                            <MudAlert Severity="Severity.Error" Dense="true">
+                                <ul class="pl-4">
+                                    @foreach (var error in result.Errors)
+                                    {
+                                        <li>@error</li>
+                                    }
+                                </ul>
+                            </MudAlert>
+                        }
+                        @if (HasUnresolvedConflicts)
+                        {
+                            <MudText Typo="Typo.subtitle1">Review trades</MudText>
+                            <MudText Typo="Typo.body2">@Summary(result)</MudText>
+                            <MudText Typo="Typo.body2">Some trades matched this listing and date. Select the additional trades to add. Unchecked trades will be skipped.</MudText>
+                            @foreach (var row in result.Conflicts)
+                            {
+                                <MudPaper Outlined="true" Elevation="0" Class="pa-2" @key="row.RowNumber">
+                                    <MudCheckBox T="bool" Color="Color.Primary"
+                                                 Value="_selectedRows.Contains(row.RowNumber)"
+                                                 ValueChanged="@(selected => SetSelected(row.RowNumber, selected))"
+                                                 Label="@($"Row {row.RowNumber} · {row.Instrument} {row.ExchangeMic} · {row.TradeDate:yyyy-MM-dd}")" />
+                                    <MudText Typo="Typo.body2" Class="mx-3 mb-2">
+                                        @row.Type @row.Quantity at @row.UnitPrice @row.Currency
+                                        @if (row.Fee.HasValue)
+                                        {
+                                            <span> · Fee @row.Fee @row.Currency</span>
+                                        }
+                                        @if (row.Notes is string notes)
+                                        {
+                                            <span> · @notes</span>
+                                        }
+                                    </MudText>
+                                </MudPaper>
+                            }
+                        }
+                        else
+                        {
+                            <ImportCompletePanel Title="@(result.Failed > 0 ? "Import finished with errors" : "Import complete")"
+                                                 Message="@Summary(result)" Clear="Clear" />
+                        }
+                    }
+                </MudStack>
+            </MudStep>
+        </ChildContent>
+        <ActionContent Context="stepper"></ActionContent>
+    </MudStepper>
+
+    <ImportStepperFooter DisableClear="@(_isImportingData || ShowImportCompletedMessage)"
+                         ShowBackAction="@(_stepIndex == 1 && !_isImportingData)"
+                         ShowPrimaryAction="ShowPrimaryAction"
+                         CanContinue="CanContinue"
+                         PrimaryLabel="@PrimaryLabel"
+                         Clear="Clear"
+                         Back="GoToPreviousStep"
+                         PrimaryClick="OnPrimaryClick" />
+</MudPaper>
+
+@code {
+    private static string Summary(InvestmentImportJobStatus result) =>
+        $"Imported: {result.Imported} · Exact matches skipped: {result.ExactMatches} · Failed: {result.Failed}"
+        + (result.SkippedConflicts > 0 ? $" · Additional rows skipped: {result.SkippedConflicts}" : string.Empty);
+}
