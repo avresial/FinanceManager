@@ -56,7 +56,11 @@ public class BondImportService(
             if (exactMatches.Count != 0)
             {
                 conflicts.AddRange(exactMatches.Select(x => new BondImportConflict(x.Import, x.Existing, "Exact match")));
-                conflicts.AddRange(importsOnly.Select(x => new BondImportConflict(x, null, "Import not found in existing")));
+                conflicts.AddRange(importsOnly.Select(x => new BondImportConflict(
+                    x.Import,
+                    null,
+                    "Import not found in existing",
+                    ExistingMatchCount: x.ExistingMatchCount)));
                 continue;
             }
 

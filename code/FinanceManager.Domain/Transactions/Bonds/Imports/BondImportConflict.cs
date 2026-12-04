@@ -2,7 +2,11 @@ using FinanceManager.Domain.Transactions.Bonds.Entities;
 
 namespace FinanceManager.Domain.Transactions.Bonds.Imports;
 
-public record BondImportConflict(BondEntryImport? ImportEntry, BondEntry? ExistingEntry, string Reason)
+public record BondImportConflict(
+    BondEntryImport? ImportEntry,
+    BondEntry? ExistingEntry,
+    string Reason,
+    int ExistingMatchCount = 0)
 {
     // Posting dates are stored/compared at second precision across the app. Truncating
     // both sides keeps legacy fractional-second DB entries comparable with second-precision
