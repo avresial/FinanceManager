@@ -26,6 +26,15 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
     public async Task<IActionResult> GetNetWorth(int userId, int currencyId, DateTime start, DateTime end, CancellationToken cancellationToken = default) =>
         ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await netWorthService.GetNetWorth(userId, await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken), start, end)) : Forbid();
 
+    [HttpGet("GetNetWorthSeries/{userId:int}/{currencyId:int}/{start:DateTime}/{end:DateTime}")]
+    [ProducesResponseType<List<TimeSeriesModel>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetNetWorthSeries(int userId, int currencyId, DateTime start, DateTime end, CancellationToken cancellationToken = default)
+    {
+        if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
+        var currency = await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken);
+        return Ok(await netWorthService.GetNetWorthSeries(userId, currency, start, end));
+    }
+
     [HttpGet("GetInflow/{userId:int}/{currencyId:int}/{start:DateTime}/{end:DateTime}/{step:long?}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<TimeSeriesModel>))]
     public async Task<IActionResult> GetInflow(int userId, int currencyId, DateTime start, DateTime end, long? step = null, CancellationToken cancellationToken = default)

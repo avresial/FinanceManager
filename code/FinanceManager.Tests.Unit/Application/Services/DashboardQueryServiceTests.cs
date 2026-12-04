@@ -47,12 +47,12 @@ public class DashboardQueryServiceTests
         var currency = DefaultCurrency.PLN;
         _currencyRepository.Setup(r => r.GetCurrency(currency.Id, It.IsAny<CancellationToken>())).ReturnsAsync(currency);
 
-        var netWorth = new Dictionary<DateTime, decimal>
+        var netWorth = new List<TimeSeriesModel>
         {
-            { _end, 200 },
-            { _start, 100 },
+            new(_end, 200),
+            new(_start, 100),
         };
-        _netWorthService.Setup(s => s.GetNetWorth(_userId, currency, _start, _end)).ReturnsAsync(netWorth);
+        _netWorthService.Setup(s => s.GetNetWorthSeries(_userId, currency, _start, _end)).ReturnsAsync(netWorth);
         _balanceService.Setup(s => s.GetNetCashFlow(_userId, currency, _start, _end)).ReturnsAsync([new(_start, 50)]);
         _balanceService.Setup(s => s.GetClosingBalance(_userId, currency, _start, _end)).ReturnsAsync([new(_start, 75)]);
         _liabilitiesService.Setup(s => s.GetEndLiabilitiesPerType(_userId, _start, _end)).Returns(new[] { new NameValueResult("Mortgage", -1000) }.ToAsyncEnumerable());
@@ -95,7 +95,7 @@ public class DashboardQueryServiceTests
         var value = 300m;
         var fail = false;
         _currencyRepository.Setup(r => r.GetCurrency(currency.Id, It.IsAny<CancellationToken>())).ReturnsAsync(currency);
-        _netWorthService.Setup(x => x.GetNetWorth(_userId, currency, _start, _end)).ReturnsAsync(new Dictionary<DateTime, decimal>());
+        _netWorthService.Setup(x => x.GetNetWorthSeries(_userId, currency, _start, _end)).ReturnsAsync([]);
         _liabilitiesService.Setup(x => x.GetEndLiabilitiesPerType(_userId, _start, _end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
         _liabilitiesService.Setup(x => x.GetEndLiabilitiesPerAccount(_userId, _start, _end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
         _assetsService.Setup(x => x.GetEndAssetsDistribution(_userId, currency, _end, It.IsAny<CancellationToken>()))
@@ -117,7 +117,7 @@ public class DashboardQueryServiceTests
         _assetsService.Verify(x => x.GetEndAssetsDistribution(_userId, currency, _end, It.IsAny<CancellationToken>()), Times.Exactly(2));
         _assetsService.Verify(x => x.GetEndAssetsPerType(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()), Times.Never);
         _assetsService.Verify(x => x.GetEndAssetsPerAccount(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()), Times.Never);
-        _netWorthService.Verify(x => x.GetNetWorth(_userId, currency, _start, _end), Times.Once);
+        _netWorthService.Verify(x => x.GetNetWorthSeries(_userId, currency, _start, _end), Times.Once);
 
         fail = true;
         await Assert.ThrowsAsync<InvalidOperationException>(() => cached.GetOverview(_userId, currency.Id, _start, _end, ct));
@@ -129,7 +129,7 @@ public class DashboardQueryServiceTests
 
         await new CacheInvalidator(cache).InvalidateUser(_userId, ct);
         await cached.GetOverview(_userId, currency.Id, _start, _end, ct);
-        _netWorthService.Verify(x => x.GetNetWorth(_userId, currency, _start, _end), Times.Exactly(2));
+        _netWorthService.Verify(x => x.GetNetWorthSeries(_userId, currency, _start, _end), Times.Exactly(2));
     }
 
     [Fact]
@@ -143,6 +143,6 @@ public class DashboardQueryServiceTests
 
         // Assert
         Assert.Null(result);
-        _netWorthService.Verify(s => s.GetNetWorth(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()), Times.Never);
+        _netWorthService.Verify(s => s.GetNetWorthSeries(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()), Times.Never);
     }
 }

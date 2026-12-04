@@ -4,6 +4,7 @@ public class TimeSeriesModel
 {
     public string Name { get; set; } = string.Empty;
     public DateTime DateTime { get; set; }
+    public bool IsPriced { get; set; } = true;
     public decimal Value { get; set; }
 
     public TimeSeriesModel()

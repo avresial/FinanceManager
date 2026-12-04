@@ -34,6 +34,7 @@ internal static class Registration
                 .AddScoped<ICsvExportService<BondExportDto>, BondCsvExportService>()
                 .AddScoped<IInvestmentTransactionService, InvestmentTransactionService>()
                 .AddScoped<InvestmentTransactionPriceRecoveryService>()
+                .AddScoped<OwnerInvestmentHoldingsService>()
                 .AddScoped<IBondUnrealizedGainLossCalculator, BondUnrealizedGainLossCalculator>()
                 .AddScoped<IBondService, BondService>();
 

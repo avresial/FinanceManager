@@ -20,10 +20,10 @@
             var holdings = await Trades.GetHoldingsAsync(DateOnly.FromDateTime(end));
             return [.. holdings.Where(h => h.Units != 0)
                 .Select(h => new InvestmentHoldingModel(h.AssetListingId, h.Ticker, h.ExchangeName, h.Currency,
-                    h.Units, h.LatestUnitPrice, h.Units * h.LatestUnitPrice, (AssetType)h.AssetType))
+                    h.Units, h.LatestUnitPrice, h.Value, (AssetType)h.AssetType, h.ValueBasis))
                 .OrderByDescending(h => h.Value)];
         }
 
-        return Task.FromResult<(string, Func<Task<List<InvestmentHoldingModel>>>)>(($"investment-holdings:v1:{userId}", Fetch));
+        return Task.FromResult<(string, Func<Task<List<InvestmentHoldingModel>>>)>(($"investment-holdings:v3:{userId}", Fetch));
     }
 }

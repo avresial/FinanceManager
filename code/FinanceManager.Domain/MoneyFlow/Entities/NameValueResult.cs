@@ -3,6 +3,7 @@
 public class NameValueResult
 {
     public string Name { get; set; } = string.Empty;
+    public bool IsPriced { get; set; } = true;
     public decimal Value { get; set; }
 
     // Set on the per-holding rows of the assets distribution ("Cash", "Bond", "Stock") so the UI can tell a ticker from a currency code.

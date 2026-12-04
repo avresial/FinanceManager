@@ -11,6 +11,10 @@
                 KeyFigure="@(IsLoading ? LoadingFigure : null)"
                 Actions="@(ShowViewToggle ? ViewToggle : null)" />
 
+    @if (!IsLoading && TypeData.Any(x => !x.IsPriced))
+    {
+        <div class="fm-distribution-note"><NotPricedBadge /></div>
+    }
     @if (HasError)
     {
         <MudAlert Severity="Severity.Error" Dense="true">@ErrorText

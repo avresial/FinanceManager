@@ -41,7 +41,7 @@ public sealed class InvestmentTransactionPriceRecoveryService(
             try
             {
                 var currency = new Currency(0, group.Key.Currency, group.Key.Currency);
-                price = await priceProvider.GetPricePerUnitAsync(
+                price = await priceProvider.GetPriceInTargetCurrencyAsync(
                     group.Key.AssetListingId,
                     currency,
                     group.Key.TradeDate.ToDateTime(TimeOnly.MinValue),

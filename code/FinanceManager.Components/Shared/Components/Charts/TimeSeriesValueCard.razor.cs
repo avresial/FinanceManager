@@ -77,6 +77,9 @@ public partial class TimeSeriesValueCard
     /// </summary>
     [Parameter] public bool IsDebt { get; set; }
 
+    /// <summary>Holdings left out of the totals because a purchase could not be converted to the display currency.</summary>
+    [Parameter] public int UnconvertedCount { get; set; }
+
     /// <summary>Adds the "Includes EUR, not converted" note when the series sums amounts in currencies other than the display one.</summary>
     [Parameter] public bool ShowUnconvertedNote { get; set; }
 
@@ -89,6 +92,8 @@ public partial class TimeSeriesValueCard
     /// value in the tooltip. When null the latest point is shown (net worth, closing balance, …).
     /// </summary>
     [Parameter] public decimal? SummaryValue { get; set; }
+
+    [Parameter] public int UnpricedCount { get; set; }
 
     /// <summary>Caption shown beside <see cref="SummaryValue"/>.</summary>
     [Parameter] public string? SummaryCaption { get; set; }

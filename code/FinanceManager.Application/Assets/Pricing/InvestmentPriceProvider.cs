@@ -34,11 +34,23 @@ public class InvestmentPriceProvider(
             ? price
             : 0m;
 
-    public async Task<InvestmentPriceResult> GetPricePerUnitResultAsync(
+    public async Task<decimal> GetPriceInTargetCurrencyAsync(long assetListingId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default) =>
+        await ResolvePriceAsync(assetListingId, targetCurrency, asOf, ct, allowUsdFallback: false) is InvestmentPriceResult.Success(var price)
+            ? price
+            : 0m;
+
+    public Task<InvestmentPriceResult> GetPricePerUnitResultAsync(
         long assetListingId,
         Currency targetCurrency,
         DateTime asOf,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        ResolvePriceAsync(assetListingId, targetCurrency, asOf, ct, allowUsdFallback: true);
+
+    private async Task<InvestmentPriceResult> ResolvePriceAsync(
+        long assetListingId,
+        Currency targetCurrency,
+        DateTime asOf,
+        CancellationToken ct, bool allowUsdFallback)
     {
         if (assetListingId <= 0) return new InvestmentPriceResult.NotFound();
 
@@ -66,7 +78,7 @@ public class InvestmentPriceProvider(
 
         if (quote is null) return new InvestmentPriceResult.NotFound();
 
-        var (result, direct) = await ConvertAsync(quote.Price, quote.Currency, targetCurrency, asOf, ct);
+        var (result, direct) = await ConvertAsync(quote.Price, quote.Currency, targetCurrency, asOf, ct, allowUsdFallback);
 
         // A USD-fallback value is not denominated in the target currency, so caching it under the
         // target-currency key would serve mislabelled amounts for the whole TTL. A pending current-
@@ -234,7 +246,7 @@ public class InvestmentPriceProvider(
         string sourceCurrencyName,
         Currency targetCurrency,
         DateTime date,
-        CancellationToken ct)
+        CancellationToken ct, bool allowUsdFallback = true)
     {
         if (price <= 0) return (new InvestmentPriceResult.NotFound(), true);
         if (string.Equals(sourceCurrencyName, targetCurrency.ShortName, StringComparison.OrdinalIgnoreCase))
@@ -250,6 +262,8 @@ public class InvestmentPriceProvider(
             logger.LogInformation("{Message}", pending.Message);
             return (new InvestmentPriceResult.NotYetPublished(pending.Message, pending.RetryAtUtc), true);
         }
+
+        if (!allowUsdFallback) return (new InvestmentPriceResult.NotFound(), true);
 
         // Historical or otherwise unknown rates retain the existing USD fallback. A current-day
         // publication miss is handled above so the caller gets an explicit retry message instead.

@@ -1,6 +1,7 @@
 using FinanceManager.Application.MoneyFlow.NetWorth;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
@@ -25,8 +26,8 @@ public class NetWorthServiceTests
             .Setup(x => x.GetUserValueByListingAsync(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<long, decimal>());
         _investmentValuationServiceMock
-            .Setup(x => x.GetUserValueSeriesAsync(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<DateTime, decimal>());
+            .Setup(x => x.GetUserValuationSeriesAsync(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel>());
     }
 
     [Fact]
@@ -80,8 +81,8 @@ public class NetWorthServiceTests
         var end = DateTime.UtcNow.Date;
         var start = end.AddDays(-2);
         _investmentValuationServiceMock
-            .Setup(x => x.GetUserValueSeriesAsync(1, It.IsAny<Currency>(), start, end, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<DateTime, decimal> { [start] = 10m, [start.AddDays(1)] = 20m, [end] = 30m });
+            .Setup(x => x.GetUserValuationSeriesAsync(1, It.IsAny<Currency>(), start, end, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel> { [start] = new(start, 10m), [start.AddDays(1)] = new(start.AddDays(1), 20m), [end] = new(end, 30m) });
 
         var result = await NewService().GetNetWorth(1, DefaultCurrency.PLN, start, end);
 
@@ -89,7 +90,7 @@ public class NetWorthServiceTests
         Assert.Equal(20m, result[start.AddDays(1)]);
         Assert.Equal(30m, result[end]);
         _investmentValuationServiceMock.Verify(
-            x => x.GetUserValueSeriesAsync(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            x => x.GetUserValuationSeriesAsync(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 

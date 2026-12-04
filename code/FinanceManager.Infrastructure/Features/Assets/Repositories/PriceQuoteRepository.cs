@@ -27,6 +27,12 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
             .OrderBy(x => x.PriceTime)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyDictionary<long, DateTimeOffset>> GetFirstQuoteTimes(IReadOnlyCollection<long> listingIds, CancellationToken ct = default) =>
+        await context.PriceQuotes.Where(q => listingIds.Contains(q.AssetListingId) && q.Price > 0m)
+            .GroupBy(q => q.AssetListingId)
+            .Select(g => new { ListingId = g.Key, FirstQuote = g.Min(q => q.PriceTime) })
+            .ToDictionaryAsync(q => q.ListingId, q => q.FirstQuote, ct);
+
     public async Task<PriceQuote> Add(PriceQuote quote, CancellationToken cancellationToken = default)
     {
         if (quote.FetchedAt == default) quote.FetchedAt = DateTimeOffset.UtcNow;

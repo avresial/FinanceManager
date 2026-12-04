@@ -48,7 +48,7 @@ public partial class NetWorthTimeSeriesCard
             if (!_gate.IsCurrent(version)) return;
             _currency = supplied.ShortName;
             if (ReferenceEquals(model, _appliedModel)) return;
-            _series = [.. model.Series.OrderBy(x => x.DateTime).Select(x => new TimeSeriesModel(x.DateTime, x.Value))];
+            _series = [.. model.Series.OrderBy(x => x.DateTime)];
             _hasError = false;
             _isLoading = false;
             _appliedModel = model;
@@ -86,8 +86,8 @@ public partial class NetWorthTimeSeriesCard
                     ? new TimeSeriesCardModel(snapshot.Series) : null,
                 FetchAsync = async () =>
                 {
-                    var netWorth = await MoneyFlowHttpClient.GetNetWorth(user.UserId, currency, start, end);
-                    return new TimeSeriesCardModel([.. netWorth.OrderBy(x => x.Key).Select(x => new TimeSeriesModel(x.Key, x.Value))]);
+                    var netWorth = await MoneyFlowHttpClient.GetNetWorthSeries(user.UserId, currency, start, end);
+                    return new TimeSeriesCardModel([.. netWorth.OrderBy(x => x.DateTime)]);
                 },
                 ToSnapshot = model => new NetWorthTimeSeriesSnapshot
                 {

@@ -46,8 +46,8 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         prices.Setup(x => x.GetPricePerUnitAsync(_listingId, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _price);
         services.AddSingleton(prices.Object);
-        _netWorth.Setup(x => x.GetNetWorth(_userId, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-            .ReturnsAsync(new Dictionary<DateTime, decimal>());
+        _netWorth.Setup(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync([]);
         services.AddSingleton(_netWorth.Object);
         services.AddSingleton(Mock.Of<IBalanceService>());
         var liabilities = new Mock<ILiabilitiesService>();
@@ -83,12 +83,13 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         var value = await Client.GetFromJsonAsync<decimal>($"api/InvestmentValuation/Value/{_currencyId}/{_end:yyyy-MM-dd}", TestContext.Current.CancellationToken);
         var refreshed = await dashboard.GetOverview(_userId, _currencyId, _start, _end);
 
-        Assert.Equal(3m * price, value);
+        Assert.Equal(price > 0m ? 3m * price : 300m, value);
+        Assert.Equal(price > 0m, Assert.Single(types).IsPriced);
         Assert.Equal(value, types.Sum(x => x.Value));
         Assert.Equal(value, accounts.Sum(x => x.Value));
         Assert.Equal(value, refreshed!.AssetsPerType.Sum(x => x.Value));
         Assert.Equal(value, refreshed.AssetsPerAccount.Sum(x => x.Value));
-        _netWorth.Verify(x => x.GetNetWorth(_userId, It.IsAny<Currency>(), _start, _end), Times.Once);
+        _netWorth.Verify(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), _start, _end), Times.Once);
     }
 
     [Fact]
@@ -120,7 +121,7 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         Assert.Equal("RENAMED", refreshedRow.Name);
         Assert.Equal(300m, Assert.Single(initial!.AssetsPerType).Value);
         Assert.Equal("TEST", Assert.Single(initial.AssetsPerAccount).Name);
-        _netWorth.Verify(x => x.GetNetWorth(_userId, It.IsAny<Currency>(), _start, _end), Times.Once);
+        _netWorth.Verify(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), _start, _end), Times.Once);
     }
 
     [Fact]
@@ -133,7 +134,7 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         var result = await dashboard.GetOverview(_userId, _currencyId, _start, nextEnd);
 
         Assert.Equal(nextEnd, result!.EndDate);
-        _netWorth.Verify(x => x.GetNetWorth(_userId, It.IsAny<Currency>(), _start, nextEnd), Times.Once);
+        _netWorth.Verify(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), _start, nextEnd), Times.Once);
     }
 
     private async Task Seed()
