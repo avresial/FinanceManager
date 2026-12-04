@@ -87,7 +87,7 @@
                                                 @row.Type @FormatQuantity(row.Quantity)
                                                 <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@DateFormatter.Format(row.TradeDate)</MudText>
                                             </td>
-                                            <td>
+                                            <td class="text-nowrap">
                                                 @MoneyFormatter.FormatPrecise(row.UnitPrice, row.Currency)
                                                 @if (row.Fee is decimal fee)
                                                 {

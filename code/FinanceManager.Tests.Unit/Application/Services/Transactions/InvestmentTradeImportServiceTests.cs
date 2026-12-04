@@ -165,6 +165,18 @@ public class InvestmentTradeImportServiceTests
         Assert.Empty(_writer.Invocations);
     }
 
+    [Fact]
+    public async Task ExactListingIdsDoNotCountTowardTheDistinctInstrumentCap()
+    {
+        var rows = Enumerable.Range(2, InvestmentTradeImportService.MaxDistinctInstruments + 1)
+            .Select(number => Row(number) with { Instrument = $"listing:{number}" }).ToList();
+
+        var result = await Service().ImportAsync(7, rows, TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(result.Errors, error => error.Contains("distinct instrument identifiers"));
+        Assert.Empty(_search.Invocations);
+    }
+
     private InvestmentTradeImportService Service() =>
         new(_search.Object, _instrumentImport.Object, Mock.Of<IAssetListingRepository>(), _trades.Object,
             _writer.Object, new ImportEntryLimitValidator(_plan.Object), NullLogger<InvestmentTradeImportService>.Instance);

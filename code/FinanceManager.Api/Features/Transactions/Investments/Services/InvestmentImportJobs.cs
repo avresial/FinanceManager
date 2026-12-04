@@ -87,7 +87,7 @@ public sealed class InvestmentImportJobs(
         await foreach (var work in _channel.ReadAll(stoppingToken))
         {
             var job = work.Job;
-            InvestmentTradeImportService.Result result;
+            InvestmentTradeImportService.Result? result = null;
             try
             {
                 using var scope = scopes.CreateScope();
@@ -104,7 +104,6 @@ public sealed class InvestmentImportJobs(
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
-                _activeOwners.TryRemove(job.Owner, out _);
                 break;
             }
             catch (Exception ex)
@@ -115,12 +114,19 @@ public sealed class InvestmentImportJobs(
                     ? work.Previous with { Errors = [.. work.Previous.Errors, error] }
                     : new(0, work.Rows!.Count, 0, [error], []);
             }
-
-            lock (job)
+            finally
             {
-                job.Result = result;
-                job.IsRunning = false;
-                cache.Set(CacheKey(job.Id), job, _resultRetention);
+                if (result is not null)
+                {
+                    lock (job)
+                    {
+                        job.Result = result;
+                        job.IsRunning = false;
+                        cache.Set(CacheKey(job.Id), job, _resultRetention);
+                    }
+                }
+
+                // The owner's slot is freed however the job ends, so one failure can never block later imports.
                 _activeOwners.TryRemove(job.Owner, out _);
             }
         }

@@ -21,6 +21,7 @@ public sealed class InvestmentTradeImportService(
     ILogger<InvestmentTradeImportService> logger)
 {
     public const int MaxDistinctInstruments = 50;
+    private const string ListingIdPrefix = "listing:";
 
     public async Task<Result> ImportAsync(int owner, IReadOnlyList<InvestmentTradeImportRow> rows, CancellationToken ct)
     {
@@ -31,7 +32,7 @@ public sealed class InvestmentTradeImportService(
             return new(0, rows.Count, 0, [ImportEntryLimitValidator.LimitExceededMessage], []);
 
         var instrumentCount = rows.Select(row => row.Instrument?.Trim())
-            .Where(instrument => !string.IsNullOrEmpty(instrument))
+            .Where(instrument => !string.IsNullOrEmpty(instrument) && !instrument.StartsWith(ListingIdPrefix, StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Take(MaxDistinctInstruments + 1)
             .Count();
@@ -138,9 +139,9 @@ public sealed class InvestmentTradeImportService(
         string? externalResultId = null;
         InstrumentDiscoveryResultDto? discoveredInstrument = null;
 
-        if (query.StartsWith("listing:", StringComparison.OrdinalIgnoreCase))
+        if (query.StartsWith(ListingIdPrefix, StringComparison.OrdinalIgnoreCase))
         {
-            if (!long.TryParse(query.AsSpan("listing:".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+            if (!long.TryParse(query.AsSpan(ListingIdPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
                 || id <= 0 || await listings.Get(id, ct) is not { IsActive: true } listing)
                 throw new InvestmentTransactionCommandException("listing_not_found", "Listing ID is invalid or inactive. Check the listing ID.");
 
