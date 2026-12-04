@@ -10,8 +10,6 @@ public record InvestmentHoldingDto(
     AssetTypeDto AssetType,
     decimal Units,
     string Currency,
-    decimal LatestUnitPrice)
-{
-    public decimal Value { get; init; }
-    public bool IsPriced { get; init; } = true;
-}
+    decimal LatestUnitPrice,
+    decimal Value = 0m,
+    bool IsPriced = true);

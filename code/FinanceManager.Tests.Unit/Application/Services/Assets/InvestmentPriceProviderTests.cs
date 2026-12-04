@@ -797,8 +797,8 @@ public class InvestmentPriceProviderTests
         public IReadOnlyList<PriceQuote> All => _quotes;
         public int BulkUpsertCalls { get; private set; }
 
-        public Task<Dictionary<long, DateTimeOffset>> GetFirstQuoteTimes(IReadOnlyCollection<long> listingIds, CancellationToken ct) =>
-            Task.FromResult(_quotes.Where(q => listingIds.Contains(q.AssetListingId) && q.Price > 0m)
+        public Task<IReadOnlyDictionary<long, DateTimeOffset>> GetFirstQuoteTimes(IReadOnlyCollection<long> listingIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<long, DateTimeOffset>>(_quotes.Where(q => listingIds.Contains(q.AssetListingId) && q.Price > 0m)
                 .GroupBy(q => q.AssetListingId).ToDictionary(g => g.Key, g => g.Min(q => q.PriceTime)));
 
         public void Seed(PriceQuote quote) => _quotes.Add(quote);

@@ -4,6 +4,7 @@ namespace FinanceManager.Domain.Portfolio.Valuation.Services;
 
 public interface IInvestmentCapitalSeriesService
 {
+    /// <summary>Remaining purchase cost by listing and day, omitting dates whose open cost cannot be converted.</summary>
     Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetListingCapitalSeriesAsync(
         int userId, Currency targetCurrency, DateTime start, DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct);
 

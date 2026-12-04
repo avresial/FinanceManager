@@ -44,13 +44,16 @@ public class PortfolioCardsTests
         await using var context = CreateContext(handler);
         var cut = context.Render<InvestmentHoldingsCardContainer>(p => p.Add(c => c.AsOf, _end));
         var holdings = cut.FindComponent<InvestmentHoldingCard>().Instance.Holdings;
-        Assert.Contains("not priced", cut.Find(".fm-holding-item").TextContent);
+        var badge = cut.Find(".fm-holding-item summary");
+        Assert.Equal("Not priced", badge.TextContent);
+        Assert.Contains("last trade price", badge.GetAttribute("aria-label"));
+        _snapshots.Verify(s => s.GetAsync<PortfolioCardSnapshot<List<InvestmentHoldingModel>>>("investment-holdings:v1:-7"), Times.Never);
         Assert.Equal(["FUND", "SHORT"], holdings.Select(h => h.Ticker));
         Assert.Equal([60m, -20m], holdings.Select(h => h.Value));
         Assert.Equal(["EUR", "GBP"], holdings.Select(h => h.Currency));
         cut.Render(p => p.Add(c => c.AsOf, _end.AddDays(1)));
         Assert.Equal("/Transactions?dialog=add-entry&kind=investment", cut.Find("a").GetAttribute("href"));
-        _snapshots.Verify(s => s.SetAsync("investment-holdings:v1:-7",
+        _snapshots.Verify(s => s.SetAsync("investment-holdings:v2:-7",
             It.Is<PortfolioCardSnapshot<List<InvestmentHoldingModel>>>(v => v.End == _end.AddDays(1) && v.Model.Count == 0)), Times.Once);
     }
 
@@ -157,7 +160,7 @@ public class PortfolioCardsTests
         Assert.Equal(15, handler.Requests.Count);
         Assert.All(handler.Requests, r => Assert.DoesNotContain("account", r.PathAndQuery, StringComparison.OrdinalIgnoreCase));
         Assert.Equal([true, false, true, false, true, false], refresh);
-        _snapshots.Verify(s => s.SetAsync($"investments-value:v2:-7:{DefaultCurrency.PLN.Id}:inflation",
+        _snapshots.Verify(s => s.SetAsync($"investments-value:v3:-7:{DefaultCurrency.PLN.Id}:inflation",
             It.Is<PortfolioCardSnapshot<InvestmentsValueModel>>(v => v.Start == _end.AddDays(-7))), Times.Once);
     }
 
@@ -173,20 +176,21 @@ public class PortfolioCardsTests
         Assert.Equal("Cost basis 100.00 PLN", chart.SummaryCaption);
         Assert.Equal(100m, chart.SummaryValue);
         Assert.Equal(100m, chart.DeltaBaseline);
-        Assert.Contains("1 not priced", cut.Markup);
+        Assert.Contains("Not priced · 1", cut.Markup);
     }
 
     [Fact]
     public async Task Value_WithAnFxExcludedHolding_KeepsTheChipForThePricedOnesAndNamesTheExcludedCount()
     {
-        var cut = RenderValue(new UnrealizedGainLossResult("Investments", 100, 125, 25, 25, _end, 1) { UnpricedInstrumentsCount = 1 },
+        var cut = RenderValue(new UnrealizedGainLossResult("Investments", 100, 125, 25, 25, _end, 1),
             new InvestmentHoldingDto(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 20m), out var context,
             new InvestmentHoldingDto(4, "NOFX", "Tokyo", AssetTypeDto.Stock, 5, "JPY", 9m));
         await using var _ = context;
 
         var chart = cut.FindComponent<TimeSeriesValueCard>().Instance;
         Assert.Equal("Cost basis 100.00 PLN", chart.SummaryCaption);
-        Assert.Contains("1 not priced", cut.Markup);
+        Assert.DoesNotContain("Not priced", cut.Markup);
+        Assert.Contains("Not converted · 1 excluded from totals", cut.Markup);
         Assert.Equal(100m, chart.DeltaBaseline);
     }
 

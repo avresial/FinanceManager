@@ -27,7 +27,7 @@ public partial class InvestmentsValueCardContainer
         var currency = await UserSettings.GetCurrencyAsync();
         var benchmark = await UserSettings.GetBenchmarkAsync();
         var benchmarkName = benchmark?.Ticker ?? "Capital + inflation";
-        var key = $"investments-value:v2:{userId}:{currency.Id}:{benchmark?.ListingId.ToString() ?? "inflation"}";
+        var key = $"investments-value:v3:{userId}:{currency.Id}:{benchmark?.ListingId.ToString() ?? "inflation"}";
         return (key, Fetch);
 
         async Task<InvestmentsValueModel> Fetch()
@@ -44,7 +44,7 @@ public partial class InvestmentsValueCardContainer
                 [new("Capital", ChartHelper.EnsureSeriesEndsAt(Ordered(await capital), end), CardChartColors.Capital),
                  new(benchmarkName, Ordered(await benchmarkValues), CardChartColors.Benchmark)],
                 gain?.CurrentValue ?? 0m, gain?.CostBasis ?? 0m, currency.ShortName, benchmarkName,
-                (await holdings).Count(h => h.Units != 0), gain?.UnpricedInstrumentsCount ?? 0);
+                (await holdings).Count(h => h.Units != 0), gain?.UnpricedInstrumentsCount ?? 0, gain?.ExcludedInstrumentsCount ?? 0);
         }
     }
 

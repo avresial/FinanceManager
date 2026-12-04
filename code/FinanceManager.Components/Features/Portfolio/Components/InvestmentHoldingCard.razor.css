@@ -64,6 +64,15 @@
     min-width: 0;
 }
 
+.fm-holding-field ::deep .fm-not-priced {
+    align-self: flex-start;
+}
+
+.fm-holding-field ::deep .fm-unconverted-chip {
+    margin-left: 0;
+    margin-top: 2px;
+}
+
 .fm-field-label {
     line-height: 1.2;
     margin-bottom: 0.125rem;

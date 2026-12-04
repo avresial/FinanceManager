@@ -69,6 +69,9 @@ public partial class TimeSeriesValueCard
     /// </summary>
     [Parameter] public bool IsDebt { get; set; }
 
+    /// <summary>Holdings left out of the totals because a purchase could not be converted to the display currency.</summary>
+    [Parameter] public int UnconvertedCount { get; set; }
+
     /// <summary>Adds the "Includes EUR, not converted" note when the series sums amounts in currencies other than the display one.</summary>
     [Parameter] public bool ShowUnconvertedNote { get; set; }
 

@@ -5,7 +5,7 @@
 @* The sizing hooks live on a plain wrapper: scoped CSS is stamped on markup elements, not on a child component's root. *@
 <div class="@(Height is null ? "fm-holdings-sizer" : "fm-holdings-sizer fm-holdings-sizer--sized")" style="@(Height is null ? null : $"--fm-card-height:{Height}")">
 <MudCard Outlined="true" Class="fm-holdings-card rounded-lg d-flex flex-column">
-    <CardHeader Title="Holdings" Subtitle="@Subtitle" InfoText="Open positions use their market value on the selected date. A holding without a quote uses its remaining cost basis."
+    <CardHeader Title="Holdings" Subtitle="@Subtitle" InfoText="Open positions use their market value on the selected date. A holding without a quote uses its remaining cost basis. If the quote cannot be converted, the value uses the last trade price."
                 InfoAriaLabel="About holdings card" />
     <MudCardContent Class="fm-holdings-content pa-0 overflow-y-auto">
         @if (IsLoading)
@@ -60,7 +60,7 @@
                             <div class="fm-holding-field">
                                 <MudText Typo="Typo.overline" Color="Color.Default" Class="fm-field-label">Current value</MudText>
                                 <MudText Typo="Typo.body2" Class="fm-field-value fm-tabular">@MoneyFormatter.Format(holding.Value, holding.Currency)</MudText>
-                                @if (!holding.IsPriced) { <NotPricedBadge /> }
+                                @if (!holding.IsPriced) { <NotPricedBadge Explanation="An unquoted holding uses its remaining purchase cost. If the exchange rate is unavailable, the value uses the last trade price." /> }
                             </div>
                         </div>
                     </article>

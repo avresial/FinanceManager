@@ -45,35 +45,42 @@ internal class InvestmentValuationService(
         IReadOnlyList<InvestmentHolding> holdings,
         Currency targetCurrency,
         DateTime asOf,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool requireTargetCurrency = false)
     {
         var open = holdings.Where(h => h.Units != 0m).ToList();
         Dictionary<long, decimal> prices = [];
         foreach (var holding in open)
-            prices[holding.AssetListingId] = await priceProvider.GetPricePerUnitAsync(holding.AssetListingId, targetCurrency, asOf, ct);
+        {
+            var id = holding.AssetListingId;
+            prices[id] = requireTargetCurrency
+                ? await priceProvider.GetPriceInTargetCurrencyAsync(id, targetCurrency, asOf, ct)
+                : await priceProvider.GetPricePerUnitAsync(id, targetCurrency, asOf, ct);
+        }
 
         var missing = prices.Where(p => p.Value <= 0m).Select(p => p.Key).ToHashSet();
-        var costs = await GetFallbackCostsAsync(userId, targetCurrency, asOf, asOf, missing, ct);
+        var (costs, firstQuotes) = await GetFallbackCostsAsync(userId, targetCurrency, asOf, asOf, missing, ct);
         return open.Select(h =>
         {
             var price = prices[h.AssetListingId];
             var amount = Value(h.Units, price, costs, h.AssetListingId, asOf.Date);
-            return new InvestmentHoldingValue(h, amount ?? 0m, price > 0m) { HasValue = amount.HasValue };
+            return new InvestmentHoldingValue(h, amount ?? 0m, price > 0m || HasQuote(firstQuotes, h.AssetListingId, asOf), amount.HasValue);
         }).ToList();
     }
 
-    private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetFallbackCostsAsync(
+    private async Task<(IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>> Costs, IReadOnlyDictionary<long, DateTimeOffset> FirstQuotes)> GetFallbackCostsAsync(
         int userId, Currency currency, DateTime start, DateTime end, HashSet<long> missing, CancellationToken ct)
     {
-        if (missing.Count == 0) return new Dictionary<long, IReadOnlyDictionary<DateTime, decimal>>();
+        if (missing.Count == 0) return (new Dictionary<long, IReadOnlyDictionary<DateTime, decimal>>(), new Dictionary<long, DateTimeOffset>());
         // A quote can exist even though its FX rate has not been published. Only pre-quote days use capital.
         var firstQuotes = await quotes.GetFirstQuoteTimes(missing, ct);
-        missing.RemoveWhere(id => firstQuotes.TryGetValue(id, out var first) && first.UtcDateTime.Date <= MarketCalendar.LastMarketDay(start));
+        missing.RemoveWhere(id => HasQuote(firstQuotes, id, start));
         var costs = await capitalSeries.GetListingCapitalSeriesAsync(userId, currency, start, end, missing, ct);
-        return costs.ToDictionary(p => p.Key, p => firstQuotes.TryGetValue(p.Key, out var first)
-            ? p.Value.Where(day => MarketCalendar.LastMarketDay(day.Key) < first.UtcDateTime.Date).ToDictionary()
-            : p.Value);
+        return (costs, firstQuotes);
     }
+
+    private static bool HasQuote(IReadOnlyDictionary<long, DateTimeOffset> firstQuotes, long id, DateTime day) =>
+        firstQuotes.TryGetValue(id, out var first) && first.UtcDateTime.Date <= MarketCalendar.LastMarketDay(day);
 
     private static decimal? Value(decimal units, decimal price,
         IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>> costs, long listingId, DateTime date) =>
@@ -115,8 +122,8 @@ internal class InvestmentValuationService(
 
         var days = (endDate - startDate).Days + 1;
         var missing = priceSeries.Where(p => p.Value.Count < days || p.Value.Values.Any(v => v <= 0m)).Select(p => p.Key).ToHashSet();
-        var costs = await GetFallbackCostsAsync(userId, targetCurrency, start, end, missing, ct);
-        return BuildSeries(listingIds, opening, tradesByListing, startDate, endDate, priceSeries, costs);
+        var (costs, firstQuotes) = await GetFallbackCostsAsync(userId, targetCurrency, start, end, missing, ct);
+        return BuildSeries(listingIds, opening, tradesByListing, startDate, endDate, priceSeries, costs, firstQuotes);
     }
 
     // Carry each listing's holding forward across days without a trade and value it at that day's price.
@@ -127,7 +134,8 @@ internal class InvestmentValuationService(
         DateTime startDate,
         DateTime endDate,
         IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>> priceSeries,
-        IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>> costs)
+        IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>> costs,
+        IReadOnlyDictionary<long, DateTimeOffset> firstQuotes)
     {
         var result = new Dictionary<DateTime, TimeSeriesModel>();
 
@@ -157,10 +165,10 @@ internal class InvestmentValuationService(
                 if (holding == 0m) continue;
 
                 var price = priceSeries[listingId].GetValueOrDefault(date);
-                if (Value(holding, price, costs, listingId, date) is decimal amount)
+                if (price > 0m || !HasQuote(firstQuotes, listingId, date))
                 {
-                    dayValue += amount;
                     isPriced &= price > 0m;
+                    dayValue += Value(holding, price, costs, listingId, date) ?? 0m;
                 }
             }
 

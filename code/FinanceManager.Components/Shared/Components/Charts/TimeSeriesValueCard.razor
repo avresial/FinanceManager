@@ -13,6 +13,10 @@
             {
                 <div class="fm-tsvc-note"><NotPricedBadge Count="UnpricedCount" /></div>
             }
+            @if (UnconvertedCount > 0)
+            {
+                <div class="fm-tsvc-note"><span class="fm-unconverted-chip">Not converted · @UnconvertedCount excluded from totals</span></div>
+            }
             @if (ShowUnconvertedNote && State == LoadState.Ready)
             {
                 @* Own line: the subtitle does not wrap, so an inline chip would be cut off on a phone. *@

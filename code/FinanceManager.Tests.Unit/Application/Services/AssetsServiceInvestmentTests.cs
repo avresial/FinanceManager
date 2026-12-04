@@ -1,4 +1,5 @@
 using FinanceManager.Application.MoneyFlow.Assets;
+using FinanceManager.Application.Portfolio.Valuation;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
@@ -21,16 +22,26 @@ public class AssetsServiceInvestmentTests
         Mock<IInvestmentValuationService> valuation, Mock<IInvestmentTransactionRepository>? transactions = null, IDividendPaymentRepository? dividends = null) =>
         new(valuation.Object,
             (transactions ?? new Mock<IInvestmentTransactionRepository>()).Object,
-            Mock.Of<ICurrencyExchangeService>(), dividends ?? Mock.Of<IDividendPaymentRepository>());
+            Mock.Of<IInvestmentCapitalSeriesService>(), dividends ?? Mock.Of<IDividendPaymentRepository>());
 
     private static IInvestmentValuationService ValuationAt(decimal unitPrice)
     {
         var valuation = new Mock<IInvestmentValuationService>();
         valuation.Setup(x => x.GetHoldingValuesAsync(It.IsAny<int>(), It.IsAny<IReadOnlyList<InvestmentHolding>>(),
                 It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((int _, IReadOnlyList<InvestmentHolding> holdings, Currency _, DateTime _, CancellationToken _) =>
+            .ReturnsAsync((int _, IReadOnlyList<InvestmentHolding> holdings, Currency _, DateTime _, CancellationToken _, bool _) =>
                 holdings.Select(h => new InvestmentHoldingValue(h, h.Units * unitPrice)).ToList());
         return valuation.Object;
+    }
+
+    private static void SetupHoldings(Mock<IInvestmentTransactionRepository> repository, int userId, List<InvestmentTransaction> trades)
+    {
+        repository.Setup(x => x.GetHoldingsByUserAsOf(userId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(trades.GroupBy(t => t.AssetListingId).Select(g =>
+                new InvestmentHolding(g.Key, g.First().AssetListing!.Ticker, "", AssetType.ETF, g.Sum(t => t.SignedQuantity))).ToList());
+        repository.Setup(x => x.GetCapitalFlowInputsByUser(userId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(trades.Select(t => new IInvestmentTransactionRepository.UserCapitalFlowInput(
+                t.EntryId, t.AssetListingId, t.TradeDate, t.Type, t.Quantity, t.UnitPrice, t.Fee, t.Currency)).ToList());
     }
 
     [Fact]
@@ -94,6 +105,8 @@ public class AssetsServiceInvestmentTests
     {
         var transactionRepository = new Mock<IInvestmentTransactionRepository>();
         var exchangeService = new Mock<ICurrencyExchangeService>();
+        exchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync([]);
         var tradeDate = new DateOnly(2026, 1, 10);
         var listing = new AssetListing { Id = 11, Ticker = "CSPX" };
         var transactions = new List<InvestmentTransaction>
@@ -121,8 +134,7 @@ public class AssetsServiceInvestmentTests
             },
         };
 
-        transactionRepository.Setup(x => x.GetByUser(1, DateOnly.MinValue, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(transactions);
+        SetupHoldings(transactionRepository, 1, transactions);
         var valuationService = ValuationAt(500m);
         exchangeService.Setup(x => x.GetExchangeRateAsync(
                 It.Is<Currency>(c => c.ShortName == "USD"), DefaultCurrency.PLN,
@@ -132,7 +144,7 @@ public class AssetsServiceInvestmentTests
         var service = new AssetsServiceInvestment(
             valuationService,
             transactionRepository.Object,
-            exchangeService.Object,
+            new InvestmentCapitalSeriesService(transactionRepository.Object, exchangeService.Object),
             Mock.Of<IDividendPaymentRepository>());
 
         var result = Assert.Single(await service.GetUnrealizedGainLossPerAccount(1, DefaultCurrency.PLN, DateTime.UtcNow));
@@ -179,13 +191,12 @@ public class AssetsServiceInvestmentTests
             Currency = "PLN",
             TradeDate = new DateOnly(2026, 1, 4),
         });
-        transactionRepository.Setup(x => x.GetByUser(-5, DateOnly.MinValue, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(transactions);
+        SetupHoldings(transactionRepository, -5, transactions);
         var valuationService = ValuationAt(250m);
         var service = new AssetsServiceInvestment(
             valuationService,
             transactionRepository.Object,
-            Mock.Of<ICurrencyExchangeService>(), Mock.Of<IDividendPaymentRepository>());
+            new InvestmentCapitalSeriesService(transactionRepository.Object, Mock.Of<ICurrencyExchangeService>()), Mock.Of<IDividendPaymentRepository>());
 
         var instrument = Assert.Single(await service.GetUnrealizedGainLossPerInstrument(-5, DefaultCurrency.PLN, new DateTime(2026, 2, 1)));
 
@@ -203,7 +214,7 @@ public class AssetsServiceInvestmentTests
         var service = new AssetsServiceInvestment(
             Mock.Of<IInvestmentValuationService>(),
             transactionRepository.Object,
-            Mock.Of<ICurrencyExchangeService>(), Mock.Of<IDividendPaymentRepository>());
+            new InvestmentCapitalSeriesService(transactionRepository.Object, Mock.Of<ICurrencyExchangeService>()), Mock.Of<IDividendPaymentRepository>());
 
         Assert.Empty(await service.GetUnrealizedGainLossPerInstrument(0, DefaultCurrency.PLN, DateTime.UtcNow));
         Assert.Empty(await service.GetUnrealizedGainLossPerAccount(0, DefaultCurrency.PLN, DateTime.UtcNow));
@@ -215,6 +226,8 @@ public class AssetsServiceInvestmentTests
     {
         var transactionRepository = new Mock<IInvestmentTransactionRepository>();
         var exchangeService = new Mock<ICurrencyExchangeService>();
+        exchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync([]);
         var tradeDate = new DateOnly(2026, 1, 10);
         var asOfDate = new DateTime(2026, 7, 23);
         var listing = new AssetListing { Id = 11, Ticker = "CSPX" };
@@ -232,8 +245,7 @@ public class AssetsServiceInvestmentTests
             },
         };
 
-        transactionRepository.Setup(x => x.GetByUser(1, DateOnly.MinValue, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(transactions);
+        SetupHoldings(transactionRepository, 1, transactions);
         var valuationService = ValuationAt(500m);
 
         // The trade-date rate is unavailable (returns null); only the as-of-date rate is known.
@@ -248,7 +260,7 @@ public class AssetsServiceInvestmentTests
         var service = new AssetsServiceInvestment(
             valuationService,
             transactionRepository.Object,
-            exchangeService.Object,
+            new InvestmentCapitalSeriesService(transactionRepository.Object, exchangeService.Object),
             Mock.Of<IDividendPaymentRepository>());
 
         var result = Assert.Single(await service.GetUnrealizedGainLossPerAccount(1, DefaultCurrency.PLN, asOfDate));

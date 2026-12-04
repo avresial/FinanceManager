@@ -5,9 +5,9 @@ using System.Text.Json.Serialization;
 namespace FinanceManager.Components.Features.Portfolio.Models;
 
 /// <param name="OpenPositionCount">Holdings with non-zero signed units (oversold ones included), exactly what the Holdings card lists.</param>
-/// <param name="UnpricedPositionCount">Open positions valued at cost or lacking a usable quote or exchange rate.</param>
+/// <param name="UnpricedPositionCount">Open positions valued at cost or lacking a market quote.</param>
 public sealed record InvestmentsValueModel(IReadOnlyList<TimeSeriesModel> Series, IReadOnlyList<TimeSeriesOverlay> Overlays,
-    decimal CurrentValue, decimal CostBasis, string Currency, string BenchmarkName, int OpenPositionCount = 0, int UnpricedPositionCount = 0)
+    decimal CurrentValue, decimal CostBasis, string Currency, string BenchmarkName, int OpenPositionCount = 0, int UnpricedPositionCount = 0, int UnconvertedPositionCount = 0)
 {
     /// <summary>Position presence, independent of pricing: false only after a full exit or before the first trade.</summary>
     [JsonIgnore]

@@ -2,6 +2,7 @@ using FinanceManager.Api.Features.Portfolio.Controllers;
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Portfolio.HttpClients;
+using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
@@ -95,6 +96,29 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
             new InvestmentTransaction { UserId = _otherUserId, AssetListingId = _listingId, Type = InvestmentTransactionType.Buy, Quantity = 100m, UnitPrice = 90m, Currency = "USD", TradeDate = new DateOnly(2024, 6, 1) });
 
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Holdings_UsesLastTradePriceInTradeCurrency_WhenQuoteCannotBeConverted(bool pending)
+    {
+        await SeedHoldingsWithPrice();
+        var ct = TestContext.Current.CancellationToken;
+        var db = _testDatabase!.Context;
+        db.Currencies.Add(new Currency(985, "PLN", "PLN"));
+        foreach (var trade in db.InvestmentTransactions.Where(t => t.UserId == _testUserId))
+            trade.Currency = "PLN";
+        await db.SaveChangesAsync(ct);
+        var day = pending ? DateTime.UtcNow.Date : _asOf;
+        _currencyExchangeService.Setup(x => x.GetExchangeRateResultAsync(
+                It.Is<Currency>(c => c.ShortName == "USD"), It.Is<Currency>(c => c.ShortName == "PLN"), day))
+            .ReturnsAsync(pending ? new CurrencyExchangeRateResult.NotYetPublished(day, day.AddDays(1)) : new CurrencyExchangeRateResult.NotFound());
+        Authorize("testuser", _testUserId, UserRole.User);
+
+        var rows = await Client.GetFromJsonAsync<List<InvestmentHoldingDto>>($"api/transactions/investment/holdings?asOf={day:yyyy-MM-dd}", ct);
+        var row = Assert.Single(rows!);
+        Assert.Equal(("PLN", 95m, 285m, false), (row.Currency, row.LatestUnitPrice, row.Value, row.IsPriced));
     }
 
     [Fact]

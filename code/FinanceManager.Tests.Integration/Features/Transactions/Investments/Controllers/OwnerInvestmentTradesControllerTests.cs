@@ -419,7 +419,7 @@ public class OwnerInvestmentTradesControllerTests(OptionsProvider optionsProvide
         await SeedTrade(_guest, InvestmentTransactionType.Buy, 1m, date, price: 0m);
         await SeedTrade(_other, InvestmentTransactionType.Buy, 1m, date, price: 200m);
         await SeedTrade(_guest, InvestmentTransactionType.Buy, 1m, date.AddDays(1), price: 300m);
-        _priceProvider.Setup(x => x.GetPricePerUnitAsync(_listing, It.IsAny<Currency>(), date.ToDateTime(TimeOnly.MinValue), It.IsAny<CancellationToken>()))
+        _priceProvider.Setup(x => x.GetPriceInTargetCurrencyAsync(_listing, It.IsAny<Currency>(), date.ToDateTime(TimeOnly.MinValue), It.IsAny<CancellationToken>()))
             .ReturnsAsync(15m);
         Authorize("guest", _guest, UserRole.User);
 
@@ -438,7 +438,7 @@ public class OwnerInvestmentTradesControllerTests(OptionsProvider optionsProvide
         var ct = TestContext.Current.CancellationToken;
         var id = await SeedTrade(_owner, InvestmentTransactionType.Buy, 2m, new(2024, 1, 1), price: 0m);
         _priceProvider
-            .Setup(x => x.GetPricePerUnitAsync(_listing, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetPriceInTargetCurrencyAsync(_listing, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(150m);
         Authorize("owner", _owner, UserRole.User);
 

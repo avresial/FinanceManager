@@ -16,7 +16,7 @@ namespace FinanceManager.Application.MoneyFlow.Assets;
 internal class AssetsServiceInvestment(
     IInvestmentValuationService valuationService,
     IInvestmentTransactionRepository transactionRepository,
-    ICurrencyExchangeService currencyExchangeService,
+    IInvestmentCapitalSeriesService capitalSeries,
     IDividendPaymentRepository dividendRepository) : IAssetsServiceTyped, IInvestmentAppreciationService
 {
     private const string _investmentsGroupName = "Investments";
@@ -85,7 +85,7 @@ internal class AssetsServiceInvestment(
         var shown = values.Where(x => x.Value > 0).ToList();
         var tickerCounts = shown.GroupBy(x => x.Holding.Ticker).ToDictionary(g => g.Key, g => g.Count());
 
-        foreach (var (holding, value, isPriced) in shown)
+        foreach (var (holding, value, isPriced, _) in shown)
         {
             var name = tickerCounts[holding.Ticker] > 1 && !string.IsNullOrWhiteSpace(holding.ExchangeName)
                 ? $"{holding.Ticker} ({holding.ExchangeName})"
@@ -101,9 +101,28 @@ internal class AssetsServiceInvestment(
     {
         if (userId == 0) return [];
 
-        // A trade posted at any time on the as-of day counts, so read through the following midnight and keep the day filter below.
-        var transactions = await transactionRepository.GetByUser(userId, DateOnly.MinValue, asOfDate.Date == DateTime.MaxValue.Date ? DateOnly.MaxValue : DateOnly.FromDateTime(asOfDate).AddDays(1), ct);
-        return await GetUnrealizedGainLossInstrumentsAsync(userId, transactions, _investmentsGroupName, currency, asOfDate, ct);
+        var holdings = await transactionRepository.GetHoldingsByUserAsOf(userId, DateOnly.FromDateTime(asOfDate), ct);
+        var open = holdings.Where(h => h.Units > 0m).ToList();
+        var values = await valuationService.GetHoldingValuesAsync(userId, open, currency, asOfDate, ct);
+        var quoted = values.Where(v => v.IsPriced && v.HasValue).Select(v => v.Holding.AssetListingId).ToHashSet();
+        var costs = await capitalSeries.GetListingCapitalSeriesAsync(userId, currency, asOfDate, asOfDate, quoted, ct);
+
+        List<UnrealizedGainLossInstrumentResult> results = [];
+        foreach (var (holding, value, isPriced, hasValue) in values)
+        {
+            decimal? cost = null;
+            if (!isPriced && hasValue)
+                cost = value;
+            else if (costs.TryGetValue(holding.AssetListingId, out var series) && series.TryGetValue(asOfDate.Date, out var basis))
+                cost = basis;
+
+            var gain = new GainLoss(cost ?? 0m, value);
+            var warning = !cost.HasValue ? "No exchange rate available. Excluded from totals."
+                : !isPriced ? "No market price. Valued at remaining cost basis." : null;
+            results.Add(new(_investmentsGroupName, holding.Ticker, holding.Ticker, holding.Units, cost ?? 0m, value,
+                gain.Amount, gain.Percent, asOfDate, !cost.HasValue || !hasValue, warning, isPriced));
+        }
+        return results;
     }
 
     public async Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerAccount(int userId, Currency currency, DateTime asOfDate)
@@ -120,79 +139,6 @@ internal class AssetsServiceInvestment(
         return instrumentResults.Count == 0
             ? null
             : AggregateAccountResult(_investmentsGroupName, instrumentResults, asOfDate);
-    }
-
-    private async Task<List<UnrealizedGainLossInstrumentResult>> GetUnrealizedGainLossInstrumentsAsync(
-        int userId,
-        IReadOnlyList<InvestmentTransaction> allTransactions,
-        string accountName,
-        Currency currency,
-        DateTime asOfDate,
-        CancellationToken cancellationToken = default)
-    {
-        var trades = allTransactions.Where(t => t.TradeDate <= DateOnly.FromDateTime(asOfDate)).ToLookup(t => t.AssetListingId);
-        var holdings = trades.Select(group =>
-        {
-            var listing = group.First().AssetListing;
-            return new InvestmentHolding(group.Key, listing?.Ticker ?? group.Key.ToString(), listing?.ExchangeName ?? string.Empty,
-                listing?.Asset?.Type ?? AssetType.Other, group.Sum(t => t.SignedQuantity));
-        }).Where(h => h.Units > 0m).ToList();
-
-        List<UnrealizedGainLossInstrumentResult> results = [];
-        var values = await valuationService.GetHoldingValuesAsync(userId, holdings, currency, asOfDate, cancellationToken);
-        foreach (var row in values)
-        {
-            var (position, currentValue, isPriced) = row;
-            var holding = position.Units;
-            var instrumentName = position.Ticker;
-            if (!isPriced && row.HasValue)
-            {
-                results.Add(new UnrealizedGainLossInstrumentResult(accountName, instrumentName, instrumentName, holding,
-                    currentValue, currentValue, 0m, 0m, asOfDate, false, "No market price. Valued at remaining cost basis.")
-                { IsPriced = false });
-                continue;
-            }
-
-            var buys = trades[position.AssetListingId].Where(t => t.Type == InvestmentTransactionType.Buy).ToList();
-            var boughtQty = buys.Sum(t => t.Quantity);
-            decimal boughtCost = 0m;
-            var missingExchangeRate = false;
-            foreach (var buy in buys)
-            {
-                var exchangeRate = await GetBuyExchangeRateAsync(buy, currency, asOfDate, cancellationToken);
-                if (exchangeRate is not decimal rate || rate <= 0m)
-                {
-                    missingExchangeRate = true;
-                    break;
-                }
-
-                boughtCost += (buy.Quantity * buy.UnitPrice + (buy.Fee ?? 0m)) * rate;
-            }
-
-            var avgCost = boughtQty > 0 ? boughtCost / boughtQty : 0m;
-            var costBasis = avgCost * holding;
-            var excluded = !isPriced || missingExchangeRate;
-            string? warning = !isPriced
-                ? "No price available for this instrument."
-                : missingExchangeRate ? "No exchange rate available for the transaction date." : null;
-            var gainLoss = new GainLoss(costBasis, currentValue);
-
-            results.Add(new UnrealizedGainLossInstrumentResult(
-                accountName,
-                instrumentName,
-                instrumentName,
-                holding,
-                costBasis,
-                currentValue,
-                gainLoss.Amount,
-                gainLoss.Percent,
-                asOfDate,
-                excluded,
-                warning)
-            { IsPriced = isPriced });
-        }
-
-        return results;
     }
 
     private static UnrealizedGainLossResult AggregateAccountResult(
@@ -213,44 +159,7 @@ internal class AssetsServiceInvestment(
             gainLoss.Amount,
             gainLoss.Percent,
             asOfDate,
-            instruments.Count(x => x.IsExcludedFromTotals))
-        {
-            UnpricedInstrumentsCount = instruments.Count(x => !x.IsPriced || x.IsExcludedFromTotals)
-        };
-    }
-
-    // The capital value of a holding is its remaining buy cost converted into the target currency at
-    // the trade-date rate. Historical FX rates are sometimes missing (old trades, thinly-quoted pairs),
-    // and dropping the whole holding from the totals in that case is exactly what made an account's
-    // capital value — and therefore its gain/loss — collapse to 0 even while the position was still
-    // valued fine. Fall back to the as-of-date rate for the same pair so the position keeps a
-    // best-effort capital value instead of being excluded.
-    private async Task<decimal?> GetBuyExchangeRateAsync(
-        InvestmentTransaction buy,
-        Currency targetCurrency,
-        DateTime asOfDate,
-        CancellationToken cancellationToken)
-    {
-        var purchaseCurrency = buy.Currency;
-        if (string.Equals(purchaseCurrency, targetCurrency.ShortName, StringComparison.OrdinalIgnoreCase))
-            return 1m;
-
-        var sourceCurrency = new Currency { ShortName = purchaseCurrency, Symbol = purchaseCurrency };
-        var tradeDateRate = cancellationToken.CanBeCanceled
-            ? await currencyExchangeService.GetExchangeRateAsync(
-                sourceCurrency,
-                targetCurrency,
-                buy.TradeDate.ToDateTime(TimeOnly.MinValue),
-                cancellationToken)
-            : await currencyExchangeService.GetExchangeRateAsync(
-                sourceCurrency,
-                targetCurrency,
-                buy.TradeDate.ToDateTime(TimeOnly.MinValue));
-        if (tradeDateRate is decimal rate && rate > 0m)
-            return rate;
-
-        return cancellationToken.CanBeCanceled
-            ? await currencyExchangeService.GetExchangeRateAsync(sourceCurrency, targetCurrency, asOfDate, cancellationToken)
-            : await currencyExchangeService.GetExchangeRateAsync(sourceCurrency, targetCurrency, asOfDate);
+            instruments.Count(x => x.IsExcludedFromTotals),
+            instruments.Count(x => !x.IsPriced));
     }
 }

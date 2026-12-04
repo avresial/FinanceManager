@@ -3,10 +3,8 @@ using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Repositories;
-using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Labels.Repositories;
-using FinanceManager.Domain.Portfolio.Valuation.Services;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
 using FinanceManager.Domain.Transactions.Investments.ValueObjects;
@@ -29,7 +27,7 @@ public class OwnerInvestmentTradesController(
     IInvestmentTransactionRepository transactionRepository,
     IInvestmentTransactionService transactionService,
     InvestmentTransactionPriceRecoveryService priceRecoveryService,
-    IInvestmentValuationService valuationService,
+    OwnerInvestmentHoldingsService holdingsService,
     IAssetListingRepository assetListingRepository,
     IFinancialLabelsRepository labelsRepository,
     ICacheInvalidator cacheInvalidator,
@@ -79,35 +77,7 @@ public class OwnerInvestmentTradesController(
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
 
         var date = asOf ?? DateOnly.FromDateTime(DateTime.UtcNow);
-        var holdings = await transactionRepository.GetHoldingsByUserAsOf(ownerId, date, cancellationToken);
-        if (holdings.Count == 0) return Ok(Array.Empty<InvestmentHoldingDto>());
-
-        var prices = (await transactionRepository.GetLatestPricesByUserAsOf(ownerId, date,
-            holdings.Select(h => h.AssetListingId).ToList(), cancellationToken)).ToDictionary(p => p.AssetListingId);
-        var missing = prices.Values.Where(p => p.UnitPrice <= 0).Select(p => p.AssetListingId).ToList();
-        if (missing.Count > 0)
-        {
-            var trades = await transactionRepository.GetLatestUnpricedTradesByUserAsOf(ownerId, date, missing, cancellationToken);
-            await priceRecoveryService.RecoverMissingPricesAsync(trades, ownerId, cancellationToken);
-            foreach (var trade in trades)
-                prices[trade.AssetListingId] = new(trade.AssetListingId, trade.Currency, trade.UnitPrice);
-        }
-
-        var values = new Dictionary<long, InvestmentHoldingDto>();
-        foreach (var group in holdings.Where(h => prices.ContainsKey(h.AssetListingId)).GroupBy(h => prices[h.AssetListingId].Currency))
-        {
-            var minor = DefaultCurrency.MinorQuoteUnits.TryGetValue(group.Key, out var major);
-            var code = major ?? group.Key;
-            var currency = new Currency { ShortName = code, Symbol = code };
-            var valued = await valuationService.GetHoldingValuesAsync(ownerId, group.ToList(), currency,
-                date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), cancellationToken);
-            foreach (var row in valued)
-            {
-                var id = row.Holding.AssetListingId;
-                values[id] = row.Holding.ToDto(group.Key, prices[id].UnitPrice) with { Value = minor ? row.Value * 100m : row.Value, IsPriced = row.IsPriced };
-            }
-        }
-        return Ok(holdings.Where(h => values.ContainsKey(h.AssetListingId)).Select(h => values[h.AssetListingId]).ToList());
+        return Ok(await holdingsService.GetHoldingsAsync(ownerId, date, cancellationToken));
     }
 
     [HttpGet("{id:long}")]

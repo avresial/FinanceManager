@@ -24,6 +24,6 @@
                 .OrderByDescending(h => h.Value)];
         }
 
-        return Task.FromResult<(string, Func<Task<List<InvestmentHoldingModel>>>)>(($"investment-holdings:v1:{userId}", Fetch));
+        return Task.FromResult<(string, Func<Task<List<InvestmentHoldingModel>>>)>(($"investment-holdings:v2:{userId}", Fetch));
     }
 }

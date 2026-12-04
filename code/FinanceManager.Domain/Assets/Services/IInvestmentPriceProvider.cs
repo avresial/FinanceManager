@@ -31,6 +31,9 @@ public interface IInvestmentPriceProvider
     /// </summary>
     Task<decimal> GetPricePerUnitAsync(long assetListingId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
 
+    /// <summary>Price in the requested currency only. Returns zero if the quote or its exchange rate is unavailable.</summary>
+    Task<decimal> GetPriceInTargetCurrencyAsync(long assetListingId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
+
     /// <summary>
     /// Get the per-day price per unit for <paramref name="assetListingId"/> converted to
     /// <paramref name="targetCurrency"/> over [<paramref name="start"/>, <paramref name="end"/>].

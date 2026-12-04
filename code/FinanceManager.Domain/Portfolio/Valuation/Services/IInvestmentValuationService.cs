@@ -26,7 +26,7 @@ public interface IInvestmentValuationService
     /// Same valuation as <see cref="GetUserValueByListingAsync(int, Currency, DateTime, CancellationToken)"/> for holdings the caller
     /// already read, which avoids reading them a second time.
     /// </summary>
-    Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesAsync(int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
+    Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesAsync(int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default, bool requireTargetCurrency = false);
 
     /// <summary>
     /// The same pooled valuation as <see cref="GetUserValueByListingAsync"/>, with each listing's display metadata (ticker, exchange) kept next to its value
@@ -34,10 +34,11 @@ public interface IInvestmentValuationService
     /// </summary>
     Task<IReadOnlyList<InvestmentHoldingValue>> GetUserHoldingValuesAsync(int userId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
 
+    /// <summary>Daily market values or remaining cost before the first quote, including whether each daily total uses an estimate.</summary>
     Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserValuationSeriesAsync(int userId, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default);
 
     /// <summary>
-    /// Daily value of the owner's pooled holdings in <paramref name="targetCurrency"/> over [<paramref name="start"/>, <paramref name="end"/>], each listing priced from its own per-day series
+    /// Daily value of the owner's pooled holdings in <paramref name="targetCurrency"/> over [<paramref name="start"/>, <paramref name="end"/>], using each listing’s market price or its remaining cost before the first quote
     /// (holdings are carried forward on days without a trade) with an explicit zero on the last day.
     /// Empty when the owner has no holding or trade in the window.
     /// </summary>

@@ -1,0 +1,9 @@
+.fm-not-priced summary {
+    cursor: pointer;
+}
+
+.fm-not-priced[open] span {
+    display: block;
+    white-space: normal;
+    font-size: 0.75rem;
+}

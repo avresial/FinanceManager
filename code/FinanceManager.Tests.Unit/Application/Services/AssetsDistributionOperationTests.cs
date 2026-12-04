@@ -37,7 +37,7 @@ public class AssetsDistributionOperationTests
         _investment = new AssetsServiceInvestment(
             _valuation.Object,
             _transactions.Object,
-            Mock.Of<ICurrencyExchangeService>(), Mock.Of<IDividendPaymentRepository>());
+            Mock.Of<IInvestmentCapitalSeriesService>(), Mock.Of<IDividendPaymentRepository>());
         var currencies = new Mock<ICurrencyRepository>();
         currencies.Setup(x => x.GetCurrency(DefaultCurrency.PLN.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultCurrency.PLN);
