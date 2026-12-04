@@ -35,9 +35,9 @@ public class MoneyFlowHttpClient(HttpClient httpClient)
         return result ?? [];
     }
 
-    public async Task<Dictionary<DateTime, decimal>> GetNetWorth(int userId, Currency currency, DateTime start, DateTime end)
+    public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end)
     {
-        var result = await httpClient.GetFromJsonAsync<Dictionary<DateTime, decimal>>($"{httpClient.BaseAddress}api/MoneyFlow/GetNetWorth/{userId}/{currency.Id}/{start:O}/{end:O}");
+        var result = await httpClient.GetFromJsonAsync<List<TimeSeriesModel>>($"{httpClient.BaseAddress}api/MoneyFlow/GetNetWorthSeries/{userId}/{currency.Id}/{start:O}/{end:O}");
         return result ?? [];
     }
 

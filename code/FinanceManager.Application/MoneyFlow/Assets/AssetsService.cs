@@ -47,42 +47,41 @@ public class AssetsService(IEnumerable<IAssetsServiceTyped> typedAssetServices) 
                 yield return result;
     }
 
-    public async Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end)
+    public Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end) =>
+        GetAssetsTimeSeries(start, end, (service, cutoff) => service.GetAssetsTimeSeries(userId, currency, start, cutoff));
+
+    public Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end, InvestmentType investmentType) =>
+        GetAssetsTimeSeries(start, end, (service, cutoff) => service.GetAssetsTimeSeries(userId, currency, start, cutoff, investmentType));
+
+    private async Task<List<TimeSeriesModel>> GetAssetsTimeSeries(DateTime start, DateTime end,
+        Func<IAssetsServiceTyped, DateTime, Task<List<TimeSeriesModel>>> read)
     {
+        if (start == default) return [];
         if (end > DateTime.UtcNow) end = DateTime.UtcNow;
-        if (start == new DateTime()) return [];
 
-        Dictionary<DateTime, decimal> prices = [];
-
+        Dictionary<DateTime, TimeSeriesModel> totals = [];
         foreach (var service in typedAssetServices)
         {
-            foreach (var result in await service.GetAssetsTimeSeries(userId, currency, start, end))
+            foreach (var point in await read(service, end))
             {
-                if (prices.ContainsKey(result.DateTime))
-                    prices[result.DateTime] += result.Value;
-                else
-                    prices[result.DateTime] = result.Value;
+                var date = point.DateTime.Date;
+                if (!totals.TryGetValue(date, out var total))
+                    totals[date] = total = new TimeSeriesModel(date, 0m);
+                total.Value += point.Value;
+                total.IsPriced &= point.IsPriced;
             }
         }
+        if (totals.Count == 0) return [];
 
-        return BucketToClosingBalanceSeries(prices, start, end);
-    }
-    public async Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end, InvestmentType investmentType)
-    {
-        if (end > DateTime.UtcNow) end = DateTime.UtcNow;
-        Dictionary<DateTime, decimal> prices = [];
-        foreach (var service in typedAssetServices)
+        var closingBalances = new List<(DateTime, TimeSeriesModel)>();
+        var last = new TimeSeriesModel(start, 0m);
+        for (var date = start.Date; date <= end.Date; date = date.AddDays(1))
         {
-            foreach (var result in await service.GetAssetsTimeSeries(userId, currency, start, end, investmentType))
-            {
-                if (prices.ContainsKey(result.DateTime))
-                    prices[result.DateTime] += result.Value;
-                else
-                    prices[result.DateTime] = result.Value;
-            }
+            last = totals.GetValueOrDefault(date, last);
+            closingBalances.Add((date, last));
         }
-
-        return BucketToClosingBalanceSeries(prices, start, end);
+        return TimeBucketService.Get(closingBalances).OrderByDescending(b => b.Date)
+            .Select(b => new TimeSeriesModel(b.Date, b.Objects[^1].Value) { IsPriced = b.Objects[^1].IsPriced }).ToList();
     }
 
     public async Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerAccount(int userId, Currency currency, DateTime asOfDate)
@@ -101,29 +100,5 @@ public class AssetsService(IEnumerable<IAssetsServiceTyped> typedAssetServices) 
             results.AddRange(await service.GetUnrealizedGainLossPerInstrument(userId, currency, asOfDate));
 
         return results.OrderByDescending(x => x.UnrealizedGainLoss).ToList();
-    }
-
-    private static List<TimeSeriesModel> BucketToClosingBalanceSeries(Dictionary<DateTime, decimal> data, DateTime start, DateTime end)
-    {
-        if (data.Count == 0) return [];
-
-        var dailyTotals = data
-            .GroupBy(x => x.Key.Date)
-            .ToDictionary(group => group.Key, group => group.Sum(x => x.Value));
-
-        Dictionary<DateTime, decimal> closingBalances = [];
-        decimal lastKnownValue = 0;
-        for (var date = start.Date; date <= end.Date; date = date.AddDays(1))
-        {
-            if (dailyTotals.TryGetValue(date, out var dayValue))
-                lastKnownValue = dayValue;
-
-            closingBalances[date] = lastKnownValue;
-        }
-
-        return TimeBucketService.Get(closingBalances.OrderBy(x => x.Key).Select(x => (x.Key, x.Value)))
-            .OrderByDescending(x => x.Date)
-            .Select(bucket => new TimeSeriesModel() { DateTime = bucket.Date, Value = bucket.Objects.Last() })
-            .ToList();
     }
 }

@@ -1,5 +1,6 @@
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.Portfolio.Valuation.Dtos;
 using FinanceManager.Domain.Transactions.Investments.Dtos;
 
@@ -16,7 +17,7 @@ public interface IInvestmentValuationService
 {
     /// <summary>
     /// Value per <see cref="AssetListing"/> of the owner's pooled holdings (every trade of <paramref name="userId"/>, linked to an account or not)
-    /// converted to <paramref name="targetCurrency"/> as of <paramref name="asOf"/>. Listings without a net holding or without a price are omitted;
+    /// converted to <paramref name="targetCurrency"/> as of <paramref name="asOf"/>. Closed positions are omitted. An unquoted position contributes its remaining cost basis;
     /// an oversold listing keeps a negative value.
     /// </summary>
     Task<IReadOnlyDictionary<long, decimal>> GetUserValueByListingAsync(int userId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
@@ -25,7 +26,13 @@ public interface IInvestmentValuationService
     /// Same valuation as <see cref="GetUserValueByListingAsync(int, Currency, DateTime, CancellationToken)"/> for holdings the caller
     /// already read, which avoids reading them a second time.
     /// </summary>
-    Task<IReadOnlyDictionary<long, decimal>> GetValueByListingAsync(IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
+    Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesAsync(int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
+
+    /// <summary>
+    /// Same as <see cref="GetHoldingValuesAsync"/>, but a quote that cannot be converted into <paramref name="targetCurrency"/> has no value
+    /// instead of the historical USD fallback, so every returned value is denominated in <paramref name="targetCurrency"/>.
+    /// </summary>
+    Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesInTargetCurrencyAsync(int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
 
     /// <summary>
     /// The same pooled valuation as <see cref="GetUserValueByListingAsync"/>, with each listing's display metadata (ticker, exchange) kept next to its value
@@ -33,8 +40,11 @@ public interface IInvestmentValuationService
     /// </summary>
     Task<IReadOnlyList<InvestmentHoldingValue>> GetUserHoldingValuesAsync(int userId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
 
+    /// <summary>Daily market values or remaining cost before the first quote, including whether each daily total uses an estimate.</summary>
+    Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserValuationSeriesAsync(int userId, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default);
+
     /// <summary>
-    /// Daily value of the owner's pooled holdings in <paramref name="targetCurrency"/> over [<paramref name="start"/>, <paramref name="end"/>], each listing priced from its own per-day series
+    /// Daily value of the owner's pooled holdings in <paramref name="targetCurrency"/> over [<paramref name="start"/>, <paramref name="end"/>], using each listing’s market price or its remaining cost before the first quote
     /// (holdings are carried forward on days without a trade) with an explicit zero on the last day.
     /// Empty when the owner has no holding or trade in the window.
     /// </summary>

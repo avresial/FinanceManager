@@ -1,6 +1,7 @@
 using Bunit;
 using FinanceManager.Components.Features.Transactions.Bonds.Components.Import;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Imports;
@@ -71,6 +72,94 @@ public class BondEntryConflictResolverTests
 
         Assert.Equal(0, submitted);
         Assert.Contains("1 entries could not be imported: Posting date must be UTC.", cut.Find(".mud-alert").TextContent);
+    }
+
+    [Fact]
+    public async Task SurplusConflict_RendersExistingMatchCountAndDetails_InsteadOfEmptyMessage()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms(bonds: [new BondDetails { Id = 1, Name = "EDO0130", Type = BondType.InflationBond, Currency = DefaultCurrency.PLN }]);
+        await using var context = CreateContext(handler);
+        var surplus = new BondImportConflict(
+            new BondEntryImport(_dayA, 10m, 1, "third"),
+            ExistingEntry: null,
+            Reason: "Import not found in existing",
+            ExistingMatchCount: 2);
+
+        var cut = context.Render<BondEntryConflictResolver>(p => p
+            .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 10m, 1, "third")])
+            .Add(x => x.Conflicts, [surplus]));
+
+        Assert.Contains("<b>2 identical entries</b> already recorded", cut.Markup);
+        Assert.Contains("<b>×2</b>", cut.Markup);
+        Assert.DoesNotContain("Not in your transactions yet.", cut.Markup);
+        Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
+        Assert.Contains("EDO0130", cut.Markup);
+    }
+
+    [Fact]
+    public async Task MultipleSurplusConflictsForSameKey_DeduplicatesExistingMatchSummary()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms(bonds: [new BondDetails { Id = 1, Name = "EDO0130", Type = BondType.InflationBond, Currency = DefaultCurrency.PLN }]);
+        await using var context = CreateContext(handler);
+        BondImportConflict[] conflicts =
+        [
+            new(new BondEntryImport(_dayA, 10m, 1, "third"), null, "Import not found in existing", ExistingMatchCount: 2),
+            new(new BondEntryImport(_dayA, 10m, 1, "fourth"), null, "Import not found in existing", ExistingMatchCount: 2),
+        ];
+
+        var cut = context.Render<BondEntryConflictResolver>(p => p
+            .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 10m, 1, "third"), new BondEntryImportRecordDto(_dayA, 10m, 1, "fourth")])
+            .Add(x => x.Conflicts, conflicts));
+
+        Assert.Contains("<b>2 identical entries</b> already recorded", cut.Markup);
+        Assert.DoesNotContain("4 identical entries", cut.Markup);
+        Assert.Single(cut.FindAll("b"), e => e.TextContent == "×2");
+    }
+
+    [Fact]
+    public async Task MultipleDistinctSurplusKeys_UsesMatchingWordAndShowsPerRowMultipliers()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms(bonds:
+        [
+            new BondDetails { Id = 1, Name = "EDO0130", Type = BondType.InflationBond, Currency = DefaultCurrency.PLN },
+            new BondDetails { Id = 2, Name = "COI0129", Type = BondType.InflationBond, Currency = DefaultCurrency.PLN },
+        ]);
+        await using var context = CreateContext(handler);
+        BondImportConflict[] conflicts =
+        [
+            new(new BondEntryImport(_dayA, 10m, 1, "bond A"), null, "Import not found in existing", ExistingMatchCount: 2),
+            new(new BondEntryImport(_dayA, 5m, 2, "bond B"), null, "Import not found in existing", ExistingMatchCount: 1),
+        ];
+
+        var cut = context.Render<BondEntryConflictResolver>(p => p
+            .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 10m, 1, "bond A"), new BondEntryImportRecordDto(_dayA, 5m, 2, "bond B")])
+            .Add(x => x.Conflicts, conflicts));
+
+        Assert.Contains("<b>3 matching entries</b> already recorded", cut.Markup);
+        Assert.DoesNotContain("identical", cut.Markup);
+        Assert.Contains("<b>×2</b>", cut.Markup);
+        Assert.Contains("<b>×1</b>", cut.Markup);
+        Assert.Contains("EDO0130", cut.Markup);
+        Assert.Contains("COI0129", cut.Markup);
+    }
+
+    [Fact]
+    public async Task UnmatchedImportOnlyConflict_RendersNotInYourTransactionsYet()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms();
+        await using var context = CreateContext(handler);
+        var unmatched = new BondImportConflict(
+            new BondEntryImport(_dayA, 5m, 1, "new"),
+            ExistingEntry: null,
+            Reason: "Import not found in existing");
+
+        var cut = context.Render<BondEntryConflictResolver>(p => p
+            .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 5m, 1, "new")])
+            .Add(x => x.Conflicts, [unmatched]));
+
+        Assert.Contains("Not in your transactions yet.", cut.Markup);
+        Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
+        Assert.DoesNotContain("already recorded", cut.Markup);
     }
 
     // An incoming row whose key (day, units, definition) differs from the existing entry of the day, so it is a real conflict.

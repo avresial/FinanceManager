@@ -4,6 +4,7 @@ using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Discovery;
+using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Entities;
@@ -21,6 +22,12 @@ public partial class InvestmentTransactionFormBody : ComponentBase
 
     [Parameter] public InvestmentTransactionDto? Transaction { get; set; }
     [Parameter] public EventCallback OnSaved { get; set; }
+
+    /// <summary>
+    /// Raised with the trade the server created, before <see cref="OnSaved"/>. Not raised for an edit or a failed save.
+    /// A host that handles it also announces the creation itself (the unpriced-instrument notice stays here).
+    /// </summary>
+    [Parameter] public EventCallback<InvestmentTransactionDto> OnAdded { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
 
     [Inject] public required InstrumentSearchHttpClient InstrumentSearch { get; set; }
@@ -117,14 +124,12 @@ public partial class InvestmentTransactionFormBody : ComponentBase
         _editingId = Transaction?.Id;
         _lastSearchQuery = string.Empty;
         _lastSearchReturnedEmpty = false;
-        var listingTradingCurrency = Transaction?.Currency ?? string.Empty;
+        InstrumentSearchResultDto? listing = null;
         if (Transaction is not null)
         {
             try
             {
-                var listing = await InstrumentSearch.GetListingAsync(Transaction.AssetListingId);
-                if (listing is not null)
-                    listingTradingCurrency = listing.Currency;
+                listing = await InstrumentSearch.GetListingAsync(Transaction.AssetListingId);
             }
             catch (Exception ex)
             {
@@ -137,10 +142,10 @@ public partial class InvestmentTransactionFormBody : ComponentBase
             ResultId = $"listing:{Transaction.AssetListingId}",
             Source = InstrumentOptionSource.Existing,
             AssetListingId = Transaction.AssetListingId,
-            Ticker = Transaction.Ticker,
-            DisplayName = Transaction.Ticker,
-            ExchangeName = Transaction.ExchangeName,
-            TradingCurrency = listingTradingCurrency
+            Ticker = listing?.Ticker ?? Transaction.Ticker,
+            DisplayName = listing?.DisplayName ?? string.Empty,
+            ExchangeName = listing?.ExchangeName ?? Transaction.ExchangeName,
+            TradingCurrency = listing?.Currency ?? Transaction.Currency
         };
         _formListingId = Transaction?.AssetListingId ?? 0;
         _formType = (InvestmentTransactionType?)Transaction?.Type ?? InvestmentTransactionType.Buy;
@@ -344,8 +349,10 @@ public partial class InvestmentTransactionFormBody : ComponentBase
 
                 if (!added.AutomaticPricesAvailable)
                     Snackbar.Add(_unpricedInstrumentAddedMessage, Severity.Info);
-                else
+                else if (!OnAdded.HasDelegate)
                     Snackbar.Add("Transaction added.", Severity.Success);
+
+                await OnAdded.InvokeAsync(added);
             }
 
             await OnSaved.InvokeAsync();
@@ -383,6 +390,13 @@ public partial class InvestmentTransactionFormBody : ComponentBase
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(code => code, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    private static string FormatInstrumentLabel(InvestmentInstrumentOptionDto? option)
+    {
+        if (option is null) return string.Empty;
+        if (string.IsNullOrWhiteSpace(option.DisplayName) || option.DisplayName == option.Ticker) return option.Ticker;
+        return $"{option.Ticker} — {option.DisplayName}";
+    }
 
     internal static string FormatInstrumentSubtitle(InvestmentInstrumentOptionDto option)
     {

@@ -33,22 +33,12 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
     private int _historyPage = 1;
     private bool _hasMore;
     private string? _error;
-    private string? _formError;
     private bool _editVisible;
     private bool _confirmingDelete;
     private DividendPaymentDto? _editingPayment;
-    private long _formHoldingId;
-    private DateTime? _formPaymentDate;
-    private decimal? _formAmount;
-    // Once the user picks a currency themselves, changing the holding no longer overrides it.
-    private bool _currencyChosen;
-    private string _formCurrency = string.Empty;
-    private string? _formNotes;
     private bool _savingEdit;
     private MudButton? _recordButton;
-    private MudNumericField<decimal?>? _amountField;
-    // One-shot focus moves, applied after the render that makes the target available.
-    private bool _focusAmountField;
+    // One-shot focus move, applied after the render that makes the target available.
     private bool _focusRecordButton;
     private bool Busy => _isLoading || _isHistoryLoading || _savingEdit || _confirmingDelete;
 
@@ -56,13 +46,6 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // The dialog opens on the field the user must fill: focusing the Holding select first would scroll its long name to the end on narrow screens.
-        if (_focusAmountField && _editVisible && _amountField is not null)
-        {
-            _focusAmountField = false;
-            await _amountField.FocusAsync();
-        }
-
         // Closing the dialog hands focus back to the Record button once it is enabled again (it is disabled while a save reloads the history).
         if (_focusRecordButton && !_editVisible && !Busy && _recordButton is not null)
         {
@@ -126,55 +109,17 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
     {
         if (Busy) return;
         _editingPayment = null;
-        _formHoldingId = _holdings.FirstOrDefault()?.AssetListingId ?? 0;
-        _formPaymentDate = DateTime.UtcNow.Date;
-        _formAmount = null;
-        _currencyChosen = false;
-        _formCurrency = CurrencyFor(_formHoldingId);
-        _formNotes = null;
-        _formError = null;
         _editVisible = true;
-        _focusAmountField = true;
     }
+
     private void ShowEdit(DividendPaymentDto payment)
     {
         if (Busy) return;
         _editingPayment = payment;
-        _formHoldingId = payment.AssetListingId;
-        _formPaymentDate = payment.PaymentDate.ToDateTime(TimeOnly.MinValue);
-        _formAmount = payment.Amount;
-        _formCurrency = payment.Currency;
-        _currencyChosen = true;
-        _formNotes = payment.Notes;
-        _formError = null;
         _editVisible = true;
-        _focusAmountField = true;
-    }
-    // A payout normally arrives in the currency the holding trades in; fall back to the display currency, then the first known one.
-    private string CurrencyFor(long listingId)
-    {
-        var tradingCurrency = _holdings.FirstOrDefault(x => x.AssetListingId == listingId)?.TradingCurrency;
-        return FindCurrency(tradingCurrency) ?? FindCurrency(DefaultCurrency) ?? _availableCurrencies.FirstOrDefault() ?? string.Empty;
     }
 
-    private string? FindCurrency(string? shortName) =>
-        string.IsNullOrWhiteSpace(shortName) ? null : _availableCurrencies.FirstOrDefault(x => string.Equals(x, shortName.Trim(), StringComparison.OrdinalIgnoreCase));
-
-    // Without this the closed select shows the raw listing id until its items have rendered.
-    private string HoldingLabel(long listingId) =>
-        _holdings.FirstOrDefault(x => x.AssetListingId == listingId) is { } holding ? $"{holding.Name} ({holding.Ticker})" : string.Empty;
-
-    private void OnHoldingChanged(long listingId)
-    {
-        _formHoldingId = listingId;
-        if (!_currencyChosen) _formCurrency = CurrencyFor(listingId);
-    }
-
-    private void OnCurrencyChanged(string currency)
-    {
-        _formCurrency = currency;
-        _currencyChosen = true;
-    }
+    private void OnSavingChanged(bool saving) => _savingEdit = saving;
 
     private void OnDialogKeyDown(KeyboardEventArgs args)
     {
@@ -205,33 +150,13 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
     private static string FormatCashReceived(DividendPaymentDto payment) =>
         $"{payment.Amount.ToString("#,##0.00######", CultureInfo.InvariantCulture)} {payment.Currency}";
 
-    private bool CanSaveEdit => !_savingEdit && _formHoldingId > 0 && _formAmount is decimal amount && amount > 0
-        && !string.IsNullOrWhiteSpace(_formCurrency) && _formPaymentDate is DateTime date && date <= DateTime.UtcNow.Date;
-
-    private async Task SaveEditAsync()
+    private async Task OnDividendSavedAsync()
     {
-        if (!CanSaveEdit) return;
-        var ct = _lifetime.Token;
-        var creating = _editingPayment is null;
-        _savingEdit = true;
-        _formError = null;
-        try
-        {
-            var request = new DividendPaymentRequest { AssetListingId = _formHoldingId, PaymentDate = DateOnly.FromDateTime(_formPaymentDate!.Value), Amount = _formAmount!.Value, Currency = _formCurrency, Notes = _formNotes };
-            if (creating) await DividendPaymentHttpClient.AddAsync(request, ct);
-            else await DividendPaymentHttpClient.UpdateAsync(_editingPayment!.Id, request, ct);
-            if (ct.IsCancellationRequested) return;
-            _editVisible = false;
-            _editingPayment = null;
-            _focusRecordButton = true;
-            Snackbar.Add(creating ? "Dividend recorded." : "Dividend updated.", Severity.Success);
-            await AccountDataSynchronization.AccountChanged();
-            await ReloadHistoryAsync();
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (HttpRequestException ex) { if (!ct.IsCancellationRequested) { _formError = ex.Message; Snackbar.Add(_formError, Severity.Error); } }
-        catch (Exception) { if (!ct.IsCancellationRequested) _formError = "Could not confirm the save. Refresh the history before retrying."; }
-        finally { if (!ct.IsCancellationRequested) _savingEdit = false; }
+        _editVisible = false;
+        _editingPayment = null;
+        _focusRecordButton = true;
+        await AccountDataSynchronization.AccountChanged();
+        await ReloadHistoryAsync();
     }
 
     private async Task ConfirmDeleteAsync(DividendPaymentDto payment)

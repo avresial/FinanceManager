@@ -26,6 +26,10 @@ public class RangeRefreshFailureTests
     private static readonly DateTime _start = new(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime _end = _start.AddDays(6);
 
+    // bUnit's default wait timeout is 1s; a loaded CI agent can starve the poll before it checks
+    // even once ("Check count: 0"). Every wait passes this generous timeout explicitly instead.
+    private static readonly TimeSpan _waitTimeout = TimeSpan.FromSeconds(30);
+
     [Theory]
     [InlineData(typeof(AssetsDistributionOverviewCard), "[data-testid=distribution-legend]")]
     [InlineData(typeof(AssetsTimeSeriesCardContainer), ".fm-tsvc-value")]
@@ -37,36 +41,36 @@ public class RangeRefreshFailureTests
     {
         var handler = new RangeHandler();
         await using var context = Context(handler);
-        var refreshing = new List<bool>();
+        var refreshing = new RefreshLog();
         var cut = context.Render<RangeHost>(p => p
             .Add(x => x.Card, card).Add(x => x.Start, _start).Add(x => x.End, _end)
             .Add(x => x.Refreshing, refreshing.Add));
-        cut.WaitForAssertion(() => Assert.False(refreshing.Last()));
+        WaitForInitialLoad(cut, refreshing, valueSelector);
         var previousValue = cut.Find(valueSelector).TextContent;
         var rangeSelector = card == typeof(PortfolioReturnCardContainer) ? ".fm-card-header-subtitle"
             : card == typeof(PortfolioReturnAttributionCardContainer) ? ".fm-card-header-subtitle" : null;
         var previousRange = rangeSelector is null ? null : cut.Find(rangeSelector).TextContent;
         handler.Phase = 1;
         cut.Render(p => p.Add(x => x.Start, _start.AddDays(7)).Add(x => x.End, _end.AddDays(7)));
-        Assert.True(refreshing.Last());
+        Assert.True(refreshing.IsRefreshing);
         Assert.Equal(previousValue, cut.Find(valueSelector).TextContent);
         if (rangeSelector is not null) Assert.Equal(previousRange, cut.Find(rangeSelector).TextContent);
         handler.FailRange();
         cut.WaitForAssertion(() =>
         {
-            Assert.False(refreshing.Last());
+            Assert.False(refreshing.IsRefreshing, "Card did not report that its refresh finished.");
             Assert.Equal(previousValue, cut.Find(valueSelector).TextContent);
             Assert.Single(cut.FindAll(".mud-alert"));
-        });
+        }, _waitTimeout);
         handler.Phase = 2;
         await cut.InvokeAsync(() => cut.FindAll("button").Single(x => x.TextContent.Contains("Retry", StringComparison.Ordinal)).Click());
         cut.WaitForAssertion(() =>
         {
-            Assert.False(refreshing.Last());
+            Assert.False(refreshing.IsRefreshing, "Card did not report that its refresh finished.");
             Assert.NotEqual(previousValue, cut.Find(valueSelector).TextContent);
             Assert.Empty(cut.FindAll(".mud-alert"));
             if (rangeSelector is not null) Assert.NotEqual(previousRange, cut.Find(rangeSelector).TextContent);
-        });
+        }, _waitTimeout);
     }
 
     [Theory]
@@ -80,11 +84,11 @@ public class RangeRefreshFailureTests
     {
         var handler = new RangeHandler();
         await using var context = Context(handler);
-        var refreshing = new List<bool>();
+        var refreshing = new RefreshLog();
         var cut = context.Render<RangeHost>(p => p
             .Add(x => x.Card, card).Add(x => x.Start, _start).Add(x => x.End, _end)
             .Add(x => x.Refreshing, refreshing.Add));
-        cut.WaitForAssertion(() => Assert.False(refreshing.Last()));
+        WaitForInitialLoad(cut, refreshing, valueSelector);
         var previousValue = cut.Find(valueSelector).TextContent;
         Mock.Get(context.Services.GetRequiredService<ILoginService>()).Setup(x => x.GetLoggedUser())
             .ReturnsAsync(new UserSession { UserId = 2, UserName = "other", Password = "", UserRole = UserRole.User });
@@ -94,10 +98,17 @@ public class RangeRefreshFailureTests
         handler.FailRange();
         cut.WaitForAssertion(() =>
         {
-            Assert.False(refreshing.Last());
+            Assert.False(refreshing.IsRefreshing, "Card did not report that its refresh finished.");
             Assert.DoesNotContain(cut.FindAll(valueSelector), x => x.TextContent == previousValue);
-        });
+        }, _waitTimeout);
     }
+
+    private static void WaitForInitialLoad(IRenderedComponent<RangeHost> cut, RefreshLog refreshing, string valueSelector) =>
+        cut.WaitForAssertion(() =>
+        {
+            Assert.False(refreshing.IsRefreshing, "Card did not finish its initial load.");
+            Assert.NotEmpty(cut.FindAll(valueSelector));
+        }, _waitTimeout);
 
     private static BunitContext Context(RangeHandler handler)
     {
@@ -120,6 +131,15 @@ public class RangeRefreshFailureTests
         context.Services.AddSingleton(new UnconvertedCurrenciesHttpClient(http));
         context.Services.AddSingleton(new AssetsPageCardsRequestCoordinator(new AssetsHttpClient(http), NullLogger<AssetsPageCardsRequestCoordinator>.Instance));
         return context;
+    }
+
+    // Written on the renderer's thread and read by the test thread, so it cannot be a bare List<bool>.
+    private sealed class RefreshLog
+    {
+        private readonly List<bool> _values = [];
+        public void Add(bool value) { lock (_values) _values.Add(value); }
+        // Nothing reported yet counts as still refreshing, so a wait cannot pass before the card has started.
+        public bool IsRefreshing { get { lock (_values) return _values.Count == 0 || _values[^1]; } }
     }
 
     public sealed class RangeHost : ComponentBase

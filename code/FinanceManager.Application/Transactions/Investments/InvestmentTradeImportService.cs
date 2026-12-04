@@ -85,9 +85,8 @@ public sealed class InvestmentTradeImportService(
             }
 
             exactMatches += matches;
-            var existingCounts = existingTrades.CountBy(ExistingKey).ToDictionary();
-            foreach (var surplus in ImportConflictDetector.GetImportsMissingFromExisting(imports, existingTrades, ImportKey, ExistingKey))
-                conflicts.Add(new(surplus, existingCounts.GetValueOrDefault(ImportKey(surplus))));
+            foreach (var (surplus, existingCount) in ImportConflictDetector.GetImportsMissingFromExisting(imports, existingTrades, ImportKey, ExistingKey))
+                conflicts.Add(new(surplus, existingCount));
         }
 
         var (imported, failed) = await SaveAsync(owner, additions, errors, ct);

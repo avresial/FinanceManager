@@ -1,8 +1,14 @@
+using FinanceManager.Application.MoneyFlow.Assets;
+using FinanceManager.Application.MoneyFlow.NetWorth;
 using FinanceManager.Application.Portfolio.Valuation;
+using FinanceManager.Application.Transactions.Bonds.Valuation;
+using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.MoneyFlow.Services;
+using FinanceManager.Domain.Portfolio.Dividends.Repositories;
+using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
 using Moq;
@@ -21,8 +27,13 @@ public class InvestmentValuationServiceTests
     private readonly Mock<IInflationIndexProvider> _inflationIndexProvider = new();
     private readonly Mock<ICurrencyExchangeService> _currencyExchangeService = new();
 
-    private InvestmentValuationService CreateSut() =>
-        new(_transactionRepository.Object, _priceProvider.Object);
+    private InvestmentValuationService CreateSut()
+    {
+        var quotes = new Mock<IPriceQuoteRepository>();
+        quotes.Setup(q => q.GetFirstQuoteTimes(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<long, DateTimeOffset>());
+        return new(_transactionRepository.Object, _priceProvider.Object, CreateCapitalSut(), quotes.Object);
+    }
 
     private InvestmentCapitalSeriesService CreateCapitalSut() =>
         new(_transactionRepository.Object, _currencyExchangeService.Object);
@@ -53,8 +64,118 @@ public class InvestmentValuationServiceTests
             Fee = fee
         };
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnquotedBuy_UsesAsOfRateForRemainingCost_OrLeavesItUnavailable(bool rateAvailable)
+    {
+        var day = new DateOnly(2024, 6, 12);
+        var asOf = day.ToDateTime(TimeOnly.MinValue);
+        SetupPrices(10, []);
+        var foreign = Tx(10, InvestmentTransactionType.Buy, 2m, day.AddDays(-2), unitPrice: 20m, fee: 2m);
+        foreign.Currency = "EUR";
+        SetupTransactions([Tx(10, InvestmentTransactionType.Buy, 2m, day.AddDays(-3), unitPrice: 10m), foreign,
+            Tx(10, InvestmentTransactionType.Sell, 2m, day.AddDays(-1))]);
+        _transactionRepository.Setup(x => x.GetHoldingsByUserAsOf(_userId, day, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Holding(10, 2m)]);
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), _usd, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync([]);
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), _usd, asOf))
+            .ReturnsAsync(rateAvailable ? 3m : null);
+
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), _usd, asOf, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(rateAvailable ? 3m : null);
+
+        var valuation = CreateSut();
+        var assets = new AssetsServiceInvestment(valuation, _transactionRepository.Object, CreateCapitalSut(), Mock.Of<IDividendPaymentRepository>());
+        var row = Assert.Single(await valuation.GetHoldingValuesAsync(_userId, [Holding(10, 2m)], _usd, asOf, TestContext.Current.CancellationToken));
+        Assert.False(row.IsPriced);
+        Assert.Equal(rateAvailable, row.HasValue);
+        var series = await assets.GetAssetsTimeSeries(_userId, _usd, asOf.AddDays(-1), asOf);
+        Assert.All(series, point => Assert.False(point.IsPriced));
+        Assert.Equal(rateAvailable ? 73m : 0m, series[^1].Value);
+        var estimate = (await assets.GetForUserAsync(_userId, _usd, asOf, TestContext.Current.CancellationToken))!;
+        Assert.Equal(rateAvailable ? 73m : 0m, estimate.CostBasis);
+        // Without any rate the holding is excluded from the totals rather than valued at cost, so it is not counted as "Not priced".
+        Assert.Equal(rateAvailable ? 1 : 0, estimate.UnpricedInstrumentsCount);
+        Assert.Equal(rateAvailable ? 0 : 1, estimate.ExcludedInstrumentsCount);
+
+        _priceProvider.Setup(x => x.GetPricePerUnitAsync(10, _usd, asOf, It.IsAny<CancellationToken>())).ReturnsAsync(50m);
+        var priced = (await assets.GetForUserAsync(_userId, _usd, asOf, TestContext.Current.CancellationToken))!;
+        Assert.Equal(estimate.CostBasis, priced.CostBasis);
+        Assert.Equal(0, priced.UnpricedInstrumentsCount);
+        Assert.Equal(rateAvailable ? 0 : 1, priced.ExcludedInstrumentsCount);
+    }
+
     [Fact]
-    public async Task GetUserValueByListing_PricesPooledHoldingsPerListing_AndOmitsUnpricedAndClosedOnes()
+    public async Task FirstQuoteAfterSaleAndRepurchase_ChangesOnlyMarketValue()
+    {
+        var day = new DateOnly(2024, 6, 12);
+        var asOf = day.ToDateTime(TimeOnly.MinValue);
+        SetupTransactions([Tx(10, InvestmentTransactionType.Buy, 1, day.AddDays(-3), unitPrice: 100m),
+            Tx(10, InvestmentTransactionType.Sell, 1, day.AddDays(-2)),
+            Tx(10, InvestmentTransactionType.Buy, 1, day.AddDays(-1), unitPrice: 200m)]);
+        _transactionRepository.Setup(x => x.GetHoldingsByUserAsOf(_userId, day, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Holding(10, 1m)]);
+        var assets = new AssetsServiceInvestment(CreateSut(), _transactionRepository.Object, CreateCapitalSut(), Mock.Of<IDividendPaymentRepository>());
+        var estimate = (await assets.GetForUserAsync(_userId, _usd, asOf, TestContext.Current.CancellationToken))!;
+        _priceProvider.Setup(x => x.GetPricePerUnitAsync(10, _usd, asOf, It.IsAny<CancellationToken>())).ReturnsAsync(225m);
+        var market = (await assets.GetForUserAsync(_userId, _usd, asOf, TestContext.Current.CancellationToken))!;
+
+        Assert.Equal((200m, 200m, 1), (estimate.CostBasis, estimate.CurrentValue, estimate.UnpricedInstrumentsCount));
+        Assert.Equal((200m, 225m, 0), (market.CostBasis, market.CurrentValue, market.UnpricedInstrumentsCount));
+    }
+
+    [Fact]
+    public async Task UnquotedHolding_CountsRemainingCostInNetWorthAndDistribution()
+    {
+        var date = new DateTime(2024, 6, 30);
+        var day = DateOnly.FromDateTime(date);
+        InvestmentTransaction[] trades = [
+            Tx(10, InvestmentTransactionType.Buy, 4m, day.AddDays(-2), unitPrice: 49m, fee: 4m),
+            Tx(10, InvestmentTransactionType.Sell, 2m, day.AddDays(-1), unitPrice: 80m)
+        ];
+        SetupTransactions(trades);
+        _transactionRepository.Setup(x => x.GetByUser(_userId, DateOnly.MinValue, day.AddDays(1), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(trades);
+        _transactionRepository.Setup(x => x.GetHoldingsByUserAsOf(_userId, day, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Holding(10, 2m)]);
+        var valuation = CreateSut();
+        var netWorth = new NetWorthService(new InMemoryOwnerLedger(), new InMemoryOwnerLedger(),
+            new BondDashboardContext(Mock.Of<IBondDetailsRepository>()), valuation);
+        var assets = new AssetsServiceInvestment(valuation, _transactionRepository.Object,
+            CreateCapitalSut(), Mock.Of<IDividendPaymentRepository>());
+
+        var quotedDay = date.AddDays(1);
+        SetupPrices(10, new() { [quotedDay] = 75m });
+        var history = await new AssetsService([assets]).GetAssetsTimeSeries(_userId, _usd, date, quotedDay);
+        var netHistory = await netWorth.GetNetWorthSeries(_userId, _usd, date, quotedDay);
+        foreach (var series in new[] { history, netHistory })
+        {
+            var fallback = Assert.Single(series, x => x.DateTime == date);
+            Assert.Equal(100m, fallback.Value);
+            Assert.False(fallback.IsPriced);
+            var market = Assert.Single(series, x => x.DateTime == quotedDay);
+            Assert.Equal(150m, market.Value);
+            Assert.True(market.IsPriced);
+        }
+        var distribution = await assets.GetEndAssetsDistribution(_userId, _usd, date, TestContext.Current.CancellationToken);
+        Assert.False(Assert.Single(distribution.PerAccount).IsPriced);
+        Assert.False(Assert.Single(distribution.PerType).IsPriced);
+        var investmentsCard = await assets.GetForUserAsync(_userId, _usd, date, TestContext.Current.CancellationToken);
+        Assert.NotNull(investmentsCard);
+        Assert.Equal(100m, investmentsCard.CostBasis);
+        Assert.Equal(100m, investmentsCard.CurrentValue);
+        Assert.Equal(1, investmentsCard.UnpricedInstrumentsCount);
+        var netWorthValue = await netWorth.GetNetWorth(_userId, _usd, date);
+        Assert.Multiple(
+            () => Assert.Equal(100m, distribution.PerType.Sum(x => x.Value)),
+            () => Assert.Equal(100m, distribution.PerAccount.Sum(x => x.Value)),
+            () => Assert.Equal(100m, netWorthValue));
+    }
+
+    [Fact]
+    public async Task GetUserValueByListing_PricesPooledHoldingsPerListing_AndKeepsUnpricedOnes()
     {
         var asOf = new DateTime(2024, 6, 30, 12, 0, 0);
         _transactionRepository
@@ -64,9 +185,10 @@ public class InvestmentValuationServiceTests
         _priceProvider.Setup(x => x.GetPricePerUnitAsync(20, _usd, asOf, It.IsAny<CancellationToken>())).ReturnsAsync(10m);
         _priceProvider.Setup(x => x.GetPricePerUnitAsync(30, _usd, asOf, It.IsAny<CancellationToken>())).ReturnsAsync(0m);
 
+        SetupCapitalFlowInputs([Tx(30, InvestmentTransactionType.Buy, 4m, DateOnly.FromDateTime(asOf), unitPrice: 2m)]);
         var values = await CreateSut().GetUserValueByListingAsync(7, _usd, asOf, TestContext.Current.CancellationToken);
 
-        Assert.Equal(new Dictionary<long, decimal> { [10] = 15m, [20] = -20m }, values);
+        Assert.Equal(new Dictionary<long, decimal> { [10] = 15m, [20] = -20m, [30] = 8m }, values);
     }
 
     [Fact]
@@ -316,6 +438,29 @@ public class InvestmentValuationServiceTests
                 start,
                 end),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task GetCapitalSeries_KeepsEveryDay_WhenOnePositionCannotBeConverted()
+    {
+        var start = new DateTime(2024, 1, 1);
+        var end = start.AddDays(2);
+        var yen = Tx(2, InvestmentTransactionType.Buy, 1m, new DateOnly(2024, 1, 2), unitPrice: 1000m);
+        yen.Currency = "JPY";
+        SetupTransactions([Tx(1, InvestmentTransactionType.Buy, 10m, new DateOnly(2024, 1, 1), unitPrice: 10m), yen]);
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync([]);
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((decimal?)null);
+        var capital = CreateCapitalSut();
+
+        var series = await capital.GetCapitalSeriesAsync(_userId, _usd, start, end, TestContext.Current.CancellationToken);
+        var listings = await capital.GetListingCapitalSeriesAsync(_userId, _usd, start, end, new HashSet<long> { 1, 2 }, TestContext.Current.CancellationToken);
+
+        Assert.Equal([100m, 100m, 100m], series.OrderBy(p => p.Key).Select(p => p.Value));
+        Assert.Equal(3, listings[1].Count);
+        // The listing's own series has no cost from the unconvertible buy onward, so that holding stays not priced.
+        Assert.Equal([start], listings[2].Keys);
     }
 
     [Theory]

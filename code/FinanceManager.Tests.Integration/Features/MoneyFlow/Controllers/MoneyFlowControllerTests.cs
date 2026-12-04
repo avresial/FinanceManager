@@ -92,6 +92,10 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
+    private async Task<Dictionary<DateTime, decimal>> GetNetWorthRange(DateTime start, DateTime end) =>
+        (await Client.GetFromJsonAsync<Dictionary<DateTime, decimal>>(
+            $"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.USD.Id}/{start:O}/{end:O}", TestContext.Current.CancellationToken))!;
+
     [Fact]
     public async Task GetNetWorth_SingleDate_ReturnsValue()
     {
@@ -110,7 +114,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         await SeedCashEntries();
         Authorize("TestUser", 1, UserRole.User);
 
-        var result = await new MoneyFlowHttpClient(Client).GetNetWorth(1, DefaultCurrency.USD, _nowUtc.AddDays(-7), _nowUtc);
+        var result = await GetNetWorthRange(_nowUtc.AddDays(-7), _nowUtc);
 
         Assert.NotNull(result);
         Assert.NotEmpty(result);
@@ -320,8 +324,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         Authorize("TestUser", 1, UserRole.User);
 
         // Act
-        var result = await new MoneyFlowHttpClient(Client).GetNetWorth(
-            1, DefaultCurrency.USD, _nowUtc.AddDays(-10), _nowUtc);
+        var result = await GetNetWorthRange(_nowUtc.AddDays(-10), _nowUtc);
 
         // Assert
         Assert.NotNull(result);
@@ -402,12 +405,11 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
 
         Authorize("TestUser", 1, UserRole.User);
 
-        var client = new MoneyFlowHttpClient(Client);
         var rangeStart = _nowUtc.AddDays(-7);
         var rangeEnd = _nowUtc;
 
         // Act - call range endpoint once and compare against per-day single-date calls
-        var rangeResult = await client.GetNetWorth(1, DefaultCurrency.USD, rangeStart, rangeEnd);
+        var rangeResult = await GetNetWorthRange(rangeStart, rangeEnd);
 
         var expected = new Dictionary<DateTime, decimal?>();
         for (DateTime date = rangeEnd; date >= rangeStart; date = date.AddDays(-1))
@@ -437,14 +439,13 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         Authorize("TestUser", 1, UserRole.User);
-        var client = new MoneyFlowHttpClient(Client);
 
         // Warm up first, for the same reason as GetNetWorth_LargePortfolio_PerformsEfficiently.
-        await client.GetNetWorth(1, DefaultCurrency.USD, _nowUtc.AddDays(-365), _nowUtc);
+        await GetNetWorthRange(_nowUtc.AddDays(-365), _nowUtc);
 
         // Act - 365-day range
         var startTime = DateTime.UtcNow;
-        var result = await client.GetNetWorth(1, DefaultCurrency.USD, _nowUtc.AddDays(-365), _nowUtc);
+        var result = await GetNetWorthRange(_nowUtc.AddDays(-365), _nowUtc);
         var duration = DateTime.UtcNow - startTime;
 
         // Assert
@@ -598,7 +599,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         Authorize("TestUser", 1, UserRole.User);
         var client = new MoneyFlowHttpClient(Client);
 
-        var netWorth = await client.GetNetWorth(1, DefaultCurrency.USD, day0, day0.AddDays(2));
+        var netWorth = await GetNetWorthRange(day0, day0.AddDays(2));
         var closing = await client.GetClosingBalance(1, DefaultCurrency.USD, day0, day0.AddDays(2));
         var net = await client.GetNetCashFlow(1, DefaultCurrency.USD, day0, day0.AddDays(2));
 

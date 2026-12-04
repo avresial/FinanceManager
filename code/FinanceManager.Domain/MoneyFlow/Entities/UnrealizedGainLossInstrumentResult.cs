@@ -11,5 +11,5 @@ public record UnrealizedGainLossInstrumentResult(
     decimal UnrealizedGainLossPercent,
     DateTime AsOfDate,
     bool IsExcludedFromTotals,
-    string? WarningMessage
-);
+    string? WarningMessage,
+    bool IsPriced = true);

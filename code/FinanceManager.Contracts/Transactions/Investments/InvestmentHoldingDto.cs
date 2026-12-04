@@ -10,4 +10,6 @@ public record InvestmentHoldingDto(
     AssetTypeDto AssetType,
     decimal Units,
     string Currency,
-    decimal LatestUnitPrice);
+    decimal LatestUnitPrice,
+    decimal Value = 0m,
+    InvestmentHoldingValueBasis ValueBasis = InvestmentHoldingValueBasis.Market);

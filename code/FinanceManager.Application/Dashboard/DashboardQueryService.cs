@@ -57,7 +57,7 @@ public class DashboardQueryService(
         var currency = await currencyRepository.GetCurrency(currencyId, cancellationToken);
         if (currency is null) return null;
 
-        var netWorth = await netWorthService.GetNetWorth(userId, currency, start, end);
+        var netWorth = await netWorthService.GetNetWorthSeries(userId, currency, start, end);
         var netCashFlow = await balanceService.GetNetCashFlow(userId, currency, start, end);
         var closingBalance = await balanceService.GetClosingBalance(userId, currency, start, end);
         var liabilitiesPerType = await liabilitiesService.GetEndLiabilitiesPerType(userId, start, end).ToListAsync(cancellationToken);
@@ -72,9 +72,7 @@ public class DashboardQueryService(
             CurrencyId = currencyId,
             StartDate = start,
             EndDate = end,
-            NetWorthSeries = netWorth.OrderBy(x => x.Key)
-                                     .Select(x => new TimeSeriesModel(x.Key, x.Value))
-                                     .ToList(),
+            NetWorthSeries = [.. netWorth.OrderBy(x => x.DateTime)],
             NetCashFlowSeries = netCashFlow,
             ClosingBalanceSeries = closingBalance,
             LiabilitiesPerType = liabilitiesPerType,

@@ -9,6 +9,14 @@
                 InfoAriaLabel="@($"About {Title} card")">
         <SubtitleContent>
             <span class="fm-tsvc-caption" title="@CaptionText">@CaptionText</span>
+            @if (!Shown.IsPriced || UnpricedCount > 0)
+            {
+                <div class="fm-tsvc-note"><NotPricedBadge Count="UnpricedCount" /></div>
+            }
+            @if (UnconvertedCount > 0)
+            {
+                <div class="fm-tsvc-note"><span class="fm-unconverted-chip">Not converted · @UnconvertedCount excluded from totals, exchange rate missing</span></div>
+            }
             @if (ShowUnconvertedNote && State == LoadState.Ready)
             {
                 @* Own line: the subtitle does not wrap, so an inline chip would be cut off on a phone. *@
@@ -22,7 +30,7 @@
             }
             else if (State == LoadState.Ready)
             {
-                <span class="fm-tsvc-value">@FormatMoney(IsDebt ? Math.Abs(HeaderValue) : HeaderValue)</span>
+                <span class="fm-tsvc-value">@FormatMoney(HeaderValue)</span>
             }
             else
             {
@@ -82,7 +90,7 @@
                     <ApexChart @key="(ChartAccent, AnimateChart)" @ref="_chart" TItem="TimeSeriesModel" Options="_options" Height="@("100%")"
                               >
                         <ApexPointSeries TItem="TimeSeriesModel"
-                                         Items="Data"
+                                         Items="_plotted"
                                          Name="@Title"
                                          SeriesType="SeriesType.Area"
                                          XValue="@(p => p.DateTime.ToLocalTime())"

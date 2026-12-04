@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
+using FinanceManager.Components.Features.Transactions.Import.Components;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Import;
 using Microsoft.AspNetCore.Components;
@@ -123,8 +124,30 @@ public partial class CurrencyEntryConflictResolver
         StateHasChanged();
     }
 
+    private static (List<ExistingDisplayRow> Rows, (int TotalCount, string Label)? SurplusSummary) GetExistingDisplay(DayGroup day)
+    {
+        List<ExistingDisplayRow> rows =
+        [
+            .. day.Conflicts
+                .Where(c => c.Conflict.ExistingEntry is not null)
+                .Select(c => new ExistingDisplayRow(c.Conflict.ExistingEntry!.PostingDate, c.Conflict.ExistingEntry.ValueChange, MatchCount: null))
+        ];
+
+        var surplusMatches = ImportConflictExistingDisplay.GroupSurplusMatches(
+            day.Conflicts,
+            c => c.Conflict.ImportEntry,
+            c => c.Conflict.ExistingMatchCount,
+            e => (ImportConflictExistingDisplay.TruncateToSecond(e.PostingDate), e.ValueChange));
+
+        rows.AddRange(surplusMatches.Select(m => new ExistingDisplayRow(m.Entry.PostingDate, m.Entry.ValueChange, m.Count)));
+
+        var summary = ImportConflictExistingDisplay.DescribeSurplusSummary(surplusMatches.Count, surplusMatches.Sum(m => m.Count));
+        return (rows, summary);
+    }
+
     public enum ResolveChoice { Imported, Existing }
 
     private sealed record ResolverConflict(ImportConflict Conflict, string ConflictId);
     private sealed record DayGroup(DateTime Date, List<ResolverConflict> Conflicts);
+    private sealed record ExistingDisplayRow(DateTime PostingDate, decimal ValueChange, int? MatchCount);
 }

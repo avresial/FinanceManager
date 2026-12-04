@@ -11,6 +11,10 @@
                 KeyFigure="@(IsLoading ? LoadingFigure : null)"
                 Actions="@(ShowViewToggle ? ViewToggle : null)" />
 
+    @if (!IsLoading && TypeData.Any(x => !x.IsPriced))
+    {
+        <div class="fm-distribution-note"><NotPricedBadge /></div>
+    }
     @if (HasError)
     {
         <MudAlert Severity="Severity.Error" Dense="true">@ErrorText
@@ -56,13 +60,13 @@
                                              YValue="@(slice => Math.Round(slice.Value, 2))" />
                         </ApexChart>
                         <div class="fm-distribution-total" data-testid="distribution-total" aria-hidden="true">
-                            <span class="fm-distribution-total-value">@MoneyFormatter.Format(Total, CurrencyShortName)</span>
+                            <span class="fm-distribution-total-value">@MoneyFormatter.Format(Total, TotalCurrency)</span>
                             <span class="fm-distribution-total-label">Total</span>
                         </div>
                     </div>
                 }
                 <div class="fm-legend@(IsSingleCategory ? " fm-legend--single" : "")" data-testid="distribution-legend"
-                     aria-label="@(_mixedCurrencies ? Title : $"{Title}, total {MoneyFormatter.Format(Total, CurrencyShortName)}")" role="list">
+                     aria-label="@(_mixedCurrencies ? Title : $"{Title}, total {MoneyFormatter.Format(Total, TotalCurrency)}")" role="list">
                     @for (var i = 0; i < _slices.Count; i++)
                     {
                         var index = i;

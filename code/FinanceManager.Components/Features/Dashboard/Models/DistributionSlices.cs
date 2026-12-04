@@ -35,7 +35,9 @@ public static class DistributionSlices
         {
             var rest = sorted.Skip(MaxNamedSlices).ToList();
             var otherValue = rest.Sum(x => x.Value);
-            slices.Add(new DistributionSlice(OtherName, otherValue, Percent(otherValue, total), ColorsProvider.OtherColor, rest));
+            // Without a conversion the grouped items keep their own currency, so "Other" is in it too when they all share one.
+            var otherCurrency = rest.Select(x => x.CurrencyCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList() is [string shared] ? shared : null;
+            slices.Add(new DistributionSlice(OtherName, otherValue, Percent(otherValue, total), ColorsProvider.OtherColor, rest, otherCurrency));
         }
 
         return slices;
@@ -43,7 +45,8 @@ public static class DistributionSlices
 
     /// <summary>The row label: a holding of a known class reads "Stock · CSPX", "Cash · PLN" or "Bond · EDO1235" so tickers, currencies and series are told apart.</summary>
     public static string DisplayName(NameValueResult item) =>
-        string.IsNullOrWhiteSpace(item.Kind) ? item.Name : $"{item.Kind} \u00B7 {item.Name}";
+        string.IsNullOrWhiteSpace(item.Kind) ? item.Name
+            : $"{item.Kind} \u00B7 {item.Name}{(item.IsPriced ? string.Empty : " · Not priced")}";
 
     private static decimal Percent(decimal value, decimal total) => Math.Round(value / total * 100m, 1);
 }

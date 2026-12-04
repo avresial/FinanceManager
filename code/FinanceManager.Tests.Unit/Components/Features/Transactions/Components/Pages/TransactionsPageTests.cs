@@ -5,6 +5,7 @@ using FinanceManager.Components.Features.Dashboard.Components;
 using FinanceManager.Components.Features.Dashboard.Components.Pages;
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
+using FinanceManager.Components.Features.Portfolio.Components;
 using FinanceManager.Components.Features.Portfolio.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.Components.TransactionHistory;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
@@ -23,8 +24,11 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Portfolio.Dividends.Dtos;
+using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
+using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -673,7 +677,7 @@ public sealed class TransactionsPageTests
         cut.Find("[data-testid='transactions-add']").Click();
 
         Assert.True(dialog.Instance.Visible);
-        Assert.Equal(TransactionKind.Cash, dialog.Instance.InitialKind);
+        Assert.Equal(AddTransactionKind.Cash, dialog.Instance.InitialKind);
     }
 
     [Fact]
@@ -688,7 +692,7 @@ public sealed class TransactionsPageTests
 
         cut.Find("[data-testid='transactions-add']").Click();
 
-        Assert.Equal(TransactionKind.Bond, cut.FindComponent<AddTransactionDialog>().Instance.InitialKind);
+        Assert.Equal(AddTransactionKind.Bond, cut.FindComponent<AddTransactionDialog>().Instance.InitialKind);
     }
 
     [Fact]
@@ -702,8 +706,51 @@ public sealed class TransactionsPageTests
 
         var dialog = cut.FindComponent<AddTransactionDialog>();
         Assert.True(dialog.Instance.Visible);
-        Assert.Equal(TransactionKind.Bond, dialog.Instance.InitialKind);
+        Assert.Equal(AddTransactionKind.Bond, dialog.Instance.InitialKind);
         cut.WaitForAssertion(() => Assert.False(QueryHelpers.ParseQuery(handler.Requests.Last().Query).ContainsKey("kinds")));
+    }
+
+    [Fact]
+    public async Task DialogQuery_OpensTheDialogOnDividend_WithoutFiltering()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?dialog=add-entry&kind=dividend");
+
+        var cut = context.Render<TransactionsPage>();
+
+        var dialog = cut.FindComponent<AddTransactionDialog>();
+        Assert.True(dialog.Instance.Visible);
+        Assert.Equal(AddTransactionKind.Dividend, dialog.Instance.InitialKind);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<DividendPaymentFormBody>()));
+        cut.WaitForAssertion(() => Assert.False(QueryHelpers.ParseQuery(handler.Requests.Last().Query).ContainsKey("kinds")));
+    }
+
+    [Fact]
+    public async Task DividendSavedInTheAddDialog_PublishesChangeOnce_AndReloadsTheListOnce()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
+        using var formsHandler = RecordingHttpHandler.ForEntryForms(
+            holdings: [new DividendHoldingOption(42, "iShares Core S&P 500", "CSPX", "XLON", "USD")]);
+        await using var context = CreateContext(handler, formsHandler: formsHandler);
+        var published = 0;
+        context.Services.GetRequiredService<TransactionDataSynchronizationService>().TransactionsChanged += () => published++;
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?dialog=add-entry&kind=dividend");
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<MudSelect<long>>(), s => s.Instance.Label == "Holding"));
+
+        var cashField = cut.FindComponents<MudNumericField<decimal?>>().Single(f => f.Instance.Label == "Cash received");
+        await cut.InvokeAsync(() => cashField.Instance.ValueChanged.InvokeAsync(75m));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Single(formsHandler.Requests, r => r.Method == HttpMethod.Post && r.PathAndQuery == "/api/dividends");
+        Assert.Equal(1, published);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.False(cut.FindComponent<AddTransactionDialog>().Instance.Visible);
     }
 
     [Fact]
@@ -830,7 +877,7 @@ public sealed class TransactionsPageTests
 
         var cut = context.Render<TransactionsPage>();
 
-        Assert.Equal(TransactionKind.Cash, cut.FindComponent<AddTransactionDialog>().Instance.InitialKind);
+        Assert.Equal(AddTransactionKind.Cash, cut.FindComponent<AddTransactionDialog>().Instance.InitialKind);
     }
 
     [Fact]
@@ -880,7 +927,7 @@ public sealed class TransactionsPageTests
 
     private static Task<HttpResponseMessage> Respond(TransactionLogItemsPageDto page) => Task.FromResult(JsonResponse(page));
 
-    private static BunitContext CreateContext(HttpMessageHandler handler, HttpMessageHandler? services = null)
+    private static BunitContext CreateContext(HttpMessageHandler handler, HttpMessageHandler? services = null, RecordingHttpHandler? formsHandler = null)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -907,10 +954,12 @@ public sealed class TransactionsPageTests
         context.Services.AddSingleton(new CashTransactionsHttpClient(unavailable));
         context.Services.AddSingleton(new BondTransactionsHttpClient(unavailable));
         // What the add dialog's forms load when they open.
-        var forms = RecordingHttpHandler.ForEntryForms().CreateClient();
+        var forms = (formsHandler ?? RecordingHttpHandler.ForEntryForms()).CreateClient();
         context.Services.AddSingleton(new CurrencyHttpClient(forms));
         context.Services.AddSingleton(new BondDetailsHttpClient(forms));
+        context.Services.AddSingleton(new DividendPaymentHttpClient(forms));
         context.Services.AddSingleton(new FinanceManager.Components.Features.Labels.HttpClients.FinancialLabelHttpClient(forms));
+        context.Services.AddSingleton<IDateTimeProvider>(new FakeDateTimeProvider(DateTime.UtcNow));
         context.Services.AddSingleton<TransactionDataSynchronizationService>();
         var settings = new Mock<ISettingsService>();
         settings.Setup(service => service.GetCurrencyAsync()).ReturnsAsync(DefaultCurrency.PLN);

@@ -121,7 +121,27 @@ public class CashImportServiceTests
         var surplus = Assert.Single(result.Conflicts, x => !x.IsExactMatch);
         Assert.Equal("third", surplus.ImportEntry!.Description);
         Assert.Null(surplus.ExistingEntry);
+        Assert.Equal(2, surplus.ExistingMatchCount);
         Assert.DoesNotContain(result.Conflicts, x => x.ExistingEntry?.EntryId == 3);
+    }
+
+    [Fact]
+    public async Task ImportOwnerEntries_UnmatchedRowOnAConflictingDay_HasZeroExistingMatchCount()
+    {
+        var date = new DateTime(2025, 3, 4, 10, 0, 0, DateTimeKind.Utc);
+        SetupOwnerRows(new CashEntry(1, date, 10m) { UserId = _owner, CurrencyId = _currency });
+        CurrencyEntryImport[] incoming =
+        [
+            new(date, 10m, "A", "present"),
+            new(date, 5m, "B", "new row on overlapping day"),
+        ];
+
+        var result = await OwnerService().ImportOwnerEntries(_owner, _currency, incoming, TestContext.Current.CancellationToken);
+
+        var unmatched = Assert.Single(result.Conflicts, x => !x.IsExactMatch);
+        Assert.Equal("new row on overlapping day", unmatched.ImportEntry!.Description);
+        Assert.Null(unmatched.ExistingEntry);
+        Assert.Equal(0, unmatched.ExistingMatchCount);
     }
 
     [Fact]
