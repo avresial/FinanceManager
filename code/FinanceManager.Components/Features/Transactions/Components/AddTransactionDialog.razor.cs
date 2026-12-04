@@ -1,16 +1,26 @@
+using FinanceManager.Components.Features.Transactions.Cash.Models;
+using FinanceManager.Components.Features.Transactions.Investments.Services;
+using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
+using MudBlazor;
 
 namespace FinanceManager.Components.Features.Transactions.Components;
 
-public partial class AddTransactionDialog : ComponentBase
+public partial class AddTransactionDialog : ComponentBase, IDisposable
 {
     private TransactionKind _kind = TransactionKind.Cash;
     private bool _wasVisible;
     private bool _focusPending;
     private ElementReference _dialogBody;
+    private CashEntryPrefill? _cashPrefill;
+    private bool _openWithPrefill;
+    private int _formVersion;
+    private Snackbar? _proceedsPrompt;
+
+    [Inject] public required ISnackbar Snackbar { get; set; }
 
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
@@ -28,7 +38,13 @@ public partial class AddTransactionDialog : ComponentBase
     {
         if (Visible && !_wasVisible)
         {
-            _kind = InitialKind;
+            if (_openWithPrefill)
+                _openWithPrefill = false;
+            else
+            {
+                _cashPrefill = null;
+                _kind = InitialKind;
+            }
             _focusPending = true;
         }
         _wasVisible = Visible;
@@ -59,5 +75,58 @@ public partial class AddTransactionDialog : ComponentBase
     {
         await OnSaved.InvokeAsync();
         await CloseAsync();
+    }
+
+    // The form leaves the announcement to this host. A new sale moves no cash by itself, so Assets would show the sold
+    // amount as lost: one message says the sale was added and offers the matching inflow, prefilled. Nothing is booked
+    // unless the user accepts, and the prompt stays until they accept or close it.
+    private Task OnInvestmentAddedAsync(InvestmentTransactionDto trade)
+    {
+        RemoveProceedsPrompt();
+        if (InvestmentSaleProceeds.ForSale(trade) is CashEntryPrefill proceeds)
+        {
+            _proceedsPrompt = Snackbar.Add($"Sale added. Record the {proceeds.Amount:N2} {proceeds.CurrencyCode} proceeds as cash?", Severity.Normal, config =>
+            {
+                // Appended: the property already holds MudBlazor's severity classes. Scopes the one-line action style in app.css.
+                config.SnackbarTypeClass += " fm-sale-proceeds-prompt";
+                config.Icon = Icons.Material.Filled.CheckCircle;
+                config.IconColor = Color.Success;
+                config.Action = "Record cash";
+                config.ActionVariant = Variant.Text;
+                config.ActionColor = Color.Inherit;
+                config.ShowCloseIcon = true;
+                config.RequireInteraction = true;
+                config.OnClick = _ => InvokeAsync(() => RecordProceedsAsync(proceeds));
+            });
+        }
+        // The form already said an unpriced instrument was added.
+        else if (trade.AutomaticPricesAvailable)
+            Snackbar.Add("Transaction added.", Severity.Success);
+
+        return Task.CompletedTask;
+    }
+
+    private async Task RecordProceedsAsync(CashEntryPrefill proceeds)
+    {
+        _cashPrefill = proceeds;
+        _kind = TransactionKind.Cash;
+        _formVersion++;
+        if (Visible)
+        {
+            StateHasChanged();
+            return;
+        }
+
+        _openWithPrefill = true;
+        await VisibleChanged.InvokeAsync(true);
+    }
+
+    // The prompt outlives the page in the snackbar provider; its action would reach a dialog that is gone.
+    public void Dispose() => RemoveProceedsPrompt();
+
+    private void RemoveProceedsPrompt()
+    {
+        if (_proceedsPrompt is not null) Snackbar.Remove(_proceedsPrompt);
+        _proceedsPrompt = null;
     }
 }

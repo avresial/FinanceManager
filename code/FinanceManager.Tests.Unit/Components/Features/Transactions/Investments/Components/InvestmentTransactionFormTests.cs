@@ -379,6 +379,93 @@ public class InvestmentTransactionFormTests
         Assert.Equal((3L, 2m, 10m), (captured!.AssetListingId, captured.Quantity, captured.UnitPrice));
     }
 
+    [Fact]
+    public async Task NewTrade_RaisesOnAddedWithTheCreatedTrade_BeforeOnSaved()
+    {
+        List<string> order = [];
+        InvestmentTransactionDto? added = null;
+        var cut = await RenderBodyAndSaveNewTradeAsync(HttpStatusCode.Created, p => p
+            .Add(x => x.OnAdded, trade => { added = trade; order.Add("added"); })
+            .Add(x => x.OnSaved, () => order.Add("saved")));
+
+        Assert.Equal(9, added!.Id);
+        Assert.Equal(["added", "saved"], order);
+        // The host announces a created trade it handles itself.
+        Assert.Empty(cut.Services.GetRequiredService<ISnackbar>().ShownSnackbars);
+    }
+
+    [Fact]
+    public async Task NewTrade_WithoutAHostHandlingIt_IsAnnouncedByTheForm()
+    {
+        var cut = await RenderBodyAndSaveNewTradeAsync(HttpStatusCode.Created, p => p.Add(x => x.OnSaved, () => { }));
+
+        Assert.Equal("Transaction added.", Assert.Single(cut.Services.GetRequiredService<ISnackbar>().ShownSnackbars).Message);
+    }
+
+    [Fact]
+    public async Task RejectedNewTrade_RaisesNeitherOnAddedNorOnSaved()
+    {
+        var raised = 0;
+        await RenderBodyAndSaveNewTradeAsync(HttpStatusCode.UnprocessableEntity, p => p
+            .Add(x => x.OnAdded, _ => raised++)
+            .Add(x => x.OnSaved, () => raised++));
+
+        Assert.Equal(0, raised);
+    }
+
+    [Fact]
+    public async Task EditedTrade_RaisesOnSavedButNotOnAdded()
+    {
+        var handler = new StubHttpHandler(request => Task.FromResult(request.Method == HttpMethod.Put
+            ? new HttpResponseMessage(HttpStatusCode.NoContent)
+            : JsonResponse(Array.Empty<Currency>())));
+        await using var context = CreateBunitContext(handler);
+        var trade = new InvestmentTransactionDto(5, 1, 3, InvestmentTransactionTypeDto.Sell, 2m, 10m, "PLN",
+            DateOnly.FromDateTime(DateTime.Today), null, null, "TCK", Labels: []);
+        var (added, saved) = (0, 0);
+        var cut = context.Render<InvestmentTransactionFormBody>(p => p
+            .Add(x => x.Transaction, trade)
+            .Add(x => x.OnAdded, _ => added++)
+            .Add(x => x.OnSaved, () => saved++));
+        cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled")));
+
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+
+        Assert.Equal((0, 1), (added, saved));
+    }
+
+    private static async Task<IRenderedComponent<InvestmentTransactionFormBody>> RenderBodyAndSaveNewTradeAsync(
+        HttpStatusCode createStatus, Action<ComponentParameterCollectionBuilder<InvestmentTransactionFormBody>> parameters)
+    {
+        var option = new InvestmentInstrumentOptionDto
+        {
+            ResultId = "listing:1",
+            Source = InstrumentOptionSource.Existing,
+            AssetListingId = 1,
+            Ticker = "CSPX",
+            DisplayName = "iShares Core S&P 500",
+            ExchangeName = "London Stock Exchange",
+            TradingCurrency = "USD"
+        };
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+                return Task.FromResult(createStatus == HttpStatusCode.Created
+                    ? JsonResponse(new InvestmentTransactionDto(9, 1, 1, InvestmentTransactionTypeDto.Sell, 1m, 5m, "USD", new DateOnly(2026, 11, 20), null, null, "CSPX"))
+                    : new HttpResponseMessage(createStatus) { Content = new StringContent("Rejected.") });
+
+            return Task.FromResult(request.RequestUri!.AbsolutePath.EndsWith("/price", StringComparison.Ordinal) ? JsonResponse(new ListingPriceDto(5m, "USD")) : JsonResponse(Array.Empty<Currency>()));
+        });
+        var context = CreateBunitContext(handler);
+        context.Render<MudPopoverProvider>();
+        var cut = context.Render<InvestmentTransactionFormBody>(parameters);
+
+        await cut.InvokeAsync(() => cut.FindComponent<MudAutocomplete<InvestmentInstrumentOptionDto>>().Instance.SelectOptionAsync(option));
+        cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled")));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+        return cut;
+    }
+
     private static BunitContext CreateBunitContext(HttpMessageHandler handler, FinanceManager.Domain.Labels.Entities.FinancialLabel[]? labels = null,
         HttpMessageHandler? labelHandler = null)
     {

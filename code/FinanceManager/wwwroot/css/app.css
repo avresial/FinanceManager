@@ -410,3 +410,12 @@ code {
     background: var(--mud-palette-surface);
     z-index: 1;
 }
+
+/* The sale-proceeds prompt keeps its action label on one line; a long message wraps instead of squeezing the button. */
+.fm-sale-proceeds-prompt .mud-snackbar-content-action {
+    flex-shrink: 0;
+}
+
+.fm-sale-proceeds-prompt .mud-snackbar-content-action > button {
+    white-space: nowrap;
+}
