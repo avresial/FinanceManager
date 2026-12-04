@@ -1,6 +1,7 @@
 using FinanceManager.Application.Dashboard;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
@@ -38,7 +39,10 @@ public class NetWorthService(
         return Math.Round(cash + bonds + investments, 2);
     }
 
-    public async Task<Dictionary<DateTime, decimal>> GetNetWorth(int userId, Currency currency, DateTime start, DateTime end)
+    public async Task<Dictionary<DateTime, decimal>> GetNetWorth(int userId, Currency currency, DateTime start, DateTime end) =>
+        (await GetNetWorthSeries(userId, currency, start, end)).ToDictionary(p => p.DateTime, p => p.Value);
+
+    public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end)
     {
         if (start == new DateTime()) return [];
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
@@ -49,22 +53,23 @@ public class NetWorthService(
 
         // One batched call prices each distinct listing once across all of the owner's trades,
         // rather than a per-day round-trip on the shared AppDbContext (which EF Core cannot service concurrently anyway).
-        var investmentValues = await investmentValuationService.GetUserValueSeriesAsync(userId, currency, start.Date, end.Date);
+        var investmentValues = await investmentValuationService.GetUserValuationSeriesAsync(userId, currency, start.Date, end.Date);
 
         // Each distinct bond (anchor, units) combination is accrued once through the range end and read per day.
         var bondValuation = new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end));
 
-        Dictionary<DateTime, decimal> result = [];
+        List<TimeSeriesModel> result = [];
         for (var instant = end; instant >= start; instant = instant.AddDays(-1))
         {
             var priceDate = DateOnly.FromDateTime(instant);
+            var investments = investmentValues.GetValueOrDefault(instant.Date);
             var dailyTotal = cashWalk.At(instant).Sum(p => p.Value)
                 + bondWalk.At(instant).Sum(p => bondValuation.ValueOn(p, priceDate))
-                + investmentValues.GetValueOrDefault(instant.Date);
+                + (investments?.Value ?? 0m);
 
             // Valued at the walk-back instant (so today includes today's entries) but keyed by
             // calendar day, so the series shares the day grid of the other dashboard series.
-            result.Add(instant.Date, Math.Round(dailyTotal, 2));
+            result.Add(new TimeSeriesModel(instant.Date, Math.Round(dailyTotal, 2)) { IsPriced = investments?.IsPriced ?? true });
         }
         return result;
     }

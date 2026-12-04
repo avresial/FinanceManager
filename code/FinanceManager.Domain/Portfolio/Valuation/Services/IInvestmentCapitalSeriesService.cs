@@ -4,6 +4,9 @@ namespace FinanceManager.Domain.Portfolio.Valuation.Services;
 
 public interface IInvestmentCapitalSeriesService
 {
+    Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetListingCapitalSeriesAsync(
+        int userId, Currency targetCurrency, DateTime start, DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct);
+
     /// <summary>
     /// Remaining weighted-average cost basis of the owner's pooled holdings (one cost pool per listing across every trade of
     /// <paramref name="userId"/>, linked to an account or not) over [<paramref name="start"/>,

@@ -10,4 +10,4 @@ public sealed record InvestmentHoldingModel(
     decimal Quantity,
     decimal LatestPrice,
     decimal Value,
-    AssetType AssetType = AssetType.Other);
+    AssetType AssetType = AssetType.Other, bool IsPriced = true);

@@ -1,4 +1,4 @@
-using FinanceManager.Domain.Assets.Services;
+using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
@@ -6,6 +6,7 @@ using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Repositories;
 using FinanceManager.Domain.Portfolio.Valuation.Dtos;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
+using FinanceManager.Domain.Transactions.Investments.Dtos;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
 
@@ -15,7 +16,6 @@ namespace FinanceManager.Application.MoneyFlow.Assets;
 internal class AssetsServiceInvestment(
     IInvestmentValuationService valuationService,
     IInvestmentTransactionRepository transactionRepository,
-    IInvestmentPriceProvider priceProvider,
     ICurrencyExchangeService currencyExchangeService,
     IDividendPaymentRepository dividendRepository) : IAssetsServiceTyped, IInvestmentAppreciationService
 {
@@ -32,14 +32,14 @@ internal class AssetsServiceInvestment(
         if (end > DateTime.UtcNow) end = DateTime.UtcNow;
         if (start == default) return [];
 
-        var series = await valuationService.GetUserValueSeriesAsync(userId, currency, start, end);
+        var series = await valuationService.GetUserValuationSeriesAsync(userId, currency, start, end);
         if (series.Count == 0) return [];
 
         // The valuation omits days that value to zero; fill them so a position sold out mid-range drops to zero
         // instead of being carried forward by the bucketing, as cash and bonds already do.
         List<TimeSeriesModel> result = [];
         for (var day = start.Date; day <= end.Date; day = day.AddDays(1))
-            result.Add(new TimeSeriesModel(day, series.GetValueOrDefault(day)));
+            result.Add(series.GetValueOrDefault(day) ?? new TimeSeriesModel(day, 0m));
         return result;
     }
 
@@ -75,8 +75,8 @@ internal class AssetsServiceInvestment(
     private static IEnumerable<NameValueResult> GetPerType(IReadOnlyList<InvestmentHoldingValue> values)
     {
         var total = values.Sum(x => x.Value);
-        if (total > 0)
-            yield return new NameValueResult(InvestmentType.Stock.ToString(), total);
+        if (total > 0 || values.Any(x => !x.IsPriced))
+            yield return new NameValueResult(InvestmentType.Stock.ToString(), total) { IsPriced = values.All(x => x.IsPriced) };
     }
 
     // One row per held (positive) listing, named by ticker. Two shown listings that share a ticker also show their exchange so the rows stay distinguishable.
@@ -85,12 +85,12 @@ internal class AssetsServiceInvestment(
         var shown = values.Where(x => x.Value > 0).ToList();
         var tickerCounts = shown.GroupBy(x => x.Holding.Ticker).ToDictionary(g => g.Key, g => g.Count());
 
-        foreach (var (holding, value) in shown)
+        foreach (var (holding, value, isPriced) in shown)
         {
             var name = tickerCounts[holding.Ticker] > 1 && !string.IsNullOrWhiteSpace(holding.ExchangeName)
                 ? $"{holding.Ticker} ({holding.ExchangeName})"
                 : holding.Ticker;
-            yield return new NameValueResult(name, value) { Kind = InvestmentType.Stock.ToString() };
+            yield return new NameValueResult(name, value) { Kind = InvestmentType.Stock.ToString(), IsPriced = isPriced };
         }
     }
 
@@ -103,7 +103,7 @@ internal class AssetsServiceInvestment(
 
         // A trade posted at any time on the as-of day counts, so read through the following midnight and keep the day filter below.
         var transactions = await transactionRepository.GetByUser(userId, DateOnly.MinValue, asOfDate.Date == DateTime.MaxValue.Date ? DateOnly.MaxValue : DateOnly.FromDateTime(asOfDate).AddDays(1), ct);
-        return await GetUnrealizedGainLossInstrumentsAsync(transactions, _investmentsGroupName, currency, asOfDate, ct);
+        return await GetUnrealizedGainLossInstrumentsAsync(userId, transactions, _investmentsGroupName, currency, asOfDate, ct);
     }
 
     public async Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerAccount(int userId, Currency currency, DateTime asOfDate)
@@ -123,26 +123,37 @@ internal class AssetsServiceInvestment(
     }
 
     private async Task<List<UnrealizedGainLossInstrumentResult>> GetUnrealizedGainLossInstrumentsAsync(
+        int userId,
         IReadOnlyList<InvestmentTransaction> allTransactions,
         string accountName,
         Currency currency,
         DateTime asOfDate,
         CancellationToken cancellationToken = default)
     {
-        var transactions = allTransactions
-            .Where(t => t.TradeDate <= DateOnly.FromDateTime(asOfDate))
-            .ToList();
+        var trades = allTransactions.Where(t => t.TradeDate <= DateOnly.FromDateTime(asOfDate)).ToLookup(t => t.AssetListingId);
+        var holdings = trades.Select(group =>
+        {
+            var listing = group.First().AssetListing;
+            return new InvestmentHolding(group.Key, listing?.Ticker ?? group.Key.ToString(), listing?.ExchangeName ?? string.Empty,
+                listing?.Asset?.Type ?? AssetType.Other, group.Sum(t => t.SignedQuantity));
+        }).Where(h => h.Units > 0m).ToList();
 
         List<UnrealizedGainLossInstrumentResult> results = [];
-        foreach (var group in transactions.GroupBy(t => t.AssetListingId))
+        var values = await valuationService.GetHoldingValuesAsync(userId, holdings, currency, asOfDate, cancellationToken);
+        foreach (var row in values)
         {
-            var holding = group.Sum(t => t.SignedQuantity);
-            if (holding <= 0) continue;
+            var (position, currentValue, isPriced) = row;
+            var holding = position.Units;
+            var instrumentName = position.Ticker;
+            if (!isPriced && row.HasValue)
+            {
+                results.Add(new UnrealizedGainLossInstrumentResult(accountName, instrumentName, instrumentName, holding,
+                    currentValue, currentValue, 0m, 0m, asOfDate, false, "No market price. Valued at remaining cost basis.")
+                { IsPriced = false });
+                continue;
+            }
 
-            var listing = group.First().AssetListing;
-            var instrumentName = listing?.Ticker ?? group.Key.ToString();
-
-            var buys = group.Where(t => t.Type == InvestmentTransactionType.Buy).ToList();
+            var buys = trades[position.AssetListingId].Where(t => t.Type == InvestmentTransactionType.Buy).ToList();
             var boughtQty = buys.Sum(t => t.Quantity);
             decimal boughtCost = 0m;
             var missingExchangeRate = false;
@@ -160,10 +171,8 @@ internal class AssetsServiceInvestment(
 
             var avgCost = boughtQty > 0 ? boughtCost / boughtQty : 0m;
             var costBasis = avgCost * holding;
-            var price = await priceProvider.GetPricePerUnitAsync(group.Key, currency, asOfDate, cancellationToken);
-            var currentValue = holding * price;
-            var excluded = price <= 0 || missingExchangeRate;
-            string? warning = price <= 0
+            var excluded = !isPriced || missingExchangeRate;
+            string? warning = !isPriced
                 ? "No price available for this instrument."
                 : missingExchangeRate ? "No exchange rate available for the transaction date." : null;
             var gainLoss = new GainLoss(costBasis, currentValue);
@@ -179,7 +188,8 @@ internal class AssetsServiceInvestment(
                 gainLoss.Percent,
                 asOfDate,
                 excluded,
-                warning));
+                warning)
+            { IsPriced = isPriced });
         }
 
         return results;
@@ -203,7 +213,10 @@ internal class AssetsServiceInvestment(
             gainLoss.Amount,
             gainLoss.Percent,
             asOfDate,
-            instruments.Count(x => x.IsExcludedFromTotals));
+            instruments.Count(x => x.IsExcludedFromTotals))
+        {
+            UnpricedInstrumentsCount = instruments.Count(x => !x.IsPriced || x.IsExcludedFromTotals)
+        };
     }
 
     // The capital value of a holding is its remaining buy cost converted into the target currency at

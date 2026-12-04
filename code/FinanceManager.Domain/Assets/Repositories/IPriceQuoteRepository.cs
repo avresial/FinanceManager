@@ -13,6 +13,9 @@ public interface IPriceQuoteRepository
     /// <summary>All quotes for a listing whose <see cref="PriceQuote.PriceTime"/> falls within [start, end].</summary>
     Task<IReadOnlyList<PriceQuote>> GetRange(long assetListingId, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default);
 
+    /// <summary>First usable quote date per listing, to distinguish unquoted holdings from unavailable FX.</summary>
+    Task<Dictionary<long, DateTimeOffset>> GetFirstQuoteTimes(IReadOnlyCollection<long> listingIds, CancellationToken ct);
+
     /// <summary>Insert a new price quote and return the persisted entity (with its generated id).</summary>
     Task<PriceQuote> Add(PriceQuote quote, CancellationToken cancellationToken = default);
 

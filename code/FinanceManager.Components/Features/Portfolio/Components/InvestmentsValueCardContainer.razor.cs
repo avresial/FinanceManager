@@ -40,11 +40,11 @@ public partial class InvestmentsValueCardContainer
             var holdings = Trades.GetHoldingsAsync(DateOnly.FromDateTime(end));
             await Task.WhenAll(value, benchmarkValues, capital, appreciation, holdings);
             var gain = await appreciation;
-            return new InvestmentsValueModel([.. Ordered(await value).SkipWhile(p => p.Value == 0)],
+            return new InvestmentsValueModel([.. Ordered(await value).SkipWhile(p => p.Value == 0 && gain?.UnpricedInstrumentsCount is not > 0)],
                 [new("Capital", ChartHelper.EnsureSeriesEndsAt(Ordered(await capital), end), CardChartColors.Capital),
                  new(benchmarkName, Ordered(await benchmarkValues), CardChartColors.Benchmark)],
                 gain?.CurrentValue ?? 0m, gain?.CostBasis ?? 0m, currency.ShortName, benchmarkName,
-                (await holdings).Count(h => h.Units != 0), gain?.ExcludedInstrumentsCount ?? 0);
+                (await holdings).Count(h => h.Units != 0), gain?.UnpricedInstrumentsCount ?? 0);
         }
     }
 
@@ -53,8 +53,7 @@ public partial class InvestmentsValueCardContainer
     {
         null => null,
         { HasOpenPositions: false } => "No open positions",
-        { HasPricedPositions: false } => "Cost basis unavailable",
-        { ExcludedPositionCount: > 0 } m => $"Cost basis {MoneyFormatter.Format(m.CostBasis, m.Currency)} · {m.ExcludedPositionCount} not priced",
+        { HasCostBasis: false } => "Cost basis unavailable",
         var m => $"Cost basis {MoneyFormatter.Format(m.CostBasis, m.Currency)}"
     };
 

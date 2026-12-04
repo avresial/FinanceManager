@@ -45,8 +45,8 @@ public class DashboardReadCutoffTests
         var currencies = new Mock<ICurrencyRepository>();
         currencies.Setup(x => x.GetCurrency(currency.Id, It.IsAny<CancellationToken>())).ReturnsAsync(currency);
         var worth = new Mock<INetWorthService>();
-        worth.Setup(x => x.GetNetWorth(1, currency, start, end)).ReturnsAsync(() =>
-            new Dictionary<DateTime, decimal> { [start] = DashboardReadCutoff.Clamp(end, now) == end ? 2 : 1 });
+        worth.Setup(x => x.GetNetWorthSeries(1, currency, start, end)).ReturnsAsync(() =>
+            new List<TimeSeriesModel> { new(start, DashboardReadCutoff.Clamp(end, now) == end ? 2 : 1) });
         var liabilities = new Mock<ILiabilitiesService>();
         liabilities.Setup(x => x.GetEndLiabilitiesPerAccount(1, start, end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
         liabilities.Setup(x => x.GetEndLiabilitiesPerType(1, start, end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
@@ -64,6 +64,6 @@ public class DashboardReadCutoffTests
             var result = await service.GetOverview(1, currency.Id, start, end, TestContext.Current.CancellationToken);
             Assert.Equal(2m, Assert.Single(result!.NetWorthSeries).Value);
         }
-        worth.Verify(x => x.GetNetWorth(1, currency, start, end), Times.Once);
+        worth.Verify(x => x.GetNetWorthSeries(1, currency, start, end), Times.Once);
     }
 }

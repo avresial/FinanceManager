@@ -8,4 +8,7 @@ public record UnrealizedGainLossResult(
     decimal UnrealizedGainLossPercent,
     DateTime AsOfDate,
     int ExcludedInstrumentsCount
-);
+)
+{
+    public int UnpricedInstrumentsCount { get; init; }
+}

@@ -82,6 +82,8 @@ public partial class TimeSeriesValueCard
     /// </summary>
     [Parameter] public decimal? SummaryValue { get; set; }
 
+    [Parameter] public int UnpricedCount { get; set; }
+
     /// <summary>Caption shown beside <see cref="SummaryValue"/>.</summary>
     [Parameter] public string? SummaryCaption { get; set; }
 

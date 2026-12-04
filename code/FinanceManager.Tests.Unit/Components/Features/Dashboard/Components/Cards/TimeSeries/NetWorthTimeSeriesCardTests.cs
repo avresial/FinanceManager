@@ -316,7 +316,7 @@ public class NetWorthTimeSeriesCardTests
         public void Complete(int index, List<TimeSeriesModel> points) =>
             _responses[index].SetResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = JsonContent.Create(points.ToDictionary(x => x.DateTime, x => x.Value)),
+                Content = JsonContent.Create(points),
             });
 
         public void Fail(int index) => _responses[index].SetResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));

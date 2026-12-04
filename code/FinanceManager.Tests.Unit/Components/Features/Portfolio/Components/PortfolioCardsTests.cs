@@ -36,14 +36,15 @@ public class PortfolioCardsTests
     {
         InvestmentHoldingDto[] rows =
         [
-            new(1, "SHORT", "London", AssetTypeDto.Stock, -2, "GBP", 10m),
-            new(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 20m),
+            new(1, "SHORT", "London", AssetTypeDto.Stock, -2, "GBP", 10m) { Value = -20m },
+            new(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 20m) { Value = 60m, IsPriced = false },
             new(3, "FLAT", "Berlin", AssetTypeDto.ETF, 0, "EUR", 50m)
         ];
         using var handler = new RecordingHttpHandler(r => Json(r.RequestUri!.Query == "?asOf=2026-11-20" ? rows : []));
         await using var context = CreateContext(handler);
         var cut = context.Render<InvestmentHoldingsCardContainer>(p => p.Add(c => c.AsOf, _end));
         var holdings = cut.FindComponent<InvestmentHoldingCard>().Instance.Holdings;
+        Assert.Contains("not priced", cut.Find(".fm-holding-item").TextContent);
         Assert.Equal(["FUND", "SHORT"], holdings.Select(h => h.Ticker));
         Assert.Equal([60m, -20m], holdings.Select(h => h.Value));
         Assert.Equal(["EUR", "GBP"], holdings.Select(h => h.Currency));
@@ -161,29 +162,31 @@ public class PortfolioCardsTests
     }
 
     [Fact]
-    public async Task Value_WithAnUnpricedHolding_KeepsTheHoldingVisibleAndHidesTheGainChip()
+    public async Task Value_WithAnUnpricedHolding_ShowsRemainingCostAndMarksTheEstimate()
     {
-        // The server keeps an unpriced holding in the result but leaves it out of both totals.
-        var cut = RenderValue(new UnrealizedGainLossResult("Investments", 0, 0, 0, 0, _end, 1),
+        // An unquoted holding contributes its remaining cost to both sides of the comparison.
+        var cut = RenderValue(new UnrealizedGainLossResult("Investments", 100, 100, 0, 0, _end, 0) { UnpricedInstrumentsCount = 1 },
             new InvestmentHoldingDto(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 0m), out var context);
         await using var _ = context;
 
         var chart = cut.FindComponent<TimeSeriesValueCard>().Instance;
-        Assert.Equal("Cost basis unavailable", chart.SummaryCaption);
-        Assert.Null(chart.DeltaBaseline);
-        Assert.Empty(cut.FindAll(".fm-tsvc-delta"));
+        Assert.Equal("Cost basis 100.00 PLN", chart.SummaryCaption);
+        Assert.Equal(100m, chart.SummaryValue);
+        Assert.Equal(100m, chart.DeltaBaseline);
+        Assert.Contains("1 not priced", cut.Markup);
     }
 
     [Fact]
     public async Task Value_WithAnFxExcludedHolding_KeepsTheChipForThePricedOnesAndNamesTheExcludedCount()
     {
-        var cut = RenderValue(new UnrealizedGainLossResult("Investments", 100, 125, 25, 25, _end, 1),
+        var cut = RenderValue(new UnrealizedGainLossResult("Investments", 100, 125, 25, 25, _end, 1) { UnpricedInstrumentsCount = 1 },
             new InvestmentHoldingDto(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 20m), out var context,
             new InvestmentHoldingDto(4, "NOFX", "Tokyo", AssetTypeDto.Stock, 5, "JPY", 9m));
         await using var _ = context;
 
         var chart = cut.FindComponent<TimeSeriesValueCard>().Instance;
-        Assert.Equal("Cost basis 100.00 PLN · 1 not priced", chart.SummaryCaption);
+        Assert.Equal("Cost basis 100.00 PLN", chart.SummaryCaption);
+        Assert.Contains("1 not priced", cut.Markup);
         Assert.Equal(100m, chart.DeltaBaseline);
     }
 

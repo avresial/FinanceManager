@@ -36,7 +36,7 @@ public class AssetsDistributionOperationTests
             .ReturnsAsync([]);
         _investment = new AssetsServiceInvestment(
             _valuation.Object,
-            _transactions.Object, Mock.Of<IInvestmentPriceProvider>(),
+            _transactions.Object,
             Mock.Of<ICurrencyExchangeService>(), Mock.Of<IDividendPaymentRepository>());
         var currencies = new Mock<ICurrencyRepository>();
         currencies.Setup(x => x.GetCurrency(DefaultCurrency.PLN.Id, It.IsAny<CancellationToken>()))
@@ -44,8 +44,8 @@ public class AssetsDistributionOperationTests
         currencies.Setup(x => x.GetCurrency(DefaultCurrency.USD.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultCurrency.USD);
         var netWorth = new Mock<INetWorthService>();
-        netWorth.Setup(x => x.GetNetWorth(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-            .ReturnsAsync(new Dictionary<DateTime, decimal>());
+        netWorth.Setup(x => x.GetNetWorthSeries(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync([]);
         var liabilities = new Mock<ILiabilitiesService>();
         liabilities.Setup(x => x.GetEndLiabilitiesPerType(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
             .Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());

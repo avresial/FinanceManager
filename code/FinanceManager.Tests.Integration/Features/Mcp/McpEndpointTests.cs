@@ -98,9 +98,9 @@ public sealed class McpEndpointTests : IDisposable
         investmentTransactions.Setup(repository => repository.Get(402, It.IsAny<CancellationToken>())).ReturnsAsync(foreignTrade);
         var valuation = new Mock<IInvestmentValuationService>();
         // Only the caller's pooled holdings are read: the user id comes from the MCP identity, never from tool input.
-        valuation.Setup(service => service.GetValueByListingAsync(
-                It.IsAny<IReadOnlyList<InvestmentHolding>>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<long, decimal> { [401] = 1234m });
+        valuation.Setup(service => service.GetHoldingValuesAsync(
+                _userId, It.IsAny<IReadOnlyList<InvestmentHolding>>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new(new InvestmentHolding(401, "MCP", "XLON", AssetType.ETF, 2), 1234m)]);
         investmentTransactions.Setup(repository => repository.GetHoldingsByUserAsOf(
                 _userId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new InvestmentHolding(401, "MCP", "XLON", AssetType.ETF, 2)]);

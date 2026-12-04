@@ -395,6 +395,8 @@ public class OwnerInvestmentTradesControllerTests(OptionsProvider optionsProvide
         var holdings = await Client.GetFromJsonAsync<List<InvestmentHoldingDto>>($"{_route}/holdings?asOf=2024-12-31", ct);
         var main = Assert.Single(holdings!, x => x.AssetListingId == _listing);
         Assert.Equal(6m, main.Units);
+        Assert.Equal(500m - 500m / 7m, main.Value);
+        Assert.False(main.IsPriced);
         Assert.Equal("TEST", main.Ticker);
         Assert.Equal(AssetTypeDto.ETF, main.AssetType);
         var oversold = Assert.Single(holdings!, x => x.AssetListingId == _sameTickerListing);
@@ -423,6 +425,8 @@ public class OwnerInvestmentTradesControllerTests(OptionsProvider optionsProvide
 
         var row = Assert.Single((await Client.GetFromJsonAsync<List<InvestmentHoldingDto>>($"{_route}/holdings?asOf=2024-05-02", ct))!);
         Assert.Equal((2m, "USD", 15m), (row.Units, row.Currency, row.LatestUnitPrice));
+        Assert.True(row.IsPriced);
+        Assert.Equal(30m, row.Value);
         Db.ChangeTracker.Clear();
         Assert.Equal([10m, 15m, 200m, 300m], await Db.InvestmentTransactions.OrderBy(t => t.EntryId).Select(t => t.UnitPrice).ToListAsync(ct));
     }

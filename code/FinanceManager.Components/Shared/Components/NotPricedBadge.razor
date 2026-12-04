@@ -1,0 +1,5 @@
+<span class="fm-unconverted-chip" title="Holdings without a market quote use their remaining cost basis.">@(Count > 0 ? $"{Count} not priced" : "not priced")</span>
+
+@code {
+    [Parameter] public int Count { get; set; }
+}

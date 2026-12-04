@@ -5,6 +5,7 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
@@ -139,11 +140,16 @@ public class DashboardLongHeldBondParityTests(OptionsProvider optionsProvider) :
 
         public async Task<Dictionary<DateTime, decimal>> GetNetWorth(int userId, Currency currency, DateTime start, DateTime end)
         {
+            return (await GetNetWorthSeries(userId, currency, start, end)).ToDictionary(p => p.DateTime, p => p.Value);
+        }
+
+        public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end)
+        {
             owner._rangeCalls++;
-            if (!owner._pointPricing) return await inner.GetNetWorth(userId, currency, start, end);
-            var result = new Dictionary<DateTime, decimal>();
+            if (!owner._pointPricing) return await inner.GetNetWorthSeries(userId, currency, start, end);
+            var result = new List<TimeSeriesModel>();
             for (var date = end; date >= start; date = date.AddDays(-1))
-                result.Add(date.Date, (await inner.GetNetWorth(userId, currency, date))!.Value); // Keyed by day like the range path.
+                result.Add(new(date.Date, (await inner.GetNetWorth(userId, currency, date))!.Value)); // Keyed by day like the range path.
             return result;
         }
     }

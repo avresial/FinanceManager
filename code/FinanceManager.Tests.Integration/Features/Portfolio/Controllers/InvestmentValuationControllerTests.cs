@@ -203,6 +203,7 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
         var distribution = await assets.GetEndAssetsPerType(_testUserId, currency, end);
         var history = await assets.GetAssetsTimeSeries(_testUserId, currency, friday, end);
 
+        if (pending) Assert.Empty(distribution);
         Assert.Equal(pending ? 0m : 1200m, point);
         Assert.Equal(point, series[end]);
         Assert.Equal(point, distribution.Sum(x => x.Value));

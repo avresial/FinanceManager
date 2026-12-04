@@ -12,4 +12,7 @@ public record UnrealizedGainLossInstrumentResult(
     DateTime AsOfDate,
     bool IsExcludedFromTotals,
     string? WarningMessage
-);
+)
+{
+    public bool IsPriced { get; init; } = true;
+}
