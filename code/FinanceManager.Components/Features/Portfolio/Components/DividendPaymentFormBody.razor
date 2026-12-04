@@ -1,0 +1,43 @@
+<MudStack Spacing="2">
+    @if (_isLoadingLookups)
+    {
+        <MudProgressLinear Indeterminate Color="Color.Primary" aria-label="Loading dividend options" />
+    }
+    else if (_loadError is not null)
+    {
+        <MudAlert Severity="Severity.Error" role="alert">@_loadError <MudButton OnClick="LoadLookupsAsync">Retry</MudButton></MudAlert>
+    }
+    else
+    {
+        @if (_holdings.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info">Record a trade before recording its dividend.</MudAlert>
+        }
+        @if (_holdings.Count > 0)
+        {
+            <MudSelect T="long" Label="Holding" Value="_formHoldingId" ValueChanged="OnHoldingChanged" ToStringFunc="HoldingLabel" Disabled="_saving" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var holding in _holdings)
+                {
+                    <MudSelectItem @key="holding.AssetListingId" Value="holding.AssetListingId">@holding.Name (@holding.Ticker)</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        <MudDatePicker Label="Received date" @bind-Date="_formPaymentDate" MaxDate="DateTime.UtcNow.Date" DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" Disabled="_saving" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        <MudNumericField @ref="_amountField" T="decimal?" Label="Cash received" @bind-Value="_formAmount" Min="0.00000001m" Step="0.01m" Disabled="_saving" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        <MudSelect T="string" Label="Payout currency" Value="_formCurrency" ValueChanged="OnCurrencyChanged" Disabled="_saving" Variant="Variant.Outlined" Margin="Margin.Dense">
+            @foreach (var currency in _availableCurrencies)
+            {
+                <MudSelectItem @key="currency" Value="currency">@currency</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField T="string" Label="Notes (optional)" @bind-Value="_formNotes" MaxLength="512" Disabled="_saving" Variant="Variant.Outlined" Margin="Margin.Dense" />
+    }
+    @if (_formError is not null)
+    {
+        <MudAlert Severity="Severity.Error" role="alert">@_formError</MudAlert>
+    }
+    <FormActions>
+        <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CancelAsync" Disabled="_saving">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(!CanSave)">Save</MudButton>
+    </FormActions>
+</MudStack>

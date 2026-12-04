@@ -1,7 +1,7 @@
 using FinanceManager.Components.Features.Transactions.Cash.Models;
 using FinanceManager.Components.Features.Transactions.Investments.Services;
 using FinanceManager.Contracts.Transactions.Investments;
-using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
@@ -11,9 +11,10 @@ namespace FinanceManager.Components.Features.Transactions.Components;
 
 public partial class AddTransactionDialog : ComponentBase, IDisposable
 {
-    private TransactionKind _kind = TransactionKind.Cash;
+    private AddTransactionKind _kind = AddTransactionKind.Cash;
     private bool _wasVisible;
     private bool _focusPending;
+    private bool _isSaving;
     private ElementReference _dialogBody;
     private CashEntryPrefill? _cashPrefill;
     private bool _openWithPrefill;
@@ -22,17 +23,21 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
 
     [Inject] public required ISnackbar Snackbar { get; set; }
 
+    [Inject] public required ISettingsService SettingsService { get; set; }
+
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
 
     /// <summary>The kind the dialog opens on.</summary>
-    [Parameter] public TransactionKind InitialKind { get; set; } = TransactionKind.Cash;
+    [Parameter] public AddTransactionKind InitialKind { get; set; } = AddTransactionKind.Cash;
 
     /// <summary>
-    /// Raised after an investment trade is saved. Cash and bond forms announce their saves through
-    /// <c>TransactionDataSynchronizationService</c> themselves; the investment form does not, so the host announces this one.
+    /// Raised after an investment trade or dividend payment is saved. Cash and bond forms announce their saves through
+    /// <c>TransactionDataSynchronizationService</c> themselves; the investment and dividend form bodies do not, so the host announces them.
     /// </summary>
     [Parameter] public EventCallback OnSaved { get; set; }
+
+    private string DefaultCurrencyCode => SettingsService.GetCurrency().ShortName;
 
     protected override void OnParametersSet()
     {
@@ -45,6 +50,7 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
                 _cashPrefill = null;
                 _kind = InitialKind;
             }
+            _isSaving = false;
             _focusPending = true;
         }
         _wasVisible = Visible;
@@ -65,13 +71,18 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
         }
     }
 
-    private Task OnKeyDown(KeyboardEventArgs args) => args.Key == "Escape" ? CloseAsync() : Task.CompletedTask;
+    private Task OnKeyDown(KeyboardEventArgs args) => args.Key == "Escape" && !_isSaving ? CloseAsync() : Task.CompletedTask;
 
-    private void OnKindChanged(TransactionKind kind) => _kind = kind;
+    private void OnKindChanged(AddTransactionKind kind)
+    {
+        if (!_isSaving) _kind = kind;
+    }
 
-    private Task CloseAsync() => VisibleChanged.InvokeAsync(false);
+    private void OnSavingChanged(bool saving) => _isSaving = saving;
 
-    private async Task OnInvestmentSavedAsync()
+    private Task CloseAsync() => _isSaving ? Task.CompletedTask : VisibleChanged.InvokeAsync(false);
+
+    private async Task OnEntrySavedAsync()
     {
         await OnSaved.InvokeAsync();
         await CloseAsync();
@@ -109,7 +120,7 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
     private async Task RecordProceedsAsync(CashEntryPrefill proceeds)
     {
         _cashPrefill = proceeds;
-        _kind = TransactionKind.Cash;
+        _kind = AddTransactionKind.Cash;
         _formVersion++;
         if (Visible)
         {

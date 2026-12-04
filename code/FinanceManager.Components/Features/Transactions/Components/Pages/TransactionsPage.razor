@@ -123,7 +123,7 @@
     }
 </MudContainer>
 
-<AddTransactionDialog Visible="_addVisible" VisibleChanged="OnAddVisibleChanged" InitialKind="_addKind" OnSaved="OnInvestmentSavedAsync" />
+<AddTransactionDialog Visible="_addVisible" VisibleChanged="OnAddVisibleChanged" InitialKind="_addKind" OnSaved="OnEntrySavedAsync" />
 
 @if (_editingInvestment is not null)
 {
