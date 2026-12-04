@@ -56,6 +56,9 @@ public partial class DistributionCardView
 
     private decimal Total => Math.Round(_slices.Sum(x => x.Value), 2);
 
+    // The total is in the one currency every slice is in, so a card whose rows are all USD does not label its total in the card's currency.
+    private string TotalCurrency => _slices.Select(x => (x.CurrencyCode ?? CurrencyShortName).ToUpperInvariant()).Distinct().ToList() is [var only] ? only : CurrencyShortName;
+
     protected override void OnParametersSet() => BuildSlices();
 
     private async Task OnViewChangedAsync(string view)
@@ -118,7 +121,7 @@ public partial class DistributionCardView
             },
             Tooltip = new Tooltip
             {
-                Y = new TooltipY { Formatter = ChartHelper.GetCurrencyFormatter(CurrencyShortName) },
+                Y = new TooltipY { Formatter = ChartHelper.GetCurrencyFormatter(TotalCurrency) },
             },
         };
     }
