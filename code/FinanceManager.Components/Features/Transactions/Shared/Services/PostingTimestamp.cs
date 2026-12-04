@@ -14,7 +14,8 @@ internal static class PostingTimestamp
 
     /// <summary>
     /// Combines the picked date and time into a local-kind timestamp, so it is sent with its UTC offset and the server stores the
-    /// right instant. An unspecified kind would be read by the server as UTC and shift the time by the user's offset.
+    /// right instant. An unspecified kind is read in the API host's local time,
+    /// which shifts the time whenever the host and the browser are in different zones.
     /// </summary>
     public static DateTime FromLocal(DateTime date, TimeSpan time) =>
         new DateTime(date.Year, date.Month, date.Day, 0, 0, 0, DateTimeKind.Local).Add(time);

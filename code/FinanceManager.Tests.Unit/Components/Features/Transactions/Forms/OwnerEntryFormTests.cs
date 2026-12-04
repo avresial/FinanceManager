@@ -104,7 +104,7 @@ public class OwnerEntryFormTests
         await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").Click());
 
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery == "/api/transactions/cash");
-        // A timestamp without an offset is read by the server as UTC, which would shift the time by the user's UTC offset.
+        // A timestamp without an offset is read in the API host's local time, which shifts it when the host is in another zone.
         Assert.Matches(_postingDateWithOffset, request.Body);
         var body = JsonSerializer.Deserialize<CreateCashEntryRequest>(request.Body, _web)!;
         Assert.Equal(new DateTime(_now.Year, _now.Month, _now.Day, _now.Hour, _now.Minute, 0, DateTimeKind.Utc), body.PostingDate.ToUniversalTime());
