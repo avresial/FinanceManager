@@ -1,0 +1,8 @@
+.fm-not-found-anonymous {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 0;
+}
