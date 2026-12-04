@@ -29,7 +29,6 @@ internal static class PriceQuoteNormalizer
                 FetchedAt = DateTimeOffset.UtcNow
             })
             .ToList();
-
     }
 
     // Normalise from the currency the prices were actually fetched in (symbol currency, falling
