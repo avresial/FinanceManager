@@ -5,7 +5,7 @@
 
 @code {
     [Parameter] public int Count { get; set; }
-    [Parameter] public string Explanation { get; set; } = "Holdings without a market quote use their remaining purchase cost. One whose cost can't be converted is left out of the totals.";
+    [Parameter] public string Explanation { get; set; } = "Holdings without a market quote use their remaining purchase cost. A holding whose purchase cost can't be converted is left out of the totals.";
 
     private string Label => Count > 0 ? $"Not priced · {Count}" : "Not priced";
 }
