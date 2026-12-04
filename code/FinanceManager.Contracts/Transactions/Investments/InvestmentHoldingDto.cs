@@ -12,4 +12,4 @@ public record InvestmentHoldingDto(
     string Currency,
     decimal LatestUnitPrice,
     decimal Value = 0m,
-    bool IsPriced = true);
+    InvestmentHoldingValueBasis ValueBasis = InvestmentHoldingValueBasis.Market);

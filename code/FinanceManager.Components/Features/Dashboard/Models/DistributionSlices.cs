@@ -44,7 +44,7 @@ public static class DistributionSlices
     /// <summary>The row label: a holding of a known class reads "Stock · CSPX", "Cash · PLN" or "Bond · EDO1235" so tickers, currencies and series are told apart.</summary>
     public static string DisplayName(NameValueResult item) =>
         string.IsNullOrWhiteSpace(item.Kind) ? item.Name
-            : $"{item.Kind} \u00B7 {item.Name}{(item.IsPriced ? string.Empty : " · not priced")}";
+            : $"{item.Kind} \u00B7 {item.Name}{(item.IsPriced ? string.Empty : " · Not priced")}";
 
     private static decimal Percent(decimal value, decimal total) => Math.Round(value / total * 100m, 1);
 }

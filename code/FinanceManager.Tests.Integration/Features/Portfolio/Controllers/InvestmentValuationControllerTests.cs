@@ -118,7 +118,7 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
 
         var rows = await Client.GetFromJsonAsync<List<InvestmentHoldingDto>>($"api/transactions/investment/holdings?asOf={day:yyyy-MM-dd}", ct);
         var row = Assert.Single(rows!);
-        Assert.Equal(("PLN", 95m, 285m, false), (row.Currency, row.LatestUnitPrice, row.Value, row.IsPriced));
+        Assert.Equal(("PLN", 95m, 285m, InvestmentHoldingValueBasis.LastTradePrice), (row.Currency, row.LatestUnitPrice, row.Value, row.ValueBasis));
     }
 
     [Fact]

@@ -26,7 +26,13 @@ public interface IInvestmentValuationService
     /// Same valuation as <see cref="GetUserValueByListingAsync(int, Currency, DateTime, CancellationToken)"/> for holdings the caller
     /// already read, which avoids reading them a second time.
     /// </summary>
-    Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesAsync(int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default, bool requireTargetCurrency = false);
+    Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesAsync(int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
+
+    /// <summary>
+    /// Same as <see cref="GetHoldingValuesAsync"/>, but a quote that cannot be converted into <paramref name="targetCurrency"/> has no value
+    /// instead of the historical USD fallback, so every returned value is denominated in <paramref name="targetCurrency"/>.
+    /// </summary>
+    Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesInTargetCurrencyAsync(int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
 
     /// <summary>
     /// The same pooled valuation as <see cref="GetUserValueByListingAsync"/>, with each listing's display metadata (ticker, exchange) kept next to its value

@@ -40,13 +40,21 @@ internal class InvestmentValuationService(
         return values.Where(row => row.HasValue).ToList();
     }
 
-    public async Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesAsync(
+    public Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesAsync(
+        int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default) =>
+        ValueHoldingsAsync(userId, holdings, targetCurrency, asOf, requireTargetCurrency: false, ct);
+
+    public Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesInTargetCurrencyAsync(
+        int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default) =>
+        ValueHoldingsAsync(userId, holdings, targetCurrency, asOf, requireTargetCurrency: true, ct);
+
+    private async Task<IReadOnlyList<InvestmentHoldingValue>> ValueHoldingsAsync(
         int userId,
         IReadOnlyList<InvestmentHolding> holdings,
         Currency targetCurrency,
         DateTime asOf,
-        CancellationToken ct = default,
-        bool requireTargetCurrency = false)
+        bool requireTargetCurrency,
+        CancellationToken ct)
     {
         var open = holdings.Where(h => h.Units != 0m).ToList();
         Dictionary<long, decimal> prices = [];

@@ -96,7 +96,8 @@ public class InvestmentValuationServiceTests
         Assert.Equal(rateAvailable ? 73m : 0m, series[^1].Value);
         var estimate = (await assets.GetForUserAsync(_userId, _usd, asOf, TestContext.Current.CancellationToken))!;
         Assert.Equal(rateAvailable ? 73m : 0m, estimate.CostBasis);
-        Assert.Equal(1, estimate.UnpricedInstrumentsCount);
+        // Without any rate the holding is excluded from the totals rather than valued at cost, so it is not counted as "Not priced".
+        Assert.Equal(rateAvailable ? 1 : 0, estimate.UnpricedInstrumentsCount);
         Assert.Equal(rateAvailable ? 0 : 1, estimate.ExcludedInstrumentsCount);
 
         _priceProvider.Setup(x => x.GetPricePerUnitAsync(10, _usd, asOf, It.IsAny<CancellationToken>())).ReturnsAsync(50m);
@@ -437,6 +438,29 @@ public class InvestmentValuationServiceTests
                 start,
                 end),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task GetCapitalSeries_KeepsEveryDay_WhenOnePositionCannotBeConverted()
+    {
+        var start = new DateTime(2024, 1, 1);
+        var end = start.AddDays(2);
+        var yen = Tx(2, InvestmentTransactionType.Buy, 1m, new DateOnly(2024, 1, 2), unitPrice: 1000m);
+        yen.Currency = "JPY";
+        SetupTransactions([Tx(1, InvestmentTransactionType.Buy, 10m, new DateOnly(2024, 1, 1), unitPrice: 10m), yen]);
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync([]);
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((decimal?)null);
+        var capital = CreateCapitalSut();
+
+        var series = await capital.GetCapitalSeriesAsync(_userId, _usd, start, end, TestContext.Current.CancellationToken);
+        var listings = await capital.GetListingCapitalSeriesAsync(_userId, _usd, start, end, new HashSet<long> { 1, 2 }, TestContext.Current.CancellationToken);
+
+        Assert.Equal([100m, 100m, 100m], series.OrderBy(p => p.Key).Select(p => p.Value));
+        Assert.Equal(3, listings[1].Count);
+        // The listing's own series has no cost from the unconvertible buy onward, so that holding stays not priced.
+        Assert.Equal([start], listings[2].Keys);
     }
 
     [Theory]

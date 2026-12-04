@@ -38,7 +38,7 @@ internal class InvestmentCapitalSeriesService(
         var ratesByCurrency = await LoadCapitalRatesAsync(
             capitalFlows.Where(flow => flow.Type == InvestmentTransactionType.Buy).ToList(), targetCurrency, endDate, ct);
 
-        return BuildCapitalSeries(capitalFlows, targetCurrency, ratesByCurrency, start.Date, endDate);
+        return BuildCapitalSeries(capitalFlows, targetCurrency, ratesByCurrency, start.Date, endDate, skipUnconvertible: true);
     }
 
     public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetListingCapitalSeriesAsync(
@@ -50,7 +50,7 @@ internal class InvestmentCapitalSeriesService(
         var rates = await LoadCapitalRatesAsync(flows.Where(f => f.Type == InvestmentTransactionType.Buy).ToList(),
             targetCurrency, end.Date, ct);
         return flows.GroupBy(f => f.AssetListingId).ToDictionary(g => g.Key,
-            g => (IReadOnlyDictionary<DateTime, decimal>)BuildCapitalSeries(g, targetCurrency, rates, start.Date, end.Date));
+            g => (IReadOnlyDictionary<DateTime, decimal>)BuildCapitalSeries(g, targetCurrency, rates, start.Date, end.Date, skipUnconvertible: false));
     }
 
     private async Task<Dictionary<string, IReadOnlyDictionary<DateTime, decimal>>> LoadCapitalRatesAsync(
@@ -97,7 +97,8 @@ internal class InvestmentCapitalSeriesService(
         Currency targetCurrency,
         IReadOnlyDictionary<string, IReadOnlyDictionary<DateTime, decimal>> ratesByCurrency,
         DateTime startDate,
-        DateTime endDate)
+        DateTime endDate,
+        bool skipUnconvertible)
     {
         Dictionary<long, InvestmentPositionCost> positions = [];
         using var trades = flows.OrderBy(flow => flow.Date).ThenBy(flow => flow.TransactionId).GetEnumerator();
@@ -132,9 +133,11 @@ internal class InvestmentCapitalSeriesService(
                 hasTrade = trades.MoveNext();
             }
 
+            // A listing's own series has no cost on a day it cannot convert. The portfolio-wide series keeps
+            // the day and counts only the converted cost of that position, so one bad rate cannot blank it.
             decimal? total = 0m;
             foreach (var position in positions.Values)
-                total += position.CostAsOf(day, ratesByCurrency);
+                total += position.CostAsOf(day, ratesByCurrency) ?? (skipUnconvertible ? position.CostBasis : null);
             if (total.HasValue) result[day] = total.Value;
         }
 

@@ -36,24 +36,28 @@ public class PortfolioCardsTests
     {
         InvestmentHoldingDto[] rows =
         [
-            new(1, "SHORT", "London", AssetTypeDto.Stock, -2, "GBP", 10m) { Value = -20m },
-            new(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 20m) { Value = 60m, IsPriced = false },
+            new(1, "SHORT", "London", AssetTypeDto.Stock, -2, "GBP", 10m, -20m, InvestmentHoldingValueBasis.LastTradePrice),
+            new(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 20m, 60m, InvestmentHoldingValueBasis.PurchaseCost),
             new(3, "FLAT", "Berlin", AssetTypeDto.ETF, 0, "EUR", 50m)
         ];
         using var handler = new RecordingHttpHandler(r => Json(r.RequestUri!.Query == "?asOf=2026-11-20" ? rows : []));
         await using var context = CreateContext(handler);
         var cut = context.Render<InvestmentHoldingsCardContainer>(p => p.Add(c => c.AsOf, _end));
         var holdings = cut.FindComponent<InvestmentHoldingCard>().Instance.Holdings;
-        var badge = cut.Find(".fm-holding-item summary");
-        Assert.Equal("Not priced", badge.TextContent);
-        Assert.Contains("last trade price", badge.GetAttribute("aria-label"));
-        _snapshots.Verify(s => s.GetAsync<PortfolioCardSnapshot<List<InvestmentHoldingModel>>>("investment-holdings:v1:-7"), Times.Never);
+        var badges = cut.FindAll(".fm-holding-item summary");
+        Assert.All(badges, badge => Assert.Equal("Not priced", badge.TextContent));
+        // Each row names the basis it uses: FUND has no quote, SHORT's price could not be converted.
+        Assert.Contains("remaining purchase cost", badges[0].GetAttribute("aria-label"));
+        Assert.DoesNotContain("last trade price", badges[0].GetAttribute("aria-label"));
+        Assert.Contains("last trade price", badges[1].GetAttribute("aria-label"));
+        Assert.DoesNotContain("purchase cost", badges[1].GetAttribute("aria-label"));
+        _snapshots.Verify(s => s.GetAsync<PortfolioCardSnapshot<List<InvestmentHoldingModel>>>(It.Is<string>(k => !k.StartsWith("investment-holdings:v3:"))), Times.Never);
         Assert.Equal(["FUND", "SHORT"], holdings.Select(h => h.Ticker));
         Assert.Equal([60m, -20m], holdings.Select(h => h.Value));
         Assert.Equal(["EUR", "GBP"], holdings.Select(h => h.Currency));
         cut.Render(p => p.Add(c => c.AsOf, _end.AddDays(1)));
         Assert.Equal("/Transactions?dialog=add-entry&kind=investment", cut.Find("a").GetAttribute("href"));
-        _snapshots.Verify(s => s.SetAsync("investment-holdings:v2:-7",
+        _snapshots.Verify(s => s.SetAsync("investment-holdings:v3:-7",
             It.Is<PortfolioCardSnapshot<List<InvestmentHoldingModel>>>(v => v.End == _end.AddDays(1) && v.Model.Count == 0)), Times.Once);
     }
 
@@ -192,6 +196,20 @@ public class PortfolioCardsTests
         Assert.DoesNotContain("Not priced", cut.Markup);
         Assert.Contains("Not converted · 1 excluded from totals", cut.Markup);
         Assert.Equal(100m, chart.DeltaBaseline);
+    }
+
+    [Fact]
+    public async Task Value_WithAnUnquotedHoldingWhoseCostCannotBeConverted_SaysItIsExcludedNotValuedAtCost()
+    {
+        // No quote and no exchange rate for the purchase: the holding is left out of the totals, so nothing may claim a cost-based value.
+        var cut = RenderValue(new UnrealizedGainLossResult("Investments", 100, 125, 25, 25, _end, 1, 0),
+            new InvestmentHoldingDto(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 20m), out var context,
+            new InvestmentHoldingDto(4, "NOFX", "Tokyo", AssetTypeDto.Stock, 5, "JPY", 9m));
+        await using var _ = context;
+
+        Assert.DoesNotContain("Not priced", cut.Markup);
+        Assert.DoesNotContain("purchase cost", cut.Markup);
+        Assert.Contains("Not converted · 1 excluded from totals, exchange rate missing", cut.Markup);
     }
 
     [Fact]

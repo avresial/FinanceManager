@@ -160,6 +160,6 @@ internal class AssetsServiceInvestment(
             gainLoss.Percent,
             asOfDate,
             instruments.Count(x => x.IsExcludedFromTotals),
-            instruments.Count(x => !x.IsPriced));
+            instruments.Count(x => !x.IsPriced && !x.IsExcludedFromTotals));
     }
 }

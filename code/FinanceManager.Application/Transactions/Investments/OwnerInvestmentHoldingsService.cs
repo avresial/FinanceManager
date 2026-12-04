@@ -33,14 +33,16 @@ public sealed class OwnerInvestmentHoldingsService(
             var minor = DefaultCurrency.MinorQuoteUnits.TryGetValue(group.Key, out var major);
             var code = major ?? group.Key;
             var currency = new Currency(0, code, code);
-            var valued = await valuationService.GetHoldingValuesAsync(ownerId, group.ToList(), currency,
-                date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), cancellationToken, requireTargetCurrency: true);
+            var valued = await valuationService.GetHoldingValuesInTargetCurrencyAsync(ownerId, group.ToList(), currency,
+                date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), cancellationToken);
             foreach (var row in valued)
             {
                 var id = row.Holding.AssetListingId;
                 var lastTradePrice = prices[id].UnitPrice;
                 var value = row.HasValue ? row.Value * (minor ? 100m : 1m) : row.Holding.Units * lastTradePrice;
-                values[id] = row.Holding.ToDto(group.Key, lastTradePrice, value, row.HasValue && row.IsPriced);
+                var basis = !row.HasValue ? InvestmentHoldingValueBasis.LastTradePrice
+                    : row.IsPriced ? InvestmentHoldingValueBasis.Market : InvestmentHoldingValueBasis.PurchaseCost;
+                values[id] = row.Holding.ToDto(group.Key, lastTradePrice, value, basis);
             }
         }
         return holdings.Where(h => values.ContainsKey(h.AssetListingId)).Select(h => values[h.AssetListingId]).ToList();

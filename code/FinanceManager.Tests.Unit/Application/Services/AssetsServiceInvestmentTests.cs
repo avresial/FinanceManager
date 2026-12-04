@@ -29,7 +29,7 @@ public class AssetsServiceInvestmentTests
         var valuation = new Mock<IInvestmentValuationService>();
         valuation.Setup(x => x.GetHoldingValuesAsync(It.IsAny<int>(), It.IsAny<IReadOnlyList<InvestmentHolding>>(),
                 It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((int _, IReadOnlyList<InvestmentHolding> holdings, Currency _, DateTime _, CancellationToken _, bool _) =>
+            .ReturnsAsync((int _, IReadOnlyList<InvestmentHolding> holdings, Currency _, DateTime _, CancellationToken _) =>
                 holdings.Select(h => new InvestmentHoldingValue(h, h.Units * unitPrice)).ToList());
         return valuation.Object;
     }
