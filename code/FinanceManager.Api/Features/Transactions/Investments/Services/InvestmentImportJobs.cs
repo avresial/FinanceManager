@@ -4,9 +4,11 @@ using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.Extensions.Caching.Memory;
+using System.Collections.Concurrent;
 
 namespace FinanceManager.Api.Features.Transactions.Investments.Services;
 
+// Cash jobs carry currency and SignalR progress state. Investment jobs share the channel and keep their own review data.
 public sealed class InvestmentImportJobs(
     IServiceScopeFactory scopes,
     IMemoryCache cache,
@@ -15,16 +17,27 @@ public sealed class InvestmentImportJobs(
     private static readonly TimeSpan _resultRetention = TimeSpan.FromHours(1);
     private readonly ImportJobChannel<Work> _channel = new();
 
-    public Guid? Start(int owner, int? guest, IReadOnlyList<InvestmentTradeImportRow> rows)
+    // A completed job can await user review without holding a slot in the worker queue.
+    private readonly ConcurrentDictionary<int, byte> _activeOwners = new();
+
+    public StartOutcome Start(int owner, int? guest, IReadOnlyList<InvestmentTradeImportRow> rows, out Guid id)
     {
+        id = Guid.Empty;
+        if (!_activeOwners.TryAdd(owner, 0))
+            return StartOutcome.OwnerBusy;
+
         var job = new Job(Guid.NewGuid(), owner, guest);
         var key = CacheKey(job.Id);
         cache.Set(key, job);
         if (_channel.TryQueueJob(new(job, rows, null, null)))
-            return job.Id;
+        {
+            id = job.Id;
+            return StartOutcome.Queued;
+        }
 
         cache.Remove(key);
-        return null;
+        _activeOwners.TryRemove(owner, out _);
+        return StartOutcome.QueueFull;
     }
 
     public InvestmentImportJobStatus? GetStatus(int owner, Guid id)
@@ -37,7 +50,9 @@ public sealed class InvestmentImportJobs(
         {
             var result = job.Result;
             return new(id, !job.IsRunning, result?.Imported ?? 0, result?.Failed ?? 0, result?.ExactMatches ?? 0,
-                result?.SkippedConflicts ?? 0, result?.Errors ?? [], job.IsRunning ? [] : result?.Conflicts.Select(x => x.Trade.Row).ToList() ?? []);
+                result?.SkippedConflicts ?? 0, result?.Errors ?? [], job.IsRunning
+                    ? []
+                    : result?.Conflicts.Select(x => new InvestmentImportConflict(x.Trade.Row, x.ExistingOccurrences)).ToList() ?? []);
         }
     }
 
@@ -53,8 +68,13 @@ public sealed class InvestmentImportJobs(
                 return ResolutionOutcome.NoPendingConflicts;
             if (!selectedRows.IsSubsetOf(result.Conflicts.Select(x => x.Trade.Row.RowNumber)))
                 return ResolutionOutcome.InvalidSelection;
+            if (!_activeOwners.TryAdd(owner, 0))
+                return ResolutionOutcome.OwnerBusy;
             if (!_channel.TryQueueJob(new(job, null, result, selectedRows)))
+            {
+                _activeOwners.TryRemove(owner, out _);
                 return ResolutionOutcome.QueueFull;
+            }
 
             job.IsRunning = true;
             return ResolutionOutcome.Queued;
@@ -84,6 +104,7 @@ public sealed class InvestmentImportJobs(
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
+                _activeOwners.TryRemove(job.Owner, out _);
                 break;
             }
             catch (Exception ex)
@@ -100,6 +121,7 @@ public sealed class InvestmentImportJobs(
                 job.Result = result;
                 job.IsRunning = false;
                 cache.Set(CacheKey(job.Id), job, _resultRetention);
+                _activeOwners.TryRemove(job.Owner, out _);
             }
         }
     }
@@ -133,5 +155,6 @@ public sealed class InvestmentImportJobs(
         public InvestmentTradeImportService.Result? Result { get; set; }
     }
 
-    public enum ResolutionOutcome { Queued, NotFound, NoPendingConflicts, InvalidSelection, QueueFull }
+    public enum StartOutcome { Queued, OwnerBusy, QueueFull }
+    public enum ResolutionOutcome { Queued, NotFound, NoPendingConflicts, InvalidSelection, OwnerBusy, QueueFull }
 }

@@ -19,6 +19,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
     private List<InvestmentTradeImportRow> _mappedPreview = [];
     private readonly HashSet<int> _selectedRows = [];
     private InvestmentImportJobStatus? _status;
+    private Guid? _selectionJobId;
     private string? _operationError;
     private int _publishedCount;
 
@@ -110,6 +111,14 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
         }
 
         _step3Complete = true;
+        if (_status.Conflicts.Count > 0 && _selectionJobId != _status.JobId)
+        {
+            _selectionJobId = _status.JobId;
+            _selectedRows.Clear();
+            _selectedRows.UnionWith(_status.Conflicts.Where(conflict => conflict.ExistingOccurrences == 0)
+                .Select(conflict => conflict.Row.RowNumber));
+        }
+
         if (_status.Imported > _publishedCount)
         {
             _publishedCount = _status.Imported;
@@ -155,6 +164,10 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
         OnMappingChanged();
     }
 
+    private void SelectAll() => _selectedRows.UnionWith(_status!.Conflicts.Select(conflict => conflict.Row.RowNumber));
+
+    private void SelectNone() => _selectedRows.Clear();
+
     private void SetSelected(int row, bool selected)
     {
         if (selected)
@@ -187,6 +200,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
         _mappedPreview.Clear();
         _selectedRows.Clear();
         _status = null;
+        _selectionJobId = null;
         _operationError = null;
         _publishedCount = 0;
     }

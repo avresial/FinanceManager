@@ -20,8 +20,24 @@ public sealed class InvestmentTradeImportService(
     ImportEntryLimitValidator entryLimit,
     ILogger<InvestmentTradeImportService> logger)
 {
+    public const int MaxDistinctInstruments = 50;
+
     public async Task<Result> ImportAsync(int owner, IReadOnlyList<InvestmentTradeImportRow> rows, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        if (rows.Count == 0)
+            return new(0, 0, 0, [], []);
+        if (!await entryLimit.IsWithinPlanLimit(owner, rows.Count))
+            return new(0, rows.Count, 0, [ImportEntryLimitValidator.LimitExceededMessage], []);
+
+        var instrumentCount = rows.Select(row => row.Instrument?.Trim())
+            .Where(instrument => !string.IsNullOrEmpty(instrument))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(MaxDistinctInstruments + 1)
+            .Count();
+        if (instrumentCount > MaxDistinctInstruments)
+            return new(0, rows.Count, 0, [$"A CSV may contain up to {MaxDistinctInstruments} distinct instrument identifiers. Split the file and import each part separately."], []);
+
         List<string> errors = [];
         List<ResolvedTrade> resolved = [];
         var searches = new Dictionary<string, IReadOnlyList<InvestmentInstrumentOptionDto>>(StringComparer.OrdinalIgnoreCase);

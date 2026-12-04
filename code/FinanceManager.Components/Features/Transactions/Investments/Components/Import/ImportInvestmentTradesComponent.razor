@@ -15,7 +15,7 @@
                                    FileName="@_fileName"
                                    FileSize="_fileSize"
                                    TotalRowCount="_totalRowCount"
-                                   Description="Include trade date, instrument, side, quantity, unit price, and trade currency."
+                                   Description="Include trade date, instrument, side, quantity, unit price, and currency. Use YYYY-MM-DD dates and a decimal point (e.g. 1234.56) without thousands separators."
                                    DragClass="@_dragClass"
                                    @bind-Delimiter="Delimiter"
                                    OnFilesChanged="UploadFiles"
@@ -27,15 +27,22 @@
             <MudStep Title="@StepTitles[1]" SecondaryText="Required fields" @bind-Completed="_step2Complete" Disabled="@(!_step1Complete)">
                 <ImportStepCaption ActiveIndex="_stepIndex" Steps="StepTitles" />
                 <MudStack Spacing="3" Class="pa-4">
-                    <MudText Typo="Typo.subtitle2">Column mapping</MudText>
-                    <MudGrid Spacing="2">
+                    <MudStack Spacing="0">
+                        <MudText Typo="Typo.subtitle2">Column mapping</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Map the CSV headers to the trade fields below.</MudText>
+                    </MudStack>
+                    <MudGrid Spacing="3">
                         @foreach (var field in InvestmentImportMapper.Fields)
                         {
-                            <MudItem xs="6" sm="4" @key="field.Name">
-                                <MudSelect T="string" Label="@field.Label" Required="field.Required" Clearable="@(!field.Required)"
+                            <MudItem xs="12" sm="4" @key="field.Name">
+                                <MudSelect T="string" Label="@field.Label" Required="field.Required"
                                            Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="@field.Help"
                                            Value="@_mapping.GetValueOrDefault(field.Name)"
                                            ValueChanged="@(header => SetMapping(field.Name, header))">
+                                    @if (!field.Required)
+                                    {
+                                        <MudSelectItem T="string" Value="@string.Empty">Skip this column</MudSelectItem>
+                                    }
                                     @foreach (var header in _headers.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
                                     {
                                         <MudSelectItem T="string" Value="@header">@header</MudSelectItem>
@@ -45,35 +52,57 @@
                         }
                     </MudGrid>
 
+                    <MudDivider />
+                    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudIcon Icon="@Icons.Material.Outlined.SwapHoriz" Size="Size.Small" Color="Color.Primary" />
+                        <MudText Typo="Typo.subtitle2">Mapped preview</MudText>
+                        @if (_mappedPreview.Count != 0)
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">First @_mappedPreview.Count of @_totalRowCount rows</MudText>
+                        }
+                    </MudStack>
                     @if (_mappedPreview.Count != 0)
                     {
-                        <MudDivider />
-                        <MudText Typo="Typo.subtitle2">Mapped preview</MudText>
-                        <MudSimpleTable Dense="true" Style="overflow-x:auto;" Elevation="0" Class="fm-mapped-preview">
-                            <thead>
-                            <tr>
-                                <th>Trade date</th>
-                                <th>Instrument</th>
-                                <th>Side</th>
-                                <th>Quantity</th>
-                                <th>Unit price</th>
-                                <th>Fee</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            @foreach (var row in _mappedPreview)
-                            {
-                                <tr>
-                                    <td>@row.TradeDate.ToString("yyyy-MM-dd")</td>
-                                    <td>@row.Instrument @row.ExchangeMic</td>
-                                    <td>@row.Type</td>
-                                    <td>@row.Quantity</td>
-                                    <td>@row.UnitPrice @row.Currency</td>
-                                    <td>@row.Fee</td>
-                                </tr>
-                            }
-                            </tbody>
-                        </MudSimpleTable>
+                        <div class="investment-mapped-preview">
+                            <MudSimpleTable Dense="true" Elevation="0">
+                                <thead>
+                                    <tr>
+                                        <th>Instrument</th>
+                                        <th>Trade</th>
+                                        <th>Unit price / fee</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var row in _mappedPreview)
+                                    {
+                                        <tr @key="row.RowNumber">
+                                            <td>
+                                                @row.Instrument
+                                                @if (!string.IsNullOrWhiteSpace(row.ExchangeMic))
+                                                {
+                                                    <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@row.ExchangeMic</MudText>
+                                                }
+                                            </td>
+                                            <td>
+                                                @row.Type @FormatQuantity(row.Quantity)
+                                                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@DateFormatter.Format(row.TradeDate)</MudText>
+                                            </td>
+                                            <td>
+                                                @MoneyFormatter.FormatPrecise(row.UnitPrice, row.Currency)
+                                                @if (row.Fee is decimal fee)
+                                                {
+                                                    <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">Fee @MoneyFormatter.FormatPrecise(fee, row.Currency)</MudText>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </MudSimpleTable>
+                        </div>
+                    }
+                    else if (_erorrs.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Map the required columns to see how trades will be imported.</MudText>
                     }
 
                     @foreach (var error in _erorrs)
@@ -115,7 +144,7 @@
                         @if (result.Errors.Count != 0)
                         {
                             <MudAlert Severity="Severity.Error" Dense="true">
-                                <ul class="pl-4">
+                                <ul class="pl-4 mb-0">
                                     @foreach (var error in result.Errors)
                                     {
                                         <li>@error</li>
@@ -127,24 +156,46 @@
                         {
                             <MudText Typo="Typo.subtitle1">Review trades</MudText>
                             <MudText Typo="Typo.body2">@Summary(result)</MudText>
-                            <MudText Typo="Typo.body2">Some trades matched this listing and date. Select the additional trades to add. Unchecked trades will be skipped.</MudText>
-                            @foreach (var row in result.Conflicts)
+                            <MudText Typo="Typo.body2">Trades with no identical record are selected. Unchecked trades will be skipped.</MudText>
+                            <MudPaper Outlined="true" Elevation="0" Class="px-4 py-2">
+                                <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Spacing="2" Class="mud-width-full">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default">
+                                            @_selectedRows.Count / @result.Conflicts.Count
+                                        </MudChip>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">selected</MudText>
+                                    </MudStack>
+                                    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
+                                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default" Style="white-space: nowrap;"
+                                                   OnClick="SelectAll">Keep all imported</MudButton>
+                                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default" Style="white-space: nowrap;"
+                                                   OnClick="SelectNone">Keep all existing</MudButton>
+                                    </MudStack>
+                                </MudStack>
+                            </MudPaper>
+                            @foreach (var conflict in result.Conflicts)
                             {
+                                var row = conflict.Row;
                                 <MudPaper Outlined="true" Elevation="0" Class="pa-2" @key="row.RowNumber">
                                     <MudCheckBox T="bool" Color="Color.Primary"
                                                  Value="_selectedRows.Contains(row.RowNumber)"
                                                  ValueChanged="@(selected => SetSelected(row.RowNumber, selected))"
-                                                 Label="@($"Row {row.RowNumber} · {row.Instrument} {row.ExchangeMic} · {row.TradeDate:yyyy-MM-dd}")" />
+                                                 Label="@($"Row {row.RowNumber} · {row.Instrument} {row.ExchangeMic} · {DateFormatter.Format(row.TradeDate)}")" />
                                     <MudText Typo="Typo.body2" Class="mx-3 mb-2">
-                                        @row.Type @row.Quantity at @row.UnitPrice @row.Currency
-                                        @if (row.Fee.HasValue)
+                                        @row.Type @FormatQuantity(row.Quantity) at @MoneyFormatter.FormatPrecise(row.UnitPrice, row.Currency)
+                                        @if (row.Fee is decimal fee)
                                         {
-                                            <span> · Fee @row.Fee @row.Currency</span>
+                                            <span> · Fee @MoneyFormatter.FormatPrecise(fee, row.Currency)</span>
                                         }
                                         @if (row.Notes is string notes)
                                         {
                                             <span> · @notes</span>
                                         }
+                                    </MudText>
+                                    <MudText Typo="Typo.caption" Class="mx-3 mb-2 mud-text-secondary">
+                                        @(conflict.ExistingOccurrences == 1
+                                            ? "1 identical trade already recorded"
+                                            : $"{conflict.ExistingOccurrences} identical trades already recorded")
                                     </MudText>
                                 </MudPaper>
                             }
@@ -152,6 +203,8 @@
                         else
                         {
                             <ImportCompletePanel Title="@(result.Failed > 0 ? "Import finished with errors" : "Import complete")"
+                                                 Icon="@(result.Failed > 0 ? Icons.Material.Filled.WarningAmber : Icons.Material.Filled.Check)"
+                                                 IconColor="@(result.Failed > 0 ? Color.Warning : Color.Success)"
                                                  Message="@Summary(result)" Clear="Clear" />
                         }
                     }
@@ -172,6 +225,8 @@
 </MudPaper>
 
 @code {
+    private static string FormatQuantity(decimal quantity) => quantity.ToString("0.########", DateFormatter.Culture);
+
     private static string Summary(InvestmentImportJobStatus result) =>
         $"Imported: {result.Imported} · Exact matches skipped: {result.ExactMatches} · Failed: {result.Failed}"
         + (result.SkippedConflicts > 0 ? $" · Additional rows skipped: {result.SkippedConflicts}" : string.Empty);

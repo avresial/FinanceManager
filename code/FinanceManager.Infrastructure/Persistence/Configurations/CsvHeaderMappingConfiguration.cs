@@ -17,7 +17,7 @@ public class CsvHeaderMappingConfiguration : IEntityTypeConfiguration<CsvHeaderM
 
         builder.Property(e => e.FieldName)
             .IsRequired()
-            .HasMaxLength(50);
+            .HasMaxLength(CsvHeaderMapping.FieldNameMaxLength);
 
         builder.HasIndex(e => new { e.HeaderName, e.FieldName })
             .IsUnique()

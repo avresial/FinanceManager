@@ -8,4 +8,4 @@ public sealed record InvestmentImportJobStatus(
     int ExactMatches,
     int SkippedConflicts,
     IReadOnlyList<string> Errors,
-    IReadOnlyList<InvestmentTradeImportRow> Conflicts);
+    IReadOnlyList<InvestmentImportConflict> Conflicts);

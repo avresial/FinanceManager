@@ -3,6 +3,7 @@ using FinanceManager.Domain.Transactions.Import;
 using FinanceManager.Domain.Transactions.Import.Dtos;
 using FinanceManager.Domain.Transactions.Import.Repositories;
 using Microsoft.Extensions.Logging;
+using System.ComponentModel.DataAnnotations;
 
 namespace FinanceManager.Application.Transactions.Import;
 
@@ -56,6 +57,10 @@ public class CsvHeaderMappingService(ICsvHeaderMappingRepository mappingReposito
 
     public async Task SaveMappingsAsync(SaveMappingRequestDto mappingRequest, bool investment = false)
     {
+        var investmentFieldNameLimit = CsvHeaderMapping.FieldNameMaxLength - _investmentPrefix.Length;
+        if (investment && mappingRequest.Mappings.Any(mapping => mapping.FieldName.Length > investmentFieldNameLimit))
+            throw new ValidationException($"Investment mapping field names may contain at most {investmentFieldNameLimit} characters.");
+
         var mappingsToSave = new List<CsvHeaderMapping>();
 
         foreach (var item in mappingRequest.Mappings)

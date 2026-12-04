@@ -36,6 +36,13 @@ public class MoneyFormatterTests
     public void FormatSigned_AddsPlusOnlyForPositiveAmounts(double amount, string expected) =>
         Assert.Equal(expected, MoneyFormatter.FormatSigned((decimal)amount, "PLN"));
 
+    [Theory]
+    [InlineData("2.5", "USD", "2.50 USD")]
+    [InlineData("1234.5678", "USD", "1,234.5678 USD")]
+    [InlineData("0.00012345", null, "0.00012345")]
+    public void FormatPrecise_KeepsStoredPrecisionWithAtLeastTwoDecimals(string amount, string? currency, string expected) =>
+        Assert.Equal(expected, MoneyFormatter.FormatPrecise(decimal.Parse(amount, CultureInfo.InvariantCulture), currency));
+
     [Fact]
     public void Format_IgnoresCurrentCulture()
     {

@@ -6,6 +6,8 @@ namespace FinanceManager.Domain.Transactions.Import;
 /// </summary>
 public class CsvHeaderMapping
 {
+    public const int FieldNameMaxLength = 50;
+
     public int Id { get; set; }
     public required string HeaderName { get; set; }
     public required string FieldName { get; set; } // PostingDate, ValueChange, ContractorDetails, Description

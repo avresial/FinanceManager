@@ -138,6 +138,33 @@ public class InvestmentTradeImportServiceTests
             r.ExternalInstrumentResultId == null && r.AssetListingId == 17), 7, ct), Times.Once);
     }
 
+    [Fact]
+    public async Task TotalRowCountMustFitThePlanBeforeInstrumentLookup()
+    {
+        _plan.Setup(x => x.CanAddMoreEntries(7, 2)).ReturnsAsync(false);
+
+        var result = await Service().ImportAsync(7, [Row(2), Row(3)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.Failed);
+        Assert.Equal(ImportEntryLimitValidator.LimitExceededMessage, Assert.Single(result.Errors));
+        Assert.Empty(_search.Invocations);
+        Assert.Empty(_writer.Invocations);
+    }
+
+    [Fact]
+    public async Task TooManyDistinctInstrumentsAreRejectedBeforeInstrumentLookup()
+    {
+        var rows = Enumerable.Range(2, InvestmentTradeImportService.MaxDistinctInstruments + 1)
+            .Select(number => Row(number) with { Instrument = $"SYMBOL{number}" }).ToList();
+
+        var result = await Service().ImportAsync(7, rows, TestContext.Current.CancellationToken);
+
+        Assert.Equal(rows.Count, result.Failed);
+        Assert.Contains("distinct instrument identifiers", Assert.Single(result.Errors));
+        Assert.Empty(_search.Invocations);
+        Assert.Empty(_writer.Invocations);
+    }
+
     private InvestmentTradeImportService Service() =>
         new(_search.Object, _instrumentImport.Object, Mock.Of<IAssetListingRepository>(), _trades.Object,
             _writer.Object, new ImportEntryLimitValidator(_plan.Object), NullLogger<InvestmentTradeImportService>.Instance);

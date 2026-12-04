@@ -2,6 +2,7 @@ using FinanceManager.Application.Transactions.Import;
 using FinanceManager.Domain.Transactions.Import.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel.DataAnnotations;
 
 namespace FinanceManager.Api.Features.Transactions.Import.Controllers;
 
@@ -38,11 +39,14 @@ public class CsvHeaderMappingController(ICsvHeaderMappingService mappingService)
         if (mappingRequest is null || !mappingRequest.Mappings.Any())
             return BadRequest("Mapping request is required and cannot be empty.");
 
-        if (investment && mappingRequest.Mappings.Any(mapping => mapping.FieldName.Length > 39))
-            return BadRequest("Investment mapping field names may contain at most 39 characters.");
-
-        await mappingService.SaveMappingsAsync(mappingRequest, investment);
-
-        return Ok();
+        try
+        {
+            await mappingService.SaveMappingsAsync(mappingRequest, investment);
+            return Ok();
+        }
+        catch (ValidationException ex)
+        {
+            return BadRequest(ex.Message);
+        }
     }
 }

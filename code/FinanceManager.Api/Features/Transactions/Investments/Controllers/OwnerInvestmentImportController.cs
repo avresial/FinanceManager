@@ -17,6 +17,7 @@ public sealed class OwnerInvestmentImportController(InvestmentImportJobs jobs, I
     [HttpPost]
     [RequestSizeLimit(RequestBodySizeLimits.ImportEndpointBytes)]
     [ProducesResponseType<InvestmentImportJobStatus>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public IActionResult Start(IReadOnlyList<InvestmentTradeImportRow> rows)
     {
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var owner)) return Forbid();
@@ -24,11 +25,13 @@ public sealed class OwnerInvestmentImportController(InvestmentImportJobs jobs, I
             || rows.Select(row => row.RowNumber).Distinct().Count() != rows.Count)
             return BadRequest("Supply at least one trade with unique CSV row numbers starting at 2.");
 
-        var id = jobs.Start(owner, guestSession.GuestUserId, rows);
-        if (id is null)
-            return QueueFull();
-
-        return AcceptedAtAction(nameof(GetStatus), new { id }, jobs.GetStatus(owner, id.Value));
+        return jobs.Start(owner, guestSession.GuestUserId, rows, out var id) switch
+        {
+            InvestmentImportJobs.StartOutcome.Queued =>
+                AcceptedAtAction(nameof(GetStatus), new { id }, jobs.GetStatus(owner, id)),
+            InvestmentImportJobs.StartOutcome.OwnerBusy => OwnerBusy(),
+            _ => QueueFull()
+        };
     }
 
     [HttpGet("jobs/{id:guid}")]
@@ -42,6 +45,7 @@ public sealed class OwnerInvestmentImportController(InvestmentImportJobs jobs, I
 
     [HttpPost("jobs/{id:guid}/resolve")]
     [ProducesResponseType<InvestmentImportJobStatus>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public IActionResult Resolve(Guid id, IReadOnlyList<int> acceptedRows)
     {
@@ -53,10 +57,13 @@ public sealed class OwnerInvestmentImportController(InvestmentImportJobs jobs, I
                 AcceptedAtAction(nameof(GetStatus), new { id }, jobs.GetStatus(owner, id)),
             InvestmentImportJobs.ResolutionOutcome.NotFound => NotFound("Import job not found."),
             InvestmentImportJobs.ResolutionOutcome.NoPendingConflicts => Conflict("The job has no conflicts awaiting review."),
+            InvestmentImportJobs.ResolutionOutcome.OwnerBusy => OwnerBusy(),
             InvestmentImportJobs.ResolutionOutcome.InvalidSelection => BadRequest("Select only rows from the job's pending conflicts."),
             _ => QueueFull()
         };
     }
+
+    private ConflictObjectResult OwnerBusy() => Conflict("You already have an investment import in progress. Wait for it to finish.");
 
     private ObjectResult QueueFull() => StatusCode(StatusCodes.Status503ServiceUnavailable, "The import queue is full. Try again shortly.");
 }
