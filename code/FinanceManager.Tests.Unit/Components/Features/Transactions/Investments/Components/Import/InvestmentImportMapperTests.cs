@@ -63,6 +63,19 @@ public class InvestmentImportMapperTests
     }
 
     [Fact]
+    public void SavedMappingsClaimTheirHeadersBeforeBuiltInAliases()
+    {
+        string[] headers = ["Date", "Trade date", "Side"];
+        HeaderMappingResultDto[] saved = [new("Date", nameof(InvestmentTradeImportRow.Instrument))];
+
+        var mapping = InvestmentImportMapper.SuggestMappings(headers, saved);
+
+        Assert.Equal("Date", mapping[nameof(InvestmentTradeImportRow.Instrument)]);
+        Assert.Equal("Trade date", mapping[nameof(InvestmentTradeImportRow.TradeDate)]);
+        Assert.Equal("Side", mapping[nameof(InvestmentTradeImportRow.Type)]);
+    }
+
+    [Fact]
     public async Task StrictReadingRejectsAnExtraCellInsteadOfDroppingIt()
     {
         const string csv = "Date,Ticker,Side,Quantity,Unit price,Currency\n2026-02-01,SPY,Buy,1,100,USD,unexpected";

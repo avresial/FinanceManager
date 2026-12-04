@@ -77,6 +77,8 @@ public sealed class InvestmentImportJobs(
             }
 
             job.IsRunning = true;
+            // Drop the review-retention expiry while the resolution runs, so a long queue cannot evict a job that is still working.
+            cache.Set(CacheKey(job.Id), job);
             return ResolutionOutcome.Queued;
         }
     }
@@ -116,6 +118,10 @@ public sealed class InvestmentImportJobs(
             }
             finally
             {
+                // The owner's slot is freed however the job ends, so one failure can never block later imports. It is freed
+                // before completion is published, so a client that sees the job complete can start the next one at once.
+                _activeOwners.TryRemove(job.Owner, out _);
+
                 if (result is not null)
                 {
                     lock (job)
@@ -125,9 +131,6 @@ public sealed class InvestmentImportJobs(
                         cache.Set(CacheKey(job.Id), job, _resultRetention);
                     }
                 }
-
-                // The owner's slot is freed however the job ends, so one failure can never block later imports.
-                _activeOwners.TryRemove(job.Owner, out _);
             }
         }
     }

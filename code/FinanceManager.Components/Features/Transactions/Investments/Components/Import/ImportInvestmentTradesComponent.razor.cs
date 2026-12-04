@@ -22,6 +22,10 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
     private Guid? _selectionJobId;
     private string? _operationError;
     private int _publishedCount;
+    // The preview whose mapping the user edited; a suggestion that arrives late must not overwrite their choice.
+    private List<string>? _editedHeaders;
+    // The mapping that produced the submitted rows, saved once the job completes (also when Refresh status recovers it).
+    private List<HeaderMappingRequestItemDto>? _pendingMappingSave;
 
     protected override int MinimumHeaderCount => InvestmentImportMapper.Fields.Count(x => x.Required);
     protected override bool KeepEmptyPreviewColumns => true;
@@ -47,7 +51,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
             Logger.LogDebug(ex, "Failed to get investment CSV mapping suggestions.");
         }
 
-        if (!ReferenceEquals(headers, _headers) || _lifetime.IsCancellationRequested)
+        if (!ReferenceEquals(headers, _headers) || ReferenceEquals(headers, _editedHeaders) || _lifetime.IsCancellationRequested)
             return;
 
         _mapping = InvestmentImportMapper.SuggestMappings(headers, suggestions);
@@ -82,11 +86,11 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
                 return;
             }
 
+            var submittedMapping = _mapping.Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
+                .Select(pair => new HeaderMappingRequestItemDto(pair.Value, pair.Key)).ToList();
             _status = await TradesClient.StartImportAsync(rows, ct);
+            _pendingMappingSave = submittedMapping;
             await WaitForJobAsync(ct);
-            await SaveMappingChoices(_mapping.Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
-                .Select(pair => new HeaderMappingRequestItemDto(pair.Value, pair.Key)).ToList(),
-                "Investment mapping choices saved successfully", "Failed to save investment mapping choices", investment: true, cancellationToken: ct);
         });
     }
 
@@ -111,6 +115,13 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
         }
 
         _step3Complete = true;
+        if (_pendingMappingSave is { } mappingToSave)
+        {
+            _pendingMappingSave = null;
+            await SaveMappingChoices(mappingToSave, "Investment mapping choices saved successfully",
+                "Failed to save investment mapping choices", investment: true, cancellationToken: ct);
+        }
+
         if (_status.Conflicts.Count > 0 && _selectionJobId != _status.JobId)
         {
             _selectionJobId = _status.JobId;
@@ -161,6 +172,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
             _mapping.Remove(field);
         else
             _mapping[field] = header;
+        _editedHeaders = _headers;
         OnMappingChanged();
     }
 
@@ -203,6 +215,8 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
         _selectionJobId = null;
         _operationError = null;
         _publishedCount = 0;
+        _editedHeaders = null;
+        _pendingMappingSave = null;
     }
 
     public void Dispose()

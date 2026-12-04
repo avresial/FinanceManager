@@ -114,6 +114,43 @@ public class TransactionsImportPageTests
         Assert.Equal(expectedRows, JsonSerializer.Deserialize<int[]>(submission.Body)!.Order());
     }
 
+    [Fact]
+    public async Task InvestmentImportRecoveredByRefreshStatus_SavesTheSubmittedMapping()
+    {
+        var id = Guid.NewGuid();
+        var running = new InvestmentImportJobStatus(id, false, 0, 0, 0, 0, [], []);
+        const string import = "/api/transactions/investment/import";
+        var status = $"{import}/jobs/{id}";
+        var polls = 0;
+        using var handler = new RecordingHttpHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            import => new HttpResponseMessage(HttpStatusCode.Accepted) { Content = JsonContent.Create(running) },
+            var path when path == status => Interlocked.Increment(ref polls) == 1
+                ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(running with { IsComplete = true, Imported = 1 }) },
+            _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<int>()) }
+        });
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "investment"));
+        var file = new Mock<IBrowserFile>();
+        const string csv = "Date,Instrument,Side,Quantity,Unit price,Currency\n2026-03-16,CSPX,Buy,1,500,USD\n";
+        file.SetupGet(x => x.Name).Returns("statement.csv");
+        file.SetupGet(x => x.Size).Returns(csv.Length);
+        file.Setup(x => x.OpenReadStream(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns(() => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(csv)));
+        await cut.InvokeAsync(() => cut.FindComponent<ImportCsvFileStep>().Instance.OnFilesChanged.InvokeAsync(new InputFileChangeEventArgs([file.Object])));
+
+        AngleSharp.Dom.IElement Button(string text) => cut.FindAll("button").Single(button => button.TextContent.Trim() == text);
+        await Button("Continue to mapping").ClickAsync(new());
+        await Button("Begin import").ClickAsync(new());
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("button"), button => button.TextContent.Trim() == "Refresh status"), TimeSpan.FromSeconds(10));
+        Assert.DoesNotContain(handler.Requests, request => request.PathAndQuery.Contains("SaveMappings"));
+
+        await Button("Refresh status").ClickAsync(new());
+
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests, request => request.PathAndQuery.Contains("SaveMappings")), TimeSpan.FromSeconds(10));
+    }
+
     [Theory]
     [InlineData("cash")]
     [InlineData("bond")]

@@ -256,6 +256,19 @@ public class OwnerInvestmentImportControllerTests(OptionsProvider optionsProvide
         Assert.Contains($"at most {limit} characters", await tooLong.Content.ReadAsStringAsync(ct));
     }
 
+    [Fact]
+    public async Task CashAndBondMappingsCannotUseTheReservedInvestmentPrefix()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Authorize("investment-import-owner", _owner, UserRole.User);
+
+        using var response = await Client.PostAsJsonAsync("api/CsvHeaderMapping/SaveMappings",
+            new SaveMappingRequestDto([new("Notes", "Investment.Quantity")]), ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("reserved", await response.Content.ReadAsStringAsync(ct));
+    }
+
     private async Task<InvestmentImportJobStatus> WaitForJobAsync(Uri route, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

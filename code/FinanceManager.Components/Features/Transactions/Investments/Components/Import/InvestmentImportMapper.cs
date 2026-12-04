@@ -24,18 +24,24 @@ public static class InvestmentImportMapper
     {
         Dictionary<string, string> result = [];
         HashSet<string> mappedHeaders = new(StringComparer.OrdinalIgnoreCase);
-        foreach (var field in Fields)
-        {
-            var header = suggestions.FirstOrDefault(x => x.MappedFieldName == field.Name
-                && headers.Contains(x.OriginalHeaderName) && !mappedHeaders.Contains(x.OriginalHeaderName))?.OriginalHeaderName;
-            header ??= headers.FirstOrDefault(h => (string.Equals(field.Name, h, StringComparison.OrdinalIgnoreCase)
-                || field.Aliases.Contains(h, StringComparer.OrdinalIgnoreCase)) && !mappedHeaders.Contains(h));
-            if (header is null)
-                continue;
 
-            result[field.Name] = header;
-            mappedHeaders.Add(header);
+        void Assign(Func<Field, string?> pick)
+        {
+            foreach (var field in Fields.Where(field => !result.ContainsKey(field.Name)))
+            {
+                if (pick(field) is not string header)
+                    continue;
+
+                result[field.Name] = header;
+                mappedHeaders.Add(header);
+            }
         }
+
+        // Saved mappings claim their headers first, so a built-in alias cannot take a header the user mapped elsewhere.
+        Assign(field => suggestions.FirstOrDefault(x => x.MappedFieldName == field.Name
+            && headers.Contains(x.OriginalHeaderName) && !mappedHeaders.Contains(x.OriginalHeaderName))?.OriginalHeaderName);
+        Assign(field => headers.FirstOrDefault(h => (string.Equals(field.Name, h, StringComparison.OrdinalIgnoreCase)
+            || field.Aliases.Contains(h, StringComparer.OrdinalIgnoreCase)) && !mappedHeaders.Contains(h)));
 
         return result;
     }

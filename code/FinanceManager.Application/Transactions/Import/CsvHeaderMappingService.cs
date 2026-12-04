@@ -60,6 +60,9 @@ public class CsvHeaderMappingService(ICsvHeaderMappingRepository mappingReposito
         var investmentFieldNameLimit = CsvHeaderMapping.FieldNameMaxLength - _investmentPrefix.Length;
         if (investment && mappingRequest.Mappings.Any(mapping => mapping.FieldName.Length > investmentFieldNameLimit))
             throw new ValidationException($"Investment mapping field names may contain at most {investmentFieldNameLimit} characters.");
+        // The prefix is what separates investment mappings from cash and bond ones in the shared table.
+        if (!investment && mappingRequest.Mappings.Any(mapping => mapping.FieldName.StartsWith(_investmentPrefix, StringComparison.Ordinal)))
+            throw new ValidationException($"Field names may not start with the reserved \"{_investmentPrefix}\" prefix.");
 
         var mappingsToSave = new List<CsvHeaderMapping>();
 
