@@ -22,7 +22,7 @@
             }
             else if (State == LoadState.Ready)
             {
-                <span class="fm-tsvc-value">@FormatMoney(IsDebt ? Math.Abs(HeaderValue) : HeaderValue)</span>
+                <span class="fm-tsvc-value">@FormatMoney(HeaderValue)</span>
             }
             else
             {
@@ -82,7 +82,7 @@
                     <ApexChart @key="(ChartAccent, AnimateChart)" @ref="_chart" TItem="TimeSeriesModel" Options="_options" Height="@("100%")"
                               >
                         <ApexPointSeries TItem="TimeSeriesModel"
-                                         Items="Data"
+                                         Items="_plotted"
                                          Name="@Title"
                                          SeriesType="SeriesType.Area"
                                          XValue="@(p => p.DateTime.ToLocalTime())"

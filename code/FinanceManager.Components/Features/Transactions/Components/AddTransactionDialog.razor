@@ -22,7 +22,7 @@
                 <AddBondEntry @key="_kind" ActionCompleted="CloseAsync" />
                 break;
             case AddTransactionKind.Investment:
-                <InvestmentTransactionFormBody @key="_kind" OnSaved="OnEntrySavedAsync" OnCancel="CloseAsync" />
+                <InvestmentTransactionFormBody @key="_kind" OnAdded="OnInvestmentAddedAsync" OnSaved="OnEntrySavedAsync" OnCancel="CloseAsync" />
                 break;
             case AddTransactionKind.Dividend:
                 <DividendPaymentFormBody @key="_kind" DefaultCurrency="@DefaultCurrencyCode"
@@ -30,7 +30,7 @@
                                          IsSavingChanged="OnSavingChanged" />
                 break;
             default:
-                <AddCurrencyEntry @key="_kind" ActionCompleted="CloseAsync" />
+                <AddCurrencyEntry @key="(_kind, _formVersion)" Prefill="_cashPrefill" ActionCompleted="CloseAsync" />
                 break;
         }
         </div>

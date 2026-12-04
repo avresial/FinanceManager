@@ -1,3 +1,4 @@
+using ApexCharts;
 using Bunit;
 using FinanceManager.Components.Shared.Components.Charts;
 using FinanceManager.Domain.MoneyFlow.Entities;
@@ -80,6 +81,29 @@ public class TimeSeriesValueCardDeltaTests
         var cut = RenderCard(context, isDebt: true, -22_000m, -21_600m);
 
         Assert.Equal("21,600.00 PLN", cut.Find(".fm-tsvc-value").TextContent.Replace("\u00A0", " "));
+    }
+
+    [Fact]
+    public async Task Debt_ChartSeries_SharesThePositiveSignOfTheHeadline()
+    {
+        await using var context = CreateContext();
+
+        var cut = RenderCard(context, isDebt: true, -22_000m, -21_600m);
+
+        var series = cut.FindComponent<ApexPointSeries<TimeSeriesModel>>().Instance.Items.ToList();
+        Assert.Equal([22_000m, 21_600m], series.Select(point => point.Value));
+        Assert.Equal("21,600.00 PLN", cut.Find(".fm-tsvc-value").TextContent.Replace("\u00A0", " "));
+    }
+
+    [Fact]
+    public async Task NonDebt_ChartSeries_IsPlottedAsGiven()
+    {
+        await using var context = CreateContext();
+
+        var cut = RenderCard(context, isDebt: false, -1_000m, -500m);
+
+        var series = cut.FindComponent<ApexPointSeries<TimeSeriesModel>>().Instance.Items.ToList();
+        Assert.Equal([-1_000m, -500m], series.Select(point => point.Value));
     }
 
     [Fact]
