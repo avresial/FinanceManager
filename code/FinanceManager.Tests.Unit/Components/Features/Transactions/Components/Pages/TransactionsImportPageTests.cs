@@ -56,7 +56,7 @@ public class TransactionsImportPageTests
         var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "investment"));
 
         Assert.NotNull(cut.FindComponent<ImportInvestmentTradesComponent>());
-        Assert.Contains("Import investment trades", cut.Markup);
+        Assert.Contains("Upload a CSV of buys and sells", cut.Markup);
     }
 
     [Theory]
