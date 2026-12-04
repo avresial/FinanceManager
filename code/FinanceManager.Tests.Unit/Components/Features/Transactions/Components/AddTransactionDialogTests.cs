@@ -15,6 +15,8 @@ using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Shared.Services;
+using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -319,6 +321,7 @@ public class AddTransactionDialogTests
         context.Services.AddSingleton(new BondTransactionsHttpClient(http));
         context.Services.AddSingleton(new InvestmentTradesHttpClient(http));
         context.Services.AddSingleton(new InstrumentSearchHttpClient(http));
+        context.Services.AddSingleton<IDateTimeProvider>(new FakeDateTimeProvider(DateTime.UtcNow));
         context.Services.AddSingleton<TransactionDataSynchronizationService>();
         var settings = new Mock<ISettingsService>();
         settings.Setup(service => service.GetCurrency()).Returns(DefaultCurrency.PLN);

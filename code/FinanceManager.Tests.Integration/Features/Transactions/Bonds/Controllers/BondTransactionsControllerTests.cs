@@ -307,6 +307,7 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
         var surplus = Assert.Single(result.Conflicts, c => !c.IsExactMatch);
         Assert.Equal("second occurrence", surplus.ImportEntry!.Description);
         Assert.Null(surplus.ExistingEntry);
+        Assert.Equal(1, surplus.ExistingMatchCount);
         Assert.Single(result.Conflicts, c => c.IsExactMatch);
         Db.ChangeTracker.Clear();
         var owned = await Db.BondEntries.AsNoTracking().Where(e => e.UserId == _owner).OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId).ToListAsync(ct);

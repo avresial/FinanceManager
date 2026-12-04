@@ -1,3 +1,4 @@
+@using FinanceManager.Components.Features.Transactions.Import.Components
 @using MudBlazor
 
 @if (_isLoading)
@@ -55,10 +56,7 @@ else if (_dayGroups.Any())
                 .Where(c => c.Conflict.ImportEntry is not null)
                 .Select(c => c.Conflict.ImportEntry!)
                 .ToList();
-            var existingEntries = day.Conflicts
-                .Where(c => c.Conflict.ExistingEntry is not null)
-                .Select(c => c.Conflict.ExistingEntry!)
-                .ToList();
+            var (existingRows, surplusSummary) = GetExistingDisplay(day);
 
             <MudStack Spacing="2">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mud-width-full">
@@ -134,12 +132,18 @@ else if (_dayGroups.Any())
                                              Variant="@(existingSelected ? Variant.Filled : Variant.Outlined)"
                                              Color="@(existingSelected ? Color.Primary : Color.Default)">IN YOUR TRANSACTIONS</MudChip>
                                 </MudStack>
-                                @if (existingEntries.Count == 0)
+                                @if (existingRows.Count == 0)
                                 {
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary"><em>No existing entries for this day.</em></MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary"><em>@ImportConflictExistingDisplay.EmptyMessage</em></MudText>
                                 }
                                 else
                                 {
+                                    @if (surplusSummary is (var recordedCount, var recordedLabel))
+                                    {
+                                        <MudText Typo="Typo.body2">
+                                            <b>@recordedCount @recordedLabel</b> already recorded
+                                        </MudText>
+                                    }
                                     <MudSimpleTable Dense="true" Hover="false" Elevation="0" Class="fm-mapped-preview" Style="overflow-x: auto;">
                                         <thead>
                                             <tr>
@@ -148,16 +152,20 @@ else if (_dayGroups.Any())
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            @foreach (var e in existingEntries)
+                                            @foreach (var row in existingRows)
                                             {
                                                 <tr>
-                                                    <td>@DateFormatter.Format(e.PostingDate)</td>
+                                                    <td>@DateFormatter.Format(row.PostingDate)</td>
                                                     <td>
                                                         <MudText Inline="true" Typo="Typo.body2"
-                                                                 Color="@(e.ValueChange < 0 ? Color.Error : Color.Success)">
-                                                            @MoneyFormatter.FormatSigned(e.ValueChange)
+                                                                 Color="@(row.ValueChange < 0 ? Color.Error : Color.Success)">
+                                                            @MoneyFormatter.FormatSigned(row.ValueChange)
                                                         </MudText>
                                                         <MudText Inline="true" Typo="Typo.caption" Class="mud-text-secondary">PLN</MudText>
+                                                        @if (row.MatchCount is int count)
+                                                        {
+                                                            <MudText Inline="true" Typo="Typo.body2" Class="ml-1 text-nowrap"><b>×@count</b></MudText>
+                                                        }
                                                     </td>
                                                 </tr>
                                             }
