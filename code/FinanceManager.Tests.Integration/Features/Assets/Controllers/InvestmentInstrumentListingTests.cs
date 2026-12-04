@@ -125,13 +125,24 @@ public class InvestmentInstrumentListingTests(OptionsProvider optionsProvider) :
     }
 
     [Fact]
-    public async Task ListingLookups_ReturnTheSeededInstrument()
+    public async Task ListingLookups_ReturnTheSameInstrumentNameAsPickerSearch()
     {
         await SeedListing();
+        _testDatabase!.Context.ChangeTracker.Clear();
         Authorize("owner", _testUserId, UserRole.User);
         var client = new InstrumentSearchHttpClient(Client);
-        Assert.Equal(_listingId, Assert.Single(await client.SearchListingsAsync("CSPX", cancellationToken: TestContext.Current.CancellationToken)).ListingId);
-        Assert.Equal(_listingId, (await client.GetListingAsync(_listingId))!.ListingId);
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        var listing = await client.GetListingAsync(_listingId);
+        Assert.NotNull(listing);
+        Assert.Equal("iShares Core S&P 500 UCITS ETF", listing.DisplayName);
+
+        var search = Assert.Single(await client.SearchListingsAsync("CSPX", cancellationToken: cancellationToken));
+        var option = Assert.Single(await client.SearchInstrumentsAsync("CSPX", maxResults: 1, cancellationToken: cancellationToken));
+        Assert.Equal(_listingId, listing.ListingId);
+        Assert.Equal(listing, search);
+        Assert.Equal(listing.ListingId, option.AssetListingId);
+        Assert.Equal((listing.Ticker, listing.DisplayName), (option.Ticker, option.DisplayName));
     }
 
     [Fact]

@@ -17,10 +17,10 @@ using Xunit;
 namespace FinanceManager.Tests.Integration.Features.Transactions;
 
 /// <summary>
-/// The Transactions page sends the wall-clock time the user picked (no offset) and shows what comes back through
-/// <c>ToLocalTime()</c>, exactly as the account pages do. The owner routes must therefore store and return that time
-/// as submitted; stamping it UTC shifted a 01:00 entry to 02:00 for a user at UTC+1. The check only bites when the
-/// machine's time zone is not UTC, which is the case for developers outside it.
+/// The Transactions page sends the wall-clock time the user picked with the browser's UTC offset, and shows what comes back
+/// through <c>ToLocalTime()</c>. The owner routes must store that instant as UTC. A time sent without an offset is read in the
+/// API host's local time, so it only matches the user's time when both share a zone; those checks bite when the machine's time
+/// zone is not UTC, which is the case for developers outside it.
 /// </summary>
 [Trait("Category", "Integration")]
 public class OwnerEntryPostingTimeTests(OptionsProvider optionsProvider) : ControllerTests(optionsProvider)
@@ -99,5 +99,59 @@ public class OwnerEntryPostingTimeTests(OptionsProvider optionsProvider) : Contr
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         AssertAsSubmitted((await updated.Content.ReadFromJsonAsync<BondTransactionLogItemDto>(ct))!.PostingDate, later);
+    }
+
+    // The forms send the picked time with its offset (e.g. 01:00+01:00); the stored instant must be the UTC one, on any host zone.
+    private const string _withOffset = "2026-11-23T01:00:00+01:00";
+    private const string _laterWithOffset = "2026-11-24T12:00:00+01:00";
+    private static readonly DateTime _offsetUtc = new(2026, 11, 23, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime _laterOffsetUtc = new(2026, 11, 24, 11, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task CashEntry_StoresTheUtcInstant_WhenTheTimeCarriesAnOffset()
+    {
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+
+        using var created = await Client.PostAsJsonAsync("api/transactions/cash",
+            new { currencyId = 0, postingDate = _withOffset, valueChange = -5m, description = "Coffee" }, ct);
+
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var dto = await created.Content.ReadFromJsonAsync<CurrencyTransactionLogItemDto>(ct);
+        Db.ChangeTracker.Clear();
+        Assert.Equal(_offsetUtc, (await Db.CurrencyEntries.SingleAsync(ct)).PostingDate.ToUniversalTime());
+
+        using var updated = await Client.PutAsJsonAsync($"api/transactions/cash/{dto!.EntryId}",
+            new { postingDate = _laterWithOffset, valueChange = -6m, description = "Coffee" }, ct);
+
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Db.ChangeTracker.Clear();
+        Assert.Equal(_laterOffsetUtc, (await Db.CurrencyEntries.SingleAsync(ct)).PostingDate.ToUniversalTime());
+    }
+
+    [Fact]
+    public async Task BondEntry_StoresTheUtcInstant_WhenTheTimeCarriesAnOffset()
+    {
+        Db.Bonds.Add(new BondDetails("Bond", "Issuer", new DateOnly(2023, 1, 1), new DateOnly(2030, 1, 1),
+            [new BondCalculationMethod { Id = _bondId, DateOperator = DateOperator.UntilDate, DateValue = "2030-01-01", Rate = 0.05m }])
+        { Id = _bondId });
+        await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+
+        using var created = await Client.PostAsJsonAsync("api/transactions/bonds",
+            new { bondDetailsId = _bondId, postingDate = _withOffset, valueChange = 10m, description = "Purchase" }, ct);
+
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var dto = await created.Content.ReadFromJsonAsync<BondTransactionLogItemDto>(ct);
+        Db.ChangeTracker.Clear();
+        Assert.Equal(_offsetUtc, (await Db.BondEntries.SingleAsync(ct)).PostingDate.ToUniversalTime());
+
+        using var updated = await Client.PutAsJsonAsync($"api/transactions/bonds/{dto!.EntryId}",
+            new { bondDetailsId = _bondId, postingDate = _laterWithOffset, valueChange = 11m, description = "Purchase" }, ct);
+
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Db.ChangeTracker.Clear();
+        Assert.Equal(_laterOffsetUtc, (await Db.BondEntries.SingleAsync(ct)).PostingDate.ToUniversalTime());
     }
 }

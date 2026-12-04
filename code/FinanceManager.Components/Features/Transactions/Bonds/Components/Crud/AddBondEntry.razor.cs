@@ -6,6 +6,7 @@ using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
@@ -22,8 +23,8 @@ public partial class AddBondEntry : ComponentBase
     private string[] _errors = [];
     private MudForm? _form;
 
-    private DateTime? _postingDate = DateTime.Today;
-    private TimeSpan? _time = new TimeSpan(01, 00, 00);
+    private DateTime? _postingDate;
+    private TimeSpan? _time;
 
     public decimal? ValueChange { get; set; } = null;
 
@@ -40,6 +41,7 @@ public partial class AddBondEntry : ComponentBase
 
     [Inject] public required BondTransactionsHttpClient BondTransactionsHttpClient { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
+    [Inject] public required IDateTimeProvider DateTimeProvider { get; set; }
     [Inject] public required ILogger<AddBondEntry> Logger { get; set; }
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
     [Inject] public required FinancialLabelHttpClient FinancialLabelHttpClient { get; set; }
@@ -48,6 +50,7 @@ public partial class AddBondEntry : ComponentBase
 
     protected override async Task OnInitializedAsync()
     {
+        (_postingDate, _time) = PostingTimestamp.LocalNow(DateTimeProvider.UtcNow);
         var allLabelsCount = await FinancialLabelHttpClient.GetCount();
         _possibleLabels = (await FinancialLabelHttpClient.Get(0, allLabelsCount)).ToList();
 
@@ -94,8 +97,7 @@ public partial class AddBondEntry : ComponentBase
                 return;
             }
 
-            DateTime date = new(_postingDate.Value.Year, _postingDate.Value.Month, _postingDate.Value.Day, _time.Value.Hours, _time.Value.Minutes,
-                _time.Value.Seconds);
+            DateTime date = PostingTimestamp.FromLocal(_postingDate.Value, _time.Value);
 
             var description = _description?.Trim() ?? string.Empty;
             try

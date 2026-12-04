@@ -24,8 +24,8 @@ public partial class UpdateCurrencyEntry
     private string[] _errors = [];
     private MudForm? _form;
 
-    private DateTime? _postingDate = DateTime.Today;
-    private TimeSpan? _time = new TimeSpan(01, 00, 00);
+    private DateTime? _postingDate;
+    private TimeSpan? _time;
 
     private string? _description = string.Empty;
     private string? _contractorDetails;
@@ -98,7 +98,7 @@ public partial class UpdateCurrencyEntry
             if (!_postingDate.HasValue) return;
             if (!_time.HasValue) return;
 
-            DateTime date = new(_postingDate.Value.Year, _postingDate.Value.Month, _postingDate.Value.Day, _time.Value.Hours, _time.Value.Minutes, _time.Value.Seconds);
+            DateTime date = PostingTimestamp.FromEdit(_postingDate.Value, _time.Value, CashEntry.PostingDate);
 
             // Clear a previous failure so a successful retry closes the editor.
             _errors = [];
