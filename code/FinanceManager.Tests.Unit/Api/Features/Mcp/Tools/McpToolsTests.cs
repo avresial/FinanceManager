@@ -295,6 +295,46 @@ public sealed class McpToolsTests
     }
 
     [Fact]
+    public async Task InvestmentPortfolio_FlagsPositionsValuedAtTheirCostBasis()
+    {
+        var transactions = new Mock<IInvestmentTransactionRepository>();
+        var valuation = new Mock<IInvestmentValuationService>();
+        var currencies = new Mock<ICurrencyRepository>();
+        var listings = new Mock<IAssetListingRepository>();
+        InvestmentHolding quoted = new(100, "OWN", "NYSE", AssetType.Stock, 3);
+        InvestmentHolding unquoted = new(200, "AAA", "NYSE", AssetType.Stock, 1);
+        currencies.Setup(repository => repository.GetByCode("PLN", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DefaultCurrency.PLN);
+        transactions.Setup(repository => repository.GetHoldingsByUserAsOf(_userId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([quoted, unquoted]);
+        valuation.Setup(service => service.GetHoldingValuesAsync(
+                _userId, It.IsAny<IReadOnlyList<InvestmentHolding>>(), DefaultCurrency.PLN, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new(quoted, 1200m), new(unquoted, 100m, IsPriced: false)]);
+        listings.Setup(repository => repository.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([AssetListing(100, "OWN"), AssetListing(200, "AAA")]);
+        var tools = new InvestmentTools(UserContext(Subject()), transactions.Object, valuation.Object, currencies.Object, listings.Object);
+
+        var result = await tools.GetInvestmentPortfolio(cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Positions.Single(position => position.AssetListingId == 100).IsPriced);
+        var estimate = result.Positions.Single(position => position.AssetListingId == 200);
+        Assert.False(estimate.IsPriced);
+        Assert.Equal(100m, estimate.Value);
+        Assert.Equal(1300m, result.TotalValue);
+    }
+
+    [Fact]
+    public void InvestmentPortfolio_DescriptionExplainsCostBasisEstimates()
+    {
+        var description = typeof(InvestmentTools).GetMethod(nameof(InvestmentTools.GetInvestmentPortfolio))!
+            .GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false)
+            .Cast<System.ComponentModel.DescriptionAttribute>().Single().Description;
+
+        Assert.Contains("isPriced", description, StringComparison.Ordinal);
+        Assert.Contains("purchase cost", description, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task InvestmentPortfolio_ReturnsAnEmptyPortfolioWithoutHoldings()
     {
         var transactions = new Mock<IInvestmentTransactionRepository>();
@@ -354,7 +394,7 @@ public sealed class McpToolsTests
             McpResponseMapper.Transaction(new CashLogEntry(5, DateTime.UtcNow, -20, "Lunch", 1, "PLN", "private raw counterparty", [label])),
             McpResponseMapper.Transaction(new CashLogEntry(6, DateTime.UtcNow, -20, "", 1, "PLN", "fallback-sensitive counterparty", [])),
             McpResponseMapper.Transaction(investment),
-            McpResponseMapper.InvestmentPosition(investment.AssetListing, 2, 40),
+            McpResponseMapper.InvestmentPosition(investment.AssetListing, 2, 40, isPriced: true),
             McpResponseMapper.Currency(DefaultCurrency.USD),
             McpResponseMapper.Label(label)
         };
