@@ -419,3 +419,20 @@ code {
 .fm-sale-proceeds-prompt .mud-snackbar-content-action > button {
     white-space: nowrap;
 }
+
+/* Phones (below MudBlazor's md breakpoint, where the drawer turns temporary): snackbars sit at the bottom, full width,
+   instead of top-right over the page header and its main action. Wider screens keep MudBlazor's top-right. #1185 */
+@media (max-width: 959.98px) {
+    #mud-snackbar-container.fm-snackbar-location {
+        top: auto;
+        right: 16px;
+        bottom: 16px;
+        left: 16px;
+    }
+
+    /* Centred on tablets, where the container is wider than a snackbar's 500px max width. */
+    #mud-snackbar-container.fm-snackbar-location .mud-snackbar {
+        margin-right: auto;
+        margin-left: auto;
+    }
+}

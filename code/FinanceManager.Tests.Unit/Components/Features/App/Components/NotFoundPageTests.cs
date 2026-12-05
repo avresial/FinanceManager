@@ -27,7 +27,7 @@ public class NotFoundPageTests
 
         var cut = context.Render<AppComponent>();
 
-        Assert.NotNull(cut.FindComponent<MainLayout>());
+        Assert.Single(cut.FindComponents<MainLayout>());
         Assert.Empty(cut.FindComponents<NoNavbarLayout>());
         Assert.NotNull(cut.FindComponent<NotFoundPage>());
         Assert.NotNull(cut.FindComponent<EmptyState>());
@@ -53,7 +53,7 @@ public class NotFoundPageTests
 
         var cut = context.Render<AppComponent>();
 
-        Assert.NotNull(cut.FindComponent<NoNavbarLayout>());
+        Assert.Single(cut.FindComponents<NoNavbarLayout>());
         Assert.Empty(cut.FindComponents<MainLayout>());
         Assert.NotNull(cut.FindComponent<NotFoundPage>());
         Assert.NotNull(cut.FindComponent<EmptyState>());
@@ -107,6 +107,29 @@ public class NotFoundPageTests
         });
 
         Assert.EndsWith("/AccountDetails", navigation.Uri);
+    }
+
+    [Fact]
+    public async Task NavigationManagerNotFound_OnMatchedRoute_RendersNotFoundPageInsideMainLayout()
+    {
+        await using var context = CreateContext(authenticated: true);
+        context.ComponentFactories.AddStub<LandingPage>();
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("/landingpage");
+
+        var cut = context.Render<AppComponent>();
+        Assert.Empty(cut.FindComponents<NotFoundPage>());
+
+        await cut.InvokeAsync(navigation.NotFound);
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Single(cut.FindComponents<MainLayout>());
+            Assert.Empty(cut.FindComponents<NoNavbarLayout>());
+            Assert.NotNull(cut.FindComponent<NotFoundPage>());
+            Assert.Equal("/", cut.Find("a[data-testid='not-found-dashboard-link']").GetAttribute("href"));
+        });
+        Assert.EndsWith("/landingpage", navigation.Uri);
     }
 
     private static BunitContext CreateContext(bool authenticated, ILoginService? loginService = null) =>

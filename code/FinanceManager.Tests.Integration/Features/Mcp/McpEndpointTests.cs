@@ -100,7 +100,7 @@ public sealed class McpEndpointTests : IDisposable
         // Only the caller's pooled holdings are read: the user id comes from the MCP identity, never from tool input.
         valuation.Setup(service => service.GetHoldingValuesAsync(
                 _userId, It.IsAny<IReadOnlyList<InvestmentHolding>>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new(new InvestmentHolding(401, "MCP", "XLON", AssetType.ETF, 2), 1234m)]);
+            .ReturnsAsync([new(new InvestmentHolding(401, "MCP", "XLON", AssetType.ETF, 2), 1234m, IsPriced: false)]);
         investmentTransactions.Setup(repository => repository.GetHoldingsByUserAsOf(
                 _userId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new InvestmentHolding(401, "MCP", "XLON", AssetType.ETF, 2)]);
@@ -380,6 +380,7 @@ public sealed class McpEndpointTests : IDisposable
         var portfolioTool = Assert.Single(advertisedTools, tool =>
             tool.GetProperty("name").GetString() == "get_investment_portfolio");
         Assert.True(portfolioTool.GetProperty("annotations").GetProperty("openWorldHint").GetBoolean());
+        Assert.Contains("isPriced=false", portfolioTool.GetProperty("description").GetString(), StringComparison.Ordinal);
 
         var transactions = await CallTool(client, accessToken, 4, "list_transactions", new
         {
@@ -405,6 +406,7 @@ public sealed class McpEndpointTests : IDisposable
         }, cancellationToken);
         Assert.Contains("\"ticker\":\"MCP\"", portfolio, StringComparison.Ordinal);
         Assert.Contains("1234", portfolio, StringComparison.Ordinal);
+        Assert.Contains("\"isPriced\":false", portfolio, StringComparison.Ordinal);
         Assert.DoesNotContain("FOREIGN", portfolio, StringComparison.Ordinal);
         Assert.DoesNotContain("accountName", portfolio, StringComparison.OrdinalIgnoreCase);
 
