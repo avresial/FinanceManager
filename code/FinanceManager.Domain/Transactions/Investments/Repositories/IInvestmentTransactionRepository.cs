@@ -33,6 +33,13 @@ public interface IInvestmentTransactionRepository
     /// <summary>Update an existing transaction. Returns <c>false</c> when no transaction with that id exists.</summary>
     Task<bool> Update(InvestmentTransaction transaction, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Saves a recovered unit price on the stored copy of <paramref name="readTrade"/>, and nothing else, only while that
+    /// trade still has no price and still has the listing, currency and trade date the price was quoted for. Returns
+    /// <c>false</c> when nothing was saved, for example because the trade was edited or priced after it was read.
+    /// </summary>
+    Task<bool> SetMissingUnitPrice(InvestmentTransaction readTrade, decimal unitPrice, CancellationToken cancellationToken = default);
+
     /// <summary>Delete the transaction with the given id. Returns <c>false</c> when no such transaction exists.</summary>
     Task<bool> Delete(long id, CancellationToken cancellationToken = default);
 

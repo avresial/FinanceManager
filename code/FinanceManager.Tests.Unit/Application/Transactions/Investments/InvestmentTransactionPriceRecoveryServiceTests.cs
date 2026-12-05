@@ -22,7 +22,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
     public InvestmentTransactionPriceRecoveryServiceTests()
     {
         _transactionRepository
-            .Setup(x => x.Update(It.IsAny<InvestmentTransaction>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.SetMissingUnitPrice(It.IsAny<InvestmentTransaction>(), It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
     }
 
@@ -58,9 +58,9 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         Assert.Equal(210m, otherListing.UnitPrice);
         Assert.Equal(5m, priced.UnitPrice);
         Assert.Equal(0m, blankCurrency.UnitPrice);
-        _transactionRepository.Verify(x => x.Update(It.IsAny<InvestmentTransaction>(), It.IsAny<CancellationToken>()), Times.Exactly(5));
-        _transactionRepository.Verify(x => x.Update(priced, It.IsAny<CancellationToken>()), Times.Never);
-        _transactionRepository.Verify(x => x.Update(blankCurrency, It.IsAny<CancellationToken>()), Times.Never);
+        _transactionRepository.Verify(x => x.SetMissingUnitPrice(It.IsAny<InvestmentTransaction>(), It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Exactly(5));
+        _transactionRepository.Verify(x => x.SetMissingUnitPrice(priced, It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
+        _transactionRepository.Verify(x => x.SetMissingUnitPrice(blankCurrency, It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
         _cacheInvalidator.Verify(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -73,7 +73,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
             TestContext.Current.CancellationToken);
 
         _priceProvider.VerifyNoOtherCalls();
-        _transactionRepository.Verify(x => x.Update(It.IsAny<InvestmentTransaction>(), It.IsAny<CancellationToken>()), Times.Never);
+        _transactionRepository.Verify(x => x.SetMissingUnitPrice(It.IsAny<InvestmentTransaction>(), It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
         _cacheInvalidator.VerifyNoOtherCalls();
     }
 
@@ -99,7 +99,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
 
         Assert.Equal(50m, recovered.UnitPrice);
         Assert.Equal(0m, cancelled.UnitPrice);
-        _transactionRepository.Verify(x => x.Update(cancelled, It.IsAny<CancellationToken>()), Times.Never);
+        _transactionRepository.Verify(x => x.SetMissingUnitPrice(cancelled, It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
         _cacheInvalidator.Verify(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
         _cacheInvalidator.VerifyNoOtherCalls();
     }
@@ -120,7 +120,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             CreateService().RecoverMissingPricesAsync([cancelled], _userId, cancellation.Token));
 
-        _transactionRepository.Verify(x => x.Update(It.IsAny<InvestmentTransaction>(), It.IsAny<CancellationToken>()), Times.Never);
+        _transactionRepository.Verify(x => x.SetMissingUnitPrice(It.IsAny<InvestmentTransaction>(), It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
         _cacheInvalidator.VerifyNoOtherCalls();
     }
 
@@ -134,7 +134,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
             .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(60m);
         _transactionRepository
-            .Setup(x => x.Update(failing, It.IsAny<CancellationToken>()))
+            .Setup(x => x.SetMissingUnitPrice(failing, It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(repositoryFailure);
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -155,7 +155,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
             .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(60m);
         _transactionRepository
-            .Setup(x => x.Update(failing, It.IsAny<CancellationToken>()))
+            .Setup(x => x.SetMissingUnitPrice(failing, It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(repositoryFailure);
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -175,7 +175,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
             .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(60m);
         _transactionRepository
-            .Setup(x => x.Update(failing, It.IsAny<CancellationToken>()))
+            .Setup(x => x.SetMissingUnitPrice(failing, It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(repositoryFailure);
         _cacheInvalidator
             .Setup(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()))
@@ -204,7 +204,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
 
         Assert.Equal(0m, timedOut.UnitPrice);
         Assert.Equal(75m, recovered.UnitPrice);
-        _transactionRepository.Verify(x => x.Update(timedOut, It.IsAny<CancellationToken>()), Times.Never);
+        _transactionRepository.Verify(x => x.SetMissingUnitPrice(timedOut, It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
         _cacheInvalidator.Verify(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -240,12 +240,12 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         await CreateService().RecoverMissingPricesAsync([transaction], _userId, TestContext.Current.CancellationToken);
 
         Assert.Equal(0m, transaction.UnitPrice);
-        _transactionRepository.Verify(x => x.Update(It.IsAny<InvestmentTransaction>(), It.IsAny<CancellationToken>()), Times.Never);
+        _transactionRepository.Verify(x => x.SetMissingUnitPrice(It.IsAny<InvestmentTransaction>(), It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
         _cacheInvalidator.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task RecoverMissingPricesAsync_WhenUpdateIsRejected_RestoresPreviousPriceAndDoesNotInvalidate()
+    public async Task RecoverMissingPricesAsync_WhenUpdateIsRejected_KeepsPreviousPriceAndDoesNotInvalidate()
     {
         var transaction = Trade(1, "USD", _tradeDate, -2m);
         _priceProvider
@@ -253,8 +253,8 @@ public class InvestmentTransactionPriceRecoveryServiceTests
             .ReturnsAsync(90m);
         decimal? priceSentToRepository = null;
         _transactionRepository
-            .Setup(x => x.Update(transaction, It.IsAny<CancellationToken>()))
-            .Callback((InvestmentTransaction saved, CancellationToken _) => priceSentToRepository = saved.UnitPrice)
+            .Setup(x => x.SetMissingUnitPrice(transaction, It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
+            .Callback((InvestmentTransaction _, decimal price, CancellationToken _) => priceSentToRepository = price)
             .ReturnsAsync(false);
 
         await CreateService().RecoverMissingPricesAsync([transaction], _userId, TestContext.Current.CancellationToken);
@@ -265,7 +265,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
     }
 
     [Fact]
-    public async Task RecoverMissingPricesAsync_WhenSomeUpdatesAreRejected_RestoresThemAndInvalidatesOnce()
+    public async Task RecoverMissingPricesAsync_WhenSomeUpdatesAreRejected_KeepsTheirPricesAndInvalidatesOnce()
     {
         var rejected = Trade(1, "USD", _tradeDate, 0m);
         var saved = Trade(1, "USD", _tradeDate, 0m);
@@ -273,7 +273,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
             .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(95m);
         _transactionRepository
-            .Setup(x => x.Update(rejected, It.IsAny<CancellationToken>()))
+            .Setup(x => x.SetMissingUnitPrice(rejected, It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
         await CreateService().RecoverMissingPricesAsync([rejected, saved], _userId, TestContext.Current.CancellationToken);

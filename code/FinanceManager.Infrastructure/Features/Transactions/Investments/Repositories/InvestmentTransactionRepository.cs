@@ -143,6 +143,28 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
         return true;
     }
 
+    public async Task<bool> SetMissingUnitPrice(InvestmentTransaction readTrade, decimal unitPrice, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(unitPrice);
+        var updatedAt = DateTimeOffset.UtcNow;
+        // TradeDate is derived from the mapped PostingDate, so an unchanged PostingDate means the quoted date still holds.
+        var (id, listingId, currency, postingDate) = (readTrade.EntryId, readTrade.AssetListingId, readTrade.Currency, readTrade.PostingDate);
+        var unchanged = context.InvestmentTransactions.Where(x => x.EntryId == id && x.UnitPrice <= 0m
+            && x.AssetListingId == listingId && x.Currency == currency && x.PostingDate == postingDate);
+        if (context.Database.IsRelational())
+            return await unchanged.ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.UnitPrice, unitPrice)
+                .SetProperty(x => x.UpdatedAt, updatedAt), cancellationToken) == 1;
+
+        // The in-memory test provider has no bulk update, so this path checks and saves in two steps.
+        var stored = await unchanged.FirstOrDefaultAsync(cancellationToken);
+        if (stored is null) return false;
+        stored.UnitPrice = unitPrice;
+        stored.UpdatedAt = updatedAt;
+        await context.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     public async Task<bool> Delete(long id, CancellationToken cancellationToken = default)
     {
         var entity = await context.InvestmentTransactions.FirstOrDefaultAsync(x => x.EntryId == id, cancellationToken);
