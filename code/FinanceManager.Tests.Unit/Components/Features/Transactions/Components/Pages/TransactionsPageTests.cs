@@ -665,7 +665,7 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task OffersAScrollToTopButton_ThatAppearsAfter400Pixels()
+    public async Task OffersAScrollToTopButton_ConfiguredFor400PixelsAndSmoothScroll()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
         await using var context = CreateContext(handler);
