@@ -1,10 +1,14 @@
 using FinanceManager.Api.Features.Dashboard.Controllers;
+using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Domain.Transactions.Investments.Repositories;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System.Security.Claims;
 
@@ -17,11 +21,15 @@ public class TransactionLogControllerTests
     private const int _testUserId = 1;
 
     private readonly Mock<ITransactionLogService> _transactionLogService = new();
+    // Strict: a page whose trades are all priced must not reach the price provider.
+    private readonly Mock<IInvestmentPriceProvider> _priceProvider = new(MockBehavior.Strict);
     private readonly TransactionLogController _controller;
 
     public TransactionLogControllerTests()
     {
-        _controller = new TransactionLogController(_transactionLogService.Object);
+        _controller = new TransactionLogController(_transactionLogService.Object, new InvestmentTransactionPriceRecoveryService(
+            Mock.Of<IInvestmentTransactionRepository>(), _priceProvider.Object, Mock.Of<ICacheInvalidator>(),
+            NullLogger<InvestmentTransactionPriceRecoveryService>.Instance));
 
         var user = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, _testUserId.ToString())], "mock"));
         _controller.ControllerContext = new ControllerContext
