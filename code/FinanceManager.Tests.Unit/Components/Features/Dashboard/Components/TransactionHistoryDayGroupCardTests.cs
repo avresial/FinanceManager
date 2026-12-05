@@ -4,6 +4,7 @@ using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
+using MudBlazor;
 using MudBlazor.Services;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components;
@@ -36,16 +37,45 @@ public sealed class TransactionHistoryDayGroupCardTests
     }
 
     [Fact]
-    public async Task Mobile_ShowsTwoPartsAndACount_KeepingTheFullNetForScreenReaders()
+    public async Task Phone_ShowsTwoPartsAndACount_KeepingTheFullNetInTheTooltipAndForScreenReaders()
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<TransactionHistoryDayGroupCard>(parameters => parameters
+            .Add(x => x.Day, _day.Date).Add(x => x.Items, _mixedDay).Add(x => x.IsMobile, true).Add(x => x.CompactNet, true));
+
+        var net = cut.Find("[data-testid='transactions-day-net']");
+        Assert.Equal("-300.00 PLN · +107.18 USD +1", Figures(net));
+        Assert.Equal("Day net: -300.00 PLN · +107.18 USD · +3 units", net.QuerySelector(".visually-hidden")!.TextContent);
+        Assert.Equal("-300.00 PLN · +107.18 USD · +3 units", cut.FindComponent<MudTooltip>().Instance.Text);
+    }
+
+    [Fact]
+    public async Task LaptopWidthMobileLayout_KeepsEveryPart()
     {
         await using var context = CreateContext();
 
         var cut = context.Render<TransactionHistoryDayGroupCard>(parameters => parameters
             .Add(x => x.Day, _day.Date).Add(x => x.Items, _mixedDay).Add(x => x.IsMobile, true));
 
-        var net = cut.Find("[data-testid='transactions-day-net']");
-        Assert.Equal("-300.00 PLN · +107.18 USD +1", Figures(net));
-        Assert.Equal("Day net: -300.00 PLN · +107.18 USD · +3 units", net.QuerySelector(".visually-hidden")!.TextContent);
+        Assert.Equal("-300.00 PLN · +107.18 USD · +3 units", Figures(cut.Find("[data-testid='transactions-day-net']")));
+    }
+
+    [Fact]
+    public async Task Tooltip_AlwaysCarriesTheFullNet_AndOpensOnHoverOrFocusForTouch()
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<TransactionHistoryDayGroupCard>(parameters => parameters
+            .Add(x => x.Day, _day.Date).Add(x => x.Items, [_mixedDay[0]]));
+
+        var tooltip = cut.FindComponent<MudTooltip>().Instance;
+        Assert.Equal("-300.00 PLN", tooltip.Text);
+        Assert.True(tooltip.ShowOnHover);
+        Assert.True(tooltip.ShowOnFocus);
+        Assert.False(tooltip.ShowOnClick);
+        // Focusable, so a tap opens the tooltip and a tap elsewhere closes it again.
+        Assert.Equal("0", cut.Find("[data-testid='transactions-day-net']").GetAttribute("tabindex"));
     }
 
     [Fact]
@@ -61,6 +91,7 @@ public sealed class TransactionHistoryDayGroupCardTests
         Assert.EndsWith("so far", Figures(net));
         Assert.Empty(net.QuerySelectorAll(".mud-error-text, .mud-success-text"));
         Assert.Contains("More entries for this day may not be loaded yet", net.QuerySelector(".visually-hidden")!.TextContent);
+        Assert.Equal("-300.00 PLN · +107.18 USD · +3 units so far. More entries for this day may not be loaded yet.", cut.FindComponent<MudTooltip>().Instance.Text);
     }
 
     private static string Figures(AngleSharp.Dom.IElement net) =>

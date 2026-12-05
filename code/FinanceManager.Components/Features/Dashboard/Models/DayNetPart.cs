@@ -1,5 +1,4 @@
 using FinanceManager.Components.Shared.Helpers;
-using System.Globalization;
 
 namespace FinanceManager.Components.Features.Dashboard.Models;
 
@@ -12,6 +11,6 @@ public record DayNetPart(decimal Amount, string? Currency)
     public decimal DisplayedAmount => IsUnits ? Math.Round(Amount, 4) : Math.Round(Amount, 2, MidpointRounding.AwayFromZero);
 
     public string Text => IsUnits
-        ? $"{AmountSign.PrefixFor(DisplayedAmount)}{DisplayedAmount.ToString("0.####", CultureInfo.InvariantCulture)} units"
+        ? $"{AmountSign.PrefixFor(DisplayedAmount)}{UnitsFormatter.Format(DisplayedAmount)} units"
         : MoneyFormatter.FormatSigned(Amount, Currency);
 }

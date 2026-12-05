@@ -2,6 +2,7 @@ using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
+using System.Globalization;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Models;
 
@@ -56,6 +57,21 @@ public class TransactionDayNetTests
         var part = Assert.Single(net);
         Assert.True(part.IsUnits);
         Assert.Equal("+2.5 units", part.Text);
+    }
+
+    [Fact]
+    public void UnitsText_IgnoresTheCurrentCulture()
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
+            Assert.Equal("+2.5 units", new DayNetPart(2.5m, null).Text);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
     }
 
     [Fact]

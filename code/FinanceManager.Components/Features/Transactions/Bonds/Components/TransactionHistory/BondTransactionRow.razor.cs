@@ -40,7 +40,7 @@ public partial class BondTransactionRow
         $"{GetTitle()}, {DateFormatter.FormatDateTime(Entry.PostingDate.ToLocalTime())}, " +
         $"change {(Entry.ValueChange >= 0 ? "+" : "")}{FormatUnits(Entry.ValueChange)} units; transaction details";
 
-    private static string FormatUnits(decimal value) => value.ToString("0.####");
+    private static string FormatUnits(decimal value) => UnitsFormatter.Format(value);
 
     private Task ShowEditOverlay()
     {

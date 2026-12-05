@@ -58,6 +58,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private readonly Guid _viewportSubscriptionId = Guid.NewGuid();
     private bool _isMobile;
+    // Phone widths only: the rows switch to their mobile layout from Md down, but the day net is cut short only on Xs/Sm.
+    private bool _isCompact;
 
     // Row enrichment loaded after a page paints: bond definitions (shared across pages) and investment
     // valuations. A reset bumps the generation so replies for the previous selection are dropped.
@@ -142,8 +144,10 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         await BrowserViewportService.SubscribeAsync(_viewportSubscriptionId, async args =>
         {
             var isMobile = args.Breakpoint is Breakpoint.Xs or Breakpoint.Sm or Breakpoint.Md;
-            if (isMobile == _isMobile) return;
+            var isCompact = args.Breakpoint is Breakpoint.Xs or Breakpoint.Sm;
+            if (isMobile == _isMobile && isCompact == _isCompact) return;
             _isMobile = isMobile;
+            _isCompact = isCompact;
             await InvokeAsync(StateHasChanged);
         }, fireImmediately: true);
     }

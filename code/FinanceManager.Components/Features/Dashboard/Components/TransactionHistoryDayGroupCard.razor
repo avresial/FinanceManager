@@ -17,16 +17,13 @@
                     <MudText Typo="Typo.caption" Color="Color.Default">@DateFormatter.FormatWeekday(Day)</MudText>
                     <MudText Typo="Typo.caption" Color="Color.Default">· @Items.Count @(Items.Count == 1 ? "entry" : "entries")</MudText>
                 </MudStack>
-                @if (_net.Count > 0 && NetTooltip is string tooltip)
+                @if (_net.Count > 0)
                 {
-                    @* Touch has no hover, so on mobile a tap opens the full net (hover and click together would toggle it shut again). *@
-                    <MudTooltip Text="@tooltip" Placement="Placement.Top" ShowOnHover="@(!IsMobile)" ShowOnClick="@IsMobile" Style="min-width: 0;">
+                    @* The figures can be cut to "+n" or ellipsized on narrow screens, so the tooltip always carries the full net. It
+                       opens on hover for a mouse at any width and on focus, so a tap opens it and a tap elsewhere closes it. *@
+                    <MudTooltip Text="@NetTooltip" Placement="Placement.Top" ShowOnHover="true" ShowOnFocus="true" ShowOnClick="false" Style="min-width: 0;">
                         @NetFigures
                     </MudTooltip>
-                }
-                else if (_net.Count > 0)
-                {
-                    @NetFigures
                 }
             </MudStack>
         </CardHeaderContent>
@@ -46,7 +43,7 @@
 </MudCard>
 
 @code {
-    // Mobile keeps the header on one line: two parts, then "+n" for the rest, which the tooltip lists in full.
+    // Phones keep the header on one line: two parts, then "+n" for the rest, which the tooltip lists in full.
     private const int _mobileVisibleParts = 2;
     private const string _partialNote = "More entries for this day may not be loaded yet";
 
@@ -56,6 +53,9 @@
     [Parameter, EditorRequired] public required IReadOnlyList<TransactionHistoryItem> Items { get; set; }
     [Parameter] public bool IsMobile { get; set; }
     [Parameter] public bool CashSiblingsShareSameTime { get; set; }
+
+    /// <summary>Phone widths (narrower than the rows' <see cref="IsMobile"/> layout): the net shows two parts and "+n".</summary>
+    [Parameter] public bool CompactNet { get; set; }
 
     /// <summary>True when the day may continue on the next cursor page, so its net covers only the loaded entries.</summary>
     [Parameter] public bool IsPartial { get; set; }
@@ -67,17 +67,11 @@
 
     protected override void OnParametersSet() => _net = TransactionDayNet.Calculate(Items);
 
-    private int VisiblePartCount => IsMobile ? Math.Min(_net.Count, _mobileVisibleParts) : _net.Count;
+    private int VisiblePartCount => CompactNet ? Math.Min(_net.Count, _mobileVisibleParts) : _net.Count;
 
     private string FullNetText => string.Join(" · ", _net.Select(part => part.Text));
 
-    private string? NetTooltip => (IsPartial, VisiblePartCount < _net.Count) switch
-    {
-        (true, true) => $"{FullNetText} so far. {_partialNote}.",
-        (true, false) => $"{_partialNote}.",
-        (false, true) => FullNetText,
-        _ => null
-    };
+    private string NetTooltip => IsPartial ? $"{FullNetText} so far. {_partialNote}." : FullNetText;
 
     private string NetAccessibleText => IsPartial ? $"Day net so far: {FullNetText}. {_partialNote}." : $"Day net: {FullNetText}";
 
@@ -90,11 +84,11 @@
     private InvestmentTransactionValuationDto? GetValuation(TransactionHistoryItem item) =>
         item is InvestmentTransactionHistoryItem investment && Valuations is not null && Valuations.TryGetValue(investment.Transaction.Id, out var valuation) ? valuation : null;
 
-    // The visible figures may be cut to "+n" on mobile, so screen readers get the full net from the hidden text.
+    // The visible figures may be cut to "+n" on phones, so screen readers get the full net from the hidden text.
     private RenderFragment NetFigures => __builder =>
     {
         <span class="@($"fm-tabular{(IsPartial ? " fm-muted" : string.Empty)}")" data-testid="transactions-day-net" data-partial="@(IsPartial ? "true" : "false")"
-              style="display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right;">
+              tabindex="0" style="display: block; min-width: 0; cursor: help; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right;">
             <span aria-hidden="true" data-testid="transactions-day-net-figures">
                 @for (var i = 0; i < VisiblePartCount; i++)
                 {
