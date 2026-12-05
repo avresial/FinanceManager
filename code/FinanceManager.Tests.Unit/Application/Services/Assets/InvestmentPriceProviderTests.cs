@@ -255,6 +255,46 @@ public class InvestmentPriceProviderTests
             Times.Once);
     }
 
+    // Trade-price recovery persists this price against the trade's currency, so a USD-fallback
+    // amount must never come back from GetPriceInTargetCurrencyAsync (#1147).
+    [Theory]
+    [InlineData(true, 120, 120)]
+    [InlineData(false, 0, 125)]
+    public async Task GetPriceInTargetCurrency_WithoutDirectRate_ReturnsZeroWhileGeneralPriceFallsBackToUsd(
+        bool directRateAvailable,
+        int expectedTargetCurrencyPrice,
+        int expectedGeneralPrice)
+    {
+        var asOf = new DateTime(2024, 6, 3);
+        var eur = new Currency(2, "EUR", "€");
+        _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing("GBP"));
+        _priceQuoteRepository.Seed(new PriceQuote
+        {
+            AssetListingId = 10,
+            Provider = MarketDataProvider.AlphaVantage,
+            Price = 100m,
+            Currency = "GBP",
+            PriceTime = new DateTimeOffset(asOf, TimeSpan.Zero),
+            QuoteType = PriceQuoteType.EndOfDay
+        });
+        _currencyExchangeService
+            .Setup(x => x.GetExchangeRateResultAsync(It.Is<Currency>(c => c.ShortName == "GBP"), It.Is<Currency>(c => c.ShortName == "EUR"), asOf))
+            .ReturnsAsync(directRateAvailable
+                ? new CurrencyExchangeRateResult.Success(1.2m)
+                : new CurrencyExchangeRateResult.NotFound());
+        _currencyExchangeService
+            .Setup(x => x.GetExchangeRateResultAsync(It.Is<Currency>(c => c.ShortName == "GBP"), It.Is<Currency>(c => c.ShortName == "USD"), asOf))
+            .ReturnsAsync(new CurrencyExchangeRateResult.Success(1.25m));
+        var sut = CreateSut();
+        var ct = TestContext.Current.CancellationToken;
+
+        var targetCurrencyPrice = await sut.GetPriceInTargetCurrencyAsync(10, eur, asOf, ct);
+        var generalPrice = await sut.GetPricePerUnitAsync(10, eur, asOf, ct);
+
+        Assert.Equal(expectedTargetCurrencyPrice, targetCurrencyPrice);
+        Assert.Equal(expectedGeneralPrice, generalPrice);
+    }
+
     [Fact]
     public async Task GetPricePerUnit_ReturnsZero_WhenNoSymbolConfigured()
     {
