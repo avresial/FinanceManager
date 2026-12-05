@@ -120,9 +120,38 @@
 
 /* The list scrolls inside a fixed-height card; the totals stay pinned so they are always visible. */
 .fm-holdings-totals {
+    --fm-holdings-fade: 1.5rem;
     background: var(--mud-palette-surface);
     border-top: 1px solid var(--mud-palette-divider);
     bottom: 0;
+    /* With the row's own bottom padding this clears the fade, so the last row is unfaded at the scroll end. */
+    margin-top: calc(var(--fm-holdings-fade) / 2);
     position: sticky;
     z-index: 1;
+}
+
+/* Scroll cue: a row passing under the pinned totals fades into the card surface, in either theme. */
+.fm-holdings-totals::before {
+    background: linear-gradient(to bottom, transparent, var(--mud-palette-surface));
+    bottom: calc(100% + 1px); /* sit above the footer border, not over it */
+    content: "";
+    height: var(--fm-holdings-fade);
+    left: 0;
+    pointer-events: none;
+    position: absolute;
+    right: 0;
+}
+
+/* Where scroll-driven animations exist, the footer also casts a shadow while rows remain below it; it fades out at
+   the scroll end. A list that does not scroll has no active timeline, so it gets no shadow. */
+@supports (animation-timeline: scroll()) {
+    .fm-holdings-totals {
+        animation: fm-holdings-more-below linear both;
+        animation-timeline: scroll(nearest block);
+    }
+}
+
+@keyframes fm-holdings-more-below {
+    0%, 90% { box-shadow: 0 -6px 8px -4px rgba(0, 0, 0, 0.35); }
+    100% { box-shadow: none; }
 }
