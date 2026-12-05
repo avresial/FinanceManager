@@ -71,113 +71,110 @@ else if (_dayGroups.Any())
                     }
                 </MudStack>
 
-                <MudGrid Spacing="3">
-                    <MudItem xs="12" md="6">
-                        <MudPaper Outlined="true" Elevation="0"
-                                  Class="@($"pa-4 cursor-pointer{(importedSelected ? " mud-border-primary" : string.Empty)}")"
-                                  Style="@(importedDimmed ? "opacity:0.55;" : null)"
-                                  @onclick="@(() => PickDay(day.Date, ResolveChoice.Imported))">
-                            <MudStack Spacing="3">
-                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mud-width-full">
-                                    <MudText Typo="Typo.overline"><b>IMPORTED</b></MudText>
-                                    <MudSpacer />
-                                    <MudChip T="string" Size="Size.Small"
-                                             Variant="@(importedSelected ? Variant.Filled : Variant.Outlined)"
-                                             Color="@(importedSelected ? Color.Primary : Color.Default)">FROM CSV</MudChip>
-                                </MudStack>
-                                @if (importedEntries.Count == 0)
-                                {
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary"><em>No imported entries for this day.</em></MudText>
-                                }
-                                else
-                                {
-                                    <MudSimpleTable Dense="true" Hover="false" Elevation="0" Class="fm-mapped-preview" Style="overflow-x: auto;">
-                                        <thead>
-                                            <tr>
-                                                <th>Posting date</th>
-                                                <th>Units change</th>
-                                                <th>Bond</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            @foreach (var e in importedEntries)
-                                            {
-                                                <tr>
-                                                    <td>@DateFormatter.Format(e.PostingDate)</td>
-                                                    <td>
-                                                        <MudText Inline="true" Typo="Typo.body2"
-                                                                 Color="@(e.ValueChange < 0 ? Color.Error : Color.Success)">
-                                                            @MoneyFormatter.FormatSigned(e.ValueChange)
-                                                        </MudText>
-                                                    </td>
-                                                    <td>@GetBondName(e.BondDetailsId)</td>
-                                                </tr>
-                                            }
-                                        </tbody>
-                                    </MudSimpleTable>
-                                }
+                @* The import page is a narrow form column; side by side these cards clipped their headers and chips, so they stack at every width. *@
+                <MudStack Spacing="3">
+                    <MudPaper Outlined="true" Elevation="0"
+                              Class="@($"pa-4 cursor-pointer{(importedSelected ? " mud-border-primary" : string.Empty)}")"
+                              Style="@(importedDimmed ? "opacity:0.55;" : null)"
+                              @onclick="@(() => PickDay(day.Date, ResolveChoice.Imported))">
+                        <MudStack Spacing="3">
+                            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2" Class="mud-width-full">
+                                <MudText Typo="Typo.overline"><b>IMPORTED</b></MudText>
+                                <MudSpacer />
+                                <MudChip T="string" Size="Size.Small"
+                                         Variant="@(importedSelected ? Variant.Filled : Variant.Outlined)"
+                                         Color="@(importedSelected ? Color.Primary : Color.Default)">FROM CSV</MudChip>
                             </MudStack>
-                        </MudPaper>
-                    </MudItem>
+                            @if (importedEntries.Count == 0)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary"><em>No imported entries for this day.</em></MudText>
+                            }
+                            else
+                            {
+                                <MudSimpleTable Dense="true" Hover="false" Elevation="0" Class="fm-mapped-preview" Style="overflow-x: auto;">
+                                    <thead>
+                                        <tr>
+                                            <th>Posting date</th>
+                                            <th>Units change</th>
+                                            <th>Bond</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var e in importedEntries)
+                                        {
+                                            <tr>
+                                                <td>@DateFormatter.Format(e.PostingDate)</td>
+                                                <td>
+                                                    <MudText Inline="true" Typo="Typo.body2"
+                                                             Color="@(e.ValueChange < 0 ? Color.Error : Color.Success)">
+                                                        @MoneyFormatter.FormatSigned(e.ValueChange)
+                                                    </MudText>
+                                                </td>
+                                                <td>@GetBondName(e.BondDetailsId)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </MudSimpleTable>
+                            }
+                        </MudStack>
+                    </MudPaper>
 
-                    <MudItem xs="12" md="6">
-                        <MudPaper Outlined="true" Elevation="0"
-                                  Class="@($"pa-4 cursor-pointer{(existingSelected ? " mud-border-primary" : string.Empty)}")"
-                                  Style="@(existingDimmed ? "opacity:0.55;" : null)"
-                                  @onclick="@(() => PickDay(day.Date, ResolveChoice.Existing))">
-                            <MudStack Spacing="3">
-                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mud-width-full">
-                                    <MudText Typo="Typo.overline"><b>EXISTING</b></MudText>
-                                    <MudSpacer />
-                                    <MudChip T="string" Size="Size.Small"
-                                             Variant="@(existingSelected ? Variant.Filled : Variant.Outlined)"
-                                             Color="@(existingSelected ? Color.Primary : Color.Default)">IN YOUR TRANSACTIONS</MudChip>
-                                </MudStack>
-                                @if (existingRows.Count == 0)
-                                {
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary"><em>@ImportConflictExistingDisplay.EmptyMessage</em></MudText>
-                                }
-                                else
-                                {
-                                    @if (surplusSummary is (var recordedCount, var recordedLabel))
-                                    {
-                                        <MudText Typo="Typo.body2">
-                                            <b>@recordedCount @recordedLabel</b> already recorded
-                                        </MudText>
-                                    }
-                                    <MudSimpleTable Dense="true" Hover="false" Elevation="0" Class="fm-mapped-preview" Style="overflow-x: auto;">
-                                        <thead>
-                                            <tr>
-                                                <th>Posting date</th>
-                                                <th>Units change</th>
-                                                <th>Bond</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            @foreach (var row in existingRows)
-                                            {
-                                                <tr>
-                                                    <td>@DateFormatter.Format(row.PostingDate)</td>
-                                                    <td>
-                                                        <MudText Inline="true" Typo="Typo.body2"
-                                                                 Color="@(row.ValueChange < 0 ? Color.Error : Color.Success)">
-                                                            @MoneyFormatter.FormatSigned(row.ValueChange)
-                                                        </MudText>
-                                                        @if (row.MatchCount is int count)
-                                                        {
-                                                            <MudText Inline="true" Typo="Typo.body2" Class="ml-1 text-nowrap"><b>×@count</b></MudText>
-                                                        }
-                                                    </td>
-                                                    <td>@GetBondName(row.BondDetailsId)</td>
-                                                </tr>
-                                            }
-                                        </tbody>
-                                    </MudSimpleTable>
-                                }
+                    <MudPaper Outlined="true" Elevation="0"
+                              Class="@($"pa-4 cursor-pointer{(existingSelected ? " mud-border-primary" : string.Empty)}")"
+                              Style="@(existingDimmed ? "opacity:0.55;" : null)"
+                              @onclick="@(() => PickDay(day.Date, ResolveChoice.Existing))">
+                        <MudStack Spacing="3">
+                            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2" Class="mud-width-full">
+                                <MudText Typo="Typo.overline"><b>EXISTING</b></MudText>
+                                <MudSpacer />
+                                <MudChip T="string" Size="Size.Small"
+                                         Variant="@(existingSelected ? Variant.Filled : Variant.Outlined)"
+                                         Color="@(existingSelected ? Color.Primary : Color.Default)">IN YOUR TRANSACTIONS</MudChip>
                             </MudStack>
-                        </MudPaper>
-                    </MudItem>
-                </MudGrid>
+                            @if (existingRows.Count == 0)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary"><em>@ImportConflictExistingDisplay.EmptyMessage</em></MudText>
+                            }
+                            else
+                            {
+                                @if (surplusSummary is (var recordedCount, var recordedLabel))
+                                {
+                                    <MudText Typo="Typo.body2">
+                                        <b>@recordedCount @recordedLabel</b> already recorded
+                                    </MudText>
+                                }
+                                <MudSimpleTable Dense="true" Hover="false" Elevation="0" Class="fm-mapped-preview" Style="overflow-x: auto;">
+                                    <thead>
+                                        <tr>
+                                            <th>Posting date</th>
+                                            <th>Units change</th>
+                                            <th>Bond</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var row in existingRows)
+                                        {
+                                            <tr>
+                                                <td>@DateFormatter.Format(row.PostingDate)</td>
+                                                <td>
+                                                    <MudText Inline="true" Typo="Typo.body2"
+                                                             Color="@(row.ValueChange < 0 ? Color.Error : Color.Success)">
+                                                        @MoneyFormatter.FormatSigned(row.ValueChange)
+                                                    </MudText>
+                                                    @if (row.MatchCount is int count)
+                                                    {
+                                                        <MudText Inline="true" Typo="Typo.body2" Class="ml-1 text-nowrap"><b>×@count</b></MudText>
+                                                    }
+                                                </td>
+                                                <td>@GetBondName(row.BondDetailsId)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </MudSimpleTable>
+                            }
+                        </MudStack>
+                    </MudPaper>
+                </MudStack>
             </MudStack>
         }
 
