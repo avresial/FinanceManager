@@ -6,6 +6,7 @@ using FinanceManager.Components.Shared.Services;
 using FinanceManager.WebUi;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using MudBlazor;
 using MudBlazor.Services;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
@@ -14,7 +15,10 @@ builder.RootComponents.Add<HeadOutlet>("head::after");
 
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAuthorizationCore();
-builder.Services.AddMudServices();
+// Top-right from 960 px up; app.css moves the same container to the bottom below that, where top-right
+// covers the page header and its main action (#1185).
+builder.Services.AddMudServices(config =>
+    config.SnackbarConfiguration.PositionClass = $"{Defaults.Classes.Position.TopRight} fm-snackbar-location");
 builder.Services.AddBlazoredLocalStorage();
 builder.Services.AddBlazoredSessionStorage();
 
