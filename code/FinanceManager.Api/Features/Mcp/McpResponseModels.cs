@@ -25,13 +25,15 @@ public sealed record McpTransactionPage(
     int Limit,
     bool HasMore);
 
+/// <summary>One pooled position. <c>IsPriced</c> is false when <c>Value</c> is an estimate from the remaining purchase cost because no market quote exists yet.</summary>
 public sealed record McpInvestmentPosition(
     long AssetListingId,
     string Ticker,
     string Exchange,
     string TradingCurrency,
     decimal Quantity,
-    decimal Value);
+    decimal Value,
+    bool IsPriced);
 
 public sealed record McpInvestmentPortfolio(
     DateOnly AsOfDate,
@@ -82,13 +84,15 @@ internal static class McpResponseMapper
     public static McpInvestmentPosition InvestmentPosition(
         AssetListing listing,
         decimal quantity,
-        decimal value) => new(
+        decimal value,
+        bool isPriced) => new(
             listing.Id,
             listing.Ticker,
             listing.ExchangeName,
             listing.TradingCurrency ?? string.Empty,
             quantity,
-            value);
+            value,
+            isPriced);
 
     public static McpCurrency Currency(Currency currency) =>
         new(currency.Id, currency.ShortName, currency.Symbol);

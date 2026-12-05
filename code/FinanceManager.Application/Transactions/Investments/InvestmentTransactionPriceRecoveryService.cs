@@ -35,49 +35,71 @@ public sealed class InvestmentTransactionPriceRecoveryService(
                 x.TradeDate
             });
 
-        foreach (var group in missingPrices)
+        try
         {
-            decimal price;
-            try
+            foreach (var group in missingPrices)
             {
-                var currency = new Currency(0, group.Key.Currency, group.Key.Currency);
-                price = await priceProvider.GetPriceInTargetCurrencyAsync(
-                    group.Key.AssetListingId,
-                    currency,
-                    group.Key.TradeDate.ToDateTime(TimeOnly.MinValue),
-                    cancellationToken);
-            }
-            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
-            {
-                logger.LogDebug(ex, "Price recovery cancelled for listing {ListingId} on {TradeDate}.", group.Key.AssetListingId, group.Key.TradeDate);
-                throw;
-            }
-            catch (OperationCanceledException ex)
-            {
-                logger.LogDebug(ex, "Price recovery cancelled or timed out for listing {ListingId} on {TradeDate}; continuing.", group.Key.AssetListingId, group.Key.TradeDate);
-                continue;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Failed to recover price for listing {ListingId} on {TradeDate}", group.Key.AssetListingId, group.Key.TradeDate);
-                continue;
-            }
+                decimal price;
+                try
+                {
+                    var currency = new Currency(0, group.Key.Currency, group.Key.Currency);
+                    price = await priceProvider.GetPriceInTargetCurrencyAsync(
+                        group.Key.AssetListingId,
+                        currency,
+                        group.Key.TradeDate.ToDateTime(TimeOnly.MinValue),
+                        cancellationToken);
+                }
+                catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+                {
+                    logger.LogDebug(ex, "Price recovery cancelled for listing {ListingId} on {TradeDate}.", group.Key.AssetListingId, group.Key.TradeDate);
+                    throw;
+                }
+                catch (OperationCanceledException ex)
+                {
+                    logger.LogDebug(ex, "Price recovery cancelled or timed out for listing {ListingId} on {TradeDate}; continuing.", group.Key.AssetListingId, group.Key.TradeDate);
+                    continue;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Failed to recover price for listing {ListingId} on {TradeDate}", group.Key.AssetListingId, group.Key.TradeDate);
+                    continue;
+                }
 
-            if (price <= 0m) continue;
+                if (price <= 0m) continue;
 
-            // ponytail: one save per recovered trade; batch updates only if accounts accumulate a large backlog.
-            foreach (var transaction in group)
-            {
-                var previousPrice = transaction.UnitPrice;
-                transaction.UnitPrice = price;
-                if (await transactionRepository.Update(transaction, cancellationToken))
-                    recoveredAny = true;
-                else
-                    transaction.UnitPrice = previousPrice;
+                // ponytail: one save per recovered trade; batch updates only if accounts accumulate a large backlog.
+                foreach (var transaction in group)
+                {
+                    var previousPrice = transaction.UnitPrice;
+                    transaction.UnitPrice = price;
+                    if (await transactionRepository.Update(transaction, cancellationToken))
+                        recoveredAny = true;
+                    else
+                        transaction.UnitPrice = previousPrice;
+                }
             }
+        }
+        catch when (recoveredAny)
+        {
+            // Saved updates persist even when recovery stops early, so the dashboard must not keep stale values.
+            await InvalidateAfterInterruptedRecoveryAsync(userId);
+            throw;
         }
 
         if (recoveredAny)
             await dashboardCacheInvalidator.InvalidateUser(userId);
+    }
+
+    // An invalidation failure must not replace the cancellation or repository exception that stopped recovery.
+    private async Task InvalidateAfterInterruptedRecoveryAsync(int userId)
+    {
+        try
+        {
+            await dashboardCacheInvalidator.InvalidateUser(userId);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to invalidate the dashboard cache for user {UserId} after interrupted price recovery.", userId);
+        }
     }
 }
