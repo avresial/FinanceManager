@@ -97,7 +97,7 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
         Assert.Equal(900m, overview.NetWorthSeries[^1].Value);
         Assert.Equal(900m, overview.ClosingBalanceSeries[^1].Value);
         Assert.Equal(900m, overview.NetCashFlowSeries.Sum(point => point.Value));
-        var liability = Assert.Single(overview.LiabilitiesPerAccount);
+        var liability = Assert.Single(overview.LiabilitiesPerPosition);
         Assert.Equal(("EUR", -350m), (liability.Name, liability.Value));
         Assert.Equal(-50m, Assert.Single(overview.LabelsValue, row => row.Name == label.Name).Value);
         Assert.Equal(0m, Assert.Single(exact.LabelsValue, row => row.Name == label.Name).Value);
@@ -124,8 +124,8 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
             TestContext.Current.CancellationToken));
 
         Assert.Empty(overview.LiabilitiesPerType);
-        Assert.Empty(overview.LiabilitiesPerAccount);
-        Assert.Equal(700m, Assert.Single(overview.AssetsPerAccount).Value);
+        Assert.Empty(overview.LiabilitiesPerPosition);
+        Assert.Equal(700m, Assert.Single(overview.AssetsPerPosition).Value);
         Assert.Equal(700m, overview.NetWorthSeries[^1].Value);
     }
 

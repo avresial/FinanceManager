@@ -39,9 +39,9 @@ public class AssetsServiceBondTests
 
         var distribution = await _service.GetEndAssetsDistribution(1, DefaultCurrency.PLN, _day.AddHours(12), TestContext.Current.CancellationToken);
 
-        Assert.Equal([("Bond 1", 12m), ("Bond 2", 5m)], distribution.PerAccount.Select(x => (x.Name, x.Value)));
+        Assert.Equal([("Bond 1", 12m), ("Bond 2", 5m)], distribution.PerPosition.Select(x => (x.Name, x.Value)));
         // Bond values stay in the bond's own currency, and the row says which class it is.
-        Assert.All(distribution.PerAccount, x => Assert.Equal(("Bond", "PLN"), (x.Kind, x.CurrencyCode)));
+        Assert.All(distribution.PerPosition, x => Assert.Equal(("Bond", "PLN"), (x.Kind, x.CurrencyCode)));
         var total = Assert.Single(distribution.PerType);
         Assert.Equal(("Bond", 17m), (total.Name, total.Value));
     }
@@ -53,7 +53,7 @@ public class AssetsServiceBondTests
 
         var distribution = await _service.GetEndAssetsDistribution(1, DefaultCurrency.PLN, _day.AddHours(12), TestContext.Current.CancellationToken);
 
-        Assert.Equal("Bond 2", Assert.Single(distribution.PerAccount).Name);
+        Assert.Equal("Bond 2", Assert.Single(distribution.PerPosition).Name);
         Assert.Equal(5m, Assert.Single(distribution.PerType).Value);
     }
 
@@ -65,19 +65,19 @@ public class AssetsServiceBondTests
         var distribution = await _service.GetEndAssetsDistribution(1, DefaultCurrency.PLN, _day.AddHours(12), TestContext.Current.CancellationToken);
 
         Assert.Empty(distribution.PerType);
-        Assert.Empty(distribution.PerAccount);
-        Assert.False(await _service.IsAnyAccountWithAssets(1));
+        Assert.Empty(distribution.PerPosition);
+        Assert.False(await _service.HasAssets(1));
     }
 
     [Fact]
-    public async Task GetEndAssetsPerAccountAndPerType_MatchTheDistribution()
+    public async Task GetEndAssetsPerPositionAndPerType_MatchTheDistribution()
     {
         _ledger.Add(1, _day.AddDays(-5), 10m);
 
-        var perAccount = await _service.GetEndAssetsPerAccount(1, DefaultCurrency.PLN, _day).ToListAsync(TestContext.Current.CancellationToken);
+        var perPosition = await _service.GetEndAssetsPerPosition(1, DefaultCurrency.PLN, _day).ToListAsync(TestContext.Current.CancellationToken);
         var perType = await _service.GetEndAssetsPerType(1, DefaultCurrency.PLN, _day).ToListAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(("Bond 1", 10m), (perAccount[0].Name, perAccount[0].Value));
+        Assert.Equal(("Bond 1", 10m), (perPosition[0].Name, perPosition[0].Value));
         Assert.Equal(("Bond", 10m), (perType[0].Name, perType[0].Value));
     }
 
@@ -85,7 +85,7 @@ public class AssetsServiceBondTests
     public async Task GetEndAssetsDistribution_AcceptsNegativeGuestIds_AndKeepsTheMissingDefinitionError()
     {
         _ledger.Add(1, _day.AddDays(-5), 10m);
-        Assert.NotEmpty((await _service.GetEndAssetsDistribution(-4, DefaultCurrency.PLN, _day, TestContext.Current.CancellationToken)).PerAccount);
+        Assert.NotEmpty((await _service.GetEndAssetsDistribution(-4, DefaultCurrency.PLN, _day, TestContext.Current.CancellationToken)).PerPosition);
 
         _ledger.Add(99, _day.AddDays(-5), 1m);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -94,11 +94,11 @@ public class AssetsServiceBondTests
     }
 
     [Fact]
-    public async Task IsAnyAccountWithAssets_IsTrue_ForAHeldBond()
+    public async Task HasAssets_IsTrue_ForAHeldBond()
     {
         _ledger.Add(1, DateTime.UtcNow.AddDays(-1), 3m);
 
-        Assert.True(await _service.IsAnyAccountWithAssets(1));
+        Assert.True(await _service.HasAssets(1));
     }
 
     [Fact]
@@ -139,10 +139,10 @@ public class AssetsServiceBondTests
             .Add(3, _day.AddDays(-5), 4m).Add(3, _day.AddHours(7), -4m);
 
         var instruments = await _service.GetUnrealizedGainLossPerInstrument(-8, DefaultCurrency.PLN, _day.AddHours(12));
-        var owner = Assert.Single(await _service.GetUnrealizedGainLossPerAccount(-8, DefaultCurrency.PLN, _day.AddHours(12)));
+        var owner = Assert.Single(await _service.GetUnrealizedGainLossPerGroup(-8, DefaultCurrency.PLN, _day.AddHours(12)));
 
         Assert.Equal([("Bond 1", 12m), ("Bond 2", 5m)], instruments.Select(x => (x.InstrumentName, x.Quantity)));
-        Assert.Equal("Bonds", owner.AccountName);
+        Assert.Equal("Bonds", owner.GroupName);
         Assert.Equal(17m, owner.CostBasis);
         Assert.Equal(17m, owner.CurrentValue);
         Assert.Equal(0, owner.ExcludedInstrumentsCount);
@@ -154,7 +154,7 @@ public class AssetsServiceBondTests
         _ledger.Add(1, _day.AddDays(-5), 10m).Add(99, _day.AddDays(-5), 7m);
 
         var instruments = await _service.GetUnrealizedGainLossPerInstrument(1, DefaultCurrency.PLN, _day.AddHours(12));
-        var owner = Assert.Single(await _service.GetUnrealizedGainLossPerAccount(1, DefaultCurrency.PLN, _day.AddHours(12)));
+        var owner = Assert.Single(await _service.GetUnrealizedGainLossPerGroup(1, DefaultCurrency.PLN, _day.AddHours(12)));
 
         Assert.True(instruments.Single(x => x.InstrumentId == "99").IsExcludedFromTotals);
         Assert.Equal(10m, owner.CostBasis);
@@ -165,7 +165,7 @@ public class AssetsServiceBondTests
     public async Task GetUnrealizedGainLoss_IsEmpty_WhenNoBondIsHeld()
     {
         Assert.Empty(await _service.GetUnrealizedGainLossPerInstrument(1, DefaultCurrency.PLN, _day));
-        Assert.Empty(await _service.GetUnrealizedGainLossPerAccount(1, DefaultCurrency.PLN, _day));
+        Assert.Empty(await _service.GetUnrealizedGainLossPerGroup(1, DefaultCurrency.PLN, _day));
     }
 
     private static BondDetails CreateDetails(int id) => new(

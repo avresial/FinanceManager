@@ -71,7 +71,7 @@ public class LiabilitiesTimeSeriesCardCurrencyTests
             var path = request.RequestUri!.AbsolutePath;
             object data = path.Contains("GetLiabilitiesTimeSeries", StringComparison.Ordinal)
                 ? new List<TimeSeriesModel> { new(_start, -325m) }
-                : path.Contains("GetEndLiabilitiesPerAccount", StringComparison.Ordinal)
+                : path.Contains("GetEndLiabilitiesPerPosition", StringComparison.Ordinal)
                 ? debtCurrencies.Select(code => new NameValueResult(code, -1m) { CurrencyCode = code }).ToList()
                 : new List<string> { "USD" };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(data, data.GetType()) });

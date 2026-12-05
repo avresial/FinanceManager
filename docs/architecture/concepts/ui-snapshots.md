@@ -161,10 +161,12 @@ re-implementing the orchestration.
 ## Retiring a stored shape
 
 Change a key's `:vN` segment when its stored model changes shape or meaning, as `nav-menu-cache-v2` did
-when the account list left the nav menu snapshot. Do **not** bump `SnapshotBase.CurrentSchemaVersion`
-for one surface: `DashboardCardVisibilityService` keeps users' hidden-card choices in the same store, so a
-global bump would reset them. Orphaned `ui-snapshot:account-*` keys of the removed account screens are
-left to the browser; they are small and never read again.
+when the account list left the nav menu snapshot, and as the dashboard overview and the assets and
+liabilities distribution keys moved to `:v3` when their account-named fields were renamed (#1174).
+Do **not** bump `SnapshotBase.CurrentSchemaVersion` for one surface: `DashboardCardVisibilityService`
+keeps users' hidden-card choices in the same store, so a global bump would reset them. Orphaned
+`ui-snapshot:account-*` keys of the removed account screens are left to the browser; they are small
+and never read again.
 
 ## Card visibility preferences
 

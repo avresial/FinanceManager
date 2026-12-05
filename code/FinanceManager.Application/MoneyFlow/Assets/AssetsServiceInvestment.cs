@@ -23,7 +23,7 @@ internal class AssetsServiceInvestment(
 
     // Legacy parity: any non-zero holding counts, including an oversold (negative) one. A recorded dividend also counts, so the
     // Assets page stays reachable for an owner who sold everything but still has payouts to review.
-    public async Task<bool> IsAnyAccountWithAssets(int userId) =>
+    public async Task<bool> HasAssets(int userId) =>
         (await transactionRepository.GetHoldingsByUserAsOf(userId, DateOnly.FromDateTime(DateTime.UtcNow))).Count > 0
         || await dividendRepository.HasPayments(userId);
 
@@ -60,9 +60,9 @@ internal class AssetsServiceInvestment(
         return new(GetPerType(values).ToList(), GetPerListing(values).ToList());
     }
 
-    public async IAsyncEnumerable<NameValueResult> GetEndAssetsPerAccount(int userId, Currency currency, DateTime asOfDate)
+    public async IAsyncEnumerable<NameValueResult> GetEndAssetsPerPosition(int userId, Currency currency, DateTime asOfDate)
     {
-        foreach (var row in (await GetEndAssetsDistribution(userId, currency, asOfDate)).PerAccount)
+        foreach (var row in (await GetEndAssetsDistribution(userId, currency, asOfDate)).PerPosition)
             yield return row;
     }
 
@@ -125,7 +125,7 @@ internal class AssetsServiceInvestment(
         return results;
     }
 
-    public async Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerAccount(int userId, Currency currency, DateTime asOfDate)
+    public async Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerGroup(int userId, Currency currency, DateTime asOfDate)
     {
         var result = await GetForUserAsync(userId, currency, asOfDate);
         return result is null ? [] : [result];
@@ -138,10 +138,10 @@ internal class AssetsServiceInvestment(
         // Pooled holdings belong to the owner, not to an account: one aggregate row without an account id.
         return instrumentResults.Count == 0
             ? null
-            : AggregateAccountResult(_investmentsGroupName, instrumentResults, asOfDate);
+            : AggregateGroupResult(_investmentsGroupName, instrumentResults, asOfDate);
     }
 
-    private static UnrealizedGainLossResult AggregateAccountResult(
+    private static UnrealizedGainLossResult AggregateGroupResult(
         string accountName,
         IEnumerable<UnrealizedGainLossInstrumentResult> instrumentResults,
         DateTime asOfDate)

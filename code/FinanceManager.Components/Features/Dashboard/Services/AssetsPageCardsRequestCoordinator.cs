@@ -73,7 +73,7 @@ public class AssetsPageCardsRequestCoordinator(
     {
         var currency = new Currency { Id = context.CurrencyId };
         var types = assetsHttpClient.GetEndAssetsPerType(context.UserId, currency, context.EndDateTime);
-        var accounts = assetsHttpClient.GetEndAssetsPerAccount(context.UserId, currency, context.EndDateTime);
+        var accounts = assetsHttpClient.GetEndAssetsPerPosition(context.UserId, currency, context.EndDateTime);
         await Task.WhenAll(types, accounts);
         return new DistributionCardModel(await types, await accounts);
     }

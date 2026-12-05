@@ -45,9 +45,9 @@ internal class AssetsServiceCurrency(ICashTransactionReader cashTransactionReade
         return new(GetPerType(assets).ToList(), GetPerCurrency(assets, names).ToList());
     }
 
-    public async IAsyncEnumerable<NameValueResult> GetEndAssetsPerAccount(int userId, Currency currency, DateTime asOfDate)
+    public async IAsyncEnumerable<NameValueResult> GetEndAssetsPerPosition(int userId, Currency currency, DateTime asOfDate)
     {
-        foreach (var row in (await GetEndAssetsDistribution(userId, currency, asOfDate)).PerAccount)
+        foreach (var row in (await GetEndAssetsDistribution(userId, currency, asOfDate)).PerPosition)
             yield return row;
     }
 
@@ -57,10 +57,10 @@ internal class AssetsServiceCurrency(ICashTransactionReader cashTransactionReade
             yield return row;
     }
 
-    public async Task<bool> IsAnyAccountWithAssets(int userId) =>
+    public async Task<bool> HasAssets(int userId) =>
         (await cashTransactionReader.GetPositions(userId, DateTime.UtcNow)).Any(p => p.Value > 0m);
 
-    public Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerAccount(int userId, Currency currency, DateTime asOfDate) =>
+    public Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerGroup(int userId, Currency currency, DateTime asOfDate) =>
         Task.FromResult(new List<UnrealizedGainLossResult>());
 
     public Task<List<UnrealizedGainLossInstrumentResult>> GetUnrealizedGainLossPerInstrument(int userId, Currency currency, DateTime asOfDate) =>

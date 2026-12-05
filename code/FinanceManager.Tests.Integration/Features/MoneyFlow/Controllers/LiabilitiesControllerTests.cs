@@ -51,23 +51,23 @@ public class LiabilitiesControllerTests(OptionsProvider optionsProvider) : Contr
     }
 
     [Fact]
-    public async Task IsAnyAccountWithLiabilities_ReturnsTrue()
+    public async Task HasLiabilities_ReturnsTrue()
     {
         await SeedCashEntries();
         Authorize("TestUser", 1, UserRole.User);
 
-        var result = await new LiabilitiesHttpClient(Client).IsAnyAccountWithLiabilities(1);
+        var result = await new LiabilitiesHttpClient(Client).HasLiabilities(1);
 
         Assert.True(result);
     }
 
     [Fact]
-    public async Task GetEndLiabilitiesPerAccount_ReturnsList()
+    public async Task GetEndLiabilitiesPerPosition_ReturnsList()
     {
         await SeedCashEntries();
         Authorize("TestUser", 1, UserRole.User);
 
-        var result = await new LiabilitiesHttpClient(Client).GetEndLiabilitiesPerAccount(1, _nowUtc.AddDays(-1), _nowUtc)
+        var result = await new LiabilitiesHttpClient(Client).GetEndLiabilitiesPerPosition(1, _nowUtc.AddDays(-1), _nowUtc)
             .ToListAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
@@ -106,11 +106,11 @@ public class LiabilitiesControllerTests(OptionsProvider optionsProvider) : Contr
     }
 
     [Fact]
-    public async Task GetEndLiabilitiesPerAccount_ForOtherUser_ReturnsForbidden()
+    public async Task GetEndLiabilitiesPerPosition_ForOtherUser_ReturnsForbidden()
     {
         Authorize("TestUser", 1, UserRole.User);
 
-        var response = await Client.GetAsync($"api/Liabilities/GetEndLiabilitiesPerAccount/2/{_nowUtc.AddDays(-2):O}/{_nowUtc:O}", TestContext.Current.CancellationToken);
+        var response = await Client.GetAsync($"api/Liabilities/GetEndLiabilitiesPerPosition/2/{_nowUtc.AddDays(-2):O}/{_nowUtc:O}", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }

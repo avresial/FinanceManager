@@ -7,19 +7,19 @@ namespace FinanceManager.Domain.MoneyFlow.Services;
 
 public interface IAssetsService
 {
-    Task<bool> IsAnyAccountWithAssets(int userId);
-    IAsyncEnumerable<NameValueResult> GetEndAssetsPerAccount(int userId, Currency currency, DateTime asOfDate);
+    Task<bool> HasAssets(int userId);
+    IAsyncEnumerable<NameValueResult> GetEndAssetsPerPosition(int userId, Currency currency, DateTime asOfDate);
     IAsyncEnumerable<NameValueResult> GetEndAssetsPerType(int userId, Currency currency, DateTime asOfDate);
     /// <summary>Composes both projections sequentially. Implementations can share operation-local inputs.</summary>
     async Task<AssetsDistributionResult> GetEndAssetsDistribution(
         int userId, Currency currency, DateTime asOfDate, CancellationToken cancellationToken = default)
     {
         var perType = await GetEndAssetsPerType(userId, currency, asOfDate).ToListAsync(cancellationToken);
-        var perAccount = await GetEndAssetsPerAccount(userId, currency, asOfDate).ToListAsync(cancellationToken);
-        return new(perType, perAccount);
+        var perPosition = await GetEndAssetsPerPosition(userId, currency, asOfDate).ToListAsync(cancellationToken);
+        return new(perType, perPosition);
     }
     Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end);
     Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end, InvestmentType investmentType);
-    Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerAccount(int userId, Currency currency, DateTime asOfDate);
+    Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerGroup(int userId, Currency currency, DateTime asOfDate);
     Task<List<UnrealizedGainLossInstrumentResult>> GetUnrealizedGainLossPerInstrument(int userId, Currency currency, DateTime asOfDate);
 }

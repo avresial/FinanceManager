@@ -128,7 +128,7 @@ public partial class AddCurrencyEntry : ComponentBase
             }
             if (_errors.Length == 0)
             {
-                _ = TransactionDataSynchronizationService.AccountChanged();
+                _ = TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
                 await ActionCompleted.InvokeAsync();
             }
         }

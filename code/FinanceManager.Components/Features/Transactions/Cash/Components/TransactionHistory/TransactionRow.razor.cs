@@ -112,7 +112,7 @@ public partial class TransactionRow
             return;
         }
 
-        await TransactionDataSynchronizationService.AccountChanged();
+        await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
         await InvokeAsync(StateHasChanged);
     }
 }

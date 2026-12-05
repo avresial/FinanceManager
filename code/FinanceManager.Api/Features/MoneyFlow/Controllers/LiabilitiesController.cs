@@ -13,15 +13,15 @@ namespace FinanceManager.Api.Features.MoneyFlow.Controllers;
 [Tags("Financial Analysis")]
 public class LiabilitiesController(ILiabilitiesService liabilitiesService) : ControllerBase
 {
-    [HttpGet("IsAnyAccountWithLiabilities/{userId:int}")]
+    [HttpGet("HasLiabilities/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
-    public async Task<IActionResult> IsAnyAccountWithLiabilities(int userId, CancellationToken cancellationToken = default) =>
-        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await liabilitiesService.IsAnyAccountWithLiabilities(userId)) : Forbid();
+    public async Task<IActionResult> HasLiabilities(int userId, CancellationToken cancellationToken = default) =>
+        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await liabilitiesService.HasLiabilities(userId)) : Forbid();
 
-    [HttpGet("GetEndLiabilitiesPerAccount/{userId:int}/{start:DateTime}/{end:DateTime}")]
+    [HttpGet("GetEndLiabilitiesPerPosition/{userId:int}/{start:DateTime}/{end:DateTime}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<NameValueResult>))]
-    public async Task<IActionResult> GetEndLiabilitiesPerAccount(int userId, DateTime start, DateTime end, CancellationToken cancellationToken = default) =>
-        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await liabilitiesService.GetEndLiabilitiesPerAccount(userId, start, end).ToListAsync(cancellationToken)) : Forbid();
+    public async Task<IActionResult> GetEndLiabilitiesPerPosition(int userId, DateTime start, DateTime end, CancellationToken cancellationToken = default) =>
+        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await liabilitiesService.GetEndLiabilitiesPerPosition(userId, start, end).ToListAsync(cancellationToken)) : Forbid();
 
     [HttpGet("GetEndLiabilitiesPerType/{userId:int}/{start:DateTime}/{end:DateTime}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<NameValueResult>))]

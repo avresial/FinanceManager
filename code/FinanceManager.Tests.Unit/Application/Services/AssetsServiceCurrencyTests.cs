@@ -28,19 +28,19 @@ public class AssetsServiceCurrencyTests
     }
 
     [Fact]
-    public async Task IsAnyAccountWithAssets_IsTrue_WhenACurrencyNetsPositive()
+    public async Task HasAssets_IsTrue_WhenACurrencyNetsPositive()
     {
         _ledger.Add(_plnId, DateTime.UtcNow.AddDays(-1), 10m);
 
-        Assert.True(await _service.IsAnyAccountWithAssets(1));
+        Assert.True(await _service.HasAssets(1));
     }
 
     [Fact]
-    public async Task IsAnyAccountWithAssets_IsFalse_WhenTheOnlyBalanceIsNegative()
+    public async Task HasAssets_IsFalse_WhenTheOnlyBalanceIsNegative()
     {
         _ledger.Add(_plnId, DateTime.UtcNow.AddDays(-1), -10m);
 
-        Assert.False(await _service.IsAnyAccountWithAssets(1));
+        Assert.False(await _service.HasAssets(1));
     }
 
     [Fact]
@@ -50,9 +50,9 @@ public class AssetsServiceCurrencyTests
 
         var distribution = await _service.GetEndAssetsDistribution(1, _pln, _end, TestContext.Current.CancellationToken);
 
-        Assert.Equal([("PLN", 15m), ("EUR", 7m)], distribution.PerAccount.Select(x => (x.Name, x.Value)));
+        Assert.Equal([("PLN", 15m), ("EUR", 7m)], distribution.PerPosition.Select(x => (x.Name, x.Value)));
         // Each balance stays in its own currency, which the row carries.
-        Assert.Equal([("Cash", "PLN"), ("Cash", "EUR")], distribution.PerAccount.Select(x => (x.Kind, x.CurrencyCode)));
+        Assert.Equal([("Cash", "PLN"), ("Cash", "EUR")], distribution.PerPosition.Select(x => (x.Kind, x.CurrencyCode)));
         var total = Assert.Single(distribution.PerType);
         Assert.Equal(("Cash", 22m), (total.Name, total.Value));
     }
@@ -64,7 +64,7 @@ public class AssetsServiceCurrencyTests
 
         var distribution = await _service.GetEndAssetsDistribution(1, _pln, _end, TestContext.Current.CancellationToken);
 
-        Assert.Equal(70m, Assert.Single(distribution.PerAccount).Value);
+        Assert.Equal(70m, Assert.Single(distribution.PerPosition).Value);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public class AssetsServiceCurrencyTests
 
         var distribution = await _service.GetEndAssetsDistribution(1, _pln, _end, TestContext.Current.CancellationToken);
 
-        Assert.Equal("PLN", Assert.Single(distribution.PerAccount).Name);
+        Assert.Equal("PLN", Assert.Single(distribution.PerPosition).Name);
         Assert.Equal(40m, Assert.Single(distribution.PerType).Value);
     }
 
@@ -85,18 +85,18 @@ public class AssetsServiceCurrencyTests
 
         var distribution = await _service.GetEndAssetsDistribution(1, _pln, _end, TestContext.Current.CancellationToken);
 
-        Assert.Equal("Currency 77", Assert.Single(distribution.PerAccount).Name);
+        Assert.Equal("Currency 77", Assert.Single(distribution.PerPosition).Name);
     }
 
     [Fact]
-    public async Task GetEndAssetsPerAccountAndPerType_MatchTheDistribution()
+    public async Task GetEndAssetsPerPositionAndPerType_MatchTheDistribution()
     {
         _ledger.Add(_plnId, _end.AddDays(-1), 15m);
 
-        var perAccount = await _service.GetEndAssetsPerAccount(1, _pln, _end).ToListAsync(TestContext.Current.CancellationToken);
+        var perPosition = await _service.GetEndAssetsPerPosition(1, _pln, _end).ToListAsync(TestContext.Current.CancellationToken);
         var perType = await _service.GetEndAssetsPerType(1, _pln, _end).ToListAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(("PLN", 15m), (perAccount[0].Name, perAccount[0].Value));
+        Assert.Equal(("PLN", 15m), (perPosition[0].Name, perPosition[0].Value));
         Assert.Equal(("Cash", 15m), (perType[0].Name, perType[0].Value));
     }
 

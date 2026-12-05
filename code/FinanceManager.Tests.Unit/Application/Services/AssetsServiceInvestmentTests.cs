@@ -45,7 +45,7 @@ public class AssetsServiceInvestmentTests
     }
 
     [Fact]
-    public async Task IsAnyAccountWithAssets_CountsAnyNonZeroPooledHolding_IncludingGuestUsers()
+    public async Task HasAssets_CountsAnyNonZeroPooledHolding_IncludingGuestUsers()
     {
         var transactions = new Mock<IInvestmentTransactionRepository>();
         transactions.Setup(x => x.GetHoldingsByUserAsOf(4, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
@@ -53,12 +53,12 @@ public class AssetsServiceInvestmentTests
             .ReturnsAsync([new FinanceManager.Domain.Transactions.Investments.Dtos.InvestmentHolding(1, "CSPX", "XLON", AssetType.ETF, -1m)]);
         var service = CreateService(new Mock<IInvestmentValuationService>(), transactions);
 
-        Assert.True(await service.IsAnyAccountWithAssets(-3));
-        Assert.False(await service.IsAnyAccountWithAssets(4));
+        Assert.True(await service.HasAssets(-3));
+        Assert.False(await service.HasAssets(4));
     }
 
     [Fact]
-    public async Task IsAnyAccountWithAssets_IsTrueForAnOwnerWithOnlyRecordedDividends()
+    public async Task HasAssets_IsTrueForAnOwnerWithOnlyRecordedDividends()
     {
         var transactions = new Mock<IInvestmentTransactionRepository>();
         transactions.Setup(x => x.GetHoldingsByUserAsOf(It.IsAny<long>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
@@ -66,8 +66,8 @@ public class AssetsServiceInvestmentTests
         dividends.Setup(x => x.HasPayments(-5, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var service = CreateService(new Mock<IInvestmentValuationService>(), transactions, dividends.Object);
 
-        Assert.True(await service.IsAnyAccountWithAssets(-5));
-        Assert.False(await service.IsAnyAccountWithAssets(6));
+        Assert.True(await service.HasAssets(-5));
+        Assert.False(await service.HasAssets(6));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public class AssetsServiceInvestmentTests
     }
 
     [Fact]
-    public async Task GetUnrealizedGainLossPerAccount_PreservesRemainingBuyCostAfterListingCurrencyEnrichment()
+    public async Task GetUnrealizedGainLossPerGroup_PreservesRemainingBuyCostAfterListingCurrencyEnrichment()
     {
         var transactionRepository = new Mock<IInvestmentTransactionRepository>();
         var exchangeService = new Mock<ICurrencyExchangeService>();
@@ -147,15 +147,15 @@ public class AssetsServiceInvestmentTests
             new InvestmentCapitalSeriesService(transactionRepository.Object, exchangeService.Object),
             Mock.Of<IDividendPaymentRepository>());
 
-        var result = Assert.Single(await service.GetUnrealizedGainLossPerAccount(1, DefaultCurrency.PLN, DateTime.UtcNow));
+        var result = Assert.Single(await service.GetUnrealizedGainLossPerGroup(1, DefaultCurrency.PLN, DateTime.UtcNow));
 
-        Assert.Equal("Investments", result.AccountName);
+        Assert.Equal("Investments", result.GroupName);
         Assert.Equal(2040m, result.CostBasis);
         Assert.Equal(2500m, result.CurrentValue);
         Assert.Equal(460m, result.UnrealizedGainLoss);
 
         listing.TradingCurrency = "EUR";
-        var enrichedResult = Assert.Single(await service.GetUnrealizedGainLossPerAccount(1, DefaultCurrency.PLN, DateTime.UtcNow));
+        var enrichedResult = Assert.Single(await service.GetUnrealizedGainLossPerGroup(1, DefaultCurrency.PLN, DateTime.UtcNow));
 
         Assert.Equal(result.CostBasis, enrichedResult.CostBasis);
         Assert.Equal(result.CurrentValue, enrichedResult.CurrentValue);
@@ -217,12 +217,12 @@ public class AssetsServiceInvestmentTests
             new InvestmentCapitalSeriesService(transactionRepository.Object, Mock.Of<ICurrencyExchangeService>()), Mock.Of<IDividendPaymentRepository>());
 
         Assert.Empty(await service.GetUnrealizedGainLossPerInstrument(0, DefaultCurrency.PLN, DateTime.UtcNow));
-        Assert.Empty(await service.GetUnrealizedGainLossPerAccount(0, DefaultCurrency.PLN, DateTime.UtcNow));
+        Assert.Empty(await service.GetUnrealizedGainLossPerGroup(0, DefaultCurrency.PLN, DateTime.UtcNow));
         transactionRepository.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task GetUnrealizedGainLossPerAccount_FallsBackToAsOfRate_WhenTradeDateRateMissing()
+    public async Task GetUnrealizedGainLossPerGroup_FallsBackToAsOfRate_WhenTradeDateRateMissing()
     {
         var transactionRepository = new Mock<IInvestmentTransactionRepository>();
         var exchangeService = new Mock<ICurrencyExchangeService>();
@@ -263,7 +263,7 @@ public class AssetsServiceInvestmentTests
             new InvestmentCapitalSeriesService(transactionRepository.Object, exchangeService.Object),
             Mock.Of<IDividendPaymentRepository>());
 
-        var result = Assert.Single(await service.GetUnrealizedGainLossPerAccount(1, DefaultCurrency.PLN, asOfDate));
+        var result = Assert.Single(await service.GetUnrealizedGainLossPerGroup(1, DefaultCurrency.PLN, asOfDate));
 
         // Capital value falls back to the as-of rate (10 * 100 * 4) instead of collapsing to zero,
         // so gain/loss is a real figure: 5000 current value - 4000 capital value = 1000.

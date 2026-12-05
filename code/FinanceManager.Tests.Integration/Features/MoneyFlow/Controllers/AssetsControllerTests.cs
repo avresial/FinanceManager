@@ -75,23 +75,23 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
     }
 
     [Fact]
-    public async Task IsAnyAccountWithAssets_ReturnsTrue()
+    public async Task HasAssets_ReturnsTrue()
     {
         await SeedCashEntries();
         Authorize("TestUser", 1, UserRole.User);
 
-        var result = await new AssetsHttpClient(Client).IsAnyAccountWithAssets(1);
+        var result = await new AssetsHttpClient(Client).HasAssets(1);
 
         Assert.True(result);
     }
 
     [Fact]
-    public async Task GetEndAssetsPerAccount_ReturnsList()
+    public async Task GetEndAssetsPerPosition_ReturnsList()
     {
         await SeedCashEntries();
         Authorize("TestUser", 1, UserRole.User);
 
-        var result = await new AssetsHttpClient(Client).GetEndAssetsPerAccount(1, DefaultCurrency.USD, _nowUtc);
+        var result = await new AssetsHttpClient(Client).GetEndAssetsPerPosition(1, DefaultCurrency.USD, _nowUtc);
 
         Assert.NotNull(result);
         Assert.Single(result);
@@ -313,24 +313,41 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
     }
 
     [Fact]
-    public async Task GetUnrealizedGainLossPerAccount_PoolsTheOwnerTradesIntoOneRow()
+    public async Task GetUnrealizedGainLossPerGroup_PoolsTheOwnerTradesIntoOneRow()
     {
         await SeedPooledInvestments();
         Authorize("TestUser", 7, UserRole.User);
 
         var response = await Client.GetAsync(
-            $"api/Assets/GetUnrealizedGainLossPerAccount/7/{DefaultCurrency.USD.Id}/{_nowUtc:O}",
+            $"api/Assets/GetUnrealizedGainLossPerGroup/7/{DefaultCurrency.USD.Id}/{_nowUtc:O}",
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<List<UnrealizedGainLossResult>>(TestContext.Current.CancellationToken);
         var row = Assert.Single(result!);
-        Assert.Equal("Investments", row.AccountName);
+        Assert.Equal("Investments", row.GroupName);
         Assert.Equal(1200m, row.CostBasis);
         Assert.Equal(1440m, row.CurrentValue);
         Assert.Equal(240m, row.UnrealizedGainLoss);
         Assert.Equal(20m, row.UnrealizedGainLossPercent);
         Assert.Equal(0, row.ExcludedInstrumentsCount);
+    }
+
+    [Fact]
+    public async Task UnrealizedGainLossRows_SerializeTheirGroupName()
+    {
+        await SeedPooledInvestments();
+        Authorize("TestUser", 7, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        var suffix = $"7/{DefaultCurrency.USD.Id}/{_nowUtc:O}";
+
+        var perGroup = await Client.GetStringAsync($"api/Assets/GetUnrealizedGainLossPerGroup/{suffix}", ct);
+        var perInstrument = await Client.GetStringAsync($"api/Assets/GetUnrealizedGainLossPerInstrument/{suffix}", ct);
+
+        Assert.Contains("\"groupName\":\"Investments\"", perGroup);
+        Assert.Contains("\"groupName\":\"Investments\"", perInstrument);
+        Assert.DoesNotContain("accountName", perGroup, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("accountName", perInstrument, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -346,7 +363,7 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<List<UnrealizedGainLossInstrumentResult>>(TestContext.Current.CancellationToken);
         var row = Assert.Single(result!);
-        Assert.Equal("Investments", row.AccountName);
+        Assert.Equal("Investments", row.GroupName);
         Assert.Equal("CSPX", row.InstrumentName);
         Assert.Equal(12m, row.Quantity);
         Assert.Equal(1200m, row.CostBasis);
@@ -368,21 +385,21 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         Authorize("TestUser", 8, UserRole.User);
 
-        var perAccount = await Client.GetFromJsonAsync<List<UnrealizedGainLossResult>>(
-            $"api/Assets/GetUnrealizedGainLossPerAccount/8/{DefaultCurrency.PLN.Id}/{_nowUtc:O}",
+        var perPosition = await Client.GetFromJsonAsync<List<UnrealizedGainLossResult>>(
+            $"api/Assets/GetUnrealizedGainLossPerGroup/8/{DefaultCurrency.PLN.Id}/{_nowUtc:O}",
             TestContext.Current.CancellationToken);
         var perInstrument = await Client.GetFromJsonAsync<List<UnrealizedGainLossInstrumentResult>>(
             $"api/Assets/GetUnrealizedGainLossPerInstrument/8/{DefaultCurrency.PLN.Id}/{_nowUtc:O}",
             TestContext.Current.CancellationToken);
 
-        var accountRow = Assert.Single(perAccount!);
-        Assert.Equal("Bonds", accountRow.AccountName);
-        Assert.Equal(12001.20m, accountRow.CurrentValue);
-        Assert.Equal(0, accountRow.ExcludedInstrumentsCount);
+        var groupRow = Assert.Single(perPosition!);
+        Assert.Equal("Bonds", groupRow.GroupName);
+        Assert.Equal(12001.20m, groupRow.CurrentValue);
+        Assert.Equal(0, groupRow.ExcludedInstrumentsCount);
 
         // Both entries hold the same bond, so they pool into one instrument.
         var instrumentRow = Assert.Single(perInstrument!);
-        Assert.Equal(accountRow.CurrentValue, instrumentRow.CurrentValue);
+        Assert.Equal(groupRow.CurrentValue, instrumentRow.CurrentValue);
     }
 
     [Fact]
@@ -516,8 +533,8 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
 
     public static TheoryData<Func<DateTime, string>> OtherUserAssetEndpointUrls => new()
     {
-        now => "api/Assets/IsAnyAccountWithAssets/2",
-        now => $"api/Assets/GetEndAssetsPerAccount/2/{DefaultCurrency.USD.Id}/{now:O}",
+        now => "api/Assets/HasAssets/2",
+        now => $"api/Assets/GetEndAssetsPerPosition/2/{DefaultCurrency.USD.Id}/{now:O}",
         now => $"api/Assets/GetEndAssetsPerType/2/{DefaultCurrency.USD.Id}/{now:O}",
         now => $"api/Assets/GetAssetsTimeSeries/2/{DefaultCurrency.USD.Id}/{now.AddDays(-2):O}/{now:O}",
         now => $"api/Assets/GetAssetsTimeSeries/2/{DefaultCurrency.USD.Id}/{now.AddDays(-2):O}/{now:O}/{InvestmentType.Stock}",
@@ -526,7 +543,7 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
         now => $"api/Assets/GetReturnAttribution/2/{DefaultCurrency.USD.Id}/{now.AddDays(-2):O}/{now:O}",
         now => $"api/Assets/GetInvestmentPaycheckEstimate/2/{DefaultCurrency.USD.Id}/{now:O}",
         now => $"api/Assets/GetFeeDragAnalysis/2/{DefaultCurrency.USD.Id}/{now:O}",
-        now => $"api/Assets/GetUnrealizedGainLossPerAccount/2/{DefaultCurrency.USD.Id}/{now:O}",
+        now => $"api/Assets/GetUnrealizedGainLossPerGroup/2/{DefaultCurrency.USD.Id}/{now:O}",
         now => $"api/Assets/GetUnrealizedGainLossPerInstrument/2/{DefaultCurrency.USD.Id}/{now:O}",
     };
 

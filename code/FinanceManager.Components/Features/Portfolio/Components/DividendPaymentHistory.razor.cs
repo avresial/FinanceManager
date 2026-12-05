@@ -21,7 +21,7 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
     [Inject] public required ISnackbar Snackbar { get; set; }
     [Inject] public required IDialogService DialogService { get; set; }
     // Publishes that holdings or dividends changed, so the navigation menu re-evaluates its cached "Assets" link.
-    [Inject] public required TransactionDataSynchronizationService AccountDataSynchronization { get; set; }
+    [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
     private const int _historyPageSize = 20;
     private readonly RefreshVersionGate _historyGate = new();
     private CancellationTokenSource _lifetime = new();
@@ -155,7 +155,7 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
         _editVisible = false;
         _editingPayment = null;
         _focusRecordButton = true;
-        await AccountDataSynchronization.AccountChanged();
+        await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
         await ReloadHistoryAsync();
     }
 
@@ -173,7 +173,7 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
             await DividendPaymentHttpClient.DeleteAsync(payment.Id, ct);
             if (ct.IsCancellationRequested) return;
             Snackbar.Add("Dividend removed.", Severity.Success);
-            await AccountDataSynchronization.AccountChanged();
+            await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
             await ReloadHistoryAsync();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }

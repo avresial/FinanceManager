@@ -38,9 +38,9 @@ public partial class DistributionCardView
     [Parameter] public EventCallback OnRetry { get; set; }
     [Parameter] public string CurrencyShortName { get; set; } = "PLN";
     [Parameter] public List<NameValueResult> TypeData { get; set; } = [];
-    [Parameter] public List<NameValueResult> AccountData { get; set; } = [];
+    [Parameter] public List<NameValueResult> DetailData { get; set; } = [];
 
-    /// <summary>Shows the Type/Account toggle. Off for cards with a single grouping, such as expenses by label.</summary>
+    /// <summary>Shows the Type/Breakdown toggle. Off for cards with a single grouping, such as expenses by label.</summary>
     [Parameter] public bool ShowViewToggle { get; set; } = true;
     [Parameter] public string DetailViewLabel { get; set; } = "Breakdown";
 
@@ -75,10 +75,10 @@ public partial class DistributionCardView
 
     private void BuildSlices()
     {
-        var data = IsDetailView ? AccountData : TypeData;
+        var data = IsDetailView ? DetailData : TypeData;
         _mixedCurrencies = IsDetailView
             && data.Where(x => x.Value > 0).Select(x => (x.CurrencyCode ?? CurrencyShortName).ToUpperInvariant()).Distinct().Skip(1).Any();
-        _foreignCodes = [.. AccountData
+        _foreignCodes = [.. DetailData
             .Where(x => x.Value > 0 && !IsOwnCurrency(x.CurrencyCode))
             .Select(x => x.CurrencyCode!.ToUpperInvariant())
             .Distinct()

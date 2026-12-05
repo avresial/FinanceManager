@@ -118,7 +118,7 @@ public partial class AddBondEntry : ComponentBase
             }
             if (_errors.Length == 0)
             {
-                _ = TransactionDataSynchronizationService.AccountChanged();
+                _ = TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
                 await ActionCompleted.InvokeAsync();
             }
         }

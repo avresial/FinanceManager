@@ -241,9 +241,9 @@ public partial class Dashboard : ComponentBase
         _overview = overview;
         NetCashFlowModel = overview is null ? null : new(overview.NetCashFlowSeries);
         ClosingBalanceModel = overview is null ? null : new(overview.ClosingBalanceSeries);
-        LiabilitiesModel = overview is null ? null : new(overview.LiabilitiesPerType, overview.LiabilitiesPerAccount);
+        LiabilitiesModel = overview is null ? null : new(overview.LiabilitiesPerType, overview.LiabilitiesPerPosition);
         LabelsModel = overview is null ? null : new(overview.LabelsValue);
-        AssetsModel = overview is null ? null : new(overview.AssetsPerType, overview.AssetsPerAccount);
+        AssetsModel = overview is null ? null : new(overview.AssetsPerType, overview.AssetsPerPosition);
         ExpenseModel = overview is null ? null : new(overview.ExpenseDistribution);
     }
 
@@ -263,6 +263,6 @@ public partial class Dashboard : ComponentBase
     // Per-user key with no date component, so a single snapshot per user is overwritten each save.
     // The key is currency-scoped so a snapshot saved before a preferred-currency change is never
     // painted with the new currency's labels.
-    private static string BuildSnapshotKey(int userId, int currencyId) => $"dashboard-overview:v2:{userId}:{currencyId}";
+    private static string BuildSnapshotKey(int userId, int currencyId) => $"dashboard-overview:v3:{userId}:{currencyId}";
 
 }

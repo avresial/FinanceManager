@@ -6,9 +6,9 @@ using FinanceManager.Domain.Transactions.Shared.Repositories;
 
 namespace FinanceManager.Application.Identity.Users;
 
-public class UserPlanVerifier(ITransactionEntryRepository<CashEntry> currencyAccountEntryRepository,
+public class UserPlanVerifier(ITransactionEntryRepository<CashEntry> cashEntryRepository,
     IInvestmentTransactionRepository investmentTransactionRepository,
-    ITransactionEntryRepository<BondEntry> bondAccountEntryRepository,
+    ITransactionEntryRepository<BondEntry> bondEntryRepository,
     IUserRepository userRepository) : IUserPlanVerifier
 {
     public async Task<int> GetUsedRecordsCapacity(int userId)
@@ -23,8 +23,8 @@ public class UserPlanVerifier(ITransactionEntryRepository<CashEntry> currencyAcc
 
         // Used capacity is every record the user owns, summed across all account types — currency,
         // investment (transactions) and bond.
-        var currencyCounts = await currencyAccountEntryRepository.GetEntriesCountPerUser(userIds);
-        var bondCounts = await bondAccountEntryRepository.GetEntriesCountPerUser(userIds);
+        var currencyCounts = await cashEntryRepository.GetEntriesCountPerUser(userIds);
+        var bondCounts = await bondEntryRepository.GetEntriesCountPerUser(userIds);
 
         var investmentCounts = await investmentTransactionRepository.GetCountPerUser(userIds);
 

@@ -46,7 +46,7 @@ public class NavMenuStateCacheService(
     {
         try
         {
-            return await assetsHttpClient.IsAnyAccountWithAssets(userId);
+            return await assetsHttpClient.HasAssets(userId);
         }
         catch (Exception ex)
         {
@@ -59,7 +59,7 @@ public class NavMenuStateCacheService(
     {
         try
         {
-            return await liabilitiesHttpClient.IsAnyAccountWithLiabilities(userId);
+            return await liabilitiesHttpClient.HasLiabilities(userId);
         }
         catch (Exception ex)
         {

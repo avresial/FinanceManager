@@ -43,10 +43,10 @@ public class DashboardQueryService(
             NetCashFlowSeries = overview.NetCashFlowSeries,
             ClosingBalanceSeries = overview.ClosingBalanceSeries,
             LiabilitiesPerType = overview.LiabilitiesPerType,
-            LiabilitiesPerAccount = overview.LiabilitiesPerAccount,
+            LiabilitiesPerPosition = overview.LiabilitiesPerPosition,
             LabelsValue = overview.LabelsValue,
             AssetsPerType = assets.PerType,
-            AssetsPerAccount = assets.PerAccount,
+            AssetsPerPosition = assets.PerPosition,
             ExpenseDistribution = overview.ExpenseDistribution,
         };
     }
@@ -61,7 +61,7 @@ public class DashboardQueryService(
         var netCashFlow = await balanceService.GetNetCashFlow(userId, currency, start, end);
         var closingBalance = await balanceService.GetClosingBalance(userId, currency, start, end);
         var liabilitiesPerType = await liabilitiesService.GetEndLiabilitiesPerType(userId, start, end).ToListAsync(cancellationToken);
-        var liabilitiesPerAccount = await liabilitiesService.GetEndLiabilitiesPerAccount(userId, start, end).ToListAsync(cancellationToken);
+        var liabilitiesPerPosition = await liabilitiesService.GetEndLiabilitiesPerPosition(userId, start, end).ToListAsync(cancellationToken);
         var labelsValue = await labelsValueService.GetLabelsValue(userId, start, end);
         var assets = await assetsService.GetEndAssetsDistribution(userId, currency, end, cancellationToken);
         var expenseDistribution = await expenseDistributionService.GetExpenseDistribution(userId, currency, start, end);
@@ -76,10 +76,10 @@ public class DashboardQueryService(
             NetCashFlowSeries = netCashFlow,
             ClosingBalanceSeries = closingBalance,
             LiabilitiesPerType = liabilitiesPerType,
-            LiabilitiesPerAccount = liabilitiesPerAccount,
+            LiabilitiesPerPosition = liabilitiesPerPosition,
             LabelsValue = labelsValue,
             AssetsPerType = assets.PerType,
-            AssetsPerAccount = assets.PerAccount,
+            AssetsPerPosition = assets.PerPosition,
             ExpenseDistribution = expenseDistribution,
         };
     }

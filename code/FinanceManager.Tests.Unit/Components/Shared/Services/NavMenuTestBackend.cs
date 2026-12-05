@@ -34,8 +34,8 @@ public sealed class NavMenuTestBackend(bool hasAssets = false, bool hasLiabiliti
     {
         var path = request.RequestUri!.PathAndQuery.TrimStart('/');
         Requests.Add(path);
-        if (path.StartsWith("api/Assets/IsAnyAccountWithAssets/", StringComparison.Ordinal)) return Json(HasAssets);
-        if (path.StartsWith("api/Liabilities/IsAnyAccountWithLiabilities/", StringComparison.Ordinal)) return Json(HasLiabilities);
+        if (path.StartsWith("api/Assets/HasAssets/", StringComparison.Ordinal)) return Json(HasAssets);
+        if (path.StartsWith("api/Liabilities/HasLiabilities/", StringComparison.Ordinal)) return Json(HasLiabilities);
         if (path.StartsWith("api/TransactionLog/Exists/", StringComparison.Ordinal))
         {
             if (failTransactions) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));

@@ -22,9 +22,6 @@ public static class ApiAuthenticationHelper
         int.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var authenticatedUserId) &&
         authenticatedUserId == userId;
 
-    public static bool IsAccountOwner(ClaimsPrincipal user, int accountUserId) =>
-        IsAuthenticatedUser(user, accountUserId);
-
     public static bool IsAdmin(ClaimsPrincipal user) =>
         user.IsInRole("Admin");
 

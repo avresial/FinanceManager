@@ -98,7 +98,7 @@ public sealed class LiabilitiesSnapshotStore(ISnapshotRefreshCoordinator coordin
             ClaimedVersion = claimedVersion,
 
             ToModel = snapshot => snapshot.UserId == userId && snapshot.CurrencyId == currencyId
-                ? new DistributionCardModel(snapshot.TypeData, snapshot.AccountData)
+                ? new DistributionCardModel(snapshot.TypeData, snapshot.DetailData)
                 : null,
             FetchAsync = fetchAsync,
             ToSnapshot = model => new LiabilitiesDistributionSnapshot
@@ -108,7 +108,7 @@ public sealed class LiabilitiesSnapshotStore(ISnapshotRefreshCoordinator coordin
                 StartDate = start,
                 EndDate = end,
                 TypeData = model.TypeData,
-                AccountData = model.AccountData,
+                DetailData = model.DetailData,
             },
             OnSnapshotPainted = onSnapshotPainted,
             OnSnapshotMissing = onSnapshotMissing,
@@ -118,5 +118,5 @@ public sealed class LiabilitiesSnapshotStore(ISnapshotRefreshCoordinator coordin
     // Per-user keys with no date component, so a single snapshot per surface is overwritten on each save.
     // Currency-scoped so a snapshot saved before a preferred-currency change is never painted with new labels.
     private static string BuildTimeSeriesKey(int userId, string currency) => $"liabilities-timeseries:{userId}:{currency}";
-    private static string BuildDistributionKey(int userId, int currencyId) => $"liabilities-distribution:v2:{userId}:{currencyId}";
+    private static string BuildDistributionKey(int userId, int currencyId) => $"liabilities-distribution:v3:{userId}:{currencyId}";
 }

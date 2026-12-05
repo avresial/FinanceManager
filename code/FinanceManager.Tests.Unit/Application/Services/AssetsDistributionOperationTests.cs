@@ -49,7 +49,7 @@ public class AssetsDistributionOperationTests
         var liabilities = new Mock<ILiabilitiesService>();
         liabilities.Setup(x => x.GetEndLiabilitiesPerType(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
             .Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
-        liabilities.Setup(x => x.GetEndLiabilitiesPerAccount(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+        liabilities.Setup(x => x.GetEndLiabilitiesPerPosition(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
             .Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
         _dashboard = new DashboardQueryService(netWorth.Object, Mock.Of<ILabelsValueService>(),
             Mock.Of<IBalanceService>(), new AssetsService([_investment]), liabilities.Object,
@@ -77,7 +77,7 @@ public class AssetsDistributionOperationTests
 
         var type = Assert.Single(result.AssetsPerType);
         Assert.Equal(("Stock", 160m), (type.Name, type.Value));
-        var row = Assert.Single(result.AssetsPerAccount);
+        var row = Assert.Single(result.AssetsPerPosition);
         Assert.Equal(("CSPX", 200m, "Stock", null), (row.Name, row.Value, row.Kind, row.CurrencyCode));
         _valuation.Verify(x => x.GetUserHoldingValuesAsync(1, DefaultCurrency.PLN, _asOf, It.IsAny<CancellationToken>()), Times.Once);
         // The holdings are read once, inside the valuation: naming the rows needs no second pass over the trades.
@@ -98,7 +98,7 @@ public class AssetsDistributionOperationTests
             Assert.Equal(positive - negative, Assert.Single(result.AssetsPerType).Value);
         else
             Assert.Empty(result.AssetsPerType);
-        Assert.Equal(new[] { ("AAA", (decimal)positive - 10), ("CCC", 10m) }, result.AssetsPerAccount.Select(x => (x.Name, x.Value)));
+        Assert.Equal(new[] { ("AAA", (decimal)positive - 10), ("CCC", 10m) }, result.AssetsPerPosition.Select(x => (x.Name, x.Value)));
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public class AssetsDistributionOperationTests
 
         var result = await Refresh();
 
-        Assert.Equal(["CSPX (XLON)", "CSPX (XAMS)", "VWRL"], result.AssetsPerAccount.Select(x => x.Name));
+        Assert.Equal(["CSPX (XLON)", "CSPX (XAMS)", "VWRL"], result.AssetsPerPosition.Select(x => x.Name));
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public class AssetsDistributionOperationTests
     {
         SetValues(Valued(Holding(11, "CSPX", "XLON"), 10m), Valued(Holding(12, "CSPX", "XAMS"), -20m));
 
-        Assert.Equal("CSPX", Assert.Single((await Refresh()).AssetsPerAccount).Name);
+        Assert.Equal("CSPX", Assert.Single((await Refresh()).AssetsPerPosition).Name);
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public class AssetsDistributionOperationTests
     {
         SetValues(Valued(Holding(11, "CSPX", ""), 10m), Valued(Holding(12, "CSPX", "XAMS"), 20m));
 
-        Assert.Equal(["CSPX", "CSPX (XAMS)"], (await Refresh()).AssetsPerAccount.Select(x => x.Name));
+        Assert.Equal(["CSPX", "CSPX (XAMS)"], (await Refresh()).AssetsPerPosition.Select(x => x.Name));
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public class AssetsDistributionOperationTests
         var result = await Refresh();
 
         Assert.Empty(result.AssetsPerType);
-        Assert.Empty(result.AssetsPerAccount);
+        Assert.Empty(result.AssetsPerPosition);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public class AssetsDistributionOperationTests
             var result = await Refresh(request.User, request.Currency, request.End);
             var expected = request.User * 1000m + request.Currency.Id + request.End.Ticks % 100;
             Assert.Equal(expected, Assert.Single(result.AssetsPerType).Value);
-            var row = Assert.Single(result.AssetsPerAccount);
+            var row = Assert.Single(result.AssetsPerPosition);
             Assert.Equal(($"USER{request.User}", expected), (row.Name, row.Value));
             _valuation.Verify(x => x.GetUserHoldingValuesAsync(request.User, request.Currency, request.End, It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         }
@@ -178,10 +178,10 @@ public class AssetsDistributionOperationTests
         values.Add(Valued(Holding(12, "NEW"), 50m));
         var next = await Refresh();
 
-        var initialRow = Assert.Single(initial.AssetsPerAccount);
+        var initialRow = Assert.Single(initial.AssetsPerPosition);
         Assert.Equal(("BEFORE", 100m), (initialRow.Name, initialRow.Value));
         Assert.Equal(100m, Assert.Single(initial.AssetsPerType).Value);
-        Assert.Equal(new[] { ("BEFORE", 250m), ("NEW", 50m) }, next.AssetsPerAccount.Select(x => (x.Name, x.Value)));
+        Assert.Equal(new[] { ("BEFORE", 250m), ("NEW", 50m) }, next.AssetsPerPosition.Select(x => (x.Name, x.Value)));
         Assert.Equal(300m, Assert.Single(next.AssetsPerType).Value);
         Assert.Equal(3, _valuation.Invocations.Count);
     }
@@ -206,8 +206,8 @@ public class AssetsDistributionOperationTests
 
         Assert.Equal(100m, Assert.Single(firstResult.AssetsPerType).Value);
         Assert.Equal(200m, Assert.Single(secondResult.AssetsPerType).Value);
-        secondResult.AssetsPerAccount[0].Value = 999m;
-        Assert.Equal(100m, Assert.Single(firstResult.AssetsPerAccount).Value);
+        secondResult.AssetsPerPosition[0].Value = 999m;
+        Assert.Equal(100m, Assert.Single(firstResult.AssetsPerPosition).Value);
         Assert.Equal(2, _valuation.Invocations.Count);
     }
 
@@ -216,16 +216,16 @@ public class AssetsDistributionOperationTests
     {
         SetValues(Valued(Holding(11, "CSPX"), 150m));
 
-        var accountFirst = await _investment.GetEndAssetsPerAccount(1, DefaultCurrency.PLN, _asOf).ToListAsync(TestContext.Current.CancellationToken);
+        var accountFirst = await _investment.GetEndAssetsPerPosition(1, DefaultCurrency.PLN, _asOf).ToListAsync(TestContext.Current.CancellationToken);
         var typeSecond = await _investment.GetEndAssetsPerType(1, DefaultCurrency.PLN, _asOf).ToListAsync(TestContext.Current.CancellationToken);
         var paired = await Refresh();
         var typeFirst = await _investment.GetEndAssetsPerType(1, DefaultCurrency.PLN, _asOf).ToListAsync(TestContext.Current.CancellationToken);
-        var accountSecond = await _investment.GetEndAssetsPerAccount(1, DefaultCurrency.PLN, _asOf).ToListAsync(TestContext.Current.CancellationToken);
+        var accountSecond = await _investment.GetEndAssetsPerPosition(1, DefaultCurrency.PLN, _asOf).ToListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(typeFirst.Select(x => (x.Name, x.Value)), paired.AssetsPerType.Select(x => (x.Name, x.Value)));
         Assert.Equal(typeSecond.Select(x => (x.Name, x.Value)), paired.AssetsPerType.Select(x => (x.Name, x.Value)));
-        Assert.Equal(accountFirst.Select(x => (x.Name, x.Value)), paired.AssetsPerAccount.Select(x => (x.Name, x.Value)));
-        Assert.Equal(accountSecond.Select(x => (x.Name, x.Value)), paired.AssetsPerAccount.Select(x => (x.Name, x.Value)));
+        Assert.Equal(accountFirst.Select(x => (x.Name, x.Value)), paired.AssetsPerPosition.Select(x => (x.Name, x.Value)));
+        Assert.Equal(accountSecond.Select(x => (x.Name, x.Value)), paired.AssetsPerPosition.Select(x => (x.Name, x.Value)));
         Assert.Equal(5, _valuation.Invocations.Count);
     }
 

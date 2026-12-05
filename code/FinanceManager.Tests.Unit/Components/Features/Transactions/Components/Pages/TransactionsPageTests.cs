@@ -520,7 +520,7 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
 
         // What a cash or bond row publishes after a successful save or delete.
-        await context.Services.GetRequiredService<TransactionDataSynchronizationService>().AccountChanged();
+        await context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync();
 
         cut.WaitForAssertion(() => Assert.Equal([8L],
             cut.FindComponents<TransactionHistoryRow>().Select(row => row.Instance.Item.EntryId)));
@@ -530,7 +530,7 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task AfterDisposal_AccountChangesNoLongerReload()
+    public async Task AfterDisposal_TransactionChangesNoLongerReload()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
         await using var context = CreateContext(handler);
@@ -538,7 +538,7 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Single(handler.Requests));
 
         await context.DisposeComponentsAsync();
-        await context.Services.GetRequiredService<TransactionDataSynchronizationService>().AccountChanged();
+        await context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync();
 
         Assert.Single(handler.Requests);
     }

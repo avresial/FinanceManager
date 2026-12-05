@@ -28,7 +28,7 @@ public partial class NavMenu : ComponentBase, IDisposable
 
     protected override async Task OnInitializedAsync()
     {
-        TransactionDataSynchronizationService.TransactionsChanged += AccountDataSynchronizationService_AccountsChanged;
+        TransactionDataSynchronizationService.TransactionsChanged += OnTransactionsChanged;
         LoginService.LogginStateChanged += LoginService_LogginStateChanged;
 
         try
@@ -45,12 +45,12 @@ public partial class NavMenu : ComponentBase, IDisposable
         }
     }
 
-    private void AccountDataSynchronizationService_AccountsChanged()
+    private void OnTransactionsChanged()
     {
         if (_disposeTokenSource.IsCancellationRequested)
             return;
 
-        _ = InvokeAsync(() => RefreshAfterAccountChangeAsync(_disposeTokenSource.Token));
+        _ = InvokeAsync(() => RefreshAfterTransactionsChangeAsync(_disposeTokenSource.Token));
     }
 
     private void LoginService_LogginStateChanged(bool isLoggedIn)
@@ -77,7 +77,7 @@ public partial class NavMenu : ComponentBase, IDisposable
         await LoadCachedStateAndRefreshAsync(forceRefresh: false, cancellationToken);
     }
 
-    private async Task RefreshAfterAccountChangeAsync(CancellationToken cancellationToken)
+    private async Task RefreshAfterTransactionsChangeAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -207,7 +207,7 @@ public partial class NavMenu : ComponentBase, IDisposable
     public void Dispose()
     {
         _disposeTokenSource.Cancel();
-        TransactionDataSynchronizationService.TransactionsChanged -= AccountDataSynchronizationService_AccountsChanged;
+        TransactionDataSynchronizationService.TransactionsChanged -= OnTransactionsChanged;
         LoginService.LogginStateChanged -= LoginService_LogginStateChanged;
         _disposeTokenSource.Dispose();
     }

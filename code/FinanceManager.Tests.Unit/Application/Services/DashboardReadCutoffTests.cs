@@ -48,7 +48,7 @@ public class DashboardReadCutoffTests
         worth.Setup(x => x.GetNetWorthSeries(1, currency, start, end)).ReturnsAsync(() =>
             new List<TimeSeriesModel> { new(start, DashboardReadCutoff.Clamp(end, now) == end ? 2 : 1) });
         var liabilities = new Mock<ILiabilitiesService>();
-        liabilities.Setup(x => x.GetEndLiabilitiesPerAccount(1, start, end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
+        liabilities.Setup(x => x.GetEndLiabilitiesPerPosition(1, start, end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
         liabilities.Setup(x => x.GetEndLiabilitiesPerType(1, start, end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
         var assets = new Mock<IAssetsService>();
         assets.Setup(x => x.GetEndAssetsDistribution(1, currency, end, It.IsAny<CancellationToken>()))

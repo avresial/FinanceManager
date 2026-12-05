@@ -19,8 +19,8 @@ public class AnalysisBenchmarks : ApiBenchmark
         await EssentialSpending();
         await DiversificationScore();
         await DiversificationBreakdown();
-        await IsAnyAccountWithLiabilities();
-        await EndLiabilitiesPerAccount();
+        await HasLiabilities();
+        await EndLiabilitiesPerPosition();
         await EndLiabilitiesPerType();
         await LiabilitiesTimeSeries();
     }
@@ -43,12 +43,12 @@ public class AnalysisBenchmarks : ApiBenchmark
     public Task<long> DiversificationBreakdown() =>
         Get($"api/Diversification/{Scenario.UserId}/{Iso(Scenario.End)}/breakdown");
 
-    [Benchmark(Description = "GET api/Liabilities/IsAnyAccountWithLiabilities")]
-    public Task<long> IsAnyAccountWithLiabilities() =>
-        Get($"api/Liabilities/IsAnyAccountWithLiabilities/{Scenario.UserId}");
+    [Benchmark(Description = "GET api/Liabilities/HasLiabilities")]
+    public Task<long> HasLiabilities() =>
+        Get($"api/Liabilities/HasLiabilities/{Scenario.UserId}");
 
-    [Benchmark(Description = "GET api/Liabilities/GetEndLiabilitiesPerAccount")]
-    public Task<long> EndLiabilitiesPerAccount() => Get(Liabilities("GetEndLiabilitiesPerAccount"));
+    [Benchmark(Description = "GET api/Liabilities/GetEndLiabilitiesPerPosition")]
+    public Task<long> EndLiabilitiesPerPosition() => Get(Liabilities("GetEndLiabilitiesPerPosition"));
 
     [Benchmark(Description = "GET api/Liabilities/GetEndLiabilitiesPerType")]
     public Task<long> EndLiabilitiesPerType() => Get(Liabilities("GetEndLiabilitiesPerType"));

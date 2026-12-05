@@ -99,9 +99,9 @@ public class OwnerDividendsControllerTests(OptionsProvider optionsProvider) : Co
         Db.DividendPayments.Add(new DividendPayment { UserId = -2, AssetListingId = 8, PaymentDate = new(2020, 1, 1), Amount = 1, Currency = "USD" });
         await Db.SaveChangesAsync(ct);
         Authorize("guest", -2, UserRole.User);
-        Assert.True(await Client.GetFromJsonAsync<bool>("api/Assets/IsAnyAccountWithAssets/-2", ct));
+        Assert.True(await Client.GetFromJsonAsync<bool>("api/Assets/HasAssets/-2", ct));
         Authorize("other", -3, UserRole.User);
-        Assert.False(await Client.GetFromJsonAsync<bool>("api/Assets/IsAnyAccountWithAssets/-3", ct));
+        Assert.False(await Client.GetFromJsonAsync<bool>("api/Assets/HasAssets/-3", ct));
     }
 
     [Fact]

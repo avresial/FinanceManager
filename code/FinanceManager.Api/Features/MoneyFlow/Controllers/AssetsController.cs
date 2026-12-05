@@ -28,15 +28,15 @@ public class AssetsController(
     ITimeWeightedReturnService timeWeightedReturnService,
     IPortfolioReturnAttributionService portfolioReturnAttributionService) : ControllerBase
 {
-    [HttpGet("IsAnyAccountWithAssets/{userId:int}")]
+    [HttpGet("HasAssets/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
-    public async Task<IActionResult> IsAnyAccountWithAssets(int userId, CancellationToken cancellationToken = default) =>
-        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await assetsService.IsAnyAccountWithAssets(userId)) : Forbid();
+    public async Task<IActionResult> HasAssets(int userId, CancellationToken cancellationToken = default) =>
+        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await assetsService.HasAssets(userId)) : Forbid();
 
-    [HttpGet("GetEndAssetsPerAccount/{userId:int}/{currencyId:int}/{asOfDate:DateTime}")]
+    [HttpGet("GetEndAssetsPerPosition/{userId:int}/{currencyId:int}/{asOfDate:DateTime}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<NameValueResult>))]
-    public async Task<IActionResult> GetEndAssetsPerAccount(int userId, int currencyId, DateTime asOfDate, CancellationToken cancellationToken = default) =>
-        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await assetsService.GetEndAssetsPerAccount(userId, await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken), asOfDate).ToListAsync(cancellationToken)) : Forbid();
+    public async Task<IActionResult> GetEndAssetsPerPosition(int userId, int currencyId, DateTime asOfDate, CancellationToken cancellationToken = default) =>
+        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await assetsService.GetEndAssetsPerPosition(userId, await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken), asOfDate).ToListAsync(cancellationToken)) : Forbid();
 
     [HttpGet("GetEndAssetsPerType/{userId:int}/{currencyId:int}/{asOfDate:DateTime}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<NameValueResult>))]
@@ -124,10 +124,10 @@ public class AssetsController(
             cancellationToken));
     }
 
-    [HttpGet("GetUnrealizedGainLossPerAccount/{userId:int}/{currencyId:int}/{asOfDate:DateTime}")]
+    [HttpGet("GetUnrealizedGainLossPerGroup/{userId:int}/{currencyId:int}/{asOfDate:DateTime}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<UnrealizedGainLossResult>))]
-    public async Task<IActionResult> GetUnrealizedGainLossPerAccount(int userId, int currencyId, DateTime asOfDate, CancellationToken cancellationToken = default) =>
-        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await assetsService.GetUnrealizedGainLossPerAccount(userId, await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken), asOfDate)) : Forbid();
+    public async Task<IActionResult> GetUnrealizedGainLossPerGroup(int userId, int currencyId, DateTime asOfDate, CancellationToken cancellationToken = default) =>
+        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await assetsService.GetUnrealizedGainLossPerGroup(userId, await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken), asOfDate)) : Forbid();
 
     [HttpGet("GetInvestmentGainLoss/{userId:int}/{currencyId:int}/{asOfDate:DateTime}")]
     [ProducesResponseType<UnrealizedGainLossResult>(StatusCodes.Status200OK)]

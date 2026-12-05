@@ -466,13 +466,13 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     // The first buy or dividend can reveal Assets in the menu, so a save is published like a cash or bond edit: the menu
     // and this page's own subscriber both reload from that one event, which keeps the list from reloading twice.
-    private Task OnEntrySavedAsync() => TransactionDataSynchronizationService.AccountChanged();
+    private Task OnEntrySavedAsync() => TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
 
     private Task OnInvestmentSavedAsync()
     {
         _investmentFormVisible = false;
         _editingInvestment = null;
-        return TransactionDataSynchronizationService.AccountChanged();
+        return TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
     }
 
     private async Task DeleteInvestmentAsync(InvestmentTransactionDto transaction)
@@ -481,7 +481,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         {
             await InvestmentTradesHttpClient.DeleteAsync(transaction.Id);
             Snackbar.Add("Transaction removed.", Severity.Success);
-            await TransactionDataSynchronizationService.AccountChanged();
+            await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
         }
         catch (Exception ex)
         {
