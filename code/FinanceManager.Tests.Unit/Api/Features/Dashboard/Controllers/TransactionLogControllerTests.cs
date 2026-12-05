@@ -2,6 +2,7 @@ using FinanceManager.Api.Features.Dashboard.Controllers;
 using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Assets.Services;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Transactions.Investments.Entities;
@@ -21,8 +22,7 @@ public class TransactionLogControllerTests
     private const int _testUserId = 1;
 
     private readonly Mock<ITransactionLogService> _transactionLogService = new();
-    // Strict: a page whose trades are all priced must not reach the price provider.
-    private readonly Mock<IInvestmentPriceProvider> _priceProvider = new(MockBehavior.Strict);
+    private readonly Mock<IInvestmentPriceProvider> _priceProvider = new();
     private readonly TransactionLogController _controller;
 
     public TransactionLogControllerTests()
@@ -99,6 +99,8 @@ public class TransactionLogControllerTests
         Assert.Equal((3, "EUR", 1L, "Lunch"), (cash.CurrencyId, cash.Currency, cash.EntryId, cash.Description));
         Assert.Equal(7, Assert.IsType<BondTransactionLogItemDto>(page.Items[1]).BondDetailsId);
         Assert.Equal(3L, Assert.IsType<InvestmentTransactionLogItemDto>(page.Items[2]).Transaction.Id);
+        // The trade already has a price, so recovery must not ask the provider for one.
+        _priceProvider.Verify(x => x.GetPriceInTargetCurrencyAsync(It.IsAny<long>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

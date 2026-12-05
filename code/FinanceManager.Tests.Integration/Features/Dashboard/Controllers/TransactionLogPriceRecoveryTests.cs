@@ -138,6 +138,52 @@ public class TransactionLogPriceRecoveryTests(OptionsProvider optionsProvider) :
         Assert.Equal([0m, 120m, 40m], await Db.InvestmentTransactions.OrderBy(t => t.EntryId).Select(t => t.UnitPrice).ToListAsync(ct));
     }
 
+    [Fact]
+    public async Task EditSavedWhileThePriceIsFetched_IsKept()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+        QuoteAfterEditing(trade => trade.Quantity = 5m);
+
+        await ReadPage(1, ct);
+
+        Db.ChangeTracker.Clear();
+        var stored = await Db.InvestmentTransactions.SingleAsync(t => t.EntryId == 1, ct);
+        Assert.Equal((5m, 150m), (stored.Quantity, stored.UnitPrice));
+    }
+
+    [Theory]
+    [InlineData("price", 77, 0)]
+    [InlineData("date", 0, -3)]
+    public async Task PriceOrQuotedFieldsChangedWhileThePriceIsFetched_AreNotOverwritten(string edit, decimal expectedPrice, int expectedDayShift)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+        QuoteAfterEditing(trade =>
+        {
+            if (edit == "price") trade.UnitPrice = 77m;
+            else trade.TradeDate = trade.TradeDate.AddDays(-3);
+        });
+
+        await ReadPage(1, ct);
+
+        Db.ChangeTracker.Clear();
+        var stored = await Db.InvestmentTransactions.SingleAsync(t => t.EntryId == 1, ct);
+        Assert.Equal((expectedPrice, DateOnly.FromDateTime(_day).AddDays(expectedDayShift)), (stored.UnitPrice, stored.TradeDate));
+    }
+
+    // Saves an edit to trade 1, as a concurrent request would, while the provider is still fetching its price.
+    private void QuoteAfterEditing(Action<InvestmentTransaction> edit) => _priceProvider
+        .Setup(x => x.GetPriceInTargetCurrencyAsync(_listing, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        .Returns(() =>
+        {
+            var trade = Db.InvestmentTransactions.Single(t => t.EntryId == 1);
+            edit(trade);
+            Db.SaveChanges();
+            Db.ChangeTracker.Clear();
+            return Task.FromResult(150m);
+        });
+
     public override void Dispose()
     {
         _database?.Dispose();

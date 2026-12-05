@@ -18,7 +18,7 @@ public sealed class InvestmentTransactionPriceRecoveryService(
 {
     /// <summary>
     /// Recovers missing prices on <paramref name="transactions"/> in place. A trade keeps its previous
-    /// price when the repository reports that the update was not saved.
+    /// price when the repository reports that the price was not saved.
     /// </summary>
     public async Task RecoverMissingPricesAsync(
         IReadOnlyList<InvestmentTransaction> transactions,
@@ -68,14 +68,13 @@ public sealed class InvestmentTransactionPriceRecoveryService(
                 if (price <= 0m) continue;
 
                 // ponytail: one save per recovered trade; batch updates only if accounts accumulate a large backlog.
+                // The save writes only the price, and only while the stored trade is still unpriced and unchanged,
+                // so an edit or price saved while the provider call ran is never overwritten.
                 foreach (var transaction in group)
                 {
-                    var previousPrice = transaction.UnitPrice;
+                    if (!await transactionRepository.SetMissingUnitPrice(transaction, price, cancellationToken)) continue;
                     transaction.UnitPrice = price;
-                    if (await transactionRepository.Update(transaction, cancellationToken))
-                        recoveredAny = true;
-                    else
-                        transaction.UnitPrice = previousPrice;
+                    recoveredAny = true;
                 }
             }
         }
