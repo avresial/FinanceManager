@@ -15,7 +15,8 @@
     { "id": "alerts", "page": "/Alerts", "route": "Alerts", "description": "Cash balance, spending, large transaction and subscription alerts." },
     { "id": "automation", "page": "/TransactionRules", "route": "TransactionRules", "description": "Automation: transaction labeling rules." },
     { "id": "settings", "page": "/UserSettings", "route": "UserSettings", "description": "User settings." },
-    { "id": "mcp-connect", "page": "/connect/mcp", "route": "connect/mcp", "description": "Connect an MCP client (AI assistant) to the account." }
+    { "id": "mcp-connect", "page": "/connect/mcp", "route": "connect/mcp", "description": "Connect an MCP client (AI assistant) to the account." },
+    { "id": "not-found", "page": "/not-found", "route": "not-found", "description": "Not-found page the router shows for unknown URLs and NavigationManager.NotFound(): inside the app layout when signed in, a standalone card when signed out.", "ready": "[data-testid=not-found-page]" }
   ],
   "excludedPages": {
     "/Investments": "redirects to /Assets",
