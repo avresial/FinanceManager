@@ -1,7 +1,7 @@
 namespace FinanceManager.Domain.MoneyFlow.Entities;
 
 public record UnrealizedGainLossInstrumentResult(
-    string AccountName,
+    string GroupName,
     string InstrumentId,
     string InstrumentName,
     decimal Quantity,

@@ -21,7 +21,7 @@ public partial class LiabilitiesDistributionOverviewCard
     private (int UserId, int CurrencyId)? _owner;
     private Currency _currency = DefaultCurrency.PLN;
     private List<NameValueResult> _typeData = [];
-    private List<NameValueResult> _accountData = [];
+    private List<NameValueResult> _detailData = [];
 
     // Guards against a slower, earlier self-load overwriting a newer range/currency selection.
     private readonly RefreshVersionGate _gate = new();
@@ -58,7 +58,7 @@ public partial class LiabilitiesDistributionOverviewCard
             // is superseded and cannot overwrite the dashboard-supplied data with stale self-loaded values.
             _gate.Claim();
             _typeData = ToPositive(Model.TypeData);
-            _accountData = ToPositive(Model.AccountData);
+            _detailData = ToPositive(Model.DetailData);
             _isLoading = false;
             _hasError = false;
             _hasDisplayedModel = true;
@@ -120,7 +120,7 @@ public partial class LiabilitiesDistributionOverviewCard
         if (_owner != (user.UserId, currency.Id))
         {
             _typeData = [];
-            _accountData = [];
+            _detailData = [];
             _hasDisplayedModel = false;
         }
         _owner = (user.UserId, currency.Id);
@@ -136,9 +136,9 @@ public partial class LiabilitiesDistributionOverviewCard
             fetchAsync: async () =>
             {
                 var typeTask = LiabilitiesHttpClient.GetEndLiabilitiesPerType(user.UserId, startDate, endDate).ToListAsync().AsTask();
-                var accountTask = LiabilitiesHttpClient.GetEndLiabilitiesPerAccount(user.UserId, startDate, endDate).ToListAsync().AsTask();
-                await Task.WhenAll(typeTask, accountTask);
-                return new DistributionCardModel(ToPositive(await typeTask), ToPositive(await accountTask));
+                var detailTask = LiabilitiesHttpClient.GetEndLiabilitiesPerPosition(user.UserId, startDate, endDate).ToListAsync().AsTask();
+                await Task.WhenAll(typeTask, detailTask);
+                return new DistributionCardModel(ToPositive(await typeTask), ToPositive(await detailTask));
             },
             onSnapshotPainted: ShowData,
             onSnapshotMissing: () =>
@@ -163,7 +163,7 @@ public partial class LiabilitiesDistributionOverviewCard
     {
         _hasDisplayedModel = true;
         _typeData = model.TypeData;
-        _accountData = model.AccountData;
+        _detailData = model.DetailData;
         _isLoading = false;
         StateHasChanged();
         return Task.CompletedTask;
@@ -173,7 +173,7 @@ public partial class LiabilitiesDistributionOverviewCard
     {
         if (!_gate.IsCurrent(requestVersion)) return;
         _typeData = [];
-        _accountData = [];
+        _detailData = [];
         _owner = null;
         _hasDisplayedModel = false;
         _hasError = false;

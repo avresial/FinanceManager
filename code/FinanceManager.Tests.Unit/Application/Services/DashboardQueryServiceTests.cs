@@ -56,7 +56,7 @@ public class DashboardQueryServiceTests
         _balanceService.Setup(s => s.GetNetCashFlow(_userId, currency, _start, _end)).ReturnsAsync([new(_start, 50)]);
         _balanceService.Setup(s => s.GetClosingBalance(_userId, currency, _start, _end)).ReturnsAsync([new(_start, 75)]);
         _liabilitiesService.Setup(s => s.GetEndLiabilitiesPerType(_userId, _start, _end)).Returns(new[] { new NameValueResult("Mortgage", -1000) }.ToAsyncEnumerable());
-        _liabilitiesService.Setup(s => s.GetEndLiabilitiesPerAccount(_userId, _start, _end)).Returns(new[] { new NameValueResult("Bank A", -1000) }.ToAsyncEnumerable());
+        _liabilitiesService.Setup(s => s.GetEndLiabilitiesPerPosition(_userId, _start, _end)).Returns(new[] { new NameValueResult("Bank A", -1000) }.ToAsyncEnumerable());
         _labelsValueService.Setup(s => s.GetLabelsValue(_userId, _start, _end)).ReturnsAsync([new("Salary", 5000)]);
         _assetsService.Setup(s => s.GetEndAssetsDistribution(_userId, currency, _end, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AssetsDistributionResult([new("Cash", 3000)], [new("Bank A", 3000)]));
@@ -79,10 +79,10 @@ public class DashboardQueryServiceTests
         Assert.Single(result.NetCashFlowSeries);
         Assert.Single(result.ClosingBalanceSeries);
         Assert.Single(result.LiabilitiesPerType);
-        Assert.Single(result.LiabilitiesPerAccount);
+        Assert.Single(result.LiabilitiesPerPosition);
         Assert.Single(result.LabelsValue);
         Assert.Single(result.AssetsPerType);
-        Assert.Single(result.AssetsPerAccount);
+        Assert.Single(result.AssetsPerPosition);
         Assert.Single(result.ExpenseDistribution);
         Assert.Equal("Salary", result.LabelsValue[0].Name);
         Assert.Equal("Food", result.ExpenseDistribution[0].Name);
@@ -97,7 +97,7 @@ public class DashboardQueryServiceTests
         _currencyRepository.Setup(r => r.GetCurrency(currency.Id, It.IsAny<CancellationToken>())).ReturnsAsync(currency);
         _netWorthService.Setup(x => x.GetNetWorthSeries(_userId, currency, _start, _end)).ReturnsAsync([]);
         _liabilitiesService.Setup(x => x.GetEndLiabilitiesPerType(_userId, _start, _end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
-        _liabilitiesService.Setup(x => x.GetEndLiabilitiesPerAccount(_userId, _start, _end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
+        _liabilitiesService.Setup(x => x.GetEndLiabilitiesPerPosition(_userId, _start, _end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
         _assetsService.Setup(x => x.GetEndAssetsDistribution(_userId, currency, _end, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => fail ? throw new InvalidOperationException("valuation failed")
                 : new AssetsDistributionResult([new("Stock", value)], [new("Investment", value)]));
@@ -113,10 +113,10 @@ public class DashboardQueryServiceTests
         var refreshed = await cached.GetOverview(_userId, currency.Id, _start, _end, ct);
         Assert.Equal(300m, Assert.Single(initial!.AssetsPerType).Value);
         Assert.Equal(420m, Assert.Single(refreshed!.AssetsPerType).Value);
-        Assert.Equal(420m, Assert.Single(refreshed.AssetsPerAccount).Value);
+        Assert.Equal(420m, Assert.Single(refreshed.AssetsPerPosition).Value);
         _assetsService.Verify(x => x.GetEndAssetsDistribution(_userId, currency, _end, It.IsAny<CancellationToken>()), Times.Exactly(2));
         _assetsService.Verify(x => x.GetEndAssetsPerType(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()), Times.Never);
-        _assetsService.Verify(x => x.GetEndAssetsPerAccount(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()), Times.Never);
+        _assetsService.Verify(x => x.GetEndAssetsPerPosition(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()), Times.Never);
         _netWorthService.Verify(x => x.GetNetWorthSeries(_userId, currency, _start, _end), Times.Once);
 
         fail = true;

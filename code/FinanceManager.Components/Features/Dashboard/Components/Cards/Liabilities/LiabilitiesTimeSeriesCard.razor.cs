@@ -126,7 +126,7 @@ public partial class LiabilitiesTimeSeriesCard
     // Liabilities are summed in their own currencies. When they all share one, say which; a mix keeps the display currency and its "not converted" note.
     private async Task<string?> GetSingleCurrencyAsync(int userId, DateTime startDate, DateTime endDate)
     {
-        var rows = await LiabilitiesHttpClient.GetEndLiabilitiesPerAccount(userId, startDate, endDate).ToListAsync();
+        var rows = await LiabilitiesHttpClient.GetEndLiabilitiesPerPosition(userId, startDate, endDate).ToListAsync();
         var codes = rows.Select(row => row.CurrencyCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return codes is [string code] ? code : null;
     }

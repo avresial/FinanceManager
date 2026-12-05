@@ -10,11 +10,11 @@ namespace FinanceManager.Components.Features.MoneyFlow.HttpClients;
 
 public class AssetsHttpClient(HttpClient httpClient)
 {
-    public async Task<bool> IsAnyAccountWithAssets(int userId)
+    public async Task<bool> HasAssets(int userId)
     {
         try
         {
-            return await httpClient.GetFromJsonAsync<bool>($"{httpClient.BaseAddress}api/Assets/IsAnyAccountWithAssets/{userId}");
+            return await httpClient.GetFromJsonAsync<bool>($"{httpClient.BaseAddress}api/Assets/HasAssets/{userId}");
         }
         catch
         {
@@ -67,9 +67,9 @@ public class AssetsHttpClient(HttpClient httpClient)
         return result ?? throw new InvalidOperationException("Return attribution response was missing.");
     }
 
-    public async Task<List<NameValueResult>> GetEndAssetsPerAccount(int userId, Currency currency, DateTime asOfDate)
+    public async Task<List<NameValueResult>> GetEndAssetsPerPosition(int userId, Currency currency, DateTime asOfDate)
     {
-        var result = await httpClient.GetFromJsonAsync<List<NameValueResult>>($"{httpClient.BaseAddress}api/Assets/GetEndAssetsPerAccount/{userId}/{currency.Id}/{asOfDate:O}");
+        var result = await httpClient.GetFromJsonAsync<List<NameValueResult>>($"{httpClient.BaseAddress}api/Assets/GetEndAssetsPerPosition/{userId}/{currency.Id}/{asOfDate:O}");
         return result ?? throw new InvalidOperationException("Assets distribution response was missing.");
     }
 

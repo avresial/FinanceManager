@@ -122,7 +122,7 @@ public partial class UpdateCurrencyEntry
 
             if (_errors.Length == 0)
             {
-                await TransactionDataSynchronizationService.AccountChanged();
+                await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
 
                 await ActionCompleted.InvokeAsync();
             }

@@ -25,56 +25,56 @@ public class LiabilitiesServiceTests
     }
 
     [Fact]
-    public async Task IsAnyAccountWithLiabilities_IsTrue_WhenACurrencyNetsNegative()
+    public async Task HasLiabilities_IsTrue_WhenACurrencyNetsNegative()
     {
         _ledger.Add(_plnId, DateTime.UtcNow.AddDays(-1), -100m);
 
-        Assert.True(await _service.IsAnyAccountWithLiabilities(1));
+        Assert.True(await _service.HasLiabilities(1));
     }
 
     [Fact]
-    public async Task IsAnyAccountWithLiabilities_IsFalse_WhenPositiveCashOffsetsTheLoanInTheSameCurrency()
+    public async Task HasLiabilities_IsFalse_WhenPositiveCashOffsetsTheLoanInTheSameCurrency()
     {
         _ledger.Add(_plnId, DateTime.UtcNow.AddDays(-2), 1000m).Add(_plnId, DateTime.UtcNow.AddDays(-1), -400m);
 
-        Assert.False(await _service.IsAnyAccountWithLiabilities(1));
+        Assert.False(await _service.HasLiabilities(1));
     }
 
     [Fact]
-    public async Task IsAnyAccountWithLiabilities_AcceptsNegativeGuestIds()
+    public async Task HasLiabilities_AcceptsNegativeGuestIds()
     {
         _ledger.Add(_plnId, DateTime.UtcNow.AddDays(-1), -100m);
 
-        Assert.True(await _service.IsAnyAccountWithLiabilities(-7));
+        Assert.True(await _service.HasLiabilities(-7));
     }
 
     [Fact]
-    public async Task GetEndLiabilitiesPerAccount_NamesEachNegativeCurrencyByItsCode()
+    public async Task GetEndLiabilitiesPerPosition_NamesEachNegativeCurrencyByItsCode()
     {
         _ledger.Add(_plnId, _day, -200m).Add(_eurId, _day, -30m).Add(_eurId, _day.AddHours(1), 10m);
 
-        var list = await _service.GetEndLiabilitiesPerAccount(1, _day, _day.AddDays(1)).ToListAsync(TestContext.Current.CancellationToken);
+        var list = await _service.GetEndLiabilitiesPerPosition(1, _day, _day.AddDays(1)).ToListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal([("PLN", -200m), ("EUR", -20m)], list.Select(x => (x.Name, x.Value)));
         Assert.Equal(["PLN", "EUR"], list.Select(x => x.CurrencyCode));
     }
 
     [Fact]
-    public async Task GetEndLiabilitiesPerAccount_SkipsCurrenciesThatNetPositive()
+    public async Task GetEndLiabilitiesPerPosition_SkipsCurrenciesThatNetPositive()
     {
         _ledger.Add(_plnId, _day, 500m).Add(_plnId, _day.AddHours(1), -200m).Add(_eurId, _day, -50m);
 
-        var list = await _service.GetEndLiabilitiesPerAccount(1, _day, _day.AddDays(1)).ToListAsync(TestContext.Current.CancellationToken);
+        var list = await _service.GetEndLiabilitiesPerPosition(1, _day, _day.AddDays(1)).ToListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("EUR", Assert.Single(list).Name);
     }
 
     [Fact]
-    public async Task GetEndLiabilitiesPerAccount_FallsBackToTheCurrencyIdForAnUnknownCurrency()
+    public async Task GetEndLiabilitiesPerPosition_FallsBackToTheCurrencyIdForAnUnknownCurrency()
     {
         _ledger.Add(77, _day, -5m);
 
-        var list = await _service.GetEndLiabilitiesPerAccount(1, _day, _day.AddDays(1)).ToListAsync(TestContext.Current.CancellationToken);
+        var list = await _service.GetEndLiabilitiesPerPosition(1, _day, _day.AddDays(1)).ToListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("Currency 77", Assert.Single(list).Name);
     }

@@ -94,12 +94,12 @@ public partial class AssetsDistributionOverviewCard : IDisposable
             };
             var result = await Coordinator.RunAsync(new SnapshotRefreshRequest<AssetsDistributionSnapshot, DistributionCardModel>
             {
-                Key = $"assets-distribution:v2:{user.UserId}:{currency.Id}",
+                Key = $"assets-distribution:v3:{user.UserId}:{currency.Id}",
                 Gate = _gate,
                 ClaimedVersion = version,
                 ToModel = snapshot => snapshot.UserId == user.UserId && snapshot.CurrencyId == currency.Id
                     && snapshot.StartDate == start && snapshot.AsOfDate.Date == end.Date
-                    ? new DistributionCardModel(snapshot.TypeData, snapshot.AccountData) : null,
+                    ? new DistributionCardModel(snapshot.TypeData, snapshot.DetailData) : null,
                 FetchAsync = async () => await AssetsRequests.GetFreshDistributionAsync(context),
                 ToSnapshot = model => new AssetsDistributionSnapshot
                 {
@@ -108,7 +108,7 @@ public partial class AssetsDistributionOverviewCard : IDisposable
                     StartDate = start,
                     AsOfDate = end,
                     TypeData = model.TypeData,
-                    AccountData = model.AccountData,
+                    DetailData = model.DetailData,
                 },
                 OnSnapshotPainted = model => ShowData(model, scope),
                 OnSnapshotMissing = () =>
@@ -149,7 +149,7 @@ public partial class AssetsDistributionOverviewCard : IDisposable
     private Task ShowData(DistributionCardModel model, (int UserId, int CurrencyId, DateTime StartDate, DateTime EndDate)? scope)
     {
         _typeData = [.. model.TypeData];
-        _walletData = [.. model.AccountData];
+        _walletData = [.. model.DetailData];
         _displayScope = scope;
         _hasDisplayedModel = true;
         _isLoading = false;

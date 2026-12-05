@@ -15,10 +15,10 @@ namespace FinanceManager.Application.MoneyFlow.NetWorth;
 /// </summary>
 public class LiabilitiesService(ICashTransactionReader cashTransactionReader, ICurrencyRepository currencyRepository) : ILiabilitiesService
 {
-    public async Task<bool> IsAnyAccountWithLiabilities(int userId) =>
+    public async Task<bool> HasLiabilities(int userId) =>
         (await cashTransactionReader.GetPositions(userId, DateTime.UtcNow)).Any(p => p.Value < 0m);
 
-    public async IAsyncEnumerable<NameValueResult> GetEndLiabilitiesPerAccount(int userId, DateTime start, DateTime end)
+    public async IAsyncEnumerable<NameValueResult> GetEndLiabilitiesPerPosition(int userId, DateTime start, DateTime end)
     {
         var liabilities = (await cashTransactionReader.GetPositions(userId, end)).Where(p => p.Value < 0m).ToList();
         if (liabilities.Count == 0) yield break;

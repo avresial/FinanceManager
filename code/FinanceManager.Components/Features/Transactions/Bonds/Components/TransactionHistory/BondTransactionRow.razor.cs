@@ -79,7 +79,7 @@ public partial class BondTransactionRow
             return;
         }
 
-        await TransactionDataSynchronizationService.AccountChanged();
+        await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
         await InvokeAsync(StateHasChanged);
     }
 }

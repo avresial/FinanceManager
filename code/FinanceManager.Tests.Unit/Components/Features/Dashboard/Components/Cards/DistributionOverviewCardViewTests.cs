@@ -185,7 +185,7 @@ public class DistributionOverviewCardViewTests
         await using var context = CreateContext();
         var cut = context.Render<LiabilitiesDistributionOverviewCardView>(p => p
             .Add(x => x.TypeData, [new("Loan", 75m), new("Mortgage", 25m)])
-            .Add(x => x.AccountData, [new("Car loan", 75m), new("PLN", 25m)]));
+            .Add(x => x.DetailData, [new("Car loan", 75m), new("PLN", 25m)]));
 
         // Account pages are gone, so no row links to one.
         Assert.Empty(cut.FindAll("a[data-testid=distribution-row]"));
@@ -315,7 +315,7 @@ public class DistributionOverviewCardViewTests
         await using var context = CreateContext();
         var cut = context.Render<LiabilitiesDistributionOverviewCardView>(p => p
             .Add(x => x.TypeData, [new("Cash", 500m)])
-            .Add(x => x.AccountData, [new("EUR", 500m) { CurrencyCode = "EUR" }]));
+            .Add(x => x.DetailData, [new("EUR", 500m) { CurrencyCode = "EUR" }]));
 
         Assert.Equal("Includes EUR, not converted", cut.Find("[data-testid=unconverted-chip]").TextContent.Trim());
 
@@ -392,7 +392,7 @@ public class DistributionOverviewCardViewTests
         await using var context = CreateContext();
         var cut = context.Render<LiabilitiesDistributionOverviewCardView>(p => p
             .Add(x => x.TypeData, [new("Cash", 500m)])
-            .Add(x => x.AccountData, [new("USD", 500m) { CurrencyCode = "USD" }]));
+            .Add(x => x.DetailData, [new("USD", 500m) { CurrencyCode = "USD" }]));
 
         cut.FindAll("button").Single(x => x.TextContent.Contains("Currency")).Click();
 
@@ -418,7 +418,7 @@ public class DistributionOverviewCardViewTests
         await using var context = CreateContext();
         var cut = context.Render<LiabilitiesDistributionOverviewCardView>(p => p
             .Add(x => x.TypeData, [new("Cash", 800m)])
-            .Add(x => x.AccountData,
+            .Add(x => x.DetailData,
             [
                 new("Cash", 300m) { Kind = "Cash", CurrencyCode = "USD" },
                 new("Bond A", 200m) { Kind = "Bond", CurrencyCode = "USD" },
@@ -451,7 +451,7 @@ public class DistributionOverviewCardViewTests
     {
         await using var context = CreateContext();
         var cut = context.Render<LiabilitiesDistributionOverviewCardView>(p => p
-            .Add(x => x.TypeData, _single).Add(x => x.AccountData, _two));
+            .Add(x => x.TypeData, _single).Add(x => x.DetailData, _two));
         AssertSingleCategoryFigure(cut);
 
         cut.FindAll("button").Single(x => x.TextContent.Contains("Currency")).Click();

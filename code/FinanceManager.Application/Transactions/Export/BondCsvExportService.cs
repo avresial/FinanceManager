@@ -5,10 +5,10 @@ using UserId = int;
 
 namespace FinanceManager.Application.Transactions.Export;
 
-public class BondCsvExportService(IBondExportService bondAccountExportService) : ICsvExportService<BondExportDto>
+public class BondCsvExportService(IBondExportService bondExportService) : ICsvExportService<BondExportDto>
 {
     public async Task<string> GetOwnerExportResults(UserId userId, int partitionId, DateTime start, DateTime end, CancellationToken cancellationToken = default) =>
-        await WriteCsv(new BondExportDtoMap(), bondAccountExportService.GetOwnerExportResults(userId, partitionId, start, end, cancellationToken), cancellationToken);
+        await WriteCsv(new BondExportDtoMap(), bondExportService.GetOwnerExportResults(userId, partitionId, start, end, cancellationToken), cancellationToken);
 
     private static async Task<string> WriteCsv(BondExportDtoMap map, IAsyncEnumerable<BondExportDto> exportItems, CancellationToken cancellationToken)
     {

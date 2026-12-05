@@ -16,12 +16,12 @@ public class AssetsBenchmarks : ApiBenchmark
 {
     protected override async Task Prime()
     {
-        await IsAnyAccountWithAssets();
-        await EndAssetsPerAccount();
+        await HasAssets();
+        await EndAssetsPerPosition();
         await EndAssetsPerType();
         await AssetsTimeSeries();
         await InvestmentPaycheckEstimate();
-        await UnrealizedGainLossPerAccount();
+        await UnrealizedGainLossPerGroup();
         await UnrealizedGainLossPerInstrument();
     }
 
@@ -31,12 +31,12 @@ public class AssetsBenchmarks : ApiBenchmark
     /// is <em>not</em> cheap in practice — a boolean that costs the same order as a full breakdown is the
     /// clearest signal in this suite that the query behind it does more work than the answer needs.
     /// </summary>
-    [Benchmark(Description = "GET api/Assets/IsAnyAccountWithAssets", Baseline = true)]
-    public Task<long> IsAnyAccountWithAssets() =>
-        Get($"api/Assets/IsAnyAccountWithAssets/{Scenario.UserId}");
+    [Benchmark(Description = "GET api/Assets/HasAssets", Baseline = true)]
+    public Task<long> HasAssets() =>
+        Get($"api/Assets/HasAssets/{Scenario.UserId}");
 
-    [Benchmark(Description = "GET api/Assets/GetEndAssetsPerAccount")]
-    public Task<long> EndAssetsPerAccount() => Get(AsOf("GetEndAssetsPerAccount"));
+    [Benchmark(Description = "GET api/Assets/GetEndAssetsPerPosition")]
+    public Task<long> EndAssetsPerPosition() => Get(AsOf("GetEndAssetsPerPosition"));
 
     [Benchmark(Description = "GET api/Assets/GetEndAssetsPerType")]
     public Task<long> EndAssetsPerType() => Get(AsOf("GetEndAssetsPerType"));
@@ -49,8 +49,8 @@ public class AssetsBenchmarks : ApiBenchmark
     public Task<long> InvestmentPaycheckEstimate() =>
         Get($"{AsOf("GetInvestmentPaycheckEstimate")}?withdrawalRate=0.05&salaryMonths=3");
 
-    [Benchmark(Description = "GET api/Assets/GetUnrealizedGainLossPerAccount")]
-    public Task<long> UnrealizedGainLossPerAccount() => Get(AsOf("GetUnrealizedGainLossPerAccount"));
+    [Benchmark(Description = "GET api/Assets/GetUnrealizedGainLossPerGroup")]
+    public Task<long> UnrealizedGainLossPerGroup() => Get(AsOf("GetUnrealizedGainLossPerGroup"));
 
     [Benchmark(Description = "GET api/Assets/GetUnrealizedGainLossPerInstrument")]
     public Task<long> UnrealizedGainLossPerInstrument() => Get(AsOf("GetUnrealizedGainLossPerInstrument"));

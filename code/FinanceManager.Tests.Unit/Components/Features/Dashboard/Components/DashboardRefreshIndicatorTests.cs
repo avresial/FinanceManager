@@ -205,7 +205,7 @@ public class DashboardRefreshIndicatorTests
         var handler = new OverviewHandler();
         var stored = Overview(DateTime.UtcNow.Date.AddDays(-7), DateTime.UtcNow);
         stored.AssetsPerType = [new("Stock", 300m)];
-        stored.AssetsPerAccount = [new("Investment", 300m)];
+        stored.AssetsPerPosition = [new("Investment", 300m)];
         using var context = CreateContext(handler);
         var snapshots = Mock.Get(context.Services.GetRequiredService<ISnapshotService>());
         snapshots.Setup(x => x.GetAsync<DashboardOverviewSnapshot>(It.IsAny<string>()))
@@ -228,11 +228,11 @@ public class DashboardRefreshIndicatorTests
             var heldNetWorth = NetWorthModel(cut);
             fresh.NetWorthSeries = stored.NetWorthSeries;
             fresh.AssetsPerType = [new("Stock", 420m)];
-            fresh.AssetsPerAccount = [new("Investment", 420m)];
+            fresh.AssetsPerPosition = [new("Investment", 420m)];
             handler.Complete(0, fresh);
             cut.WaitForAssertion(() => Assert.Equal(420m, DisplayedStock()), _timeout);
             Assert.Same(heldNetWorth, NetWorthModel(cut));
-            cut.WaitForAssertion(() => snapshots.Verify(x => x.SetAsync("dashboard-overview:v2:1:0",
+            cut.WaitForAssertion(() => snapshots.Verify(x => x.SetAsync("dashboard-overview:v3:1:0",
                 It.Is<DashboardOverviewSnapshot>(snapshot => snapshot.AssetsPerType.Single().Value == 420m)), Times.Once), _timeout);
         }
         Assert.Equal(1, handler.Count);
@@ -335,10 +335,10 @@ public class DashboardRefreshIndicatorTests
             NetCashFlowSeries = [new(start, 5)],
             ClosingBalanceSeries = [new(start, 7)],
             LiabilitiesPerType = values,
-            LiabilitiesPerAccount = values,
+            LiabilitiesPerPosition = values,
             LabelsValue = values,
             AssetsPerType = values,
-            AssetsPerAccount = values,
+            AssetsPerPosition = values,
             ExpenseDistribution = values,
         };
     }

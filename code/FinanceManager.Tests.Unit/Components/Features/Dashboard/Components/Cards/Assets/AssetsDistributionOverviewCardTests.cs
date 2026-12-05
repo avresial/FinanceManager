@@ -21,7 +21,7 @@ public class AssetsDistributionOverviewCardTests
 {
     private static readonly DateTime _start = new(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime _end = _start.AddDays(30).AddHours(12);
-    private static readonly string _key = $"assets-distribution:v2:1:{DefaultCurrency.PLN.Id}";
+    private static readonly string _key = $"assets-distribution:v3:1:{DefaultCurrency.PLN.Id}";
     private readonly Mock<ISnapshotService> _snapshots = new();
     private int _userId = 1;
     private Currency _currency = DefaultCurrency.PLN;
@@ -125,7 +125,7 @@ public class AssetsDistributionOverviewCardTests
         await Drain(cut);
 
         var read = new TaskCompletionSource<AssetsDistributionSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _snapshots.Setup(x => x.GetAsync<AssetsDistributionSnapshot>("assets-distribution:v2:2:0")).Returns(read.Task);
+        _snapshots.Setup(x => x.GetAsync<AssetsDistributionSnapshot>("assets-distribution:v3:2:0")).Returns(read.Task);
         _userId = 2;
         cut.Render(parameters => parameters.Add(x => x.Height, "301px"));
 
@@ -149,7 +149,7 @@ public class AssetsDistributionOverviewCardTests
         await Drain(cut);
 
         var read = new TaskCompletionSource<AssetsDistributionSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _snapshots.Setup(x => x.GetAsync<AssetsDistributionSnapshot>("assets-distribution:v2:1:1")).Returns(read.Task);
+        _snapshots.Setup(x => x.GetAsync<AssetsDistributionSnapshot>("assets-distribution:v3:1:1")).Returns(read.Task);
         _currency = DefaultCurrency.USD;
         cut.Render(parameters => parameters.Add(x => x.Height, "301px"));
 
@@ -291,7 +291,7 @@ public class AssetsDistributionOverviewCardTests
         var cut = Render(context);
         handler.Complete(0, Points(10), Points(25));
         await Drain(cut);
-        _snapshots.Verify(x => x.SetAsync(_key, It.Is<AssetsDistributionSnapshot>(s => s.TypeData.Single().Value == 10 && s.AccountData.Single().Value == 25)), Times.Once);
+        _snapshots.Verify(x => x.SetAsync(_key, It.Is<AssetsDistributionSnapshot>(s => s.TypeData.Single().Value == 10 && s.DetailData.Single().Value == 25)), Times.Once);
     }
 
     [Fact]
@@ -368,7 +368,7 @@ public class AssetsDistributionOverviewCardTests
             StartDate = start ?? _start,
             AsOfDate = _end.AddMinutes(-1),
             TypeData = Points(value),
-            AccountData = Points(value),
+            DetailData = Points(value),
             FetchedAtUtc = _start.AddYears(-1),
         });
 
@@ -421,7 +421,7 @@ public class AssetsDistributionOverviewCardTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
-            if (path.Contains("GetEndAssetsPerType", StringComparison.Ordinal) || path.Contains("GetEndAssetsPerAccount", StringComparison.Ordinal))
+            if (path.Contains("GetEndAssetsPerType", StringComparison.Ordinal) || path.Contains("GetEndAssetsPerPosition", StringComparison.Ordinal))
             {
                 var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
                 (path.Contains("GetEndAssetsPerType", StringComparison.Ordinal) ? _responses : _accountResponses).Add(response);

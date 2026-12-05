@@ -5,9 +5,9 @@ namespace FinanceManager.Components.Features.MoneyFlow.HttpClients;
 
 public class LiabilitiesHttpClient(HttpClient httpClient)
 {
-    public async IAsyncEnumerable<NameValueResult> GetEndLiabilitiesPerAccount(int userId, DateTime start, DateTime end)
+    public async IAsyncEnumerable<NameValueResult> GetEndLiabilitiesPerPosition(int userId, DateTime start, DateTime end)
     {
-        var results = await httpClient.GetFromJsonAsync<List<NameValueResult>>($"{httpClient.BaseAddress}api/Liabilities/GetEndLiabilitiesPerAccount/{userId}/{start:O}/{end:O}");
+        var results = await httpClient.GetFromJsonAsync<List<NameValueResult>>($"{httpClient.BaseAddress}api/Liabilities/GetEndLiabilitiesPerPosition/{userId}/{start:O}/{end:O}");
         if (results is null) yield break;
         foreach (var r in results) yield return r;
     }
@@ -26,8 +26,8 @@ public class LiabilitiesHttpClient(HttpClient httpClient)
         foreach (var r in results) yield return r;
     }
 
-    public async Task<bool> IsAnyAccountWithLiabilities(int userId)
+    public async Task<bool> HasLiabilities(int userId)
     {
-        return await httpClient.GetFromJsonAsync<bool>($"{httpClient.BaseAddress}api/Liabilities/IsAnyAccountWithLiabilities/{userId}");
+        return await httpClient.GetFromJsonAsync<bool>($"{httpClient.BaseAddress}api/Liabilities/HasLiabilities/{userId}");
     }
 }

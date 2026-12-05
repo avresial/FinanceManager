@@ -160,7 +160,7 @@ public class InvestmentValuationServiceTests
             Assert.True(market.IsPriced);
         }
         var distribution = await assets.GetEndAssetsDistribution(_userId, _usd, date, TestContext.Current.CancellationToken);
-        Assert.False(Assert.Single(distribution.PerAccount).IsPriced);
+        Assert.False(Assert.Single(distribution.PerPosition).IsPriced);
         Assert.False(Assert.Single(distribution.PerType).IsPriced);
         var investmentsCard = await assets.GetForUserAsync(_userId, _usd, date, TestContext.Current.CancellationToken);
         Assert.NotNull(investmentsCard);
@@ -170,7 +170,7 @@ public class InvestmentValuationServiceTests
         var netWorthValue = await netWorth.GetNetWorth(_userId, _usd, date);
         Assert.Multiple(
             () => Assert.Equal(100m, distribution.PerType.Sum(x => x.Value)),
-            () => Assert.Equal(100m, distribution.PerAccount.Sum(x => x.Value)),
+            () => Assert.Equal(100m, distribution.PerPosition.Sum(x => x.Value)),
             () => Assert.Equal(100m, netWorthValue));
     }
 

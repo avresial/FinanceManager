@@ -66,9 +66,9 @@ public class AssetsServiceBond(
         return new(perBond.Count == 0 ? [] : [new(_bondTypeName, perBond.Sum(r => r.Value))], perBond);
     }
 
-    public async IAsyncEnumerable<NameValueResult> GetEndAssetsPerAccount(int userId, Currency currency, DateTime asOfDate)
+    public async IAsyncEnumerable<NameValueResult> GetEndAssetsPerPosition(int userId, Currency currency, DateTime asOfDate)
     {
-        foreach (var row in (await GetEndAssetsDistribution(userId, currency, asOfDate)).PerAccount)
+        foreach (var row in (await GetEndAssetsDistribution(userId, currency, asOfDate)).PerPosition)
             yield return row;
     }
 
@@ -78,10 +78,10 @@ public class AssetsServiceBond(
             yield return row;
     }
 
-    public async Task<bool> IsAnyAccountWithAssets(int userId) =>
+    public async Task<bool> HasAssets(int userId) =>
         (await bondTransactionReader.GetPositions(userId, DateTime.UtcNow)).Any(p => p.Value > 0m);
 
-    public async Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerAccount(int userId, Currency currency, DateTime asOfDate)
+    public async Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerGroup(int userId, Currency currency, DateTime asOfDate)
     {
         var instruments = await GetUnrealizedGainLossPerInstrument(userId, currency, asOfDate);
         if (instruments.Count == 0) return [];

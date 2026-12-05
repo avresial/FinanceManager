@@ -18,8 +18,8 @@ public static class DashboardCardVisibilityRules
     /// </summary>
     public static bool IsAutoHiddenWhenEmpty(string cardId, DashboardOverviewDto overview) => cardId switch
     {
-        DashboardCards.Liabilities => IsEmpty(overview.LiabilitiesPerType) && IsEmpty(overview.LiabilitiesPerAccount),
-        DashboardCards.Assets => IsEmpty(overview.AssetsPerType) && IsEmpty(overview.AssetsPerAccount),
+        DashboardCards.Liabilities => IsEmpty(overview.LiabilitiesPerType) && IsEmpty(overview.LiabilitiesPerPosition),
+        DashboardCards.Assets => IsEmpty(overview.AssetsPerType) && IsEmpty(overview.AssetsPerPosition),
         DashboardCards.Expenses => IsEmpty(overview.ExpenseDistribution),
         DashboardCards.Labels => IsEmpty(overview.LabelsValue),
         _ => false,

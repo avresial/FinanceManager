@@ -104,7 +104,7 @@ public class DistributionViewToggleTests
         await using var context = CreateContext();
         var cut = context.Render<LiabilitiesDistributionOverviewCardView>(p => p
             .Add(x => x.TypeData, _two)
-            .Add(x => x.AccountData, [new("Loan 1", 100m)]));
+            .Add(x => x.DetailData, [new("Loan 1", 100m)]));
 
         Assert.Contains("Currency", cut.FindAll(".mud-toggle-item")[1].TextContent);
         Assert.Equal(2, cut.FindAll(".fm-legend-row").Count);

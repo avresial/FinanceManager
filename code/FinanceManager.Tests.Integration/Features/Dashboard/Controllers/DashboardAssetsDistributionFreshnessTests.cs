@@ -53,7 +53,7 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         var liabilities = new Mock<ILiabilitiesService>();
         liabilities.Setup(x => x.GetEndLiabilitiesPerType(_userId, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
             .Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
-        liabilities.Setup(x => x.GetEndLiabilitiesPerAccount(_userId, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+        liabilities.Setup(x => x.GetEndLiabilitiesPerPosition(_userId, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
             .Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
         services.AddSingleton(liabilities.Object);
         services.AddSingleton(Mock.Of<ILabelsValueService>());
@@ -72,14 +72,14 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         var currency = new Currency { Id = _currencyId };
         var assets = new AssetsHttpClient(Client);
         var types = await assets.GetEndAssetsPerType(_userId, currency, _end);
-        var accounts = await assets.GetEndAssetsPerAccount(_userId, currency, _end);
+        var accounts = await assets.GetEndAssetsPerPosition(_userId, currency, _end);
         Assert.Equal(types.Select(x => (x.Name, x.Value)), initial.AssetsPerType.Select(x => (x.Name, x.Value)));
-        Assert.Equal(accounts.Select(x => (x.Name, x.Value)), initial.AssetsPerAccount.Select(x => (x.Name, x.Value)));
+        Assert.Equal(accounts.Select(x => (x.Name, x.Value)), initial.AssetsPerPosition.Select(x => (x.Name, x.Value)));
 
         // A provider/cache refresh can change valuation without a user transaction mutation.
         _price = price;
         types = await assets.GetEndAssetsPerType(_userId, currency, _end);
-        accounts = await assets.GetEndAssetsPerAccount(_userId, currency, _end);
+        accounts = await assets.GetEndAssetsPerPosition(_userId, currency, _end);
         var value = await Client.GetFromJsonAsync<decimal>($"api/InvestmentValuation/Value/{_currencyId}/{_end:yyyy-MM-dd}", TestContext.Current.CancellationToken);
         var refreshed = await dashboard.GetOverview(_userId, _currencyId, _start, _end);
 
@@ -88,7 +88,7 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         Assert.Equal(value, types.Sum(x => x.Value));
         Assert.Equal(value, accounts.Sum(x => x.Value));
         Assert.Equal(value, refreshed!.AssetsPerType.Sum(x => x.Value));
-        Assert.Equal(value, refreshed.AssetsPerAccount.Sum(x => x.Value));
+        Assert.Equal(value, refreshed.AssetsPerPosition.Sum(x => x.Value));
         _netWorth.Verify(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), _start, _end), Times.Once);
     }
 
@@ -112,15 +112,15 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         var assets = new AssetsHttpClient(Client);
         var currency = new Currency { Id = _currencyId };
         var types = await assets.GetEndAssetsPerType(_userId, currency, _end);
-        var accounts = await assets.GetEndAssetsPerAccount(_userId, currency, _end);
+        var accounts = await assets.GetEndAssetsPerPosition(_userId, currency, _end);
 
         Assert.Equal(types.Select(x => (x.Name, x.Value)), refreshed!.AssetsPerType.Select(x => (x.Name, x.Value)));
-        Assert.Equal(accounts.Select(x => (x.Name, x.Value)), refreshed.AssetsPerAccount.Select(x => (x.Name, x.Value)));
+        Assert.Equal(accounts.Select(x => (x.Name, x.Value)), refreshed.AssetsPerPosition.Select(x => (x.Name, x.Value)));
         Assert.Equal(500m, Assert.Single(refreshed.AssetsPerType).Value);
-        var refreshedRow = Assert.Single(refreshed.AssetsPerAccount);
+        var refreshedRow = Assert.Single(refreshed.AssetsPerPosition);
         Assert.Equal("RENAMED", refreshedRow.Name);
         Assert.Equal(300m, Assert.Single(initial!.AssetsPerType).Value);
-        Assert.Equal("TEST", Assert.Single(initial.AssetsPerAccount).Name);
+        Assert.Equal("TEST", Assert.Single(initial.AssetsPerPosition).Name);
         _netWorth.Verify(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), _start, _end), Times.Once);
     }
 

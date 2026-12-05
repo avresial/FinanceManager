@@ -11,5 +11,5 @@ public partial class LiabilitiesDistributionOverviewCardView
     [Parameter] public EventCallback OnRetry { get; set; }
     [Parameter] public string CurrencyShortName { get; set; } = "PLN";
     [Parameter] public List<NameValueResult> TypeData { get; set; } = [];
-    [Parameter] public List<NameValueResult> AccountData { get; set; } = [];
+    [Parameter] public List<NameValueResult> DetailData { get; set; } = [];
 }

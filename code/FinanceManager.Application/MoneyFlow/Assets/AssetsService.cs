@@ -14,30 +14,30 @@ public class AssetsService(IEnumerable<IAssetsServiceTyped> typedAssetServices) 
         int userId, Currency currency, DateTime asOfDate, CancellationToken cancellationToken = default)
     {
         List<NameValueResult> perType = [];
-        List<NameValueResult> perAccount = [];
+        List<NameValueResult> perPosition = [];
         foreach (var service in typedAssetServices)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var distribution = await service.GetEndAssetsDistribution(userId, currency, asOfDate, cancellationToken);
             perType.AddRange(distribution.PerType);
-            perAccount.AddRange(distribution.PerAccount);
+            perPosition.AddRange(distribution.PerPosition);
         }
 
-        return new(perType, perAccount);
+        return new(perType, perPosition);
     }
 
-    public async Task<bool> IsAnyAccountWithAssets(int userId)
+    public async Task<bool> HasAssets(int userId)
     {
         foreach (var service in typedAssetServices)
-            if (await service.IsAnyAccountWithAssets(userId))
+            if (await service.HasAssets(userId))
                 return true;
 
         return false;
     }
-    public async IAsyncEnumerable<NameValueResult> GetEndAssetsPerAccount(int userId, Currency currency, DateTime asOfDate)
+    public async IAsyncEnumerable<NameValueResult> GetEndAssetsPerPosition(int userId, Currency currency, DateTime asOfDate)
     {
         foreach (var service in typedAssetServices)
-            await foreach (var result in service.GetEndAssetsPerAccount(userId, currency, asOfDate))
+            await foreach (var result in service.GetEndAssetsPerPosition(userId, currency, asOfDate))
                 yield return result;
     }
     public async IAsyncEnumerable<NameValueResult> GetEndAssetsPerType(int userId, Currency currency, DateTime asOfDate)
@@ -84,11 +84,11 @@ public class AssetsService(IEnumerable<IAssetsServiceTyped> typedAssetServices) 
             .Select(b => new TimeSeriesModel(b.Date, b.Objects[^1].Value) { IsPriced = b.Objects[^1].IsPriced }).ToList();
     }
 
-    public async Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerAccount(int userId, Currency currency, DateTime asOfDate)
+    public async Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerGroup(int userId, Currency currency, DateTime asOfDate)
     {
         List<UnrealizedGainLossResult> results = [];
         foreach (var service in typedAssetServices)
-            results.AddRange(await service.GetUnrealizedGainLossPerAccount(userId, currency, asOfDate));
+            results.AddRange(await service.GetUnrealizedGainLossPerGroup(userId, currency, asOfDate));
 
         return results.OrderByDescending(x => x.UnrealizedGainLoss).ToList();
     }

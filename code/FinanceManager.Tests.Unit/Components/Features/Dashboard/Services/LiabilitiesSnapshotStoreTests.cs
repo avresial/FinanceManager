@@ -12,7 +12,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Services;
 public class LiabilitiesSnapshotStoreTests
 {
     private const string _timeSeriesKey = "liabilities-timeseries:1:PLN";
-    private const string _distributionKey = "liabilities-distribution:v2:1:2";
+    private const string _distributionKey = "liabilities-distribution:v3:1:2";
 
     private static readonly DateTime _start = new(2024, 1, 1);
     private static readonly DateTime _end = new(2024, 2, 1);
@@ -142,7 +142,7 @@ public class LiabilitiesSnapshotStoreTests
     public async Task RefreshDistribution_ChangedData_WritesUserAndCurrencyScopedKey()
     {
         _snapshots.Setup(x => x.GetAsync<LiabilitiesDistributionSnapshot>(_distributionKey))
-            .ReturnsAsync(new LiabilitiesDistributionSnapshot { UserId = 1, CurrencyId = 2, TypeData = Values(("Loan", 5m)), AccountData = [] });
+            .ReturnsAsync(new LiabilitiesDistributionSnapshot { UserId = 1, CurrencyId = 2, TypeData = Values(("Loan", 5m)), DetailData = [] });
 
         var result = await RefreshDistribution(fresh: new DistributionCardModel(Values(("Loan", 7m)), []));
 
@@ -155,7 +155,7 @@ public class LiabilitiesSnapshotStoreTests
     public async Task RefreshDistribution_UnchangedData_SkipsWrite()
     {
         _snapshots.Setup(x => x.GetAsync<LiabilitiesDistributionSnapshot>(_distributionKey))
-            .ReturnsAsync(new LiabilitiesDistributionSnapshot { UserId = 1, CurrencyId = 2, TypeData = Values(("Loan", 5m)), AccountData = Values(("Acc", 5m)) });
+            .ReturnsAsync(new LiabilitiesDistributionSnapshot { UserId = 1, CurrencyId = 2, TypeData = Values(("Loan", 5m)), DetailData = Values(("Acc", 5m)) });
 
         var result = await RefreshDistribution(fresh: new DistributionCardModel(Values(("Loan", 5m)), Values(("Acc", 5m))));
 
@@ -167,7 +167,7 @@ public class LiabilitiesSnapshotStoreTests
     public async Task RefreshDistribution_SnapshotFromAnotherUser_IsNotPainted()
     {
         _snapshots.Setup(x => x.GetAsync<LiabilitiesDistributionSnapshot>(_distributionKey))
-            .ReturnsAsync(new LiabilitiesDistributionSnapshot { UserId = 99, CurrencyId = 2, TypeData = Values(("Loan", 5m)), AccountData = [] });
+            .ReturnsAsync(new LiabilitiesDistributionSnapshot { UserId = 99, CurrencyId = 2, TypeData = Values(("Loan", 5m)), DetailData = [] });
 
         var painted = false;
         var result = await RefreshDistribution(fresh: new DistributionCardModel(Values(("Loan", 5m)), []), onSnapshotPainted: _ =>
@@ -185,7 +185,7 @@ public class LiabilitiesSnapshotStoreTests
     public async Task RefreshDistribution_FetchFailureBehindSnapshot_KeepsPaintedSnapshot()
     {
         _snapshots.Setup(x => x.GetAsync<LiabilitiesDistributionSnapshot>(_distributionKey))
-            .ReturnsAsync(new LiabilitiesDistributionSnapshot { UserId = 1, CurrencyId = 2, TypeData = Values(("Loan", 5m)), AccountData = [] });
+            .ReturnsAsync(new LiabilitiesDistributionSnapshot { UserId = 1, CurrencyId = 2, TypeData = Values(("Loan", 5m)), DetailData = [] });
         var store = CreateStore();
 
         var result = await store.RefreshDistributionAsync(1, 2, _start, _end, new RefreshVersionGate(), claimedVersion: null,
@@ -201,7 +201,7 @@ public class LiabilitiesSnapshotStoreTests
     public async Task RefreshDistribution_SupersededBeforeCommit_DoesNotWrite()
     {
         _snapshots.Setup(x => x.GetAsync<LiabilitiesDistributionSnapshot>(_distributionKey))
-            .ReturnsAsync(new LiabilitiesDistributionSnapshot { UserId = 1, CurrencyId = 2, TypeData = Values(("Loan", 5m)), AccountData = [] });
+            .ReturnsAsync(new LiabilitiesDistributionSnapshot { UserId = 1, CurrencyId = 2, TypeData = Values(("Loan", 5m)), DetailData = [] });
         var gate = new RefreshVersionGate();
         var store = CreateStore();
 

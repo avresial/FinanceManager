@@ -19,10 +19,10 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
     public List<TimeSeriesModel> NetCashFlowSeries { get; set; } = [];
     public List<TimeSeriesModel> ClosingBalanceSeries { get; set; } = [];
     public List<NameValueResult> LiabilitiesPerType { get; set; } = [];
-    public List<NameValueResult> LiabilitiesPerAccount { get; set; } = [];
+    public List<NameValueResult> LiabilitiesPerPosition { get; set; } = [];
     public List<NameValueResult> LabelsValue { get; set; } = [];
     public List<NameValueResult> AssetsPerType { get; set; } = [];
-    public List<NameValueResult> AssetsPerAccount { get; set; } = [];
+    public List<NameValueResult> AssetsPerPosition { get; set; } = [];
     public List<NameValueResult> ExpenseDistribution { get; set; } = [];
 
     public static DashboardOverviewSnapshot FromDto(DashboardOverviewDto dto) => new()
@@ -36,10 +36,10 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
         NetCashFlowSeries = dto.NetCashFlowSeries,
         ClosingBalanceSeries = dto.ClosingBalanceSeries,
         LiabilitiesPerType = dto.LiabilitiesPerType,
-        LiabilitiesPerAccount = dto.LiabilitiesPerAccount,
+        LiabilitiesPerPosition = dto.LiabilitiesPerPosition,
         LabelsValue = dto.LabelsValue,
         AssetsPerType = dto.AssetsPerType,
-        AssetsPerAccount = dto.AssetsPerAccount,
+        AssetsPerPosition = dto.AssetsPerPosition,
         ExpenseDistribution = dto.ExpenseDistribution,
     };
 
@@ -53,10 +53,10 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
         NetCashFlowSeries = NetCashFlowSeries,
         ClosingBalanceSeries = ClosingBalanceSeries,
         LiabilitiesPerType = LiabilitiesPerType,
-        LiabilitiesPerAccount = LiabilitiesPerAccount,
+        LiabilitiesPerPosition = LiabilitiesPerPosition,
         LabelsValue = LabelsValue,
         AssetsPerType = AssetsPerType,
-        AssetsPerAccount = AssetsPerAccount,
+        AssetsPerPosition = AssetsPerPosition,
         ExpenseDistribution = ExpenseDistribution,
     };
 }

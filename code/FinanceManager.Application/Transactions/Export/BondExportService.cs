@@ -9,7 +9,7 @@ using UserId = int;
 namespace FinanceManager.Application.Transactions.Export;
 
 public class BondExportService(
-    ITransactionEntryRepository<BondEntry> bondAccountEntryRepository,
+    ITransactionEntryRepository<BondEntry> bondEntryRepository,
     IBondDetailsRepository bondDetailsRepository) : IBondExportService
 {
     public async IAsyncEnumerable<BondExportDto> GetOwnerExportResults(UserId userId, int bondDetailsId, DateTime start, DateTime end, [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -19,7 +19,7 @@ public class BondExportService(
         var bondName = names.TryGetValue(bondDetailsId, out var name) ? name : $"Bond #{bondDetailsId}";
 
         // The owner stream is already in ascending date and id order.
-        await foreach (var entry in bondAccountEntryRepository.GetByOwner(userId, bondDetailsId, start, end, cancellationToken))
+        await foreach (var entry in bondEntryRepository.GetByOwner(userId, bondDetailsId, start, end, cancellationToken))
             yield return new BondExportDto(entry.EntryId, entry.PostingDate, entry.ValueChange, bondName, Description: entry.Description);
     }
 }

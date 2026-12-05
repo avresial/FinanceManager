@@ -19,12 +19,12 @@ public class DashboardOverviewDto
     public List<TimeSeriesModel> ClosingBalanceSeries { get; set; } = [];
 
     public List<NameValueResult> LiabilitiesPerType { get; set; } = [];
-    public List<NameValueResult> LiabilitiesPerAccount { get; set; } = [];
+    public List<NameValueResult> LiabilitiesPerPosition { get; set; } = [];
 
     public List<NameValueResult> LabelsValue { get; set; } = [];
 
     public List<NameValueResult> AssetsPerType { get; set; } = [];
-    public List<NameValueResult> AssetsPerAccount { get; set; } = [];
+    public List<NameValueResult> AssetsPerPosition { get; set; } = [];
 
     public List<NameValueResult> ExpenseDistribution { get; set; } = [];
 }

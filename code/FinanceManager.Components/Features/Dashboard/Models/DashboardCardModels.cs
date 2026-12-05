@@ -13,7 +13,7 @@ namespace FinanceManager.Components.Features.Dashboard.Models;
 public record TimeSeriesCardModel(List<TimeSeriesModel> Series, string? CurrencyCode = null);
 
 /// <summary>Prepared data for the distribution cards that toggle between a type and an account/wallet view (liabilities, assets).</summary>
-public record DistributionCardModel(List<NameValueResult> TypeData, List<NameValueResult> AccountData);
+public record DistributionCardModel(List<NameValueResult> TypeData, List<NameValueResult> DetailData);
 
 /// <summary>Prepared data for the name/value list cards (financial labels, expense distribution).</summary>
 public record NameValueListCardModel(List<NameValueResult> Items);

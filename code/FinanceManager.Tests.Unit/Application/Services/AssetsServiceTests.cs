@@ -29,7 +29,7 @@ public class AssetsServiceTests
     private static void SetupDefaultMockBehaviors(Mock<IAssetsServiceTyped> mock)
     {
         // Default: no assets
-        mock.Setup(x => x.IsAnyAccountWithAssets(It.IsAny<int>())).ReturnsAsync(false);
+        mock.Setup(x => x.HasAssets(It.IsAny<int>())).ReturnsAsync(false);
 
         // Default: empty async enumerable
         async IAsyncEnumerable<NameValueResult> EmptySequence()
@@ -38,7 +38,7 @@ public class AssetsServiceTests
             yield break;
         }
 
-        mock.Setup(x => x.GetEndAssetsPerAccount(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
+        mock.Setup(x => x.GetEndAssetsPerPosition(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
             .Returns(() => EmptySequence());
 
         mock.Setup(x => x.GetEndAssetsPerType(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
@@ -51,13 +51,13 @@ public class AssetsServiceTests
         mock.Setup(x => x.GetAssetsTimeSeries(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<InvestmentType>()))
             .ReturnsAsync([]);
 
-        mock.Setup(x => x.GetUnrealizedGainLossPerAccount(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
+        mock.Setup(x => x.GetUnrealizedGainLossPerGroup(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
             .ReturnsAsync([]);
 
         mock.Setup(x => x.GetUnrealizedGainLossPerInstrument(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
             .ReturnsAsync([]);
     }
-    private static void SetupServiceReturnsPerAccount(Mock<IAssetsServiceTyped> mock, string name, decimal value)
+    private static void SetupServiceReturnsPerPosition(Mock<IAssetsServiceTyped> mock, string name, decimal value)
     {
         async IAsyncEnumerable<NameValueResult> Sequence()
         {
@@ -65,7 +65,7 @@ public class AssetsServiceTests
             await Task.CompletedTask;
         }
 
-        mock.Setup(x => x.GetEndAssetsPerAccount(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
+        mock.Setup(x => x.GetEndAssetsPerPosition(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
             .Returns(() => Sequence());
     }
 
@@ -86,32 +86,32 @@ public class AssetsServiceTests
         var result = await pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.Equal(new[] { "First type", "Second type" }, result.PerType.Select(x => x.Name));
-        Assert.Equal([20m, 10m, 3m], result.PerAccount.Select(x => x.Value));
+        Assert.Equal([20m, 10m, 3m], result.PerPosition.Select(x => x.Value));
         _mockService2.Verify(x => x.GetEndAssetsDistribution(1, DefaultCurrency.PLN, asOf, TestContext.Current.CancellationToken), Times.Once);
     }
 
     [Fact]
-    public async Task IsAnyAccountWithAssets_ReturnsTrue_WhenAnyTypedServiceHasAssets()
+    public async Task HasAssets_ReturnsTrue_WhenAnyTypedServiceHasAssets()
     {
         // Arrange
-        _mockService2.Setup(x => x.IsAnyAccountWithAssets(It.IsAny<int>())).ReturnsAsync(true);
+        _mockService2.Setup(x => x.HasAssets(It.IsAny<int>())).ReturnsAsync(true);
 
         // Act
-        var result = await _assetsService.IsAnyAccountWithAssets(1);
+        var result = await _assetsService.HasAssets(1);
 
         // Assert
         Assert.True(result);
     }
 
     [Fact]
-    public async Task GetEndAssetsPerAccount_MergesResultsFromAllTypedServices()
+    public async Task GetEndAssetsPerPosition_MergesResultsFromAllTypedServices()
     {
         // Arrange
-        SetupServiceReturnsPerAccount(_mockService1, "A", 10);
-        SetupServiceReturnsPerAccount(_mockService2, "B", 20);
+        SetupServiceReturnsPerPosition(_mockService1, "A", 10);
+        SetupServiceReturnsPerPosition(_mockService2, "B", 20);
 
         // Act
-        var list = await _assetsService.GetEndAssetsPerAccount(1, DefaultCurrency.PLN, DateTime.UtcNow)
+        var list = await _assetsService.GetEndAssetsPerPosition(1, DefaultCurrency.PLN, DateTime.UtcNow)
             .ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
@@ -207,23 +207,23 @@ public class AssetsServiceTests
     }
 
     [Fact]
-    public async Task GetUnrealizedGainLossPerAccount_MergesResultsFromAllTypedServices()
+    public async Task GetUnrealizedGainLossPerGroup_MergesResultsFromAllTypedServices()
     {
         var asOfDate = new DateTime(2026, 3, 17, 0, 0, 0, DateTimeKind.Utc);
 
-        _mockService1.Setup(x => x.GetUnrealizedGainLossPerAccount(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
+        _mockService1.Setup(x => x.GetUnrealizedGainLossPerGroup(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
             .ReturnsAsync([
                 new UnrealizedGainLossResult("Stock account", 100m, 120m, 20m, 20m, asOfDate, 0)
             ]);
-        _mockService2.Setup(x => x.GetUnrealizedGainLossPerAccount(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
+        _mockService2.Setup(x => x.GetUnrealizedGainLossPerGroup(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
             .ReturnsAsync([
                 new UnrealizedGainLossResult("Bond account", 200m, 180m, -20m, -10m, asOfDate, 1)
             ]);
 
-        var results = await _assetsService.GetUnrealizedGainLossPerAccount(1, DefaultCurrency.PLN, asOfDate);
+        var results = await _assetsService.GetUnrealizedGainLossPerGroup(1, DefaultCurrency.PLN, asOfDate);
 
         Assert.Equal(2, results.Count);
-        Assert.Contains(results, x => x.AccountName == "Stock account" && x.UnrealizedGainLoss == 20m);
-        Assert.Contains(results, x => x.AccountName == "Bond account" && x.UnrealizedGainLoss == -20m);
+        Assert.Contains(results, x => x.GroupName == "Stock account" && x.UnrealizedGainLoss == 20m);
+        Assert.Contains(results, x => x.GroupName == "Bond account" && x.UnrealizedGainLoss == -20m);
     }
 }

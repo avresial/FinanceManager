@@ -39,7 +39,7 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
     [Inject] public required TransactionDataSynchronizationService DataSynchronization { get; set; }
 
     /// <summary>Tells the menu (Assets and Liabilities links, Home's welcome check) that imported entries have been committed.</summary>
-    protected Task PublishCommittedImportAsync() => DataSynchronization.AccountChanged();
+    protected Task PublishCommittedImportAsync() => DataSynchronization.NotifyTransactionsChangedAsync();
 
     protected string Delimiter
     {

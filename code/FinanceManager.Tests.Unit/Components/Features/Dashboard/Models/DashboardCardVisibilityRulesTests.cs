@@ -38,11 +38,11 @@ public class DashboardCardVisibilityRulesTests
     }
 
     [Fact]
-    public void Assets_WithAccountDataButNoTypeData_IsNotAutoHidden()
+    public void Assets_WithDetailDataButNoTypeData_IsNotAutoHidden()
     {
         var overview = new DashboardOverviewDto
         {
-            AssetsPerAccount = [new NameValueResult { Name = "Wallet", Value = 500 }],
+            AssetsPerPosition = [new NameValueResult { Name = "Wallet", Value = 500 }],
         };
 
         Assert.False(DashboardCardVisibilityRules.IsAutoHiddenWhenEmpty(DashboardCards.Assets, overview));

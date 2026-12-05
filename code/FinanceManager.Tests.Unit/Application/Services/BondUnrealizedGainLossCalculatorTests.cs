@@ -28,7 +28,7 @@ public class BondUnrealizedGainLossCalculatorTests
         var result = await _calculator.CalculateAsync(position, details, DefaultCurrency.PLN, _asOf);
 
         Assert.NotNull(result);
-        Assert.Equal("Bonds", result.AccountName);
+        Assert.Equal("Bonds", result.GroupName);
         Assert.Equal("5", result.InstrumentId);
         Assert.Equal(10m, result.Quantity);
         Assert.Equal(1000m, result.CostBasis);
@@ -55,7 +55,7 @@ public class BondUnrealizedGainLossCalculatorTests
         Assert.NotNull(result);
         Assert.True(result.IsExcludedFromTotals);
         Assert.Equal(3m, result.Quantity);
-        Assert.Equal("Bonds", result.AccountName);
+        Assert.Equal("Bonds", result.GroupName);
         Assert.Contains("Missing bond details", result.WarningMessage);
     }
 

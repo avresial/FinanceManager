@@ -10,5 +10,5 @@ public sealed class AssetsDistributionSnapshot : SnapshotBase
     public DateTime StartDate { get; set; }
     public DateTime AsOfDate { get; set; }
     public List<NameValueResult> TypeData { get; set; } = [];
-    public List<NameValueResult> AccountData { get; set; } = [];
+    public List<NameValueResult> DetailData { get; set; } = [];
 }
