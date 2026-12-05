@@ -1,7 +1,9 @@
 using FinanceManager.Api.Features.Dashboard.Extensions;
+using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
+using FinanceManager.Domain.Transactions.Investments.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -14,7 +16,8 @@ namespace FinanceManager.Api.Features.Dashboard.Controllers;
 [Route("api/[controller]")]
 [ApiController]
 [Tags("Financial Analysis")]
-public class TransactionLogController(ITransactionLogService transactionLogService) : ControllerBase
+public class TransactionLogController(ITransactionLogService transactionLogService,
+    InvestmentTransactionPriceRecoveryService priceRecoveryService) : ControllerBase
 {
     private const int _maxCurrencies = 100;
 
@@ -59,6 +62,10 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         return Ok(await transactionLogService.GetCurrencies(ownerId, cancellationToken));
     }
 
+    /// <summary>
+    /// One page of the user's typed transactions, newest first. Missing unit prices of the investment trades
+    /// on the page are recovered and saved before the page is returned.
+    /// </summary>
     [HttpGet("ItemsPage/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(TransactionLogItemsPageDto))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -78,6 +85,10 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
 
         var page = await transactionLogService.GetItemsPage(ownerId, query, cancellationToken);
+        // Bounded by the page size; already-priced trades are skipped, so paging back over recovered rows makes no provider calls.
+        List<InvestmentTransaction> trades = [.. page.Items.OfType<InvestmentTransactionLogItem>().Select(item => item.Transaction)];
+        if (trades.Count > 0)
+            await priceRecoveryService.RecoverMissingPricesAsync(trades, ownerId, cancellationToken);
         return Ok(page.ToDto());
     }
 
