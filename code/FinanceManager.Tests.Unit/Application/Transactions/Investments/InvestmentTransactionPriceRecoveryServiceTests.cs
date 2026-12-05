@@ -78,7 +78,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
     }
 
     [Fact]
-    public async Task RecoverMissingPricesAsync_WhenCallerCancels_RethrowsWithoutInvalidatingEarlierRecoveries()
+    public async Task RecoverMissingPricesAsync_WhenCallerCancelsAfterASave_RethrowsAndInvalidatesOnce()
     {
         using var cancellation = new CancellationTokenSource();
         var recovered = Trade(1, "USD", _tradeDate, 0m);
@@ -100,7 +100,92 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         Assert.Equal(50m, recovered.UnitPrice);
         Assert.Equal(0m, cancelled.UnitPrice);
         _transactionRepository.Verify(x => x.Update(cancelled, It.IsAny<CancellationToken>()), Times.Never);
+        _cacheInvalidator.Verify(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
         _cacheInvalidator.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task RecoverMissingPricesAsync_WhenCallerCancelsBeforeAnySave_RethrowsWithoutInvalidating()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var cancelled = Trade(1, "USD", _tradeDate, 0m);
+        _priceProvider
+            .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns((long _, Currency _, DateTime _, CancellationToken ct) =>
+            {
+                cancellation.Cancel();
+                return Task.FromCanceled<decimal>(ct);
+            });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CreateService().RecoverMissingPricesAsync([cancelled], _userId, cancellation.Token));
+
+        _transactionRepository.Verify(x => x.Update(It.IsAny<InvestmentTransaction>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheInvalidator.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task RecoverMissingPricesAsync_WhenUpdateThrowsAfterASave_RethrowsSameExceptionAndInvalidatesOnce()
+    {
+        var saved = Trade(1, "USD", _tradeDate, 0m);
+        var failing = Trade(1, "USD", _tradeDate, 0m);
+        var repositoryFailure = new InvalidOperationException("Database unavailable.");
+        _priceProvider
+            .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(60m);
+        _transactionRepository
+            .Setup(x => x.Update(failing, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(repositoryFailure);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateService().RecoverMissingPricesAsync([saved, failing], _userId, TestContext.Current.CancellationToken));
+
+        Assert.Same(repositoryFailure, thrown);
+        Assert.Equal(60m, saved.UnitPrice);
+        _cacheInvalidator.Verify(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
+        _cacheInvalidator.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task RecoverMissingPricesAsync_WhenFirstUpdateThrows_RethrowsWithoutInvalidating()
+    {
+        var failing = Trade(1, "USD", _tradeDate, 0m);
+        var repositoryFailure = new InvalidOperationException("Database unavailable.");
+        _priceProvider
+            .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(60m);
+        _transactionRepository
+            .Setup(x => x.Update(failing, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(repositoryFailure);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateService().RecoverMissingPricesAsync([failing], _userId, TestContext.Current.CancellationToken));
+
+        Assert.Same(repositoryFailure, thrown);
+        _cacheInvalidator.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task RecoverMissingPricesAsync_WhenInvalidationFailsAfterInterruptedSave_PreservesOriginalException()
+    {
+        var saved = Trade(1, "USD", _tradeDate, 0m);
+        var failing = Trade(1, "USD", _tradeDate, 0m);
+        var repositoryFailure = new InvalidOperationException("Database unavailable.");
+        _priceProvider
+            .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(60m);
+        _transactionRepository
+            .Setup(x => x.Update(failing, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(repositoryFailure);
+        _cacheInvalidator
+            .Setup(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()))
+            .Returns(ValueTask.FromException(new TimeoutException("Cache unavailable.")));
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateService().RecoverMissingPricesAsync([saved, failing], _userId, TestContext.Current.CancellationToken));
+
+        Assert.Same(repositoryFailure, thrown);
+        _cacheInvalidator.Verify(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
