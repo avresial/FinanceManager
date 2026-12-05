@@ -162,6 +162,26 @@ public class BondEntryConflictResolverTests
         Assert.DoesNotContain("already recorded", cut.Markup);
     }
 
+    [Fact]
+    public async Task ImportedAndExistingCards_StackFullWidth_AndTheirTitleRowsWrap()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms();
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<BondEntryConflictResolver>(p => p
+            .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 5m, 1, "incoming")])
+            .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1)]));
+
+        // The resolver sits in a narrow form column, so a viewport breakpoint grid would squeeze the cards side by side.
+        var cards = cut.FindAll(".mud-paper.cursor-pointer");
+        Assert.Equal(2, cards.Count);
+        Assert.All(cards, card =>
+        {
+            Assert.Null(card.Closest(".mud-grid"));
+            Assert.Contains("flex-wrap", card.QuerySelector(".mud-chip-container")!.ParentElement!.ClassList);
+        });
+    }
+
     // An incoming row whose key (day, units, definition) differs from the existing entry of the day, so it is a real conflict.
     private static BondImportConflict Conflict(DateTime day, decimal units, int bondDetailsId) => new(
         new BondEntryImport(day, units, bondDetailsId, "incoming"),

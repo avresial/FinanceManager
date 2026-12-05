@@ -117,6 +117,28 @@ public class CurrencyEntryConflictResolverTests
         Assert.DoesNotContain("already recorded", cut.Markup);
     }
 
+    [Fact]
+    public async Task ImportedAndExistingCards_StackFullWidth_AndTheirTitleRowsWrap()
+    {
+        await using var context = CreateContext();
+        var conflict = new ImportJobConflict(
+            "c1",
+            new ImportConflict(new CurrencyEntryImport(_day, 10m), null, "Import not found in existing", ExistingMatchCount: 1));
+
+        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
+            .Add(x => x.JobId, Guid.NewGuid())
+            .Add(x => x.JobConflicts, [conflict]));
+
+        // The resolver sits in a narrow form column, so a viewport breakpoint grid would squeeze the cards side by side.
+        var cards = cut.FindAll(".mud-paper.cursor-pointer");
+        Assert.Equal(2, cards.Count);
+        Assert.All(cards, card =>
+        {
+            Assert.Null(card.Closest(".mud-grid"));
+            Assert.Contains("flex-wrap", card.QuerySelector(".mud-chip-container")!.ParentElement!.ClassList);
+        });
+    }
+
     private static BunitContext CreateContext()
     {
         var context = new BunitContext();

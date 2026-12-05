@@ -1,14 +1,11 @@
 ﻿<CascadingAuthenticationState>
     <CascadingValue Name="IsDarkMode" Value="_isDarkMode">
-        <Router AppAssembly="@typeof(App).Assembly" AdditionalAssemblies="new[] { typeof(Home).Assembly }">
+        <Router AppAssembly="@typeof(App).Assembly" AdditionalAssemblies="new[] { typeof(Home).Assembly }"
+                NotFoundPage="typeof(NotFoundPage)">
             <Found Context="routeData">
-                <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
+                <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@DefaultLayoutFor(routeData)" />
                 <FocusOnNavigate RouteData="@routeData" Selector="h1" />
             </Found>
-            <NotFound>
-                <PageTitle>Page not found</PageTitle>
-                <NotFoundPage />
-            </NotFound>
         </Router>
     </CascadingValue>
 </CascadingAuthenticationState>
@@ -50,6 +47,11 @@
             StateHasChanged();
         }
     }
+
+    // The router renders NotFoundPage through Found, but that page picks MainLayout or NoNavbarLayout itself once
+    // the session is restored, so it must not be wrapped in the default layout as well.
+    private static Type? DefaultLayoutFor(RouteData routeData) =>
+        routeData.PageType == typeof(NotFoundPage) ? null : typeof(MainLayout);
 
     private Task OnSystemDarkModeChanged(bool isDarkMode)
     {
