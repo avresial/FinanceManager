@@ -1,6 +1,7 @@
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -14,6 +15,7 @@ public partial class BondTransactionRow
     private bool _expanded;
     private bool _updateEntryVisibility;
     private bool _removeEntryVisibility;
+    private BondEntryValuation? _valuation;
 
     [Parameter] public required BondEntry Entry { get; set; }
     [Parameter] public string? BondName { get; set; }
@@ -24,8 +26,33 @@ public partial class BondTransactionRow
     [Inject] public required BondTransactionsHttpClient BondTransactionsHttpClient { get; set; }
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
     [Inject] public required ILogger<BondTransactionRow> Logger { get; set; }
+    [Inject] public required IDateTimeProvider DateTimeProvider { get; set; }
 
-    private void ToggleExpanded() => _expanded = !_expanded;
+    // The accrual model walks one day at a time from the posting date, so only expanded rows are valued.
+    protected override void OnParametersSet()
+    {
+        if (_expanded) RefreshValuation();
+    }
+
+    private void ToggleExpanded()
+    {
+        _expanded = !_expanded;
+        if (_expanded) RefreshValuation();
+    }
+
+    private void RefreshValuation()
+    {
+        try
+        {
+            _valuation = BondEntryValuation.TryCompute(Entry, BondDetails, DateOnly.FromDateTime(DateTimeProvider.UtcNow));
+        }
+        catch (Exception ex)
+        {
+            // Bad calculation-method data (an unparsable date, an unsupported capitalization) hides the block.
+            Logger.LogDebug(ex, "Could not compute bond valuation for entry {EntryId}", Entry.EntryId);
+            _valuation = null;
+        }
+    }
 
     private void OnKeyDown(KeyboardEventArgs e)
     {

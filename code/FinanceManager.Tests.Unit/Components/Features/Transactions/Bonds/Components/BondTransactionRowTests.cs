@@ -3,8 +3,11 @@ using FinanceManager.Components.Features.Transactions.Bonds.Components.Transacti
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Shared;
+using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
+using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -15,6 +18,9 @@ namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Bonds.Compo
 [Trait("Category", "Unit")]
 public class BondTransactionRowTests
 {
+    private static readonly string[] _valuationLabels =
+        ["Unit price at transaction", "Unit price now", "Value at transaction", "Value now", "Gain / loss"];
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -106,9 +112,69 @@ public class BondTransactionRowTests
         Assert.Equal((HttpMethod.Delete, "/api/transactions/bonds/7"), (request.Method, request.PathAndQuery));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExpandedBuy_ShowsTheValuationOfTheBoughtUnits(bool isMobile)
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<BondTransactionRow>(p => p
+            .Add(x => x.Entry, new BondEntry(7, new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), 2m, 1))
+            .Add(x => x.BondDetails, CreateDetails(withCalculationMethod: true))
+            .Add(x => x.IsMobile, isMobile));
+
+        Assert.DoesNotContain("Unit price now", cut.Markup);
+
+        cut.Find("[role='button']").Click();
+
+        Assert.All(_valuationLabels, label => Assert.Contains(label, cut.Markup));
+        var gainLoss = cut.FindAll(".mud-collapse-container .mud-typography.fm-tabular").Last();
+        Assert.Contains("mud-success-text", gainLoss.ClassName);
+        Assert.Contains("%", gainLoss.TextContent);
+    }
+
+    [Fact]
+    public async Task ExpandedBuy_ShowsTheValuationOnceBondDetailsLoad()
+    {
+        await using var context = CreateContext();
+        var entry = new BondEntry(7, new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), 2m, 1);
+        var cut = context.Render<BondTransactionRow>(p => p.Add(x => x.Entry, entry));
+        cut.Find("[role='button']").Click();
+        Assert.DoesNotContain("Unit price now", cut.Markup);
+
+        cut.Render(p => p.Add(x => x.Entry, entry).Add(x => x.BondDetails, CreateDetails(withCalculationMethod: true)));
+
+        Assert.All(_valuationLabels, label => Assert.Contains(label, cut.Markup));
+    }
+
+    [Theory]
+    [InlineData(-2, true)]
+    [InlineData(2, false)]
+    public async Task ExpandedRow_HidesTheValuation_WhenItCannotBeComputed(int units, bool withCalculationMethod)
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<BondTransactionRow>(p => p
+            .Add(x => x.Entry, new BondEntry(7, new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), units, 1))
+            .Add(x => x.BondDetails, CreateDetails(withCalculationMethod)));
+
+        cut.Find("[role='button']").Click();
+
+        Assert.Contains("Unit value", cut.Markup);
+        Assert.All(_valuationLabels, label => Assert.DoesNotContain(label, cut.Markup));
+    }
+
     private static IRenderedComponent<BondTransactionRow> RenderRow(BunitContext context, bool isMobile, DateTime? postingDate = null)
     {
         var entry = new BondEntry(7, postingDate ?? new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), 2m, 1);
+
+        return context.Render<BondTransactionRow>(p => p
+            .Add(x => x.Entry, entry)
+            .Add(x => x.BondDetails, CreateDetails(withCalculationMethod: false))
+            .Add(x => x.IsMobile, isMobile));
+    }
+
+    private static BondDetails CreateDetails(bool withCalculationMethod)
+    {
         var details = new BondDetails
         {
             Id = 1,
@@ -118,11 +184,9 @@ public class BondTransactionRowTests
             Currency = DefaultCurrency.PLN,
             UnitValue = 100m,
         };
-
-        return context.Render<BondTransactionRow>(p => p
-            .Add(x => x.Entry, entry)
-            .Add(x => x.BondDetails, details)
-            .Add(x => x.IsMobile, isMobile));
+        if (withCalculationMethod)
+            details.CalculationMethods.Add(new BondCalculationMethod { BondDetails = details, DateOperator = DateOperator.UntilDate, DateValue = "2027-01-01", Rate = 0.0365m });
+        return details;
     }
 
     private static BunitContext CreateContext(RecordingHttpHandler? handler = null)
@@ -132,6 +196,7 @@ public class BondTransactionRowTests
         context.Services.AddMudServices();
         context.Services.AddSingleton(new TransactionDataSynchronizationService());
         context.Services.AddSingleton(NullLogger<BondTransactionRow>.Instance);
+        context.Services.AddSingleton<IDateTimeProvider>(new FakeDateTimeProvider(new DateTime(2026, 3, 2, 12, 0, 0, DateTimeKind.Utc)));
         var settings = new Mock<FinanceManager.Domain.Identity.Services.ISettingsService>();
         settings.Setup(service => service.GetCurrency()).Returns(DefaultCurrency.PLN);
         context.Services.AddSingleton(settings.Object);
