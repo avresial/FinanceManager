@@ -65,9 +65,9 @@ public class TransactionLogHttpClientTests
         var label = new FinancialLabelDto { Id = 4, Name = "Food" };
         var page = new TransactionLogItemsPageDto(
         [
-            new CurrencyTransactionLogItemDto(1, date, -10, "Lunch", 3, "EUR", null, [label]),
+            new CurrencyTransactionLogItemDto(1, date, -10, "Lunch", 3, "EUR", null, [label], BalanceAfter: 90.5m),
             new CurrencyTransactionLogItemDto(2, date, -10, "Dinner", 3, "EUR", null, []),
-            new BondTransactionLogItemDto(1, date, 5, "", 7, "EUR", "Treasury", [label]),
+            new BondTransactionLogItemDto(1, date, 5, "", 7, "EUR", "Treasury", [label], PositionAfter: 18m),
             new InvestmentTransactionLogItemDto(new InvestmentTransactionDto(
                 long.MaxValue, 7, 1, InvestmentTransactionTypeDto.Sell, 1, 2, "USD", new DateOnly(2024, 3, 1), null, null, Labels: [label])),
         ], new TransactionLogCursorDto(date, TransactionKindDto.Investment, long.MaxValue));
@@ -85,8 +85,10 @@ public class TransactionLogHttpClientTests
         var cash = Assert.IsType<CurrencyTransactionHistoryItem>(result.Items[0]);
         Assert.Equal(3, cash.Entry.CurrencyId);
         Assert.Equal(("EUR", "Lunch", -10m, "Food"), (cash.Currency, cash.Entry.Description, cash.Entry.ValueChange, cash.Entry.Labels.Single().Name));
+        Assert.Equal(90.5m, cash.BalanceAfter);
+        Assert.Null(Assert.IsType<CurrencyTransactionHistoryItem>(result.Items[1]).BalanceAfter);
         var bond = Assert.IsType<BondTransactionHistoryItem>(result.Items[2]);
-        Assert.Equal(("Treasury", 7, "Food"), (bond.BondName, bond.Entry.BondDetailsId, bond.Entry.Labels.Single().Name));
+        Assert.Equal(("Treasury", 7, "Food", 18m), (bond.BondName, bond.Entry.BondDetailsId, bond.Entry.Labels.Single().Name, bond.PositionAfter));
         var trade = Assert.IsType<InvestmentTransactionHistoryItem>(result.Items[3]);
         Assert.Equal((long.MaxValue, "Food"), (trade.EntryId, trade.Transaction.Labels!.Single().Name));
         Assert.Equal(new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc), trade.Date);

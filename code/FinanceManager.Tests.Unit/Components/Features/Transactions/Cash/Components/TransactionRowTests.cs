@@ -2,6 +2,7 @@ using Bunit;
 using FinanceManager.Components.Features.Transactions.Cash.Components.TransactionHistory;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
 using Microsoft.Extensions.DependencyInjection;
@@ -83,6 +84,37 @@ public class TransactionRowTests
         cut.WaitForAssertion(() => Assert.Equal(1, published));
         var request = Assert.Single(handler.Requests);
         Assert.Equal((HttpMethod.Delete, "/api/transactions/cash/7"), (request.Method, request.PathAndQuery));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Row_ShowsTheBalanceAfterTheEntry_InTheRowAndTheDetails(bool isMobile)
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<TransactionRow>(p => p
+            .Add(x => x.Entry, new CashEntry(7, new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), -20m) { Description = "Groceries" })
+            .Add(x => x.Currency, "PLN")
+            .Add(x => x.BalanceAfter, 1234.5m)
+            .Add(x => x.IsMobile, isMobile));
+
+        var balance = cut.Find("[data-testid=cash-row-balance]");
+        Assert.Equal(MoneyFormatter.Format(1234.5m, "PLN"), balance.TextContent.Trim());
+        Assert.Equal("Balance after this entry", balance.GetAttribute("title"));
+
+        cut.Find("[role='button']").Click();
+        Assert.Contains("Running balance", cut.Markup);
+        Assert.Equal(MoneyFormatter.Format(1234.5m, "PLN"), cut.Find("[data-testid=cash-row-running-balance]").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task Row_WithoutABalance_RendersNoBalance()
+    {
+        await using var context = CreateContext();
+        var cut = RenderRow(context, initiallyExpanded: true);
+
+        Assert.Empty(cut.FindAll("[data-testid=cash-row-balance]"));
+        Assert.DoesNotContain("Running balance", cut.Markup);
     }
 
     private static IRenderedComponent<TransactionRow> RenderRow(BunitContext context, bool initiallyExpanded, string description = "Groceries")
