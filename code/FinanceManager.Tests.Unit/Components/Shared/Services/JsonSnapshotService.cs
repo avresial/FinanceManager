@@ -11,10 +11,13 @@ namespace FinanceManager.Tests.Unit.Components.Shared.Services;
 internal sealed class JsonSnapshotService : ISnapshotService
 {
     private readonly Dictionary<string, string> _entries = [];
+    private readonly Dictionary<string, int> _writesByKey = [];
 
     public IReadOnlyCollection<string> Keys => _entries.Keys;
 
     public int WriteCount { get; private set; }
+
+    public int WritesFor(string key) => _writesByKey.GetValueOrDefault(key);
 
     public Task<T?> GetAsync<T>(string key) where T : SnapshotBase =>
         Task.FromResult(_entries.TryGetValue(key, out var json) ? JsonSerializer.Deserialize<T>(json) : null);
@@ -23,6 +26,7 @@ internal sealed class JsonSnapshotService : ISnapshotService
     {
         snapshot.SchemaVersion = SnapshotBase.CurrentSchemaVersion;
         _entries[key] = JsonSerializer.Serialize(snapshot);
+        _writesByKey[key] = _writesByKey.GetValueOrDefault(key) + 1;
         WriteCount++;
         return Task.CompletedTask;
     }

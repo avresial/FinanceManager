@@ -96,6 +96,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool _investmentFormVisible;
     private DividendPaymentDto? _editingDividend;
 
+    private bool _insightsOpen;
+
     private bool _addVisible;
     private AddTransactionKind _addKind = AddTransactionKind.Cash;
 
@@ -310,6 +312,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _rangeEnd = end;
     }
 
+    private TransactionLogQuery BuildQuery(TransactionLogCursor? cursor = null) =>
+        new(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search, _filter.Direction, _filter.Labels);
+
     private Task Retry() => LoadAsync(reset: true);
 
     private Task LoadMore() => LoadAsync(reset: false);
@@ -354,7 +359,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
             var painted = false;
             // Kept off the snapshot: an older-entry hint only belongs to a fresh empty default-range response and would go stale in storage.
             DateTime? latestOlderEntryDate = null;
-            var query = new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, null, _filter.Kinds, _filter.Currencies, _search, _filter.Direction, _filter.Labels);
+            var query = BuildQuery();
             var unfiltered = !HasActiveFilters;
             var usesDefaultRange = UsesDefaultRange;
             var result = await SnapshotStore.RefreshFirstPageAsync(
@@ -474,7 +479,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
         try
         {
-            var page = await TransactionLogHttpClient.GetItemsPage(userId, new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search, _filter.Direction, _filter.Labels), cts.Token);
+            var page = await TransactionLogHttpClient.GetItemsPage(userId, BuildQuery(cursor), cts.Token);
             if (_disposed || !_loadGate.IsCurrent(version)) return;
 
             _entries = [.. _entries, .. page.Items];
@@ -651,6 +656,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         var cleaned = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["dialog"] = null, ["kind"] = null });
         Navigation.NavigateTo(cleaned, new NavigationOptions { ReplaceHistoryEntry = true });
     }
+
+    private void OpenInsights() => _insightsOpen = true;
 
     private Task ClearFilters()
     {

@@ -1,4 +1,5 @@
 using FinanceManager.Api.Features.Dashboard.Controllers;
+using FinanceManager.Api.Features.Dashboard.Models;
 using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Assets.Services;
@@ -70,8 +71,8 @@ public class TransactionLogControllerTests
         _transactionLogService.Setup(x => x.GetItemsPage(_testUserId, It.Is<TransactionLogQuery>(q =>
             q.Search == query.Search && q.Kinds!.Contains(TransactionKind.Cash) && q.Currencies!.Contains("USD")),
             TestContext.Current.CancellationToken)).ReturnsAsync(page);
-        var result = await _controller.ItemsPage(_testUserId, day, day, kinds: [TransactionKind.Cash], currencies: ["usd"],
-            search: query.Search, cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery { Start = day, End = day, Kinds = [TransactionKind.Cash], Currencies = ["usd"], Search = query.Search },
+            cancellationToken: TestContext.Current.CancellationToken);
         Assert.IsType<TransactionLogItemsPageDto>(Assert.IsType<OkObjectResult>(result).Value);
         _transactionLogService.VerifyAll();
     }
@@ -92,7 +93,7 @@ public class TransactionLogControllerTests
             }),
         ], cursor));
 
-        var result = await _controller.ItemsPage(_testUserId, day, day, pageSize: 3, search: "x",
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery { Start = day, End = day, Search = "x" }, pageSize: 3,
             cancellationToken: TestContext.Current.CancellationToken);
 
         var page = Assert.IsType<TransactionLogItemsPageDto>(Assert.IsType<OkObjectResult>(result).Value);
@@ -110,8 +111,8 @@ public class TransactionLogControllerTests
     {
         var day = new DateTime(2026, 10, 20);
 
-        Assert.IsType<ForbidResult>(await _controller.ItemsPage(_testUserId + 1, day, day, cancellationToken: TestContext.Current.CancellationToken));
-        var invalid = await _controller.ItemsPage(_testUserId, day, day.AddDays(-1), pageSize: 0, cursorEntryId: 1,
+        Assert.IsType<ForbidResult>(await _controller.ItemsPage(_testUserId + 1, new TransactionLogFilterQuery { Start = day, End = day }, cancellationToken: TestContext.Current.CancellationToken));
+        var invalid = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery { Start = day, End = day.AddDays(-1) }, pageSize: 0, cursorEntryId: 1,
             cancellationToken: TestContext.Current.CancellationToken);
 
         var objectResult = Assert.IsAssignableFrom<ObjectResult>(invalid);
@@ -163,7 +164,7 @@ public class TransactionLogControllerTests
         var page = new TransactionLogItemsPage([], null);
         _transactionLogService.Setup(s => s.GetItemsPage(_testUserId, query, TestContext.Current.CancellationToken)).ReturnsAsync(page);
 
-        var result = await _controller.ItemsPage(_testUserId, query.Start, query.End, 2,
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery { Start = query.Start, End = query.End }, 2,
             cursor.Date, cursor.Kind, cursor.EntryId, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.IsType<TransactionLogItemsPageDto>(Assert.IsType<OkObjectResult>(result).Value);
@@ -180,9 +181,13 @@ public class TransactionLogControllerTests
                 q.Currencies!.SequenceEqual(new[] { "USD", "EUR" })), TestContext.Current.CancellationToken))
             .ReturnsAsync(page);
 
-        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day,
-            kinds: [TransactionKind.Bond, TransactionKind.Investment], currencies: ["usd", " EUR ", "USD"],
-            cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Kinds = [TransactionKind.Bond, TransactionKind.Investment],
+            Currencies = ["usd", " EUR ", "USD"]
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.IsType<TransactionLogItemsPageDto>(Assert.IsType<OkObjectResult>(result).Value);
         _transactionLogService.VerifyAll();
@@ -196,8 +201,13 @@ public class TransactionLogControllerTests
                 q.Labels!.SequenceEqual(new[] { "Groceries", "Rent" }) && q.Search == "shop"), TestContext.Current.CancellationToken))
             .ReturnsAsync(new TransactionLogItemsPage([], null));
 
-        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day, search: "shop",
-            labels: [" Groceries ", "Rent", "GROCERIES"], cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Search = "shop",
+            Labels = [" Groceries ", "Rent", "GROCERIES"]
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.IsType<OkObjectResult>(result);
         _transactionLogService.VerifyAll();
@@ -211,10 +221,16 @@ public class TransactionLogControllerTests
     {
         var day = new DateTime(2024, 3, 5);
 
-        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day,
-            labels: ["Rent", label!], cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Labels = ["Rent", label!]
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
+        var objectResult = Assert.IsAssignableFrom<ObjectResult>(result);
+        Assert.Equal(400, objectResult.StatusCode);
+        Assert.Contains("labels", Assert.IsAssignableFrom<ValidationProblemDetails>(objectResult.Value).Errors.Keys);
         _transactionLogService.VerifyNoOtherCalls();
     }
 
@@ -228,9 +244,12 @@ public class TransactionLogControllerTests
         _transactionLogService.Setup(s => s.GetItemsPage(_testUserId, It.IsAny<TransactionLogQuery>(), TestContext.Current.CancellationToken))
             .ReturnsAsync(new TransactionLogItemsPage([], null));
 
-        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day,
-            labels: [.. Enumerable.Range(0, count).Select(i => (i.ToString() + new string('x', length)).Substring(0, length))],
-            cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Labels = [.. Enumerable.Range(0, count).Select(i => (i.ToString() + new string('x', length)).Substring(0, length))]
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(expectedStatus, Assert.IsAssignableFrom<IStatusCodeActionResult>(result).StatusCode);
     }
@@ -243,7 +262,7 @@ public class TransactionLogControllerTests
                 q.Kinds == null && q.Currencies == null && q.Labels == null), TestContext.Current.CancellationToken))
             .ReturnsAsync(new TransactionLogItemsPage([], null));
 
-        await _controller.ItemsPage(_testUserId, day.AddDays(-1), day, cancellationToken: TestContext.Current.CancellationToken);
+        await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery { Start = day.AddDays(-1), End = day }, cancellationToken: TestContext.Current.CancellationToken);
 
         _transactionLogService.VerifyAll();
     }
@@ -255,8 +274,12 @@ public class TransactionLogControllerTests
         _transactionLogService.Setup(s => s.GetItemsPage(_testUserId, It.IsAny<TransactionLogQuery>(), TestContext.Current.CancellationToken))
             .ReturnsAsync(new TransactionLogItemsPage([], null));
 
-        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day,
-            currencies: [.. Enumerable.Repeat("USD", 100)], cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Currencies = [.. Enumerable.Repeat("USD", 100)]
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.IsType<OkObjectResult>(result);
     }
@@ -271,8 +294,13 @@ public class TransactionLogControllerTests
                 q.Direction == direction && q.Kinds!.SequenceEqual(new[] { TransactionKind.Cash })), TestContext.Current.CancellationToken))
             .ReturnsAsync(new TransactionLogItemsPage([], null));
 
-        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day, kinds: [TransactionKind.Cash],
-            direction: direction, cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Kinds = [TransactionKind.Cash],
+            Direction = direction
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.IsType<OkObjectResult>(result);
         _transactionLogService.VerifyAll();
@@ -286,7 +314,7 @@ public class TransactionLogControllerTests
                 TestContext.Current.CancellationToken))
             .ReturnsAsync(new TransactionLogItemsPage([], null));
 
-        await _controller.ItemsPage(_testUserId, day.AddDays(-1), day, cancellationToken: TestContext.Current.CancellationToken);
+        await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery { Start = day.AddDays(-1), End = day }, cancellationToken: TestContext.Current.CancellationToken);
 
         _transactionLogService.VerifyAll();
     }
@@ -296,8 +324,12 @@ public class TransactionLogControllerTests
     {
         var day = new DateTime(2024, 3, 5);
 
-        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day,
-            direction: (TransactionFlow)7, cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Direction = (TransactionFlow)7
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         _transactionLogService.VerifyNoOtherCalls();
@@ -308,8 +340,12 @@ public class TransactionLogControllerTests
     {
         var day = new DateTime(2024, 3, 5);
 
-        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day,
-            kinds: [TransactionKind.Cash, (TransactionKind)99], cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Kinds = [TransactionKind.Cash, (TransactionKind)99]
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         _transactionLogService.VerifyNoOtherCalls();
@@ -322,8 +358,12 @@ public class TransactionLogControllerTests
     {
         var day = new DateTime(2024, 3, 5);
 
-        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day,
-            currencies: ["USD", code.ToString()], cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Currencies = ["USD", code.ToString()]
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         _transactionLogService.VerifyNoOtherCalls();
@@ -334,8 +374,12 @@ public class TransactionLogControllerTests
     {
         var day = new DateTime(2024, 3, 5);
 
-        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day,
-            currencies: [.. Enumerable.Repeat("USD", 101)], cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Currencies = [.. Enumerable.Repeat("USD", 101)]
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         _transactionLogService.VerifyNoOtherCalls();
@@ -380,7 +424,7 @@ public class TransactionLogControllerTests
     [Fact]
     public async Task Page_ForOtherUser_DoesNotCallService()
     {
-        Assert.IsType<ForbidResult>(await _controller.ItemsPage(_testUserId + 1, DateTime.MinValue, DateTime.MaxValue, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.IsType<ForbidResult>(await _controller.ItemsPage(_testUserId + 1, new TransactionLogFilterQuery { Start = DateTime.MinValue, End = DateTime.MaxValue }, cancellationToken: TestContext.Current.CancellationToken));
         _transactionLogService.VerifyNoOtherCalls();
     }
 
@@ -394,7 +438,7 @@ public class TransactionLogControllerTests
     public async Task Page_InvalidQuery_ReturnsValidationProblem(int size, bool reversed, bool date, bool type, bool id)
     {
         var day = new DateTime(2024, 3, 5);
-        var result = await _controller.ItemsPage(_testUserId, day, reversed ? day.AddDays(-1) : day, size,
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery { Start = day, End = reversed ? day.AddDays(-1) : day }, size,
             date ? day : null, type ? TransactionKind.Cash : null, id ? 1 : null, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);

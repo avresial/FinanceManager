@@ -12,6 +12,8 @@ public interface IDividendPaymentRepository
     Task<DividendPaymentPage> GetHistory(int userId, int page, int pageSize, CancellationToken ct = default);
     /// <summary>The owner's payments for the Transactions feed, newest first; a payment sits at UTC midnight of its payment date.</summary>
     Task<IReadOnlyList<DividendPaymentDto>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
+    /// <summary>Cash received per payout currency for the owner's filtered range, ignoring the page limit and cursor.</summary>
+    Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
     Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default);
     Task<IReadOnlyList<DividendHoldingOption>> GetHoldings(int userId, CancellationToken ct = default);
     Task<bool> HasHolding(int userId, long listingId, CancellationToken ct = default);

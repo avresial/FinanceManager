@@ -99,6 +99,37 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
+    public async Task InsightsColumn_LoadsTheRangeChangeForTheWholeRange_AndFollowsTheFilters()
+    {
+        using var handler = new PageHandler((count, _) => Respond(Page([Entry(10 - count, _oct15)], new(_oct15, TransactionKind.Cash, 10 - count))));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(handler.RangeChangeRequests));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='range-change-empty']")));
+        var feedStart = QueryHelpers.ParseQuery(handler.Requests[0].Query)["start"].ToString();
+        Assert.Equal(feedStart, QueryHelpers.ParseQuery(handler.RangeChangeRequests[0].Query)["start"].ToString());
+
+        // Loading another page of the list does not change the range, so the card is not asked again.
+        cut.Find("[data-testid='transactions-load-more']").Click();
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        Assert.Single(handler.RangeChangeRequests);
+
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+        await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(new([TransactionKind.Bond], ["EUR"])));
+        await cut.InvokeAsync(() => toolbar.Instance.SearchTextChanged.InvokeAsync("edo"));
+
+        cut.WaitForAssertion(() => Assert.Equal(3, handler.RangeChangeRequests.Count));
+        var feedQuery = QueryHelpers.ParseQuery(handler.Requests[^1].Query);
+        var query = QueryHelpers.ParseQuery(handler.RangeChangeRequests[^1].Query);
+        Assert.Equal(feedQuery["start"].ToString(), query["start"].ToString());
+        Assert.Equal(feedQuery["end"].ToString(), query["end"].ToString());
+        Assert.Equal("Bond", query["kinds"].ToString());
+        Assert.Equal("EUR", query["currencies"].ToString());
+        Assert.Equal("edo", query["search"].ToString());
+        Assert.False(query.ContainsKey("cursorDate"));
+    }
+
+    [Fact]
     public async Task QueryString_PrefillsSearchAndRange()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([Entry(5, _oct15)], null)));
@@ -173,11 +204,15 @@ public sealed class TransactionsPageTests
         var filtered = QueryHelpers.ParseQuery(handler.Requests[1].Query);
         Assert.Equal("Out", filtered["direction"].ToString());
         Assert.False(filtered.ContainsKey("cursorDate"));
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.RangeChangeRequests.Count));
+        Assert.Equal("Out", QueryHelpers.ParseQuery(handler.RangeChangeRequests[1].Query)["direction"].ToString());
 
         cut.Find("[data-testid='transactions-clear-filters']").Click();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
         Assert.False(QueryHelpers.ParseQuery(handler.Requests[2].Query).ContainsKey("direction"));
+        cut.WaitForAssertion(() => Assert.Equal(3, handler.RangeChangeRequests.Count));
+        Assert.False(QueryHelpers.ParseQuery(handler.RangeChangeRequests[2].Query).ContainsKey("direction"));
         Assert.Null(cut.FindComponent<TransactionLogToolbar>().Instance.Filter.Direction);
     }
 
@@ -475,7 +510,7 @@ public sealed class TransactionsPageTests
 
         pending.SetResult(JsonResponse(Page([Entry(6, _oct15), Entry(5, _oct15), Entry(3, _oct14, TransactionKind.Bond)], null)));
         cut.WaitForAssertion(() => Assert.Equal([6L, 5L, 3L], EntryIds(cut)));
-        cut.WaitForAssertion(() => Assert.Equal(2, snapshots.WriteCount));
+        cut.WaitForAssertion(() => Assert.Equal(2, snapshots.WritesFor("transactions-first-page:v1:7")));
     }
 
     [Fact]
@@ -491,7 +526,7 @@ public sealed class TransactionsPageTests
 
         cut.WaitForAssertion(() => Assert.Single(handler.Requests));
         Assert.Equal([5L, 4L], EntryIds(cut));
-        Assert.Equal(1, snapshots.WriteCount);
+        Assert.Equal(1, snapshots.WritesFor("transactions-first-page:v1:7"));
     }
 
     [Fact]
@@ -608,7 +643,7 @@ public sealed class TransactionsPageTests
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal([9L], EntryIds(cut));
-        Assert.Equal(2, snapshots.WriteCount);
+        Assert.Equal(2, snapshots.WritesFor("transactions-first-page:v1:7"));
     }
 
     [Fact]
@@ -763,7 +798,7 @@ public sealed class TransactionsPageTests
         if (uri is not null)
             context.Services.GetRequiredService<NavigationManager>().NavigateTo(uri);
         var cut = context.Render<TransactionsPage>();
-        cut.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
+        cut.WaitForAssertion(() => Assert.Equal(1, snapshots.WritesFor("transactions-first-page:v1:7")));
     }
 
     private static List<long> EntryIds(IRenderedComponent<TransactionsPage> cut) =>
@@ -1006,7 +1041,7 @@ public sealed class TransactionsPageTests
         {
             var first = firstVisit.Render<TransactionsPage>();
             first.WaitForAssertion(() => Assert.Single(first.FindAll("[data-testid='transactions-show-older']")));
-            first.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
+            first.WaitForAssertion(() => Assert.Equal(1, snapshots.WritesFor("transactions-first-page:v1:7")));
         }
 
         var refresh = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1029,7 +1064,7 @@ public sealed class TransactionsPageTests
         Assert.Equal(0, handler.ExistsRequests);
         var add = cut.FindAll("button").Single(button => button.TextContent.Contains("Add transaction"));
         Assert.Contains("mud-button-outlined", add.ClassName);
-        Assert.Equal(1, snapshots.WriteCount);
+        Assert.Equal(1, snapshots.WritesFor("transactions-first-page:v1:7"));
     }
 
     [Fact]
@@ -1064,7 +1099,7 @@ public sealed class TransactionsPageTests
         {
             var first = firstVisit.Render<TransactionsPage>();
             first.WaitForAssertion(() => Assert.Equal([1L], EntryIds(first)));
-            first.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
+            first.WaitForAssertion(() => Assert.Equal(1, snapshots.WritesFor("transactions-first-page:v1:7")));
             Assert.Empty(firstHandler.OlderRequests);
         }
 
@@ -1087,7 +1122,7 @@ public sealed class TransactionsPageTests
         {
             var first = firstVisit.Render<TransactionsPage>();
             first.WaitForAssertion(() => Assert.Single(first.FindAll("[data-testid='transactions-show-older']")));
-            first.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
+            first.WaitForAssertion(() => Assert.Equal(1, snapshots.WritesFor("transactions-first-page:v1:7")));
         }
 
         using var handler = new PageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)),
@@ -1103,7 +1138,7 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task ClickingShowFrom_SavesUnderTheCustomScope_KeepsTheEchoGuard_AndDoesNotPaintOnTheNextDefaultVisit()
+    public async Task ClickingShowFrom_UpdatesTheInsightsRangeAndCustomSnapshot_KeepsTheEchoGuard()
     {
         var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
         var today = DateTime.UtcNow.Date;
@@ -1116,17 +1151,29 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
 
+        cut.WaitForAssertion(() => Assert.Single(handler.RangeChangeRequests));
+        var defaultSummary = QueryHelpers.ParseQuery(handler.RangeChangeRequests[0].Query);
+        Assert.Equal(QueryHelpers.ParseQuery(handler.Requests[0].Query)["start"], defaultSummary["start"]);
+
         cut.Find("[data-testid='transactions-show-older']").Click();
 
         cut.WaitForAssertion(() => Assert.Equal([1L], EntryIds(cut)));
         Assert.Equal(2, handler.Requests.Count);
         Assert.Single(handler.OlderRequests);
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.RangeChangeRequests.Count));
+        var widenedSummary = QueryHelpers.ParseQuery(handler.RangeChangeRequests[1].Query);
+        var widenedFeed = QueryHelpers.ParseQuery(handler.Requests[1].Query);
+        Assert.NotEqual(defaultSummary["start"], widenedSummary["start"]);
+        Assert.Equal(widenedFeed["start"], widenedSummary["start"]);
+        Assert.Equal(widenedFeed["end"], widenedSummary["end"]);
 
         // MudDateRangePicker echoes CustomDateRangeChanged after a programmatic update; the guard must suppress a duplicate load.
         var toolbar = cut.FindComponent<TransactionLogToolbar>();
         await cut.InvokeAsync(() => toolbar.Instance.CustomDateRangeChanged.InvokeAsync(new DateRange(olderDay, today)));
         Assert.Equal(2, handler.Requests.Count);
 
+        Assert.Equal(2, handler.RangeChangeRequests.Count);
+        cut.WaitForAssertion(() => Assert.Equal(2, snapshots.WritesFor("transactions-first-page:v1:7")));
         var stored = await snapshots.GetAsync<TransactionsFirstPageSnapshot>("transactions-first-page:v1:7");
         Assert.NotNull(stored);
         Assert.Equal(TransactionsSnapshotStore.BuildScope(DateRangeHelper.CustomRangeKey, olderDay, today, [], [], null), stored.Scope);
@@ -1514,7 +1561,8 @@ public sealed class TransactionsPageTests
         await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
 
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
-        Assert.Equal(["transactions-changed-at:v1:7"], snapshots.Keys);
+        Assert.Contains("transactions-changed-at:v1:7", snapshots.Keys);
+        Assert.DoesNotContain("transactions-first-page:v1:7", snapshots.Keys);
         Assert.Empty(cut.FindComponents<DividendTransactionRow>());
         refresh.SetResult(JsonResponse(Page([dividend with { Amount = 15.50m }], null)));
         cut.WaitForAssertion(() => Assert.Equal(15.50m, cut.FindComponent<DividendTransactionRow>().Instance.Payment.Amount));
@@ -1551,14 +1599,16 @@ public sealed class TransactionsPageTests
         if (confirmed)
         {
             cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
-            Assert.Equal(["transactions-changed-at:v1:7"], snapshots.Keys);
+            Assert.Contains("transactions-changed-at:v1:7", snapshots.Keys);
+            Assert.DoesNotContain("transactions-first-page:v1:7", snapshots.Keys);
             Assert.Empty(cut.FindComponents<DividendTransactionRow>());
             refresh.SetResult(JsonResponse(Page([], null)));
             cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
         }
         else
         {
-            Assert.Equal(["transactions-first-page:v1:7"], snapshots.Keys);
+            Assert.Contains("transactions-first-page:v1:7", snapshots.Keys);
+            Assert.DoesNotContain("transactions-changed-at:v1:7", snapshots.Keys);
         }
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(confirmed ? 1 : 0, formsHandler.Requests.Count(r => r.Method == HttpMethod.Delete && r.PathAndQuery == "/api/dividends/4"));
@@ -1567,17 +1617,20 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task DividendsChip_FiltersTheFeedToDividends_AndAddOpensOnDividend()
+    public async Task DividendsChip_FiltersTheFeedAndRangeChange_AndAddOpensOnDividend()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Single(handler.Requests));
+        cut.WaitForAssertion(() => Assert.Single(handler.RangeChangeRequests));
 
         cut.FindAll(".fm-txlog-type-chip").Single(chip => chip.TextContent.Contains("Dividends")).Click();
 
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
         Assert.Equal(["Dividend"], QueryHelpers.ParseQuery(handler.Requests[1].Query)["kinds"].ToArray());
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.RangeChangeRequests.Count));
+        Assert.Equal(["Dividend"], QueryHelpers.ParseQuery(handler.RangeChangeRequests[1].Query)["kinds"].ToArray());
         cut.Find("[data-testid='transactions-add']").Click();
         Assert.Equal(AddTransactionKind.Dividend, cut.FindComponent<AddTransactionDialog>().Instance.InitialKind);
     }
@@ -1939,11 +1992,15 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-clear-filters']")));
         Assert.Contains("No transactions match the selected filters", cut.Find("[data-testid='transactions-empty']").TextContent);
         Assert.Equal(["Groceries"], QueryHelpers.ParseQuery(handler.Requests[1].Query)["labels"].ToArray());
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.RangeChangeRequests.Count));
+        Assert.Equal(["Groceries"], QueryHelpers.ParseQuery(handler.RangeChangeRequests[1].Query)["labels"].ToArray());
 
         cut.Find("[data-testid='transactions-clear-filters']").Click();
 
         cut.WaitForAssertion(() => Assert.Equal(3, handler.Requests.Count));
         Assert.False(QueryHelpers.ParseQuery(handler.Requests[2].Query).ContainsKey("labels"));
+        cut.WaitForAssertion(() => Assert.Equal(3, handler.RangeChangeRequests.Count));
+        Assert.False(QueryHelpers.ParseQuery(handler.RangeChangeRequests[2].Query).ContainsKey("labels"));
         Assert.Empty(toolbar.Instance.Filter.Labels);
     }
 
@@ -1956,7 +2013,7 @@ public sealed class TransactionsPageTests
         {
             firstContext.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?label=Groceries&label=Rent");
             var firstCut = firstContext.Render<TransactionsPage>();
-            firstCut.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
+            firstCut.WaitForAssertion(() => Assert.Equal(1, snapshots.WritesFor("transactions-first-page:v1:7")));
         }
 
         // Same labels in different case and order: paints the stored page immediately alongside label-list loading.
@@ -2112,10 +2169,20 @@ public sealed class TransactionsPageTests
     {
         private readonly List<Uri> _requests = [];
         private readonly List<Uri> _currencyRequests = [];
+        private readonly List<Uri> _rangeChangeRequests = [];
         private readonly List<Uri> _olderRequests = [];
         private readonly List<Uri> _labelRequests = [];
 
         public int ExistsRequests { get; private set; }
+
+        public IReadOnlyList<Uri> RangeChangeRequests
+        {
+            get
+            {
+                lock (_requests)
+                    return [.. _rangeChangeRequests];
+            }
+        }
 
         public IReadOnlyList<Uri> OlderRequests
         {
@@ -2162,6 +2229,11 @@ public sealed class TransactionsPageTests
                 {
                     ExistsRequests++;
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(ownerHasTransactions) });
+                }
+                if (request.RequestUri.AbsolutePath.Contains("/RangeChange/", StringComparison.Ordinal))
+                {
+                    _rangeChangeRequests.Add(request.RequestUri);
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new List<TransactionRangeChangeDto>()) });
                 }
                 if (request.RequestUri.AbsolutePath.Contains("/ItemsPage/", StringComparison.Ordinal)
                     && QueryHelpers.ParseQuery(request.RequestUri.Query)["pageSize"] == "1")

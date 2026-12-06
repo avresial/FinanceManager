@@ -18,6 +18,12 @@ public interface ITransactionLogService
 
     Task<TransactionLogItemsPage> GetItemsPage(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The net change of every transaction in the query's range that matches its kind, currency and search filters, as one line per kind and
+    /// currency: cash per currency, all bonds as one line of units, trades by cash impact per trade currency. The page size and cursor are ignored.
+    /// </summary>
+    Task<List<TransactionRangeChange>> GetRangeChange(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default);
+
     /// <summary>The currencies of the user's own transactions, sorted, for the currency filter options.</summary>
     Task<List<string>> GetCurrencies(int userId, CancellationToken cancellationToken = default);
 

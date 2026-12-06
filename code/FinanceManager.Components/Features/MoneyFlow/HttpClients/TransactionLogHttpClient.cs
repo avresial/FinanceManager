@@ -33,6 +33,16 @@ public class TransactionLogHttpClient(HttpClient httpClient)
     public async Task<TransactionLogItemsPageDto> GetItemsPageDto(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default) =>
         await httpClient.GetFromJsonAsync<TransactionLogItemsPageDto>(BuildEndpoint(userId, query), cancellationToken) ?? new([], null);
 
+    /// <summary>
+    /// The net change of the whole range for the query's filters (its page size and cursor are ignored). Throws on a failed request;
+    /// null only when the response had no body.
+    /// </summary>
+    public async Task<List<TransactionRangeChangeDto>?> GetRangeChange(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<List<TransactionRangeChangeDto>>(BuildRangeChangeEndpoint(userId, query), cancellationToken);
+
+    internal static string BuildRangeChangeEndpoint(int userId, TransactionLogQuery query) =>
+        AppendFilters($"api/TransactionLog/RangeChange/{userId}?start={FormatDate(query.Start)}&end={FormatDate(query.End)}", query);
+
     internal static TransactionHistoryPage ToHistoryPage(TransactionLogItemsPageDto page)
     {
         var items = page.Items.Select<TransactionLogItemDto, TransactionHistoryItem>(item => item switch
@@ -68,6 +78,12 @@ public class TransactionLogHttpClient(HttpClient httpClient)
         var endpoint = $"api/TransactionLog/ItemsPage/{userId}?start={FormatDate(query.Start)}&end={FormatDate(query.End)}&pageSize={query.PageSize.ToString(CultureInfo.InvariantCulture)}";
         if (query.Cursor is TransactionLogCursor cursor)
             endpoint += $"&cursorDate={FormatDate(cursor.Date)}&cursorKind={cursor.Kind}&cursorEntryId={cursor.EntryId.ToString(CultureInfo.InvariantCulture)}";
+        return AppendFilters(endpoint, query);
+    }
+
+    // The kind, currency, search and direction filters, shared by the feed and its range summary so both always select the same transactions.
+    private static string AppendFilters(string endpoint, TransactionLogQuery query)
+    {
         foreach (var type in query.Kinds ?? [])
             endpoint += $"&kinds={Uri.EscapeDataString(type.ToString())}";
         foreach (var currency in query.Currencies ?? [])
