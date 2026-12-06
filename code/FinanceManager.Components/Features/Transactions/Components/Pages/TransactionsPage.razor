@@ -82,7 +82,7 @@
                 @EmptyMessage
             </MudText>
             @* The header already offers Import and Add; a filtered view only needs the way back out of the filters. *@
-            @if (_filter.IsActive || !string.IsNullOrWhiteSpace(_search))
+            @if (HasActiveFilters)
             {
                 <MudStack Row Justify="Justify.Center" Class="mt-3">
                     <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="ClearFilters"
@@ -91,6 +91,13 @@
             }
             else
             {
+                @if (UsesDefaultRange && _latestOlderEntryDate is DateTime olderEntryDate)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3"
+                               OnClick="ShowOlderEntries" data-testid="transactions-show-older">
+                        Show from @DateFormatter.Format(olderEntryDate)
+                    </MudButton>
+                }
                 <MudStack Row Wrap="Wrap.Wrap" Justify="Justify.Center" Spacing="2" Class="mt-3">
                     <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.Upload"
                                Href="/Transactions/Import/cash">Import cash CSV</MudButton>
@@ -98,7 +105,7 @@
                                Href="/Transactions/Import/bond">Import bond CSV</MudButton>
                     <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.Upload"
                                Href="/Transactions/Import/investment">Import investment CSV</MudButton>
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                    <MudButton Variant="@(UsesDefaultRange && _latestOlderEntryDate is not null ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
                                OnClick="OpenAdd">Add transaction</MudButton>
                 </MudStack>
             }
@@ -140,6 +147,13 @@
         </div>
     }
 </MudContainer>
+
+@* The window scrolls (MudMainContent is no scroll container). Bottom-right keeps it clear of the centred Load more
+   button, and mobile snackbars (bottom, #1185) stack above it. *@
+<MudScrollToTop TopOffset="400" ScrollBehavior="ScrollBehavior.Smooth">
+    <MudFab Color="Color.Primary" Size="Size.Medium" StartIcon="@Icons.Material.Filled.KeyboardArrowUp"
+            aria-label="Scroll to top" data-testid="transactions-scroll-to-top" />
+</MudScrollToTop>
 
 <AddTransactionDialog Visible="_addVisible" VisibleChanged="OnAddVisibleChanged" InitialKind="_addKind" OnSaved="OnEntrySavedAsync" />
 
