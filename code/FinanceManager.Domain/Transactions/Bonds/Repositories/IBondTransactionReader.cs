@@ -19,6 +19,9 @@ public interface IBondTransactionReader
     /// <summary>Distinct short names of the currencies of the bonds the user has entries in.</summary>
     Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default);
 
+    /// <summary>Distinct names of the labels on the user's bond entries.</summary>
+    Task<IReadOnlyList<string>> GetLabelNames(int userId, CancellationToken ct = default);
+
     /// <summary>
     /// The pooled units per bond definition (sum of <c>ValueChange</c>, linked to an account or not) of entries posted on or before <paramref name="asOf"/>,
     /// with the posting date of the latest entry, which is where interest accrual restarts.

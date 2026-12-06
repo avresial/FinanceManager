@@ -26,4 +26,10 @@ public interface ITransactionLogService
 
     /// <summary>The currencies of the user's own transactions, sorted, for the currency filter options.</summary>
     Task<List<string>> GetCurrencies(int userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The names of the labels on the user's own cash, bond and trade entries, trimmed, de-duplicated case-insensitively
+    /// and sorted, for the label filter options. Labels only other users carry are never listed.
+    /// </summary>
+    Task<List<string>> GetLabelNames(int userId, CancellationToken cancellationToken = default);
 }

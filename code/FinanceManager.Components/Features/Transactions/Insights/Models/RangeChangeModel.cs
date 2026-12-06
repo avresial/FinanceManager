@@ -18,15 +18,19 @@ public sealed record RangeChangeModel(string Scope, IReadOnlyList<RangeChangeLin
         PageSize = 0,
         Cursor = null,
         Kinds = query.Kinds is { Count: > 0 } kinds ? [.. kinds.Distinct().Order()] : null,
-        Currencies = NormalizeCurrencies(query.Currencies),
+        Currencies = NormalizeUpper(query.Currencies),
         Search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim(),
+        Labels = NormalizeUpper(query.Labels),
         IncludeRunningTotals = false,
     });
 
-    private static string[]? NormalizeCurrencies(IReadOnlyList<string>? currencies)
+    private static string[]? NormalizeUpper(IReadOnlyList<string>? values)
     {
-        if (currencies is not { Count: > 0 }) return null;
-        string[] normalized = [.. currencies.Select(code => code.Trim().ToUpperInvariant()).Where(code => code.Length > 0).Distinct().Order(StringComparer.Ordinal)];
+        if (values is not { Count: > 0 }) return null;
+        string[] normalized = [.. values.Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value.Trim().ToUpperInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)];
         return normalized.Length > 0 ? normalized : null;
     }
 }

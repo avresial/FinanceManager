@@ -60,7 +60,26 @@ public class RangeChangePresentationTests
         // Empty filter collections normalize the same as null.
         Assert.Equal(
             RangeChangeModel.ScopeOf(new TransactionLogQuery(start, start.AddMonths(3))),
-            RangeChangeModel.ScopeOf(new TransactionLogQuery(start, start.AddMonths(3), Kinds: [], Currencies: [], Search: "  ")));
+            RangeChangeModel.ScopeOf(new TransactionLogQuery(start, start.AddMonths(3), Kinds: [], Currencies: [], Search: "  ", Labels: [" ", ""])));
+    }
+
+    [Fact]
+    public void Scope_NormalizesLabels_AndDiffersWhenSelectionChanges()
+    {
+        var start = new DateTime(2026, 9, 6, 0, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 12, 6, 0, 0, 0, DateTimeKind.Utc);
+
+        var none = RangeChangeModel.ScopeOf(new TransactionLogQuery(start, end));
+        var first = RangeChangeModel.ScopeOf(new TransactionLogQuery(start, end, Labels: [" rent ", "Groceries", "GROCERIES"]));
+        var reordered = RangeChangeModel.ScopeOf(new TransactionLogQuery(start, end, Labels: ["groceries", "Rent"]));
+        var single = RangeChangeModel.ScopeOf(new TransactionLogQuery(start, end, Labels: ["Groceries"]));
+
+        Assert.Equal(first, reordered);
+        Assert.NotEqual(none, first);
+        Assert.NotEqual(first, single);
+        Assert.NotEqual(
+            RangeChangeModel.ScopeOf(new TransactionLogQuery(start, end, Labels: ["a,b"])),
+            RangeChangeModel.ScopeOf(new TransactionLogQuery(start, end, Labels: ["a", "b"])));
     }
 
     [Fact]

@@ -77,7 +77,8 @@ public class TransactionLogControllerRangeChangeTests
             Kinds = [TransactionKind.Investment, TransactionKind.Dividend],
             Currencies = [" eur ", "USD", "EUR"],
             Search = "s&p",
-            Direction = TransactionFlow.Out
+            Direction = TransactionFlow.Out,
+            Labels = [" Groceries ", "Rent", "GROCERIES"]
         };
         TransactionLogQuery? pageQuery = null;
         TransactionLogQuery? rangeQuery = null;
@@ -98,6 +99,8 @@ public class TransactionLogControllerRangeChangeTests
         Assert.Equal(TransactionFlow.Out, rangeQuery.Direction);
         Assert.Equal(pageQuery.Kinds, rangeQuery.Kinds);
         Assert.Equal(pageQuery.Currencies, rangeQuery.Currencies);
+        Assert.Equal(["Groceries", "Rent"], rangeQuery.Labels);
+        Assert.Equal(pageQuery.Labels, rangeQuery.Labels);
     }
 
     [Fact]
@@ -106,7 +109,14 @@ public class TransactionLogControllerRangeChangeTests
         var ct = TestContext.Current.CancellationToken;
 
         Assert.IsType<ForbidResult>(await _controller.RangeChange(_userId + 1, new TransactionLogFilterQuery { Start = _day, End = _day }, ct));
-        var invalid = await _controller.RangeChange(_userId, new TransactionLogFilterQuery { Start = _day, End = _day.AddDays(-1), Currencies = ["EURO"], Direction = (TransactionFlow)7 }, ct);
+        var invalid = await _controller.RangeChange(_userId, new TransactionLogFilterQuery
+        {
+            Start = _day,
+            End = _day.AddDays(-1),
+            Currencies = ["EURO"],
+            Direction = (TransactionFlow)7,
+            Labels = [" "]
+        }, ct);
 
         var objectResult = Assert.IsAssignableFrom<ObjectResult>(invalid);
         Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);
@@ -114,6 +124,31 @@ public class TransactionLogControllerRangeChangeTests
         Assert.Contains("start", problem.Errors.Keys);
         Assert.Contains("currencies", problem.Errors.Keys);
         Assert.Contains("direction", problem.Errors.Keys);
+        Assert.Contains("labels", problem.Errors.Keys);
         _service.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(100, 200, StatusCodes.Status200OK)]
+    [InlineData(101, 5, StatusCodes.Status400BadRequest)]
+    [InlineData(1, 201, StatusCodes.Status400BadRequest)]
+    public async Task LimitsTheNumberAndLengthOfLabels(int count, int length, int expectedStatus)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        if (expectedStatus == StatusCodes.Status200OK)
+            _service.Setup(s => s.GetRangeChange(_userId, It.IsAny<TransactionLogQuery>(), ct)).ReturnsAsync([]);
+
+        var result = await _controller.RangeChange(_userId, new TransactionLogFilterQuery
+        {
+            Start = _day.AddDays(-1),
+            End = _day,
+            Labels = [.. Enumerable.Range(0, count).Select(i => (i.ToString() + new string('x', length)).Substring(0, length))]
+        }, ct);
+
+        var objectResult = Assert.IsAssignableFrom<ObjectResult>(result);
+        Assert.Equal(expectedStatus, objectResult.StatusCode);
+        if (expectedStatus == StatusCodes.Status400BadRequest)
+            Assert.Contains("labels", Assert.IsAssignableFrom<ValidationProblemDetails>(objectResult.Value).Errors.Keys);
+        _service.VerifyAll();
     }
 }

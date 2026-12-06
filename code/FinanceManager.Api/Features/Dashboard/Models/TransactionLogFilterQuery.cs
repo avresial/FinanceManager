@@ -15,4 +15,5 @@ public sealed record TransactionLogFilterQuery
     [FromQuery(Name = "currencies")] public string[]? Currencies { get; init; }
     [FromQuery(Name = "search")] public string? Search { get; init; }
     [FromQuery(Name = "direction")] public TransactionFlow? Direction { get; init; }
+    [FromQuery(Name = "labels")] public string[]? Labels { get; init; }
 }

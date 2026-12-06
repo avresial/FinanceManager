@@ -142,6 +142,40 @@ public class TransactionLogHttpClientTests
     }
 
     [Fact]
+    public async Task GetItemsPage_WithLabels_RepeatsAndEncodesEachLabel()
+    {
+        var start = new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        string? rawQuery = null;
+        using var handler = new StubHandler(request =>
+        {
+            rawQuery = request.RequestUri!.Query;
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionLogItemsPageDto([], null)) };
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+
+        await new TransactionLogHttpClient(http).GetItemsPage(7,
+            new(start, start.AddDays(2), Direction: TransactionFlow.In, Labels: ["Food & drink", "Rent?"]),
+            TestContext.Current.CancellationToken);
+
+        var query = QueryHelpers.ParseQuery(rawQuery);
+        Assert.Equal("In", query["direction"].ToString());
+        Assert.Equal(["Food & drink", "Rent?"], query["labels"].ToArray());
+    }
+
+    [Fact]
+    public async Task GetLabelNames_ReadsTheOwnersLabelsEndpoint()
+    {
+        using var handler = new StubHandler(request =>
+        {
+            Assert.Equal("/api/TransactionLog/Labels/7", request.RequestUri!.AbsolutePath);
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new List<string> { "Groceries" }) };
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+
+        Assert.Equal(["Groceries"], await new TransactionLogHttpClient(http).GetLabelNames(7, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task GetItemsPage_WithoutFilters_OmitsFilterParameters()
     {
         string? rawQuery = null;
@@ -153,10 +187,11 @@ public class TransactionLogHttpClientTests
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         var client = new TransactionLogHttpClient(http);
 
-        await client.GetItemsPage(7, new(DateTime.MinValue, DateTime.MaxValue, Kinds: [], Currencies: []), TestContext.Current.CancellationToken);
+        await client.GetItemsPage(7, new(DateTime.MinValue, DateTime.MaxValue, Kinds: [], Currencies: [], Labels: []), TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain("kinds", rawQuery);
         Assert.DoesNotContain("currencies", rawQuery);
+        Assert.DoesNotContain("labels", rawQuery);
         Assert.DoesNotContain("direction", rawQuery);
     }
 

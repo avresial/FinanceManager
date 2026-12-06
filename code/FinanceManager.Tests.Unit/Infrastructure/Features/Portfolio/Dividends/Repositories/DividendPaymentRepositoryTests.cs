@@ -98,10 +98,16 @@ public class DividendPaymentRepositoryTests
         Assert.Equal(new long[] { 2 }, await Ids(new(null, null, 10, Search: "paid")));
         Assert.Equal(new long[] { 1 }, await Ids(new(null, null, 10, Search: "quarter")));
         Assert.Equal(new long[] { 4, 2, 1, 3 }, await Ids(new(null, null, 10, Search: "world")));
+        // Dividend payments carry no labels, so any active label filter excludes them while blank names are ignored.
+        Assert.Empty(await Ids(new(null, null, 10, Labels: ["Groceries"])));
+        Assert.Equal(new long[] { 4, 2, 1, 3 }, await Ids(new(null, null, 10, Labels: ["  "])));
+        Assert.Empty(await repository.GetRangeTotals(1, new(null, null, 0, Labels: ["Groceries"]), ct));
+        Assert.Equal(2, (await repository.GetRangeTotals(1, new(null, null, 0, Labels: ["  "]), ct)).Count);
         Assert.Equal(new long[] { 4 }, await Ids(new(null, null, 1)));
-        // Dividends are always money in, so In returns them and Out returns nothing.
+        // Dividends are always money in, so In returns them and Out (or In combined with any label) returns nothing.
         Assert.Equal(new long[] { 4, 2, 1, 3 }, await Ids(new(null, null, 10, Direction: TransactionFlow.In)));
         Assert.Empty(await Ids(new(null, null, 10, Direction: TransactionFlow.Out)));
+        Assert.Empty(await Ids(new(null, null, 10, Direction: TransactionFlow.In, Labels: ["Groceries"])));
         var payment = Assert.Single(await repository.GetHistory(1, new(null, null, 10, Search: "quarter"), ct));
         Assert.Equal(new DividendPaymentDto(1, 8, "World Fund", "FUND", new(2024, 3, 5), 1, "USD", "Quarterly"), payment);
         Assert.Equal(["EUR", "USD"], (await repository.GetCurrencies(1, ct)).Order());

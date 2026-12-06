@@ -28,6 +28,7 @@ public class TransactionLogHttpClientRangeChangeTests
             Assert.Equal(["USD", "PLN"], query["currencies"].ToArray());
             Assert.Equal("Café & co", query["search"].ToString());
             Assert.Equal("Out", query["direction"].ToString());
+            Assert.Equal(["Groceries", "Rent"], query["labels"].ToArray());
             Assert.False(query.ContainsKey("pageSize"));
             Assert.False(query.ContainsKey("cursorDate"));
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(lines) };
@@ -35,7 +36,7 @@ public class TransactionLogHttpClientRangeChangeTests
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
 
         var result = await new TransactionLogHttpClient(http).GetRangeChange(7, new(_start, _start.AddDays(90), 2,
-            new TransactionLogCursor(_start, TransactionKind.Cash, 5), [TransactionKind.Cash, TransactionKind.Investment], ["USD", "PLN"], "Café & co", TransactionFlow.Out),
+            new TransactionLogCursor(_start, TransactionKind.Cash, 5), [TransactionKind.Cash, TransactionKind.Investment], ["USD", "PLN"], "Café & co", TransactionFlow.Out, ["Groceries", "Rent"]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(lines, result);

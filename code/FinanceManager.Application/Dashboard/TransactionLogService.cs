@@ -101,6 +101,19 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
             .Distinct().Order()];
     }
 
+    public async Task<List<string>> GetLabelNames(int userId, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        // The streams share a scoped DbContext, so they run one after another.
+        var names = new List<string>();
+        names.AddRange(await cash.GetLabelNames(userId, cancellationToken));
+        names.AddRange(await bonds.GetLabelNames(userId, cancellationToken));
+        names.AddRange(await investments.GetLabelNamesByUser(userId, cancellationToken));
+        // Names compare case-insensitively everywhere the filter matches them, so "groceries" and "Groceries" are one option.
+        return [.. names.Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+    }
+
     private async Task<List<LogRow>> Read(int userId, TransactionLogQuery? query, int take, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
@@ -152,7 +165,7 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
             if (cursorDate < end) end = cursorDate;
             boundary = new(cursorDate, cursor.EntryId, kind > cursor.Kind);
         }
-        return new(start, end, take, boundary, query?.Currencies, query?.Search, includeDetails, query?.Direction);
+        return new(start, end, take, boundary, query?.Currencies, query?.Search, includeDetails, query?.Direction, query?.Labels);
     }
 
     // Each cash row carries its currency's pooled balance after it and each bond row its definition's pooled units, read for the returned

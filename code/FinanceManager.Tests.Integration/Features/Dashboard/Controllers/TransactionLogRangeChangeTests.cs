@@ -5,6 +5,7 @@ using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Portfolio.Dividends.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
@@ -78,22 +79,28 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
     }
 
     [Theory]
-    [InlineData(false, null, null, null)]
-    [InlineData(false, null, null, TransactionFlow.In)]
-    [InlineData(false, null, null, TransactionFlow.Out)]
-    [InlineData(true, null, null, TransactionFlow.In)]
-    [InlineData(true, null, null, TransactionFlow.Out)]
-    [InlineData(true, "usd", "quarterly", null)]
-    [InlineData(true, "eur", "s&p", null)]
-    [InlineData(true, "pln", "quarterly", null)]
-    public async Task RangeChangeMatchesTheSumOfEveryFilteredDayNet(bool dividendsOnly, string? currency, string? search, TransactionFlow? direction)
+    [InlineData(false, null, null, null, null)]
+    [InlineData(false, null, null, TransactionFlow.In, null)]
+    [InlineData(false, null, null, TransactionFlow.Out, null)]
+    [InlineData(true, null, null, TransactionFlow.In, null)]
+    [InlineData(true, null, null, TransactionFlow.Out, null)]
+    [InlineData(true, "usd", "quarterly", null, null)]
+    [InlineData(true, "eur", "s&p", null, null)]
+    [InlineData(true, "pln", "quarterly", null, null)]
+    [InlineData(false, null, null, null, new[] { "core" })]
+    [InlineData(false, null, null, null, new[] { "core", "TRAVEL" })]
+    [InlineData(false, null, null, TransactionFlow.Out, new[] { "core" })]
+    [InlineData(true, null, null, null, new[] { "core" })]
+    [InlineData(false, null, "travel", null, null)]
+    public async Task RangeChangeMatchesTheSumOfEveryFilteredDayNet(bool dividendsOnly, string? currency, string? search,
+        TransactionFlow? direction, string[]? labels)
     {
         var ct = TestContext.Current.CancellationToken;
         await SeedAsync(ct);
         var client = RangeChange();
         var query = new TransactionLogQuery(_day, _day.AddDays(2), PageSize: 10,
             Kinds: dividendsOnly ? [TransactionKind.Dividend] : null,
-            Currencies: currency is null ? null : [currency], Search: search, Direction: direction);
+            Currencies: currency is null ? null : [currency], Search: search, Direction: direction, Labels: labels);
 
         List<TransactionHistoryItem> items = [];
         TransactionHistoryPage page;
@@ -107,7 +114,7 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
         var dayNets = items.GroupBy(item => item.Date.Date).SelectMany(TransactionDayNet.Calculate);
         var range = await client.GetRangeChange(_owner, query, ct);
         Assert.NotNull(range);
-        if (direction == TransactionFlow.Out)
+        if (direction == TransactionFlow.Out || labels is { Length: > 0 })
             Assert.DoesNotContain(range, line => line.Kind == TransactionKindDto.Dividend);
         Assert.Equal(items.Count, range.Sum(line => line.Count));
         Assert.Equal(
@@ -167,14 +174,14 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
         var db = _database!.Context;
         db.Currencies.Add(DefaultCurrency.USD);
         db.CurrencyEntries.Add(new CashEntry(1, _day.AddDays(-1), 1000) { UserId = _owner, CurrencyId = DefaultCurrency.PLN.Id, Description = "Before the range" });
-        db.CurrencyEntries.Add(new CashEntry(2, _day.AddHours(1), 100) { UserId = _owner, CurrencyId = DefaultCurrency.PLN.Id, Description = "Salary" });
+        db.CurrencyEntries.Add(new CashEntry(2, _day.AddHours(1), 100) { UserId = _owner, CurrencyId = DefaultCurrency.PLN.Id, Description = "Salary", Labels = [new FinancialLabel { Name = " Core " }] });
         for (var i = 0; i < 40; i++)
             db.CurrencyEntries.Add(new CashEntry(10 + i, _day.AddHours(2).AddMinutes(i), -1) { UserId = _owner, CurrencyId = DefaultCurrency.PLN.Id, Description = "Coffee" });
-        db.CurrencyEntries.Add(new CashEntry(60, _day.AddHours(3), 50) { UserId = _owner, CurrencyId = DefaultCurrency.USD.Id, Description = "Transfer" });
-        db.CurrencyEntries.Add(new CashEntry(99, _day.AddHours(1), 5000) { UserId = 999, CurrencyId = DefaultCurrency.PLN.Id, Description = "Salary" });
+        db.CurrencyEntries.Add(new CashEntry(60, _day.AddHours(3), 50) { UserId = _owner, CurrencyId = DefaultCurrency.USD.Id, Description = "Transfer", Labels = [new FinancialLabel { Name = "Travel" }] });
+        db.CurrencyEntries.Add(new CashEntry(99, _day.AddHours(1), 5000) { UserId = 999, CurrencyId = DefaultCurrency.PLN.Id, Description = "Salary", Labels = [new FinancialLabel { Name = "Core" }] });
         db.Set<BondDetails>().Add(new BondDetails("Bond name", "Issuer", DateOnly.FromDateTime(_day), DateOnly.FromDateTime(_day.AddYears(1)), []) { Id = 7 });
         db.BondEntries.AddRange(
-            new BondEntry(1, _day, 3, 7) { UserId = _owner },
+            new BondEntry(1, _day, 3, 7) { UserId = _owner, Labels = [new FinancialLabel { Name = "core" }] },
             new BondEntry(2, _day.AddHours(3), -1, 7) { UserId = _owner },
             new BondEntry(98, _day.AddHours(1), 500, 7) { UserId = 999 });
         db.AssetListings.Add(new AssetListing
@@ -197,7 +204,8 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
                 Quantity = 2,
                 UnitPrice = 10,
                 Fee = 1,
-                Currency = "USD"
+                Currency = "USD",
+                Labels = [new FinancialLabel { Name = "CORE" }]
             },
             new InvestmentTransaction
             {

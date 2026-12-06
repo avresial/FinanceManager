@@ -21,6 +21,8 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     InvestmentTransactionPriceRecoveryService priceRecoveryService) : ControllerBase
 {
     private const int _maxCurrencies = 100;
+    private const int _maxLabels = TransactionLogQuery.MaxLabels;
+    private const int _maxLabelLength = 200;
 
     /// <summary>
     /// Returns the user's most recent cash, bond, investment and dividend transactions
@@ -63,10 +65,24 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         return Ok(await transactionLogService.GetCurrencies(ownerId, cancellationToken));
     }
 
+    /// <summary>The label names in use on the user's own cash, bond and trade entries, for the label filter options.</summary>
+    [HttpGet("Labels/{userId:int}")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<string>))]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> Labels(int userId, CancellationToken cancellationToken = default)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
+            return Forbid();
+
+        return Ok(await transactionLogService.GetLabelNames(ownerId, cancellationToken));
+    }
+
     /// <summary>
-    /// One page of the user's typed transactions, newest first, optionally narrowed by kind, currency, text and
-    /// direction (<c>In</c> or <c>Out</c>; see <see cref="TransactionFlow"/>). Missing unit prices of the investment trades
-    /// on the page are recovered and saved before the page is returned.
+    /// One page of the user's typed transactions, newest first, optionally narrowed by kind, currency, text,
+    /// direction (<c>In</c> or <c>Out</c>; see <see cref="TransactionFlow"/>) and labels. Repeated <c>labels</c>
+    /// keep the entries carrying any of those label names (case-insensitive); <c>search</c> also matches label names.
+    /// Missing unit prices of the investment trades on the page are recovered and saved before the page is returned.
     /// </summary>
     [HttpGet("ItemsPage/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(TransactionLogItemsPageDto))]
@@ -94,7 +110,7 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     }
 
     /// <summary>
-    /// The net change of the whole range for the same kind, currency, search and direction filters as <see cref="ItemsPage"/>: cash per currency,
+    /// The net change of the whole range for the same kind, currency, search, direction and label filters as <see cref="ItemsPage"/>: cash per currency,
     /// bonds in units, trades by cash impact per trade currency and dividends by cash received per payout currency.
     /// An empty list means nothing matched.
     /// </summary>
@@ -139,11 +155,16 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
             ModelState.AddModelError("currencies", "Currency codes must contain three ASCII letters.");
         if (filter.Direction is TransactionFlow direction && !Enum.IsDefined(direction))
             ModelState.AddModelError("direction", "Direction must be In or Out.");
+        if (filter.Labels is { Length: > _maxLabels })
+            ModelState.AddModelError("labels", $"At most {_maxLabels} labels are allowed.");
+        if (filter.Labels is not null && filter.Labels.Any(name => name?.Trim() is not { Length: > 0 and <= _maxLabelLength }))
+            ModelState.AddModelError("labels", $"Label names must have 1 to {_maxLabelLength} characters.");
         if (!ModelState.IsValid)
             return null;
 
         var cursor = hasCursor ? new TransactionLogCursor(cursorDate!.Value, cursorKind!.Value, cursorEntryId!.Value) : null;
         return new TransactionLogQuery(filter.Start, filter.End, pageSize, cursor, filter.Kinds,
-            filter.Currencies?.Select(code => code.Trim().ToUpperInvariant()).Distinct().ToArray(), filter.Search, filter.Direction);
+            filter.Currencies?.Select(code => code.Trim().ToUpperInvariant()).Distinct().ToArray(), filter.Search, filter.Direction,
+            filter.Labels?.Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
     }
 }

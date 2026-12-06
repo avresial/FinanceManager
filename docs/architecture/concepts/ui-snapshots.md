@@ -98,7 +98,7 @@ These rules are specific to the Transactions page store; other surfaces do not i
 snapshots on the user's own changes yet.
 
 - **One entry per user.** The key holds no filters, so any filtered visit (a search, a
-  `?currency=` link from a distribution row, a `?from=` link) overwrites the entry, and the next
+  `?currency=` link from a distribution row, a `?label=` link, a `?from=` link) overwrites the entry, and the next
   plain visit paints nothing and does a plain load. Preset ranges are matched by name on purpose:
   "3M" paints the last 3M page even though the dates have moved, and the refresh corrects it.
 - **The user's own changes.** A page stored before the user added, edited, deleted or imported
@@ -176,7 +176,7 @@ Splitting the request must not split the snapshot either.
 | Dashboard insights / recurring / transaction-log cards (`financial-insights:v2:{user}:{count}`; alerts card `financial-alerts:v2:{user}`; Alerts page `alerts-page:v2:{user}`; the `v2` keys retire snapshots keyed per account) | [DashboardCardsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Dashboard/Services/DashboardCardsSnapshotStore.cs) |
 | Transactions page Range change card (`transactions-range-change:v2:{user}`; the selection it was computed for is derived from the page's `TransactionLogQuery` to the day and stored in the snapshot so a different selection is not painted; `v2` retires snapshots saved before trade lines carried an unpriced count) | [TransactionsInsights.razor.cs](../../../code/FinanceManager.Components/Features/Transactions/Insights/Components/TransactionsInsights.razor.cs) |
 | Subscriptions page summary tiles and list | [SubscriptionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Labels/Services/SubscriptionsSnapshotStore.cs) |
-| Transactions page first feed page (`transactions-first-page:v1:{user}`; the range preset or custom days, kinds, currencies, direction and search are stored as the snapshot's scope, and a snapshot of another scope is not painted; deleted, and older pages refused, when the session publishes a transaction change; with nothing painted, the skeleton appears only after 1 s; see [the Transactions page rules](#the-transactions-page-one-entry-own-changes-failed-refreshes)) | [TransactionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Transactions/Shared/Services/TransactionsSnapshotStore.cs) |
+| Transactions page first feed page (`transactions-first-page:v1:{user}`; the range preset or custom days, kinds, currencies, direction, labels and search are stored as the snapshot's scope, and a snapshot of another scope is not painted; deleted, and older pages refused, when the session publishes a transaction change; with nothing painted, the skeleton appears only after 1 s; see [the Transactions page rules](#the-transactions-page-one-entry-own-changes-failed-refreshes)) | [TransactionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Transactions/Shared/Services/TransactionsSnapshotStore.cs) |
 
 `SubscriptionsSnapshotStore` shows the recommended shape for a surface with several callers: a thin
 feature-level wrapper that owns the key shape and the snapshot↔model mapping, leaving the workflow

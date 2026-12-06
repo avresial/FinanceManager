@@ -22,6 +22,9 @@ public interface ICashTransactionReader
     /// <summary>Distinct short names of the currencies the user has cash entries in.</summary>
     Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default);
 
+    /// <summary>Distinct names of the labels on the user's cash entries.</summary>
+    Task<IReadOnlyList<string>> GetLabelNames(int userId, CancellationToken ct = default);
+
     /// <summary>
     /// The pooled balance per currency (sum of <c>ValueChange</c>, linked to an account or not) of entries posted on or before <paramref name="asOf"/>.
     /// Currencies without entries are omitted; net zero and negative balances are kept.
