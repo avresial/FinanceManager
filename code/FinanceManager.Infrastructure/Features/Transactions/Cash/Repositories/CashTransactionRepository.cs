@@ -21,6 +21,11 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         if (query.Boundary is OwnerHistoryBoundary cursor)
             entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
+        if (query.Direction == TransactionFlow.In) entries = entries.Where(e => e.ValueChange > 0);
+        else if (query.Direction == TransactionFlow.Out) entries = entries.Where(e => e.ValueChange < 0);
+        // Stored names are trimmed too: a label saved as " Rent " is offered (and selected) as "Rent".
+        if (query.NormalizedLabels() is { Count: > 0 } labelNames)
+            entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.Trim().ToUpper())));
 
         var rows = entries.Select(e => new
         {
@@ -33,7 +38,8 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         {
             var term = query.Search.Trim().ToUpperInvariant();
             rows = rows.Where(x => x.Entry.Description.ToUpper().Contains(term) ||
-                x.Entry.ContractorDetails != null && x.Entry.ContractorDetails.ToUpper().Contains(term));
+                x.Entry.ContractorDetails != null && x.Entry.ContractorDetails.ToUpper().Contains(term) ||
+                x.Entry.Labels.Any(l => l.Name.ToUpper().Contains(term)));
         }
 
         var page = await rows.OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
@@ -75,6 +81,13 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         return await context.Currencies.AsNoTracking().Where(c => currencyIds.Contains(c.Id)).Select(c => c.ShortName).Distinct().ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<string>> GetLabelNames(int userId, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        return await context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId)
+            .SelectMany(e => e.Labels).Select(l => l.Name).Distinct().ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<OwnerLedgerPosition>> GetPositions(int userId, DateTime asOf, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
@@ -95,6 +108,18 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
             .OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)
             .Select(e => new OwnerLedgerPoint(e.CurrencyId, e.EntryId, e.PostingDate, e.ValueChange)).ToListAsync(ct);
         return new OwnerLedgerRange(opening, points);
+    }
+
+    public Task<IReadOnlyDictionary<long, decimal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        return OwnerRunningTotals.After(OwnerEntries(userId).Select(e => new OwnerRunningTotals.Row
+        {
+            PartitionId = e.CurrencyId,
+            EntryId = e.EntryId,
+            PostingDate = e.PostingDate,
+            ValueChange = e.ValueChange
+        }), entryIds, ct);
     }
 
     public async Task<bool> HasAnyEntries(int userId, CancellationToken ct = default)

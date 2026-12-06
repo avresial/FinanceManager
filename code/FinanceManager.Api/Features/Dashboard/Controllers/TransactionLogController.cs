@@ -4,6 +4,7 @@ using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -20,9 +21,11 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     InvestmentTransactionPriceRecoveryService priceRecoveryService) : ControllerBase
 {
     private const int _maxCurrencies = 100;
+    private const int _maxLabels = TransactionLogQuery.MaxLabels;
+    private const int _maxLabelLength = 200;
 
     /// <summary>
-    /// Returns the user's most recent cash, bond and investment transactions
+    /// Returns the user's most recent cash, bond, investment and dividend transactions
     /// as compact summaries, ordered newest first.
     /// </summary>
     [HttpGet("Get/{userId:int}")]
@@ -62,9 +65,24 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         return Ok(await transactionLogService.GetCurrencies(ownerId, cancellationToken));
     }
 
+    /// <summary>The label names in use on the user's own cash, bond and trade entries, for the label filter options.</summary>
+    [HttpGet("Labels/{userId:int}")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<string>))]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> Labels(int userId, CancellationToken cancellationToken = default)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
+            return Forbid();
+
+        return Ok(await transactionLogService.GetLabelNames(ownerId, cancellationToken));
+    }
+
     /// <summary>
-    /// One page of the user's typed transactions, newest first. Missing unit prices of the investment trades
-    /// on the page are recovered and saved before the page is returned.
+    /// One page of the user's typed transactions, newest first, optionally narrowed by kind, currency, text,
+    /// direction (<c>In</c> or <c>Out</c>; see <see cref="TransactionFlow"/>) and labels. Repeated <c>labels</c>
+    /// keep the entries carrying any of those label names (case-insensitive); <c>search</c> also matches label names.
+    /// Missing unit prices of the investment trades on the page are recovered and saved before the page is returned.
     /// </summary>
     [HttpGet("ItemsPage/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(TransactionLogItemsPageDto))]
@@ -76,15 +94,17 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         [FromQuery] int pageSize = 25, [FromQuery] DateTime? cursorDate = null,
         [FromQuery] TransactionKind? cursorKind = null, [FromQuery] long? cursorEntryId = null,
         [FromQuery] TransactionKind[]? kinds = null, [FromQuery] string[]? currencies = null,
-        [FromQuery] string? search = null,
+        [FromQuery] string? search = null, [FromQuery] TransactionFlow? direction = null,
+        [FromQuery] string[]? labels = null,
         CancellationToken cancellationToken = default)
     {
         if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
             return Forbid();
-        if (BuildQuery(start, end, pageSize, cursorDate, cursorKind, cursorEntryId, kinds, currencies, search) is not TransactionLogQuery query)
+        if (BuildQuery(start, end, pageSize, cursorDate, cursorKind, cursorEntryId, kinds, currencies, search, direction, labels) is not TransactionLogQuery query)
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
 
-        var page = await transactionLogService.GetItemsPage(ownerId, query, cancellationToken);
+        // The Transactions page shows each cash row's balance and each bond row's position, so this endpoint asks for them.
+        var page = await transactionLogService.GetItemsPage(ownerId, query with { IncludeRunningTotals = true }, cancellationToken);
         // Bounded by the page size; already-priced trades are skipped, so paging back over recovered rows makes no provider calls.
         List<InvestmentTransaction> trades = [.. page.Items.OfType<InvestmentTransactionLogItem>().Select(item => item.Transaction)];
         if (trades.Count > 0)
@@ -94,7 +114,8 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
 
     // Records every problem in ModelState and returns null when the query is invalid.
     private TransactionLogQuery? BuildQuery(DateTime start, DateTime end, int pageSize, DateTime? cursorDate,
-        TransactionKind? cursorKind, long? cursorEntryId, TransactionKind[]? kinds, string[]? currencies, string? search)
+        TransactionKind? cursorKind, long? cursorEntryId, TransactionKind[]? kinds, string[]? currencies, string? search,
+        TransactionFlow? direction, string[]? labels)
     {
         if (pageSize is < 1 or > 100)
             ModelState.AddModelError(nameof(pageSize), "Page size must be between 1 and 100.");
@@ -113,10 +134,17 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
             ModelState.AddModelError(nameof(currencies), $"At most {_maxCurrencies} currencies are allowed.");
         if (currencies is not null && currencies.Any(code => code?.Trim() is not { Length: 3 } trimmed || !trimmed.All(char.IsAsciiLetter)))
             ModelState.AddModelError(nameof(currencies), "Currency codes must contain three ASCII letters.");
+        if (direction is TransactionFlow way && !Enum.IsDefined(way))
+            ModelState.AddModelError(nameof(direction), "Direction must be In or Out.");
+        if (labels is { Length: > _maxLabels })
+            ModelState.AddModelError(nameof(labels), $"At most {_maxLabels} labels are allowed.");
+        if (labels is not null && labels.Any(name => name?.Trim() is not { Length: > 0 and <= _maxLabelLength }))
+            ModelState.AddModelError(nameof(labels), $"Label names must have 1 to {_maxLabelLength} characters.");
         if (!ModelState.IsValid)
             return null;
 
         var cursor = hasCursor ? new TransactionLogCursor(cursorDate!.Value, cursorKind!.Value, cursorEntryId!.Value) : null;
-        return new TransactionLogQuery(start, end, pageSize, cursor, kinds, currencies?.Select(code => code.Trim().ToUpperInvariant()).Distinct().ToArray(), search);
+        return new TransactionLogQuery(start, end, pageSize, cursor, kinds, currencies?.Select(code => code.Trim().ToUpperInvariant()).Distinct().ToArray(), search,
+            direction, labels?.Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
     }
 }

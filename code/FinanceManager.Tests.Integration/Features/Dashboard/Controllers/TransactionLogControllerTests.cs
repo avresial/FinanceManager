@@ -144,7 +144,8 @@ public class TransactionLogControllerTests(OptionsProvider optionsProvider) : Co
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         _serviceMock.Verify(s => s.GetItemsPage(_testUserId,
             new TransactionLogQuery(new DateTime(2024, 3, 1), new DateTime(2024, 3, 6), 2,
-                new(new DateTime(2024, 3, 5, 12, 0, 0), TransactionKind.Bond, long.MaxValue)), It.IsAny<CancellationToken>()), Times.Once);
+                new(new DateTime(2024, 3, 5, 12, 0, 0), TransactionKind.Bond, long.MaxValue))
+            { IncludeRunningTotals = true }, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
