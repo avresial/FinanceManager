@@ -118,3 +118,14 @@
     border-radius: var(--mud-default-borderradius);
     box-sizing: border-box;
 }
+
+.fm-tx-toolbar .fm-txlog-label-filter {
+    flex-shrink: 0;
+}
+
+/* A long label catalog scrolls inside the menu, so Clear all and Done stay in reach. Six and a half 44px rows
+   leave the next label half visible, which shows that the list scrolls. */
+.fm-txlog-label-options {
+    max-height: 286px;
+    overflow-y: auto;
+}

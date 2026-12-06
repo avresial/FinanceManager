@@ -88,10 +88,13 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
         else if (query.Direction == TransactionFlow.Out) trades = trades.Where(x => x.Type == InvestmentTransactionType.Buy);
         if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
             trades = trades.Where(x => currencies.Contains(x.Currency.ToUpper()));
+        if (query.NormalizedLabels() is { Count: > 0 } labelNames)
+            trades = trades.Where(x => x.Labels.Any(l => labelNames.Contains(l.Name.Trim().ToUpper())));
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var term = query.Search.Trim().ToUpperInvariant();
-            trades = trades.Where(x => x.AssetListing.Ticker.ToUpper().Contains(term) || x.AssetListing.Asset.Name.ToUpper().Contains(term));
+            trades = trades.Where(x => x.AssetListing.Ticker.ToUpper().Contains(term) || x.AssetListing.Asset.Name.ToUpper().Contains(term) ||
+                x.Labels.Any(l => l.Name.ToUpper().Contains(term)));
         }
         var page = trades.OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.EntryId).Take(query.Take);
         if (query.IncludeDetails)
@@ -111,6 +114,9 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
 
     public async Task<IReadOnlyList<string>> GetCurrenciesByUser(long userId, CancellationToken ct = default) =>
         await OwnedTrades(userId, null, null).Select(x => x.Currency).Distinct().ToListAsync(ct);
+
+    public async Task<IReadOnlyList<string>> GetLabelNamesByUser(long userId, CancellationToken ct = default) =>
+        await OwnedTrades(userId, null, null).SelectMany(x => x.Labels).Select(l => l.Name).Distinct().ToListAsync(ct);
 
     public async Task<InvestmentTransaction> Add(InvestmentTransaction transaction, CancellationToken cancellationToken = default)
     {

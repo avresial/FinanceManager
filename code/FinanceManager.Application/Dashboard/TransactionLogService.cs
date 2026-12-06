@@ -71,6 +71,19 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
             .Distinct().Order()];
     }
 
+    public async Task<List<string>> GetLabelNames(int userId, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        // The streams share a scoped DbContext, so they run one after another.
+        var names = new List<string>();
+        names.AddRange(await cash.GetLabelNames(userId, cancellationToken));
+        names.AddRange(await bonds.GetLabelNames(userId, cancellationToken));
+        names.AddRange(await investments.GetLabelNamesByUser(userId, cancellationToken));
+        // Names compare case-insensitively everywhere the filter matches them, so "groceries" and "Groceries" are one option.
+        return [.. names.Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+    }
+
     private async Task<List<LogRow>> Read(int userId, TransactionLogQuery? query, int take, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
@@ -82,7 +95,8 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         // The dashboard summary needs a cash entry's first label as its caption; only the full list loads the heavier investment details.
         OwnerHistoryQuery History(TransactionKind kind) => new(query?.Start, end, take,
             query?.Cursor is TransactionLogCursor c ? new(c.Date, c.EntryId, kind > c.Kind) : null,
-            query?.Currencies, query?.Search, IncludeDetails: query is not null || kind == TransactionKind.Cash, query?.Direction);
+            query?.Currencies, query?.Search, IncludeDetails: query is not null || kind == TransactionKind.Cash,
+            Direction: query?.Direction, Labels: query?.Labels);
 
         // The streams share a scoped DbContext and must finish buffering one at a time.
         List<LogRow> rows = [];
