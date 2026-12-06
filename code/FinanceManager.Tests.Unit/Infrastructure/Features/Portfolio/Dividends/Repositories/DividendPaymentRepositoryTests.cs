@@ -99,6 +99,9 @@ public class DividendPaymentRepositoryTests
         Assert.Equal(new long[] { 1 }, await Ids(new(null, null, 10, Search: "quarter")));
         Assert.Equal(new long[] { 4, 2, 1, 3 }, await Ids(new(null, null, 10, Search: "world")));
         Assert.Equal(new long[] { 4 }, await Ids(new(null, null, 1)));
+        // Dividends are always money in, so In returns them and Out returns nothing.
+        Assert.Equal(new long[] { 4, 2, 1, 3 }, await Ids(new(null, null, 10, Direction: TransactionFlow.In)));
+        Assert.Empty(await Ids(new(null, null, 10, Direction: TransactionFlow.Out)));
         var payment = Assert.Single(await repository.GetHistory(1, new(null, null, 10, Search: "quarter"), ct));
         Assert.Equal(new DividendPaymentDto(1, 8, "World Fund", "FUND", new(2024, 3, 5), 1, "USD", "Quarterly"), payment);
         Assert.Equal(["EUR", "USD"], (await repository.GetCurrencies(1, ct)).Order());

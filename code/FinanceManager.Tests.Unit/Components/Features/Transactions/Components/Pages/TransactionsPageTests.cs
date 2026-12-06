@@ -29,6 +29,7 @@ using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Shared.Services;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
 using FinanceManager.Tests.Unit.Shared.Time;
@@ -111,6 +112,70 @@ public sealed class TransactionsPageTests
         var toolbar = cut.FindComponent<TransactionLogToolbar>();
         Assert.Equal("netflix", toolbar.Instance.SearchText);
         Assert.Equal("1M", toolbar.Instance.SelectedRange);
+    }
+
+    [Theory]
+    [InlineData("out", TransactionFlow.Out, "Out")]
+    [InlineData(" IN ", TransactionFlow.In, "In")]
+    public async Task QueryString_Direction_OpensTheListOnThatDirection(string value, TransactionFlow expected, string sent)
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(5, _oct15)], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/Transactions?direction={Uri.EscapeDataString(value)}&currency=pln");
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        var query = QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query);
+        Assert.Equal(sent, query["direction"].ToString());
+        Assert.Equal(["PLN"], query["currencies"].ToArray());
+        var filter = cut.FindComponent<TransactionLogToolbar>().Instance.Filter;
+        Assert.Equal((expected, true), (filter.Direction!.Value, filter.IsActive));
+    }
+
+    [Theory]
+    [InlineData("sideways")]
+    [InlineData("0")]
+    [InlineData("")]
+    public async Task QueryString_UnknownDirection_ListsBothDirections(string value)
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(5, _oct15)], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/Transactions?direction={value}");
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        Assert.False(QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query).ContainsKey("direction"));
+        Assert.Null(cut.FindComponent<TransactionLogToolbar>().Instance.Filter.Direction);
+    }
+
+    [Fact]
+    public async Task PickingADirection_ReloadsFromTheFirstPage_AndClearFiltersResetsIt()
+    {
+        var cursor = new TransactionLogCursor(_oct14, TransactionKind.Cash, 3);
+        using var handler = new PageHandler((count, _) => Respond(count switch
+        {
+            1 => Page([Entry(5, _oct15), Entry(3, _oct14)], cursor),
+            2 => Page([], null),
+            _ => Page([Entry(4, _oct15)], null),
+        }));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("[data-testid='transaction-history-row']").Count));
+
+        cut.FindAll("[data-testid='transactions-direction-filter'] .mud-toggle-item").Single(item => item.TextContent.Trim() == "Out").Click();
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-clear-filters']")));
+        var filtered = QueryHelpers.ParseQuery(handler.Requests[1].Query);
+        Assert.Equal("Out", filtered["direction"].ToString());
+        Assert.False(filtered.ContainsKey("cursorDate"));
+
+        cut.Find("[data-testid='transactions-clear-filters']").Click();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        Assert.False(QueryHelpers.ParseQuery(handler.Requests[2].Query).ContainsKey("direction"));
+        Assert.Null(cut.FindComponent<TransactionLogToolbar>().Instance.Filter.Direction);
     }
 
     [Fact]
@@ -444,6 +509,55 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Equal([8L], EntryIds(cut)));
     }
 
+    [Theory]
+    [InlineData("/Transactions?direction=in", "/Transactions?direction=out")]
+    [InlineData("/Transactions?direction=in", "/Transactions")]
+    [InlineData("/Transactions", "/Transactions?direction=out")]
+    public async Task RepeatVisit_WithAnotherDirection_DoesNotPaintTheStoredPage(string firstUri, string secondUri)
+    {
+        var snapshots = new JsonSnapshotService();
+        await VisitOnce(snapshots, Page([Entry(5, _oct15)], null), firstUri);
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => pending.Task);
+        await using var context = CreateContext(handler, snapshots: snapshots);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo(secondUri);
+
+        var cut = context.Render<TransactionsPage>();
+
+        Assert.Empty(cut.FindAll("[data-testid='transaction-history-row']"));
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-loading']"));
+        pending.SetResult(JsonResponse(Page([Entry(8, _oct15)], null)));
+        cut.WaitForAssertion(() => Assert.Equal([8L], EntryIds(cut)));
+    }
+
+    [Fact]
+    public async Task RepeatVisit_WithSameDirection_PaintsTheStoredPage_AndLoadMoreKeepsDirection()
+    {
+        var snapshots = new JsonSnapshotService();
+        var cursor = new TransactionLogCursor(_oct15, TransactionKind.Cash, 5);
+        var firstPage = Page([Entry(5, _oct15)], cursor);
+        await VisitOnce(snapshots, firstPage, "/Transactions?direction=out");
+        var refresh = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((count, _) => count == 1 ? refresh.Task : Respond(Page([Entry(4, _oct14)], null)));
+        await using var context = CreateContext(handler, snapshots: snapshots);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?direction=out");
+
+        var cut = context.Render<TransactionsPage>();
+
+        Assert.Equal([5L], EntryIds(cut));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-loading']"));
+        Assert.Equal("Out", QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query)["direction"].ToString());
+
+        refresh.SetResult(JsonResponse(firstPage));
+        cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
+        await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-load-more']").Click());
+
+        cut.WaitForAssertion(() => Assert.Equal([5L, 4L], EntryIds(cut)));
+        var loadMoreQuery = QueryHelpers.ParseQuery(handler.Requests[1].Query);
+        Assert.Equal("Out", loadMoreQuery["direction"].ToString());
+        Assert.Equal("5", loadMoreQuery["cursorEntryId"].ToString());
+    }
+
     [Fact]
     public async Task PaintedPage_MarksTheLastDayPartial_AndWaitsForTheFreshCursorToLoadMore()
     {
@@ -639,10 +753,12 @@ public sealed class TransactionsPageTests
             [new(transactionId, 10m, 20m, currentValuation / 2, currentValuation, 6m, 30m, "PLN", false, true)])
     };
 
-    private static async Task VisitOnce(JsonSnapshotService snapshots, TransactionLogItemsPageDto page)
+    private static async Task VisitOnce(JsonSnapshotService snapshots, TransactionLogItemsPageDto page, string? uri = null)
     {
         using var handler = new PageHandler((_, _) => Respond(page));
         await using var context = CreateContext(handler, snapshots: snapshots);
+        if (uri is not null)
+            context.Services.GetRequiredService<NavigationManager>().NavigateTo(uri);
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
     }

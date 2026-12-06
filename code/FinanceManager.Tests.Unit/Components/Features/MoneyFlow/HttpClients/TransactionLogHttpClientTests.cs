@@ -5,6 +5,7 @@ using FinanceManager.Contracts.Labels;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.WebUtilities;
 using System.Globalization;
 using System.Net;
@@ -121,6 +122,25 @@ public class TransactionLogHttpClientTests
         Assert.Equal(["PLN", "GBX"], query["currencies"].ToArray());
     }
 
+    [Theory]
+    [InlineData(TransactionFlow.In, "In")]
+    [InlineData(TransactionFlow.Out, "Out")]
+    public async Task GetItemsPage_WithDirection_SendsIt(TransactionFlow direction, string expected)
+    {
+        string? rawQuery = null;
+        using var handler = new StubHandler(request =>
+        {
+            rawQuery = request.RequestUri!.Query;
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionLogItemsPageDto([], null)) };
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+
+        await new TransactionLogHttpClient(http).GetItemsPage(7, new(DateTime.MinValue, DateTime.MaxValue, Direction: direction),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, QueryHelpers.ParseQuery(rawQuery)["direction"].ToString());
+    }
+
     [Fact]
     public async Task GetItemsPage_WithoutFilters_OmitsFilterParameters()
     {
@@ -137,6 +157,7 @@ public class TransactionLogHttpClientTests
 
         Assert.DoesNotContain("kinds", rawQuery);
         Assert.DoesNotContain("currencies", rawQuery);
+        Assert.DoesNotContain("direction", rawQuery);
     }
 
     [Fact]
