@@ -1233,6 +1233,21 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
+    public async Task OffersAScrollToTopButton_ConfiguredFor400PixelsAndSmoothScroll()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        var scrollToTop = cut.FindComponent<MudScrollToTop>();
+        Assert.Equal(400, scrollToTop.Instance.TopOffset);
+        Assert.Equal(ScrollBehavior.Smooth, scrollToTop.Instance.ScrollBehavior);
+        Assert.Equal("Scroll to top", cut.Find("[data-testid='transactions-scroll-to-top']").GetAttribute("aria-label"));
+    }
+
+    [Fact]
     public async Task Add_OpensTheDialogOnCash()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
