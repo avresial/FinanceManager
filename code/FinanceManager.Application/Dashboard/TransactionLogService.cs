@@ -95,7 +95,8 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         // The dashboard summary needs a cash entry's first label as its caption; only the full list loads the heavier investment details.
         OwnerHistoryQuery History(TransactionKind kind) => new(query?.Start, end, take,
             query?.Cursor is TransactionLogCursor c ? new(c.Date, c.EntryId, kind > c.Kind) : null,
-            query?.Currencies, query?.Search, IncludeDetails: query is not null || kind == TransactionKind.Cash, Labels: query?.Labels);
+            query?.Currencies, query?.Search, IncludeDetails: query is not null || kind == TransactionKind.Cash,
+            Direction: query?.Direction, Labels: query?.Labels);
 
         // The streams share a scoped DbContext and must finish buffering one at a time.
         List<LogRow> rows = [];

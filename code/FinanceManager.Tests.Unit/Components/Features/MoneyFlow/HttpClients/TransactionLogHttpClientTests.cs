@@ -5,6 +5,7 @@ using FinanceManager.Contracts.Labels;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.WebUtilities;
 using System.Globalization;
 using System.Net;
@@ -121,6 +122,25 @@ public class TransactionLogHttpClientTests
         Assert.Equal(["PLN", "GBX"], query["currencies"].ToArray());
     }
 
+    [Theory]
+    [InlineData(TransactionFlow.In, "In")]
+    [InlineData(TransactionFlow.Out, "Out")]
+    public async Task GetItemsPage_WithDirection_SendsIt(TransactionFlow direction, string expected)
+    {
+        string? rawQuery = null;
+        using var handler = new StubHandler(request =>
+        {
+            rawQuery = request.RequestUri!.Query;
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionLogItemsPageDto([], null)) };
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+
+        await new TransactionLogHttpClient(http).GetItemsPage(7, new(DateTime.MinValue, DateTime.MaxValue, Direction: direction),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, QueryHelpers.ParseQuery(rawQuery)["direction"].ToString());
+    }
+
     [Fact]
     public async Task GetItemsPage_WithLabels_RepeatsAndEncodesEachLabel()
     {
@@ -133,10 +153,13 @@ public class TransactionLogHttpClientTests
         });
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
 
-        await new TransactionLogHttpClient(http).GetItemsPage(7, new(start, start.AddDays(2), Labels: ["Food & drink", "Rent?"]),
+        await new TransactionLogHttpClient(http).GetItemsPage(7,
+            new(start, start.AddDays(2), Direction: TransactionFlow.In, Labels: ["Food & drink", "Rent?"]),
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(["Food & drink", "Rent?"], QueryHelpers.ParseQuery(rawQuery)["labels"].ToArray());
+        var query = QueryHelpers.ParseQuery(rawQuery);
+        Assert.Equal("In", query["direction"].ToString());
+        Assert.Equal(["Food & drink", "Rent?"], query["labels"].ToArray());
     }
 
     [Fact]
@@ -169,6 +192,7 @@ public class TransactionLogHttpClientTests
         Assert.DoesNotContain("kinds", rawQuery);
         Assert.DoesNotContain("currencies", rawQuery);
         Assert.DoesNotContain("labels", rawQuery);
+        Assert.DoesNotContain("direction", rawQuery);
     }
 
     [Fact]

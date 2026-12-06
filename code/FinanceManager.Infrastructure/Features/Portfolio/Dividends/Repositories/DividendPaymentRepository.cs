@@ -39,8 +39,8 @@ public class DividendPaymentRepository(AppDbContext context) : IDividendPaymentR
     public async Task<IReadOnlyList<DividendPaymentDto>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
-        // Dividend payments have no labels, so none can match an active label filter.
-        if (query.Take <= 0 || query.NormalizedLabels().Count > 0) return [];
+        // Dividend payments count as In and have no labels, so Out or any active label filter returns nothing.
+        if (query.Take <= 0 || query.Direction == TransactionFlow.Out || query.NormalizedLabels().Count > 0) return [];
         // The feed places a payment at UTC midnight of its payment date, so each DateTime bound becomes a whole-day bound
         // on the date column: a bound later than midnight excludes that day's payment.
         var payments = Payments(userId).AsNoTracking();

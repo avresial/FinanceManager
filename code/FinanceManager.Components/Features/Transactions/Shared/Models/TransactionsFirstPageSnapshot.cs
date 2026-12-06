@@ -5,7 +5,7 @@ namespace FinanceManager.Components.Features.Transactions.Shared.Models;
 
 /// <summary>
 /// Last-rendered first page of the Transactions page. The owner and the filter scope are stored alongside the
-/// content, so a snapshot saved for another user or another range, kind, currency, label or search is rejected instead of painted.
+/// content, so a snapshot saved for another user or another range, kind, currency, direction, label or search is rejected instead of painted.
 /// </summary>
 public sealed class TransactionsFirstPageSnapshot : SnapshotBase
 {

@@ -18,6 +18,7 @@ using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
@@ -27,7 +28,7 @@ namespace FinanceManager.Components.Features.Transactions.Components.Pages;
 
 /// <summary>
 /// Every cash, bond, investment and dividend transaction of the user in one newest-first list, grouped by day. The list is read
-/// page by page through the transaction log cursor. Changing the date range or a kind, currency or label filter starts
+/// page by page through the transaction log cursor. Changing the date range or the kind, currency, direction or label filters starts
 /// again from the newest entry of the new selection. Each entry renders with the account pages' own row
 /// (details, labels, valuation, edit and delete); a successful edit or delete reloads from the first page.
 /// A repeat visit paints the last first page of the same filters from a UI snapshot while the fresh one loads.
@@ -103,6 +104,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     /// <summary><c>?currency=EUR</c> opens the list filtered to the cash transactions in that currency, the way distribution rows link to them.</summary>
     [SupplyParameterFromQuery(Name = "currency")] public string? Currency { get; set; }
 
+    /// <summary><c>?direction=in</c> or <c>out</c> opens the list on one direction; anything else lists both.</summary>
+    [SupplyParameterFromQuery(Name = "direction")] public string? Direction { get; set; }
+
     /// <summary><c>?label=Groceries</c> (repeatable) opens the list filtered to the entries carrying any of those labels.</summary>
     [SupplyParameterFromQuery(Name = "label")] public string[]? Label { get; set; }
 
@@ -139,6 +143,10 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
         if (!string.IsNullOrWhiteSpace(Currency))
             _filter = new TransactionLogFilter([TransactionKind.Cash], [Currency.Trim().ToUpperInvariant()]);
+        _filter = _filter with
+        {
+            Direction = Direction?.Trim().ToLowerInvariant() switch { "in" => TransactionFlow.In, "out" => TransactionFlow.Out, _ => null }
+        };
         if (Label is { Length: > 0 })
             _filter = _filter with
             {
@@ -323,11 +331,11 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         if (_userId is int userId)
         {
             var painted = false;
-            var query = new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, null, _filter.Kinds, _filter.Currencies, _search, _filter.Labels);
+            var query = new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, null, _filter.Kinds, _filter.Currencies, _search, _filter.Direction, _filter.Labels);
             var unfiltered = !_filter.IsActive && string.IsNullOrWhiteSpace(_search);
             var result = await SnapshotStore.RefreshFirstPageAsync(
                 userId,
-                TransactionsSnapshotStore.BuildScope(_selectedRange, _customRange?.Start, _customRange?.End, _filter.Kinds, _filter.Currencies, _search, _filter.Labels),
+                TransactionsSnapshotStore.BuildScope(_selectedRange, _customRange?.Start, _customRange?.End, _filter.Kinds, _filter.Currencies, _search, _filter.Direction, _filter.Labels),
                 _loadGate,
                 version,
                 fetchAsync: () => FetchFirstPageAsync(userId, query, unfiltered, showSkeletonWhenSlow: !painted, version, cts.Token),
@@ -422,7 +430,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
         try
         {
-            var page = await TransactionLogHttpClient.GetItemsPage(userId, new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search, _filter.Labels), cts.Token);
+            var page = await TransactionLogHttpClient.GetItemsPage(userId, new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search, _filter.Direction, _filter.Labels), cts.Token);
             if (_disposed || !_loadGate.IsCurrent(version)) return;
 
             _entries = [.. _entries, .. page.Items];

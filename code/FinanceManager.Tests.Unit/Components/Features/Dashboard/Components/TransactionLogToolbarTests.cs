@@ -2,6 +2,7 @@ using Bunit;
 using FinanceManager.Components.Features.Dashboard.Components;
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -91,6 +92,81 @@ public sealed class TransactionLogToolbarTests
         Assert.NotNull(raised);
         Assert.Empty(raised.Kinds);
         Assert.Equal(["USD"], raised.Currencies);
+    }
+
+    [Fact]
+    public async Task DirectionToggle_OffersAllInOut_WithAllSelectedByDefault()
+    {
+        await using var context = CreateContext();
+
+        var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { });
+
+        var items = cut.FindAll("[data-testid='transactions-direction-filter'] .mud-toggle-item");
+        Assert.Equal(["All", "In", "Out"], items.Select(item => item.TextContent.Trim()));
+        Assert.Equal(["All"], SelectedDirections(cut));
+    }
+
+    [Fact]
+    public async Task DirectionToggle_MarksTheFilteredDirection()
+    {
+        await using var context = CreateContext();
+
+        var cut = RenderToolbar(context, new([], [], TransactionFlow.Out), _ => { });
+
+        Assert.Equal(["Out"], SelectedDirections(cut));
+    }
+
+    [Theory]
+    [InlineData(TransactionFlow.In, "In: money in, bond units added, investment sales, dividends")]
+    [InlineData(TransactionFlow.Out, "Out: money out, bond units removed, investment purchases")]
+    public async Task PickedDirection_SpellsOutItsMeaningWithoutHover(TransactionFlow direction, string expected)
+    {
+        await using var context = CreateContext();
+
+        var cut = RenderToolbar(context, new([], [], direction), _ => { });
+
+        Assert.Equal(expected, cut.Find("[data-testid='transactions-direction-hint']").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task AllDirections_ShowNoDirectionHint()
+    {
+        await using var context = CreateContext();
+
+        var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { });
+
+        Assert.Empty(cut.FindAll("[data-testid='transactions-direction-hint']"));
+    }
+
+    [Fact]
+    public async Task PickingADirection_RaisesFilterChangedWithIt_AndKeepsKindsCurrenciesAndLabels()
+    {
+        await using var context = CreateContext();
+        TransactionLogFilter? raised = null;
+        var cut = RenderToolbar(context, new TransactionLogFilter([TransactionKind.Cash], ["PLN"]) { Labels = ["Rent"] },
+            filter => raised = filter, labels: ["Rent"]);
+
+        cut.FindAll("[data-testid='transactions-direction-filter'] .mud-toggle-item").Single(item => item.TextContent.Trim() == "Out").Click();
+
+        Assert.NotNull(raised);
+        Assert.Equal(TransactionFlow.Out, raised.Direction);
+        Assert.Equal([TransactionKind.Cash], raised.Kinds);
+        Assert.Equal(["PLN"], raised.Currencies);
+        Assert.Equal(["Rent"], raised.Labels);
+    }
+
+    [Fact]
+    public async Task PickingAll_ClearsTheDirection()
+    {
+        await using var context = CreateContext();
+        TransactionLogFilter? raised = null;
+        var cut = RenderToolbar(context, new([], [], TransactionFlow.In), filter => raised = filter);
+
+        cut.FindAll("[data-testid='transactions-direction-filter'] .mud-toggle-item").Single(item => item.TextContent.Trim() == "All").Click();
+
+        Assert.NotNull(raised);
+        Assert.Null(raised.Direction);
+        Assert.False(raised.IsActive);
     }
 
     [Fact]
@@ -222,7 +298,7 @@ public sealed class TransactionLogToolbarTests
     {
         await using var context = CreateContext();
         TransactionLogFilter? raised = null;
-        var cut = RenderToolbar(context, new TransactionLogFilter([TransactionKind.Cash], ["PLN"]) { Labels = ["Rent"] },
+        var cut = RenderToolbar(context, new TransactionLogFilter([TransactionKind.Cash], ["PLN"], TransactionFlow.In) { Labels = ["Rent"] },
             filter => raised = filter, labels: ["Groceries", "Rent"]);
         cut.Find("[data-testid='transactions-label-filter'] button").Click();
 
@@ -232,6 +308,7 @@ public sealed class TransactionLogToolbarTests
         Assert.Equal(["Rent", "Groceries"], raised.Labels);
         Assert.Equal([TransactionKind.Cash], raised.Kinds);
         Assert.Equal(["PLN"], raised.Currencies);
+        Assert.Equal(TransactionFlow.In, raised.Direction);
         Assert.NotEmpty(cut.FindAll("[data-testid='transactions-label-option']"));
     }
 
@@ -349,7 +426,7 @@ public sealed class TransactionLogToolbarTests
     {
         await using var context = CreateContext();
         TransactionLogFilter? raised = null;
-        var cut = RenderToolbar(context, new TransactionLogFilter([TransactionKind.Bond], []) { Labels = ["Rent"] },
+        var cut = RenderToolbar(context, new TransactionLogFilter([TransactionKind.Bond], [], TransactionFlow.Out) { Labels = ["Rent"] },
             filter => raised = filter, labels: ["Groceries", "Rent"]);
         cut.Find("[data-testid='transactions-label-filter'] button").Click();
 
@@ -358,6 +435,7 @@ public sealed class TransactionLogToolbarTests
         Assert.NotNull(raised);
         Assert.Empty(raised.Labels);
         Assert.Equal([TransactionKind.Bond], raised.Kinds);
+        Assert.Equal(TransactionFlow.Out, raised.Direction);
 
         cut.Find("[data-testid='transactions-label-done']").Click();
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='transactions-label-option']")));
@@ -375,6 +453,9 @@ public sealed class TransactionLogToolbarTests
 
     private static string[] LabelOptionTexts(IRenderedComponent<IComponent> cut) =>
         [.. cut.FindAll("[data-testid='transactions-label-option']").Select(item => item.TextContent.Trim())];
+
+    private static string[] SelectedDirections(IRenderedComponent<IComponent> cut) =>
+        [.. cut.FindAll("[data-testid='transactions-direction-filter'] .mud-toggle-item-selected").Select(item => item.TextContent.Trim())];
 
     private static void OpenCurrencySelect(IRenderedComponent<IComponent> cut) =>
         cut.Find(".fm-txlog-currency-select").MouseDown();
