@@ -58,6 +58,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private readonly Guid _viewportSubscriptionId = Guid.NewGuid();
     private bool _isMobile;
+    // Phone widths only: the rows switch to their mobile layout from Md down, but the day net is cut short only on Xs/Sm.
+    private bool _isCompact;
 
     // Row enrichment loaded after a page paints: bond definitions (shared across pages) and investment
     // valuations. A reset bumps the generation so replies for the previous selection are dropped.
@@ -142,8 +144,10 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         await BrowserViewportService.SubscribeAsync(_viewportSubscriptionId, async args =>
         {
             var isMobile = args.Breakpoint is Breakpoint.Xs or Breakpoint.Sm or Breakpoint.Md;
-            if (isMobile == _isMobile) return;
+            var isCompact = args.Breakpoint is Breakpoint.Xs or Breakpoint.Sm;
+            if (isMobile == _isMobile && isCompact == _isCompact) return;
             _isMobile = isMobile;
+            _isCompact = isCompact;
             await InvokeAsync(StateHasChanged);
         }, fireImmediately: true);
     }
@@ -277,8 +281,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
                     && _userId is int owner && !await HasAnyTransactionsAsync(owner, cts.Token);
                 if (_disposed || !_loadGate.IsCurrent(version)) return;
                 _entries = [.. _entries, .. page.Items];
-                _dayGroups = BuildDayGroups(_entries);
                 _nextCursor = page.NextCursor;
+                _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
                 _ = EnrichAsync(page.Items);
             }
         }
@@ -318,16 +322,24 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
     }
 
-    internal static List<DayGroup> BuildDayGroups(IEnumerable<TransactionHistoryItem> entries) =>
-    [
-        .. entries.GroupBy(entry => entry.Date.Date).Select(day =>
-        {
-            List<TransactionHistoryItem> items = [.. day];
-            // As on the cash account page: a time every cash row of the day shares says nothing, so it is hidden.
-            var cashTimes = items.OfType<CurrencyTransactionHistoryItem>().Select(item => item.Entry.PostingDate.ToLocalTime()).ToList();
-            return new DayGroup(day.Key, items, cashTimes.Count > 1 && TransactionRowPresentation.AllShareSameTime(cashTimes));
-        })
-    ];
+    // The feed is newest first, so only the oldest loaded day can continue on the next page; while a next cursor
+    // exists that day is marked partial and its header net reads as a running sum, not the day's total.
+    internal static List<DayGroup> BuildDayGroups(IEnumerable<TransactionHistoryItem> entries, bool lastDayMayContinue)
+    {
+        List<DayGroup> groups =
+        [
+            .. entries.GroupBy(entry => entry.Date.Date).Select(day =>
+            {
+                List<TransactionHistoryItem> items = [.. day];
+                // As on the cash account page: a time every cash row of the day shares says nothing, so it is hidden.
+                var cashTimes = items.OfType<CurrencyTransactionHistoryItem>().Select(item => item.Entry.PostingDate.ToLocalTime()).ToList();
+                return new DayGroup(day.Key, items, cashTimes.Count > 1 && TransactionRowPresentation.AllShareSameTime(cashTimes), IsPartial: false);
+            })
+        ];
+        if (lastDayMayContinue && groups.Count > 0)
+            groups[^1] = groups[^1] with { IsPartial = true };
+        return groups;
+    }
 
     private void ResetEnrichment()
     {
@@ -490,7 +502,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
     }
 
-    internal sealed record DayGroup(DateTime Day, IReadOnlyList<TransactionHistoryItem> Items, bool CashSiblingsShareSameTime);
+    internal sealed record DayGroup(DateTime Day, IReadOnlyList<TransactionHistoryItem> Items, bool CashSiblingsShareSameTime, bool IsPartial);
 
     private string EmptyMessage => _ownerHasNoTransactions
         ? "Add your first transaction or import a CSV statement to get started."

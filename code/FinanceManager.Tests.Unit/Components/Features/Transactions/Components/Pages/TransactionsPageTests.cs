@@ -181,6 +181,60 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
+    public async Task DayHeaders_ShowTheNetPerCurrencyAndBondUnits()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page(
+        [
+            Entry(5, _oct15),
+            Entry(4, _oct15, TransactionKind.Bond),
+            Entry(3, _oct15, TransactionKind.Investment),
+            Entry(2, _oct14),
+        ], null)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var nets = cut.FindAll("[data-testid='transactions-day-net']");
+            Assert.Equal(2, nets.Count);
+            // Cash -12.50 PLN plus a 2 x 10 PLN buy, and the bond's 25 units.
+            Assert.Equal("-32.50 PLN · +25 units", NetFigures(nets[0]));
+            Assert.Equal("+25.00 PLN", NetFigures(nets[1]));
+            Assert.All(nets, net => Assert.Equal("false", net.GetAttribute("data-partial")));
+        });
+    }
+
+    [Fact]
+    public async Task DayHeaders_MarkTheDayALoadMoreCanContinue_UntilItIsLoaded()
+    {
+        var cursor = new TransactionLogCursor(_oct14, TransactionKind.Cash, 3);
+        using var handler = new PageHandler((count, _) => Respond(count == 1
+            ? Page([Entry(5, _oct15), Entry(4, _oct15), Entry(3, _oct14)], cursor)
+            : Page([Entry(2, _oct14), Entry(1, _oct13)], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var nets = cut.FindAll("[data-testid='transactions-day-net']");
+            Assert.Equal(["false", "true"], nets.Select(net => net.GetAttribute("data-partial")));
+            Assert.Equal("-12.50 PLN so far", NetFigures(nets[1]));
+            Assert.Contains("may not be loaded yet", nets[1].TextContent);
+        });
+
+        cut.Find("[data-testid='transactions-load-more']").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            var nets = cut.FindAll("[data-testid='transactions-day-net']");
+            Assert.Equal(3, nets.Count);
+            Assert.All(nets, net => Assert.Equal("false", net.GetAttribute("data-partial")));
+            Assert.Equal("+12.50 PLN", NetFigures(nets[1]));
+        });
+    }
+
+    [Fact]
     public async Task Rows_KeepTheirEntryIds()
     {
         using var handler = new PageHandler((_, _) => Respond(Page(
@@ -915,6 +969,9 @@ public sealed class TransactionsPageTests
             _ => new CurrencyTransactionLogItemDto(id, date, valueChange, $"Row {id}", 1, "PLN", null, []),
         };
     }
+
+    private static string NetFigures(AngleSharp.Dom.IElement net) =>
+        net.QuerySelector("[data-testid='transactions-day-net-figures']")!.TextContent.Trim();
 
     private static TransactionLogItemsPageDto Page(IReadOnlyList<TransactionLogItemDto> items, TransactionLogCursor? cursor) =>
         new(items, cursor is null ? null : new(cursor.Date, (TransactionKindDto)cursor.Kind, cursor.EntryId));
