@@ -13,7 +13,10 @@ using MudBlazor;
 
 namespace FinanceManager.Components.Features.Transactions.Components;
 
-/// <summary>Exports one currency's cash entries or one bond's entries as CSV. Opened from the Transactions page with its current range and filters as defaults.</summary>
+/// <summary>
+/// Exports one currency's cash entries or one bond's entries as CSV. Opened from the Transactions page with its current range and filters as defaults;
+/// the pickers are bounded to the days of the selection's oldest and newest entry, and Export all covers exactly those days.
+/// </summary>
 public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
 {
     private readonly CancellationTokenSource _exportCts = new();
@@ -27,6 +30,10 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     private bool _isDownloading;
     private string? _message;
     private Severity _messageSeverity = Severity.Error;
+    private CancellationTokenSource? _rangeCts;
+    private (DateTime First, DateTime Last)? _availableRange;
+    private bool _isLoadingRange;
+    private bool _hasNoEntries;
 
     [CascadingParameter] private IMudDialogInstance? MudDialog { get; set; }
 
@@ -47,8 +54,10 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     [Inject] public required IJSRuntime JSRuntime { get; set; }
     [Inject] public required ILogger<TransactionsExportDialog> Logger { get; set; }
 
-    private bool CanExport => !_isDownloading && _from is not null && _to is not null && _from <= _to
-        && (_kind == TransactionKind.Cash ? _currency is not null : _bond is not null);
+    private bool HasSelection => _kind == TransactionKind.Cash ? _currency is not null : _bond is not null;
+    private bool HasValidDates => _from is DateTime from && _to is DateTime to && from <= to;
+    private bool CanExport => !_isDownloading && !_isLoadingRange && !_hasNoEntries && HasSelection && HasValidDates;
+    private bool CanExportAll => !_isDownloading && !_isLoadingRange && HasSelection && _availableRange is not null;
 
     protected override async Task OnInitializedAsync()
     {
@@ -69,14 +78,101 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
         {
             Logger.LogError(ex, "Failed to load the export options.");
             Show("Could not load the export options. Close the dialog and try again.", Severity.Error);
+            return;
+        }
+
+        await LoadAvailableRangeAsync();
+    }
+
+    private Task OnKindChanged(TransactionKind kind)
+    {
+        _kind = kind;
+        return OnSelectionChangedAsync();
+    }
+
+    private Task OnCurrencyChanged(Currency? currency)
+    {
+        _currency = currency;
+        return OnSelectionChangedAsync();
+    }
+
+    private Task OnBondChanged(BondDetails? bond)
+    {
+        _bond = bond;
+        return OnSelectionChangedAsync();
+    }
+
+    private Task OnSelectionChangedAsync()
+    {
+        _message = null;
+        return LoadAvailableRangeAsync();
+    }
+
+    // Reads the oldest and newest entry of the current selection. A newer selection cancels an older read, so a late answer never bounds the wrong pickers.
+    // When the read fails the pickers stay unbounded and a dated export still works.
+    private async Task LoadAvailableRangeAsync()
+    {
+        _rangeCts?.Cancel();
+        _rangeCts?.Dispose();
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_exportCts.Token);
+        _rangeCts = cts;
+        // Kept apart from the source, which the next read disposes.
+        var token = cts.Token;
+        _availableRange = null;
+        _hasNoEntries = false;
+        if (!HasSelection)
+        {
+            _isLoadingRange = false;
+            return;
+        }
+
+        _isLoadingRange = true;
+        try
+        {
+            var range = _kind == TransactionKind.Cash
+                ? await CashTransactionsHttpClient.GetExportRangeAsync(_currency!.Id, token)
+                : await BondTransactionsHttpClient.GetExportRangeAsync(_bond!.Id, token);
+            token.ThrowIfCancellationRequested();
+            if (range is null)
+            {
+                _hasNoEntries = true;
+                return;
+            }
+
+            _availableRange = (LocalDay(range.FirstPostingDate), LocalDay(range.LastPostingDate));
+            FitDatesToAvailableRange();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // A newer selection or closing the dialog replaced this read.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load the available export range.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_rangeCts, cts)) _isLoadingRange = false;
         }
     }
 
-    private void OnKindChanged(TransactionKind kind)
+    // Dates that overlap the entries are trimmed to them; dates that miss them entirely (or are missing) start on all of them.
+    private void FitDatesToAvailableRange()
     {
-        _kind = kind;
-        _message = null;
+        if (_availableRange is not (DateTime first, DateTime last)) return;
+        if (_from is not DateTime from || _to is not DateTime to || to < first || from > last)
+        {
+            (_from, _to) = (first, last);
+            return;
+        }
+
+        _from = from < first ? first : from;
+        _to = to > last ? last : to;
     }
+
+    // The API answers in UTC; the pickers and the export work in local calendar days.
+    private static DateTime LocalDay(DateTime utc) =>
+        (utc.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(utc, DateTimeKind.Utc) : utc).ToLocalTime().Date;
 
     private void Cancel()
     {
@@ -88,18 +184,23 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     public ValueTask DisposeAsync()
     {
         _exportCts.Cancel();
+        _rangeCts?.Dispose();
         _exportCts.Dispose();
         return ValueTask.CompletedTask;
     }
 
-    private async Task ExportAsync()
+    private Task ExportAsync() => CanExport ? ExportAsync(_from!.Value, _to!.Value) : Task.CompletedTask;
+
+    private Task ExportAllAsync() =>
+        CanExportAll && _availableRange is (DateTime first, DateTime last) ? ExportAsync(first, last) : Task.CompletedTask;
+
+    private async Task ExportAsync(DateTime fromDay, DateTime toDay)
     {
-        if (!CanExport) return;
         _isDownloading = true;
         _message = null;
         try
         {
-            var (start, end) = DateRangeHelper.LocalDaysToUtc(_from!.Value, _to!.Value);
+            var (start, end) = DateRangeHelper.LocalDaysToUtc(fromDay, toDay);
             var token = _exportCts.Token;
             var csv = _kind == TransactionKind.Cash
                 ? await CashTransactionsHttpClient.ExportCsvAsync(_currency!.Id, start, end, token)
@@ -111,7 +212,7 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
                 return;
             }
 
-            await JSRuntime.InvokeVoidAsync("financeManager.downloadFileFromBase64", FileName(), "text/csv", Convert.ToBase64String(csv.Content));
+            await JSRuntime.InvokeVoidAsync("financeManager.downloadFileFromBase64", FileName(fromDay, toDay), "text/csv", Convert.ToBase64String(csv.Content));
             MudDialog?.Close(DialogResult.Ok(true));
         }
         catch (OperationCanceledException) when (_exportCts.IsCancellationRequested)
@@ -135,9 +236,9 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     }
 
     // Named from the days the user picked: the server names the file from the UTC bounds, which can fall on the previous day.
-    private string FileName()
+    private string FileName(DateTime fromDay, DateTime toDay)
     {
-        var days = $"{_from!.Value:yyyyMMdd}-{_to!.Value:yyyyMMdd}";
+        var days = $"{fromDay:yyyyMMdd}-{toDay:yyyyMMdd}";
         return _kind == TransactionKind.Cash ? $"cash-{_currency!.ShortName.ToLowerInvariant()}-{days}.csv" : $"bond-{_bond!.Id}-{days}.csv";
     }
 
