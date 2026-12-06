@@ -17,6 +17,7 @@ using FinanceManager.Components.Features.Transactions.Investments.Components.Tra
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Layout;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Contracts.Portfolio;
 using FinanceManager.Contracts.Transactions.Investments;
@@ -89,6 +90,34 @@ public sealed class TransactionsPageTests
         Assert.Equal("PLN", query["currencies"].ToString());
         Assert.False(query.ContainsKey("cursorDate"));
         Assert.Single(cut.FindAll("[data-testid='transaction-history-row']"));
+    }
+
+    [Fact]
+    public async Task InsightsColumn_LoadsTheRangeChangeForTheWholeRange_AndFollowsTheFilters()
+    {
+        using var handler = new PageHandler((count, _) => Respond(Page([Entry(10 - count, _oct15)], new(_oct15, TransactionKind.Cash, 10 - count))));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(handler.RangeChangeRequests));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='range-change-empty']")));
+        var feedStart = QueryHelpers.ParseQuery(handler.Requests[0].Query)["start"].ToString();
+        Assert.Equal(feedStart, QueryHelpers.ParseQuery(handler.RangeChangeRequests[0].Query)["start"].ToString());
+
+        // Loading another page of the list does not change the range, so the card is not asked again.
+        cut.Find("[data-testid='transactions-load-more']").Click();
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        Assert.Single(handler.RangeChangeRequests);
+
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+        await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(new([TransactionKind.Bond], ["EUR"])));
+        await cut.InvokeAsync(() => toolbar.Instance.SearchTextChanged.InvokeAsync("edo"));
+
+        cut.WaitForAssertion(() => Assert.Equal(3, handler.RangeChangeRequests.Count));
+        var query = QueryHelpers.ParseQuery(handler.RangeChangeRequests[^1].Query);
+        Assert.Equal("Bond", query["kinds"].ToString());
+        Assert.Equal("EUR", query["currencies"].ToString());
+        Assert.Equal("edo", query["search"].ToString());
+        Assert.False(query.ContainsKey("cursorDate"));
     }
 
     [Fact]
@@ -1018,6 +1047,9 @@ public sealed class TransactionsPageTests
         context.Services.AddSingleton(new FinanceManager.Components.Features.Labels.HttpClients.FinancialLabelHttpClient(forms));
         context.Services.AddSingleton<IDateTimeProvider>(new FakeDateTimeProvider(DateTime.UtcNow));
         context.Services.AddSingleton<TransactionDataSynchronizationService>();
+        // The insights column's cards paint through the snapshot coordinator; nothing is stored between tests.
+        context.Services.AddSingleton(Mock.Of<ISnapshotService>());
+        context.Services.AddSingleton<ISnapshotRefreshCoordinator, SnapshotRefreshCoordinator>();
         var settings = new Mock<ISettingsService>();
         settings.Setup(service => service.GetCurrencyAsync()).ReturnsAsync(DefaultCurrency.PLN);
         settings.Setup(service => service.GetCurrency()).Returns(DefaultCurrency.PLN);
@@ -1037,6 +1069,16 @@ public sealed class TransactionsPageTests
     {
         private readonly List<Uri> _requests = [];
         private readonly List<Uri> _currencyRequests = [];
+        private readonly List<Uri> _rangeChangeRequests = [];
+
+        public IReadOnlyList<Uri> RangeChangeRequests
+        {
+            get
+            {
+                lock (_requests)
+                    return [.. _rangeChangeRequests];
+            }
+        }
 
         public IReadOnlyList<Uri> CurrencyRequests
         {
@@ -1063,6 +1105,11 @@ public sealed class TransactionsPageTests
             {
                 if (request.RequestUri!.AbsolutePath.Contains("/Exists/", StringComparison.Ordinal))
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(ownerHasTransactions) });
+                if (request.RequestUri!.AbsolutePath.Contains("/RangeChange/", StringComparison.Ordinal))
+                {
+                    _rangeChangeRequests.Add(request.RequestUri);
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new List<TransactionRangeChangeDto>()) });
+                }
                 if (request.RequestUri!.AbsolutePath.Contains("/Currencies/", StringComparison.Ordinal))
                 {
                     _currencyRequests.Add(request.RequestUri);

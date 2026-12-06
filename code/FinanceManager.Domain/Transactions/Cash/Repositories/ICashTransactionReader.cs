@@ -8,6 +8,12 @@ public interface ICashTransactionReader
     Task<IReadOnlyList<CashLogEntry>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
 
     /// <summary>
+    /// The summed <c>ValueChange</c> and the entry count per currency of every entry <see cref="GetHistory"/> would list for the same range,
+    /// currency and search filters, however many pages that is. <c>Take</c>, the boundary and <c>IncludeDetails</c> are ignored.
+    /// </summary>
+    Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
+
+    /// <summary>
     /// The owner's entries with exactly these ids, linked to an account or not, with their labels, newest first (posting date, then entry id, descending).
     /// Ids that are missing or belong to someone else are skipped; duplicates count once.
     /// </summary>

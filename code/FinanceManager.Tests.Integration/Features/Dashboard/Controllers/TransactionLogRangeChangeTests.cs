@@ -1,0 +1,141 @@
+using FinanceManager.Components.Features.MoneyFlow.HttpClients;
+using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Cash.Entities;
+using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Infrastructure.Persistence;
+using FinanceManager.Tests.Integration.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using System.Net;
+using Xunit;
+
+namespace FinanceManager.Tests.Integration.Features.Dashboard.Controllers;
+
+/// <summary>
+/// The Range change behind the Transactions page's insights: the net change of the whole range for the feed's filters, however many
+/// pages the feed would need, per currency and kind, and only ever the signed-in owner's.
+/// </summary>
+[Trait("Category", "Integration")]
+public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : ControllerTests(optionsProvider)
+{
+    private const int _owner = 653;
+    private static readonly DateTime _day = new(2024, 3, 5, 0, 0, 0, DateTimeKind.Utc);
+    private TestDatabase? _database;
+
+    protected override bool ReuseApplicationHost => false;
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        var descriptor = services.SingleOrDefault(d => d.ServiceType == typeof(DbContextOptions<AppDbContext>));
+        if (descriptor is not null)
+            services.Remove(descriptor);
+        _database = new TestDatabase();
+        services.AddSingleton(_database.Context);
+    }
+
+    [Fact]
+    public async Task SumsTheWholeRange_PerKindAndCurrency_NotJustTheFirstPage()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+
+        var lines = await RangeChange().GetRangeChange(_owner, new TransactionLogQuery(_day, _day.AddDays(2), PageSize: 25), ct);
+
+        // 40 PLN entries of -1 (more than a page) and a +100 salary; one USD entry; bond units +3 and -1; a 2 x 10 USD buy with a 1 USD fee.
+        Assert.Equal([
+            new(TransactionKindDto.Cash, "PLN", 60m, 41),
+            new(TransactionKindDto.Cash, "USD", 50m, 1),
+            new(TransactionKindDto.Bond, null, 2m, 2),
+            new(TransactionKindDto.Investment, "USD", -21m, 1),
+        ], lines);
+    }
+
+    [Fact]
+    public async Task FollowsTheKindCurrencyAndSearchFilters()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+        var client = RangeChange();
+
+        Assert.Equal([new TransactionRangeChangeDto(TransactionKindDto.Cash, "USD", 50m, 1), new(TransactionKindDto.Investment, "USD", -21m, 1)],
+            await client.GetRangeChange(_owner, new(_day, _day.AddDays(2), Currencies: ["USD"]), ct));
+        Assert.Equal([new TransactionRangeChangeDto(TransactionKindDto.Cash, "PLN", 100m, 1)],
+            await client.GetRangeChange(_owner, new(_day, _day.AddDays(2), Kinds: [TransactionKind.Cash], Search: "salary"), ct));
+        Assert.Equal([new TransactionRangeChangeDto(TransactionKindDto.Bond, null, 2m, 2)],
+            await client.GetRangeChange(_owner, new(_day, _day.AddDays(2), Kinds: [TransactionKind.Bond]), ct));
+        Assert.Empty((await client.GetRangeChange(_owner, new(_day.AddDays(10), _day.AddDays(20)), ct))!);
+    }
+
+    [Fact]
+    public async Task ForbidsAnotherOwner_AndRejectsAReversedRange()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+
+        var forbidden = await Assert.ThrowsAsync<HttpRequestException>(() => RangeChange().GetRangeChange(999, new(_day, _day.AddDays(2)), ct));
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        var invalid = await Assert.ThrowsAsync<HttpRequestException>(() => RangeChange().GetRangeChange(_owner, new(_day.AddDays(2), _day), ct));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    private TransactionLogHttpClient RangeChange() => new(Client);
+
+    // Another owner's rows share every currency, bond and listing, so a leak would change the sums.
+    private async Task SeedAsync(CancellationToken ct)
+    {
+        var db = _database!.Context;
+        db.Currencies.Add(DefaultCurrency.USD);
+        db.CurrencyEntries.Add(new CashEntry(1, _day.AddDays(-1), 1000) { UserId = _owner, CurrencyId = DefaultCurrency.PLN.Id, Description = "Before the range" });
+        db.CurrencyEntries.Add(new CashEntry(2, _day.AddHours(1), 100) { UserId = _owner, CurrencyId = DefaultCurrency.PLN.Id, Description = "Salary" });
+        for (var i = 0; i < 40; i++)
+            db.CurrencyEntries.Add(new CashEntry(10 + i, _day.AddHours(2).AddMinutes(i), -1) { UserId = _owner, CurrencyId = DefaultCurrency.PLN.Id, Description = "Coffee" });
+        db.CurrencyEntries.Add(new CashEntry(60, _day.AddHours(3), 50) { UserId = _owner, CurrencyId = DefaultCurrency.USD.Id, Description = "Transfer" });
+        db.CurrencyEntries.Add(new CashEntry(99, _day.AddHours(1), 5000) { UserId = 999, CurrencyId = DefaultCurrency.PLN.Id, Description = "Salary" });
+        db.Set<BondDetails>().Add(new BondDetails("Bond name", "Issuer", DateOnly.FromDateTime(_day), DateOnly.FromDateTime(_day.AddYears(1)), []) { Id = 7 });
+        db.BondEntries.AddRange(
+            new BondEntry(1, _day, 3, 7) { UserId = _owner },
+            new BondEntry(2, _day.AddHours(3), -1, 7) { UserId = _owner },
+            new BondEntry(98, _day.AddHours(1), 500, 7) { UserId = 999 });
+        db.AssetListings.Add(new AssetListing
+        {
+            Id = 31,
+            Ticker = "CSPX",
+            Asset = new Asset { Id = 31, Name = "iShares Core S&P 500" },
+            ExchangeMic = "XLON",
+            ExchangeName = "London",
+            TradingCurrency = "USD"
+        });
+        db.InvestmentTransactions.AddRange(
+            new InvestmentTransaction
+            {
+                EntryId = 1,
+                UserId = _owner,
+                AssetListingId = 31,
+                TradeDate = DateOnly.FromDateTime(_day.AddDays(1)),
+                Type = InvestmentTransactionType.Buy,
+                Quantity = 2,
+                UnitPrice = 10,
+                Fee = 1,
+                Currency = "USD"
+            },
+            new InvestmentTransaction
+            {
+                EntryId = 2,
+                UserId = 999,
+                AssetListingId = 31,
+                TradeDate = DateOnly.FromDateTime(_day),
+                Type = InvestmentTransactionType.Buy,
+                Quantity = 5,
+                UnitPrice = 10,
+                Currency = "USD"
+            });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+        Authorize("owner", _owner, UserRole.User);
+    }
+}

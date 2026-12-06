@@ -7,6 +7,12 @@ public interface IBondTransactionReader
 {
     Task<IReadOnlyList<BondLogEntry>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
 
+    /// <summary>
+    /// The summed units (<c>ValueChange</c>) and the entry count per bond currency of every entry <see cref="GetHistory"/> would list for the
+    /// same range, currency and search filters, however many pages that is. <c>Take</c>, the boundary and <c>IncludeDetails</c> are ignored.
+    /// </summary>
+    Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
+
     /// <summary>One entry of the owner (linked to an account or not) with its bond name, currency and labels; null when it is missing or belongs to someone else.</summary>
     Task<BondLogEntry?> GetById(int userId, long entryId, CancellationToken ct = default);
 

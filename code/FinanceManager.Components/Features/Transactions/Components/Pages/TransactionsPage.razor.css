@@ -1,0 +1,15 @@
+/* Two columns from the desktop breakpoint on, as on the old account pages (8/4 of the width); one column below it. */
+.fm-tx-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.fm-tx-layout--with-insights {
+    grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+    column-gap: 24px;
+    align-items: start;
+}
+
+.fm-tx-main {
+    min-width: 0;
+}

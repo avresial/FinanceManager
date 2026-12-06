@@ -72,6 +72,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private InvestmentTransactionDto? _editingInvestment;
     private bool _investmentFormVisible;
 
+    private bool _insightsOpen;
+
     private bool _addVisible;
     private AddTransactionKind _addKind = AddTransactionKind.Cash;
 
@@ -442,6 +444,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         var cleaned = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["dialog"] = null, ["kind"] = null });
         Navigation.NavigateTo(cleaned, new NavigationOptions { ReplaceHistoryEntry = true });
     }
+
+    private void OpenInsights() => _insightsOpen = true;
 
     private Task ClearFilters()
     {
