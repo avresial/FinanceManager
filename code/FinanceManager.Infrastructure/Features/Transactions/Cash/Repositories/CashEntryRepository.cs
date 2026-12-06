@@ -101,13 +101,13 @@ public class CashEntryRepository(AppDbContext context) : ITransactionEntryReposi
     public async Task<(DateTime First, DateTime Last)?> GetPostingDateRangeByOwner(int userId, int partitionId, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
-        var entries = context.CurrencyEntries.AsNoTracking().Where(x => x.UserId == userId && x.CurrencyId == partitionId);
-        // Nullable projections make MIN/MAX over no rows null instead of throwing, also when the rows go between the two reads.
-        var first = await entries.MinAsync(x => (DateTime?)x.PostingDate, cancellationToken);
-        if (first is not DateTime firstDate) return null;
-
-        var last = await entries.MaxAsync(x => (DateTime?)x.PostingDate, cancellationToken) ?? firstDate;
-        return (firstDate, last);
+        // The filter pins one owner, so grouping by it yields one group (or none): MIN and MAX come back together in one query.
+        var range = await context.CurrencyEntries.AsNoTracking()
+            .Where(x => x.UserId == userId && x.CurrencyId == partitionId)
+            .GroupBy(x => x.UserId)
+            .Select(g => new { First = g.Min(x => x.PostingDate), Last = g.Max(x => x.PostingDate) })
+            .SingleOrDefaultAsync(cancellationToken);
+        return range is null ? null : (range.First, range.Last);
     }
 
     public async Task<IReadOnlyDictionary<int, int>> GetEntriesCountPerUser(IReadOnlyCollection<int> userIds, CancellationToken cancellationToken = default)
