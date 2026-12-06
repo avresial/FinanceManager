@@ -141,6 +141,13 @@
     }
 </MudContainer>
 
+@* The window scrolls (MudMainContent is no scroll container). Bottom-right keeps it clear of the centred Load more
+   button, and mobile snackbars (bottom, #1185) stack above it. *@
+<MudScrollToTop TopOffset="400" ScrollBehavior="ScrollBehavior.Smooth">
+    <MudFab Color="Color.Primary" Size="Size.Medium" StartIcon="@Icons.Material.Filled.KeyboardArrowUp"
+            aria-label="Scroll to top" data-testid="transactions-scroll-to-top" />
+</MudScrollToTop>
+
 <AddTransactionDialog Visible="_addVisible" VisibleChanged="OnAddVisibleChanged" InitialKind="_addKind" OnSaved="OnEntrySavedAsync" />
 
 @if (_editingInvestment is not null)
