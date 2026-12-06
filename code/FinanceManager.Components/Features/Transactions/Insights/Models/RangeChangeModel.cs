@@ -13,8 +13,8 @@ public sealed record RangeChangeModel(string Scope, IReadOnlyList<RangeChangeLin
     /// </summary>
     public static string ScopeOf(TransactionLogQuery query) => JsonSerializer.Serialize(query with
     {
-        Start = DateTime.SpecifyKind(query.Start.Date, DateTimeKind.Utc),
-        End = DateTime.SpecifyKind(query.End.Date, DateTimeKind.Utc),
+        Start = TransactionLogQuery.AsUtc(query.Start).Date,
+        End = TransactionLogQuery.AsUtc(query.End).Date,
         PageSize = 0,
         Cursor = null,
         Kinds = query.Kinds is { Count: > 0 } kinds ? [.. kinds.Distinct().Order()] : null,
