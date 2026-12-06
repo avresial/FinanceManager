@@ -6,6 +6,7 @@ using FinanceManager.Application.Identity.Users;
 using FinanceManager.Application.Transactions.Export;
 using FinanceManager.Application.Transactions.Import;
 using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Contracts.Transactions;
 using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Labels.Entities;
@@ -191,6 +192,22 @@ public class BondTransactionsController(
         var csv = await csvExportService.GetOwnerExportResults(ownerId, bondDetailsId, start, end, cancellationToken);
         var fileName = $"bond-{bondDetailsId}-{start:yyyyMMdd}-{end:yyyyMMdd}.csv";
         return File(Encoding.UTF8.GetBytes(csv), "text/csv", fileName);
+    }
+
+    /// <summary>The posting dates of the caller's oldest and newest entry of one bond definition, which bound what an export can cover. No content when there are none.</summary>
+    [HttpGet("export/range")]
+    [ProducesResponseType<TransactionEntryDateRangeDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ExportRange([FromQuery, BindRequired] int bondDetailsId, CancellationToken cancellationToken = default)
+    {
+        if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
+        if (await bondDetailsRepository.GetByIdAsync(bondDetailsId, cancellationToken) is null) return BadRequest("Unknown bond definition.");
+
+        var range = await entryRepository.GetPostingDateRangeByOwner(ownerId, bondDetailsId, cancellationToken);
+        return range is (DateTime first, DateTime last)
+            ? Ok(new TransactionEntryDateRangeDto(TransactionLogQuery.AsUtc(first), TransactionLogQuery.AsUtc(last)))
+            : NoContent();
     }
 
     private static IEnumerable<BondEntryImport> ToImports(IEnumerable<BondEntryImportRecordDto> records) =>
