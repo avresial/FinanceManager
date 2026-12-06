@@ -4,6 +4,25 @@
 
 ## 2.1 Technical constraints
 
+```mermaid
+flowchart TB
+    subgraph Allowed["✅ Allowed compile-time direction"]
+        direction LR
+        WebUi --> Components --> Application --> Domain
+        Infrastructure --> Application
+        Api --> Infrastructure
+        Application --> Contracts
+        Components --> Contracts
+        Api --> Contracts
+    end
+    subgraph Forbidden["⛔ Enforced by architecture tests"]
+        direction LR
+        D2[Domain] -.-x|no ASP.NET / EF Core| F1[Frameworks]
+        C2[Components] -.-x|no DB / EF Core| F2[Api · Infrastructure]
+        K2[Contracts] -.-x|no project refs| F3[Domain · Infrastructure]
+    end
+```
+
 | Constraint | Consequence | Evidence |
 |---|---|---|
 | .NET 11 and C# with `LangVersion=latest`, nullable reference types, implicit usings, style enforcement, and warnings as errors | New projects inherit shared settings; build warnings are failures | [Directory.Build.props](../../code/Directory.Build.props) |
@@ -18,6 +37,26 @@
 The intended boundaries are constraints for new work, not a claim that every existing class follows ideal Clean Architecture. The [actual dependency graph](05-building-block-view.md#52-project-reference-view) and [solution strategy](04-solution-strategy.md) explain the implemented compromises.
 
 ### Technology baseline
+
+```mermaid
+flowchart TB
+    subgraph Browser["Browser"]
+        B1["Blazor WebAssembly · MudBlazor 9 · ApexCharts · Blazored storage"]
+    end
+    subgraph Host["Server host (.NET 11 / ASP.NET Core 11)"]
+        H1["Controllers · SignalR · JwtBearer · OpenIddict · MCP SDK"]
+        H2["HybridCache · Microsoft.Extensions.AI · OpenTelemetry"]
+        H3["EF Core 10.x · Npgsql 10.x · SQL Server provider"]
+    end
+    subgraph Local["Local orchestration"]
+        L1["Aspire AppHost · PostgreSQL 17 · pgAdmin"]
+    end
+    subgraph Verify["Verification"]
+        V1["xUnit v3 (MTP) · Moq · bUnit · ArchUnitNET · BenchmarkDotNet"]
+    end
+    Browser --> Host --> Local
+    Verify -.-> Host
+```
 
 The following versions were verified in the central package file during this migration. They document the baseline, not a promise to remain pinned to these versions. The [central package file](../../code/Directory.Packages.props) is authoritative after subsequent updates.
 
@@ -41,6 +80,24 @@ The November 2026 runtime upgrade uses .NET/ASP.NET Core 11 and Microsoft.OpenAp
 | coverlet.collector / coverlet.msbuild | 10.0.1 / 10.0.1 | Coverage tooling |
 
 ## 2.2 Development and organizational constraints
+
+```mermaid
+gitGraph
+    commit id: "release"
+    branch develop
+    checkout develop
+    commit id: "sync develop"
+    branch "1234-issue-title"
+    checkout "1234-issue-title"
+    commit id: "change #1234"
+    commit id: "fragment + format"
+    checkout develop
+    merge "1234-issue-title" id: "PR → develop"
+    commit id: "deploy dev"
+    checkout main
+    merge develop id: "promote"
+    commit id: "deploy prod"
+```
 
 [CLAUDE.md](../../CLAUDE.md) and [AGENTS.md](../../AGENTS.md) govern repository work. Feature branches are issue-scoped and merge into `develop`; `main` is the release branch. The source of truth is `code/`. Generated build/publish output must not be edited as source. Earlier documentation referred to published root assets and `sample-data/`; neither is present in this checkout. Repository data currently includes [resources](../../resources) and [README images](../../ReadmeElements/Imgs).
 
@@ -66,6 +123,20 @@ The Debug architecture build avoids optimization affecting IL-based dependency a
 ## 2.3 Configuration and runtime constraints
 
 Committed API configuration includes [Development](../../code/FinanceManager.Api/appsettings.Development.json), [Production](../../code/FinanceManager.Api/appsettings.Production.json), and [test](../../code/FinanceManager.Api/appsettings.test.json) settings, supplemented by environment variables and secrets. The earlier stack document listed an API `appsettings.json`; no such tracked file exists in this checkout. The browser has its own [wwwroot/appsettings.json](../../code/FinanceManager/wwwroot/appsettings.json). Aspire has separate [AppHost settings](../../code/AppHost/appsettings.json) and [Development overlay](../../code/AppHost/appsettings.Development.json).
+
+```mermaid
+flowchart LR
+    A{"UseInMemoryDatabase?"} -->|true| IM[(EF InMemory)]
+    A -->|false| B["ConnectionStrings:FinanceManagerDb<br/>(Aspire)"]
+    B -->|missing| C["ConnectionStrings:DefaultConnection"]
+    C -->|missing| D["FINANCE_MANAGER_DB_KEY"]
+    B & C & D --> E{"Provider inferable<br/>from connection string?"}
+    E -->|PostgreSQL / Supabase| PG[(Npgsql)]
+    E -->|SQL Server| SS[(SQL Server)]
+    E -->|no| F["DatabaseProvider setting<br/>(default SQL Server)"]
+    F --> PG
+    F --> SS
+```
 
 | Configuration input | Meaning and precedence |
 |---|---|

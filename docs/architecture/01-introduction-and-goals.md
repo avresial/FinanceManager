@@ -6,6 +6,34 @@
 
 FinanceManager is a personal finance application: users record financial accounts and transactions, import their history, and inspect balances, cash flow, investment performance, recurring payments, and generated insights. The browser client runs Blazor WebAssembly; an ASP.NET Core host serves the client and exposes the API, background processing, and optional MCP endpoint. This is a layered modular monolith, not a collection of independently deployed business services. See the [building blocks](05-building-block-view.md) and [deployment view](07-deployment-view.md).
 
+```mermaid
+mindmap
+  root((FinanceManager))
+    Record
+      Cash entries per currency
+      Bond unit entries
+      Investment trades
+      Dividend receipts
+      CSV import + conflict review
+    Analyse
+      Dashboard & net worth
+      Assets / liabilities
+      Portfolio MWR · TWR · attribution
+      Money flow · savings rate
+      Cash-flow forecast
+    Automate
+      Labels & transaction rules
+      Recurring payments
+      Financial alerts
+      AI insights & categorisation
+    Access
+      Registered · guest · admin
+      OAuth-protected MCP tools
+    Operate
+      Provider & key admin
+      Logs · health · price backfill
+```
+
 The following capabilities are evidenced by the current feature folders and registrations. A capability being implemented does not imply that every provider is configured or that every production environment enables it.
 
 | Capability | Architectural significance | Implementation evidence |
@@ -24,6 +52,19 @@ The [repository README](../../README.md) is the product entry point. This archit
 
 These priorities are proposed architecture goals derived from the application's handling of financial and identity data. They are not approved service-level objectives or measured production guarantees. Chapter [10](10-quality-requirements.md) gives concrete scenarios and evidence boundaries.
 
+```mermaid
+flowchart LR
+    Q1["① Correct &amp; explainable<br/>financial calculations"]:::top
+    Q2["② Owner-only access<br/>to financial data"]:::top
+    Q3["③ Useful state<br/>through failures"]:::high
+    Q4["④ Maintainable,<br/>reviewable changes"]:::high
+    Q5["⑤ Responsive while<br/>fresh data loads"]:::mid
+    Q1 --> Q2 --> Q3 --> Q4 --> Q5
+    classDef top fill:#c0392b,color:#fff,stroke:#7b241c
+    classDef high fill:#e67e22,color:#fff,stroke:#a04000
+    classDef mid fill:#f1c40f,color:#000,stroke:#b7950b
+```
+
 | Priority | Goal | Why it matters | Existing mechanism |
 |---|---|---|---|
 | 1 | Correct and explainable financial calculations | Amount, currency, date, quote unit, and cash-flow direction together determine meaning | Separate period ledger, valuation, money-weighted return, and attribution services; [performance tests](../../code/FinanceManager.Tests.Unit/Application/Services/Investments) |
@@ -35,6 +76,16 @@ These priorities are proposed architecture goals derived from the application's 
 ## 1.3 Stakeholders
 
 Roles below are inferred from the code's responsibilities; they do not identify particular people or formal organizational ownership.
+
+```mermaid
+flowchart TB
+    FM((FinanceManager))
+    RU["👤 Registered user<br/><i>accurate, private records</i>"] --- FM
+    GU["🧪 Guest / demo<br/><i>temporary sandbox</i>"] --- FM
+    DEV["🛠 Developer / reviewer<br/><i>find the layer, verify changes</i>"] --- FM
+    OPS["🔧 Operator / admin<br/><i>configure, observe, recover</i>"] --- FM
+    MCPI["🤖 MCP integrator<br/><i>OAuth, scoped tools</i>"] --- FM
+```
 
 | Stakeholder role | Interest | Documentation entry points |
 |---|---|---|

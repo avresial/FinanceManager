@@ -8,10 +8,15 @@ FinanceManager is a **layered modular monolith** with feature-grouped folders. O
 
 The representative interaction is:
 
-```text
-Razor component → feature HTTP client → API controller
-                 → application service / domain contract
-                 → repository or external provider
+```mermaid
+flowchart LR
+    RC["🖼 Razor component<br/><small>Components</small>"] --> HC["📡 Typed HTTP client<br/><small>Components</small>"]
+    HC -->|JSON over HTTPS| CT["🎛 API controller<br/><small>Api</small>"]
+    CT --> AS["⚙️ Application service<br/><small>Application</small>"]
+    AS --> DC["📜 Domain contract<br/><small>Domain</small>"]
+    DC -.implemented by.-> RP["🗄 Repository<br/><small>Infrastructure</small>"]
+    DC -.implemented by.-> PA["🌐 Provider adapter<br/><small>Infrastructure</small>"]
+    CT -. "some endpoints" .-> DC
 ```
 
 The [actual project-reference diagram](05-building-block-view.md#52-project-reference-view) is the compile-time view; [runtime sequences](06-runtime-view.md) show particular calls. Not every endpoint passes through every box: some controllers call repository contracts directly, some application services implement financial calculations, and authentication startup depends on infrastructure details. Do not add artificial pass-through layers just to match the sketch.
@@ -19,6 +24,30 @@ The [actual project-reference diagram](05-building-block-view.md#52-project-refe
 **Inferred rationale:** a single host and shared persistence make cross-feature development and deployment simpler than separate services for a personal-finance application. The project split keeps browser, domain, adapters, and host responsibilities reviewable while feature folders improve navigation. This interpretation is reconstructed from [project definitions](05-building-block-view.md#52-project-reference-view), startup registrations, and [repository guidance](../../CLAUDE.md); it is not a historical decision record. ADRs are maintained in [chapter 9](09-architecture-decisions.md).
 
 ## 4.2 Strategy by concern
+
+```mermaid
+flowchart LR
+    subgraph Goals
+        G1["① Financial correctness"]
+        G2["② Owner isolation"]
+        G3["③ Useful state through failures"]
+        G4["④ Maintainability"]
+        G5["⑤ Responsiveness"]
+    end
+    subgraph Strategies
+        S1["Owner-keyed signed ledger<br/>+ separated calculation services"]
+        S2["Owner from principal,<br/>owner-scoped repositories"]
+        S3["Provider fallback chains,<br/>stored quotes, typed statuses"]
+        S4["Layered monolith + feature folders<br/>+ architecture tests"]
+        S5["Snapshot-first paint, HybridCache,<br/>channels + SignalR"]
+    end
+    G1 --> S1
+    G2 --> S2
+    G3 --> S3
+    G3 --> S5
+    G4 --> S4
+    G5 --> S5
+```
 
 | Concern | Implemented strategy | Implication / evidence |
 |---|---|---|
@@ -34,6 +63,17 @@ The [actual project-reference diagram](05-building-block-view.md#52-project-refe
 | Boundary verification | ArchUnitNET layer rules, unit/bUnit tests, WebApplicationFactory integration tests | Tests constrain dependencies and selected behaviors, not universal security or performance guarantees; [testing](quality/testing.md) |
 
 ## 4.3 Financial calculation separation
+
+```mermaid
+flowchart LR
+    TX[("Trades · bond entries<br/>(native currency)")] --> L["PortfolioPeriodLedger<br/>typed, dated, positive movements<br/>+ quantity changes<br/><i>no valuation · no FX · no signs</i>"]
+    L --> MWR["Money-weighted return<br/>signs + FX + XIRR"]
+    L --> ATT["Return attribution<br/>fees · FX · residual"]
+    V["Period valuation<br/>opening / closing holdings"] --> MWR
+    V --> ATT
+    DS["Daily investment + bond<br/>valuation series"] --> TWR["Time-weighted return<br/>chain-linked sub-periods"]
+    TX -->|"dated external flows<br/>(own pending-flow path)"| TWR
+```
 
 Portfolio performance uses a native-currency period ledger to normalize investment buy/sell principal, fees/rebates, and bond contribution/withdrawal changes into positive, typed, dated movements. It separately records trade quantities, including zero-price trades. Minor quote units are normalized to the major currency. The ledger does **not** value positions, perform FX conversion, or decide return signs.
 

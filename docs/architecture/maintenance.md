@@ -11,7 +11,8 @@ The contributor changing an architectural contract updates its documentation in 
 | Purpose, stakeholders or capability scope | 1 and 3 |
 | Framework, packages, project references or layer boundaries | 2, 4 and 5; architecture tests; relevant ADR |
 | New provider, external contract or trust boundary | 3, 6 and 8; integrations; configuration/deployment; relevant ADR |
-| Financial calculation or valuation semantics | 5, 6, 8 and 12; quality scenarios and regression evidence |
+| Financial calculation or valuation semantics | 5, 6, 8 and 12; the affected [slice article](slices/README.md); quality scenarios and regression evidence |
+| Owner ledger, catalog/pricing, portfolio, import or money-flow behaviour | The matching [slice article](slices/README.md): its diagrams, rules table, edge cases, code map and test list |
 | Authentication, ownership, grants or credentials | 3, 6, 7 and 8; OAuth/deployment operations; security quality scenarios |
 | Cache, snapshot, invalidation or PWA lifecycle | 6 and 8; snapshot/PWA guides; quality scenarios; relevant ADR |
 | Hosting, environment configuration, migrations or recovery | 7; deployment, migration and recovery guides; recovery risks |

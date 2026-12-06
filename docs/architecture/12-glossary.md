@@ -6,10 +6,40 @@ Terms below describe FinanceManager's current model. Refer to [financial semanti
 
 ## 12.1 Domain and technical vocabulary
 
+```mermaid
+flowchart LR
+    subgraph Ledger["Ledger terms"]
+        LE["Ledger entry"] --> PD["Posting date"]
+        LE --> PART["Partition<br/>(owner + currency / bond / listing)"]
+        PART --> POS["Holding / position"]
+    end
+    subgraph Market["Market terms"]
+        AS["Asset"] --> AL["Asset listing"] --> MDS["Market-data symbol"]
+        AL --> PQ["Price quote"]
+        AL --> PM["Price multiplier · GBX"]
+    end
+    subgraph Value["Valuation & performance"]
+        VAL["Valuation"] --> NW["Net worth / liabilities"]
+        PPL["Portfolio period ledger"] --> MWR["MWR · XIRR"]
+        PPL --> ATT["Return attribution"]
+        VAL --> TWR["TWR"]
+        VAL --> UGL["Unrealized gain/loss"]
+    end
+    subgraph Freshness["Freshness terms"]
+        SNP["Rendered snapshot"] -.-> RVG["Refresh version gate"]
+        TTLc["Data cache / TTL"]
+        TAG["Cache invalidation tag"]
+    end
+    POS --> VAL
+    PQ --> VAL
+    FX["FX rate · carry-forward · not yet published"] --> VAL
+```
+
 | Term | Meaning in this repository |
 | --- | --- |
-| Financial account | Historical container for transactions. Current ledgers identify each entry by its owner and instrument or currency. |
+| Financial account | Retired container for transactions (removed in #1144). Current ledgers identify each entry by its owner and instrument or currency. |
 | Ledger entry | An owner’s dated, signed cash movement, bond unit change or investment trade. Balances derive from the changes in each partition. |
+| Partition | The pooling key of a ledger: (owner, currency) for cash, (owner, bond definition) for bonds and (owner, listing) for trades. A position is the sum of the partition's signed changes. |
 | Posting date | Effective date of a ledger entry; used for ordering, balance history and bond holding changes |
 | Trade date | Date of an investment transaction; distinct from the time a price provider publishes a quote |
 | Transaction currency | Recorded denomination of an investment trade's unit price and fee; later catalog enrichment does not replace it with the listing's quote currency |

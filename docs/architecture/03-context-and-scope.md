@@ -76,6 +76,39 @@ Browser static hosting, fallback routing, controllers, middleware, and hub route
 
 ## 3.3 Trust boundaries and exclusions
 
+```mermaid
+flowchart LR
+    subgraph Untrusted["🔴 Untrusted — never authority for ownership"]
+        BR["Browser client<br/>route ids · bodies · snapshots · local storage"]
+        CSVF["Imported CSV rows"]
+        MC["MCP client requests"]
+    end
+    subgraph Edge["🟠 Edge — identity established"]
+        JWT["JWT bearer validation<br/>issuer · audience · lifetime"]
+        OA["OAuth reference token<br/>mcp scope · resource"]
+    end
+    subgraph Session["🟡 Session cookie endpoints — cookie-authenticated"]
+        AF["Antiforgery check"] -->|refresh| RC["Refresh cookie validated + rotated<br/>user = token owner"]
+        RC --> NJ["New JWT"]
+        AF -->|logout| LO["Revoke refresh token<br/>+ clear cookie"]
+    end
+    subgraph Trusted["🟢 Trusted — owner derived from principal"]
+        CTRL["Controllers / MCP tools<br/>owner = authenticated user id"]
+        REPO["Owner-scoped repositories<br/>WHERE UserId = owner"]
+        DBX[(Database)]
+    end
+    subgraph External["🟣 External — interpret, don't trust"]
+        PRV["Market / FX / AI responses"]
+    end
+    BR --> JWT --> CTRL
+    BR -->|"refresh / logout"| AF
+    NJ -.->|next request| JWT
+    MC --> OA --> CTRL
+    CSVF --> BR
+    CTRL --> REPO --> DBX
+    CTRL -.->|"status-typed results<br/>(NotYetPublished, Unavailable)"| PRV
+```
+
 The browser and MCP caller are untrusted clients: route parameters, imported data, cached snapshots, and client-selected account ids cannot establish ownership. HTTP authentication identifies the caller; controllers/tools and repositories establish the allowed data scope. The authorized [currency import hub](../../code/FinanceManager.Api/Features/Transactions/Cash/Hubs/CashImportHub.cs) checks job ownership before joining a group. UI authorization and the passwordless develop-login page are not security boundaries; [the server's develop-login controller](../../code/FinanceManager.Api/Features/Identity/Controllers/DevelopLoginController.cs) rejects Production and Release environments.
 
 API-to-provider calls cross external trust boundaries. Provider responses, generated AI output, and unavailable rates require explicit interpretation rather than treating a successful HTTP response as a verified financial result. Browser storage is a performance/session mechanism, not an authoritative financial ledger. [UI snapshots](concepts/ui-snapshots.md) always refresh a rendered snapshot and preserve context isolation.
