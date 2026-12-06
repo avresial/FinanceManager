@@ -13,6 +13,9 @@ public interface IBondTransactionReader
     /// <summary>Distinct short names of the currencies of the bonds the user has entries in.</summary>
     Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default);
 
+    /// <summary>Distinct names of the labels on the user's bond entries.</summary>
+    Task<IReadOnlyList<string>> GetLabelNames(int userId, CancellationToken ct = default);
+
     /// <summary>
     /// The pooled units per bond definition (sum of <c>ValueChange</c>, linked to an account or not) of entries posted on or before <paramref name="asOf"/>,
     /// with the posting date of the latest entry, which is where interest accrual restarts.
@@ -24,6 +27,12 @@ public interface IBondTransactionReader
     /// ordered by posting date, then entry id. Returns an empty range when <paramref name="end"/> is before <paramref name="start"/>.
     /// </summary>
     Task<OwnerLedgerRange> GetValueRange(int userId, DateTime start, DateTime end, CancellationToken ct = default);
+
+    /// <summary>
+    /// The pooled units held after each of the owner's entries with these ids: the sum of <c>ValueChange</c> over every entry of the owner in
+    /// the same bond definition ordered at or before it (posting date, then entry id). Ids that are missing or belong to someone else are omitted.
+    /// </summary>
+    Task<IReadOnlyDictionary<long, decimal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default);
 
     /// <summary>True when the user has at least one bond entry, linked to an account or not.</summary>
     Task<bool> HasAnyEntries(int userId, CancellationToken ct = default);

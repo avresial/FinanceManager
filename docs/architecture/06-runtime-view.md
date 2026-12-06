@@ -296,7 +296,7 @@ When `McpOAuth:Enabled` is false, the MCP endpoint/discovery mappings return 404
 
 ## 6.6 Transaction history
 
-The Transactions page loads currency choices independently of the first page of events. Changing the date range, kind, currency or search cancels the old request and resets the cursor. Later pages append to the existing day groups. The feed gets owner identity from the authenticated request and reads events by persisted owner. A successful mutation reloads the active selection from the first page. Every row edits and deletes through the owner routes of its kind, so linked and unlinked rows behave alike.
+The Transactions page loads currency and label choices independently of the first page of events. The first page runs through the snapshot workflow of [6.1](#61-rendered-snapshot-refresh): a stored page of the same filters paints at once, the fresh request always runs, and Load more waits until a refresh succeeds. Changing the date range, kind, currency, direction, label or search cancels the old request and resets the cursor. Later pages append to the existing day groups. The feed gets owner identity from the authenticated request and reads events by persisted owner. A successful mutation reloads the active selection from the first page. Every row edits and deletes through the owner routes of its kind, so linked and unlinked rows behave alike.
 
 ```mermaid
 sequenceDiagram
@@ -304,9 +304,9 @@ sequenceDiagram
     participant HC as Typed HTTP client
     participant C as TransactionLogController
     participant S as TransactionLogService
-    participant R as Cash · bond · investment readers (one scoped DbContext)
+    participant R as Cash · bond · investment · dividend readers (one scoped DbContext)
     participant PR as InvestmentTransactionPriceRecoveryService
-    P->>HC: range, kinds, currencies, search, cursor?
+    P->>HC: range, kinds, currencies, direction, labels, search, cursor?
     HC->>C: GET TransactionLog/ItemsPage/{userId}
     C->>C: owner from principal must equal userId, else 403
     C->>S: GetItemsPage(owner, query)
@@ -314,6 +314,7 @@ sequenceDiagram
         S->>R: read pageSize + 1 rows after cursor
     end
     S->>S: merge by (time desc, entry id, kind) and build next cursor
+    S->>R: BalanceAfter / PositionAfter for returned cash and bond rows
     S-->>C: page
     opt page contains trades
         C->>PR: RecoverMissingPricesAsync(page trades)

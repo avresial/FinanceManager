@@ -16,6 +16,9 @@ public interface ICashTransactionReader
     /// <summary>Distinct short names of the currencies the user has cash entries in.</summary>
     Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default);
 
+    /// <summary>Distinct names of the labels on the user's cash entries.</summary>
+    Task<IReadOnlyList<string>> GetLabelNames(int userId, CancellationToken ct = default);
+
     /// <summary>
     /// The pooled balance per currency (sum of <c>ValueChange</c>, linked to an account or not) of entries posted on or before <paramref name="asOf"/>.
     /// Currencies without entries are omitted; net zero and negative balances are kept.
@@ -27,6 +30,13 @@ public interface ICashTransactionReader
     /// ordered by posting date, then entry id. Returns an empty range when <paramref name="end"/> is before <paramref name="start"/>.
     /// </summary>
     Task<OwnerLedgerRange> GetValueRange(int userId, DateTime start, DateTime end, CancellationToken ct = default);
+
+    /// <summary>
+    /// The running balance after each of the owner's entries with these ids: the sum of <c>ValueChange</c> over every entry of the owner in
+    /// the same currency ordered at or before it (posting date, then entry id). Filters never apply, so it is the pooled ledger balance.
+    /// Ids that are missing or belong to someone else are omitted.
+    /// </summary>
+    Task<IReadOnlyDictionary<long, decimal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default);
 
     /// <summary>True when the user has at least one cash entry, linked to an account or not.</summary>
     Task<bool> HasAnyEntries(int userId, CancellationToken ct = default);

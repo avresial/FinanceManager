@@ -27,9 +27,7 @@ public partial class InvestmentTransactionRow
     private bool ShowValuation => Transaction.Type == InvestmentTransactionTypeDto.Buy && Valuation is not null;
 
     // Buy is a cash outflow (negative), sell is a cash inflow (positive). Fees always reduce the cash impact.
-    private decimal CashImpact => Transaction.Type == InvestmentTransactionTypeDto.Sell
-        ? GrossValue - (Transaction.Fee ?? 0m)
-        : -(GrossValue + (Transaction.Fee ?? 0m));
+    private decimal CashImpact => InvestmentCashImpact.Of(Transaction);
 
     // The overview line leads with unrealised performance for priced purchases — what the position is
     // worth now versus what it cost — because that answers "how is this doing?" more naturally than the
