@@ -1,6 +1,8 @@
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.MoneyFlow.Entities;
@@ -216,9 +218,12 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
         string ticker = "CSPX",
         decimal buyQuantity = 5m,
         decimal buyUnitPrice = 90m,
-        decimal currentPrice = 100m)
+        decimal currentPrice = 100m,
+        string? listingCurrency = "USD",
+        string? pricingCurrency = null)
     {
         var context = _testDatabase.Context;
+        var currency = pricingCurrency ?? listingCurrency ?? "USD";
 
         if (!await context.AssetListings.AnyAsync(x => x.Id == listingId, TestContext.Current.CancellationToken))
         {
@@ -238,7 +243,7 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
                 Ticker = ticker,
                 ExchangeMic = "XNAS",
                 ExchangeName = "United States",
-                TradingCurrency = "USD",
+                TradingCurrency = listingCurrency,
                 PriceMultiplier = 1m,
                 IsActive = true
             };
@@ -249,7 +254,7 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
                 AssetListingId = listingId,
                 Provider = MarketDataProvider.AlphaVantage,
                 Price = currentPrice,
-                Currency = "USD",
+                Currency = currency,
                 PriceTime = new DateTimeOffset(MarketCalendar.LastMarketDay(_nowUtc), TimeSpan.Zero),
                 QuoteType = PriceQuoteType.EndOfDay,
                 FetchedAt = DateTimeOffset.UtcNow
@@ -264,7 +269,7 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
             Type = InvestmentTransactionType.Buy,
             Quantity = buyQuantity,
             UnitPrice = buyUnitPrice,
-            Currency = "USD",
+            Currency = currency,
             TradeDate = DateOnly.FromDateTime(_nowUtc.AddDays(-5))
         });
 
@@ -310,6 +315,78 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
         Authorize("guest", -17, UserRole.User);
         Assert.Equal(HttpStatusCode.Forbidden, (await Client.GetAsync($"{route}/{DefaultCurrency.USD.Id}/{_nowUtc:O}", ct)).StatusCode);
         Assert.Null(await client.GetInvestmentGainLossAsync(-17, DefaultCurrency.USD, _nowUtc, ct));
+    }
+
+    [Fact]
+    public async Task AssetAppreciation_GroupsWholeInvestmentPositionsByListingCurrency()
+    {
+        await SeedPooledInvestments();
+        await SeedInvestmentHoldings(7, 701, listingCurrency: "EUR");
+        await SeedInvestmentHoldings(7, 702, listingCurrency: null);
+        await SeedInvestmentHoldings(7, 703, listingCurrency: "GBX", pricingCurrency: "GBP");
+        await SeedInvestmentHoldings(8, 700);
+        var ct = TestContext.Current.CancellationToken;
+        var context = _testDatabase.Context;
+        context.InvestmentTransactions.Add(new InvestmentTransaction
+        {
+            UserId = 7,
+            AssetListingId = 700,
+            Type = InvestmentTransactionType.Sell,
+            Quantity = 2m,
+            UnitPrice = 105m,
+            Currency = "EUR",
+            TradeDate = DateOnly.FromDateTime(_nowUtc.AddDays(-1))
+        });
+        await context.SaveChangesAsync(ct);
+        Authorize("owner", 7, UserRole.User);
+        var client = new AssetsHttpClient(Client);
+
+        var groups = await client.GetAssetAppreciationAsync(7, TransactionKind.Investment, _nowUtc, null, ct);
+
+        Assert.Equal<AssetAppreciationGroupDto>(
+        [
+            new(null, 0m, 0m, 0, 1, 0),
+            new("EUR", 450m, 500m, 1, 0, 0),
+            new("GBP", 450m, 500m, 1, 0, 0),
+            new("USD", 1000m, 1200m, 1, 0, 0),
+        ], groups!);
+        var usd = await client.GetAssetAppreciationAsync(7, TransactionKind.Investment, _nowUtc, ["usd"], ct);
+        Assert.Equal(groups!.Where(g => g.Currency is null or "USD"), usd!);
+        var gbx = await client.GetAssetAppreciationAsync(7, TransactionKind.Investment, _nowUtc, ["GBX"], ct);
+        Assert.Equal(groups!.Where(g => g.Currency is null or "GBP"), gbx!);
+        Assert.Empty((await client.GetAssetAppreciationAsync(7, TransactionKind.Investment, _nowUtc.AddDays(-6), null, ct))!);
+        var route = $"api/Assets/GetAssetAppreciation/7?kind=Investment&asOf={_nowUtc:O}";
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.GetAsync($"{route}&currencies=invalid", ct)).StatusCode);
+        Authorize("someone else", 8, UserRole.User);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.GetAsync(route, ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task AssetAppreciation_BondAmountsMatchAssetsAndStayInTheirOwnCurrency()
+    {
+        var context = _testDatabase.Context;
+        var pln = CreateBondDetails(8, _nowUtc);
+        var usd = CreateBondDetails(9, _nowUtc);
+        usd.Currency = DefaultCurrency.USD;
+        context.Bonds.AddRange(pln, usd);
+        var ct = TestContext.Current.CancellationToken;
+        await context.SaveChangesAsync(ct);
+        context.BondEntries.AddRange(
+            new BondEntry(1, _nowUtc.AddDays(-1), 6000m, 8) { UserId = -8 },
+            new BondEntry(2, _nowUtc.AddDays(-1), 6000m, 8) { UserId = -8 },
+            new BondEntry(3, _nowUtc.AddDays(-1), 100m, 9) { UserId = -8 });
+        await context.SaveChangesAsync(ct);
+        Authorize("guest", -8, UserRole.User);
+        var client = new AssetsHttpClient(Client);
+
+        var groups = await client.GetAssetAppreciationAsync(-8, TransactionKind.Bond, _nowUtc, null, ct);
+
+        Assert.Equal<AssetAppreciationGroupDto>(
+        [
+            new("PLN", 12000m, 12001.20m, 1, 0, 0),
+            new("USD", 100m, 100.01m, 1, 0, 0),
+        ], groups!);
+        Assert.Equal(groups![0], Assert.Single((await client.GetAssetAppreciationAsync(-8, TransactionKind.Bond, _nowUtc, ["PLN"], ct))!));
     }
 
     [Fact]

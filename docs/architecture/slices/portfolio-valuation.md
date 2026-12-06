@@ -29,7 +29,7 @@ flowchart LR
 
 ### Valuation basis per holding
 
-Two callers of `InvestmentValuationService.ValueHoldingsAsync` decide differently when a price is missing:
+Reporting-currency totals and the Holdings card handle missing prices differently.
 
 ```mermaid
 flowchart TB
@@ -73,6 +73,8 @@ Trade-date FX falls back to the valuation date's rate when the trade-date rate i
 | Unrealized gain/loss | Valuation, remaining cost from `InvestmentCapitalSeriesService` | Value − remaining cost; neutral chip at zero | [AssetsServiceInvestment.cs](../../../code/FinanceManager.Application/MoneyFlow/Assets/AssetsServiceInvestment.cs) |
 
 Each return service reports `Unavailable` / `InsufficientData` for missing inputs instead of a zero return. The valuation request sequence is in [§6.2](../06-runtime-view.md#62-investment-account-valuation-and-price-retrieval).
+
+The Transactions [Asset appreciation read](../../../code/FinanceManager.Application/MoneyFlow/Assets/AssetAppreciationService.cs) uses the same pooled positions and remaining cost as unrealized gain/loss. It values each group in its listing currency, or the denomination for bonds. Minor quote units use their major currency. A group sums only positions with both a value and a cost basis. The response counts unavailable positions and positions valued at cost. Holdings are valued as of the selected date, and any trade recorded in a different currency still contributes to its listing's pool.
 
 ## Rules that must hold
 

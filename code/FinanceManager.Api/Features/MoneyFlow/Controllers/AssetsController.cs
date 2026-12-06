@@ -1,5 +1,7 @@
 using FinanceManager.Api.Shared.Helpers;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
@@ -141,6 +143,24 @@ public class AssetsController(
         if (currency is null) return NotFound("Currency not found.");
         var result = await investmentAppreciationService.GetForUserAsync(userId, currency, asOfDate, cancellationToken);
         return result is null ? NoContent() : Ok(result);
+    }
+
+    [HttpGet("GetAssetAppreciation/{userId:int}")]
+    [ProducesResponseType<List<AssetAppreciationGroupDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAssetAppreciation(int userId, [FromQuery] TransactionKind? kind, [FromQuery] DateTime? asOf,
+        [FromQuery] string[] currencies, [FromServices] IAssetAppreciationService appreciationService,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
+        if (kind is not (TransactionKind.Bond or TransactionKind.Investment) || asOf is not DateTime end || end == default)
+            return BadRequest("Supply Bonds or Investments and an as-of date.");
+        if (currencies.Length > 100 || currencies.Any(code => code?.Trim() is not { Length: 3 } value || !value.All(char.IsAsciiLetter)))
+            return BadRequest("Select up to 100 three-letter currency codes.");
+
+        var selected = currencies.Select(code => code.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var groups = await appreciationService.GetByCurrencyAsync(userId, kind.Value, end, selected, cancellationToken);
+        return Ok(groups.Select(g => new AssetAppreciationGroupDto(g.Currency, g.CapitalValue, g.CurrentValue,
+            g.ValuedPositions, g.UnavailablePositions, g.UnpricedPositions)).ToList());
     }
 
     [HttpGet("GetUnrealizedGainLossPerInstrument/{userId:int}/{currencyId:int}/{asOfDate:DateTime}")]
