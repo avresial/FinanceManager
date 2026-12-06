@@ -98,8 +98,8 @@
     {
         @foreach (var group in _dayGroups)
         {
-            <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsMobile="@_isMobile"
-                                            CashSiblingsShareSameTime="@group.CashSiblingsShareSameTime"
+            <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsMobile="@_isMobile" CompactNet="@_isCompact"
+                                            CashSiblingsShareSameTime="@group.CashSiblingsShareSameTime" IsPartial="@group.IsPartial"
                                             BondDetails="_bondDetails" Valuations="_valuations"
                                             OnEditInvestment="ShowInvestmentEdit" OnDeleteInvestment="DeleteInvestmentAsync" />
         }
