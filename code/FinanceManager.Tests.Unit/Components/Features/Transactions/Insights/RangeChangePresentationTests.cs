@@ -1,4 +1,3 @@
-using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Transactions.Insights.Models;
 using FinanceManager.Domain.Dashboard.Dtos;
 
@@ -37,18 +36,29 @@ public class RangeChangePresentationTests
     [InlineData(1200, "1,200 transactions")]
     public void CountsTransactions(int count, string text) => Assert.Equal(text, RangeChangePresentation.CountText(count));
 
+    [Theory]
+    [InlineData(1, "1 trade is missing a price — its value is excluded from this total.")]
+    [InlineData(3, "3 trades are missing a price — their values are excluded from this total.")]
+    public void ExplainsUnpricedTrades(int unpricedCount, string text) =>
+        Assert.Equal(text, RangeChangePresentation.UnpricedTooltip(unpricedCount));
+
     [Fact]
-    public void Scope_KeepsWholeDays_AndIgnoresFilterOrderCaseAndPadding()
+    public void Scope_KeepsWholeDays_AndIgnoresFilterOrderCasePaddingAndPaging()
     {
         var start = new DateTime(2026, 9, 6, 0, 0, 0, DateTimeKind.Utc);
-        var morning = RangeChangeModel.ScopeOf(start, new DateTime(2026, 12, 6, 8, 0, 0, DateTimeKind.Utc),
-            new TransactionLogFilter([TransactionKind.Investment, TransactionKind.Cash], ["usd", "PLN"]), " rent ");
-        var evening = RangeChangeModel.ScopeOf(start, new DateTime(2026, 12, 6, 21, 0, 0, DateTimeKind.Utc),
-            new TransactionLogFilter([TransactionKind.Cash, TransactionKind.Investment], ["PLN", "USD"]), "rent");
+        var morning = RangeChangeModel.ScopeOf(new TransactionLogQuery(start, new DateTime(2026, 12, 6, 8, 0, 0, DateTimeKind.Utc),
+            PageSize: 25, Cursor: null, Kinds: [TransactionKind.Investment, TransactionKind.Cash], Currencies: ["usd", "PLN"], Search: " rent ")
+        { IncludeRunningTotals = true });
+        var evening = RangeChangeModel.ScopeOf(new TransactionLogQuery(start, new DateTime(2026, 12, 6, 21, 0, 0, DateTimeKind.Utc),
+            PageSize: 50, Cursor: new(start.AddDays(5), TransactionKind.Cash, 9), Kinds: [TransactionKind.Cash, TransactionKind.Investment], Currencies: ["PLN", "USD"], Search: "rent"));
 
         Assert.Equal(morning, evening);
-        Assert.NotEqual(morning, RangeChangeModel.ScopeOf(start, start.AddMonths(3), TransactionLogFilter.None, "rent"));
-        Assert.NotEqual(morning, RangeChangeModel.ScopeOf(start, start.AddMonths(3),
-            new TransactionLogFilter([TransactionKind.Cash, TransactionKind.Investment], ["PLN", "USD"]), null));
+        Assert.NotEqual(morning, RangeChangeModel.ScopeOf(new TransactionLogQuery(start, start.AddMonths(3), Search: "rent")));
+        Assert.NotEqual(morning, RangeChangeModel.ScopeOf(new TransactionLogQuery(start, start.AddMonths(3),
+            Kinds: [TransactionKind.Cash, TransactionKind.Investment], Currencies: ["PLN", "USD"])));
+        // Empty filter collections normalize the same as null.
+        Assert.Equal(
+            RangeChangeModel.ScopeOf(new TransactionLogQuery(start, start.AddMonths(3))),
+            RangeChangeModel.ScopeOf(new TransactionLogQuery(start, start.AddMonths(3), Kinds: [], Currencies: [], Search: "  ")));
     }
 }

@@ -145,8 +145,8 @@
         </div>
     }
     </div>
-    <TransactionsInsights IsMobile="@_isMobile" @bind-Open="_insightsOpen" UserId="_userId" RangeStart="_rangeStart" RangeEnd="_rangeEnd"
-                          RangeLabel="@_selectedRange" Filter="_filter" Search="@_search" />
+    <TransactionsInsights IsMobile="@_isMobile" @bind-Open="_insightsOpen" UserId="_userId"
+                          Query="BuildQuery()" RangeLabel="@_selectedRange" />
     </div>
 </MudContainer>
 

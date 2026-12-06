@@ -1,5 +1,4 @@
 using Bunit;
-using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Transactions.Insights.Components;
 using FinanceManager.Components.Features.Transactions.Insights.Models;
@@ -23,6 +22,7 @@ public sealed class TransactionsInsightsTests
     private const int _userId = 7;
     private static readonly DateTime _start = new(2026, 9, 6, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime _end = new(2026, 12, 6, 10, 0, 0, DateTimeKind.Utc);
+    private static readonly TransactionLogQuery _defaultQuery = new(_start, _end);
 
     [Fact]
     public async Task Desktop_ShowsTheColumn_WithOneLargeAmountForASingleLine()
@@ -35,6 +35,7 @@ public sealed class TransactionsInsightsTests
         cut.WaitForAssertion(() => Assert.Equal("-477.00 PLN", cut.Find("[data-testid='range-change-amount']").TextContent.Trim()));
         Assert.NotNull(cut.Find("aside[data-testid='transactions-insights-column'][aria-label='Insights']"));
         Assert.Empty(cut.FindAll("[data-testid='transactions-insights-drawer']"));
+        Assert.Empty(cut.FindAll("[data-testid='range-change-unpriced']"));
         Assert.Contains("Range change · 3M", cut.Markup);
         Assert.Contains("Cash · PLN · 195 transactions", cut.Find("[data-testid='range-change-card']").TextContent);
     }
@@ -57,6 +58,35 @@ public sealed class TransactionsInsightsTests
         Assert.Equal(["-477.00 PLN", "-85.00 USD", "+9 units", "-1,383.13 USD"],
             cut.FindAll(".fm-range-change-amount").Select(amount => amount.TextContent.Trim()));
         Assert.Empty(cut.FindAll("[data-testid='range-change-amount']"));
+        Assert.Empty(cut.FindAll("[data-testid='range-change-unpriced']"));
+    }
+
+    [Fact]
+    public async Task UnpricedTrades_ShowAWarningMarker_OnBothSingleAndMultiLineCards()
+    {
+        var singleBackend = new Backend(_ => Ok([new(TransactionKindDto.Investment, "USD", -2m, 1, UnpricedCount: 1)]));
+        await using var singleContext = CreateContext(singleBackend);
+        var single = Render(singleContext, isMobile: false);
+
+        single.WaitForAssertion(() =>
+        {
+            var marker = Assert.Single(single.FindAll("[data-testid='range-change-unpriced']"));
+            Assert.Equal("1 trade is missing a price — its value is excluded from this total.", marker.GetAttribute("aria-label"));
+        });
+
+        var multiBackend = new Backend(_ => Ok(
+        [
+            new(TransactionKindDto.Cash, "PLN", -477m, 195),
+            new(TransactionKindDto.Investment, "USD", -5m, 3, UnpricedCount: 2),
+        ]));
+        await using var multiContext = CreateContext(multiBackend);
+        var multi = Render(multiContext, isMobile: false);
+
+        multi.WaitForAssertion(() =>
+        {
+            var marker = Assert.Single(multi.FindAll("[data-testid='range-change-unpriced']"));
+            Assert.Equal("2 trades are missing a price — their values are excluded from this total.", marker.GetAttribute("aria-label"));
+        });
     }
 
     [Fact]
@@ -72,6 +102,7 @@ public sealed class TransactionsInsightsTests
         Assert.True(drawer.HasAttribute("inert"));
         Assert.Equal("true", drawer.GetAttribute("aria-hidden"));
         Assert.Null(drawer.GetAttribute("role"));
+        Assert.Null(drawer.GetAttribute("aria-labelledby"));
         Assert.Empty(cut.FindAll("aside"));
 
         cut.Render(parameters => parameters.Add(p => p.Open, true));
@@ -84,6 +115,10 @@ public sealed class TransactionsInsightsTests
         drawer.KeyDown("Escape");
         cut.Find("[data-testid='transactions-insights-close']").Click();
         Assert.Equal([false, false], openChanges);
+
+        cut.Render(parameters => parameters.Add(p => p.Open, false));
+        drawer = cut.Find("[data-testid='transactions-insights-drawer']");
+        Assert.Null(drawer.GetAttribute("aria-labelledby"));
     }
 
     [Fact]
@@ -109,8 +144,8 @@ public sealed class TransactionsInsightsTests
             return await Ok([new(TransactionKindDto.Cash, "PLN", 10m, 1)]);
         });
         await using var context = CreateContext(backend);
-        var scope = RangeChangeModel.ScopeOf(_start, _end, TransactionLogFilter.None, null);
-        backend.Snapshots.Stored["transactions-range-change:v1:7"] = new RangeChangeSnapshot
+        var scope = RangeChangeModel.ScopeOf(_defaultQuery);
+        backend.Snapshots.Stored["transactions-range-change:v2:7"] = new RangeChangeSnapshot
         {
             UserId = _userId,
             Scope = scope,
@@ -125,7 +160,7 @@ public sealed class TransactionsInsightsTests
         cut.WaitForAssertion(() => Assert.Equal("+10.00 PLN", cut.Find("[data-testid='range-change-amount']").TextContent.Trim()));
         cut.WaitForAssertion(() =>
         {
-            var stored = Assert.IsType<RangeChangeSnapshot>(backend.Snapshots.Stored["transactions-range-change:v1:7"]);
+            var stored = Assert.IsType<RangeChangeSnapshot>(backend.Snapshots.Stored["transactions-range-change:v2:7"]);
             Assert.Equal(10m, Assert.Single(stored.Lines).Net);
         });
     }
@@ -140,10 +175,10 @@ public sealed class TransactionsInsightsTests
             return await Ok([]);
         });
         await using var context = CreateContext(backend);
-        backend.Snapshots.Stored["transactions-range-change:v1:7"] = new RangeChangeSnapshot
+        backend.Snapshots.Stored["transactions-range-change:v2:7"] = new RangeChangeSnapshot
         {
             UserId = _userId,
-            Scope = RangeChangeModel.ScopeOf(_start, _end, new TransactionLogFilter([TransactionKind.Bond], []), null),
+            Scope = RangeChangeModel.ScopeOf(_defaultQuery with { Kinds = [TransactionKind.Bond] }),
             Lines = [new(TransactionKind.Bond, null, 4m, 1)],
             SchemaVersion = SnapshotBase.CurrentSchemaVersion,
         };
@@ -180,8 +215,7 @@ public sealed class TransactionsInsightsTests
             .Add(p => p.Open, open)
             .Add(p => p.OpenChanged, EventCallback.Factory.Create<bool>(new object(), value => openChanged?.Invoke(value)))
             .Add(p => p.UserId, _userId)
-            .Add(p => p.RangeStart, _start)
-            .Add(p => p.RangeEnd, _end)
+            .Add(p => p.Query, _defaultQuery)
             .Add(p => p.RangeLabel, "3M"));
 
     private static BunitContext CreateContext(Backend backend)

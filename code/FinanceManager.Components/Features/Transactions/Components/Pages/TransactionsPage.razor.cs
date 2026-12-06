@@ -251,6 +251,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _rangeEnd = end;
     }
 
+    private TransactionLogQuery BuildQuery(TransactionLogCursor? cursor = null) =>
+        new(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search);
+
     private Task Retry() => LoadAsync(reset: true);
 
     private Task LoadMore() => LoadAsync(reset: false);
@@ -292,7 +295,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         if (_userId is int userId)
         {
             var painted = false;
-            var query = new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, null, _filter.Kinds, _filter.Currencies, _search);
+            var query = BuildQuery();
             var unfiltered = !_filter.IsActive && string.IsNullOrWhiteSpace(_search);
             var result = await SnapshotStore.RefreshFirstPageAsync(
                 userId,
@@ -391,7 +394,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
         try
         {
-            var page = await TransactionLogHttpClient.GetItemsPage(userId, new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search), cts.Token);
+            var page = await TransactionLogHttpClient.GetItemsPage(userId, BuildQuery(cursor), cts.Token);
             if (_disposed || !_loadGate.IsCurrent(version)) return;
 
             _entries = [.. _entries, .. page.Items];

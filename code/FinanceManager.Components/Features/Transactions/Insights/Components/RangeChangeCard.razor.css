@@ -20,3 +20,15 @@
     white-space: nowrap;
     text-align: right;
 }
+
+.fm-range-change-sub {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+::deep .fm-range-change-unpriced {
+    opacity: 0.8;
+    font-size: 1rem;
+    vertical-align: middle;
+}

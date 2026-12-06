@@ -115,7 +115,10 @@ public sealed class TransactionsPageTests
         await cut.InvokeAsync(() => toolbar.Instance.SearchTextChanged.InvokeAsync("edo"));
 
         cut.WaitForAssertion(() => Assert.Equal(3, handler.RangeChangeRequests.Count));
+        var feedQuery = QueryHelpers.ParseQuery(handler.Requests[^1].Query);
         var query = QueryHelpers.ParseQuery(handler.RangeChangeRequests[^1].Query);
+        Assert.Equal(feedQuery["start"].ToString(), query["start"].ToString());
+        Assert.Equal(feedQuery["end"].ToString(), query["end"].ToString());
         Assert.Equal("Bond", query["kinds"].ToString());
         Assert.Equal("EUR", query["currencies"].ToString());
         Assert.Equal("edo", query["search"].ToString());
@@ -435,7 +438,7 @@ public sealed class TransactionsPageTests
 
         pending.SetResult(JsonResponse(Page([Entry(6, _oct15), Entry(5, _oct15), Entry(3, _oct14, TransactionKind.Bond)], null)));
         cut.WaitForAssertion(() => Assert.Equal([6L, 5L, 3L], EntryIds(cut)));
-        cut.WaitForAssertion(() => Assert.Equal(2, snapshots.WriteCount));
+        cut.WaitForAssertion(() => Assert.Equal(2, snapshots.WritesFor("transactions-first-page:v1:7")));
     }
 
     [Fact]
@@ -451,7 +454,7 @@ public sealed class TransactionsPageTests
 
         cut.WaitForAssertion(() => Assert.Single(handler.Requests));
         Assert.Equal([5L, 4L], EntryIds(cut));
-        Assert.Equal(1, snapshots.WriteCount);
+        Assert.Equal(1, snapshots.WritesFor("transactions-first-page:v1:7"));
     }
 
     [Fact]
@@ -519,7 +522,7 @@ public sealed class TransactionsPageTests
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal([9L], EntryIds(cut));
-        Assert.Equal(2, snapshots.WriteCount);
+        Assert.Equal(2, snapshots.WritesFor("transactions-first-page:v1:7"));
     }
 
     [Fact]
@@ -672,7 +675,7 @@ public sealed class TransactionsPageTests
         using var handler = new PageHandler((_, _) => Respond(page));
         await using var context = CreateContext(handler, snapshots: snapshots);
         var cut = context.Render<TransactionsPage>();
-        cut.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
+        cut.WaitForAssertion(() => Assert.Equal(1, snapshots.WritesFor("transactions-first-page:v1:7")));
     }
 
     private static List<long> EntryIds(IRenderedComponent<TransactionsPage> cut) =>
@@ -1062,7 +1065,8 @@ public sealed class TransactionsPageTests
         await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
 
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
-        Assert.Equal(["transactions-changed-at:v1:7"], snapshots.Keys);
+        Assert.Contains("transactions-changed-at:v1:7", snapshots.Keys);
+        Assert.DoesNotContain("transactions-first-page:v1:7", snapshots.Keys);
         Assert.Empty(cut.FindComponents<DividendTransactionRow>());
         refresh.SetResult(JsonResponse(Page([dividend with { Amount = 15.50m }], null)));
         cut.WaitForAssertion(() => Assert.Equal(15.50m, cut.FindComponent<DividendTransactionRow>().Instance.Payment.Amount));
@@ -1098,14 +1102,16 @@ public sealed class TransactionsPageTests
         if (confirmed)
         {
             cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
-            Assert.Equal(["transactions-changed-at:v1:7"], snapshots.Keys);
+            Assert.Contains("transactions-changed-at:v1:7", snapshots.Keys);
+            Assert.DoesNotContain("transactions-first-page:v1:7", snapshots.Keys);
             Assert.Empty(cut.FindComponents<DividendTransactionRow>());
             refresh.SetResult(JsonResponse(Page([], null)));
             cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
         }
         else
         {
-            Assert.Equal(["transactions-first-page:v1:7"], snapshots.Keys);
+            Assert.Contains("transactions-first-page:v1:7", snapshots.Keys);
+            Assert.DoesNotContain("transactions-changed-at:v1:7", snapshots.Keys);
         }
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(confirmed ? 1 : 0, formsHandler.Requests.Count(r => r.Method == HttpMethod.Delete && r.PathAndQuery == "/api/dividends/4"));

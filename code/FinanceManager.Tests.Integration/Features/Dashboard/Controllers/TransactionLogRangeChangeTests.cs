@@ -111,6 +111,34 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
     }
 
     [Fact]
+    public async Task ReportsUnpricedTradesCount_WithoutRunningPriceRecovery()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+        var db = _database!.Context;
+        db.InvestmentTransactions.Add(new InvestmentTransaction
+        {
+            EntryId = 3,
+            UserId = _owner,
+            AssetListingId = 31,
+            TradeDate = DateOnly.FromDateTime(_day.AddDays(1)),
+            Type = InvestmentTransactionType.Buy,
+            Quantity = 5,
+            UnitPrice = 0m,
+            Fee = 2m,
+            Currency = "USD"
+        });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+
+        var lines = await RangeChange().GetRangeChange(_owner, new TransactionLogQuery(_day, _day.AddDays(2), Kinds: [TransactionKind.Investment]), ct);
+
+        Assert.Equal([new TransactionRangeChangeDto(TransactionKindDto.Investment, "USD", -23m, 2, UnpricedCount: 1)], lines);
+        var stored = await db.InvestmentTransactions.AsNoTracking().SingleAsync(t => t.EntryId == 3, ct);
+        Assert.Equal(0m, stored.UnitPrice);
+    }
+
+    [Fact]
     public async Task ForbidsAnotherOwner_AndRejectsAReversedRange()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -120,6 +148,8 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
         var invalid = await Assert.ThrowsAsync<HttpRequestException>(() => RangeChange().GetRangeChange(_owner, new(_day.AddDays(2), _day), ct));
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var missingDates = await Client.GetAsync($"api/TransactionLog/RangeChange/{_owner}", ct);
+        Assert.Equal(HttpStatusCode.BadRequest, missingDates.StatusCode);
     }
 
     private TransactionLogHttpClient RangeChange() => new(Client);

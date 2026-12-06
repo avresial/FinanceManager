@@ -33,6 +33,10 @@
             <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="mt-2">
                 <MudIcon Size="Size.Small" Icon="@ArrowFor(only.Net)" Color="@AmountSign.ColorFor(only.Net)" />
                 <MudText Typo="Typo.caption">@RangeChangePresentation.Label(only) · @RangeChangePresentation.CountText(only.Count)</MudText>
+                @if (only.UnpricedCount > 0)
+                {
+                    @UnpricedMarker(only.UnpricedCount)
+                }
             </MudStack>
         }
         else
@@ -43,7 +47,13 @@
                     <li class="fm-range-change-line">
                         <div style="min-width: 0;">
                             <MudText Typo="Typo.body2">@RangeChangePresentation.Label(line)</MudText>
-                            <MudText Typo="Typo.caption" Class="fm-muted">@RangeChangePresentation.CountText(line.Count)</MudText>
+                            <div class="fm-range-change-sub">
+                                <MudText Typo="Typo.caption" Class="fm-muted">@RangeChangePresentation.CountText(line.Count)</MudText>
+                                @if (line.UnpricedCount > 0)
+                                {
+                                    @UnpricedMarker(line.UnpricedCount)
+                                }
+                            </div>
                         </div>
                         <MudText Typo="Typo.body1" Class="fm-tabular fm-range-change-amount" Color="@AmountSign.ColorFor(line.Net)">
                             @RangeChangePresentation.FormatNet(line)
@@ -63,6 +73,12 @@
     [Parameter] public string RangeLabel { get; set; } = string.Empty;
     [Parameter] public DateTime Start { get; set; }
     [Parameter] public DateTime End { get; set; }
+
+    private static RenderFragment<int> UnpricedMarker => count => @<MudTooltip Text="@RangeChangePresentation.UnpricedTooltip(count)">
+        <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Color="Color.Warning" Size="Size.Small"
+                 Class="fm-range-change-unpriced" data-testid="range-change-unpriced"
+                 aria-label="@RangeChangePresentation.UnpricedTooltip(count)" />
+    </MudTooltip>;
 
     private string InfoText =>
         $"The net change of the transactions that match the filters between {DateFormatter.Format(Start)} and {DateFormatter.Format(End)}, " +

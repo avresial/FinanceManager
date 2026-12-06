@@ -1,4 +1,5 @@
 using FinanceManager.Api.Features.Dashboard.Controllers;
+using FinanceManager.Api.Features.Dashboard.Models;
 using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Assets.Services;
@@ -45,12 +46,54 @@ public class TransactionLogControllerRangeChangeTests
         _service.Setup(s => s.GetRangeChange(_userId, It.Is<TransactionLogQuery>(q => q.Start == _day.AddDays(-30) && q.End == _day
                 && q.Kinds!.SequenceEqual(new[] { TransactionKind.Cash, TransactionKind.Bond }) && q.Currencies!.SequenceEqual(new[] { "USD" })
                 && q.Search == "rent" && q.Cursor == null), ct))
-            .ReturnsAsync([new(TransactionKind.Cash, "USD", -12.5m, 3), new(TransactionKind.Bond, null, 4m, 1)]);
+            .ReturnsAsync([new(TransactionKind.Cash, "USD", -12.5m, 3), new(TransactionKind.Bond, null, 4m, 1), new(TransactionKind.Investment, "USD", -5m, 2, UnpricedCount: 1)]);
 
-        var result = await _controller.RangeChange(_userId, _day.AddDays(-30), _day, [TransactionKind.Cash, TransactionKind.Bond], [" usd "], "rent", ct);
+        var result = await _controller.RangeChange(_userId, new TransactionLogFilterQuery
+        {
+            Start = _day.AddDays(-30),
+            End = _day,
+            Kinds = [TransactionKind.Cash, TransactionKind.Bond],
+            Currencies = [" usd "],
+            Search = "rent"
+        }, ct);
 
         var lines = Assert.IsType<List<TransactionRangeChangeDto>>(Assert.IsType<OkObjectResult>(result).Value);
-        Assert.Equal([new(TransactionKindDto.Cash, "USD", -12.5m, 3), new(TransactionKindDto.Bond, null, 4m, 1)], lines);
+        Assert.Equal([
+            new(TransactionKindDto.Cash, "USD", -12.5m, 3),
+            new(TransactionKindDto.Bond, null, 4m, 1),
+            new(TransactionKindDto.Investment, "USD", -5m, 2, UnpricedCount: 1),
+        ], lines);
+    }
+
+    [Fact]
+    public async Task ItemsPageAndRangeChange_BuildTheSameNormalizedFilterQuery()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var filter = new TransactionLogFilterQuery
+        {
+            Start = _day.AddDays(-14),
+            End = _day,
+            Kinds = [TransactionKind.Investment, TransactionKind.Dividend],
+            Currencies = [" eur ", "USD", "EUR"],
+            Search = "s&p"
+        };
+        TransactionLogQuery? pageQuery = null;
+        TransactionLogQuery? rangeQuery = null;
+        _service.Setup(s => s.GetItemsPage(_userId, It.IsAny<TransactionLogQuery>(), ct))
+            .Callback<int, TransactionLogQuery, CancellationToken>((_, q, _) => pageQuery = q)
+            .ReturnsAsync(new TransactionLogItemsPage([], null));
+        _service.Setup(s => s.GetRangeChange(_userId, It.IsAny<TransactionLogQuery>(), ct))
+            .Callback<int, TransactionLogQuery, CancellationToken>((_, q, _) => rangeQuery = q)
+            .ReturnsAsync([]);
+
+        await _controller.ItemsPage(_userId, filter, cancellationToken: ct);
+        await _controller.RangeChange(_userId, filter, ct);
+
+        Assert.NotNull(pageQuery);
+        Assert.NotNull(rangeQuery);
+        Assert.Equal((pageQuery.Start, pageQuery.End, pageQuery.Search), (rangeQuery.Start, rangeQuery.End, rangeQuery.Search));
+        Assert.Equal(pageQuery.Kinds, rangeQuery.Kinds);
+        Assert.Equal(pageQuery.Currencies, rangeQuery.Currencies);
     }
 
     [Fact]
@@ -58,8 +101,8 @@ public class TransactionLogControllerRangeChangeTests
     {
         var ct = TestContext.Current.CancellationToken;
 
-        Assert.IsType<ForbidResult>(await _controller.RangeChange(_userId + 1, _day, _day, cancellationToken: ct));
-        var invalid = await _controller.RangeChange(_userId, _day, _day.AddDays(-1), currencies: ["EURO"], cancellationToken: ct);
+        Assert.IsType<ForbidResult>(await _controller.RangeChange(_userId + 1, new TransactionLogFilterQuery { Start = _day, End = _day }, ct));
+        var invalid = await _controller.RangeChange(_userId, new TransactionLogFilterQuery { Start = _day, End = _day.AddDays(-1), Currencies = ["EURO"] }, ct);
 
         var objectResult = Assert.IsAssignableFrom<ObjectResult>(invalid);
         Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);

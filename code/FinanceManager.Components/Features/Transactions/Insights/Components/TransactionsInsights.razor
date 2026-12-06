@@ -4,7 +4,7 @@
 {
     <MudOverlay Visible="@Open" OnClick="CloseAsync" DarkBackground="true" LockScroll="true" ZIndex="1300" />
     <div class="fm-tx-insights-drawer @(Open ? "fm-tx-insights-drawer--open" : null)" data-testid="transactions-insights-drawer"
-         role="@(Open ? "dialog" : null)" aria-modal="@(Open ? "true" : null)" aria-labelledby="@_titleId"
+         role="@(Open ? "dialog" : null)" aria-modal="@(Open ? "true" : null)" aria-labelledby="@(Open ? _titleId : null)"
          aria-hidden="@(Open ? null : "true")" inert="@(!Open)" @onkeydown="OnDrawerKeyDown">
         <MudFocusTrap Disabled="@(!Open)" DefaultFocus="DefaultFocus.FirstChild">
             <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="pa-3">
@@ -29,6 +29,6 @@ else
 @code {
     private RenderFragment Cards => @<MudStack Spacing="4">
         <RangeChangeCard Model="_rangeChange" HasError="_rangeChangeFailed" OnRetry="RefreshRangeChangeAsync"
-                         RangeLabel="@RangeLabel" Start="RangeStart" End="RangeEnd" />
+                         RangeLabel="@RangeLabel" Start="@(Query?.Start ?? default)" End="@(Query?.End ?? default)" />
     </MudStack>;
 }

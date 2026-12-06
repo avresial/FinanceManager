@@ -121,6 +121,36 @@ public class OwnerRangeTotalsTests
     [InlineData("Sqlite")]
     [InlineData("PostgreSql")]
     [InlineData("SqlServer")]
+    public async Task Trades_CountUnpricedRowsPerCurrency_WhileStillCountingFees(string provider)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await TotalsDatabase.Create(provider);
+        var context = database.Context;
+        context.AssetListings.AddRange(Listing(11, "CSPX", "iShares Core S&P 500"), Listing(12, "CDR", "CD Projekt"));
+        context.InvestmentTransactions.AddRange(
+            Trade(1, _owner, 11, InvestmentTransactionType.Buy, 2, 100, "USD", _day, fee: 1),
+            Trade(2, _owner, 11, InvestmentTransactionType.Buy, 3, 0, "USD", _day.AddHours(1), fee: 2),
+            Trade(3, _owner, 11, InvestmentTransactionType.Sell, 1, 0, "USD", _day.AddHours(2), fee: 3),
+            Trade(4, _owner, 12, InvestmentTransactionType.Buy, 10, 50, "PLN", _day.AddDays(1)),
+            // Outside the range and another owner's unpriced trades must not affect the unpriced count.
+            Trade(5, _owner, 11, InvestmentTransactionType.Buy, 1, 0, "USD", _day.AddDays(9), fee: 4),
+            Trade(6, _other, 11, InvestmentTransactionType.Buy, 1, 0, "USD", _day, fee: 4));
+        await context.SaveChangesAsync(ct);
+        context.ChangeTracker.Clear();
+        var repository = new InvestmentTransactionRepository(context);
+
+        Assert.Equal(
+            [new OwnerRangeTotal("PLN", -500, 1, UnpricedCount: 0), new OwnerRangeTotal("USD", -206, 3, UnpricedCount: 2)],
+            (await repository.GetRangeTotalsByUser(_owner, Query(), ct)).OrderBy(t => t.Currency));
+        Assert.Equal([new OwnerRangeTotal("PLN", -500, 1, UnpricedCount: 0)],
+            await repository.GetRangeTotalsByUser(_owner, Query(search: "projekt"), ct));
+    }
+
+    [Theory]
+    [InlineData("InMemory")]
+    [InlineData("Sqlite")]
+    [InlineData("PostgreSql")]
+    [InlineData("SqlServer")]
     public async Task Dividends_SumCashReceivedPerPayoutCurrency_UsingTheHistoryFilters(string provider)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -148,6 +178,10 @@ public class OwnerRangeTotalsTests
             await repository.GetRangeTotals(_owner, Query(currencies: ["EUR"]) with { Start = _day.AddHours(1) }, ct));
         Assert.Equal(all.OrderBy(t => t.Currency),
             (await repository.GetRangeTotals(_owner, Query() with { Boundary = new(_day, 1, false), Take = 1 }, ct)).OrderBy(t => t.Currency));
+        // An intraday window after midnight cannot contain any payment placed at UTC midnight; both GetHistory and GetRangeTotals short-circuit.
+        var emptyWindow = new OwnerHistoryQuery(_day.AddHours(1), _day.AddHours(2), Take: 10);
+        Assert.Empty(await repository.GetHistory(_owner, emptyWindow, ct));
+        Assert.Empty(await repository.GetRangeTotals(_owner, emptyWindow, ct));
     }
 
     private static DividendPayment Payment(int owner, long listingId, DateTime date, string currency, decimal amount, string? notes) => new()

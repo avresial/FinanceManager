@@ -34,7 +34,7 @@ public class TransactionLogServiceRangeChangeTests
         _bonds.InSequence(sequence).Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
             .ReturnsAsync([new("PLN", 6m, 2), new("EUR", 3m, 1)]);
         _trades.InSequence(sequence).Setup(r => r.GetRangeTotalsByUser(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
-            .ReturnsAsync([new("USD", -1383.13m, 4), new("EUR", 120m, 1)]);
+            .ReturnsAsync([new("USD", -1383.13m, 4, UnpricedCount: 1), new("EUR", 120m, 1)]);
         _dividends.InSequence(sequence).Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
             .ReturnsAsync([new("USD", 12.345678m, 2), new("EUR", 7m, 1)]);
 
@@ -47,10 +47,47 @@ public class TransactionLogServiceRangeChangeTests
             // Units are units whatever the bond's currency.
             new(TransactionKind.Bond, null, 9m, 3),
             new(TransactionKind.Investment, "EUR", 120m, 1),
-            new(TransactionKind.Investment, "USD", -1383.13m, 4),
+            new(TransactionKind.Investment, "USD", -1383.13m, 4, UnpricedCount: 1),
             new(TransactionKind.Dividend, "EUR", 7m, 1),
             new(TransactionKind.Dividend, "USD", 12.345678m, 2),
         ], lines);
+    }
+
+    [Fact]
+    public async Task GetRangeChange_AndGetItemsPage_PassTheSameFilterFieldsToEveryReader()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var unspecifiedStart = DateTime.SpecifyKind(_start, DateTimeKind.Unspecified);
+        var query = new TransactionLogQuery(unspecifiedStart, _end, PageSize: 10, Currencies: ["PLN", "USD"], Search: "s&p");
+        Dictionary<string, OwnerHistoryQuery> historyQueries = [];
+        Dictionary<string, OwnerHistoryQuery> rangeQueries = [];
+
+        _cash.Setup(r => r.GetHistory(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .Callback<int, OwnerHistoryQuery, CancellationToken>((_, q, _) => historyQueries["cash"] = q).ReturnsAsync([]);
+        _bonds.Setup(r => r.GetHistory(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .Callback<int, OwnerHistoryQuery, CancellationToken>((_, q, _) => historyQueries["bonds"] = q).ReturnsAsync([]);
+        _trades.Setup(r => r.GetHistoryByUser(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .Callback<long, OwnerHistoryQuery, CancellationToken>((_, q, _) => historyQueries["trades"] = q).ReturnsAsync([]);
+        _dividends.Setup(r => r.GetHistory(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .Callback<int, OwnerHistoryQuery, CancellationToken>((_, q, _) => historyQueries["dividends"] = q).ReturnsAsync([]);
+
+        _cash.Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .Callback<int, OwnerHistoryQuery, CancellationToken>((_, q, _) => rangeQueries["cash"] = q).ReturnsAsync([]);
+        _bonds.Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .Callback<int, OwnerHistoryQuery, CancellationToken>((_, q, _) => rangeQueries["bonds"] = q).ReturnsAsync([]);
+        _trades.Setup(r => r.GetRangeTotalsByUser(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .Callback<long, OwnerHistoryQuery, CancellationToken>((_, q, _) => rangeQueries["trades"] = q).ReturnsAsync([]);
+        _dividends.Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .Callback<int, OwnerHistoryQuery, CancellationToken>((_, q, _) => rangeQueries["dividends"] = q).ReturnsAsync([]);
+
+        await Service.GetItemsPage(_userId, query, ct);
+        await Service.GetRangeChange(_userId, query, ct);
+
+        foreach (var stream in new[] { "cash", "bonds", "trades", "dividends" })
+        {
+            var expected = historyQueries[stream] with { Take = 0, Boundary = null, IncludeDetails = false };
+            Assert.Equal(expected, rangeQueries[stream]);
+        }
     }
 
     [Fact]

@@ -28,6 +28,11 @@ public static class RangeChangePresentation
     /// <summary>"1 transaction", "12 transactions".</summary>
     public static string CountText(int count) => count == 1 ? "1 transaction" : $"{count.ToString("N0", CultureInfo.InvariantCulture)} transactions";
 
+    /// <summary>Tooltip for trades whose unit price is missing, explaining that only fees are included for them.</summary>
+    public static string UnpricedTooltip(int unpricedCount) => unpricedCount == 1
+        ? "1 trade is missing a price — its value is excluded from this total."
+        : $"{unpricedCount.ToString("N0", CultureInfo.InvariantCulture)} trades are missing a price — their values are excluded from this total.";
+
     private static string WithCurrency(string kind, string? currency) =>
         string.IsNullOrWhiteSpace(currency) ? kind : $"{kind} · {currency}";
 }

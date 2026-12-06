@@ -1,5 +1,5 @@
-using FinanceManager.Components.Features.Dashboard.Models;
-using System.Globalization;
+using FinanceManager.Domain.Dashboard.Dtos;
+using System.Text.Json;
 
 namespace FinanceManager.Components.Features.Transactions.Insights.Models;
 
@@ -7,13 +7,26 @@ namespace FinanceManager.Components.Features.Transactions.Insights.Models;
 public sealed record RangeChangeModel(string Scope, IReadOnlyList<RangeChangeLine> Lines)
 {
     /// <summary>
-    /// The filter selection a model belongs to, so a snapshot saved for another selection is not painted. The range is kept to whole days:
-    /// its end is usually "now", which would otherwise make every visit a different selection.
+    /// The filter selection a model belongs to, so a snapshot saved for another selection is not painted. Derived from the
+    /// same <see cref="TransactionLogQuery"/> the page sends to the feed, so new filters on the query automatically flow into
+    /// the scope. The range is kept to whole days (its end is usually "now") and paging fields are cleared.
     /// </summary>
-    public static string ScopeOf(DateTime start, DateTime end, TransactionLogFilter filter, string? search) => string.Join('|',
-        start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        string.Join(',', filter.Kinds.Distinct().Order()),
-        string.Join(',', filter.Currencies.Select(code => code.Trim().ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal)),
-        search?.Trim() ?? string.Empty);
+    public static string ScopeOf(TransactionLogQuery query) => JsonSerializer.Serialize(query with
+    {
+        Start = DateTime.SpecifyKind(query.Start.Date, DateTimeKind.Utc),
+        End = DateTime.SpecifyKind(query.End.Date, DateTimeKind.Utc),
+        PageSize = 0,
+        Cursor = null,
+        Kinds = query.Kinds is { Count: > 0 } kinds ? [.. kinds.Distinct().Order()] : null,
+        Currencies = NormalizeCurrencies(query.Currencies),
+        Search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim(),
+        IncludeRunningTotals = false,
+    });
+
+    private static string[]? NormalizeCurrencies(IReadOnlyList<string>? currencies)
+    {
+        if (currencies is not { Count: > 0 }) return null;
+        string[] normalized = [.. currencies.Select(code => code.Trim().ToUpperInvariant()).Where(code => code.Length > 0).Distinct().Order(StringComparer.Ordinal)];
+        return normalized.Length > 0 ? normalized : null;
+    }
 }

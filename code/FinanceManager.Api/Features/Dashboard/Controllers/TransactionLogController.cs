@@ -1,4 +1,5 @@
 using FinanceManager.Api.Features.Dashboard.Extensions;
+using FinanceManager.Api.Features.Dashboard.Models;
 using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
@@ -6,7 +7,6 @@ using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 
@@ -72,16 +72,14 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> ItemsPage(int userId,
-        [FromQuery, BindRequired] DateTime start, [FromQuery, BindRequired] DateTime end,
+        [FromQuery] TransactionLogFilterQuery filter,
         [FromQuery] int pageSize = 25, [FromQuery] DateTime? cursorDate = null,
         [FromQuery] TransactionKind? cursorKind = null, [FromQuery] long? cursorEntryId = null,
-        [FromQuery] TransactionKind[]? kinds = null, [FromQuery] string[]? currencies = null,
-        [FromQuery] string? search = null,
         CancellationToken cancellationToken = default)
     {
         if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
             return Forbid();
-        if (BuildQuery(start, end, pageSize, cursorDate, cursorKind, cursorEntryId, kinds, currencies, search) is not TransactionLogQuery query)
+        if (BuildQuery(filter, pageSize, cursorDate, cursorKind, cursorEntryId) is not TransactionLogQuery query)
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
 
         // The Transactions page shows each cash row's balance and each bond row's position, so this endpoint asks for them.
@@ -104,27 +102,26 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> RangeChange(int userId,
-        [FromQuery, BindRequired] DateTime start, [FromQuery, BindRequired] DateTime end,
-        [FromQuery] TransactionKind[]? kinds = null, [FromQuery] string[]? currencies = null, [FromQuery] string? search = null,
+        [FromQuery] TransactionLogFilterQuery filter,
         CancellationToken cancellationToken = default)
     {
         if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
             return Forbid();
-        if (BuildQuery(start, end, 25, null, null, null, kinds, currencies, search) is not TransactionLogQuery query)
+        if (BuildQuery(filter) is not TransactionLogQuery query)
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
 
         var lines = await transactionLogService.GetRangeChange(ownerId, query, cancellationToken);
-        return Ok(lines.Select(line => new TransactionRangeChangeDto((TransactionKindDto)line.Kind, line.Currency, line.Net, line.Count)).ToList());
+        return Ok(lines.Select(line => new TransactionRangeChangeDto((TransactionKindDto)line.Kind, line.Currency, line.Net, line.Count, line.UnpricedCount)).ToList());
     }
 
     // Records every problem in ModelState and returns null when the query is invalid.
-    private TransactionLogQuery? BuildQuery(DateTime start, DateTime end, int pageSize, DateTime? cursorDate,
-        TransactionKind? cursorKind, long? cursorEntryId, TransactionKind[]? kinds, string[]? currencies, string? search)
+    private TransactionLogQuery? BuildQuery(TransactionLogFilterQuery filter, int pageSize = 25,
+        DateTime? cursorDate = null, TransactionKind? cursorKind = null, long? cursorEntryId = null)
     {
         if (pageSize is < 1 or > 100)
             ModelState.AddModelError(nameof(pageSize), "Page size must be between 1 and 100.");
-        if (TransactionLogQuery.AsUtc(start) > TransactionLogQuery.AsUtc(end))
-            ModelState.AddModelError(nameof(start), "Start must be on or before end.");
+        if (TransactionLogQuery.AsUtc(filter.Start) > TransactionLogQuery.AsUtc(filter.End))
+            ModelState.AddModelError("start", "Start must be on or before end.");
         var hasCursor = cursorDate.HasValue || cursorKind.HasValue || cursorEntryId.HasValue;
         if (hasCursor && !(cursorDate.HasValue && cursorKind.HasValue && cursorEntryId.HasValue))
             ModelState.AddModelError(nameof(cursorDate), "Supply all cursor fields together.");
@@ -132,16 +129,17 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
             ModelState.AddModelError(nameof(cursorKind), "Unsupported transaction kind.");
         if (cursorEntryId is <= 0)
             ModelState.AddModelError(nameof(cursorEntryId), "Cursor entry ID must be positive.");
-        if (kinds is not null && kinds.Any(t => !Enum.IsDefined(t)))
-            ModelState.AddModelError(nameof(kinds), "Unsupported transaction kind.");
-        if (currencies is { Length: > _maxCurrencies })
-            ModelState.AddModelError(nameof(currencies), $"At most {_maxCurrencies} currencies are allowed.");
-        if (currencies is not null && currencies.Any(code => code?.Trim() is not { Length: 3 } trimmed || !trimmed.All(char.IsAsciiLetter)))
-            ModelState.AddModelError(nameof(currencies), "Currency codes must contain three ASCII letters.");
+        if (filter.Kinds is not null && filter.Kinds.Any(t => !Enum.IsDefined(t)))
+            ModelState.AddModelError("kinds", "Unsupported transaction kind.");
+        if (filter.Currencies is { Length: > _maxCurrencies })
+            ModelState.AddModelError("currencies", $"At most {_maxCurrencies} currencies are allowed.");
+        if (filter.Currencies is not null && filter.Currencies.Any(code => code?.Trim() is not { Length: 3 } trimmed || !trimmed.All(char.IsAsciiLetter)))
+            ModelState.AddModelError("currencies", "Currency codes must contain three ASCII letters.");
         if (!ModelState.IsValid)
             return null;
 
         var cursor = hasCursor ? new TransactionLogCursor(cursorDate!.Value, cursorKind!.Value, cursorEntryId!.Value) : null;
-        return new TransactionLogQuery(start, end, pageSize, cursor, kinds, currencies?.Select(code => code.Trim().ToUpperInvariant()).Distinct().ToArray(), search);
+        return new TransactionLogQuery(filter.Start, filter.End, pageSize, cursor, filter.Kinds,
+            filter.Currencies?.Select(code => code.Trim().ToUpperInvariant()).Distinct().ToArray(), filter.Search);
     }
 }

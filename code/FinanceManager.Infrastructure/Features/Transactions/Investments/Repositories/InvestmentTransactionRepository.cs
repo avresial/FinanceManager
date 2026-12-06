@@ -98,6 +98,7 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
     public async Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotalsByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default)
     {
         // The cash impact: a sale brings in its gross value less the fee, a purchase costs its gross value plus the fee.
+        // Unpriced trades (UnitPrice <= 0) contribute only their fee and are counted so the UI can flag an incomplete total.
         var totals = await HistoryTrades(userId, query with { Boundary = null }).GroupBy(x => x.Currency)
             .Select(g => new
             {
@@ -105,9 +106,10 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
                 Net = g.Sum(x => x.Type == InvestmentTransactionType.Sell
                     ? x.Quantity * x.UnitPrice - (x.Fee ?? 0m)
                     : -(x.Quantity * x.UnitPrice + (x.Fee ?? 0m))),
-                Count = g.Count()
+                Count = g.Count(),
+                UnpricedCount = g.Count(x => x.UnitPrice <= 0m)
             }).ToListAsync(ct);
-        return [.. totals.Select(x => new OwnerRangeTotal(x.Currency, x.Net, x.Count))];
+        return [.. totals.Select(x => new OwnerRangeTotal(x.Currency, x.Net, x.Count, x.UnpricedCount))];
     }
 
     // The owner's trades matching the history filters: range, cursor, currency codes and a ticker or asset name search.

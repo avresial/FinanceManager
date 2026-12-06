@@ -1,4 +1,3 @@
-using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Transactions.Insights.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
@@ -13,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace FinanceManager.Components.Features.Transactions.Insights.Components;
 
 /// <summary>
-/// Hosts the Transactions page's insight cards and loads their data for the page's range and filters. The Range change card paints its
+/// Hosts the Transactions page's insight cards and loads their data for the page's active query. The Range change card paints its
 /// last snapshot for the same selection, then always refreshes (docs/architecture/concepts/ui-snapshots.md); it reloads when the selection
 /// changes and after any add, edit, delete or import.
 /// </summary>
@@ -36,13 +35,12 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
 
     /// <summary>The signed-in owner; nothing loads until it is known.</summary>
     [Parameter] public int? UserId { get; set; }
-    [Parameter] public DateTime RangeStart { get; set; }
-    [Parameter] public DateTime RangeEnd { get; set; }
+
+    /// <summary>The same range and filter query the page sends to the feed, so new filters reach both together.</summary>
+    [Parameter] public TransactionLogQuery? Query { get; set; }
 
     /// <summary>The selected range preset (e.g. "3M") or <c>Custom</c>, for the card titles.</summary>
     [Parameter] public string RangeLabel { get; set; } = string.Empty;
-    [Parameter] public TransactionLogFilter Filter { get; set; } = TransactionLogFilter.None;
-    [Parameter] public string? Search { get; set; }
 
     [Inject] public required TransactionLogHttpClient TransactionLogHttpClient { get; set; }
     [Inject] public required ISnapshotRefreshCoordinator SnapshotRefreshCoordinator { get; set; }
@@ -57,8 +55,8 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
         if (!IsMobile && Open)
             await OpenChanged.InvokeAsync(false);
 
-        if (UserId is not int userId) return;
-        var scope = RangeChangeModel.ScopeOf(RangeStart, RangeEnd, Filter, Search);
+        if (UserId is not int userId || Query is not TransactionLogQuery query) return;
+        var scope = RangeChangeModel.ScopeOf(query);
         if (userId == _loadedUserId && scope == _loadedScope) return;
         _loadedUserId = userId;
         _loadedScope = scope;
@@ -79,18 +77,18 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
 
     private async Task RefreshRangeChangeAsync()
     {
-        if (_disposed || _loadedUserId is not int userId || _loadedScope is not string scope) return;
-        TransactionLogQuery query = new(RangeStart, RangeEnd, Kinds: Filter.Kinds, Currencies: Filter.Currencies, Search: Search);
+        if (_disposed || _loadedUserId is not int userId || _loadedScope is not string scope || Query is not TransactionLogQuery query) return;
         _rangeChangeFailed = false;
 
         var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<RangeChangeSnapshot, RangeChangeModel>
         {
-            Key = $"transactions-range-change:v1:{userId}",
+            // v2 retires v1 snapshots saved before RangeChangeLine carried UnpricedCount and before ScopeOf used the query JSON shape.
+            Key = $"transactions-range-change:v2:{userId}",
             Gate = _rangeChangeGate,
             // One stored entry per owner; a snapshot of another selection would show the wrong totals, so it is not painted.
             ToModel = snapshot => snapshot.UserId == userId && snapshot.Scope == scope ? new RangeChangeModel(snapshot.Scope, snapshot.Lines) : null,
             FetchAsync = async () => await TransactionLogHttpClient.GetRangeChange(userId, query) is List<TransactionRangeChangeDto> lines
-                ? new RangeChangeModel(scope, [.. lines.Select(line => new RangeChangeLine((TransactionKind)line.Kind, line.Currency, line.Net, line.Count))])
+                ? new RangeChangeModel(scope, [.. lines.Select(line => new RangeChangeLine((TransactionKind)line.Kind, line.Currency, line.Net, line.Count, line.UnpricedCount))])
                 : null,
             ToSnapshot = model => new RangeChangeSnapshot { UserId = userId, Scope = model.Scope, Lines = [.. model.Lines] },
             OnSnapshotPainted = ShowRangeChange,
