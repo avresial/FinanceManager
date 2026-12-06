@@ -103,7 +103,15 @@ internal class AssetsServiceInvestment(
 
         var holdings = await transactionRepository.GetHoldingsByUserAsOf(userId, DateOnly.FromDateTime(asOfDate), ct);
         var open = holdings.Where(h => h.Units > 0m).ToList();
-        var values = await valuationService.GetHoldingValuesAsync(userId, open, currency, asOfDate, ct);
+        return await GetInstrumentsAsync(userId, open, currency, asOfDate, requireTargetCurrency: false, ct);
+    }
+
+    internal async Task<List<UnrealizedGainLossInstrumentResult>> GetInstrumentsAsync(int userId, IReadOnlyList<InvestmentHolding> open,
+        Currency currency, DateTime asOfDate, bool requireTargetCurrency, CancellationToken ct)
+    {
+        var values = requireTargetCurrency
+            ? await valuationService.GetHoldingValuesInTargetCurrencyAsync(userId, open, currency, asOfDate, ct)
+            : await valuationService.GetHoldingValuesAsync(userId, open, currency, asOfDate, ct);
         var quoted = values.Where(v => v.IsPriced && v.HasValue).Select(v => v.Holding.AssetListingId).ToHashSet();
         var costs = await capitalSeries.GetListingCapitalSeriesAsync(userId, currency, asOfDate, asOfDate, quoted, ct);
 

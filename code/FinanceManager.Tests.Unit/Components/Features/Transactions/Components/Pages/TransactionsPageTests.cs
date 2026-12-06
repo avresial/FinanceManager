@@ -2130,6 +2130,7 @@ public sealed class TransactionsPageTests
         // Row enrichment (bond definitions, valuations) and the rows' own services. Enrichment requests fail,
         // which the page tolerates, so the paged-feed handler only ever sees feed requests.
         var unavailable = new HttpClient(services ?? new UnavailableHandler()) { BaseAddress = new Uri("http://localhost/") };
+        context.Services.AddSingleton(new AssetsHttpClient(unavailable));
         context.Services.AddSingleton(new InvestmentValuationHttpClient(unavailable));
         context.Services.AddSingleton(new InstrumentSearchHttpClient(unavailable));
         context.Services.AddSingleton(new InvestmentTradesHttpClient(unavailable));

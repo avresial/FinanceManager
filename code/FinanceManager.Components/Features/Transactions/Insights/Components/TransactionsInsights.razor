@@ -1,5 +1,6 @@
-@* The Transactions page's insight cards: a column beside the list on desktop, a slide-in drawer on mobile. Cards are stacked in
-   Cards; later insights (top movers, asset appreciation) are added there. *@
+@using FinanceManager.Domain.Dashboard.Dtos
+
+@* The Transactions page's insight cards: a column beside the list on desktop, a slide-in drawer on mobile. *@
 @if (IsMobile)
 {
     <MudOverlay Visible="@Open" OnClick="CloseAsync" DarkBackground="true" LockScroll="true" ZIndex="1300" />
@@ -30,5 +31,9 @@ else
     private RenderFragment Cards => @<MudStack Spacing="4">
         <RangeChangeCard Model="_rangeChange" HasError="_rangeChangeFailed" OnRetry="RefreshRangeChangeAsync"
                          RangeLabel="@RangeLabel" Start="@(Query?.Start ?? default)" End="@(Query?.End ?? default)" />
+        @if (UserId is int userId && Query?.Kinds is [TransactionKind.Bond or TransactionKind.Investment])
+        {
+            <AssetAppreciationCard UserId="userId" Kind="Query.Kinds[0]" End="Query.End" Currencies="Query.Currencies" />
+        }
     </MudStack>;
 }

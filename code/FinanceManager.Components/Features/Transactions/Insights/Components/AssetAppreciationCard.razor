@@ -1,0 +1,108 @@
+@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Domain.Dashboard.Dtos
+@using FinanceManager.Domain.Shared
+@using System.Globalization
+
+<MudCard Outlined="true" Style="background-color: transparent;" data-testid="asset-appreciation-card">
+    <CardHeader Title="Asset appreciation" Subtitle="@($"As of {DateFormatter.Format(End)}")"
+                InfoText="@InfoText" InfoAriaLabel="About Asset appreciation card" />
+    <MudCardContent Class="pt-0">
+        @if (_groups is null && _failed)
+        {
+            <div data-testid="asset-appreciation-error">
+                <MudText Typo="Typo.body2" Class="fm-muted">Couldn't load asset appreciation.</MudText>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
+                           Class="mt-1" OnClick="RefreshAsync">Try again</MudButton>
+            </div>
+        }
+        else if (_groups is null)
+        {
+            <div aria-busy="true" aria-label="Loading asset appreciation" data-testid="asset-appreciation-loading">
+                <MudSkeleton SkeletonType="SkeletonType.Text" Width="80%" />
+                <MudSkeleton SkeletonType="SkeletonType.Text" Width="80%" />
+                <MudSkeleton SkeletonType="SkeletonType.Text" Width="50%" Height="40px" />
+            </div>
+        }
+        else if (_groups.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="fm-muted" data-testid="asset-appreciation-empty">No open positions in this selection.</MudText>
+        }
+        else
+        {
+            var severalCurrencies = _groups.Count(g => g.Currency is not null) > 1;
+            <MudStack Spacing="3">
+                @foreach (var group in _groups.Where(g => g.Currency is not null))
+                {
+                    var currency = group.Currency!;
+                    var gain = group.CurrentValue - group.CapitalValue;
+                    var percent = Percentage.Of(gain, group.CapitalValue);
+                    <MudStack @key="currency" Spacing="1" data-testid="asset-appreciation-group">
+                        @if (severalCurrencies || group.ValuedPositions == 0)
+                        {
+                            <MudText Typo="Typo.subtitle2">@currency</MudText>
+                        }
+                        @if (group.ValuedPositions > 0)
+                        {
+                            <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudText Typo="Typo.body2">Capital value</MudText>
+                                <MudText Typo="Typo.body1" Class="fm-tabular" Align="Align.Right">@MoneyFormatter.Format(group.CapitalValue, currency)</MudText>
+                            </MudStack>
+                            <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudText Typo="Typo.body2">Current valuation</MudText>
+                                <MudText Typo="Typo.body1" Class="fm-tabular" Align="Align.Right">@MoneyFormatter.Format(group.CurrentValue, currency)</MudText>
+                            </MudStack>
+                            <MudDivider Class="my-1" />
+                            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                                <MudIcon Size="Size.Small" Color="@AmountSign.ColorFor(gain)" Icon="@TrendFor(gain)" />
+                                <MudText Typo="Typo.h5" Class="fm-tabular" Color="@AmountSign.ColorFor(gain)" data-testid="asset-appreciation-gain">
+                                    @MoneyFormatter.FormatSigned(gain, currency)
+                                </MudText>
+                                @if (percent is decimal value)
+                                {
+                                    <MudText Typo="Typo.body2" Class="fm-tabular">· @value.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)%</MudText>
+                                }
+                            </MudStack>
+                        }
+                        @if (group.UnavailablePositions > 0)
+                        {
+                            <MudText Typo="Typo.caption" Class="fm-muted">@PositionCount(group.UnavailablePositions) unavailable.</MudText>
+                        }
+                        @if (group.UnpricedPositions > 0)
+                        {
+                            <MudText Typo="Typo.caption" Class="fm-muted">@PositionCount(group.UnpricedPositions) valued at remaining cost.</MudText>
+                        }
+                    </MudStack>
+                }
+                @if (_groups.FirstOrDefault(g => g.Currency is null) is { } unresolved)
+                {
+                    <MudText Typo="Typo.body2" Class="fm-muted" data-testid="asset-appreciation-unavailable">
+                        @PositionCount(unresolved.UnavailablePositions) unavailable because the currency is unknown.
+                    </MudText>
+                }
+                @if (_groups.Any(g => g.ValuedPositions > 0))
+                {
+                    <MudText Typo="Typo.caption" Class="fm-muted">@Caption</MudText>
+                }
+            </MudStack>
+        }
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private string Caption => Kind == TransactionKind.Bond
+        ? "Current valuation minus capital invested, excluding deposits"
+        : "Current valuation minus capital value";
+
+    private string InfoText => Kind == TransactionKind.Bond
+        ? "Gain or loss on open bond positions, grouped by the currency of each bond."
+        : "Gain or loss on open investment positions, grouped by listing currency. The currency recorded on a trade can differ.";
+
+    private static string PositionCount(int count) => count == 1 ? "1 position" : $"{count} positions";
+
+    private static string TrendFor(decimal gain) => gain switch
+    {
+        > 0m => Icons.Material.Filled.TrendingUp,
+        < 0m => Icons.Material.Filled.TrendingDown,
+        _ => Icons.Material.Filled.Remove,
+    };
+}
