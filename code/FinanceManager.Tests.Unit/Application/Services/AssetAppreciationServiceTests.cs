@@ -30,41 +30,60 @@ public class AssetAppreciationServiceTests
     public async Task Investments_ReadTheCapitalHistoryOnceForEveryCurrencyGroup()
     {
         // Listing 1 (USD) and 2 (EUR) are quoted; listing 4 (EUR) has no quote and falls back to its cost; listing 3 trades in GBX.
-        (long Id, string Currency, decimal Units, decimal UnitPrice, string TradeCurrency, decimal Quote)[] positions =
+        // Each quote answers only in the currency its group is valued in, so valuing a group in another currency would lose it.
+        (long Id, string Currency, string ValuedIn, decimal Quote)[] listings =
         [
-            (1, "USD", 10m, 100m, "USD", 120m),
-            (2, "EUR", 5m, 50m, "EUR", 60m),
-            (3, "GBX", 10m, 450m, "GBX", 5m),
-            (4, "EUR", 2m, 40m, "EUR", 0m),
+            (1, "USD", "USD", 120m),
+            (2, "EUR", "EUR", 60m),
+            (3, "GBX", "GBP", 5m),
+            (4, "EUR", "EUR", 0m),
+        ];
+        // Listing 1 also holds a buy recorded in EUR, converted to USD at the trade-date rate of 1.2 from the shared inputs.
+        (long ListingId, decimal Units, decimal UnitPrice, string Currency)[] buys =
+        [
+            (1, 10m, 100m, "USD"),
+            (1, 5m, 100m, "EUR"),
+            (2, 5m, 50m, "EUR"),
+            (3, 10m, 450m, "GBX"),
+            (4, 2m, 40m, "EUR"),
         ];
         var trades = new Mock<IInvestmentTransactionRepository>();
         trades.Setup(x => x.GetHoldingsByUserAsOf(_userId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. positions.Select(p => new InvestmentHolding(p.Id, $"T{p.Id}", "", AssetType.ETF, p.Units))]);
-        trades.Setup(x => x.GetCapitalFlowInputsByUser(_userId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. positions.Select(p => new IInvestmentTransactionRepository.UserCapitalFlowInput(
-                p.Id, p.Id, _tradeDate, InvestmentTransactionType.Buy, p.Units, p.UnitPrice, null, p.TradeCurrency))]);
-        var listings = new Mock<IAssetListingRepository>();
-        listings.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. positions.Select(p => new AssetListing { Id = p.Id, Ticker = $"T{p.Id}", TradingCurrency = p.Currency })]);
+            .ReturnsAsync([.. buys.GroupBy(b => b.ListingId).Select(g => new InvestmentHolding(g.Key, $"T{g.Key}", "", AssetType.ETF, g.Sum(b => b.Units)))]);
+        trades.Setup(x => x.GetCapitalFlowInputsByUser(_userId, DateOnly.FromDateTime(_asOf), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. buys.Select((b, i) => new IInvestmentTransactionRepository.UserCapitalFlowInput(
+                i + 1, b.ListingId, _tradeDate, InvestmentTransactionType.Buy, b.Units, b.UnitPrice, null, b.Currency))]);
+        var listingRepository = new Mock<IAssetListingRepository>();
+        listingRepository.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. listings.Select(l => new AssetListing { Id = l.Id, Ticker = $"T{l.Id}", TradingCurrency = l.Currency })]);
         var prices = new Mock<IInvestmentPriceProvider>();
-        foreach (var position in positions)
-            prices.Setup(x => x.GetPriceInTargetCurrencyAsync(position.Id, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(position.Quote);
+        foreach (var listing in listings)
+            prices.Setup(x => x.GetPriceInTargetCurrencyAsync(listing.Id, It.Is<Currency>(c => c.ShortName == listing.ValuedIn),
+                    It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(listing.Quote);
         var quotes = new Mock<IPriceQuoteRepository>();
         quotes.Setup(x => x.GetFirstQuoteTimes(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<long, DateTimeOffset>());
-        var service = CreateService(trades, listings, prices, quotes);
+        var exchange = new Mock<ICurrencyExchangeService>();
+        List<(DateTime Date, decimal? Value)> eurToUsd = [(_tradeDate.ToDateTime(TimeOnly.MinValue), 1.2m)];
+        exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "EUR"), It.Is<Currency>(c => c.ShortName == "USD"),
+                It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync(eurToUsd);
+        var service = CreateService(trades, listingRepository, prices, quotes, exchange.Object);
 
         var groups = await service.GetByCurrencyAsync(_userId, TransactionKind.Investment, _asOf, new HashSet<string>(), TestContext.Current.CancellationToken);
 
-        // Each group stays in its own currency: EUR adds the quoted 300/250 to the unquoted 80 at cost; GBX pence become GBP.
+        // Each group stays in its own currency: USD adds 1000 to the EUR buy of 500 × 1.2; EUR adds the quoted 300/250 to the
+        // unquoted 80 at cost; GBX pence become GBP.
         Assert.Equal<AssetAppreciationGroup>(
         [
             new("EUR", 330m, 380m, 2, 0, 1),
             new("GBP", 45m, 50m, 1, 0, 0),
-            new("USD", 1000m, 1200m, 1, 0, 0),
+            new("USD", 1600m, 1800m, 1, 0, 0),
         ], groups);
+        // One read in total, and it is the owner's history up to the as-of day.
         trades.Verify(x => x.GetCapitalFlowInputsByUser(It.IsAny<long>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Once);
+        trades.Verify(x => x.GetCapitalFlowInputsByUser(_userId, DateOnly.FromDateTime(_asOf), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -85,9 +104,9 @@ public class AssetAppreciationServiceTests
     }
 
     private static AssetAppreciationService CreateService(Mock<IInvestmentTransactionRepository> trades, Mock<IAssetListingRepository> listings,
-        Mock<IInvestmentPriceProvider> prices, Mock<IPriceQuoteRepository> quotes)
+        Mock<IInvestmentPriceProvider> prices, Mock<IPriceQuoteRepository> quotes, ICurrencyExchangeService? exchange = null)
     {
-        var capital = new InvestmentCapitalSeriesService(trades.Object, Mock.Of<ICurrencyExchangeService>());
+        var capital = new InvestmentCapitalSeriesService(trades.Object, exchange ?? Mock.Of<ICurrencyExchangeService>());
         var valuation = new InvestmentValuationService(trades.Object, prices.Object, capital, quotes.Object);
         var investments = new AssetsServiceInvestment(valuation, trades.Object, capital, Mock.Of<IDividendPaymentRepository>());
         return new AssetAppreciationService(Mock.Of<IBondTransactionReader>(), new BondDashboardContext(Mock.Of<IBondDetailsRepository>()),

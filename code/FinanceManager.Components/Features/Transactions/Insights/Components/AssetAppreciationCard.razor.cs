@@ -67,7 +67,9 @@ public partial class AssetAppreciationCard : ComponentBase, IDisposable
             FetchAsync = () => AssetsHttpClient.GetAssetAppreciationAsync(userId, kind, end, currencies),
             ToSnapshot = groups => new AssetAppreciationSnapshot { UserId = userId, Scope = scope, Groups = groups },
             OnSnapshotPainted = Show,
-            OnSnapshotMissing = () => Show(null),
+            // Nothing to clear here: OnParametersSetAsync already cleared the groups of another scope, and a same-day later end
+            // keeps its values painted even when the earlier snapshot was never stored.
+            OnSnapshotMissing = () => Task.CompletedTask,
             OnRefreshed = Show,
         });
         if (!_gate.IsCurrent(version)) return;

@@ -333,8 +333,10 @@ public sealed class TransactionsInsightsTests
         cut.WaitForAssertion(() => Assert.Equal("+5.00 USD", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
     }
 
-    [Fact]
-    public async Task AssetAppreciation_ReloadsForALaterEndOnTheSameDay()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AssetAppreciation_ReloadsForALaterEndOnTheSameDay(bool snapshotStored)
     {
         var releaseLater = new TaskCompletionSource<HttpResponseMessage>();
         var requests = new List<Uri>();
@@ -348,14 +350,17 @@ public sealed class TransactionsInsightsTests
         var selection = _defaultQuery with { Kinds = [TransactionKind.Bond] };
         cut.Render(parameters => parameters.Add(p => p.Query, selection));
         cut.WaitForAssertion(() => Assert.Equal("+10.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
+        // A failed snapshot write leaves nothing stored, so the later end's run finds no snapshot to paint.
+        if (!snapshotStored) Assert.True(backend.Snapshots.Stored.TryRemove("transactions-asset-appreciation:v1:7:Bond", out _));
 
         // Re-selecting the preset two hours later keeps the day, so only the exact end tells the card to reload.
         var later = _end.AddHours(2);
         cut.Render(parameters => parameters.Add(p => p.Query, selection with { End = later }));
         cut.WaitForAssertion(() => Assert.Equal(2, requests.Count));
         Assert.Equal(later.ToString("O"), QueryHelpers.ParseQuery(requests[1].Query)["asOf"]);
-        // The same-day values stay painted while the later end refreshes.
+        // The same-day values stay painted while the later end refreshes, with or without a stored snapshot.
         Assert.Equal("+10.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim());
+        Assert.Empty(cut.FindAll("[data-testid='asset-appreciation-loading']"));
 
         releaseLater.SetResult(await Appreciation([new("PLN", 100m, 112m, 1, 0, 0)]));
         cut.WaitForAssertion(() => Assert.Equal("+12.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
