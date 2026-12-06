@@ -29,6 +29,7 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
@@ -808,6 +809,7 @@ public sealed class TransactionsPageTests
         Assert.False(olderQuery.ContainsKey("currencies"));
         Assert.False(olderQuery.ContainsKey("search"));
         Assert.False(olderQuery.ContainsKey("direction"));
+        Assert.False(olderQuery.ContainsKey("labels"));
         Assert.Equal(0, handler.ExistsRequests);
 
         cut.Find("[data-testid='transactions-show-older']").Click();
@@ -829,6 +831,7 @@ public sealed class TransactionsPageTests
     [InlineData("?search=rent")]
     [InlineData("?direction=in")]
     [InlineData("?direction=out")]
+    [InlineData("?label=Rent")]
     public async Task EmptyRangeWithAnExplicitRangeOrFilter_DoesNotLookForOlderEntries(string query)
     {
         using var handler = new PageHandler((_, _) => Respond(Page([], null)),
@@ -869,6 +872,67 @@ public sealed class TransactionsPageTests
             cut.Find("[data-testid='transactions-show-older']").TextContent.Trim()));
         Assert.Equal(3, handler.Requests.Count);
         Assert.Equal(2, handler.OlderRequests.Count);
+    }
+
+    [Fact]
+    public async Task PickingLabelOnEmptyDefaultRange_HidesShowOlderEntriesWithoutProbing_AndClearingFiltersRestoresIt()
+    {
+        var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
+        var older = Entry(1, olderDay.AddHours(9));
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Respond(Page([older], null)),
+            labels: ["Rent"]);
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
+
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+        await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(TransactionLogFilter.None with { Labels = ["Rent"] }));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-clear-filters']")));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(["Rent"], QueryHelpers.ParseQuery(handler.Requests[1].Query)["labels"].ToArray());
+        Assert.Single(handler.OlderRequests);
+
+        cut.Find("[data-testid='transactions-clear-filters']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal($"Show from {DateFormatter.Format(olderDay)}",
+            cut.Find("[data-testid='transactions-show-older']").TextContent.Trim()));
+        Assert.Empty(toolbar.Instance.Filter.Labels);
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.False(QueryHelpers.ParseQuery(handler.Requests[2].Query).ContainsKey("labels"));
+        Assert.Equal(2, handler.OlderRequests.Count);
+        Assert.False(QueryHelpers.ParseQuery(handler.OlderRequests[1].Query).ContainsKey("labels"));
+    }
+
+    [Fact]
+    public async Task QueryStringLabelOnEmptyDefaultRange_SkipsOlderEntriesLookup_AndClearingFiltersOffersShowOlderEntries()
+    {
+        var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
+        var older = Entry(1, olderDay.AddHours(9));
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Respond(Page([older], null)),
+            labels: ["Rent"]);
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?label=Rent");
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-clear-filters']")));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+        Assert.Single(handler.Requests);
+        Assert.Equal(["Rent"], QueryHelpers.ParseQuery(handler.Requests[0].Query)["labels"].ToArray());
+        Assert.Empty(handler.OlderRequests);
+
+        cut.Find("[data-testid='transactions-clear-filters']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal($"Show from {DateFormatter.Format(olderDay)}",
+            cut.Find("[data-testid='transactions-show-older']").TextContent.Trim()));
+        Assert.Empty(cut.FindComponent<TransactionLogToolbar>().Instance.Filter.Labels);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.False(QueryHelpers.ParseQuery(handler.Requests[1].Query).ContainsKey("labels"));
+        var probeQuery = QueryHelpers.ParseQuery(Assert.Single(handler.OlderRequests).Query);
+        Assert.False(probeQuery.ContainsKey("labels"));
     }
 
     [Theory]
@@ -1353,8 +1417,9 @@ public sealed class TransactionsPageTests
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(2, handler.Requests.Count);
         Assert.Equal(1, published);
-        // Deleting the last trade of a currency must drop it from the filter options.
+        // Deleting the last trade of a currency or label must drop it from the filter options.
         cut.WaitForAssertion(() => Assert.Equal(2, handler.CurrencyRequests.Count));
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.LabelRequests.Count));
     }
 
     [Fact]
@@ -1456,6 +1521,7 @@ public sealed class TransactionsPageTests
         Assert.Single(formsHandler.Requests, r => r.Method == HttpMethod.Put && r.PathAndQuery == "/api/dividends/4");
         Assert.Equal(1, published);
         Assert.Empty(cut.FindComponents<DividendPaymentForm>());
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.LabelRequests.Count));
     }
 
     [Theory]
@@ -1769,6 +1835,179 @@ public sealed class TransactionsPageTests
         Assert.Empty(cut.FindAll("[data-testid='transactions-clear-filters']"));
     }
 
+    [Fact]
+    public async Task QueryString_Label_FiltersTheFirstPageByThoseLabels()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(5, _oct15)], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?label=Groceries&label=%20rent%20&label=GROCERIES&label=");
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        Assert.Equal(["Groceries", "rent"], QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query)["labels"].ToArray());
+        Assert.Equal(["Groceries", "rent"], cut.FindComponent<TransactionLogToolbar>().Instance.Filter.Labels);
+    }
+
+    [Fact]
+    public async Task OffersTheLabelsOfTheUsersOwnEntries_NotTheSharedCatalog()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)), labels: ["Groceries", "Rent"]);
+        var forms = RecordingHttpHandler.ForEntryForms(labels: [new FinancialLabel { Id = 9, Name = "Someone else's label" }]);
+        await using var context = CreateContext(handler, formsHandler: forms);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Equal(["Groceries", "Rent"], cut.FindComponent<TransactionLogToolbar>().Instance.Labels));
+        Assert.Equal("/api/TransactionLog/Labels/7", Assert.Single(handler.LabelRequests).AbsolutePath);
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-label-filter']"));
+        Assert.DoesNotContain(forms.Requests, request => request.PathAndQuery.Contains("FinancialLabel"));
+    }
+
+    [Fact]
+    public async Task AnOlderLabelListArrivingLast_DoesNotReplaceTheNewerOne()
+    {
+        var first = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)), respondLabels: count => count == 1
+            ? first.Task
+            : Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new List<string> { "New" }) }));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(handler.LabelRequests));
+
+        await cut.InvokeAsync(() => context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync());
+        cut.WaitForAssertion(() => Assert.Equal(["New"], cut.FindComponent<TransactionLogToolbar>().Instance.Labels));
+        first.SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new List<string> { "Old" }) });
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal(["New"], cut.FindComponent<TransactionLogToolbar>().Instance.Labels);
+    }
+
+    [Fact]
+    public async Task QueryString_Label_IsCappedAtTheEndpointLimit()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(5, _oct15)], null)));
+        await using var context = CreateContext(handler);
+        var labels = string.Join("&", Enumerable.Range(0, TransactionLogQuery.MaxLabels + 20).Select(i => $"label=L{i}"));
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?" + labels);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests));
+        Assert.Equal(TransactionLogQuery.MaxLabels, QueryHelpers.ParseQuery(handler.Requests[0].Query)["labels"].Count);
+    }
+
+    [Fact]
+    public async Task FailingToLoadLabels_StillLoadsTheTransactions_AndHidesTheLabelFilter()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        Assert.Empty(cut.FindComponent<TransactionLogToolbar>().Instance.Labels);
+        Assert.Empty(cut.FindAll("[data-testid='transactions-label-filter']"));
+    }
+
+    [Fact]
+    public async Task PickingALabel_ReloadsFromTheFirstPage_AndClearFiltersResetsIt()
+    {
+        using var handler = new PageHandler((count, _) => Respond(count == 2 ? Page([], null) : Page([Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests));
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+
+        await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(TransactionLogFilter.None with { Labels = ["Groceries"] }));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-clear-filters']")));
+        Assert.Contains("No transactions match the selected filters", cut.Find("[data-testid='transactions-empty']").TextContent);
+        Assert.Equal(["Groceries"], QueryHelpers.ParseQuery(handler.Requests[1].Query)["labels"].ToArray());
+
+        cut.Find("[data-testid='transactions-clear-filters']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(3, handler.Requests.Count));
+        Assert.False(QueryHelpers.ParseQuery(handler.Requests[2].Query).ContainsKey("labels"));
+        Assert.Empty(toolbar.Instance.Filter.Labels);
+    }
+
+    [Fact]
+    public async Task RepeatVisit_PaintsStoredPageForTheSameLabelSet_AndNeverForAnother()
+    {
+        var snapshots = new JsonSnapshotService();
+        using (var firstHandler = new PageHandler((_, _) => Respond(Page([Entry(5, _oct15)], null)), labels: ["Groceries", "Rent"]))
+        await using (var firstContext = CreateContext(firstHandler, snapshots: snapshots))
+        {
+            firstContext.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?label=Groceries&label=Rent");
+            var firstCut = firstContext.Render<TransactionsPage>();
+            firstCut.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
+        }
+
+        // Same labels in different case and order: paints the stored page immediately alongside label-list loading.
+        var samePending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var sameHandler = new PageHandler((_, _) => samePending.Task, labels: ["Groceries", "Rent"]))
+        await using (var sameContext = CreateContext(sameHandler, snapshots: snapshots))
+        {
+            sameContext.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?label=rent&label=GROCERIES");
+            var sameCut = sameContext.Render<TransactionsPage>();
+
+            Assert.Equal([5L], EntryIds(sameCut));
+            Assert.Empty(sameCut.FindAll("[data-testid='transactions-loading']"));
+            sameCut.WaitForAssertion(() => Assert.Equal(["Groceries", "Rent"], sameCut.FindComponent<TransactionLogToolbar>().Instance.Labels));
+            samePending.SetResult(JsonResponse(Page([Entry(6, _oct15), Entry(5, _oct15)], null)));
+            sameCut.WaitForAssertion(() => Assert.Equal([6L, 5L], EntryIds(sameCut)));
+        }
+
+        // A different label selection must not paint the stored page.
+        var otherPending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var otherHandler = new PageHandler((_, _) => otherPending.Task, labels: ["Groceries", "Rent"]))
+        await using (var otherContext = CreateContext(otherHandler, snapshots: snapshots))
+        {
+            otherContext.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?label=Groceries");
+            var otherCut = otherContext.Render<TransactionsPage>();
+
+            Assert.Empty(otherCut.FindAll("[data-testid='transaction-history-row']"));
+            Assert.NotEmpty(otherCut.FindAll("[data-testid='transactions-loading']"));
+            otherPending.SetResult(JsonResponse(Page([Entry(9, _oct15)], null)));
+            otherCut.WaitForAssertion(() => Assert.Equal([9L], EntryIds(otherCut)));
+        }
+
+        // An unfiltered visit must not paint the label-filtered snapshot either.
+        var plainPending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var plainHandler = new PageHandler((_, _) => plainPending.Task, labels: ["Groceries", "Rent"]);
+        await using var plainContext = CreateContext(plainHandler, snapshots: snapshots);
+        var plainCut = plainContext.Render<TransactionsPage>();
+
+        Assert.Empty(plainCut.FindAll("[data-testid='transaction-history-row']"));
+        Assert.NotEmpty(plainCut.FindAll("[data-testid='transactions-loading']"));
+        plainPending.SetResult(JsonResponse(Page([Entry(10, _oct15)], null)));
+        plainCut.WaitForAssertion(() => Assert.Equal([10L], EntryIds(plainCut)));
+    }
+
+    [Fact]
+    public async Task LoadMore_WithActiveDirectionAndLabelFilter_ForwardsBothOnTheNextPageRequest()
+    {
+        var cursor = new TransactionLogCursor(_oct14, TransactionKind.Cash, 3);
+        using var handler = new PageHandler((count, _) => Respond(count == 1
+            ? Page([Entry(5, _oct15), Entry(3, _oct14)], cursor)
+            : Page([Entry(2, _oct14)], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?direction=in&label=Groceries");
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+        Assert.Equal(TransactionFlow.In, toolbar.Instance.Filter.Direction);
+        Assert.Equal(["Groceries"], toolbar.Instance.Filter.Labels);
+
+        await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-load-more']").Click());
+
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        var nextQuery = QueryHelpers.ParseQuery(handler.Requests[1].Query);
+        Assert.Equal("In", nextQuery["direction"].ToString());
+        Assert.Equal(["Groceries"], nextQuery["labels"].ToArray());
+    }
+
     private static TransactionLogItemDto Entry(long id, DateTime date, TransactionKind type = TransactionKind.Cash, int? accountId = 10)
     {
         var valueChange = id % 2 == 0 ? 25m : -12.5m;
@@ -1850,13 +2089,16 @@ public sealed class TransactionsPageTests
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
     }
 
-    // Regular feed pages go to `respond`. The older-entry probe and other requests have their own fixtures and counts.
+    // Feed requests go to `respond`; the older-entry probe and the currency/label-options requests are answered from
+    // their own fixtures (unavailable when null) and recorded apart, so request counts and indexes only ever describe the feed.
     private sealed class PageHandler(Func<int, Uri, Task<HttpResponseMessage>> respond, IReadOnlyList<string>? currencies = null,
-        bool ownerHasTransactions = true, Func<Task<HttpResponseMessage>>? olderEntries = null) : HttpMessageHandler
+        bool ownerHasTransactions = true, Func<Task<HttpResponseMessage>>? olderEntries = null,
+        IReadOnlyList<string>? labels = null, Func<int, Task<HttpResponseMessage>>? respondLabels = null) : HttpMessageHandler
     {
         private readonly List<Uri> _requests = [];
         private readonly List<Uri> _currencyRequests = [];
         private readonly List<Uri> _olderRequests = [];
+        private readonly List<Uri> _labelRequests = [];
 
         public int ExistsRequests { get; private set; }
 
@@ -1866,6 +2108,15 @@ public sealed class TransactionsPageTests
             {
                 lock (_requests)
                     return [.. _olderRequests];
+            }
+        }
+
+        public IReadOnlyList<Uri> LabelRequests
+        {
+            get
+            {
+                lock (_requests)
+                    return [.. _labelRequests];
             }
         }
 
@@ -1909,6 +2160,15 @@ public sealed class TransactionsPageTests
                     return Task.FromResult(currencies is null
                         ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                         : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(currencies) });
+                }
+                if (request.RequestUri!.AbsolutePath.Contains("/TransactionLog/Labels/", StringComparison.Ordinal))
+                {
+                    _labelRequests.Add(request.RequestUri);
+                    if (respondLabels is not null)
+                        return respondLabels(_labelRequests.Count);
+                    return Task.FromResult(labels is null
+                        ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                        : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(labels) });
                 }
                 _requests.Add(request.RequestUri!);
                 count = _requests.Count;

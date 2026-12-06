@@ -204,6 +204,45 @@ public sealed class TransactionsSnapshotStoreTests
     }
 
     [Fact]
+    public async Task Scope_IncludesLabels_IgnoringCaseOrderAndWhitespace_AndKeepingEmptyUnchanged()
+    {
+        // No labels, empty, or whitespace-only keeps the existing scope string unchanged.
+        Assert.Equal(_scope, TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, labels: []));
+        Assert.Equal(_scope, TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, labels: [" ", ""]));
+
+        var scope = TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, labels: [" rent ", "Groceries", "GROCERIES"]);
+        var sameScope = TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, labels: ["groceries", "Rent"]);
+        var otherScope = TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, labels: ["Groceries"]);
+
+        Assert.Equal("range=3M;kinds=;currencies=;labels=GROCERIES,RENT;search=", scope);
+        Assert.Equal(scope, sameScope);
+        Assert.NotEqual(_scope, scope);
+        Assert.NotEqual(scope, otherScope);
+        // Delimiters inside a label name cannot collide with separate labels or with the search text.
+        Assert.NotEqual(
+            TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, labels: ["a,b"]),
+            TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, labels: ["a", "b"]));
+        Assert.NotEqual(
+            TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, labels: ["a;search=b"]),
+            TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], "b", labels: ["a"]));
+
+        // A snapshot saved under one label set paints under the same set (any case/order), but never under another or none.
+        await Run(7, scope, Model());
+        var paintedUnderSame = false;
+        await Run(7, sameScope, Model(), onPainted: _ => paintedUnderSame = true);
+        Assert.True(paintedUnderSame);
+
+        var paintedUnderOther = false;
+        await Run(7, otherScope, Model(), onPainted: _ => paintedUnderOther = true);
+        Assert.False(paintedUnderOther);
+
+        await Run(7, scope, Model());
+        var paintedUnderNone = false;
+        await Run(7, _scope, Model(), onPainted: _ => paintedUnderNone = true);
+        Assert.False(paintedUnderNone);
+    }
+
+    [Fact]
     public async Task Scope_DiffersByDirection_AndKeepsAllUnchanged()
     {
         var allScope = TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, direction: null);
@@ -226,6 +265,33 @@ public sealed class TransactionsSnapshotStoreTests
 
         Assert.False(paintedUnderOut);
         Assert.False(paintedUnderAll);
+    }
+
+    [Fact]
+    public async Task Scope_CombinesDirectionAndLabels_InDeterministicOrder()
+    {
+        var inWithLabels = TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], "shop",
+            direction: TransactionFlow.In, labels: [" rent ", "Groceries"]);
+        var outWithLabels = TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], "shop",
+            direction: TransactionFlow.Out, labels: ["groceries", "Rent"]);
+        var inWithoutLabels = TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], "shop",
+            direction: TransactionFlow.In);
+        var allWithLabels = TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], "shop",
+            labels: ["Groceries", "Rent"]);
+
+        Assert.Equal("range=3M;kinds=;currencies=;direction=In;labels=GROCERIES,RENT;search=shop", inWithLabels);
+        Assert.Equal("range=3M;kinds=;currencies=;direction=Out;labels=GROCERIES,RENT;search=shop", outWithLabels);
+        Assert.NotEqual(inWithLabels, outWithLabels);
+        Assert.NotEqual(inWithLabels, inWithoutLabels);
+        Assert.NotEqual(inWithLabels, allWithLabels);
+
+        await Run(7, inWithLabels, Model());
+        var paintedUnderOut = false;
+        var paintedUnderNoLabels = false;
+        await Run(7, outWithLabels, Model(), onPainted: _ => paintedUnderOut = true);
+        await Run(7, inWithoutLabels, Model(), onPainted: _ => paintedUnderNoLabels = true);
+        Assert.False(paintedUnderOut);
+        Assert.False(paintedUnderNoLabels);
     }
 
     private TransactionsSnapshotStore NewSession() =>

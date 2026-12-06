@@ -11,6 +11,53 @@
                        title="@(_isSearchExpanded ? "Hide search" : "Search transactions")"
                        aria-expanded="@(_isSearchExpanded ? "true" : "false")" aria-controls="@_searchPanelId" />
 
+        @if (LabelOptions.Count > 0)
+        {
+            @* Icon only, badged with the number of selected labels; the checkboxes keep the menu open until Done. *@
+            <div class="fm-txlog-label-filter" data-testid="transactions-label-filter">
+                <MudMenu @ref="_labelMenu" Dense="true" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft">
+                    <ActivatorContent>
+                        <MudBadge Content="@Filter.Labels.Count" Color="Color.Primary" Overlap="true" Bordered="true"
+                                  Visible="@(Filter.Labels.Count > 0)" data-testid="transactions-label-filter-badge">
+                            <MudIconButton Icon="@Icons.Material.Filled.FilterList" Size="Size.Small" Class="fm-toolbar-search-button"
+                                           Color="@(Filter.Labels.Count > 0 ? Color.Primary : Color.Default)"
+                                           OnClick="ToggleLabelMenu" aria-label="@LabelButtonText" title="@LabelButtonText"
+                                           aria-haspopup="menu" />
+                        </MudBadge>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <MudText Typo="Typo.overline" Class="px-4 pt-2 pb-1" Style="display:block">Filter by label</MudText>
+                        @if (IsAtLabelLimit)
+                        {
+                            <MudText Typo="Typo.caption" Class="px-4 pb-1 mud-text-secondary" Style="display:block"
+                                     data-testid="transactions-label-limit">Up to @TransactionLogQuery.MaxLabels labels at once</MudText>
+                        }
+                        <div class="fm-txlog-label-options">
+                            @foreach (var label in LabelOptions)
+                            {
+                                <MudMenuItem OnClick="@(() => ToggleLabel(label))" AutoClose="false" Style="padding: 2px 16px 2px 4px;"
+                                             Disabled="@(IsAtLabelLimit && !IsLabelSelected(label))" data-testid="transactions-label-option">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                        @* The checkbox only shows the state; its click must reach the menu item, which does the toggling. *@
+                                        <MudCheckBox Value="@IsLabelSelected(label)" T="bool" Dense="true" ReadOnly="true" StopClickPropagation="false"
+                                                     Color="Color.Primary" />
+                                        <MudText Typo="Typo.body2">@label</MudText>
+                                    </MudStack>
+                                </MudMenuItem>
+                            }
+                        </div>
+                        <MudDivider />
+                        <div class="d-flex justify-space-between px-2 py-1" style="gap: 8px;">
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="@(Filter.Labels.Count == 0)"
+                                       OnClick="ClearLabels" data-testid="transactions-label-clear">Clear all</MudButton>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="CloseLabelMenu"
+                                       data-testid="transactions-label-done">Done</MudButton>
+                        </div>
+                    </ChildContent>
+                </MudMenu>
+            </div>
+        }
+
         <MudMenu @ref="_rangeMenu" Dense="true" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft"
                  Style="flex-shrink: 0;">
             <ActivatorContent>
@@ -89,7 +136,7 @@
     <MudCollapse Expanded="_isSearchExpanded">
         <div id="@_searchPanelId" class="pt-2">
             <MudTextField @ref="_searchField" T="string" Value="SearchText" ValueChanged="OnSearchChanged"
-                          Placeholder="Search descriptions, bonds, investments…" Adornment="Adornment.Start"
+                          Placeholder="Search descriptions, labels, bonds, investments…" Adornment="Adornment.Start"
                           AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate
                           DebounceInterval="150" Clearable OnKeyDown="OnSearchKeyDown" FullWidth="true"
                           aria-label="Search transactions" />

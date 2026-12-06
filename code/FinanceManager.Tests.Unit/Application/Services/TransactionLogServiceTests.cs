@@ -205,6 +205,19 @@ public class TransactionLogServiceTests
     }
 
     [Fact]
+    public async Task GetLabelNames_MergesTheStreams_TrimmedDistinctIgnoringCaseAndSorted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sequence = new MockSequence();
+        _cash.InSequence(sequence).Setup(r => r.GetLabelNames(_guestId, ct)).ReturnsAsync(["Rent", "groceries", " "]);
+        _bonds.InSequence(sequence).Setup(r => r.GetLabelNames(_guestId, ct)).ReturnsAsync(["Groceries"]);
+        _trades.InSequence(sequence).Setup(r => r.GetLabelNamesByUser(_guestId, ct)).ReturnsAsync([" Long term ", "RENT"]);
+
+        Assert.Equal(["groceries", "Long term", "Rent"], await Service.GetLabelNames(_guestId, ct));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Service.GetLabelNames(0, ct));
+    }
+
+    [Fact]
     public async Task FilteredCursorWalkReadsEveryPageOnce()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -267,6 +280,50 @@ public class TransactionLogServiceTests
     }
 
     [Fact]
+    public async Task LabelFilterIsPassedToEverySelectedReader()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string[] labels = ["Groceries", "rent"];
+        _cash.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == labels && q.Search == "shop"), ct))
+            .ReturnsAsync([new(2, _day, -5, "shop", 0, "PLN", null, [new FinancialLabel { Name = "Groceries" }])]);
+        _bonds.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == labels && q.Search == "shop"), ct))
+            .ReturnsAsync([]);
+        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == labels && q.Search == "shop"), ct))
+            .ReturnsAsync([new InvestmentTransaction(1) { PostingDate = _day }]);
+        _dividends.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == labels && q.Search == "shop"), ct))
+            .ReturnsAsync([]);
+
+        var page = await Service.GetItemsPage(_guestId, new(_day, _day.AddDays(1), Search: "shop", Labels: labels), ct);
+
+        Assert.Equal(2, page.Items.Count);
+        Assert.IsType<CurrencyTransactionLogItem>(page.Items[0]);
+        Assert.IsType<InvestmentTransactionLogItem>(page.Items[1]);
+        _cash.VerifyAll();
+        _bonds.VerifyAll();
+        _trades.VerifyAll();
+        _dividends.VerifyAll();
+    }
+
+    [Fact]
+    public async Task CompactFeedPassesNoLabelFilter()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _cash.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == null), ct)).ReturnsAsync([]);
+        _bonds.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == null), ct)).ReturnsAsync([]);
+        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == null), ct)).ReturnsAsync([]);
+        _dividends.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == null), ct)).ReturnsAsync([]);
+
+        Assert.Empty(await Service.GetLastTransactions(_guestId, 5, ct));
+    }
+
+    [Theory]
+    [InlineData(null, new string[0])]
+    [InlineData(new string[0], new string[0])]
+    [InlineData(new[] { " Groceries ", "groceries", "GROCERIES", "  ", "", "Żywność" }, new[] { "GROCERIES", "ŻYWNOŚĆ" })]
+    public void NormalizedLabels_TrimsUpperCasesAndDeduplicates(string[]? labels, string[] expected) =>
+        Assert.Equal(expected, new OwnerHistoryQuery(null, null, 1, Labels: labels).NormalizedLabels());
+
+    [Fact]
     public async Task ItemsPage_AttachesLedgerTotalsToThePageRowsOnly()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -309,6 +366,30 @@ public class TransactionLogServiceTests
 
         Assert.Equal([75m, 70m], page.Items.OfType<CurrencyTransactionLogItem>().Select(item => item.BalanceAfter));
         Assert.Equal(payout, Assert.Single(page.Items.OfType<DividendTransactionLogItem>()).Payment);
+    }
+
+    // A label filter narrows the listed rows only: the balance after each row still counts every entry of its currency.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ItemsPage_LabelFilterLeavesTotalsOnTheWholeLedger(bool withSearch)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // Entries 1-3 in PLN (id 1, without the label, filtered out of the page), 4 in another currency, ties ordered by id.
+        var ledger = new InMemoryOwnerLedger().Add(0, _day, 100).Add(0, _day.AddHours(1), -30).Add(0, _day.AddHours(1), 5).Add(1, _day, 1000);
+        _bonds.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
+        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
+        _dividends.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
+        var cash = new Mock<ICashTransactionReader>(MockBehavior.Strict);
+        cash.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([
+            new(3, _day.AddHours(1), 5, "x", 0, "PLN", null, []), new(2, _day.AddHours(1), -30, "x", 0, "PLN", null, [])]);
+        cash.Setup(r => r.GetBalancesAfter(_guestId, It.IsAny<IReadOnlyCollection<long>>(), ct))
+            .Returns((int userId, IReadOnlyCollection<long> ids, CancellationToken token) => ledger.GetBalancesAfter(userId, ids, token));
+
+        var page = await new TransactionLogService(cash.Object, _bonds.Object, _trades.Object, _dividends.Object)
+            .GetItemsPage(_guestId, new(_day, _day.AddDays(1), Search: withSearch ? "x" : null, Labels: ["Groceries"]) { IncludeRunningTotals = true }, ct);
+
+        Assert.Equal([75m, 70m], page.Items.Cast<CurrencyTransactionLogItem>().Select(item => item.BalanceAfter));
     }
 
     [Fact]
