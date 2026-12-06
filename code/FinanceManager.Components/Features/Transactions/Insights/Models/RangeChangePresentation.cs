@@ -21,7 +21,7 @@ public static class RangeChangePresentation
 
     /// <summary>A signed amount in the line's currency, or signed units for bonds, e.g. "+1,250.00 PLN", "-3 units".</summary>
     public static string FormatNet(RangeChangeLine line) => line.Kind == TransactionKind.Bond
-        ? $"{AmountSign.PrefixFor(line.Net)}{line.Net.ToString("#,0.####", CultureInfo.InvariantCulture)} units"
+        ? $"{AmountSign.PrefixFor(line.Net)}{UnitsFormatter.Format(line.Net)} units"
         : MoneyFormatter.FormatSigned(line.Net, line.Currency);
 
     /// <summary>"1 transaction", "12 transactions".</summary>
