@@ -1,6 +1,7 @@
 using FinanceManager.Application.Shared.Persistence;
 using FinanceManager.Application.TransactionRules;
 using FinanceManager.Application.TransactionRules.Services;
+using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Imports;
 using FinanceManager.Domain.Transactions.Import;
@@ -180,40 +181,47 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
             return false;
         }
 
-        var days = fileRows.GroupBy(row => row.PostingDate.Date).ToList();
-        var existingCount = 0;
-        foreach (var day in days)
-            existingCount += await currencyAccountEntryRepository
-                .GetByOwner(userId, currencyId, ImportDay.Start(day.Key), ImportDay.End(day.Key), cancellationToken)
-                .CountAsync(cancellationToken);
+        // Per day, saved rows that pair with a file row stay untouched (keeping their labels and descriptions);
+        // only saved rows missing from the file are deleted and only the file's surplus rows are inserted.
+        List<long> toDelete = [];
+        List<CurrencyEntryImport> toAdd = [];
+        foreach (var day in fileRows.GroupBy(row => row.PostingDate.Date))
+        {
+            var dayRows = day.ToList();
+            var existing = await currencyAccountEntryRepository
+                .GetByOwner(userId, currencyId, UtcDay.StartOf(day.Key), UtcDay.EndOf(day.Key), cancellationToken)
+                .ToListAsync(cancellationToken);
+            toDelete.AddRange(ImportConflictDetector.GetExistingMissingFromImports(existing, dayRows, ExistingKey, ImportKey).Select(entry => entry.EntryId));
+            toAdd.AddRange(ImportConflictDetector.GetImportsMissingFromExisting(dayRows, existing, ImportKey, ExistingKey).Select(x => x.Import));
+        }
 
-        // The plan covers what the replacement adds on top of the rows it removes.
-        var increase = fileRows.Count - existingCount;
-        if (increase > 0)
-            await importEntryLimitValidator.EnsureWithinPlanLimit(userId, increase);
+        if (toDelete.Count == 0 && toAdd.Count == 0)
+            return true;
 
-        var ruleApplication = transactionRuleService is null
+        // The plan covers what the change adds on top of the rows it removes.
+        if (toAdd.Count > toDelete.Count)
+            await importEntryLimitValidator.EnsureWithinPlanLimit(userId, toAdd.Count - toDelete.Count);
+
+        var ruleApplication = transactionRuleService is null || toAdd.Count == 0
             ? null
             : await transactionRuleService.LoadApplicationAsync(userId, cancellationToken);
-        var replacements = days.Select(day => (Day: day.Key, Entries: day.Select(row =>
+        var newEntries = toAdd.Select(row =>
         {
             var entry = NewEntry(userId, currencyId, row);
             ruleApplication?.ApplyTo(entry);
             return entry;
-        }).ToList())).ToList();
+        }).ToList();
 
         try
         {
-            // Every replaced day commits or rolls back together, so a failure never leaves a day half replaced.
+            // The deletes and inserts commit or roll back together, so a failure never leaves a day half changed.
             return await atomicOperation.ExecuteAsync(async token =>
             {
-                foreach (var (day, entries) in replacements)
-                {
-                    await currencyAccountEntryRepository.DeleteByOwner(userId, currencyId, ImportDay.Start(day), ImportDay.End(day), token);
-                    foreach (var batch in entries.Chunk(_persistenceBatchSize))
-                        if (!await currencyAccountEntryRepository.Add(batch, token))
-                            throw new InvalidOperationException($"Could not save the imported entries of {day:yyyy-MM-dd}.");
-                }
+                if (toDelete.Count != 0)
+                    await currencyAccountEntryRepository.DeleteByOwner(userId, toDelete, token);
+                foreach (var batch in newEntries.Chunk(_persistenceBatchSize))
+                    if (!await currencyAccountEntryRepository.Add(batch, token))
+                        throw new InvalidOperationException("Could not save the imported entries.");
 
                 return true;
             }, cancellationToken);

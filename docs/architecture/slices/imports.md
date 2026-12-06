@@ -16,7 +16,7 @@ flowchart LR
     CA & BO & IN --> DET["Conflict detection per group<br/>(cash day · bond definition + day · listing + trade date)"]
     DET -->|"no exact overlap in group"| NEW["Whole group → owner ledger"]
     DET -->|"any exact overlap"| REV["Group held back:<br/>unmatched incoming rows and<br/>existing rows missing from the file → review"]
-    REV -->|"cash/bonds: user picks imported side"| ADD["Replace the group with the file's rows<br/>(one atomic operation)"]
+    REV -->|"cash/bonds: user picks imported side"| ADD["Make the group match the file:<br/>keep matching rows, delete the rest,<br/>insert the surplus (one atomic operation)"]
     NEW & ADD --> INV["Invalidate owner caches ·<br/>evaluate alerts · notify page"]
 ```
 
@@ -28,7 +28,7 @@ flowchart LR
 | Execution | background job on one worker, bounded channel (256, waits when full) | inside the request | background job on one worker, one shared queue |
 | Concurrency | jobs run one at a time; conflict decisions run on the HTTP request, not the worker | per request | one queued or running job (import or resolve) per owner |
 | Progress | SignalR `/hubs/currency-import` + status poll | response body | status poll only |
-| Conflict review | `import/jobs/{id}/resolve` (one side per day; imported replaces the day) | `import/resolve` (every file row of each accepted day and definition; replaces them) | `jobs/{id}/resolve` (selected row numbers) |
+| Conflict review | `import/jobs/{id}/resolve` (one side per day; imported makes the day match the file) | `import/resolve` (every file row of each accepted day and definition; makes them match) | `jobs/{id}/resolve` (selected row numbers) |
 | Result lifetime | finished jobs kept 5 h, then removed | none | 1 h in memory |
 | Extra limits | plan entry limit on the whole file before detection (duplicates count), then on the net increase of the replaced days | plan entry limit on the whole file before detection, then on the net increase of the replaced days | plan entry limit on the file, then on the accepted batch; at most 50 distinct searched instruments |
 
@@ -48,11 +48,11 @@ flowchart TB
     HOLD --> SUR["Every unpaired incoming occurrence → review<br/>(key absent or surplus, with existing count)"]
     HOLD --> MIS["Cash/bonds: every unpaired existing row → review<br/>(no imported side; shown as 'will be removed')"]
     SUR & MIS --> DEC{"User decision for the day"}
-    DEC -->|imported side| ADD["Cash/bonds: delete the group's owner rows and insert the file's rows atomically<br/>investments: add the reviewed row"]
+    DEC -->|imported side| ADD["Cash/bonds: keep paired rows, delete unpaired existing rows<br/>and insert unpaired file rows atomically<br/>investments: add the reviewed row"]
     DEC -->|existing side| SKIP["Skip — the group stays as it is"]
 ```
 
-Existing rows in a group that do not match never block an import. But one exact overlap holds back the whole group: its other incoming rows wait for review instead of being inserted, and for cash and bonds the group's existing rows missing from the file are offered too, because keeping the imported side removes them. The cash and bond wizards present review decisions grouped by day (for bonds, across definitions); investment review accepts individual CSV row numbers.
+Existing rows in a group that do not match never block an import. But one exact overlap holds back the whole group: its other incoming rows wait for review instead of being inserted, and for cash and bonds the group's existing rows missing from the file are offered too, because keeping the imported side removes them. The cash wizard presents review decisions grouped by day and the bond wizard by (day, definition), so one bond can be imported while another bond's rows on the same day are kept; investment review accepts individual CSV row numbers.
 
 ### Cash import
 
@@ -73,7 +73,8 @@ sequenceDiagram
         W->>C: POST bonds/import/resolve (every file row of each accepted day and definition)
         C->>S: ReplaceOwnerDays
         S->>S: check plan limit for the net increase
-        S->>S: one atomic operation: delete the owner's rows of each (day, definition), insert the file rows
+        S->>S: one atomic operation per request: in each (day, definition) delete the owner's rows missing from the file, insert the file's unmatched rows
+        S->>S: invalidate the owner's cache after the commit
         S-->>C: result
         C-->>W: result — a retry gives the same rows
     end
@@ -120,9 +121,9 @@ Unlike the cash import (§6.3), investment import has no SignalR hub; the browse
 | # | Rule | Enforced in |
 | --- | --- | --- |
 | I1 | Only an exact overlap triggers review; it holds back its group (cash day, bond definition + day, listing + trade date) and offers every unpaired incoming occurrence | `CashImportService`, `BondImportService`, `InvestmentTradeImportService` over `ImportConflictDetector` |
-| I2 | Choosing the existing side changes nothing. Cash and bonds: choosing the imported side replaces the group (UTC day of the currency, or day and definition) with exactly the file's rows — owner-scoped deletes and the inserts run in one `IAtomicOperation`; investments add the reviewed rows and never delete | all three resolve paths, `ITransactionEntryRepository.DeleteByOwner` (range) |
-| I3 | Cash: decisions apply per day; a pick of neither or both sides, or both sides for one day, is `400`, an unknown job or conflict `404`, a failed save reopens the days and answers `500`, a plan-limit breach on the net increase `400` | `CashTransactionsController` resolve, `CashImportJobStore`, `CashImportService.ReplaceOwnerDays` |
-| I4 | Bonds: resolve replaces every submitted (day, definition) and checks the plan limit for the net increase, so a retry is idempotent; a group with a non-UTC row is left untouched | `BondImportService.ReplaceOwnerDays` |
+| I2 | Choosing the existing side changes nothing. Cash and bonds: choosing the imported side makes the group (UTC day of the currency, or day and definition) match the file — saved rows that pair with a file row stay untouched with their labels and descriptions, owner-scoped deletes of the unpaired saved rows and inserts of the unpaired file rows run in one `IAtomicOperation`; investments add the reviewed rows and never delete | all three resolve paths, `ITransactionEntryRepository.DeleteByOwner` (ids) |
+| I3 | Cash: decisions apply per day; a pick of neither or both sides, or both sides for one day, is `400`, an unknown job or conflict `404`, a failed save reopens every day the request resolved (on either side), puts the job back to waiting for decisions and answers `500`, a plan-limit breach on the net increase `400` | `CashTransactionsController` resolve, `CashImportJobStore`, `CashImportService.ReplaceOwnerDays` |
+| I4 | Bonds: resolve makes every submitted (day, definition) match the file and checks the plan limit for the net increase, so a retry is idempotent; a group with a non-UTC row is left untouched; the owner's cache is invalidated after the commit | `BondImportService.ReplaceOwnerDays` |
 | I5 | Investments: resolve re-reads existing counts, skips occurrences added since review, checks the plan limit for the batch and returns no further conflicts | `InvestmentTradeImportService.ResolveAsync` |
 | I6 | Job status and decisions are visible only to the job's owner: cash and investment HTTP calls answer `404` for another user's job, and the cash hub's `JoinJob` throws `HubException` | job stores, `CashImportHub`, controllers |
 | I7 | An owner has at most one queued or running investment job; the shared queue answers `QueueFull` and releases the slot | `InvestmentImportJobs` |
@@ -137,7 +138,7 @@ Unlike the cash import (§6.3), investment import has no SignalR hub; the browse
 | Shared cash queue full | Request waits for capacity before `202` |
 | Shared investment queue full | `QueueFull`; owner slot released |
 | Host restarts mid-import | Committed batches stay; job status and queued jobs are gone |
-| A cash or bond day kept as imported fails partway through its replacement | Deletes and inserts roll back together on relational providers (the in-memory provider has no transaction); cash days are reopened for retry and bond rows are reported as failed |
+| A cash or bond day kept as imported fails partway through its update | Deletes and inserts roll back together on relational providers (the in-memory provider has no transaction); cash days are reopened for retry and bond rows are reported as failed |
 | Unknown instrument in a trade row | Confirmed external instruments are added to the catalog even when incomplete; unmatched rows and external ones missing a name or ticker fail (`instrument_not_found`); a blocked security type fails with `instrument_import_failed` ([assets](assets-pricing.md#provider-symbol-resolution-during-instrument-import)) |
 | Several listings match a trade row | Row fails before duplicate review (`instrument_ambiguous`); supplying the exchange MIC or `listing:<id>` disambiguates |
 | `listing:<id>` row | Needs an active listing (`listing_not_found`) whose currency and venue match the row (`listing_mismatch`) |
@@ -157,11 +158,11 @@ Unlike the cash import (§6.3), investment import has no SignalR hub; the browse
 
 - Detection and services: `ImportConflictDetectorTests`, `CashImportServiceTests`, `BondImportServiceTests`, `InvestmentTradeImportServiceTests`.
 - Jobs: `CashImportJobStoreTests`, `CashImportBackgroundServiceTests`, `CashImportHubTests`, `InvestmentImportJobsTests`, `CashImportJobOwnershipTests`, `OwnerInvestmentImportControllerTests`.
-- Persistence batches and day replacement: `SqliteCurrencyImportBatchTests`, `SqliteBondImportBatchTests` (atomic rollback), `SqliteOwnerEntryRepositoryTests` (owner-scoped range delete).
+- Persistence batches and day replacement: `SqliteCurrencyImportBatchTests`, `SqliteBondImportBatchTests` (atomic rollback), `SqliteOwnerEntryRepositoryTests` (owner-scoped delete by ids).
 - UI: `TransactionsImportPageTests`, `CurrencyImportJobTrackerTests`, `*ConflictResolverTests`, `*ImportMapperTests`.
 
 ## Detailed rules
 
-Owner imports compare against every row the owner has in the selected currency or bond definition for the first through the last imported UTC day. Only exact matches (second precision, signed value, multiplicity) trigger a review; once a day group has one, every unpaired incoming row of that group is offered for review instead of being inserted, together with the owner's rows of the group that the file does not carry. Unrelated existing rows on a day without an exact match never block an import and are left alone. Keeping the imported side replaces the group with the file's rows in one atomic operation, so the group's balance change then matches the file; the replaced rows lose their manual labels, and transaction rules are applied to the inserted cash rows. Bond import takes rows for several definitions in one request and reviews each definition on its own; `POST .../bonds/import/resolve` takes every file row of each accepted day and definition and replaces them, so a retry gives the same result. Owner CSV exports carry the signed change and name the currency code or bond definition in the file name. `GetPostingDateRangeByOwner` returns the posting dates of the owner's oldest and newest entry of one currency or bond definition; `GET .../export/range` serves it as the shared `TransactionEntryDateRangeDto` (`204` when the owner has no entry there) so the export dialog can bound its dates and offer Export all.
+Owner imports compare against every row the owner has in the selected currency or bond definition for the first through the last imported UTC day. Only exact matches (second precision, signed value, multiplicity) trigger a review; once a day group has one, every unpaired incoming row of that group is offered for review instead of being inserted, together with the owner's rows of the group that the file does not carry. Unrelated existing rows on a day without an exact match never block an import and are left alone. Keeping the imported side makes the group match the file in one atomic operation: saved rows that pair with a file row stay untouched (their labels and descriptions survive), the other saved rows are deleted and the file's unpaired rows inserted, so the group's balance change then matches the file; transaction rules are applied to the inserted cash rows only. Bond import takes rows for several definitions in one request and reviews each definition on its own; `POST .../bonds/import/resolve` takes every file row of each accepted day and definition and makes them match, so a retry gives the same result. Owner CSV exports carry the signed change and name the currency code or bond definition in the file name. `GetPostingDateRangeByOwner` returns the posting dates of the owner's oldest and newest entry of one currency or bond definition; `GET .../export/range` serves it as the shared `TransactionEntryDateRangeDto` (`204` when the owner has no entry there) so the export dialog can bound its dates and offer Export all.
 
 [OwnerInvestmentImportController](../../../code/FinanceManager.Api/Features/Transactions/Investments/Controllers/OwnerInvestmentImportController.cs) starts and resolves owner-scoped CSV import jobs. Both phases use one bounded worker queue with at most one queued or running job per owner, restore the guest sandbox when applicable, and keep results in memory for one hour. [InvestmentTradeImportService](../../../code/FinanceManager.Application/Transactions/Investments/InvestmentTradeImportService.cs) uses the Add trade instrument search and write service, and compares occurrences by listing, date, side, quantity, unit price, currency and fee. The worker checks the full file against the entry limit and allows at most 50 distinct searched instrument identifiers before any instrument lookup; exact `listing:<id>` rows need no search and do not count. An exact match on a listing and day sends additional rows in that group to review.

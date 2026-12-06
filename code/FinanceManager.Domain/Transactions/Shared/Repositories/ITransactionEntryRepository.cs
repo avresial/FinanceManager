@@ -48,8 +48,8 @@ public interface ITransactionEntryRepository<T>
     Task<bool> DeleteByOwner(int userId, long entryId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes the owner's entries of one partition (currency or bond definition) between two timestamps (both inclusive)
-    /// and returns how many were deleted. Other owners' and other partitions' entries are never touched.
+    /// Deletes the owner's entries with these ids in one write and returns how many were deleted. Ids that are missing
+    /// or belong to someone else are skipped.
     /// </summary>
-    Task<int> DeleteByOwner(int userId, int partitionId, DateTime startDate, DateTime endDate, CancellationToken cancellationToken = default);
+    Task<int> DeleteByOwner(int userId, IReadOnlyCollection<long> entryIds, CancellationToken cancellationToken = default);
 }

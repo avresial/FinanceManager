@@ -386,7 +386,7 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
     }
 
     [Fact]
-    public async Task Import_ReportsRowsMissingFromTheFile_AndKeepingImportedReplacesOnlyThatDayAndBond()
+    public async Task Import_ReportsRowsMissingFromTheFile_AndKeepingImportedMakesOnlyThatDayAndBondMatchTheFile()
     {
         Seed();
         await SeedEntry(_owner, _bondA, _day.AddHours(8), 10m, description: "statement row");
@@ -417,18 +417,19 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
         var resolved = await resolve.Content.ReadFromJsonAsync<BondImportResult>(ct);
 
         Assert.Equal(HttpStatusCode.OK, resolve.StatusCode);
-        Assert.Equal(2, resolved!.Imported);
+        Assert.Equal(1, resolved!.Imported); // only the surplus row is new
         Db.ChangeTracker.Clear();
         var bondA = await Db.BondEntries.AsNoTracking().Where(e => e.UserId == _owner && e.BondDetailsId == _bondA)
             .OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId).ToListAsync(ct);
-        Assert.Equal(["from file", "surplus", "kept day", "kept, not in the file"], bondA.Select(e => e.Description));
+        // The saved row that matches the file stays as it was, so its own description survives.
+        Assert.Equal(["statement row", "surplus", "kept day", "kept, not in the file"], bondA.Select(e => e.Description));
         Assert.Equal(15m, bondA.Where(e => e.PostingDate.Date == _day).Sum(e => e.ValueChange)); // the day's change matches the file
         Assert.Equal(["other bond"], await Db.BondEntries.AsNoTracking().Where(e => e.BondDetailsId == _bondB).Select(e => e.Description).ToListAsync(ct));
         Assert.Equal(["other owner"], await Db.BondEntries.AsNoTracking().Where(e => e.UserId == _other).Select(e => e.Description).ToListAsync(ct));
     }
 
     [Fact]
-    public async Task Resolve_ReplacesTheDayWithTheSubmittedRows_SoARetryNeverDuplicates()
+    public async Task Resolve_MakesTheDayMatchTheSubmittedRows_SoARetryNeverDuplicates()
     {
         Seed();
         await SeedEntry(_owner, _bondA, _day.AddHours(8), 10m, description: "present");
@@ -441,11 +442,11 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
         using var retry = await Client.PostAsJsonAsync($"{_route}/import/resolve", accepted, ct);
         var retryResult = await retry.Content.ReadFromJsonAsync<BondImportResult>(ct);
 
-        Assert.Equal(3, firstResult!.Imported);
-        Assert.Equal(3, retryResult!.Imported);
+        Assert.Equal(2, firstResult!.Imported); // "present" already matches one of the rows
+        Assert.Equal(0, retryResult!.Imported);
         Db.ChangeTracker.Clear();
         var stored = await Db.BondEntries.AsNoTracking().OrderBy(e => e.EntryId).ToListAsync(ct);
-        Assert.Equal(["one", "two", "three"], stored.Select(e => e.Description));
+        Assert.Equal(["present", "two", "three"], stored.Select(e => e.Description));
         Assert.All(stored, e => Assert.Equal(_owner, e.UserId));
     }
 
@@ -455,7 +456,7 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Seed();
         await SeedEntry(_owner, _bondA, _day.AddHours(8), 10m);
         Authorize("owner", _owner, UserRole.User);
-        // Only one more entry fits: replacing the one existing row with two rows adds exactly that.
+        // Only one more entry fits: matching the one existing row and adding a second adds exactly that.
         _planVerifier.Setup(x => x.CanAddMoreEntries(It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync((int _, int count) => count <= 1);
         BondEntryImportRecordDto[] accepted = [new(_day.AddHours(8), 10m, _bondA), new(_day.AddHours(8), 10m, _bondA)];
         var ct = TestContext.Current.CancellationToken;

@@ -181,16 +181,16 @@ public class CashImportServiceTests
             .Returns(() => rows.ToAsyncEnumerable());
 
     [Fact]
-    public async Task ReplaceOwnerDays_DeletesTheOwnersCurrencyDay_ThenInsertsTheRuleAppliedFileRows_InOneAtomicOperation()
+    public async Task ReplaceOwnerDays_KeepsMatchingRows_DeletesRowsMissingFromTheFile_AndAddsTheRuleAppliedSurplus_InOneAtomicOperation()
     {
         var rules = new Mock<ITransactionRuleService>();
         rules.Setup(x => x.LoadApplicationAsync(_owner, It.IsAny<CancellationToken>())).ReturnsAsync(new TransactionRuleApplication([], []));
         SetupDayRows(_day, new CashEntry(1, _day.AddHours(8), 10m), new CashEntry(2, _day.AddHours(20), 7m));
         SetupDayRows(_day.AddDays(2));
         List<string> calls = [];
-        _mockAccountEntryRepository.Setup(x => x.DeleteByOwner(_owner, _currency, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Callback((int _, int _, DateTime start, DateTime end, CancellationToken _) => calls.Add($"delete {start:O}..{end:O}"))
-            .ReturnsAsync(2);
+        _mockAccountEntryRepository.Setup(x => x.DeleteByOwner(_owner, It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .Callback((int _, IReadOnlyCollection<long> ids, CancellationToken _) => calls.Add($"delete {string.Join(',', ids)}"))
+            .ReturnsAsync(1);
         List<CashEntry> added = [];
         _mockAccountEntryRepository.Setup(x => x.Add(It.IsAny<IEnumerable<CashEntry>>(), It.IsAny<CancellationToken>()))
             .Callback((IEnumerable<CashEntry> entries, CancellationToken _) => { calls.Add("add"); added.AddRange(entries); })
@@ -204,16 +204,25 @@ public class CashImportServiceTests
 
         Assert.True(await OwnerService(rules).ReplaceOwnerDays(_owner, _currency, fileRows, TestContext.Current.CancellationToken));
 
+        // Row 1 pairs with "paired" and stays as it is (its labels and description survive); row 2 is not in the file.
         Assert.Equal(1, _atomicOperation.Calls);
-        Assert.Equal(
-        [
-            $"delete {_day:O}..{_day.AddDays(1).AddTicks(-1):O}", "add",
-            $"delete {_day.AddDays(2):O}..{_day.AddDays(3).AddTicks(-1):O}", "add",
-        ], calls);
-        Assert.Equal(["paired", "surplus", "another day"], added.Select(e => e.Description));
+        Assert.Equal(["delete 2", "add"], calls);
+        Assert.Equal(["surplus", "another day"], added.Select(e => e.Description));
         Assert.All(added, e => Assert.True(e.UserId == _owner && e.CurrencyId == _currency));
-        _mockAccountEntryRepository.Verify(x => x.DeleteByOwner(It.Is<int>(user => user != _owner), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockAccountEntryRepository.Verify(x => x.DeleteByOwner(It.Is<int>(user => user != _owner), It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Never);
         rules.Verify(x => x.LoadApplicationAsync(_owner, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ReplaceOwnerDays_WhenTheDayAlreadyMatchesTheFile_WritesNothing()
+    {
+        SetupDayRows(_day, new CashEntry(1, _day.AddHours(8), 10m));
+
+        Assert.True(await OwnerService().ReplaceOwnerDays(_owner, _currency, [new(_day.AddHours(8), 10m, null, "same")], TestContext.Current.CancellationToken));
+
+        Assert.Equal(0, _atomicOperation.Calls);
+        _mockAccountEntryRepository.Verify(x => x.DeleteByOwner(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockAccountEntryRepository.Verify(x => x.Add(It.IsAny<IEnumerable<CashEntry>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -246,6 +255,6 @@ public class CashImportServiceTests
         _mockAccountEntryRepository.Invocations.Clear();
         Assert.False(await service.ReplaceOwnerDays(_owner, _currency,
             [new(DateTime.SpecifyKind(_day.AddHours(8), DateTimeKind.Unspecified), 4m)], TestContext.Current.CancellationToken));
-        _mockAccountEntryRepository.Verify(x => x.DeleteByOwner(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockAccountEntryRepository.Verify(x => x.DeleteByOwner(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

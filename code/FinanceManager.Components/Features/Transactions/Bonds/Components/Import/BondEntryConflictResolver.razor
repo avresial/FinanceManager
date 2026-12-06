@@ -21,7 +21,8 @@ else if (_dayGroups.Any())
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
                 We found <b>@_dayGroups.Count conflict@(_dayGroups.Count == 1 ? string.Empty : "s")</b>
                 between imported and existing transactions.
-                Choose what to keep for each day: imported replaces that day's entries of the bond with the rows from the file,
+                Choose what to keep for each bond and day: imported makes that day's entries of the bond match the file
+                (matching entries stay as they are, new rows are added and entries not in the file are removed),
                 existing leaves them as they are.
             </MudText>
         </MudStack>
@@ -46,23 +47,25 @@ else if (_dayGroups.Any())
         {
             var idx = i;
             var day = _dayGroups[idx];
-            var choice = GetDayChoice(day.Date);
+            var choice = GetChoice(day.Date, day.BondDetailsId);
             var resolved = choice is not null;
             var importedSelected = choice == ResolveChoice.Imported;
             var importedDimmed = choice == ResolveChoice.Existing;
             var existingSelected = choice == ResolveChoice.Existing;
-            var existingDimmed = choice == ResolveChoice.Imported;
 
             var importedEntries = day.Conflicts
                 .Where(c => c.ImportEntry is not null)
                 .Select(c => c.ImportEntry!)
                 .ToList();
             var (existingRows, surplusSummary) = GetExistingDisplay(day);
+            // When imported is picked, rows that will be removed stay at full contrast; only the rows that stay are dimmed.
+            var hasRowsToRemove = existingRows.Any(row => row.NotInFile);
+            var existingDimmed = importedSelected && !hasRowsToRemove;
 
             <MudStack Spacing="2">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mud-width-full">
                     <MudText Typo="Typo.overline" Class="mud-text-secondary">
-                        Conflict @(idx + 1) · @DateFormatter.Format(day.Date)
+                        Conflict @(idx + 1) · @DateFormatter.Format(day.Date) · @GetBondName(day.BondDetailsId)
                     </MudText>
                     <MudSpacer />
                     @if (resolved)
@@ -77,7 +80,7 @@ else if (_dayGroups.Any())
                     <MudPaper Outlined="true" Elevation="0"
                               Class="@($"pa-4 cursor-pointer{(importedSelected ? " mud-border-primary" : string.Empty)}")"
                               Style="@(importedDimmed ? "opacity:0.55;" : null)"
-                              @onclick="@(() => PickDay(day.Date, ResolveChoice.Imported))">
+                              @onclick="@(() => Pick(day.Date, day.BondDetailsId, ResolveChoice.Imported))">
                         <MudStack Spacing="3">
                             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2" Class="mud-width-full">
                                 <MudText Typo="Typo.overline"><b>IMPORTED</b></MudText>
@@ -123,7 +126,7 @@ else if (_dayGroups.Any())
                     <MudPaper Outlined="true" Elevation="0"
                               Class="@($"pa-4 cursor-pointer{(existingSelected ? " mud-border-primary" : string.Empty)}")"
                               Style="@(existingDimmed ? "opacity:0.55;" : null)"
-                              @onclick="@(() => PickDay(day.Date, ResolveChoice.Existing))">
+                              @onclick="@(() => Pick(day.Date, day.BondDetailsId, ResolveChoice.Existing))">
                         <MudStack Spacing="3">
                             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2" Class="mud-width-full">
                                 <MudText Typo="Typo.overline"><b>EXISTING</b></MudText>
@@ -155,7 +158,7 @@ else if (_dayGroups.Any())
                                     <tbody>
                                         @foreach (var row in existingRows)
                                         {
-                                            <tr>
+                                            <tr style="@(importedSelected && hasRowsToRemove && !row.NotInFile ? "opacity:0.55;" : null)">
                                                 <td>@DateFormatter.Format(row.PostingDate)</td>
                                                 <td>
                                                     <MudText Inline="true" Typo="Typo.body2"
@@ -190,10 +193,11 @@ else if (_dayGroups.Any())
         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mt-1">
             <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Class="mud-text-secondary" />
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                When you're done, imported rows will replace
-                <b>@ImportedCount day@(ImportedCount == 1 ? string.Empty : "s")</b>
-                and existing data stays for
-                <b>@ExistingCount day@(ExistingCount == 1 ? string.Empty : "s")</b>.
+                When you're done,
+                <b>@ImportedCount conflict@(ImportedCount == 1 ? string.Empty : "s")</b>
+                will match the file and
+                <b>@ExistingCount</b>
+                will stay as @(ExistingCount == 1 ? "it is" : "they are").
                 @if (UnresolvedCount > 0)
                 {
                     <MudText Inline="true" Typo="Typo.caption" Color="Color.Warning">
