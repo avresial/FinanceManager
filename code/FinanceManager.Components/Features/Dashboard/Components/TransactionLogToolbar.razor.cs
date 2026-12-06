@@ -4,6 +4,7 @@ using FinanceManager.Domain.Dashboard.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
+using System.Globalization;
 
 namespace FinanceManager.Components.Features.Dashboard.Components;
 
@@ -125,4 +126,51 @@ public partial class TransactionLogToolbar : ComponentBase
 
     private Task OnCurrenciesChanged(IEnumerable<string>? selected) =>
         FilterChanged.InvokeAsync(Filter with { Currencies = [.. (selected ?? []).Distinct()] });
+
+    private MudMenu? _labelMenu;
+
+    /// <summary>The label names offered by the label filter: every label on the user's own entries, not only on the loaded rows.</summary>
+    [Parameter] public IReadOnlyList<string> Labels { get; set; } = [];
+
+    private IReadOnlyList<string> LabelOptions { get; set; } = [];
+
+    // A label selected from the URL stays listed (so it can be unticked) even when none of the user's entries carries it.
+    // Sorted by the current culture, so a Polish "Śniadanie" sits among the S names instead of after every Z.
+    protected override void OnParametersSet() =>
+        LabelOptions = [.. Labels.Concat(Filter.Labels).Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Create(CultureInfo.CurrentCulture, ignoreCase: true))];
+
+    private string LabelButtonText => Filter.Labels.Count switch
+    {
+        0 => "Filter by label",
+        1 => $"Label: {Filter.Labels[0]}",
+        var count => $"{count} labels"
+    };
+
+    private bool IsLabelSelected(string label) => Filter.Labels.Contains(label, StringComparer.OrdinalIgnoreCase);
+
+    // The feed endpoint rejects more names than this, so further labels can only be unticked until one is cleared.
+    private bool IsAtLabelLimit => Filter.Labels.Count >= TransactionLogQuery.MaxLabels;
+
+    private async Task ToggleLabelMenu(MouseEventArgs args)
+    {
+        if (_labelMenu is not null)
+            await _labelMenu.ToggleMenuAsync(args);
+    }
+
+    private Task ToggleLabel(string label)
+    {
+        if (IsLabelSelected(label))
+            return FilterChanged.InvokeAsync(Filter with { Labels = [.. Filter.Labels.Where(name => !name.Equals(label, StringComparison.OrdinalIgnoreCase))] });
+        return IsAtLabelLimit ? Task.CompletedTask : FilterChanged.InvokeAsync(Filter with { Labels = [.. Filter.Labels, label] });
+    }
+
+    private Task ClearLabels() =>
+        Filter.Labels.Count == 0 ? Task.CompletedTask : FilterChanged.InvokeAsync(Filter with { Labels = [] });
+
+    private async Task CloseLabelMenu()
+    {
+        if (_labelMenu is not null)
+            await _labelMenu.CloseMenuAsync();
+    }
 }

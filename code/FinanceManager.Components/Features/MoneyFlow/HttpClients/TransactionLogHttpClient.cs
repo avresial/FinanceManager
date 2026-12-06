@@ -22,6 +22,9 @@ public class TransactionLogHttpClient(HttpClient httpClient)
     public async Task<List<string>> GetCurrencies(int userId, CancellationToken cancellationToken = default) =>
         await httpClient.GetFromJsonAsync<List<string>>($"api/TransactionLog/Currencies/{userId}", cancellationToken) ?? [];
 
+    public async Task<List<string>> GetLabelNames(int userId, CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<List<string>>($"api/TransactionLog/Labels/{userId}", cancellationToken) ?? [];
+
     public async Task<TransactionHistoryPage> GetItemsPage(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
     {
         var page = await httpClient.GetFromJsonAsync<TransactionLogItemsPageDto>(BuildEndpoint(userId, query), cancellationToken);
@@ -67,6 +70,8 @@ public class TransactionLogHttpClient(HttpClient httpClient)
             endpoint += $"&currencies={Uri.EscapeDataString(currency)}";
         if (!string.IsNullOrWhiteSpace(query.Search))
             endpoint += $"&search={Uri.EscapeDataString(query.Search)}";
+        foreach (var label in query.Labels ?? [])
+            endpoint += $"&labels={Uri.EscapeDataString(label)}";
         return endpoint;
     }
 

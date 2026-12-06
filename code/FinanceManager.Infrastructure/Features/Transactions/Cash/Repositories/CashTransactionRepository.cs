@@ -21,6 +21,9 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         if (query.Boundary is OwnerHistoryBoundary cursor)
             entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
+        // Stored names are trimmed too: a label saved as " Rent " is offered (and selected) as "Rent".
+        if (query.NormalizedLabels() is { Count: > 0 } labelNames)
+            entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.Trim().ToUpper())));
 
         var rows = entries.Select(e => new
         {
@@ -33,7 +36,8 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         {
             var term = query.Search.Trim().ToUpperInvariant();
             rows = rows.Where(x => x.Entry.Description.ToUpper().Contains(term) ||
-                x.Entry.ContractorDetails != null && x.Entry.ContractorDetails.ToUpper().Contains(term));
+                x.Entry.ContractorDetails != null && x.Entry.ContractorDetails.ToUpper().Contains(term) ||
+                x.Entry.Labels.Any(l => l.Name.ToUpper().Contains(term)));
         }
 
         var page = await rows.OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
@@ -73,6 +77,13 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         var currencyIds = context.CurrencyEntries.Where(e => e.UserId == userId).Select(e => e.CurrencyId);
         return await context.Currencies.AsNoTracking().Where(c => currencyIds.Contains(c.Id)).Select(c => c.ShortName).Distinct().ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<string>> GetLabelNames(int userId, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        return await context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId)
+            .SelectMany(e => e.Labels).Select(l => l.Name).Distinct().ToListAsync(ct);
     }
 
     public async Task<IReadOnlyList<OwnerLedgerPosition>> GetPositions(int userId, DateTime asOf, CancellationToken ct = default)

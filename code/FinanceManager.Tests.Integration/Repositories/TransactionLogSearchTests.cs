@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
@@ -105,10 +106,70 @@ public class TransactionLogSearchTests
         Assert.Equal(new long[] { 1L }, await Page(context, "Currency", 10, null, "%_sale[one]"));
     }
 
-    private static async Task<long[]> Page(AppDbContext context, string stream, int take, long? cursor, string search)
+    // Every entry gets its own label rows: a bond entry owns its labels (one-to-many), so rows cannot be shared across
+    // streams or entries. Names repeat with different casing to prove the match is by name, case-insensitively; " Rent " is
+    // stored padded, as the label catalog accepts it, and still matches the trimmed name the filter offers.
+    [Theory]
+    [InlineData("InMemory", "Currency")]
+    [InlineData("InMemory", "Bond")]
+    [InlineData("InMemory", "Investment")]
+    [InlineData("Sqlite", "Currency")]
+    [InlineData("Sqlite", "Bond")]
+    [InlineData("Sqlite", "Investment")]
+    [InlineData("PostgreSql", "Currency")]
+    [InlineData("PostgreSql", "Bond")]
+    [InlineData("PostgreSql", "Investment")]
+    [InlineData("SqlServer", "Currency")]
+    [InlineData("SqlServer", "Bond")]
+    [InlineData("SqlServer", "Investment")]
+    public async Task LabelFilterKeepsEntriesWithAnySelectedLabel_AndSearchMatchesLabelNames(string provider, string stream)
+    {
+        await using var database = await SearchDatabase.Create(provider);
+        var context = database.Context;
+        (long Id, int UserId, string[] Labels)[] seed =
+        [
+            (1, 1, ["Groceries"]), (2, 1, [" Rent "]), (3, 1, ["GROCERIES", "Other"]), (4, 1, []), (5, 1, ["other"]), (6, 999, ["groceries"])
+        ];
+        static List<FinancialLabel> Labels(string[] names) => [.. names.Select(name => new FinancialLabel { Name = name })];
+        if (stream == "Currency")
+            context.CurrencyEntries.AddRange(seed.Select(e =>
+                new CashEntry(e.Id, _day, 1) { UserId = e.UserId, CurrencyId = 0, Description = "shop", Labels = Labels(e.Labels) }));
+        else if (stream == "Bond")
+        {
+            context.Bonds.Add(new BondDetails("Treasury", "Issuer", new(2026, 1, 1), new(2036, 1, 1), []) { Id = 1 });
+            context.BondEntries.AddRange(seed.Select(e =>
+                new BondEntry(e.Id, _day, 1, 1) { UserId = e.UserId, Description = "top-up", Labels = Labels(e.Labels) }));
+        }
+        else
+        {
+            context.AssetListings.Add(Listing(1, "ETF", "Index fund"));
+            context.InvestmentTransactions.AddRange(seed.Select(e =>
+            {
+                var trade = Trade(e.Id, e.UserId, 1);
+                trade.Labels = Labels(e.Labels);
+                return trade;
+            }));
+        }
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        context.ChangeTracker.Clear();
+
+        Assert.Equal(new long[] { 3L, 1L }, await Page(context, stream, 10, null, null, ["groceries"]));
+        Assert.Equal(new long[] { 3L, 2L, 1L }, await Page(context, stream, 10, null, null, [" RENT ", "Groceries", "groceries"]));
+        Assert.Empty(await Page(context, stream, 10, null, null, ["absent"]));
+        // The filter applies before Take and the cursor, so a page of one walks the selection without gaps.
+        Assert.Equal(new long[] { 3L }, await Page(context, stream, 1, null, null, ["Groceries"]));
+        Assert.Equal(new long[] { 1L }, await Page(context, stream, 1, 3, null, ["Groceries"]));
+        // Search matches label names on top of the stream's own fields, and combines with the label filter.
+        Assert.Equal(new long[] { 3L, 1L }, await Page(context, stream, 10, null, " rOCEr "));
+        Assert.Equal(new long[] { 3L }, await Page(context, stream, 10, null, "groc", ["Other"]));
+        Assert.Equal(new long[] { 5L, 4L, 3L, 2L, 1L }, await Page(context, stream, 10, null, null, ["  "]));
+        Assert.Empty(context.ChangeTracker.Entries());
+    }
+
+    private static async Task<long[]> Page(AppDbContext context, string stream, int take, long? cursor, string? search, string[]? labels = null)
     {
         var ct = TestContext.Current.CancellationToken;
-        var query = new OwnerHistoryQuery(_day, _day, take, cursor.HasValue ? new(_day, cursor.Value, false) : null, Search: search);
+        var query = new OwnerHistoryQuery(_day, _day, take, cursor.HasValue ? new(_day, cursor.Value, false) : null, Search: search, Labels: labels);
         return stream switch
         {
             "Currency" => [.. (await new CashTransactionRepository(context).GetHistory(1, query, ct)).Select(e => e.EntryId)],

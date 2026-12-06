@@ -230,6 +230,126 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
         Assert.Equal((3m, "Long term"), (edited.Quantity, Assert.Single(edited.Labels!).Name));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(100)]
+    public async Task LabelFilter_WalksEveryPageOfTheLabelledEntries_ForTheOwnerOnly(int pageSize)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var day = await SeedLabelsAsync(ct);
+        var client = new TransactionLogHttpClient(Client);
+        var query = new TransactionLogQuery(day, day.AddDays(1), pageSize, Labels: ["GROCERIES"]);
+
+        List<(TransactionKind Kind, long EntryId)> walked = [];
+        TransactionLogCursor? cursor = null;
+        for (var i = 0; ; i++)
+        {
+            Assert.True(i < 10, "Cursor did not advance.");
+            var page = await client.GetItemsPage(641, query with { Cursor = cursor }, ct);
+            Assert.True(page.Items.Count <= pageSize);
+            walked.AddRange(page.Items.Select(item => (item.Kind, item.EntryId)));
+            if ((cursor = page.NextCursor) is null)
+                break;
+        }
+
+        // Owner 641's cash 3 and 1, bond 2 and trade 2 carry "Groceries" in some casing; user 999's labelled entries never show.
+        Assert.Equal([(TransactionKind.Cash, 3L), (TransactionKind.Bond, 2L), (TransactionKind.Investment, 2L), (TransactionKind.Cash, 1L)], walked);
+    }
+
+    [Fact]
+    public async Task LabelFilter_CombinesWithKinds_AndSearchMatchesLabelNames()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var day = await SeedLabelsAsync(ct);
+        var client = new TransactionLogHttpClient(Client);
+        IEnumerable<(TransactionKind, long)> Keys(TransactionHistoryPage page) => page.Items.Select(item => (item.Kind, item.EntryId));
+
+        var cash = await client.GetItemsPage(641, new(day, day.AddDays(1), 100, Kinds: [TransactionKind.Cash], Labels: ["groceries", "Rent"]), ct);
+        var rent = await client.GetItemsPage(641, new(day, day.AddDays(1), 100, Search: "RENT"), ct);
+        var groceries = await client.GetItemsPage(641, new(day, day.AddDays(1), 100, Search: "groc"), ct);
+
+        Assert.Equal([(TransactionKind.Cash, 3L), (TransactionKind.Cash, 2L), (TransactionKind.Cash, 1L)], Keys(cash));
+        Assert.Equal([(TransactionKind.Cash, 2L)], Keys(rent));
+        Assert.Equal([(TransactionKind.Cash, 3L), (TransactionKind.Bond, 2L), (TransactionKind.Investment, 2L), (TransactionKind.Cash, 1L)], Keys(groceries));
+    }
+
+    [Theory]
+    [InlineData("api/TransactionLog/ItemsPage/999?start=2024-03-05&end=2024-03-06&labels=Groceries", HttpStatusCode.Forbidden)]
+    [InlineData("api/TransactionLog/ItemsPage/641?start=2024-03-05&end=2024-03-06&labels=", HttpStatusCode.BadRequest)]
+    [InlineData("api/TransactionLog/ItemsPage/641?start=2024-03-05&end=2024-03-06&labels=%20%20", HttpStatusCode.BadRequest)]
+    [InlineData("api/TransactionLog/ItemsPage/641?start=2024-03-05&end=2024-03-06&labels=Groceries&labels=rent", HttpStatusCode.OK)]
+    public async Task LabelsQuery_IsOwnerOnly_AndRejectsBlankNames(string url, HttpStatusCode expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedLabelsAsync(ct);
+
+        Assert.Equal(expected, (await Client.GetAsync(url, ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task LabelsQuery_RejectsTooManyOrTooLongNames()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedLabelsAsync(ct);
+        const string range = "api/TransactionLog/ItemsPage/641?start=2024-03-05&end=2024-03-06";
+
+        var tooMany = await Client.GetAsync(range + string.Concat(Enumerable.Range(0, 101).Select(i => $"&labels=L{i}")), ct);
+        var tooLong = await Client.GetAsync(range + "&labels=" + new string('x', 201), ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+    }
+
+    [Fact]
+    public async Task Labels_ListsTheNamesOnTheOwnersEntriesOfEveryKind_OnlyOnceIgnoringCase()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedLabelsAsync(ct);
+        var db = _database!.Context;
+        // A catalog label nobody uses, and labels only user 999 carries (cash, bond, trade), are never offered to 641.
+        var unused = new FinancialLabel { Name = "Unused" };
+        var theirs = new FinancialLabel { Name = "Their secret" };
+        db.FinancialLabels.AddRange(unused, theirs);
+        (await db.CurrencyEntries.SingleAsync(e => e.EntryId == 99, ct)).Labels.Add(theirs);
+        (await db.InvestmentTransactions.SingleAsync(t => t.EntryId == 97, ct)).Labels.Add(theirs);
+        (await db.BondEntries.SingleAsync(e => e.EntryId == 98, ct)).Labels.Add(new FinancialLabel { Name = "Their bond label" });
+        // A label only on a bond and one only on a trade prove those streams are read.
+        (await db.BondEntries.SingleAsync(e => e.EntryId == 1, ct)).Labels.Add(new FinancialLabel { Name = "Bond only" });
+        var tradeOnly = new FinancialLabel { Name = "Trade only" };
+        db.FinancialLabels.Add(tradeOnly);
+        (await db.InvestmentTransactions.SingleAsync(t => t.EntryId == 1, ct)).Labels.Add(tradeOnly);
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+
+        // "Groceries" (cash and trades) and "groceries" (bond 2) are one option.
+        var names = await new TransactionLogHttpClient(Client).GetLabelNames(641, ct);
+
+        Assert.Equal(["Bond only", "Groceries", "Rent", "Trade only"], names);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.GetAsync("api/TransactionLog/Labels/999", ct)).StatusCode);
+    }
+
+    // On top of SeedHistoryAsync: the shared catalog label "Groceries" sits on owner 641's cash 1 and 3 and trade 2 and on
+    // user 999's cash and trade; "Rent" on cash 2. A bond entry owns its label rows, so bond 2 and user 999's bond get their own.
+    private async Task<DateTime> SeedLabelsAsync(CancellationToken ct)
+    {
+        var day = await SeedHistoryAsync(ct);
+        var db = _database!.Context;
+        var groceries = new FinancialLabel { Name = "Groceries" };
+        var rent = new FinancialLabel { Name = "Rent" };
+        db.FinancialLabels.AddRange(groceries, rent);
+        foreach (var id in new long[] { 1, 3, 99 })
+            (await db.CurrencyEntries.SingleAsync(e => e.EntryId == id, ct)).Labels = [groceries];
+        (await db.CurrencyEntries.SingleAsync(e => e.EntryId == 2, ct)).Labels = [rent];
+        foreach (var id in new long[] { 2, 97 })
+            (await db.InvestmentTransactions.SingleAsync(t => t.EntryId == id, ct)).Labels = [groceries];
+        (await db.BondEntries.SingleAsync(e => e.EntryId == 2, ct)).Labels = [new FinancialLabel { Name = "groceries" }];
+        (await db.BondEntries.SingleAsync(e => e.EntryId == 98, ct)).Labels = [new FinancialLabel { Name = "Groceries" }];
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+        return day;
+    }
+
     public override void Dispose()
     {
         _database?.Dispose();

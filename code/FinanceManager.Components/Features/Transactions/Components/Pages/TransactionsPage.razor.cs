@@ -23,7 +23,7 @@ namespace FinanceManager.Components.Features.Transactions.Components.Pages;
 
 /// <summary>
 /// Every cash, bond and investment transaction of the user in one newest-first list, grouped by day. The list is read
-/// page by page through the transaction log cursor; changing the date range or the kind or currency filters starts
+/// page by page through the transaction log cursor; changing the date range or the kind, currency or label filters starts
 /// again from the newest entry of the new selection. Each entry renders with the account pages' own row
 /// (details, labels, valuation, edit and delete); a successful edit or delete reloads from the first page.
 /// </summary>
@@ -44,6 +44,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private DateTime _rangeEnd;
 
     private IReadOnlyList<string> _currencies = [];
+    private IReadOnlyList<string> _labels = [];
+    // Reloads overlap (each save starts one), so only the newest label list is shown.
+    private int _labelsGeneration;
     private TransactionLogFilter _filter = TransactionLogFilter.None;
 
     private List<TransactionHistoryItem> _entries = [];
@@ -84,6 +87,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     /// <summary><c>?currency=EUR</c> opens the list filtered to the cash transactions in that currency, the way distribution rows link to them.</summary>
     [SupplyParameterFromQuery(Name = "currency")] public string? Currency { get; set; }
 
+    /// <summary><c>?label=Groceries</c> (repeatable) opens the list filtered to the entries carrying any of those labels.</summary>
+    [SupplyParameterFromQuery(Name = "label")] public string[]? Label { get; set; }
+
     /// <summary><c>?range=</c> picks one of the toolbar's preset ranges (e.g. 1M, YTD); anything else keeps the default.</summary>
     [SupplyParameterFromQuery(Name = "range")] public string? Range { get; set; }
 
@@ -115,6 +121,13 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
         if (!string.IsNullOrWhiteSpace(Currency))
             _filter = new TransactionLogFilter([TransactionKind.Cash], [Currency.Trim().ToUpperInvariant()]);
+        if (Label is { Length: > 0 })
+            _filter = _filter with
+            {
+                // Capped like the menu, so a long link still loads instead of failing the endpoint's limit.
+                Labels = [.. Label.Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Take(TransactionLogQuery.MaxLabels)]
+            };
         ApplyRange();
         if (string.Equals(Dialog, "add-entry", StringComparison.OrdinalIgnoreCase))
         {
@@ -128,10 +141,11 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         if (_disposed) return;
 
         _userId = user?.UserId;
-        // The currency list only feeds the filter options, so it must not delay (or fail) the first page.
+        // The currency and label lists only feed the filter options, so they must not delay (or fail) the first page.
         var currenciesTask = LoadCurrenciesAsync(user?.UserId);
+        var labelsTask = LoadLabelsAsync(user?.UserId);
         await LoadAsync(reset: true);
-        await currenciesTask;
+        await Task.WhenAll(currenciesTask, labelsTask);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -168,8 +182,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private void OnTransactionsChanged() => _ = InvokeAsync(ReloadAsync);
 
-    // A save or delete can add the first or remove the last transaction of a currency, so the filter options reload with the list.
-    private Task ReloadAsync() => _disposed ? Task.CompletedTask : Task.WhenAll(LoadAsync(reset: true), LoadCurrenciesAsync(_userId));
+    // A save or delete can add the first or remove the last transaction of a currency or label, so the filter options reload with the list.
+    private Task ReloadAsync() => _disposed ? Task.CompletedTask : Task.WhenAll(LoadAsync(reset: true), LoadCurrenciesAsync(_userId), LoadLabelsAsync(_userId));
 
     private Task OnRangeChanged(string range)
     {
@@ -213,6 +227,25 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         {
             // Without the list the currency select stays hidden; the kind chips and the log itself still work.
             Logger.LogError(ex, "Failed to load the currencies for the transaction filters.");
+        }
+    }
+
+    // The label filter offers only the labels on the user's own entries: the label catalog is shared by every user.
+    private async Task LoadLabelsAsync(int? userId)
+    {
+        if (userId is not int id) return;
+        var generation = ++_labelsGeneration;
+        try
+        {
+            var labels = await TransactionLogHttpClient.GetLabelNames(id);
+            if (_disposed || generation != _labelsGeneration) return;
+            _labels = labels;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            // Without the list the label filter stays hidden (unless the URL selected labels); the log itself still works.
+            Logger.LogError(ex, "Failed to load the labels for the transaction filters.");
         }
     }
 
@@ -268,7 +301,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         {
             TransactionHistoryPage? page = null;
             if (_userId is int userId)
-                page = await TransactionLogHttpClient.GetItemsPage(userId, new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search), cts.Token);
+                page = await TransactionLogHttpClient.GetItemsPage(userId, new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search, _filter.Labels), cts.Token);
             if (_disposed || !_loadGate.IsCurrent(version)) return;
 
             if (page is not null)
