@@ -16,6 +16,16 @@
                            SearchText="@_search" SearchTextChanged="OnSearchChanged"
                            Currencies="_currencies" Filter="_filter" FilterChanged="OnFilterChanged" />
 
+    @if (_refreshFailed)
+    {
+        <MudAlert Severity="Severity.Warning" Dense Class="mb-3" data-testid="transactions-refresh-error">
+            <div class="d-flex align-center justify-space-between flex-wrap gap-2" style="width:100%">
+                <span>Couldn't refresh — showing your last visit.</span>
+                <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" OnClick="Retry">Retry</MudButton>
+            </div>
+        </MudAlert>
+    }
+
     @if (_isLoading)
     {
         @* Blank at first: the skeleton appears only when a load with nothing painted is still running after a moment. *@
@@ -112,7 +122,7 @@
             }
             @if (_nextCursor is not null)
             {
-                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Disabled="@(_isLoadingMore || _isRefreshing)"
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Disabled="@(_isLoadingMore || _isRefreshing || _refreshFailed)"
                            OnClick="LoadMore" data-testid="transactions-load-more">
                     @if (_isLoadingMore)
                     {

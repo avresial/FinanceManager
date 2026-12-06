@@ -9,6 +9,7 @@ using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Portfolio;
 using FinanceManager.Contracts.Transactions.Investments;
@@ -57,6 +58,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool _showSkeleton;
     // The first page's fresh request is still running; until it lands the cursor may be a painted snapshot's.
     private bool _isRefreshing;
+    // The refresh behind a painted page failed: the painted rows stay with a notice, and Load more stays off until a
+    // refresh succeeds, since the painted cursor may no longer match the data.
+    private bool _refreshFailed;
     private bool _isLoadingMore;
     private bool _hasError;
     private bool _loadMoreFailed;
@@ -269,6 +273,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _isLoading = true;
         _showSkeleton = false;
         _isRefreshing = true;
+        _refreshFailed = false;
         _isLoadingMore = false;
         _hasError = false;
         _loadMoreFailed = false;
@@ -293,11 +298,12 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
                 onRefreshed: ShowFirstPage);
             if (_disposed || !_loadGate.IsCurrent(version)) return;
 
-            // A failed refresh behind a painted page keeps it on screen; only an empty screen turns into the error state.
-            if (result.IsBlockingFailure)
+            // A failed refresh behind a painted page keeps it on screen under a notice; only an empty screen turns into the error state.
+            if (result.Outcome == SnapshotRefreshOutcome.Failed)
             {
                 Logger.LogError(result.Error, "Failed to load the transactions page.");
-                _hasError = true;
+                _hasError = result.IsBlockingFailure;
+                _refreshFailed = !result.IsBlockingFailure;
             }
         }
 
@@ -359,8 +365,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private async Task LoadNextPageAsync()
     {
-        // While the first page refreshes, the cursor on screen may still be a painted snapshot's, so Load more waits for the fresh one.
-        if (_disposed || _isLoadingMore || _isRefreshing || _nextCursor is not TransactionLogCursor cursor || _userId is not int userId) return;
+        // Until a refresh lands, the cursor on screen may still be a painted snapshot's, so Load more waits for the fresh one.
+        if (_disposed || _isLoadingMore || _isRefreshing || _refreshFailed || _nextCursor is not TransactionLogCursor cursor || _userId is not int userId) return;
         var (cts, version) = BeginLoad();
 
         _isLoadingMore = true;

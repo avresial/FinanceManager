@@ -5,8 +5,11 @@ using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Shared.Services;
 
@@ -17,7 +20,9 @@ public sealed class TransactionsSnapshotStoreTests
     private static readonly DateTime _oct15 = new(2026, 10, 15, 9, 30, 0, DateTimeKind.Utc);
 
     private readonly JsonSnapshotService _snapshots = new();
-    private readonly TransactionDataSynchronizationService _synchronization = new();
+    private readonly TransactionsSnapshotStore _store;
+
+    public TransactionsSnapshotStoreTests() => _store = NewSession();
 
     [Fact]
     public async Task FirstPage_IsStoredUnderOneKeyPerUser_AndPaintedWhole_OnTheNextRun()
@@ -66,7 +71,7 @@ public sealed class TransactionsSnapshotStoreTests
     public async Task SnapshotSavedBeforeTheUsersOwnChange_IsNotPainted_AndTheFreshPageReplacesIt()
     {
         await Run(7, _scope, Model());
-        await _synchronization.NotifyTransactionsChangedAsync();
+        await new TransactionDataSynchronizationService([_store]).NotifyTransactionsChangedAsync();
 
         var painted = false;
         var missing = false;
@@ -77,6 +82,54 @@ public sealed class TransactionsSnapshotStoreTests
         Assert.True(missing);
         Assert.Equal(SnapshotRefreshOutcome.Refreshed, afterChange.Outcome);
         Assert.True(nextVisit.SnapshotPainted, "the page saved after the change is painted again");
+    }
+
+    [Fact]
+    public async Task PublishedChange_DeletesTheStoredPage_SoALaterSessionDoesNotPaintIt()
+    {
+        await Run(7, _scope, Model());
+
+        await new TransactionDataSynchronizationService([_store]).NotifyTransactionsChangedAsync();
+
+        // A reload of the app, or another tab: a new store with no memory of the change.
+        Assert.Empty(_snapshots.Keys);
+        var painted = false;
+        await Run(7, _scope, Model(), onPainted: _ => painted = true, store: NewSession());
+        Assert.False(painted);
+    }
+
+    [Fact]
+    public async Task PageFetchedWhileAChangeWasPublished_IsNotPaintedLater()
+    {
+        var synchronization = new TransactionDataSynchronizationService([_store]);
+        await _store.RefreshFirstPageAsync(7, _scope, new RefreshVersionGate(), claimedVersion: null, fetchAsync: async () =>
+        {
+            // The change lands while the request is out, so the response may predate it.
+            await synchronization.NotifyTransactionsChangedAsync();
+            return Model();
+        });
+        Assert.Single(_snapshots.Keys);
+
+        var painted = false;
+        await Run(7, _scope, Model(), onPainted: _ => painted = true);
+
+        Assert.False(painted);
+    }
+
+    [Fact]
+    public async Task FailingToDeleteTheStoredPage_DoesNotFailThePublisher_AndThisSessionStillRefusesIt()
+    {
+        var snapshots = new Mock<ISnapshotService>();
+        snapshots.Setup(service => service.RemoveAsync(It.IsAny<string>())).ThrowsAsync(new InvalidOperationException("storage"));
+        var store = new TransactionsSnapshotStore(new SnapshotRefreshCoordinator(_snapshots, NullLogger<SnapshotRefreshCoordinator>.Instance),
+            snapshots.Object, LoggedIn(7), NullLogger<TransactionsSnapshotStore>.Instance);
+        await Run(7, _scope, Model(), store: store);
+
+        await new TransactionDataSynchronizationService([store]).NotifyTransactionsChangedAsync();
+
+        var painted = false;
+        await Run(7, _scope, Model(), onPainted: _ => painted = true, store: store);
+        Assert.False(painted);
     }
 
     [Fact]
@@ -102,11 +155,27 @@ public sealed class TransactionsSnapshotStoreTests
         Assert.NotEqual(scope, TransactionsSnapshotStore.BuildScope("1M", null, null, [TransactionKind.Cash, TransactionKind.Bond], ["PLN", "USD"], "rental"));
     }
 
-    private Task<SnapshotRefreshResult<TransactionsFirstPageModel>> Run(int userId, string scope, TransactionsFirstPageModel fresh,
-        Action<TransactionsFirstPageModel>? onPainted = null, Action? onMissing = null)
+    private TransactionsSnapshotStore NewSession() =>
+        new(new SnapshotRefreshCoordinator(_snapshots, NullLogger<SnapshotRefreshCoordinator>.Instance), _snapshots, LoggedIn(7),
+            NullLogger<TransactionsSnapshotStore>.Instance);
+
+    private static ILoginService LoggedIn(int userId)
     {
-        var store = new TransactionsSnapshotStore(new SnapshotRefreshCoordinator(_snapshots, NullLogger<SnapshotRefreshCoordinator>.Instance), _synchronization);
-        return store.RefreshFirstPageAsync(userId, scope, new RefreshVersionGate(), claimedVersion: null,
+        var login = new Mock<ILoginService>();
+        login.Setup(service => service.GetLoggedUser()).ReturnsAsync(new UserSession
+        {
+            UserId = userId,
+            UserName = "guest",
+            Password = string.Empty,
+            UserRole = UserRole.User
+        });
+        return login.Object;
+    }
+
+    private Task<SnapshotRefreshResult<TransactionsFirstPageModel>> Run(int userId, string scope, TransactionsFirstPageModel fresh,
+        Action<TransactionsFirstPageModel>? onPainted = null, Action? onMissing = null, TransactionsSnapshotStore? store = null)
+    {
+        return (store ?? _store).RefreshFirstPageAsync(userId, scope, new RefreshVersionGate(), claimedVersion: null,
             fetchAsync: () => Task.FromResult<TransactionsFirstPageModel?>(fresh),
             onSnapshotPainted: model =>
             {

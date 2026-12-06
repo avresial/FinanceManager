@@ -1,19 +1,21 @@
 namespace FinanceManager.Components.Features.Transactions.Shared.Services;
 
-public class TransactionDataSynchronizationService
+/// <summary>
+/// Announces that this session saved, deleted or imported transactions. Registered <see cref="ITransactionsChangedHandler"/>s
+/// always run; pages that are open subscribe to <see cref="TransactionsChanged"/> to reload.
+/// </summary>
+public class TransactionDataSynchronizationService(IEnumerable<ITransactionsChangedHandler>? handlers = null)
 {
-    public event Action? TransactionsChanged;
+    private readonly ITransactionsChangedHandler[] _handlers = [.. handlers ?? []];
 
-    /// <summary>
-    /// When this session last published a change (add, edit, delete, import). A UI snapshot saved before it shows the
-    /// data as it was before the user's own change, so it must not be painted.
-    /// </summary>
-    public DateTime? LastChangedAtUtc { get; private set; }
+    public event Action? TransactionsChanged;
 
     public async Task NotifyTransactionsChangedAsync()
     {
-        LastChangedAtUtc = DateTime.UtcNow;
+        // Each handler marks its state stale before its first await, so a page reloading from the event below already
+        // sees that; the slower part (clearing browser storage) finishes alongside the reload.
+        var handled = Task.WhenAll(_handlers.Select(handler => handler.OnTransactionsChangedAsync()));
         TransactionsChanged?.Invoke();
-        await Task.CompletedTask;
+        await handled;
     }
 }

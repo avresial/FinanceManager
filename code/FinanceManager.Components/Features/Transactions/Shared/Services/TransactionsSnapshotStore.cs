@@ -3,21 +3,32 @@ using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Services;
+using Microsoft.Extensions.Logging;
 using System.Globalization;
 
 namespace FinanceManager.Components.Features.Transactions.Shared.Services;
 
 /// <summary>
 /// Runs the stale-while-revalidate workflow for the first page of the Transactions page: paints the stored page,
-/// always re-fetches, and re-persists only when the rendered page changed. Owns the key shape and the filter scope,
-/// and refuses to paint a page saved before the user's own latest change.
+/// always re-fetches, and re-persists only when the rendered page changed. Owns the key shape and the filter scope.
 /// </summary>
 /// <remarks>
-/// The workflow itself lives in <see cref="ISnapshotRefreshCoordinator"/> — see docs/architecture/concepts/ui-snapshots.md.
-/// Only the first page is stored; pages added with Load more are never painted from storage.
+/// <para>The workflow itself lives in <see cref="ISnapshotRefreshCoordinator"/> — see docs/architecture/concepts/ui-snapshots.md.
+/// Only the first page is stored; pages added with Load more are never painted from storage.</para>
+/// <para>A page saved before the user's own latest change shows that change undone, so it is never painted. When the
+/// session publishes a change the stored entry is deleted, which also holds after a reload of the app and in other
+/// tabs; a run that was already fetching when the change was published is rejected by its start time.</para>
 /// </remarks>
-public sealed class TransactionsSnapshotStore(ISnapshotRefreshCoordinator coordinator, TransactionDataSynchronizationService synchronization)
+public sealed class TransactionsSnapshotStore(
+    ISnapshotRefreshCoordinator coordinator,
+    ISnapshotService snapshots,
+    ILoginService loginService,
+    ILogger<TransactionsSnapshotStore> logger) : ITransactionsChangedHandler
 {
+    private DateTime? _lastChangedAtUtc;
+
     /// <summary>Stale-while-revalidate for the first feed page, scoped to user + filter scope.</summary>
     /// <param name="userId">Owner of the data; scopes the snapshot key.</param>
     /// <param name="scope">The active filters, from <see cref="BuildScope"/>; a snapshot of another scope is not painted.</param>
@@ -35,8 +46,12 @@ public sealed class TransactionsSnapshotStore(ISnapshotRefreshCoordinator coordi
         Func<Task<TransactionsFirstPageModel?>> fetchAsync,
         Func<TransactionsFirstPageModel, Task>? onSnapshotPainted = null,
         Func<Task>? onSnapshotMissing = null,
-        Func<TransactionsFirstPageModel, Task>? onRefreshed = null) =>
-        coordinator.RunAsync(new SnapshotRefreshRequest<TransactionsFirstPageSnapshot, TransactionsFirstPageModel>
+        Func<TransactionsFirstPageModel, Task>? onRefreshed = null)
+    {
+        // The stored page shows the data as of the request's start, not of its save: a change published while the
+        // request was out may be missing from it.
+        var startedAtUtc = DateTime.UtcNow;
+        return coordinator.RunAsync(new SnapshotRefreshRequest<TransactionsFirstPageSnapshot, TransactionsFirstPageModel>
         {
             Key = BuildKey(userId),
             Gate = gate,
@@ -54,11 +69,30 @@ public sealed class TransactionsSnapshotStore(ISnapshotRefreshCoordinator coordi
                 Scope = scope,
                 Page = model.Page,
                 OwnerHasNoTransactions = model.OwnerHasNoTransactions,
+                FetchedAtUtc = startedAtUtc,
             },
             OnSnapshotPainted = onSnapshotPainted,
             OnSnapshotMissing = onSnapshotMissing,
             OnRefreshed = onRefreshed,
         });
+    }
+
+    /// <summary>Forgets the stored page once the session has published a change.</summary>
+    public async Task OnTransactionsChangedAsync()
+    {
+        // Set before the first await, so a reload started by the same change already refuses the old page.
+        _lastChangedAtUtc = DateTime.UtcNow;
+        try
+        {
+            if (await loginService.GetLoggedUser() is UserSession user)
+                await snapshots.RemoveAsync(BuildKey(user.UserId));
+        }
+        catch (Exception ex)
+        {
+            // This session still refuses the old page by its timestamp; only a later session could paint it once.
+            logger.LogWarning(ex, "Failed to remove the stored Transactions page after a change.");
+        }
+    }
 
     /// <summary>
     /// The filters a first page depends on. A preset range is kept by name rather than by dates, so the next visit
@@ -77,7 +111,7 @@ public sealed class TransactionsSnapshotStore(ISnapshotRefreshCoordinator coordi
     }
 
     private bool IsOlderThanLastChange(TransactionsFirstPageSnapshot snapshot) =>
-        synchronization.LastChangedAtUtc is DateTime changedAt && snapshot.FetchedAtUtc <= changedAt;
+        _lastChangedAtUtc is DateTime changedAt && snapshot.FetchedAtUtc <= changedAt;
 
     private static string Day(DateTime? date) => date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
 
