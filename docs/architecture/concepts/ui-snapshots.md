@@ -92,6 +92,25 @@ grows an orphaned entry every time. Two guards keep that from happening:
   indefinitely. Leave it `false` where several entries are legitimate at once, such as one per date range
   the user can pick.
 
+### The Transactions page: one entry, own changes, failed refreshes
+
+These rules are specific to the Transactions page store; other surfaces do not invalidate their
+snapshots on the user's own changes yet.
+
+- **One entry per user.** The key holds no filters, so any filtered visit (a search, a
+  `?currency=` link from a distribution row, a `?from=` link) overwrites the entry, and the next
+  plain visit paints nothing and does a plain load. Preset ranges are matched by name on purpose:
+  "3M" paints the last 3M page even though the dates have moved, and the refresh corrects it.
+- **The user's own changes.** A page stored before the user added, edited, deleted or imported
+  something shows that change undone, so it is never painted. The store is an
+  `ITransactionsChangedHandler`: every `TransactionDataSynchronizationService.NotifyTransactionsChangedAsync`
+  deletes the stored entry and writes the change time under `transactions-changed-at:v1:{user}`,
+  whether or not the page is open. Each run reads that time and rejects any stored page whose
+  request started before it, so neither a reload of the app nor another tab paints a page from
+  before the change, even one that a request in flight during the change saved afterwards.
+- **Failed refresh.** The painted rows stay under a "Couldn't refresh" notice with Retry, and Load
+  more stays disabled until a refresh succeeds, because the painted cursor may no longer match the data.
+
 ### Content equality
 
 The default `JsonContentComparer<TModel>` treats two models as equal when they serialize
@@ -116,11 +135,15 @@ on failure and reserve the empty list for a genuinely empty success.
 
 ### Preserving state the snapshot cannot carry
 
-A snapshot stores rendered content only. When the API response carries more than that — pagination
-cursors, neighbouring-entry markers such as `NextOlderEntry` — apply the *fetched object itself* on
-refresh and use the model purely for equality and persistence. Rebuilding the response from the
-model would silently drop those fields; the Transactions page keeps the fetched page object and its
-cursor in a local and hands it to its apply step for exactly this reason.
+A snapshot stores rendered content only. When the API response carries more than that, such as
+neighbouring-entry markers like `NextOlderEntry`, apply the *fetched object itself* on refresh and
+use the model purely for equality and persistence. Rebuilding the response from the model would
+silently drop those fields.
+
+A pagination cursor can instead travel inside the model. The Transactions page stores its first page
+as served, cursor included, so content equality covers the cursor as well. A painted cursor can still
+be stale, so Load more stays disabled until a refresh succeeds and only ever continues from a fresh
+cursor. Pages added with Load more are never stored.
 
 ### Component structure
 
@@ -153,6 +176,7 @@ Splitting the request must not split the snapshot either.
 | Dashboard insights / recurring / transaction-log cards (`financial-insights:v2:{user}:{count}`; alerts card `financial-alerts:v2:{user}`; Alerts page `alerts-page:v2:{user}`; the `v2` keys retire snapshots keyed per account) | [DashboardCardsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Dashboard/Services/DashboardCardsSnapshotStore.cs) |
 | Transactions page Range change card (`transactions-range-change:v1:{user}`; the selection it was computed for, range to the day plus kinds, currencies and search, is stored in the snapshot and a different selection is not painted) | [TransactionsInsights.razor.cs](../../../code/FinanceManager.Components/Features/Transactions/Insights/Components/TransactionsInsights.razor.cs) |
 | Subscriptions page summary tiles and list | [SubscriptionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Labels/Services/SubscriptionsSnapshotStore.cs) |
+| Transactions page first feed page (`transactions-first-page:v1:{user}`; the range preset or custom days, kinds, currencies and search are stored as the snapshot's scope, and a snapshot of another scope is not painted; deleted, and older pages refused, when the session publishes a transaction change; with nothing painted, the skeleton appears only after 1 s; see [the Transactions page rules](#the-transactions-page-one-entry-own-changes-failed-refreshes)) | [TransactionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Transactions/Shared/Services/TransactionsSnapshotStore.cs) |
 
 `SubscriptionsSnapshotStore` shows the recommended shape for a surface with several callers: a thin
 feature-level wrapper that owns the key shape and the snapshot↔model mapping, leaving the workflow
