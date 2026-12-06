@@ -25,6 +25,12 @@
                         @NetFigures
                     </MudTooltip>
                 }
+                @if (ShowBalanceCaption)
+                {
+                    @* Sits over the cash rows' 110px balance column (desktop only; phones stack the balance under the amount). *@
+                    <MudText Typo="Typo.overline" Color="Color.Default" Style="min-width: 110px; flex-shrink: 0; text-align: right;"
+                             data-testid="transactions-day-balance-caption">Balance</MudText>
+                }
             </MudStack>
         </CardHeaderContent>
     </MudCardHeader>
@@ -66,6 +72,9 @@
     [Parameter] public EventCallback<InvestmentTransactionDto> OnDeleteInvestment { get; set; }
 
     protected override void OnParametersSet() => _net = TransactionDayNet.Calculate(Items);
+
+    // Only cash rows with a known balance render the balance column, so other days have nothing to label.
+    private bool ShowBalanceCaption => !IsMobile && Items.Any(item => item is CurrencyTransactionHistoryItem { BalanceAfter: not null });
 
     private int VisiblePartCount => CompactNet ? Math.Min(_net.Count, _mobileVisibleParts) : _net.Count;
 
