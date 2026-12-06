@@ -16,8 +16,10 @@ using FinanceManager.Components.Features.Transactions.Components.Pages;
 using FinanceManager.Components.Features.Transactions.Dividends.Components.TransactionHistory;
 using FinanceManager.Components.Features.Transactions.Investments.Components.TransactionHistory;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Components.Dialogs;
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Layout;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
@@ -783,6 +785,366 @@ public sealed class TransactionsPageTests
         });
     }
 
+    [Theory]
+    [InlineData(TransactionKind.Cash)]
+    [InlineData(TransactionKind.Dividend)]
+    public async Task EmptyDefaultRange_OffersTheLatestOlderEntry_AndWidensOnlyOnClick(TransactionKind kind)
+    {
+        var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
+        var older = Entry(1, olderDay.AddHours(9), kind);
+        using var handler = new PageHandler(
+            (count, _) => Respond(Page(count == 1 ? [] : [older], null)),
+            olderEntries: () => Respond(Page([older], null)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Equal($"Show from {DateFormatter.Format(olderDay)}",
+            cut.Find("[data-testid='transactions-show-older']").TextContent.Trim()));
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+        Assert.Equal("3M", toolbar.Instance.SelectedRange);
+        var originalQuery = QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query);
+        var olderQuery = QueryHelpers.ParseQuery(Assert.Single(handler.OlderRequests).Query);
+        Assert.Equal(ParseDate(originalQuery["start"]!).AddTicks(-1), ParseDate(olderQuery["end"]!));
+        Assert.False(olderQuery.ContainsKey("kinds"));
+        Assert.False(olderQuery.ContainsKey("currencies"));
+        Assert.False(olderQuery.ContainsKey("search"));
+        Assert.False(olderQuery.ContainsKey("direction"));
+        Assert.False(olderQuery.ContainsKey("labels"));
+        Assert.Equal(0, handler.ExistsRequests);
+
+        cut.Find("[data-testid='transactions-show-older']").Click();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        Assert.Equal("Custom", toolbar.Instance.SelectedRange);
+        Assert.Equal(olderDay, toolbar.Instance.CustomDateRange!.Start);
+        Assert.Equal(DateTime.UtcNow.Date, toolbar.Instance.CustomDateRange!.End);
+        Assert.Equal(2, handler.Requests.Count);
+        var widenedQuery = QueryHelpers.ParseQuery(handler.Requests[1].Query);
+        Assert.Equal(olderDay, ParseDate(widenedQuery["start"]!));
+        Assert.Single(handler.OlderRequests);
+    }
+
+    [Theory]
+    [InlineData("?range=3M")]
+    [InlineData("?from=2024-02-29")]
+    [InlineData("?currency=PLN")]
+    [InlineData("?search=rent")]
+    [InlineData("?direction=in")]
+    [InlineData("?direction=out")]
+    [InlineData("?label=Rent")]
+    public async Task EmptyRangeWithAnExplicitRangeOrFilter_DoesNotLookForOlderEntries(string query)
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Respond(Page([Entry(1, _oct13)], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/Transactions{query}");
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
+        Assert.Single(handler.Requests);
+        Assert.Empty(handler.OlderRequests);
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+    }
+
+    [Fact]
+    public async Task PickingDirectionOnEmptyDefaultRange_HidesShowOlderEntriesWithoutProbing_AndClearingFiltersRestoresIt()
+    {
+        var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
+        var older = Entry(1, olderDay.AddHours(9));
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Respond(Page([older], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
+
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+        await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(new([], [], TransactionFlow.Out)));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-clear-filters']")));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Single(handler.OlderRequests);
+
+        cut.Find("[data-testid='transactions-clear-filters']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal($"Show from {DateFormatter.Format(olderDay)}",
+            cut.Find("[data-testid='transactions-show-older']").TextContent.Trim()));
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.Equal(2, handler.OlderRequests.Count);
+    }
+
+    [Fact]
+    public async Task PickingLabelOnEmptyDefaultRange_HidesShowOlderEntriesWithoutProbing_AndClearingFiltersRestoresIt()
+    {
+        var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
+        var older = Entry(1, olderDay.AddHours(9));
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Respond(Page([older], null)),
+            labels: ["Rent"]);
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
+
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+        await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(TransactionLogFilter.None with { Labels = ["Rent"] }));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-clear-filters']")));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(["Rent"], QueryHelpers.ParseQuery(handler.Requests[1].Query)["labels"].ToArray());
+        Assert.Single(handler.OlderRequests);
+
+        cut.Find("[data-testid='transactions-clear-filters']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal($"Show from {DateFormatter.Format(olderDay)}",
+            cut.Find("[data-testid='transactions-show-older']").TextContent.Trim()));
+        Assert.Empty(toolbar.Instance.Filter.Labels);
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.False(QueryHelpers.ParseQuery(handler.Requests[2].Query).ContainsKey("labels"));
+        Assert.Equal(2, handler.OlderRequests.Count);
+        Assert.False(QueryHelpers.ParseQuery(handler.OlderRequests[1].Query).ContainsKey("labels"));
+    }
+
+    [Fact]
+    public async Task QueryStringLabelOnEmptyDefaultRange_SkipsOlderEntriesLookup_AndClearingFiltersOffersShowOlderEntries()
+    {
+        var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
+        var older = Entry(1, olderDay.AddHours(9));
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Respond(Page([older], null)),
+            labels: ["Rent"]);
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?label=Rent");
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-clear-filters']")));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+        Assert.Single(handler.Requests);
+        Assert.Equal(["Rent"], QueryHelpers.ParseQuery(handler.Requests[0].Query)["labels"].ToArray());
+        Assert.Empty(handler.OlderRequests);
+
+        cut.Find("[data-testid='transactions-clear-filters']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal($"Show from {DateFormatter.Format(olderDay)}",
+            cut.Find("[data-testid='transactions-show-older']").TextContent.Trim()));
+        Assert.Empty(cut.FindComponent<TransactionLogToolbar>().Instance.Filter.Labels);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.False(QueryHelpers.ParseQuery(handler.Requests[1].Query).ContainsKey("labels"));
+        var probeQuery = QueryHelpers.ParseQuery(Assert.Single(handler.OlderRequests).Query);
+        Assert.False(probeQuery.ContainsKey("labels"));
+    }
+
+    [Theory]
+    [InlineData("?range=forever")]
+    [InlineData("?from=yesterday")]
+    public async Task EmptyRangeFromAnUnusableRangeQuery_StillOffersTheLatestOlderEntry(string query)
+    {
+        var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Respond(Page([Entry(1, olderDay.AddHours(9))], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/Transactions{query}");
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
+        Assert.Equal("3M", cut.FindComponent<TransactionLogToolbar>().Instance.SelectedRange);
+        var add = cut.FindAll("button").Single(button => button.TextContent.Contains("Add transaction"));
+        Assert.Contains("mud-button-outlined", add.ClassName);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PickingARange_HidesTheOlderEntriesAction_WithoutLookingAgain(bool custom)
+    {
+        var older = Entry(1, DateTime.UtcNow.AddMonths(-6));
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Respond(Page([older], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+
+        if (custom)
+            await cut.InvokeAsync(() => toolbar.Instance.CustomDateRangeChanged.InvokeAsync(new DateRange(_oct13.Date, _oct15.Date)));
+        else
+            await cut.InvokeAsync(() => toolbar.Instance.SelectedRangeChanged.InvokeAsync("3M"));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Single(handler.OlderRequests);
+        Assert.Equal(custom ? "Custom" : "3M", toolbar.Instance.SelectedRange);
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+    }
+
+    [Fact]
+    public async Task FailedOlderEntriesLookup_KeepsTheEmptyState()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Contains("Pick a longer date range", cut.Find("[data-testid='transactions-empty']").TextContent));
+        Assert.Single(handler.OlderRequests);
+        Assert.Equal(1, handler.ExistsRequests);
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-error']"));
+    }
+
+    [Fact]
+    public async Task EmptyPaintedSnapshot_DoesNotLookForOlderEntriesUntilTheFreshPageIsEmpty_AndShowsTheActionWithoutRewritingTheSnapshot()
+    {
+        var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
+        var older = Entry(1, olderDay.AddHours(9));
+        var snapshots = new JsonSnapshotService();
+        using (var firstHandler = new PageHandler((_, _) => Respond(Page([], null)), olderEntries: () => Respond(Page([older], null))))
+        await using (var firstVisit = CreateContext(firstHandler, snapshots: snapshots))
+        {
+            var first = firstVisit.Render<TransactionsPage>();
+            first.WaitForAssertion(() => Assert.Single(first.FindAll("[data-testid='transactions-show-older']")));
+            first.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
+        }
+
+        var refresh = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => refresh.Task, olderEntries: () => Respond(Page([older], null)));
+        await using var context = CreateContext(handler, snapshots: snapshots);
+
+        var cut = context.Render<TransactionsPage>();
+
+        // The stored empty page paints immediately, but the older-entry probe must wait for the fresh response
+        // and no stale "Show from" action is painted from storage.
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']"));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+        Assert.Empty(handler.OlderRequests);
+
+        refresh.SetResult(JsonResponse(Page([], null)));
+
+        cut.WaitForAssertion(() => Assert.Equal($"Show from {DateFormatter.Format(olderDay)}",
+            cut.Find("[data-testid='transactions-show-older']").TextContent.Trim()));
+        Assert.Single(handler.OlderRequests);
+        Assert.Equal(0, handler.ExistsRequests);
+        var add = cut.FindAll("button").Single(button => button.TextContent.Contains("Add transaction"));
+        Assert.Contains("mud-button-outlined", add.ClassName);
+        Assert.Equal(1, snapshots.WriteCount);
+    }
+
+    [Fact]
+    public async Task EmptyPaintedSnapshot_WhoseFreshPageHasRows_NeverLooksForOlderEntries()
+    {
+        var snapshots = new JsonSnapshotService();
+        await VisitOnce(snapshots, Page([], null));
+        var refresh = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => refresh.Task,
+            olderEntries: () => Respond(Page([Entry(9, DateTime.UtcNow.Date.AddMonths(-6))], null)));
+        await using var context = CreateContext(handler, snapshots: snapshots);
+
+        var cut = context.Render<TransactionsPage>();
+
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']"));
+        Assert.Empty(handler.OlderRequests);
+
+        refresh.SetResult(JsonResponse(Page([Entry(1, _oct15)], null)));
+
+        cut.WaitForAssertion(() => Assert.Equal([1L], EntryIds(cut)));
+        Assert.Empty(handler.OlderRequests);
+    }
+
+    [Fact]
+    public async Task NonEmptyDefaultRangeLoad_AndItsRepeatVisit_NeverLookForOlderEntries()
+    {
+        var snapshots = new JsonSnapshotService();
+        var page = Page([Entry(1, _oct15)], null);
+        using (var firstHandler = new PageHandler((_, _) => Respond(page),
+            olderEntries: () => Respond(Page([Entry(9, DateTime.UtcNow.Date.AddMonths(-6))], null))))
+        await using (var firstVisit = CreateContext(firstHandler, snapshots: snapshots))
+        {
+            var first = firstVisit.Render<TransactionsPage>();
+            first.WaitForAssertion(() => Assert.Equal([1L], EntryIds(first)));
+            first.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
+            Assert.Empty(firstHandler.OlderRequests);
+        }
+
+        using var repeatHandler = new PageHandler((_, _) => Respond(page),
+            olderEntries: () => Respond(Page([Entry(9, DateTime.UtcNow.Date.AddMonths(-6))], null)));
+        await using var repeatVisit = CreateContext(repeatHandler, snapshots: snapshots);
+        var repeat = repeatVisit.Render<TransactionsPage>();
+        repeat.WaitForAssertion(() => Assert.Single(repeatHandler.Requests));
+        Assert.Equal([1L], EntryIds(repeat));
+        Assert.Empty(repeatHandler.OlderRequests);
+    }
+
+    [Fact]
+    public async Task EmptyPaintedSnapshot_WhenRefreshFails_DoesNotLookForOlderEntries_AndKeepsTheEmptyStateUnderANotice()
+    {
+        var older = Entry(1, DateTime.UtcNow.Date.AddMonths(-6));
+        var snapshots = new JsonSnapshotService();
+        using (var firstHandler = new PageHandler((_, _) => Respond(Page([], null)), olderEntries: () => Respond(Page([older], null))))
+        await using (var firstVisit = CreateContext(firstHandler, snapshots: snapshots))
+        {
+            var first = firstVisit.Render<TransactionsPage>();
+            first.WaitForAssertion(() => Assert.Single(first.FindAll("[data-testid='transactions-show-older']")));
+            first.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
+        }
+
+        using var handler = new PageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)),
+            olderEntries: () => Respond(Page([older], null)));
+        await using var context = CreateContext(handler, snapshots: snapshots);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-refresh-error']")));
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']"));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+        Assert.Empty(handler.OlderRequests);
+    }
+
+    [Fact]
+    public async Task ClickingShowFrom_SavesUnderTheCustomScope_KeepsTheEchoGuard_AndDoesNotPaintOnTheNextDefaultVisit()
+    {
+        var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
+        var today = DateTime.UtcNow.Date;
+        var older = Entry(1, olderDay.AddHours(9));
+        var snapshots = new JsonSnapshotService();
+        using var handler = new PageHandler(
+            (count, _) => Respond(Page(count == 1 ? [] : [older], null)),
+            olderEntries: () => Respond(Page([older], null)));
+        await using var context = CreateContext(handler, snapshots: snapshots);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
+
+        cut.Find("[data-testid='transactions-show-older']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal([1L], EntryIds(cut)));
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Single(handler.OlderRequests);
+
+        // MudDateRangePicker echoes CustomDateRangeChanged after a programmatic update; the guard must suppress a duplicate load.
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+        await cut.InvokeAsync(() => toolbar.Instance.CustomDateRangeChanged.InvokeAsync(new DateRange(olderDay, today)));
+        Assert.Equal(2, handler.Requests.Count);
+
+        var stored = await snapshots.GetAsync<TransactionsFirstPageSnapshot>("transactions-first-page:v1:7");
+        Assert.NotNull(stored);
+        Assert.Equal(TransactionsSnapshotStore.BuildScope(DateRangeHelper.CustomRangeKey, olderDay, today, [], [], null), stored.Scope);
+
+        // A later default-range visit must not paint the widened custom range's rows under the 3M scope.
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var nextHandler = new PageHandler((_, _) => pending.Task, olderEntries: () => Respond(Page([older], null)));
+        await using var nextVisit = CreateContext(nextHandler, snapshots: snapshots);
+        var next = nextVisit.Render<TransactionsPage>();
+
+        Assert.Empty(next.FindAll("[data-testid='transaction-history-row']"));
+        Assert.NotEmpty(next.FindAll("[data-testid='transactions-loading']"));
+        Assert.Empty(nextHandler.OlderRequests);
+
+        pending.SetResult(JsonResponse(Page([], null)));
+        next.WaitForAssertion(() => Assert.Single(next.FindAll("[data-testid='transactions-show-older']")));
+    }
+
     [Fact]
     public async Task FailedFirstPage_ShowsErrorWithRetry_ThatReloads()
     {
@@ -1403,6 +1765,7 @@ public sealed class TransactionsPageTests
         Assert.Contains("Import cash CSV", empty);
         Assert.Contains("Import bond CSV", empty);
         Assert.Contains("Add transaction", empty);
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
     }
 
     [Fact]
@@ -1741,14 +2104,27 @@ public sealed class TransactionsPageTests
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
     }
 
-    // Feed requests go to `respond`; the currency-options request is answered from `currencies` (unavailable when null)
-    // and recorded apart, so request counts and indexes only ever describe the feed.
-    private sealed class PageHandler(Func<int, Uri, Task<HttpResponseMessage>> respond, IReadOnlyList<string>? currencies = null, bool ownerHasTransactions = true,
+    // Feed requests go to `respond`; the older-entry probe and the currency/label-options requests are answered from
+    // their own fixtures (unavailable when null) and recorded apart, so request counts and indexes only ever describe the feed.
+    private sealed class PageHandler(Func<int, Uri, Task<HttpResponseMessage>> respond, IReadOnlyList<string>? currencies = null,
+        bool ownerHasTransactions = true, Func<Task<HttpResponseMessage>>? olderEntries = null,
         IReadOnlyList<string>? labels = null, Func<int, Task<HttpResponseMessage>>? respondLabels = null) : HttpMessageHandler
     {
         private readonly List<Uri> _requests = [];
         private readonly List<Uri> _currencyRequests = [];
+        private readonly List<Uri> _olderRequests = [];
         private readonly List<Uri> _labelRequests = [];
+
+        public int ExistsRequests { get; private set; }
+
+        public IReadOnlyList<Uri> OlderRequests
+        {
+            get
+            {
+                lock (_requests)
+                    return [.. _olderRequests];
+            }
+        }
 
         public IReadOnlyList<Uri> LabelRequests
         {
@@ -1783,7 +2159,16 @@ public sealed class TransactionsPageTests
             lock (_requests)
             {
                 if (request.RequestUri!.AbsolutePath.Contains("/Exists/", StringComparison.Ordinal))
+                {
+                    ExistsRequests++;
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(ownerHasTransactions) });
+                }
+                if (request.RequestUri.AbsolutePath.Contains("/ItemsPage/", StringComparison.Ordinal)
+                    && QueryHelpers.ParseQuery(request.RequestUri.Query)["pageSize"] == "1")
+                {
+                    _olderRequests.Add(request.RequestUri);
+                    return olderEntries?.Invoke() ?? Respond(Page([], null));
+                }
                 if (request.RequestUri!.AbsolutePath.Contains("/Currencies/", StringComparison.Ordinal))
                 {
                     _currencyRequests.Add(request.RequestUri);
