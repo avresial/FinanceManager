@@ -157,7 +157,8 @@ public class TransactionLogControllerTests
     {
         var day = new DateTime(2024, 3, 5);
         var cursor = new TransactionLogCursor(day, TransactionKind.Bond, 12);
-        var query = new TransactionLogQuery(day.AddDays(-1), day, 2, cursor);
+        // The Transactions page endpoint always asks for the running totals its rows show.
+        var query = new TransactionLogQuery(day.AddDays(-1), day, 2, cursor) { IncludeRunningTotals = true };
         var page = new TransactionLogItemsPage([], null);
         _transactionLogService.Setup(s => s.GetItemsPage(_testUserId, query, TestContext.Current.CancellationToken)).ReturnsAsync(page);
 

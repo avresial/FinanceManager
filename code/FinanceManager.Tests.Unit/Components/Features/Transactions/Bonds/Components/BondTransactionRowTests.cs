@@ -84,6 +84,39 @@ public class BondTransactionRowTests
         Assert.Contains("mud-typography-body2", change.ClassName);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Row_ShowsThePositionAfterTheEntry_InTheRowDetailsAndAccessibleName(bool isMobile)
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<BondTransactionRow>(p => p
+            .Add(x => x.Entry, new BondEntry(7, new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), 3m, 1))
+            .Add(x => x.BondName, "Poland Bond")
+            .Add(x => x.PositionAfter, 18m)
+            .Add(x => x.IsMobile, isMobile));
+
+        Assert.Equal("Position: 18 units", cut.Find("[data-testid=bond-row-position]").TextContent.Trim());
+        Assert.Contains("change +3 units, position 18 units; transaction details", cut.Find("[role='button']").GetAttribute("aria-label"));
+
+        cut.Find("[role='button']").Click();
+        Assert.Equal("18", cut.Find("[data-testid=bond-row-units]").TextContent.Trim());
+        Assert.Contains(cut.FindAll(".mud-collapse-container .mud-typography.fm-tabular"), element => element.TextContent.Trim() == "(+3)");
+    }
+
+    [Fact]
+    public async Task Row_WithoutAPosition_ShowsOnlyTheUnitsChange()
+    {
+        await using var context = CreateContext();
+        var cut = RenderRow(context, false);
+
+        Assert.Empty(cut.FindAll("[data-testid=bond-row-position]"));
+        Assert.DoesNotContain("position", cut.Find("[role='button']").GetAttribute("aria-label"));
+        cut.Find("[role='button']").Click();
+        Assert.Contains("Units change", cut.Markup);
+        Assert.Empty(cut.FindAll("[data-testid=bond-row-units]"));
+    }
+
     [Fact]
     public async Task Row_OffersEditAndRemove_AndRemovesThroughTheOwnerRoute()
     {

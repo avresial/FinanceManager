@@ -86,7 +86,8 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         if (BuildQuery(start, end, pageSize, cursorDate, cursorKind, cursorEntryId, kinds, currencies, search, direction) is not TransactionLogQuery query)
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
 
-        var page = await transactionLogService.GetItemsPage(ownerId, query, cancellationToken);
+        // The Transactions page shows each cash row's balance and each bond row's position, so this endpoint asks for them.
+        var page = await transactionLogService.GetItemsPage(ownerId, query with { IncludeRunningTotals = true }, cancellationToken);
         // Bounded by the page size; already-priced trades are skipped, so paging back over recovered rows makes no provider calls.
         List<InvestmentTransaction> trades = [.. page.Items.OfType<InvestmentTransactionLogItem>().Select(item => item.Transaction)];
         if (trades.Count > 0)
