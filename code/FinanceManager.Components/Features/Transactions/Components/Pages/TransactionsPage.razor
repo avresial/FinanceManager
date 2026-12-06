@@ -18,29 +18,33 @@
 
     @if (_isLoading)
     {
+        @* Blank at first: the skeleton appears only when a load with nothing painted is still running after a moment. *@
         <div data-testid="transactions-loading" aria-busy="true" aria-label="Loading transactions">
-            @for (var day = 0; day < 2; day++)
+            @if (_showSkeleton)
             {
-                <MudPaper Outlined Class="mb-3" Style="background-color: transparent;">
-                    <div class="fm-txlog-day-header" style="position: static;">
-                        <MudSkeleton SkeletonType="SkeletonType.Text" Width="25%" />
-                    </div>
-                    <div class="fm-txlog-day-rows">
-                        @for (var i = 0; i < 4; i++)
-                        {
-                            <div class="d-flex align-center fm-row py-1 px-2">
-                                <MudSkeleton SkeletonType="SkeletonType.Rectangle" Width="40px" Height="40px" Class="rounded" Style="flex-shrink:0;" />
-                                <div class="flex-grow-1" style="min-width:0;">
-                                    <div class="d-flex justify-space-between align-center gap-2">
-                                        <MudSkeleton SkeletonType="SkeletonType.Text" Width="45%" />
-                                        <MudSkeleton SkeletonType="SkeletonType.Text" Width="20%" />
+                @for (var day = 0; day < 2; day++)
+                {
+                    <MudPaper Outlined Class="mb-3" Style="background-color: transparent;">
+                        <div class="fm-txlog-day-header" style="position: static;">
+                            <MudSkeleton SkeletonType="SkeletonType.Text" Width="25%" />
+                        </div>
+                        <div class="fm-txlog-day-rows">
+                            @for (var i = 0; i < 4; i++)
+                            {
+                                <div class="d-flex align-center fm-row py-1 px-2">
+                                    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Width="40px" Height="40px" Class="rounded" Style="flex-shrink:0;" />
+                                    <div class="flex-grow-1" style="min-width:0;">
+                                        <div class="d-flex justify-space-between align-center gap-2">
+                                            <MudSkeleton SkeletonType="SkeletonType.Text" Width="45%" />
+                                            <MudSkeleton SkeletonType="SkeletonType.Text" Width="20%" />
+                                        </div>
+                                        <MudSkeleton SkeletonType="SkeletonType.Text" Width="30%" />
                                     </div>
-                                    <MudSkeleton SkeletonType="SkeletonType.Text" Width="30%" />
                                 </div>
-                            </div>
-                        }
-                    </div>
-                </MudPaper>
+                            }
+                        </div>
+                    </MudPaper>
+                }
             }
         </div>
     }
@@ -108,7 +112,7 @@
             }
             @if (_nextCursor is not null)
             {
-                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Disabled="_isLoadingMore"
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Disabled="@(_isLoadingMore || _isRefreshing)"
                            OnClick="LoadMore" data-testid="transactions-load-more">
                     @if (_isLoadingMore)
                     {

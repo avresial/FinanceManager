@@ -113,4 +113,4 @@ Both themes must keep muted text readable; production renders dark, local sandbo
 
 ### Transaction history and running values
 
-Mixed-kind and filtered history shows cash and bond deltas. The history page reads live. The compact dashboard card uses the owner- and count-scoped `transaction-log:v2` snapshot key. Its existing refresh and invalidation rules apply. Deposits, bond quantities and trades keep their original denominations.
+Mixed-kind and filtered history shows cash and bond deltas. The Transactions page paints its last first page from the owner-scoped `transactions-first-page:v1` snapshot and always refreshes it; a change the user makes invalidates it ([UI snapshots](concepts/ui-snapshots.md)). The compact dashboard card uses the owner- and count-scoped `transaction-log:v2` snapshot key. Its existing refresh and invalidation rules apply. Deposits, bond quantities and trades keep their original denominations.

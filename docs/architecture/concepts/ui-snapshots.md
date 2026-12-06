@@ -76,6 +76,13 @@ Every snapshot also carries an explicit schema version. `LocalStorageSnapshotSer
 snapshot when that version differs from the current version, making schema incompatibility an
 intentional invalidation event. Age alone never invalidates a UI snapshot.
 
+The user's own change does. A snapshot taken before the user added, edited, deleted or imported
+something shows that change undone, so the surface it belongs to must not paint it.
+`TransactionDataSynchronizationService.LastChangedAtUtc` records when the session last published
+such a change, and the Transactions page store rejects every snapshot whose `FetchedAtUtc` is not
+later. That covers the page's own reload after an edit and a later visit after an import made on
+another page; the plain load that follows replaces the entry.
+
 The same rule holds for the time-based cache, for a different reason: a key that moves per visit means
 `GetOrRefreshAsync` never finds what the last visit wrote, so the cache never hits *and* local storage
 grows an orphaned entry every time. Two guards keep that from happening:
@@ -116,11 +123,15 @@ on failure and reserve the empty list for a genuinely empty success.
 
 ### Preserving state the snapshot cannot carry
 
-A snapshot stores rendered content only. When the API response carries more than that — pagination
-cursors, neighbouring-entry markers such as `NextOlderEntry` — apply the *fetched object itself* on
-refresh and use the model purely for equality and persistence. Rebuilding the response from the
-model would silently drop those fields; the Transactions page keeps the fetched page object and its
-cursor in a local and hands it to its apply step for exactly this reason.
+A snapshot stores rendered content only. When the API response carries more than that, such as
+neighbouring-entry markers like `NextOlderEntry`, apply the *fetched object itself* on refresh and
+use the model purely for equality and persistence. Rebuilding the response from the model would
+silently drop those fields.
+
+A pagination cursor can instead travel inside the model. The Transactions page stores its first page
+as served, cursor included, so content equality covers the cursor as well. A painted cursor can still
+be stale, so Load more stays disabled until the refresh lands and only ever continues from a fresh
+cursor. Pages added with Load more are never stored.
 
 ### Component structure
 
@@ -152,6 +163,7 @@ Splitting the request must not split the snapshot either.
 | Liabilities cards | [LiabilitiesSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Dashboard/Services/LiabilitiesSnapshotStore.cs) |
 | Dashboard insights / recurring / transaction-log cards (`financial-insights:v2:{user}:{count}`; alerts card `financial-alerts:v2:{user}`; Alerts page `alerts-page:v2:{user}`; the `v2` keys retire snapshots keyed per account) | [DashboardCardsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Dashboard/Services/DashboardCardsSnapshotStore.cs) |
 | Subscriptions page summary tiles and list | [SubscriptionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Labels/Services/SubscriptionsSnapshotStore.cs) |
+| Transactions page first feed page (`transactions-first-page:v1:{user}`; the range preset or custom days, kinds, currencies and search are stored as the snapshot's scope, and a snapshot of another scope or from before the user's own latest change is not painted; with nothing painted, the skeleton appears only after 1 s) | [TransactionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Transactions/Shared/Services/TransactionsSnapshotStore.cs) |
 
 `SubscriptionsSnapshotStore` shows the recommended shape for a surface with several callers: a thin
 feature-level wrapper that owns the key shape and the snapshot↔model mapping, leaving the workflow
