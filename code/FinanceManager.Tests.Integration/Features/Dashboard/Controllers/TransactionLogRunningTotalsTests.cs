@@ -8,6 +8,7 @@ using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Tests.Integration.Shared;
@@ -70,6 +71,24 @@ public class TransactionLogRunningTotalsTests(OptionsProvider optionsProvider) :
 
         // Entries 2 and 3 do not match "shop", yet still count towards entry 5's balance.
         Assert.Equal([("Cash", 5L, 55m)], walked);
+    }
+
+    [Theory]
+    [InlineData(TransactionFlow.Out)]
+    [InlineData(TransactionFlow.In)]
+    public async Task DirectionFilter_DoesNotChangeTheTotalsShown(TransactionFlow direction)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+
+        var walked = await WalkAsync(new TransactionLogQuery(_day, _day.AddDays(1), 1, Kinds: [TransactionKind.Cash, TransactionKind.Bond],
+            Direction: direction), ct);
+
+        // The rows of the other direction are hidden but still count towards every balance and position shown.
+        List<(string, long, decimal?)> expected = direction == TransactionFlow.Out
+            ? [("Cash", 5L, 55m), ("Cash", 2L, 70m)]
+            : [("Bond", 2L, 13m), ("Cash", 4L, 50m), ("Cash", 3L, 75m), ("Bond", 1L, 10m)];
+        Assert.Equal(expected, walked);
     }
 
     [Fact]

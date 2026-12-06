@@ -1,5 +1,6 @@
 @using FinanceManager.Components.Shared.Helpers
 @using FinanceManager.Domain.Dashboard.Dtos
+@using FinanceManager.Domain.Transactions.Shared.Dtos
 
 <div class="fm-tx-toolbar mb-4">
     <div class="d-flex align-center fm-txlog-toolbar-row" style="gap: 8px;">
@@ -42,6 +43,16 @@
             </ChildContent>
         </MudMenu>
 
+        <div class="fm-view-toggle fm-txlog-direction" data-testid="transactions-direction-filter">
+            <MudToggleGroup T="string" Value="@DirectionKey(Filter.Direction)" ValueChanged="OnDirectionChanged"
+                            Dense="true" Size="Size.Small" Color="Color.Default" aria-label="Direction">
+                @foreach (var (direction, label, hint) in _directionOptions)
+                {
+                    <MudToggleItem T="string" Value="@DirectionKey(direction)" Text="@label" title="@hint" />
+                }
+            </MudToggleGroup>
+        </div>
+
         <MudChipSet T="TransactionKind" SelectionMode="SelectionMode.MultiSelection" CheckMark="true"
                     SelectedValues="Filter.Kinds" SelectedValuesChanged="OnKindsChanged"
                     Class="fm-txlog-type-chips" data-testid="transactions-type-filter" aria-label="Transaction kinds">
@@ -68,6 +79,12 @@
             </MudSelect>
         }
     </div>
+
+    @* The item tooltips need a hover, so a picked direction also spells out its meaning per kind for touch screens. *@
+    @if (DirectionHint is string directionHint)
+    {
+        <MudText Typo="Typo.caption" Class="fm-muted d-block pt-1" data-testid="transactions-direction-hint">@directionHint</MudText>
+    }
 
     <MudCollapse Expanded="_isSearchExpanded">
         <div id="@_searchPanelId" class="pt-2">
