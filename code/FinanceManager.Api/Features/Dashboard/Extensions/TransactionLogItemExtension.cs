@@ -15,9 +15,10 @@ public static class TransactionLogItemExtension
 
     public static TransactionLogItemDto ToDto(this TransactionLogItem item) => item switch
     {
-        CurrencyTransactionLogItem { Entry: var e } => e.ToLogItemDto(),
-        BondTransactionLogItem { Entry: var e } => new BondTransactionLogItemDto(
-            e.EntryId, e.PostingDate, e.ValueChange, e.Description, e.BondDetailsId, e.Currency, e.BondName, [.. e.Labels.Select(label => label.ToLabelDto())]),
+        CurrencyTransactionLogItem { Entry: var e } cash => e.ToLogItemDto() with { BalanceAfter = cash.BalanceAfter },
+        BondTransactionLogItem { Entry: var e } bond => new BondTransactionLogItemDto(
+            e.EntryId, e.PostingDate, e.ValueChange, e.Description, e.BondDetailsId, e.Currency, e.BondName, [.. e.Labels.Select(label => label.ToLabelDto())],
+            bond.PositionAfter),
         InvestmentTransactionLogItem investment => new InvestmentTransactionLogItemDto(investment.Transaction.ToDto()),
         DividendTransactionLogItem { Payment: var p } => new DividendTransactionLogItemDto(
             p.Id, p.AssetListingId, p.HoldingName, p.Ticker, p.PaymentDate, p.Amount, p.Currency, p.Notes),

@@ -39,13 +39,13 @@ public class TransactionLogHttpClient(HttpClient httpClient)
                     ContractorDetails = e.ContractorDetails,
                     CurrencyId = e.CurrencyId,
                     Labels = [.. e.Labels.Select(FinancialLabelMapping.ToDomain)]
-                }),
+                }, e.BalanceAfter),
             BondTransactionLogItemDto e => new BondTransactionHistoryItem(
                 new(e.EntryId, e.PostingDate, e.ValueChange, e.BondDetailsId)
                 {
                     Description = e.Description,
                     Labels = [.. e.Labels.Select(FinancialLabelMapping.ToDomain)]
-                }, e.BondName),
+                }, e.BondName, e.PositionAfter),
             InvestmentTransactionLogItemDto investment => new InvestmentTransactionHistoryItem(investment.Transaction),
             DividendTransactionLogItemDto e => new DividendTransactionHistoryItem(
                 new(e.Id, e.AssetListingId, e.HoldingName, e.Ticker, e.PaymentDate, e.Amount, e.Currency, e.Notes)),

@@ -11,6 +11,8 @@ namespace FinanceManager.Components.Features.Transactions.Cash.Components.Transa
 
 public partial class TransactionRow
 {
+    private const string _balanceHint = "Balance after this entry";
+
     private bool _expanded;
     private bool _detailsRendered;
     private bool _updateEntryVisibility;
@@ -21,6 +23,10 @@ public partial class TransactionRow
     [Parameter] public required CashEntry Entry { get; set; }
     [Parameter] public required string Currency { get; set; }
     [Parameter] public bool IsMobile { get; set; }
+
+    /// <summary>The pooled balance of <see cref="Currency"/> after this entry; the balance column and details show only when it is known.</summary>
+    [Parameter] public decimal? BalanceAfter { get; set; }
+
     [Parameter] public bool InitiallyExpanded { get; set; }
 
     /// <summary>True when the surrounding rows all carry the identical time, so showing it on each row says nothing.</summary>
