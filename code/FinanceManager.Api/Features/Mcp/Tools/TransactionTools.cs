@@ -42,7 +42,8 @@ public sealed class TransactionTools(
         var end = endDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var start = startDate ?? end.AddDays(-90);
         if (start > end) throw new ArgumentException("Start date cannot be after end date.");
-        var kinds = kind is null ? null : new[] { ParseKind(kind) };
+        // Dividends are not offered here yet, so an unfiltered listing asks for the three kinds the tool maps.
+        TransactionKind[] kinds = kind is null ? [TransactionKind.Cash, TransactionKind.Bond, TransactionKind.Investment] : [ParseKind(kind)];
 
         var userId = userContext.GetUserId();
         // The search text is matched here, on description and labels only, and is never handed to the readers: their SQL search also covers the private cash counterparty.

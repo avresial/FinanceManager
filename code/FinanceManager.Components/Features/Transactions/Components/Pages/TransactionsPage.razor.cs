@@ -6,14 +6,19 @@ using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.Services;
 using FinanceManager.Components.Features.Transactions.Components;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Components.Shared.Components.Dialogs;
 using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Portfolio;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
@@ -22,15 +27,18 @@ using System.Globalization;
 namespace FinanceManager.Components.Features.Transactions.Components.Pages;
 
 /// <summary>
-/// Every cash, bond and investment transaction of the user in one newest-first list, grouped by day. The list is read
-/// page by page through the transaction log cursor; changing the date range or the kind or currency filters starts
+/// Every cash, bond, investment and dividend transaction of the user in one newest-first list, grouped by day. The list is read
+/// page by page through the transaction log cursor. Changing the date range or the kind, currency, direction or label filters starts
 /// again from the newest entry of the new selection. Each entry renders with the account pages' own row
 /// (details, labels, valuation, edit and delete); a successful edit or delete reloads from the first page.
+/// A repeat visit paints the last first page of the same filters from a UI snapshot while the fresh one loads.
 /// </summary>
 public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 {
     public const int PageSize = 25;
     private const string _defaultRange = "3M";
+    // With nothing painted, the list stays blank this long before the skeleton shows, so a fast load does not flash it.
+    private static readonly TimeSpan _skeletonDelay = TimeSpan.FromSeconds(1);
 
     private readonly RefreshVersionGate _loadGate = new();
     private CancellationTokenSource? _loadCts;
@@ -44,12 +52,21 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private DateTime _rangeEnd;
 
     private IReadOnlyList<string> _currencies = [];
+    private IReadOnlyList<string> _labels = [];
+    // Reloads overlap (each save starts one), so only the newest label list is shown.
+    private int _labelsGeneration;
     private TransactionLogFilter _filter = TransactionLogFilter.None;
 
     private List<TransactionHistoryItem> _entries = [];
     private List<DayGroup> _dayGroups = [];
     private TransactionLogCursor? _nextCursor;
     private bool _isLoading = true;
+    private bool _showSkeleton;
+    // The first page's fresh request is still running; until it lands the cursor may be a painted snapshot's.
+    private bool _isRefreshing;
+    // The refresh behind a painted page failed: the painted rows stay with a notice, and Load more stays off until a
+    // refresh succeeds, since the painted cursor may no longer match the data.
+    private bool _refreshFailed;
     private bool _isLoadingMore;
     private bool _hasError;
     private bool _loadMoreFailed;
@@ -58,6 +75,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private readonly Guid _viewportSubscriptionId = Guid.NewGuid();
     private bool _isMobile;
+    // Phone widths only: the rows switch to their mobile layout from Md down, but the day net is cut short only on Xs/Sm.
+    private bool _isCompact;
 
     // Row enrichment loaded after a page paints: bond definitions (shared across pages) and investment
     // valuations. A reset bumps the generation so replies for the previous selection are dropped.
@@ -69,6 +88,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private InvestmentTransactionDto? _editingInvestment;
     private bool _investmentFormVisible;
+    private DividendPaymentDto? _editingDividend;
 
     private bool _addVisible;
     private AddTransactionKind _addKind = AddTransactionKind.Cash;
@@ -84,6 +104,12 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     /// <summary><c>?currency=EUR</c> opens the list filtered to the cash transactions in that currency, the way distribution rows link to them.</summary>
     [SupplyParameterFromQuery(Name = "currency")] public string? Currency { get; set; }
 
+    /// <summary><c>?direction=in</c> or <c>out</c> opens the list on one direction; anything else lists both.</summary>
+    [SupplyParameterFromQuery(Name = "direction")] public string? Direction { get; set; }
+
+    /// <summary><c>?label=Groceries</c> (repeatable) opens the list filtered to the entries carrying any of those labels.</summary>
+    [SupplyParameterFromQuery(Name = "label")] public string[]? Label { get; set; }
+
     /// <summary><c>?range=</c> picks one of the toolbar's preset ranges (e.g. 1M, YTD); anything else keeps the default.</summary>
     [SupplyParameterFromQuery(Name = "range")] public string? Range { get; set; }
 
@@ -94,9 +120,11 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     [Inject] public required TransactionLogHttpClient TransactionLogHttpClient { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
+    [Inject] public required TransactionsSnapshotStore SnapshotStore { get; set; }
     [Inject] public required BondDetailsHttpClient BondDetailsHttpClient { get; set; }
     [Inject] public required InvestmentValuationHttpClient InvestmentValuationHttpClient { get; set; }
     [Inject] public required InvestmentTradesHttpClient InvestmentTradesHttpClient { get; set; }
+    [Inject] public required DividendPaymentHttpClient DividendPaymentHttpClient { get; set; }
     [Inject] public required IDialogService DialogService { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required ISnackbar Snackbar { get; set; }
@@ -115,6 +143,17 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
         if (!string.IsNullOrWhiteSpace(Currency))
             _filter = new TransactionLogFilter([TransactionKind.Cash], [Currency.Trim().ToUpperInvariant()]);
+        _filter = _filter with
+        {
+            Direction = Direction?.Trim().ToLowerInvariant() switch { "in" => TransactionFlow.In, "out" => TransactionFlow.Out, _ => null }
+        };
+        if (Label is { Length: > 0 })
+            _filter = _filter with
+            {
+                // Capped like the menu, so a long link still loads instead of failing the endpoint's limit.
+                Labels = [.. Label.Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Take(TransactionLogQuery.MaxLabels)]
+            };
         ApplyRange();
         if (string.Equals(Dialog, "add-entry", StringComparison.OrdinalIgnoreCase))
         {
@@ -128,10 +167,11 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         if (_disposed) return;
 
         _userId = user?.UserId;
-        // The currency list only feeds the filter options, so it must not delay (or fail) the first page.
+        // The currency and label lists only feed the filter options, so they must not delay (or fail) the first page.
         var currenciesTask = LoadCurrenciesAsync(user?.UserId);
+        var labelsTask = LoadLabelsAsync(user?.UserId);
         await LoadAsync(reset: true);
-        await currenciesTask;
+        await Task.WhenAll(currenciesTask, labelsTask);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -142,8 +182,10 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         await BrowserViewportService.SubscribeAsync(_viewportSubscriptionId, async args =>
         {
             var isMobile = args.Breakpoint is Breakpoint.Xs or Breakpoint.Sm or Breakpoint.Md;
-            if (isMobile == _isMobile) return;
+            var isCompact = args.Breakpoint is Breakpoint.Xs or Breakpoint.Sm;
+            if (isMobile == _isMobile && isCompact == _isCompact) return;
             _isMobile = isMobile;
+            _isCompact = isCompact;
             await InvokeAsync(StateHasChanged);
         }, fireImmediately: true);
     }
@@ -168,8 +210,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private void OnTransactionsChanged() => _ = InvokeAsync(ReloadAsync);
 
-    // A save or delete can add the first or remove the last transaction of a currency, so the filter options reload with the list.
-    private Task ReloadAsync() => _disposed ? Task.CompletedTask : Task.WhenAll(LoadAsync(reset: true), LoadCurrenciesAsync(_userId));
+    // A save or delete can add the first or remove the last transaction of a currency or label, so the filter options reload with the list.
+    private Task ReloadAsync() => _disposed ? Task.CompletedTask : Task.WhenAll(LoadAsync(reset: true), LoadCurrenciesAsync(_userId), LoadLabelsAsync(_userId));
 
     private Task OnRangeChanged(string range)
     {
@@ -216,6 +258,25 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
     }
 
+    // The label filter offers only the labels on the user's own entries: the label catalog is shared by every user.
+    private async Task LoadLabelsAsync(int? userId)
+    {
+        if (userId is not int id) return;
+        var generation = ++_labelsGeneration;
+        try
+        {
+            var labels = await TransactionLogHttpClient.GetLabelNames(id);
+            if (_disposed || generation != _labelsGeneration) return;
+            _labels = labels;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            // Without the list the label filter stays hidden (unless the URL selected labels); the log itself still works.
+            Logger.LogError(ex, "Failed to load the labels for the transaction filters.");
+        }
+    }
+
     private void ApplyRange()
     {
         var now = DateTime.UtcNow;
@@ -233,73 +294,164 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private Task LoadMore() => LoadAsync(reset: false);
 
-    private async Task LoadAsync(bool reset)
-    {
-        // A save or delete can finish after the user left the page; there is nothing left to reload.
-        if (_disposed) return;
-        if (!reset && (_isLoadingMore || _nextCursor is null)) return;
+    private Task LoadAsync(bool reset) => reset ? LoadFirstPageAsync() : LoadNextPageAsync();
 
-        // A newer load (a range change, a retry) supersedes whatever is in flight: its request is
-        // cancelled and, should its response still arrive, the version gate keeps it from being shown.
+    // A newer load (a range change, a retry) supersedes whatever is in flight: its request is
+    // cancelled and, should its response still arrive, the version gate keeps it from being shown.
+    private (CancellationTokenSource Cts, int Version) BeginLoad()
+    {
         _loadCts?.Cancel();
         _loadCts?.Dispose();
         var cts = _loadCts = new CancellationTokenSource();
-        var version = _loadGate.Claim();
+        return (cts, _loadGate.Claim());
+    }
 
-        var cursor = reset ? null : _nextCursor;
-        if (reset)
-        {
-            ResetEnrichment();
-            _entries = [];
-            _dayGroups = [];
-            _nextCursor = null;
-            _isLoading = true;
-            _isLoadingMore = false;
-        }
-        else
-        {
-            _isLoadingMore = true;
-        }
+    // Stale-while-revalidate: paint the last first page of these filters at once, always re-fetch, and repaint only
+    // when the page changed. See docs/architecture/concepts/ui-snapshots.md.
+    private async Task LoadFirstPageAsync()
+    {
+        // A save or delete can finish after the user left the page; there is nothing left to reload.
+        if (_disposed) return;
+        var (cts, version) = BeginLoad();
+
+        ResetEnrichment();
+        _entries = [];
+        _dayGroups = [];
+        _nextCursor = null;
+        _ownerHasNoTransactions = false;
+        _isLoading = true;
+        _showSkeleton = false;
+        _isRefreshing = true;
+        _refreshFailed = false;
+        _isLoadingMore = false;
         _hasError = false;
+        _loadMoreFailed = false;
+        StateHasChanged();
+
+        if (_userId is int userId)
+        {
+            var painted = false;
+            var query = new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, null, _filter.Kinds, _filter.Currencies, _search, _filter.Direction, _filter.Labels);
+            var unfiltered = !_filter.IsActive && string.IsNullOrWhiteSpace(_search);
+            var result = await SnapshotStore.RefreshFirstPageAsync(
+                userId,
+                TransactionsSnapshotStore.BuildScope(_selectedRange, _customRange?.Start, _customRange?.End, _filter.Kinds, _filter.Currencies, _search, _filter.Direction, _filter.Labels),
+                _loadGate,
+                version,
+                fetchAsync: () => FetchFirstPageAsync(userId, query, unfiltered, showSkeletonWhenSlow: !painted, version, cts.Token),
+                onSnapshotPainted: model =>
+                {
+                    painted = true;
+                    return ShowFirstPage(model);
+                },
+                onRefreshed: model =>
+                {
+                    // A changed page replaces the painted one, so the painted rows' enrichment still in flight must not
+                    // land on top of the fresh rows' (the same purchase can be on both pages).
+                    ResetEnrichment();
+                    return ShowFirstPage(model);
+                });
+            if (_disposed || !_loadGate.IsCurrent(version)) return;
+
+            // A failed refresh behind a painted page keeps it on screen under a notice; only an empty screen turns into the error state.
+            if (result.Outcome == SnapshotRefreshOutcome.Failed)
+            {
+                Logger.LogError(result.Error, "Failed to load the transactions page.");
+                _hasError = result.IsBlockingFailure;
+                _refreshFailed = !result.IsBlockingFailure;
+            }
+        }
+
+        _isLoading = false;
+        _showSkeleton = false;
+        _isRefreshing = false;
+        StateHasChanged();
+    }
+
+    // Returns null only for a load cancelled by a newer one, which the coordinator then treats as superseded.
+    // An HttpClient timeout also surfaces as a cancellation but is a failure, so it propagates.
+    private async Task<TransactionsFirstPageModel?> FetchFirstPageAsync(
+        int userId, TransactionLogQuery query, bool unfiltered, bool showSkeletonWhenSlow, int version, CancellationToken cancellationToken)
+    {
+        var load = LoadFirstPageModelAsync(userId, query, unfiltered, cancellationToken);
+
+        // With nothing painted the list is blank, so show the skeleton once the load looks slow.
+        if (showSkeletonWhenSlow && await Task.WhenAny(load, Task.Delay(_skeletonDelay, cancellationToken)) != load
+            && !_disposed && _loadGate.IsCurrent(version))
+        {
+            _showSkeleton = true;
+            StateHasChanged();
+        }
+
+        try
+        {
+            return await load;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private async Task<TransactionsFirstPageModel> LoadFirstPageModelAsync(int userId, TransactionLogQuery query, bool unfiltered, CancellationToken cancellationToken)
+    {
+        var page = await TransactionLogHttpClient.GetItemsPageDto(userId, query, cancellationToken);
+        var ownerHasNoTransactions = page.Items.Count == 0 && unfiltered && !await HasAnyTransactionsAsync(userId, cancellationToken);
+        return new TransactionsFirstPageModel(page, ownerHasNoTransactions);
+    }
+
+    // Used for both the painted snapshot and a changed fresh page. Row enrichment starts from either; a refresh that
+    // matches the painted page never gets here, so the enrichment of the painted rows stands.
+    private Task ShowFirstPage(TransactionsFirstPageModel model)
+    {
+        if (_disposed) return Task.CompletedTask;
+
+        var page = TransactionLogHttpClient.ToHistoryPage(model.Page);
+        _entries = [.. page.Items];
+        _nextCursor = page.NextCursor;
+        _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
+        _ownerHasNoTransactions = model.OwnerHasNoTransactions;
+        _isLoading = false;
+        _showSkeleton = false;
+        StateHasChanged();
+        _ = EnrichAsync(page.Items);
+        return Task.CompletedTask;
+    }
+
+    private async Task LoadNextPageAsync()
+    {
+        // Until a refresh lands, the cursor on screen may still be a painted snapshot's, so Load more waits for the fresh one.
+        if (_disposed || _isLoadingMore || _isRefreshing || _refreshFailed || _nextCursor is not TransactionLogCursor cursor || _userId is not int userId) return;
+        var (cts, version) = BeginLoad();
+
+        _isLoadingMore = true;
         _loadMoreFailed = false;
         StateHasChanged();
 
         try
         {
-            TransactionHistoryPage? page = null;
-            if (_userId is int userId)
-                page = await TransactionLogHttpClient.GetItemsPage(userId, new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search), cts.Token);
+            var page = await TransactionLogHttpClient.GetItemsPage(userId, new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search, _filter.Direction, _filter.Labels), cts.Token);
             if (_disposed || !_loadGate.IsCurrent(version)) return;
 
-            if (page is not null)
-            {
-                _ownerHasNoTransactions = reset && page.Items.Count == 0 && !_filter.IsActive && string.IsNullOrWhiteSpace(_search)
-                    && _userId is int owner && !await HasAnyTransactionsAsync(owner, cts.Token);
-                if (_disposed || !_loadGate.IsCurrent(version)) return;
-                _entries = [.. _entries, .. page.Items];
-                _dayGroups = BuildDayGroups(_entries);
-                _nextCursor = page.NextCursor;
-                _ = EnrichAsync(page.Items);
-            }
+            _entries = [.. _entries, .. page.Items];
+            _nextCursor = page.NextCursor;
+            _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
+            _ = EnrichAsync(page.Items);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            // Cancelled by a newer load (or disposal), which now owns the loading state. An HttpClient
-            // timeout also surfaces as a cancellation but is a failure, so it falls through to the error path.
+            // Cancelled by a newer load (or disposal), which now owns the loading state.
             return;
         }
         catch (Exception ex)
         {
             if (_disposed || !_loadGate.IsCurrent(version)) return;
 
-            Logger.LogError(ex, "Failed to load the transactions page.");
-            // A failed first page replaces the list with the error state; a failed later page keeps
-            // what is already shown and offers a retry below it.
-            _hasError = reset;
-            _loadMoreFailed = !reset;
+            // A failed later page keeps what is already shown and offers a retry below it.
+            Logger.LogError(ex, "Failed to load more transactions.");
+            _loadMoreFailed = true;
         }
 
-        _isLoading = false;
         _isLoadingMore = false;
         StateHasChanged();
     }
@@ -318,16 +470,24 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
     }
 
-    internal static List<DayGroup> BuildDayGroups(IEnumerable<TransactionHistoryItem> entries) =>
-    [
-        .. entries.GroupBy(entry => entry.Date.Date).Select(day =>
-        {
-            List<TransactionHistoryItem> items = [.. day];
-            // As on the cash account page: a time every cash row of the day shares says nothing, so it is hidden.
-            var cashTimes = items.OfType<CurrencyTransactionHistoryItem>().Select(item => item.Entry.PostingDate.ToLocalTime()).ToList();
-            return new DayGroup(day.Key, items, cashTimes.Count > 1 && TransactionRowPresentation.AllShareSameTime(cashTimes));
-        })
-    ];
+    // The feed is newest first, so only the oldest loaded day can continue on the next page; while a next cursor
+    // exists that day is marked partial and its header net reads as a running sum, not the day's total.
+    internal static List<DayGroup> BuildDayGroups(IEnumerable<TransactionHistoryItem> entries, bool lastDayMayContinue)
+    {
+        List<DayGroup> groups =
+        [
+            .. entries.GroupBy(entry => entry.Date.Date).Select(day =>
+            {
+                List<TransactionHistoryItem> items = [.. day];
+                // As on the cash account page: a time every cash row of the day shares says nothing, so it is hidden.
+                var cashTimes = items.OfType<CurrencyTransactionHistoryItem>().Select(item => item.Entry.PostingDate.ToLocalTime()).ToList();
+                return new DayGroup(day.Key, items, cashTimes.Count > 1 && TransactionRowPresentation.AllShareSameTime(cashTimes), IsPartial: false);
+            })
+        ];
+        if (lastDayMayContinue && groups.Count > 0)
+            groups[^1] = groups[^1] with { IsPartial = true };
+        return groups;
+    }
 
     private void ResetEnrichment()
     {
@@ -419,6 +579,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     {
         TransactionKind.Bond => AddTransactionKind.Bond,
         TransactionKind.Investment => AddTransactionKind.Investment,
+        TransactionKind.Dividend => AddTransactionKind.Dividend,
         _ => AddTransactionKind.Cash
     };
 
@@ -490,7 +651,45 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
     }
 
-    internal sealed record DayGroup(DateTime Day, IReadOnlyList<TransactionHistoryItem> Items, bool CashSiblingsShareSameTime);
+    private void ShowDividendEdit(DividendPaymentDto payment) => _editingDividend = payment;
+
+    private void OnDividendFormVisibleChanged(bool visible)
+    {
+        if (!visible) _editingDividend = null;
+    }
+
+    private Task OnDividendSavedAsync()
+    {
+        _editingDividend = null;
+        return TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
+    }
+
+    // Unlike a trade, a payout is removed only after a confirmation, as on the old dividend list.
+    private async Task DeleteDividendAsync(DividendPaymentDto payment)
+    {
+        var date = DateFormatter.Format(payment.PaymentDate);
+        var parameters = new DialogParameters<ConfirmDeleteDialog>
+        {
+            { x => x.Title, "Delete dividend" },
+            { x => x.Message, $"Delete {payment.Ticker} dividend received on {date}?" }
+        };
+        var dialog = await DialogService.ShowAsync<ConfirmDeleteDialog>("Delete dividend", parameters);
+        var result = await dialog.Result;
+        if (_disposed || result is null || result.Canceled) return;
+        try
+        {
+            await DividendPaymentHttpClient.DeleteAsync(payment.Id);
+            Snackbar.Add("Dividend removed.", Severity.Success);
+            await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to delete dividend payment {PaymentId}", payment.Id);
+            Snackbar.Add("Could not remove the dividend.", Severity.Error);
+        }
+    }
+
+    internal sealed record DayGroup(DateTime Day, IReadOnlyList<TransactionHistoryItem> Items, bool CashSiblingsShareSameTime, bool IsPartial);
 
     private string EmptyMessage => _ownerHasNoTransactions
         ? "Add your first transaction or import a CSV statement to get started."

@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MudBlazor.Services;
+using System.Globalization;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Bonds.Components;
 
@@ -88,6 +89,60 @@ public class BondTransactionRowTests
         var change = cut.FindAll(".mud-collapse-container .mud-typography.fm-tabular").Single(element => element.TextContent.Contains("+2"));
 
         Assert.Contains("mud-typography-body2", change.ClassName);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Row_ShowsThePositionAfterTheEntry_InTheRowDetailsAndAccessibleName(bool isMobile)
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<BondTransactionRow>(p => p
+            .Add(x => x.Entry, new BondEntry(7, new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), 3m, 1))
+            .Add(x => x.BondName, "Poland Bond")
+            .Add(x => x.PositionAfter, 18m)
+            .Add(x => x.IsMobile, isMobile));
+
+        Assert.Equal("Position: 18 units", cut.Find("[data-testid=bond-row-position]").TextContent.Trim());
+        Assert.Contains("change +3 units, position 18 units; transaction details", cut.Find("[role='button']").GetAttribute("aria-label"));
+
+        cut.Find("[role='button']").Click();
+        Assert.Equal("18", cut.Find("[data-testid=bond-row-units]").TextContent.Trim());
+        Assert.Contains(cut.FindAll(".mud-collapse-container .mud-typography.fm-tabular"), element => element.TextContent.Trim() == "(+3)");
+    }
+
+    [Fact]
+    public async Task Row_WithoutAPosition_ShowsOnlyTheUnitsChange()
+    {
+        await using var context = CreateContext();
+        var cut = RenderRow(context, false);
+
+        Assert.Empty(cut.FindAll("[data-testid=bond-row-position]"));
+        Assert.DoesNotContain("position", cut.Find("[role='button']").GetAttribute("aria-label"));
+        cut.Find("[role='button']").Click();
+        Assert.Contains("Units change", cut.Markup);
+        Assert.Empty(cut.FindAll("[data-testid=bond-row-units]"));
+    }
+
+    [Fact]
+    public async Task FractionalUnits_IgnoreTheCurrentCulture()
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
+            await using var context = CreateContext();
+            var cut = context.Render<BondTransactionRow>(p => p
+                .Add(x => x.Entry, new BondEntry(7, new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), 2.5m, 1)));
+
+            Assert.Contains("change +2.5 units", cut.Find("[role='button']").GetAttribute("aria-label"));
+            Assert.Contains("+2.5 units", cut.Markup);
+            Assert.DoesNotContain("2,5", cut.Markup);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
     }
 
     [Fact]

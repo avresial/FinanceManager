@@ -12,6 +12,9 @@ public interface IInvestmentTransactionRepository
     /// <summary>Distinct currency codes of the user's trades.</summary>
     Task<IReadOnlyList<string>> GetCurrenciesByUser(long userId, CancellationToken ct = default);
 
+    /// <summary>Distinct names of the labels on the user's trades.</summary>
+    Task<IReadOnlyList<string>> GetLabelNamesByUser(long userId, CancellationToken ct = default);
+
     /// <summary>Whether the user has at least one trade. Short-circuits in the database.</summary>
     Task<bool> HasAnyByUser(long userId, CancellationToken ct = default);
 

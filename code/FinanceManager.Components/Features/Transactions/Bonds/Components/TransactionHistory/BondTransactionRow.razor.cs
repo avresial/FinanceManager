@@ -25,6 +25,9 @@ public partial class BondTransactionRow
     [Parameter] public BondDetails? BondDetails { get; set; }
     [Parameter] public bool IsMobile { get; set; }
 
+    /// <summary>The pooled units of this bond after the entry; the position line and details show only when it is known.</summary>
+    [Parameter] public decimal? PositionAfter { get; set; }
+
     [Inject] public required ISnackbar Snackbar { get; set; }
     [Inject] public required BondTransactionsHttpClient BondTransactionsHttpClient { get; set; }
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
@@ -74,9 +77,10 @@ public partial class BondTransactionRow
 
     private string GetAccessibleName() =>
         $"{GetTitle()}, {DateFormatter.FormatDateTime(Entry.PostingDate.ToLocalTime())}, " +
-        $"change {(Entry.ValueChange >= 0 ? "+" : "")}{FormatUnits(Entry.ValueChange)} units; transaction details";
+        $"change {(Entry.ValueChange >= 0 ? "+" : "")}{FormatUnits(Entry.ValueChange)} units" +
+        (PositionAfter is decimal position ? $", position {FormatUnits(position)} units" : "") + "; transaction details";
 
-    private static string FormatUnits(decimal value) => value.ToString("0.####");
+    private static string FormatUnits(decimal value) => UnitsFormatter.Format(value);
 
     private Task ShowEditOverlay()
     {

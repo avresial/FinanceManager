@@ -2,6 +2,7 @@ using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Portfolio.Dividends.Entities;
 using FinanceManager.Domain.Portfolio.Dividends.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -34,6 +35,51 @@ public class DividendPaymentRepository(AppDbContext context) : IDividendPaymentR
                 x.AssetListing.Ticker, x.PaymentDate, x.Amount, x.Currency, x.Notes)).ToListAsync(ct);
         return new(items, count, page, pageSize);
     }
+
+    public async Task<IReadOnlyList<DividendPaymentDto>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        // Dividend payments count as In and have no labels, so Out or any active label filter returns nothing.
+        if (query.Take <= 0 || query.Direction == TransactionFlow.Out || query.NormalizedLabels().Count > 0) return [];
+        // The feed places a payment at UTC midnight of its payment date, so each DateTime bound becomes a whole-day bound
+        // on the date column: a bound later than midnight excludes that day's payment.
+        var payments = Payments(userId).AsNoTracking();
+        if (query.Start is DateTime start)
+        {
+            var first = DateOnly.FromDateTime(start);
+            if (start.TimeOfDay > TimeSpan.Zero) first = first.AddDays(1);
+            payments = payments.Where(x => x.PaymentDate >= first);
+        }
+        if (query.End is DateTime end)
+        {
+            var last = DateOnly.FromDateTime(end);
+            payments = payments.Where(x => x.PaymentDate <= last);
+        }
+        if (query.Boundary is OwnerHistoryBoundary cursor)
+        {
+            var day = DateOnly.FromDateTime(cursor.Date);
+            if (cursor.Date.TimeOfDay > TimeSpan.Zero)
+                payments = payments.Where(x => x.PaymentDate <= day);
+            else if (cursor.IncludeEqualId)
+                payments = payments.Where(x => x.PaymentDate < day || x.PaymentDate == day && x.Id <= cursor.EntryId);
+            else
+                payments = payments.Where(x => x.PaymentDate < day || x.PaymentDate == day && x.Id < cursor.EntryId);
+        }
+        if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
+            payments = payments.Where(x => currencies.Contains(x.Currency.ToUpper()));
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToUpperInvariant();
+            payments = payments.Where(x => x.AssetListing.Ticker.ToUpper().Contains(term) || x.AssetListing.Asset.Name.ToUpper().Contains(term)
+                || x.Notes != null && x.Notes.ToUpper().Contains(term));
+        }
+        return await payments.OrderByDescending(x => x.PaymentDate).ThenByDescending(x => x.Id).Take(query.Take)
+            .Select(x => new DividendPaymentDto(x.Id, x.AssetListingId, x.AssetListing.Asset.Name,
+                x.AssetListing.Ticker, x.PaymentDate, x.Amount, x.Currency, x.Notes)).ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default) =>
+        await Payments(userId).Select(x => x.Currency).Distinct().ToListAsync(ct);
 
     public async Task<IReadOnlyList<DividendHoldingOption>> GetHoldings(int userId, CancellationToken ct = default) =>
         await context.AssetListings.AsNoTracking()

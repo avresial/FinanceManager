@@ -2,6 +2,7 @@ using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using System.Globalization;
 using System.Net.Http.Json;
 
@@ -22,11 +23,15 @@ public class TransactionLogHttpClient(HttpClient httpClient)
     public async Task<List<string>> GetCurrencies(int userId, CancellationToken cancellationToken = default) =>
         await httpClient.GetFromJsonAsync<List<string>>($"api/TransactionLog/Currencies/{userId}", cancellationToken) ?? [];
 
-    public async Task<TransactionHistoryPage> GetItemsPage(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
-    {
-        var page = await httpClient.GetFromJsonAsync<TransactionLogItemsPageDto>(BuildEndpoint(userId, query), cancellationToken);
-        return page is null ? new TransactionHistoryPage([], null) : ToHistoryPage(page);
-    }
+    public async Task<List<string>> GetLabelNames(int userId, CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<List<string>>($"api/TransactionLog/Labels/{userId}", cancellationToken) ?? [];
+
+    public async Task<TransactionHistoryPage> GetItemsPage(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default) =>
+        ToHistoryPage(await GetItemsPageDto(userId, query, cancellationToken));
+
+    /// <summary>The page as served, for callers that persist it (the Transactions page snapshot) and map it with <see cref="ToHistoryPage"/>.</summary>
+    public async Task<TransactionLogItemsPageDto> GetItemsPageDto(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<TransactionLogItemsPageDto>(BuildEndpoint(userId, query), cancellationToken) ?? new([], null);
 
     internal static TransactionHistoryPage ToHistoryPage(TransactionLogItemsPageDto page)
     {
@@ -39,14 +44,16 @@ public class TransactionLogHttpClient(HttpClient httpClient)
                     ContractorDetails = e.ContractorDetails,
                     CurrencyId = e.CurrencyId,
                     Labels = [.. e.Labels.Select(FinancialLabelMapping.ToDomain)]
-                }),
+                }, e.BalanceAfter),
             BondTransactionLogItemDto e => new BondTransactionHistoryItem(
                 new(e.EntryId, e.PostingDate, e.ValueChange, e.BondDetailsId)
                 {
                     Description = e.Description,
                     Labels = [.. e.Labels.Select(FinancialLabelMapping.ToDomain)]
-                }, e.BondName),
+                }, e.BondName, e.PositionAfter),
             InvestmentTransactionLogItemDto investment => new InvestmentTransactionHistoryItem(investment.Transaction),
+            DividendTransactionLogItemDto e => new DividendTransactionHistoryItem(
+                new(e.Id, e.AssetListingId, e.HoldingName, e.Ticker, e.PaymentDate, e.Amount, e.Currency, e.Notes)),
             _ => throw new NotSupportedException($"Transaction log item {item.GetType().Name} is not supported.")
         }).ToList();
 
@@ -67,6 +74,10 @@ public class TransactionLogHttpClient(HttpClient httpClient)
             endpoint += $"&currencies={Uri.EscapeDataString(currency)}";
         if (!string.IsNullOrWhiteSpace(query.Search))
             endpoint += $"&search={Uri.EscapeDataString(query.Search)}";
+        if (query.Direction is TransactionFlow direction)
+            endpoint += $"&direction={direction}";
+        foreach (var label in query.Labels ?? [])
+            endpoint += $"&labels={Uri.EscapeDataString(label)}";
         return endpoint;
     }
 

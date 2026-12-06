@@ -33,6 +33,28 @@
     display: none;
 }
 
+/* The All / In / Out toggle uses the shared low-emphasis look (.fm-view-toggle in app.css) at the row's 32px height. */
+.fm-tx-toolbar ::deep .fm-txlog-direction {
+    margin-top: 0;
+}
+
+.fm-tx-toolbar ::deep .fm-txlog-direction .mud-toggle-group {
+    border-color: var(--mud-palette-lines-inputs);
+}
+
+/* 30px items inside the 1px border make the 32px row height, also on touch screens. */
+.fm-tx-toolbar ::deep .fm-txlog-direction .mud-toggle-item {
+    height: calc(var(--fm-toolbar-control-height) - 2px);
+    min-height: 0;
+}
+
+/* A phone keeps search, range, direction and kinds on one row by tightening the toggle's items. */
+@media (max-width: 599.98px) {
+    .fm-tx-toolbar ::deep .fm-txlog-direction .mud-toggle-item {
+        padding: 2px 7px !important;
+    }
+}
+
 /* Kind chips and the currency select join the date-range control on the same row. They keep
    their natural width (the row scrolls on a phone) and match the 32px height of the range button. */
 .fm-tx-toolbar ::deep .fm-txlog-type-chips {
@@ -95,4 +117,15 @@
     border: 1px solid var(--mud-palette-lines-inputs);
     border-radius: var(--mud-default-borderradius);
     box-sizing: border-box;
+}
+
+.fm-tx-toolbar .fm-txlog-label-filter {
+    flex-shrink: 0;
+}
+
+/* A long label catalog scrolls inside the menu, so Clear all and Done stay in reach. Six and a half 44px rows
+   leave the next label half visible, which shows that the list scrolls. */
+.fm-txlog-label-options {
+    max-height: 286px;
+    overflow-y: auto;
 }
