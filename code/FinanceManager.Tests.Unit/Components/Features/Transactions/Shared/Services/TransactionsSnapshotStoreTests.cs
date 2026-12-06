@@ -7,6 +7,7 @@ using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -200,6 +201,31 @@ public sealed class TransactionsSnapshotStoreTests
         Assert.NotEqual(scope, TransactionsSnapshotStore.BuildScope("1M", null, null, [TransactionKind.Cash], ["PLN", "USD"], "rent"));
         Assert.NotEqual(scope, TransactionsSnapshotStore.BuildScope("1M", null, null, [TransactionKind.Cash, TransactionKind.Bond], ["PLN"], "rent"));
         Assert.NotEqual(scope, TransactionsSnapshotStore.BuildScope("1M", null, null, [TransactionKind.Cash, TransactionKind.Bond], ["PLN", "USD"], "rental"));
+    }
+
+    [Fact]
+    public async Task Scope_DiffersByDirection_AndKeepsAllUnchanged()
+    {
+        var allScope = TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, direction: null);
+        var inScope = TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, direction: TransactionFlow.In);
+        var outScope = TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, direction: TransactionFlow.Out);
+
+        Assert.Equal(_scope, allScope);
+        Assert.Equal("range=3M;kinds=;currencies=;direction=In;search=", inScope);
+        Assert.Equal("range=3M;kinds=;currencies=;direction=Out;search=", outScope);
+        Assert.Equal(allScope, TransactionsSnapshotStore.BuildScope("3M", null, null, [], [], null, direction: (TransactionFlow)99));
+        Assert.NotEqual(inScope, allScope);
+        Assert.NotEqual(outScope, allScope);
+        Assert.NotEqual(inScope, outScope);
+
+        await Run(7, inScope, Model());
+        var paintedUnderOut = false;
+        var paintedUnderAll = false;
+        await Run(7, outScope, Model(), onPainted: _ => paintedUnderOut = true);
+        await Run(7, allScope, Model(), onPainted: _ => paintedUnderAll = true);
+
+        Assert.False(paintedUnderOut);
+        Assert.False(paintedUnderAll);
     }
 
     private TransactionsSnapshotStore NewSession() =>

@@ -8,6 +8,7 @@ using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -219,6 +220,57 @@ public class TransactionLogControllerTests
         }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.IsType<OkObjectResult>(result);
+    }
+
+    [Theory]
+    [InlineData(TransactionFlow.In)]
+    [InlineData(TransactionFlow.Out)]
+    public async Task Page_WithDirection_PassesItToTheQuery(TransactionFlow direction)
+    {
+        var day = new DateTime(2024, 3, 5);
+        _transactionLogService.Setup(s => s.GetItemsPage(_testUserId, It.Is<TransactionLogQuery>(q =>
+                q.Direction == direction && q.Kinds!.SequenceEqual(new[] { TransactionKind.Cash })), TestContext.Current.CancellationToken))
+            .ReturnsAsync(new TransactionLogItemsPage([], null));
+
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Kinds = [TransactionKind.Cash],
+            Direction = direction
+        }, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.IsType<OkObjectResult>(result);
+        _transactionLogService.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Page_WithoutDirection_PassesNoDirection()
+    {
+        var day = new DateTime(2024, 3, 5);
+        _transactionLogService.Setup(s => s.GetItemsPage(_testUserId, It.Is<TransactionLogQuery>(q => q.Direction == null),
+                TestContext.Current.CancellationToken))
+            .ReturnsAsync(new TransactionLogItemsPage([], null));
+
+        await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery { Start = day.AddDays(-1), End = day }, cancellationToken: TestContext.Current.CancellationToken);
+
+        _transactionLogService.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Page_WithUndefinedDirection_ReturnsValidationProblem()
+    {
+        var day = new DateTime(2024, 3, 5);
+
+        var result = await _controller.ItemsPage(_testUserId, new TransactionLogFilterQuery
+        {
+            Start = day.AddDays(-1),
+            End = day,
+            Direction = (TransactionFlow)7
+        }, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
+        _transactionLogService.VerifyNoOtherCalls();
     }
 
     [Fact]

@@ -57,6 +57,7 @@ public class DividendPaymentRepository(AppDbContext context) : IDividendPaymentR
     // (such as an empty date window, outflow-only, or labels) so both callers skip the query together.
     private IQueryable<DividendPayment>? HistoryPayments(int userId, OwnerHistoryQuery query)
     {
+        if (query.Direction == TransactionFlow.Out) return null;
         // The feed places a payment at UTC midnight of its payment date, so each DateTime bound becomes a whole-day bound
         // on the date column: a bound later than midnight excludes that day's payment.
         if (query.Start is DateTime s && query.End is DateTime e)

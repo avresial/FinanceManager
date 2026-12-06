@@ -1,5 +1,6 @@
 using FinanceManager.Components.Features.Transactions.Insights.Models;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Insights;
 
@@ -60,5 +61,20 @@ public class RangeChangePresentationTests
         Assert.Equal(
             RangeChangeModel.ScopeOf(new TransactionLogQuery(start, start.AddMonths(3))),
             RangeChangeModel.ScopeOf(new TransactionLogQuery(start, start.AddMonths(3), Kinds: [], Currencies: [], Search: "  ")));
+    }
+
+    [Fact]
+    public void Scope_DiffersByDirection()
+    {
+        var start = new DateTime(2026, 9, 6, 0, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 12, 6, 0, 0, 0, DateTimeKind.Utc);
+
+        var all = RangeChangeModel.ScopeOf(new TransactionLogQuery(start, end));
+        var incoming = RangeChangeModel.ScopeOf(new TransactionLogQuery(start, end, Direction: TransactionFlow.In));
+        var outgoing = RangeChangeModel.ScopeOf(new TransactionLogQuery(start, end, Direction: TransactionFlow.Out));
+
+        Assert.NotEqual(all, incoming);
+        Assert.NotEqual(all, outgoing);
+        Assert.NotEqual(incoming, outgoing);
     }
 }

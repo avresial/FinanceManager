@@ -145,6 +145,51 @@ public class TransactionLogServiceTests
         Assert.Null(page.NextCursor);
     }
 
+    [Theory]
+    [InlineData(TransactionFlow.In)]
+    [InlineData(TransactionFlow.Out)]
+    public async Task ItemsPage_PassesTheDirectionToEveryReader(TransactionFlow direction)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // Each reader applies direction before taking rows. The service forwards the filter and merges the rows.
+        _cash.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == direction && q.Take == 3), ct))
+            .ReturnsAsync([new(4, _day, direction == TransactionFlow.In ? 5m : -5m, "cash", 0, "PLN", null, [])]);
+        _bonds.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == direction && q.Take == 3), ct))
+            .ReturnsAsync([new(3, _day, direction == TransactionFlow.In ? 2m : -2m, "bond", 1, "PLN", null, [])]);
+        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == direction && q.Take == 3), ct))
+            .ReturnsAsync([new InvestmentTransaction(2) { PostingDate = _day,
+                Type = direction == TransactionFlow.In ? InvestmentTransactionType.Sell : InvestmentTransactionType.Buy }]);
+
+        var payout = new DividendPaymentDto(1, 8, "Fund", "DIV", DateOnly.FromDateTime(_day), 2m, "PLN", null);
+        _dividends.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == direction && q.Take == 3), ct))
+            .ReturnsAsync(direction == TransactionFlow.In ? [payout] : []);
+
+        var page = await Service.GetItemsPage(_guestId, new(_day, _day.AddDays(1), 2, Direction: direction), ct);
+
+        Assert.Collection(page.Items,
+            item => Assert.Equal(4, Assert.IsType<CurrencyTransactionLogItem>(item).Entry.EntryId),
+            item => Assert.Equal(3, Assert.IsType<BondTransactionLogItem>(item).Entry.EntryId));
+        Assert.Equal(new(_day, TransactionKind.Bond, 3), page.NextCursor);
+        _cash.VerifyAll();
+        _bonds.VerifyAll();
+        _trades.VerifyAll();
+        _dividends.VerifyAll();
+    }
+
+    [Fact]
+    public async Task CompactFeed_ReadsBothDirections()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _cash.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == null), ct)).ReturnsAsync([]);
+        _bonds.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == null), ct)).ReturnsAsync([]);
+        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == null), ct)).ReturnsAsync([]);
+        _dividends.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == null), ct)).ReturnsAsync([]);
+
+        Assert.Empty(await Service.GetLastTransactions(_guestId, 5, ct));
+        _cash.VerifyAll();
+        _dividends.VerifyAll();
+    }
+
     [Fact]
     public async Task GetCurrencies_MergesTheStreamsSortedWithoutQuoteUnits()
     {

@@ -5,6 +5,7 @@ using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.Extensions.Logging;
 using System.Globalization;
 
@@ -121,15 +122,18 @@ public sealed class TransactionsSnapshotStore(
     /// paints it although "the last 3 months" has moved on; a custom range is kept by its days.
     /// </summary>
     public static string BuildScope(string selectedRange, DateTime? customStart, DateTime? customEnd,
-        IReadOnlyList<TransactionKind> kinds, IReadOnlyList<string> currencies, string? search)
+        IReadOnlyList<TransactionKind> kinds, IReadOnlyList<string> currencies, string? search,
+        TransactionFlow? direction = null)
     {
         var range = selectedRange == DateRangeHelper.CustomRangeKey
             ? $"{selectedRange}:{Day(customStart)}..{Day(customEnd)}"
             : selectedRange;
         var kindList = string.Join(',', kinds.Distinct().Order());
         var currencyList = string.Join(',', currencies.Select(code => code.ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal));
+        var directionSegment = direction is TransactionFlow flow && Enum.IsDefined(flow) ? $"direction={flow};" : string.Empty;
         // Search goes last: it is free text, so anything after "search=" belongs to it.
-        return $"range={range};kinds={kindList};currencies={currencyList};search={search?.Trim()}";
+        // Omitting direction for All keeps existing stored scopes valid without bumping the key version.
+        return $"range={range};kinds={kindList};currencies={currencyList};{directionSegment}search={search?.Trim()}";
     }
 
     private static string Day(DateTime? date) => date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;

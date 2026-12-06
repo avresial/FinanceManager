@@ -37,7 +37,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         return [.. totals.Select(x => new OwnerRangeTotal(codes.GetValueOrDefault(x.CurrencyId), x.Net, x.Count))];
     }
 
-    // The owner's entries matching the history filters (range, cursor, currency codes and search), with each entry's currency code.
+    // The owner's entries matching the history filters (range, cursor, direction, currency codes and search), with each entry's currency code.
     private IQueryable<HistoryRow> HistoryRows(int userId, OwnerHistoryQuery query)
     {
         var entries = context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId);
@@ -46,6 +46,8 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         if (query.Boundary is OwnerHistoryBoundary cursor)
             entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
+        if (query.Direction == TransactionFlow.In) entries = entries.Where(e => e.ValueChange > 0);
+        else if (query.Direction == TransactionFlow.Out) entries = entries.Where(e => e.ValueChange < 0);
 
         var rows = entries.Select(e => new HistoryRow
         {

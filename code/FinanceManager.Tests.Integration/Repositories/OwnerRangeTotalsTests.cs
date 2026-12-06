@@ -55,6 +55,9 @@ public class OwnerRangeTotalsTests
 
         Assert.Equal([new OwnerRangeTotal("USD", 50, 1)], await repository.GetRangeTotals(_owner, Query(currencies: [" usd "]), ct));
         Assert.Equal([new OwnerRangeTotal("PLN", -15, 2)], await repository.GetRangeTotals(_owner, Query(search: "shop"), ct));
+        Assert.Equal([new OwnerRangeTotal("PLN", 5, 1), new OwnerRangeTotal("USD", 50, 1)],
+            (await repository.GetRangeTotals(_owner, Query(direction: TransactionFlow.In), ct)).OrderBy(t => t.Currency));
+        Assert.Equal([new OwnerRangeTotal("PLN", -50, 2)], await repository.GetRangeTotals(_owner, Query(direction: TransactionFlow.Out), ct));
         Assert.Empty(await repository.GetRangeTotals(_owner, Query(search: "absent"), ct));
         // A cursor only pages the history; the totals always cover the whole range.
         Assert.Equal(all.OrderBy(t => t.Currency), (await repository.GetRangeTotals(_owner, Query() with { Boundary = new(_day, 2, false) }, ct)).OrderBy(t => t.Currency));
@@ -86,6 +89,9 @@ public class OwnerRangeTotalsTests
         Assert.Equal([new OwnerRangeTotal("PLN", 10, 2), new OwnerRangeTotal("USD", 4, 1)], (await repository.GetRangeTotals(_owner, Query(), ct)).OrderBy(t => t.Currency));
         Assert.Equal([new OwnerRangeTotal("PLN", 10, 2)], await repository.GetRangeTotals(_owner, Query(search: "edo"), ct));
         Assert.Equal([new OwnerRangeTotal("USD", 4, 1)], await repository.GetRangeTotals(_owner, Query(currencies: ["USD"]), ct));
+        Assert.Equal([new OwnerRangeTotal("PLN", 15, 1), new OwnerRangeTotal("USD", 4, 1)],
+            (await repository.GetRangeTotals(_owner, Query(direction: TransactionFlow.In), ct)).OrderBy(t => t.Currency));
+        Assert.Equal([new OwnerRangeTotal("PLN", -5, 1)], await repository.GetRangeTotals(_owner, Query(direction: TransactionFlow.Out), ct));
     }
 
     [Theory]
@@ -114,6 +120,9 @@ public class OwnerRangeTotalsTests
             (await repository.GetRangeTotalsByUser(_owner, Query(), ct)).OrderBy(t => t.Currency));
         Assert.Equal([new OwnerRangeTotal("USD", -83, 2)], await repository.GetRangeTotalsByUser(_owner, Query(search: "s&p"), ct));
         Assert.Equal([new OwnerRangeTotal("PLN", -500, 1)], await repository.GetRangeTotalsByUser(_owner, Query(currencies: ["pln"]), ct));
+        Assert.Equal([new OwnerRangeTotal("USD", 118, 1)], await repository.GetRangeTotalsByUser(_owner, Query(direction: TransactionFlow.In), ct));
+        Assert.Equal([new OwnerRangeTotal("PLN", -500, 1), new OwnerRangeTotal("USD", -201, 1)],
+            (await repository.GetRangeTotalsByUser(_owner, Query(direction: TransactionFlow.Out), ct)).OrderBy(t => t.Currency));
     }
 
     [Theory]
@@ -182,6 +191,9 @@ public class OwnerRangeTotalsTests
         var emptyWindow = new OwnerHistoryQuery(_day.AddHours(1), _day.AddHours(2), Take: 10);
         Assert.Empty(await repository.GetHistory(_owner, emptyWindow, ct));
         Assert.Empty(await repository.GetRangeTotals(_owner, emptyWindow, ct));
+        // Dividends count as In, so Out short-circuits both GetHistory and GetRangeTotals.
+        Assert.Equal(all.OrderBy(t => t.Currency), (await repository.GetRangeTotals(_owner, Query(direction: TransactionFlow.In), ct)).OrderBy(t => t.Currency));
+        Assert.Empty(await repository.GetRangeTotals(_owner, Query(direction: TransactionFlow.Out), ct));
     }
 
     private static DividendPayment Payment(int owner, long listingId, DateTime date, string currency, decimal amount, string? notes) => new()
@@ -194,8 +206,8 @@ public class OwnerRangeTotalsTests
         Notes = notes
     };
 
-    private static OwnerHistoryQuery Query(IReadOnlyList<string>? currencies = null, string? search = null) =>
-        new(_day, _day.AddDays(3), 0, null, currencies, search, IncludeDetails: false);
+    private static OwnerHistoryQuery Query(IReadOnlyList<string>? currencies = null, string? search = null, TransactionFlow? direction = null) =>
+        new(_day, _day.AddDays(3), 0, null, currencies, search, IncludeDetails: false, Direction: direction);
 
     private static CashEntry Cash(long id, int owner, int currencyId, DateTime date, decimal change, string description, string? contractor = null) =>
         new(id, date, change) { UserId = owner, CurrencyId = currencyId, Description = description, ContractorDetails = contractor };

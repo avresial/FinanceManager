@@ -112,13 +112,16 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
         return [.. totals.Select(x => new OwnerRangeTotal(x.Currency, x.Net, x.Count, x.UnpricedCount))];
     }
 
-    // The owner's trades matching the history filters: range, cursor, currency codes and a ticker or asset name search.
+    // The owner's trades matching the history filters: range, cursor, direction, currency codes and a ticker or asset name search.
     private IQueryable<InvestmentTransaction> HistoryTrades(long userId, OwnerHistoryQuery query)
     {
         var trades = OwnedTrades(userId, query.Start, query.End);
         if (query.Boundary is OwnerHistoryBoundary cursor)
             trades = trades.Where(x => x.PostingDate < cursor.Date || x.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? x.EntryId <= cursor.EntryId : x.EntryId < cursor.EntryId));
+        // A trade's direction is its cash effect: a sale brings cash in, a purchase takes it out.
+        if (query.Direction == TransactionFlow.In) trades = trades.Where(x => x.Type == InvestmentTransactionType.Sell);
+        else if (query.Direction == TransactionFlow.Out) trades = trades.Where(x => x.Type == InvestmentTransactionType.Buy);
         if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
             trades = trades.Where(x => currencies.Contains(x.Currency.ToUpper()));
         if (!string.IsNullOrWhiteSpace(query.Search))

@@ -152,7 +152,7 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
             if (cursorDate < end) end = cursorDate;
             boundary = new(cursorDate, cursor.EntryId, kind > cursor.Kind);
         }
-        return new(start, end, take, boundary, query?.Currencies, query?.Search, includeDetails);
+        return new(start, end, take, boundary, query?.Currencies, query?.Search, includeDetails, query?.Direction);
     }
 
     // Each cash row carries its currency's pooled balance after it and each bond row its definition's pooled units, read for the returned

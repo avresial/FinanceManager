@@ -58,7 +58,7 @@ public class TransactionLogServiceRangeChangeTests
     {
         var ct = TestContext.Current.CancellationToken;
         var unspecifiedStart = DateTime.SpecifyKind(_start, DateTimeKind.Unspecified);
-        var query = new TransactionLogQuery(unspecifiedStart, _end, PageSize: 10, Currencies: ["PLN", "USD"], Search: "s&p");
+        var query = new TransactionLogQuery(unspecifiedStart, _end, PageSize: 10, Currencies: ["PLN", "USD"], Search: "s&p", Direction: TransactionFlow.Out);
         Dictionary<string, OwnerHistoryQuery> historyQueries = [];
         Dictionary<string, OwnerHistoryQuery> rangeQueries = [];
 
@@ -87,6 +87,7 @@ public class TransactionLogServiceRangeChangeTests
         {
             var expected = historyQueries[stream] with { Take = 0, Boundary = null, IncludeDetails = false };
             Assert.Equal(expected, rangeQueries[stream]);
+            Assert.Equal(TransactionFlow.Out, rangeQueries[stream].Direction);
         }
     }
 

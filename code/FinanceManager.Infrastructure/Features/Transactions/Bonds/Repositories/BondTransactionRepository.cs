@@ -43,7 +43,7 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         return [.. totals.Select(x => new OwnerRangeTotal(x.Currency, x.Net, x.Count))];
     }
 
-    // The owner's entries matching the history filters (range, cursor, currency codes and search), with their bond's currency code and name.
+    // The owner's entries matching the history filters (range, cursor, direction, currency codes and search), with their bond's currency code and name.
     private IQueryable<HistoryRow> HistoryRows(int userId, OwnerHistoryQuery query)
     {
         var entries = context.BondEntries.AsNoTracking().Where(e => e.UserId == userId);
@@ -52,6 +52,9 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         if (query.Boundary is OwnerHistoryBoundary cursor)
             entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
+        // The units change is the direction: units bought come in, units redeemed or sold go out.
+        if (query.Direction == TransactionFlow.In) entries = entries.Where(e => e.ValueChange > 0);
+        else if (query.Direction == TransactionFlow.Out) entries = entries.Where(e => e.ValueChange < 0);
 
         // A bond definition that is missing keeps its entry visible, just without a currency or name.
         var rows = from e in entries

@@ -18,6 +18,7 @@ using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
@@ -27,7 +28,7 @@ namespace FinanceManager.Components.Features.Transactions.Components.Pages;
 
 /// <summary>
 /// Every cash, bond, investment and dividend transaction of the user in one newest-first list, grouped by day. The list is read
-/// page by page through the transaction log cursor; changing the date range or the kind or currency filters starts
+/// page by page through the transaction log cursor; changing the date range or the kind, currency or direction filters starts
 /// again from the newest entry of the new selection. Each entry renders with the account pages' own row
 /// (details, labels, valuation, edit and delete); a successful edit or delete reloads from the first page.
 /// A repeat visit paints the last first page of the same filters from a UI snapshot while the fresh one loads.
@@ -102,6 +103,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     /// <summary><c>?currency=EUR</c> opens the list filtered to the cash transactions in that currency, the way distribution rows link to them.</summary>
     [SupplyParameterFromQuery(Name = "currency")] public string? Currency { get; set; }
 
+    /// <summary><c>?direction=in</c> or <c>out</c> opens the list on one direction; anything else lists both.</summary>
+    [SupplyParameterFromQuery(Name = "direction")] public string? Direction { get; set; }
+
     /// <summary><c>?range=</c> picks one of the toolbar's preset ranges (e.g. 1M, YTD); anything else keeps the default.</summary>
     [SupplyParameterFromQuery(Name = "range")] public string? Range { get; set; }
 
@@ -135,6 +139,10 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
         if (!string.IsNullOrWhiteSpace(Currency))
             _filter = new TransactionLogFilter([TransactionKind.Cash], [Currency.Trim().ToUpperInvariant()]);
+        _filter = _filter with
+        {
+            Direction = Direction?.Trim().ToLowerInvariant() switch { "in" => TransactionFlow.In, "out" => TransactionFlow.Out, _ => null }
+        };
         ApplyRange();
         if (string.Equals(Dialog, "add-entry", StringComparison.OrdinalIgnoreCase))
         {
@@ -252,7 +260,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     }
 
     private TransactionLogQuery BuildQuery(TransactionLogCursor? cursor = null) =>
-        new(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search);
+        new(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search, _filter.Direction);
 
     private Task Retry() => LoadAsync(reset: true);
 
@@ -299,7 +307,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
             var unfiltered = !_filter.IsActive && string.IsNullOrWhiteSpace(_search);
             var result = await SnapshotStore.RefreshFirstPageAsync(
                 userId,
-                TransactionsSnapshotStore.BuildScope(_selectedRange, _customRange?.Start, _customRange?.End, _filter.Kinds, _filter.Currencies, _search),
+                TransactionsSnapshotStore.BuildScope(_selectedRange, _customRange?.Start, _customRange?.End, _filter.Kinds, _filter.Currencies, _search, _filter.Direction),
                 _loadGate,
                 version,
                 fetchAsync: () => FetchFirstPageAsync(userId, query, unfiltered, showSkeletonWhenSlow: !painted, version, cts.Token),

@@ -6,6 +6,7 @@ using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -75,7 +76,8 @@ public class TransactionLogControllerRangeChangeTests
             End = _day,
             Kinds = [TransactionKind.Investment, TransactionKind.Dividend],
             Currencies = [" eur ", "USD", "EUR"],
-            Search = "s&p"
+            Search = "s&p",
+            Direction = TransactionFlow.Out
         };
         TransactionLogQuery? pageQuery = null;
         TransactionLogQuery? rangeQuery = null;
@@ -91,7 +93,9 @@ public class TransactionLogControllerRangeChangeTests
 
         Assert.NotNull(pageQuery);
         Assert.NotNull(rangeQuery);
-        Assert.Equal((pageQuery.Start, pageQuery.End, pageQuery.Search), (rangeQuery.Start, rangeQuery.End, rangeQuery.Search));
+        Assert.Equal((pageQuery.Start, pageQuery.End, pageQuery.Search, pageQuery.Direction),
+            (rangeQuery.Start, rangeQuery.End, rangeQuery.Search, rangeQuery.Direction));
+        Assert.Equal(TransactionFlow.Out, rangeQuery.Direction);
         Assert.Equal(pageQuery.Kinds, rangeQuery.Kinds);
         Assert.Equal(pageQuery.Currencies, rangeQuery.Currencies);
     }
@@ -102,13 +106,14 @@ public class TransactionLogControllerRangeChangeTests
         var ct = TestContext.Current.CancellationToken;
 
         Assert.IsType<ForbidResult>(await _controller.RangeChange(_userId + 1, new TransactionLogFilterQuery { Start = _day, End = _day }, ct));
-        var invalid = await _controller.RangeChange(_userId, new TransactionLogFilterQuery { Start = _day, End = _day.AddDays(-1), Currencies = ["EURO"] }, ct);
+        var invalid = await _controller.RangeChange(_userId, new TransactionLogFilterQuery { Start = _day, End = _day.AddDays(-1), Currencies = ["EURO"], Direction = (TransactionFlow)7 }, ct);
 
         var objectResult = Assert.IsAssignableFrom<ObjectResult>(invalid);
         Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);
         var problem = Assert.IsAssignableFrom<ValidationProblemDetails>(objectResult.Value);
         Assert.Contains("start", problem.Errors.Keys);
         Assert.Contains("currencies", problem.Errors.Keys);
+        Assert.Contains("direction", problem.Errors.Keys);
         _service.VerifyNoOtherCalls();
     }
 }

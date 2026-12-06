@@ -9,6 +9,7 @@ using FinanceManager.Domain.Portfolio.Dividends.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Tests.Integration.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -77,18 +78,22 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
     }
 
     [Theory]
-    [InlineData(false, null, null)]
-    [InlineData(true, "usd", "quarterly")]
-    [InlineData(true, "eur", "s&p")]
-    [InlineData(true, "pln", "quarterly")]
-    public async Task RangeChangeMatchesTheSumOfEveryFilteredDayNet(bool dividendsOnly, string? currency, string? search)
+    [InlineData(false, null, null, null)]
+    [InlineData(false, null, null, TransactionFlow.In)]
+    [InlineData(false, null, null, TransactionFlow.Out)]
+    [InlineData(true, null, null, TransactionFlow.In)]
+    [InlineData(true, null, null, TransactionFlow.Out)]
+    [InlineData(true, "usd", "quarterly", null)]
+    [InlineData(true, "eur", "s&p", null)]
+    [InlineData(true, "pln", "quarterly", null)]
+    public async Task RangeChangeMatchesTheSumOfEveryFilteredDayNet(bool dividendsOnly, string? currency, string? search, TransactionFlow? direction)
     {
         var ct = TestContext.Current.CancellationToken;
         await SeedAsync(ct);
         var client = RangeChange();
         var query = new TransactionLogQuery(_day, _day.AddDays(2), PageSize: 10,
             Kinds: dividendsOnly ? [TransactionKind.Dividend] : null,
-            Currencies: currency is null ? null : [currency], Search: search);
+            Currencies: currency is null ? null : [currency], Search: search, Direction: direction);
 
         List<TransactionHistoryItem> items = [];
         TransactionHistoryPage page;
@@ -102,6 +107,8 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
         var dayNets = items.GroupBy(item => item.Date.Date).SelectMany(TransactionDayNet.Calculate);
         var range = await client.GetRangeChange(_owner, query, ct);
         Assert.NotNull(range);
+        if (direction == TransactionFlow.Out)
+            Assert.DoesNotContain(range, line => line.Kind == TransactionKindDto.Dividend);
         Assert.Equal(items.Count, range.Sum(line => line.Count));
         Assert.Equal(
             dayNets.GroupBy(part => part.Currency, StringComparer.OrdinalIgnoreCase)

@@ -7,7 +7,9 @@ using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using System.Collections.Concurrent;
@@ -207,6 +209,31 @@ public sealed class TransactionsInsightsTests
 
         await cut.InvokeAsync(() => context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync());
         cut.WaitForAssertion(() => Assert.Equal(3, calls));
+    }
+
+    [Fact]
+    public async Task ChangingDirection_ReloadsTheCardWithTheNewDirection()
+    {
+        var directions = new List<string?>();
+        var backend = new Backend(request =>
+        {
+            var direction = QueryHelpers.ParseQuery(request.RequestUri!.Query).TryGetValue("direction", out var value) ? value.ToString() : null;
+            directions.Add(direction);
+            var net = direction switch { "In" => 150m, "Out" => -60m, _ => 90m };
+            return Ok([new(TransactionKindDto.Cash, "PLN", net, 1)]);
+        });
+        await using var context = CreateContext(backend);
+
+        var cut = Render(context, isMobile: false);
+        cut.WaitForAssertion(() => Assert.Equal("+90.00 PLN", cut.Find("[data-testid='range-change-amount']").TextContent.Trim()));
+
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Direction = TransactionFlow.In }));
+        cut.WaitForAssertion(() => Assert.Equal("+150.00 PLN", cut.Find("[data-testid='range-change-amount']").TextContent.Trim()));
+
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Direction = TransactionFlow.Out }));
+        cut.WaitForAssertion(() => Assert.Equal("-60.00 PLN", cut.Find("[data-testid='range-change-amount']").TextContent.Trim()));
+
+        Assert.Equal([null, "In", "Out"], directions);
     }
 
     private static IRenderedComponent<TransactionsInsights> Render(BunitContext context, bool isMobile, bool open = false, Action<bool>? openChanged = null) =>

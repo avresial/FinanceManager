@@ -2,6 +2,7 @@ using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using System.Globalization;
 using System.Net.Http.Json;
 
@@ -77,7 +78,7 @@ public class TransactionLogHttpClient(HttpClient httpClient)
         return AppendFilters(endpoint, query);
     }
 
-    // The kind, currency and search filters, shared by the feed and its range summary so both always select the same transactions.
+    // The kind, currency, search and direction filters, shared by the feed and its range summary so both always select the same transactions.
     private static string AppendFilters(string endpoint, TransactionLogQuery query)
     {
         foreach (var type in query.Kinds ?? [])
@@ -86,6 +87,8 @@ public class TransactionLogHttpClient(HttpClient httpClient)
             endpoint += $"&currencies={Uri.EscapeDataString(currency)}";
         if (!string.IsNullOrWhiteSpace(query.Search))
             endpoint += $"&search={Uri.EscapeDataString(query.Search)}";
+        if (query.Direction is TransactionFlow direction)
+            endpoint += $"&direction={direction}";
         return endpoint;
     }
 

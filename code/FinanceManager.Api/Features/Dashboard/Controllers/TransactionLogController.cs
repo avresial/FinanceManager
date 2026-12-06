@@ -5,6 +5,7 @@ using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
@@ -63,7 +64,8 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     }
 
     /// <summary>
-    /// One page of the user's typed transactions, newest first. Missing unit prices of the investment trades
+    /// One page of the user's typed transactions, newest first, optionally narrowed by kind, currency, text and
+    /// direction (<c>In</c> or <c>Out</c>; see <see cref="TransactionFlow"/>). Missing unit prices of the investment trades
     /// on the page are recovered and saved before the page is returned.
     /// </summary>
     [HttpGet("ItemsPage/{userId:int}")]
@@ -92,7 +94,7 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     }
 
     /// <summary>
-    /// The net change of the whole range for the same kind, currency and search filters as <see cref="ItemsPage"/>: cash per currency,
+    /// The net change of the whole range for the same kind, currency, search and direction filters as <see cref="ItemsPage"/>: cash per currency,
     /// bonds in units, trades by cash impact per trade currency and dividends by cash received per payout currency.
     /// An empty list means nothing matched.
     /// </summary>
@@ -135,11 +137,13 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
             ModelState.AddModelError("currencies", $"At most {_maxCurrencies} currencies are allowed.");
         if (filter.Currencies is not null && filter.Currencies.Any(code => code?.Trim() is not { Length: 3 } trimmed || !trimmed.All(char.IsAsciiLetter)))
             ModelState.AddModelError("currencies", "Currency codes must contain three ASCII letters.");
+        if (filter.Direction is TransactionFlow direction && !Enum.IsDefined(direction))
+            ModelState.AddModelError("direction", "Direction must be In or Out.");
         if (!ModelState.IsValid)
             return null;
 
         var cursor = hasCursor ? new TransactionLogCursor(cursorDate!.Value, cursorKind!.Value, cursorEntryId!.Value) : null;
         return new TransactionLogQuery(filter.Start, filter.End, pageSize, cursor, filter.Kinds,
-            filter.Currencies?.Select(code => code.Trim().ToUpperInvariant()).Distinct().ToArray(), filter.Search);
+            filter.Currencies?.Select(code => code.Trim().ToUpperInvariant()).Distinct().ToArray(), filter.Search, filter.Direction);
     }
 }

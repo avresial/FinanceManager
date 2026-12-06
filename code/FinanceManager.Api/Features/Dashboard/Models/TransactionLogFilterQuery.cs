@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 
@@ -13,4 +14,5 @@ public sealed record TransactionLogFilterQuery
     [FromQuery(Name = "kinds")] public TransactionKind[]? Kinds { get; init; }
     [FromQuery(Name = "currencies")] public string[]? Currencies { get; init; }
     [FromQuery(Name = "search")] public string? Search { get; init; }
+    [FromQuery(Name = "direction")] public TransactionFlow? Direction { get; init; }
 }
