@@ -1,0 +1,22 @@
+.fm-range-change-lines {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.fm-range-change-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+}
+
+.fm-range-change-line + .fm-range-change-line {
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+::deep .fm-range-change-amount {
+    white-space: nowrap;
+    text-align: right;
+}

@@ -1,16 +1,21 @@
 @page "/Transactions"
 @using FinanceManager.Components.Shared.Helpers
 @using FinanceManager.Components.Features.Transactions.Components
+@using FinanceManager.Components.Features.Transactions.Insights.Components
 
 <PageTitle>Transactions</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.Large" Class="py-6 fm-txlog-scope">
     <PageHeader Title="Transactions">
         <Actions>
-            <TransactionsPageActions IsMobile="@_isMobile" OnAdd="OpenAdd" OnExport="OpenExportAsync" />
+            <TransactionsPageActions IsMobile="@_isMobile" OnAdd="OpenAdd" OnExport="OpenExportAsync"
+                                     InsightsOpen="@_insightsOpen" OnInsights="OpenInsights" />
         </Actions>
     </PageHeader>
 
+    @* Desktop: the toolbar and list on the left and the insights column on the right. Mobile: one column; the insights open in a drawer. *@
+    <div class="fm-tx-layout @(_isMobile ? null : "fm-tx-layout--with-insights")">
+    <div class="fm-tx-main">
     <TransactionLogToolbar SelectedRange="@_selectedRange" SelectedRangeChanged="OnRangeChanged"
                            CustomDateRange="@_customRange" CustomDateRangeChanged="OnCustomRangeChanged"
                            SearchText="@_search" SearchTextChanged="OnSearchChanged"
@@ -123,6 +128,10 @@
             }
         </div>
     }
+    </div>
+    <TransactionsInsights IsMobile="@_isMobile" @bind-Open="_insightsOpen" UserId="_userId" RangeStart="_rangeStart" RangeEnd="_rangeEnd"
+                          RangeLabel="@_selectedRange" Filter="_filter" Search="@_search" />
+    </div>
 </MudContainer>
 
 <AddTransactionDialog Visible="_addVisible" VisibleChanged="OnAddVisibleChanged" InitialKind="_addKind" OnSaved="OnEntrySavedAsync" />

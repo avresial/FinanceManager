@@ -1,0 +1,4 @@
+namespace FinanceManager.Contracts.Dashboard;
+
+/// <summary>The net change of one kind of transaction over a filtered range; <see cref="Currency"/> is null for bonds, which count units.</summary>
+public record TransactionRangeChangeDto(TransactionKindDto Kind, string? Currency, decimal Net, int Count);

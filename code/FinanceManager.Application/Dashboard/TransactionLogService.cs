@@ -56,6 +56,34 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         return new(query.IncludeRunningTotals ? await WithRunningTotals(userId, items, cancellationToken) : items, next);
     }
 
+    public async Task<List<TransactionRangeChange>> GetRangeChange(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        var (start, end) = (TransactionLogQuery.AsUtc(query.Start), TransactionLogQuery.AsUtc(query.End));
+        if (end < start) throw new ArgumentException("End precedes start.", nameof(query));
+        bool Includes(TransactionKind kind) => query.Kinds is not { Count: > 0 } kinds || kinds.Contains(kind);
+        var filter = new OwnerHistoryQuery(start, end, 0, null, query.Currencies, query.Search, IncludeDetails: false);
+
+        // The readers share a scoped DbContext, so they run one after another.
+        List<TransactionRangeChange> lines = [];
+        if (Includes(TransactionKind.Cash))
+            lines.AddRange((await cash.GetRangeTotals(userId, filter, cancellationToken)).Where(total => total.Count > 0)
+                .OrderBy(total => total.Currency, StringComparer.Ordinal)
+                .Select(total => new TransactionRangeChange(TransactionKind.Cash, total.Currency, total.Net, total.Count)));
+        if (Includes(TransactionKind.Bond))
+        {
+            // Units are units whatever the bond's currency, so every bond adds to one line.
+            var bondTotals = (await bonds.GetRangeTotals(userId, filter, cancellationToken)).Where(total => total.Count > 0).ToList();
+            if (bondTotals.Count > 0)
+                lines.Add(new(TransactionKind.Bond, null, bondTotals.Sum(total => total.Net), bondTotals.Sum(total => total.Count)));
+        }
+        if (Includes(TransactionKind.Investment))
+            lines.AddRange((await investments.GetRangeTotalsByUser(userId, filter, cancellationToken)).Where(total => total.Count > 0)
+                .OrderBy(total => total.Currency, StringComparer.Ordinal)
+                .Select(total => new TransactionRangeChange(TransactionKind.Investment, total.Currency, total.Net, total.Count)));
+        return lines;
+    }
+
     public async Task<List<string>> GetCurrencies(int userId, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);

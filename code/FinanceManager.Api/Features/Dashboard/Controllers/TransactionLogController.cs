@@ -93,6 +93,29 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         return Ok(page.ToDto());
     }
 
+    /// <summary>
+    /// The net change of the whole range for the same kind, currency and search filters as <see cref="ItemsPage"/>: cash per currency,
+    /// bonds in units and trades by cash impact per trade currency, never converted. An empty list means nothing matched.
+    /// </summary>
+    [HttpGet("RangeChange/{userId:int}")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<TransactionRangeChangeDto>))]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> RangeChange(int userId,
+        [FromQuery, BindRequired] DateTime start, [FromQuery, BindRequired] DateTime end,
+        [FromQuery] TransactionKind[]? kinds = null, [FromQuery] string[]? currencies = null, [FromQuery] string? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
+            return Forbid();
+        if (BuildQuery(start, end, 25, null, null, null, kinds, currencies, search) is not TransactionLogQuery query)
+            return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
+
+        var lines = await transactionLogService.GetRangeChange(ownerId, query, cancellationToken);
+        return Ok(lines.Select(line => new TransactionRangeChangeDto((TransactionKindDto)line.Kind, line.Currency, line.Net, line.Count)).ToList());
+    }
+
     // Records every problem in ModelState and returns null when the query is invalid.
     private TransactionLogQuery? BuildQuery(DateTime start, DateTime end, int pageSize, DateTime? cursorDate,
         TransactionKind? cursorKind, long? cursorEntryId, TransactionKind[]? kinds, string[]? currencies, string? search)

@@ -79,18 +79,7 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
     public async Task<IReadOnlyList<InvestmentTransaction>> GetHistoryByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default)
     {
         if (query.Take <= 0) return [];
-        var trades = OwnedTrades(userId, query.Start, query.End);
-        if (query.Boundary is OwnerHistoryBoundary cursor)
-            trades = trades.Where(x => x.PostingDate < cursor.Date || x.PostingDate == cursor.Date &&
-                (cursor.IncludeEqualId ? x.EntryId <= cursor.EntryId : x.EntryId < cursor.EntryId));
-        if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
-            trades = trades.Where(x => currencies.Contains(x.Currency.ToUpper()));
-        if (!string.IsNullOrWhiteSpace(query.Search))
-        {
-            var term = query.Search.Trim().ToUpperInvariant();
-            trades = trades.Where(x => x.AssetListing.Ticker.ToUpper().Contains(term) || x.AssetListing.Asset.Name.ToUpper().Contains(term));
-        }
-        var page = trades.OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.EntryId).Take(query.Take);
+        var page = HistoryTrades(userId, query).OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.EntryId).Take(query.Take);
         if (query.IncludeDetails)
             return await page.AsSplitQuery().Include(x => x.Labels).ThenInclude(l => l.Classifications)
                 .Include(x => x.AssetListing).ThenInclude(l => l.Asset)
@@ -104,6 +93,38 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
             Currency = x.Currency,
             AssetListing = new() { Ticker = x.AssetListing.Ticker }
         }).ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotalsByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default)
+    {
+        // The cash impact: a sale brings in its gross value less the fee, a purchase costs its gross value plus the fee.
+        var totals = await HistoryTrades(userId, query with { Boundary = null }).GroupBy(x => x.Currency)
+            .Select(g => new
+            {
+                Currency = g.Key,
+                Net = g.Sum(x => x.Type == InvestmentTransactionType.Sell
+                    ? x.Quantity * x.UnitPrice - (x.Fee ?? 0m)
+                    : -(x.Quantity * x.UnitPrice + (x.Fee ?? 0m))),
+                Count = g.Count()
+            }).ToListAsync(ct);
+        return [.. totals.Select(x => new OwnerRangeTotal(x.Currency, x.Net, x.Count))];
+    }
+
+    // The owner's trades matching the history filters: range, cursor, currency codes and a ticker or asset name search.
+    private IQueryable<InvestmentTransaction> HistoryTrades(long userId, OwnerHistoryQuery query)
+    {
+        var trades = OwnedTrades(userId, query.Start, query.End);
+        if (query.Boundary is OwnerHistoryBoundary cursor)
+            trades = trades.Where(x => x.PostingDate < cursor.Date || x.PostingDate == cursor.Date &&
+                (cursor.IncludeEqualId ? x.EntryId <= cursor.EntryId : x.EntryId < cursor.EntryId));
+        if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
+            trades = trades.Where(x => currencies.Contains(x.Currency.ToUpper()));
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToUpperInvariant();
+            trades = trades.Where(x => x.AssetListing.Ticker.ToUpper().Contains(term) || x.AssetListing.Asset.Name.ToUpper().Contains(term));
+        }
+        return trades;
     }
 
     public async Task<IReadOnlyList<string>> GetCurrenciesByUser(long userId, CancellationToken ct = default) =>

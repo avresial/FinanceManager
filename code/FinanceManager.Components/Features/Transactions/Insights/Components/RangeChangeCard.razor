@@ -1,0 +1,77 @@
+@using FinanceManager.Components.Features.Transactions.Insights.Models
+@using FinanceManager.Components.Shared.Helpers
+@* The net change of the filtered transactions over the whole range. One line gets the old account pages' large signed amount;
+   several (cash per currency, bonds in units, trades per currency) get a compact list, since nothing is converted or summed across them. *@
+<MudCard Outlined="true" Style="background-color: transparent;" data-testid="range-change-card">
+    <CardHeader Title="@RangeChangePresentation.Title(RangeLabel)" InfoText="@InfoText" InfoAriaLabel="About Range change card"
+                Subtitle="@($"From {DateFormatter.Format(Start)} to {DateFormatter.Format(End)}")" />
+    <MudCardContent Class="pt-0">
+        @if (Model is null && HasError)
+        {
+            <div data-testid="range-change-error">
+                <MudText Typo="Typo.body2" Class="fm-muted">Couldn't load the range change.</MudText>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
+                           Class="mt-1" OnClick="OnRetry">Try again</MudButton>
+            </div>
+        }
+        else if (Model is null)
+        {
+            <div aria-busy="true" aria-label="Loading range change" data-testid="range-change-loading">
+                <MudSkeleton SkeletonType="SkeletonType.Text" Width="60%" Height="40px" />
+                <MudSkeleton SkeletonType="SkeletonType.Text" Width="40%" />
+            </div>
+        }
+        else if (Model.Lines.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="fm-muted" data-testid="range-change-empty">No transactions match in this range.</MudText>
+        }
+        else if (Model.Lines is [var only])
+        {
+            <MudText Typo="Typo.h4" Class="fm-tabular" Color="@AmountSign.ColorFor(only.Net)" data-testid="range-change-amount">
+                @RangeChangePresentation.FormatNet(only)
+            </MudText>
+            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="mt-2">
+                <MudIcon Size="Size.Small" Icon="@ArrowFor(only.Net)" Color="@AmountSign.ColorFor(only.Net)" />
+                <MudText Typo="Typo.caption">@RangeChangePresentation.Label(only) · @RangeChangePresentation.CountText(only.Count)</MudText>
+            </MudStack>
+        }
+        else
+        {
+            <ul class="fm-range-change-lines" data-testid="range-change-lines">
+                @foreach (var line in Model.Lines)
+                {
+                    <li class="fm-range-change-line">
+                        <div style="min-width: 0;">
+                            <MudText Typo="Typo.body2">@RangeChangePresentation.Label(line)</MudText>
+                            <MudText Typo="Typo.caption" Class="fm-muted">@RangeChangePresentation.CountText(line.Count)</MudText>
+                        </div>
+                        <MudText Typo="Typo.body1" Class="fm-tabular fm-range-change-amount" Color="@AmountSign.ColorFor(line.Net)">
+                            @RangeChangePresentation.FormatNet(line)
+                        </MudText>
+                    </li>
+                }
+            </ul>
+        }
+    </MudCardContent>
+</MudCard>
+
+@code {
+    /// <summary>The lines to show; null while nothing is painted yet (loading) or after a failed first load.</summary>
+    [Parameter] public RangeChangeModel? Model { get; set; }
+    [Parameter] public bool HasError { get; set; }
+    [Parameter] public EventCallback OnRetry { get; set; }
+    [Parameter] public string RangeLabel { get; set; } = string.Empty;
+    [Parameter] public DateTime Start { get; set; }
+    [Parameter] public DateTime End { get; set; }
+
+    private string InfoText =>
+        $"The net change of the transactions that match the filters between {DateFormatter.Format(Start)} and {DateFormatter.Format(End)}, " +
+        "across the whole range rather than only the loaded rows. Cash is totalled per currency, bonds in units and trades by their cash impact; nothing is converted.";
+
+    private static string ArrowFor(decimal net) => net switch
+    {
+        > 0m => Icons.Material.Filled.ArrowUpward,
+        < 0m => Icons.Material.Filled.ArrowDownward,
+        _ => Icons.Material.Filled.Remove,
+    };
+}

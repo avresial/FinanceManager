@@ -1,0 +1,34 @@
+@* The Transactions page's insight cards: a column beside the list on desktop, a slide-in drawer on mobile. Cards are stacked in
+   Cards; later insights (top movers, asset appreciation) are added there. *@
+@if (IsMobile)
+{
+    <MudOverlay Visible="@Open" OnClick="CloseAsync" DarkBackground="true" LockScroll="true" ZIndex="1300" />
+    <div class="fm-tx-insights-drawer @(Open ? "fm-tx-insights-drawer--open" : null)" data-testid="transactions-insights-drawer"
+         role="@(Open ? "dialog" : null)" aria-modal="@(Open ? "true" : null)" aria-labelledby="@_titleId"
+         aria-hidden="@(Open ? null : "true")" inert="@(!Open)" @onkeydown="OnDrawerKeyDown">
+        <MudFocusTrap Disabled="@(!Open)" DefaultFocus="DefaultFocus.FirstChild">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="pa-3">
+                <MudText Typo="Typo.h6" HtmlTag="h2" id="@_titleId">Insights</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="CloseAsync" aria-label="Close insights"
+                               data-testid="transactions-insights-close" />
+            </MudStack>
+            <MudDivider />
+            <div class="pa-4">
+                @Cards
+            </div>
+        </MudFocusTrap>
+    </div>
+}
+else
+{
+    <aside class="fm-tx-insights-column" aria-label="Insights" data-testid="transactions-insights-column">
+        @Cards
+    </aside>
+}
+
+@code {
+    private RenderFragment Cards => @<MudStack Spacing="4">
+        <RangeChangeCard Model="_rangeChange" HasError="_rangeChangeFailed" OnRetry="RefreshRangeChangeAsync"
+                         RangeLabel="@RangeLabel" Start="RangeStart" End="RangeEnd" />
+    </MudStack>;
+}

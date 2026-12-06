@@ -15,28 +15,7 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         if (query.Take <= 0) return [];
-        var entries = context.BondEntries.AsNoTracking().Where(e => e.UserId == userId);
-        if (query.Start is DateTime start) entries = entries.Where(e => e.PostingDate >= start);
-        if (query.End is DateTime end) entries = entries.Where(e => e.PostingDate <= end);
-        if (query.Boundary is OwnerHistoryBoundary cursor)
-            entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
-                (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
-
-        // A bond definition that is missing keeps its entry visible, just without a currency or name.
-        var rows = from e in entries
-                   join b in context.Bonds on e.BondDetailsId equals b.Id into bonds
-                   from b in bonds.DefaultIfEmpty()
-                   select new { Entry = e, Currency = b != null ? b.Currency.ShortName : null, BondName = b != null ? b.Name : null };
-        if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
-            rows = rows.Where(x => x.Currency != null && currencies.Contains(x.Currency.ToUpper()));
-        if (!string.IsNullOrWhiteSpace(query.Search))
-        {
-            var term = query.Search.Trim().ToUpperInvariant();
-            rows = rows.Where(x => x.Entry.Description.ToUpper().Contains(term) ||
-                x.BondName != null && x.BondName.ToUpper().Contains(term));
-        }
-
-        var page = await rows.OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
+        var page = await HistoryRows(userId, query).OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
             .Take(query.Take).Select(x => new BondLogEntry(x.Entry.EntryId, x.Entry.PostingDate,
                 x.Entry.ValueChange, x.Entry.Description, x.Entry.BondDetailsId, x.Currency, x.BondName, Array.Empty<FinancialLabel>())).ToListAsync(ct);
         if (!query.IncludeDetails || page.Count == 0) return page;
@@ -54,6 +33,40 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
                 }).ToList()
             }).ToDictionaryAsync(x => x.EntryId, x => x.Labels, ct);
         return [.. page.Select(x => x with { Labels = labels.GetValueOrDefault(x.EntryId) ?? [] })];
+    }
+
+    public async Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        var totals = await HistoryRows(userId, query with { Boundary = null }).GroupBy(x => x.Currency)
+            .Select(g => new { Currency = g.Key, Net = g.Sum(x => x.Entry.ValueChange), Count = g.Count() }).ToListAsync(ct);
+        return [.. totals.Select(x => new OwnerRangeTotal(x.Currency, x.Net, x.Count))];
+    }
+
+    // The owner's entries matching the history filters (range, cursor, currency codes and search), with their bond's currency code and name.
+    private IQueryable<HistoryRow> HistoryRows(int userId, OwnerHistoryQuery query)
+    {
+        var entries = context.BondEntries.AsNoTracking().Where(e => e.UserId == userId);
+        if (query.Start is DateTime start) entries = entries.Where(e => e.PostingDate >= start);
+        if (query.End is DateTime end) entries = entries.Where(e => e.PostingDate <= end);
+        if (query.Boundary is OwnerHistoryBoundary cursor)
+            entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
+                (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
+
+        // A bond definition that is missing keeps its entry visible, just without a currency or name.
+        var rows = from e in entries
+                   join b in context.Bonds on e.BondDetailsId equals b.Id into bonds
+                   from b in bonds.DefaultIfEmpty()
+                   select new HistoryRow { Entry = e, Currency = b != null ? b.Currency.ShortName : null, BondName = b != null ? b.Name : null };
+        if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
+            rows = rows.Where(x => x.Currency != null && currencies.Contains(x.Currency.ToUpper()));
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToUpperInvariant();
+            rows = rows.Where(x => x.Entry.Description.ToUpper().Contains(term) ||
+                x.BondName != null && x.BondName.ToUpper().Contains(term));
+        }
+        return rows;
     }
 
     public async Task<BondLogEntry?> GetById(int userId, long entryId, CancellationToken ct = default)
@@ -120,4 +133,11 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
 
     private static IQueryable<OwnerLedgerPosition> Positions(IQueryable<BondEntry> entries) =>
         entries.GroupBy(e => e.BondDetailsId).Select(g => new OwnerLedgerPosition(g.Key, g.Sum(e => e.ValueChange), g.Max(e => e.PostingDate)));
+
+    private sealed class HistoryRow
+    {
+        public required BondEntry Entry { get; init; }
+        public string? Currency { get; init; }
+        public string? BondName { get; init; }
+    }
 }

@@ -15,6 +15,31 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         if (query.Take <= 0) return [];
+        var page = await HistoryRows(userId, query).OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
+            .Take(query.Take).Select(x => new CashLogEntry(x.Entry.EntryId, x.Entry.PostingDate,
+                x.Entry.ValueChange, x.Entry.Description, x.Entry.CurrencyId, x.Currency, x.Entry.ContractorDetails, Array.Empty<FinancialLabel>())).ToListAsync(ct);
+        if (!query.IncludeDetails || page.Count == 0) return page;
+
+        var labels = await LabelsByEntry(userId, [.. page.Select(x => x.EntryId)], ct);
+        return [.. page.Select(x => x with { Labels = labels.GetValueOrDefault(x.EntryId) ?? [] })];
+    }
+
+    public async Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        // Grouped by the currency id, a plain column every provider groups on; the codes are looked up afterwards.
+        var totals = await HistoryRows(userId, query with { Boundary = null }).GroupBy(x => x.Entry.CurrencyId)
+            .Select(g => new { CurrencyId = g.Key, Net = g.Sum(x => x.Entry.ValueChange), Count = g.Count() }).ToListAsync(ct);
+        if (totals.Count == 0) return [];
+
+        var ids = totals.Select(x => x.CurrencyId).ToArray();
+        var codes = await context.Currencies.AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.ShortName, ct);
+        return [.. totals.Select(x => new OwnerRangeTotal(codes.GetValueOrDefault(x.CurrencyId), x.Net, x.Count))];
+    }
+
+    // The owner's entries matching the history filters (range, cursor, currency codes and search), with each entry's currency code.
+    private IQueryable<HistoryRow> HistoryRows(int userId, OwnerHistoryQuery query)
+    {
         var entries = context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId);
         if (query.Start is DateTime start) entries = entries.Where(e => e.PostingDate >= start);
         if (query.End is DateTime end) entries = entries.Where(e => e.PostingDate <= end);
@@ -22,7 +47,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
             entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
 
-        var rows = entries.Select(e => new
+        var rows = entries.Select(e => new HistoryRow
         {
             Entry = e,
             Currency = context.Currencies.Where(c => c.Id == e.CurrencyId).Select(c => c.ShortName).FirstOrDefault()
@@ -35,14 +60,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
             rows = rows.Where(x => x.Entry.Description.ToUpper().Contains(term) ||
                 x.Entry.ContractorDetails != null && x.Entry.ContractorDetails.ToUpper().Contains(term));
         }
-
-        var page = await rows.OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
-            .Take(query.Take).Select(x => new CashLogEntry(x.Entry.EntryId, x.Entry.PostingDate,
-                x.Entry.ValueChange, x.Entry.Description, x.Entry.CurrencyId, x.Currency, x.Entry.ContractorDetails, Array.Empty<FinancialLabel>())).ToListAsync(ct);
-        if (!query.IncludeDetails || page.Count == 0) return page;
-
-        var labels = await LabelsByEntry(userId, [.. page.Select(x => x.EntryId)], ct);
-        return [.. page.Select(x => x with { Labels = labels.GetValueOrDefault(x.EntryId) ?? [] })];
+        return rows;
     }
 
     public async Task<IReadOnlyList<CashLogEntry>> GetByIds(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
@@ -198,4 +216,10 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
 
     private static IQueryable<OwnerLedgerPosition> Positions(IQueryable<CashEntry> entries) =>
         entries.GroupBy(e => e.CurrencyId).Select(g => new OwnerLedgerPosition(g.Key, g.Sum(e => e.ValueChange), g.Max(e => e.PostingDate)));
+
+    private sealed class HistoryRow
+    {
+        public required CashEntry Entry { get; init; }
+        public string? Currency { get; init; }
+    }
 }
