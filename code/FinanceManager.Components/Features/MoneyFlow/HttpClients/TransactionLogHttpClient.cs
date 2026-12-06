@@ -22,11 +22,12 @@ public class TransactionLogHttpClient(HttpClient httpClient)
     public async Task<List<string>> GetCurrencies(int userId, CancellationToken cancellationToken = default) =>
         await httpClient.GetFromJsonAsync<List<string>>($"api/TransactionLog/Currencies/{userId}", cancellationToken) ?? [];
 
-    public async Task<TransactionHistoryPage> GetItemsPage(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
-    {
-        var page = await httpClient.GetFromJsonAsync<TransactionLogItemsPageDto>(BuildEndpoint(userId, query), cancellationToken);
-        return page is null ? new TransactionHistoryPage([], null) : ToHistoryPage(page);
-    }
+    public async Task<TransactionHistoryPage> GetItemsPage(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default) =>
+        ToHistoryPage(await GetItemsPageDto(userId, query, cancellationToken));
+
+    /// <summary>The page as served, for callers that persist it (the Transactions page snapshot) and map it with <see cref="ToHistoryPage"/>.</summary>
+    public async Task<TransactionLogItemsPageDto> GetItemsPageDto(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<TransactionLogItemsPageDto>(BuildEndpoint(userId, query), cancellationToken) ?? new([], null);
 
     internal static TransactionHistoryPage ToHistoryPage(TransactionLogItemsPageDto page)
     {
