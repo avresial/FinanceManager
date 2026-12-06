@@ -21,6 +21,12 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         if (query.Boundary is OwnerHistoryBoundary cursor)
             entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
+        // The units change is the direction: units bought come in, units redeemed or sold go out.
+        if (query.Direction == TransactionFlow.In) entries = entries.Where(e => e.ValueChange > 0);
+        else if (query.Direction == TransactionFlow.Out) entries = entries.Where(e => e.ValueChange < 0);
+        // Stored names are trimmed too: a label saved as " Rent " is offered (and selected) as "Rent".
+        if (query.NormalizedLabels() is { Count: > 0 } labelNames)
+            entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.Trim().ToUpper())));
 
         // A bond definition that is missing keeps its entry visible, just without a currency or name.
         var rows = from e in entries
@@ -33,7 +39,8 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         {
             var term = query.Search.Trim().ToUpperInvariant();
             rows = rows.Where(x => x.Entry.Description.ToUpper().Contains(term) ||
-                x.BondName != null && x.BondName.ToUpper().Contains(term));
+                x.BondName != null && x.BondName.ToUpper().Contains(term) ||
+                x.Entry.Labels.Any(l => l.Name.ToUpper().Contains(term)));
         }
 
         var page = await rows.OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
@@ -76,6 +83,13 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         return await context.Bonds.AsNoTracking().Where(b => bondIds.Contains(b.Id)).Select(b => b.Currency.ShortName).Distinct().ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<string>> GetLabelNames(int userId, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        return await context.BondEntries.AsNoTracking().Where(e => e.UserId == userId)
+            .SelectMany(e => e.Labels).Select(l => l.Name).Distinct().ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<OwnerLedgerPosition>> GetPositions(int userId, DateTime asOf, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
@@ -96,6 +110,18 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
             .OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)
             .Select(e => new OwnerLedgerPoint(e.BondDetailsId, e.EntryId, e.PostingDate, e.ValueChange)).ToListAsync(ct);
         return new OwnerLedgerRange(opening, points);
+    }
+
+    public Task<IReadOnlyDictionary<long, decimal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        return OwnerRunningTotals.After(OwnerEntries(userId).Select(e => new OwnerRunningTotals.Row
+        {
+            PartitionId = e.BondDetailsId,
+            EntryId = e.EntryId,
+            PostingDate = e.PostingDate,
+            ValueChange = e.ValueChange
+        }), entryIds, ct);
     }
 
     public async Task<bool> HasAnyEntries(int userId, CancellationToken ct = default)

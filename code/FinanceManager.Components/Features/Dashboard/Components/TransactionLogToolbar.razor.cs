@@ -1,9 +1,11 @@
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
+using System.Globalization;
 
 namespace FinanceManager.Components.Features.Dashboard.Components;
 
@@ -17,6 +19,15 @@ public partial class TransactionLogToolbar : ComponentBase
         (TransactionKind.Cash, "Cash"),
         (TransactionKind.Bond, "Bonds"),
         (TransactionKind.Investment, "Investments"),
+        (TransactionKind.Dividend, "Dividends"),
+    ];
+
+    // "All" is no direction filter; the hints spell out what In and Out mean for each kind.
+    private static readonly (TransactionFlow? Direction, string Label, string Hint)[] _directionOptions =
+    [
+        (null, "All", "All directions"),
+        (TransactionFlow.In, "In", "Money in, bond units added, investment sales, dividends"),
+        (TransactionFlow.Out, "Out", "Money out, bond units removed, investment purchases"),
     ];
 
     private readonly string _searchPanelId = $"fm-txlog-search-{Guid.NewGuid():N}";
@@ -123,6 +134,69 @@ public partial class TransactionLogToolbar : ComponentBase
     private Task OnKindsChanged(IReadOnlyCollection<TransactionKind>? selected) =>
         FilterChanged.InvokeAsync(Filter with { Kinds = [.. (selected ?? []).Distinct().Order()] });
 
+    private static string DirectionKey(TransactionFlow? direction) => direction?.ToString() ?? "All";
+
+    /// <summary>What the picked direction includes, e.g. "Out: money out, bond units removed, investment purchases"; null for All.</summary>
+    private string? DirectionHint => Filter.Direction is TransactionFlow direction
+        && _directionOptions.First(option => option.Direction == direction).Hint is var hint
+            ? $"{direction}: {char.ToLowerInvariant(hint[0])}{hint[1..]}"
+            : null;
+
+    private Task OnDirectionChanged(string? key)
+    {
+        // MudToggleGroup reports null when the selected item is clicked again; that keeps the current direction.
+        if (string.IsNullOrEmpty(key)) return Task.CompletedTask;
+        TransactionFlow? direction = Enum.TryParse<TransactionFlow>(key, out var parsed) ? parsed : null;
+        return direction == Filter.Direction ? Task.CompletedTask : FilterChanged.InvokeAsync(Filter with { Direction = direction });
+    }
+
     private Task OnCurrenciesChanged(IEnumerable<string>? selected) =>
         FilterChanged.InvokeAsync(Filter with { Currencies = [.. (selected ?? []).Distinct()] });
+
+    private MudMenu? _labelMenu;
+
+    /// <summary>The label names offered by the label filter: every label on the user's own entries, not only on the loaded rows.</summary>
+    [Parameter] public IReadOnlyList<string> Labels { get; set; } = [];
+
+    private IReadOnlyList<string> LabelOptions { get; set; } = [];
+
+    // A label selected from the URL stays listed (so it can be unticked) even when none of the user's entries carries it.
+    // Sorted by the current culture, so a Polish "Śniadanie" sits among the S names instead of after every Z.
+    protected override void OnParametersSet() =>
+        LabelOptions = [.. Labels.Concat(Filter.Labels).Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Create(CultureInfo.CurrentCulture, ignoreCase: true))];
+
+    private string LabelButtonText => Filter.Labels.Count switch
+    {
+        0 => "Filter by label",
+        1 => $"Label: {Filter.Labels[0]}",
+        var count => $"{count} labels"
+    };
+
+    private bool IsLabelSelected(string label) => Filter.Labels.Contains(label, StringComparer.OrdinalIgnoreCase);
+
+    // The feed endpoint rejects more names than this, so further labels can only be unticked until one is cleared.
+    private bool IsAtLabelLimit => Filter.Labels.Count >= TransactionLogQuery.MaxLabels;
+
+    private async Task ToggleLabelMenu(MouseEventArgs args)
+    {
+        if (_labelMenu is not null)
+            await _labelMenu.ToggleMenuAsync(args);
+    }
+
+    private Task ToggleLabel(string label)
+    {
+        if (IsLabelSelected(label))
+            return FilterChanged.InvokeAsync(Filter with { Labels = [.. Filter.Labels.Where(name => !name.Equals(label, StringComparison.OrdinalIgnoreCase))] });
+        return IsAtLabelLimit ? Task.CompletedTask : FilterChanged.InvokeAsync(Filter with { Labels = [.. Filter.Labels, label] });
+    }
+
+    private Task ClearLabels() =>
+        Filter.Labels.Count == 0 ? Task.CompletedTask : FilterChanged.InvokeAsync(Filter with { Labels = [] });
+
+    private async Task CloseLabelMenu()
+    {
+        if (_labelMenu is not null)
+            await _labelMenu.CloseMenuAsync();
+    }
 }

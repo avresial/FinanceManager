@@ -1,5 +1,6 @@
 @using FinanceManager.Components.Shared.Helpers
 @using FinanceManager.Domain.Dashboard.Dtos
+@using FinanceManager.Domain.Transactions.Shared.Dtos
 
 <div class="fm-tx-toolbar mb-4">
     <div class="d-flex align-center fm-txlog-toolbar-row" style="gap: 8px;">
@@ -9,6 +10,53 @@
                        aria-label="@(_isSearchExpanded ? "Hide search" : "Search transactions")"
                        title="@(_isSearchExpanded ? "Hide search" : "Search transactions")"
                        aria-expanded="@(_isSearchExpanded ? "true" : "false")" aria-controls="@_searchPanelId" />
+
+        @if (LabelOptions.Count > 0)
+        {
+            @* Icon only, badged with the number of selected labels; the checkboxes keep the menu open until Done. *@
+            <div class="fm-txlog-label-filter" data-testid="transactions-label-filter">
+                <MudMenu @ref="_labelMenu" Dense="true" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft">
+                    <ActivatorContent>
+                        <MudBadge Content="@Filter.Labels.Count" Color="Color.Primary" Overlap="true" Bordered="true"
+                                  Visible="@(Filter.Labels.Count > 0)" data-testid="transactions-label-filter-badge">
+                            <MudIconButton Icon="@Icons.Material.Filled.FilterList" Size="Size.Small" Class="fm-toolbar-search-button"
+                                           Color="@(Filter.Labels.Count > 0 ? Color.Primary : Color.Default)"
+                                           OnClick="ToggleLabelMenu" aria-label="@LabelButtonText" title="@LabelButtonText"
+                                           aria-haspopup="menu" />
+                        </MudBadge>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <MudText Typo="Typo.overline" Class="px-4 pt-2 pb-1" Style="display:block">Filter by label</MudText>
+                        @if (IsAtLabelLimit)
+                        {
+                            <MudText Typo="Typo.caption" Class="px-4 pb-1 mud-text-secondary" Style="display:block"
+                                     data-testid="transactions-label-limit">Up to @TransactionLogQuery.MaxLabels labels at once</MudText>
+                        }
+                        <div class="fm-txlog-label-options">
+                            @foreach (var label in LabelOptions)
+                            {
+                                <MudMenuItem OnClick="@(() => ToggleLabel(label))" AutoClose="false" Style="padding: 2px 16px 2px 4px;"
+                                             Disabled="@(IsAtLabelLimit && !IsLabelSelected(label))" data-testid="transactions-label-option">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                        @* The checkbox only shows the state; its click must reach the menu item, which does the toggling. *@
+                                        <MudCheckBox Value="@IsLabelSelected(label)" T="bool" Dense="true" ReadOnly="true" StopClickPropagation="false"
+                                                     Color="Color.Primary" />
+                                        <MudText Typo="Typo.body2">@label</MudText>
+                                    </MudStack>
+                                </MudMenuItem>
+                            }
+                        </div>
+                        <MudDivider />
+                        <div class="d-flex justify-space-between px-2 py-1" style="gap: 8px;">
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="@(Filter.Labels.Count == 0)"
+                                       OnClick="ClearLabels" data-testid="transactions-label-clear">Clear all</MudButton>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="CloseLabelMenu"
+                                       data-testid="transactions-label-done">Done</MudButton>
+                        </div>
+                    </ChildContent>
+                </MudMenu>
+            </div>
+        }
 
         <MudMenu @ref="_rangeMenu" Dense="true" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft"
                  Style="flex-shrink: 0;">
@@ -42,6 +90,16 @@
             </ChildContent>
         </MudMenu>
 
+        <div class="fm-view-toggle fm-txlog-direction" data-testid="transactions-direction-filter">
+            <MudToggleGroup T="string" Value="@DirectionKey(Filter.Direction)" ValueChanged="OnDirectionChanged"
+                            Dense="true" Size="Size.Small" Color="Color.Default" aria-label="Direction">
+                @foreach (var (direction, label, hint) in _directionOptions)
+                {
+                    <MudToggleItem T="string" Value="@DirectionKey(direction)" Text="@label" title="@hint" />
+                }
+            </MudToggleGroup>
+        </div>
+
         <MudChipSet T="TransactionKind" SelectionMode="SelectionMode.MultiSelection" CheckMark="true"
                     SelectedValues="Filter.Kinds" SelectedValuesChanged="OnKindsChanged"
                     Class="fm-txlog-type-chips" data-testid="transactions-type-filter" aria-label="Transaction kinds">
@@ -69,10 +127,16 @@
         }
     </div>
 
+    @* The item tooltips need a hover, so a picked direction also spells out its meaning per kind for touch screens. *@
+    @if (DirectionHint is string directionHint)
+    {
+        <MudText Typo="Typo.caption" Class="fm-muted d-block pt-1" data-testid="transactions-direction-hint">@directionHint</MudText>
+    }
+
     <MudCollapse Expanded="_isSearchExpanded">
         <div id="@_searchPanelId" class="pt-2">
             <MudTextField @ref="_searchField" T="string" Value="SearchText" ValueChanged="OnSearchChanged"
-                          Placeholder="Search descriptions, bonds, investments…" Adornment="Adornment.Start"
+                          Placeholder="Search descriptions, labels, bonds, investments…" Adornment="Adornment.Start"
                           AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate
                           DebounceInterval="150" Clearable OnKeyDown="OnSearchKeyDown" FullWidth="true"
                           aria-label="Search transactions" />

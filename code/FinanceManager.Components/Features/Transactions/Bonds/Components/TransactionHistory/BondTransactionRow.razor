@@ -44,6 +44,11 @@
                      Color="@(Entry.ValueChange >= 0 ? Color.Success : Color.Error)">
                 @(Entry.ValueChange >= 0 ? "+" : "")@FormatUnits(Entry.ValueChange) units
             </MudText>
+            @if (PositionAfter is decimal position)
+            {
+                <MudText Typo="Typo.caption" Class="fm-tabular" data-testid="bond-row-position"
+                         Style="white-space: nowrap; color: var(--mud-palette-text-secondary);">Position: @FormatUnits(position) units</MudText>
+            }
         </MudStack>
     </MudStack>
 </div>
@@ -56,11 +61,15 @@
                 <MudText Typo="Typo.body2">@DateFormatter.FormatDateTime(Entry.PostingDate.ToLocalTime())</MudText>
             </MudItem>
             <MudItem xs="6">
-                <MudText Typo="Typo.caption" Color="Color.Default">Units change</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Default">@(PositionAfter is null ? "Units change" : "Units")</MudText>
                 <MudStack Row Spacing="1" AlignItems="AlignItems.Center">
-                    <MudText Typo="Typo.body2" Class="fm-tabular"
+                    @if (PositionAfter is decimal units)
+                    {
+                        <MudText Typo="Typo.body2" Class="fm-tabular" data-testid="bond-row-units">@FormatUnits(units)</MudText>
+                    }
+                    <MudText Typo="@(PositionAfter is null ? Typo.body2 : Typo.caption)" Class="fm-tabular"
                              Color="@(Entry.ValueChange >= 0 ? Color.Success : Color.Error)">
-                        @(Entry.ValueChange >= 0 ? "+" : "")@FormatUnits(Entry.ValueChange)
+                        @(PositionAfter is null ? "" : "(")@(Entry.ValueChange >= 0 ? "+" : "")@FormatUnits(Entry.ValueChange)@(PositionAfter is null ? "" : ")")
                     </MudText>
                 </MudStack>
             </MudItem>
