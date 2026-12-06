@@ -18,13 +18,14 @@ public partial class TransactionLogToolbar : ComponentBase
         (TransactionKind.Cash, "Cash"),
         (TransactionKind.Bond, "Bonds"),
         (TransactionKind.Investment, "Investments"),
+        (TransactionKind.Dividend, "Dividends"),
     ];
 
     // "All" is no direction filter; the hints spell out what In and Out mean for each kind.
     private static readonly (TransactionFlow? Direction, string Label, string Hint)[] _directionOptions =
     [
         (null, "All", "All directions"),
-        (TransactionFlow.In, "In", "Money in, bond units added, investment sales"),
+        (TransactionFlow.In, "In", "Money in, bond units added, investment sales, dividends"),
         (TransactionFlow.Out, "Out", "Money out, bond units removed, investment purchases"),
     ];
 

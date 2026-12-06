@@ -1,6 +1,7 @@
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
+using FinanceManager.Components.Features.Portfolio.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
@@ -12,6 +13,8 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Domain.Portfolio.Dividends.Dtos;
+using FinanceManager.Domain.Portfolio.Dividends.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
@@ -144,7 +147,7 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
     }
 
     // Cash counts by the sign of its amount, bonds by the sign of the units change and trades by side (a sale is In, a
-    // purchase Out). Zero amounts match neither; user 999's entries of both directions never show up.
+    // purchase Out). Dividends count as In. Zero amounts match neither direction. User 999's entries never show up.
     [Theory]
     [InlineData(TransactionFlow.Out, 1)]
     [InlineData(TransactionFlow.Out, 2)]
@@ -154,6 +157,7 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
     {
         var ct = TestContext.Current.CancellationToken;
         var day = await SeedDirectionsAsync(ct);
+        await SeedDividendsAsync(day, ct);
         var client = new TransactionLogHttpClient(Client);
         var query = new TransactionLogQuery(day, day.AddDays(1), pageSize, Direction: direction);
 
@@ -172,7 +176,7 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
         List<(TransactionKind, long)> expected = direction == TransactionFlow.Out
             ? [(TransactionKind.Cash, 5L), (TransactionKind.Bond, 3L), (TransactionKind.Investment, 2L), (TransactionKind.Investment, 1L)]
             : [(TransactionKind.Cash, 3L), (TransactionKind.Investment, 3L), (TransactionKind.Cash, 2L), (TransactionKind.Bond, 2L),
-                (TransactionKind.Cash, 1L), (TransactionKind.Bond, 1L)];
+                (TransactionKind.Dividend, 2L), (TransactionKind.Cash, 1L), (TransactionKind.Bond, 1L), (TransactionKind.Dividend, 1L)];
         Assert.Equal(expected, walked);
     }
 
@@ -181,14 +185,22 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
     {
         var ct = TestContext.Current.CancellationToken;
         var day = await SeedDirectionsAsync(ct);
+        await SeedDividendsAsync(day, ct);
         var client = new TransactionLogHttpClient(Client);
 
         var cashOut = await client.GetItemsPage(641, new(day, day.AddDays(1), 100, Kinds: [TransactionKind.Cash], Currencies: ["PLN"],
             Direction: TransactionFlow.Out), ct);
         var searchedIn = await client.GetItemsPage(641, new(day, day.AddDays(1), 100, Search: "HIST", Direction: TransactionFlow.In), ct);
+        var dividendsIn = await client.GetItemsPage(641, new(day, day.AddDays(1), 100, Kinds: [TransactionKind.Dividend],
+            Direction: TransactionFlow.In), ct);
+        var dividendsOut = await client.GetItemsPage(641, new(day, day.AddDays(1), 100, Kinds: [TransactionKind.Dividend],
+            Direction: TransactionFlow.Out), ct);
 
         Assert.Equal([5L], cashOut.Items.Select(item => item.EntryId));
-        Assert.Equal([(TransactionKind.Investment, 3L)], searchedIn.Items.Select(item => (item.Kind, item.EntryId)));
+        Assert.Equal([(TransactionKind.Investment, 3L), (TransactionKind.Dividend, 2L), (TransactionKind.Dividend, 1L)],
+            searchedIn.Items.Select(item => (item.Kind, item.EntryId)));
+        Assert.Equal([2L, 1L], dividendsIn.Items.Select(item => item.EntryId));
+        Assert.Empty(dividendsOut.Items);
     }
 
     [Theory]
@@ -308,6 +320,115 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
         var reloaded = await client.GetItemsPage(641, query with { PageSize = 100, Kinds = [TransactionKind.Investment] }, ct);
         var edited = reloaded.Items.OfType<InvestmentTransactionHistoryItem>().Single(item => item.EntryId == 1).Transaction;
         Assert.Equal((3m, "Long term"), (edited.Quantity, Assert.Single(edited.Labels!).Name));
+    }
+
+    // Owner 641's payouts on the seeded day (one in PLN with a note, one in USD), one the day before and one of user 999.
+    private async Task SeedDividendsAsync(DateTime day, CancellationToken ct)
+    {
+        var db = _database!.Context;
+        var date = DateOnly.FromDateTime(day);
+        db.DividendPayments.AddRange(
+            new DividendPayment { Id = 1, UserId = 641, AssetListingId = 1, PaymentDate = date, Amount = 1.5m, Currency = "USD" },
+            new DividendPayment { Id = 2, UserId = 641, AssetListingId = 1, PaymentDate = date, Amount = 2.25m, Currency = "PLN", Notes = "Quarterly payout" },
+            new DividendPayment { Id = 3, UserId = 641, AssetListingId = 1, PaymentDate = date.AddDays(-1), Amount = 3m, Currency = "PLN" },
+            new DividendPayment { Id = 4, UserId = 999, AssetListingId = 1, PaymentDate = date, Amount = 4m, Currency = "PLN" });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+    }
+
+    // Every kind has entries 1 and 2 at the day's midnight, so the walk crosses id ties between all four streams.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(100)]
+    public async Task ItemsPage_WalksTheUnionWithDividends_WithoutGapsOrDuplicates(int pageSize)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var day = await SeedHistoryAsync(ct);
+        await SeedDividendsAsync(day, ct);
+        var client = new TransactionLogHttpClient(Client);
+        var query = new TransactionLogQuery(day, day.AddDays(1), pageSize);
+
+        List<TransactionHistoryItem> walked = [];
+        TransactionLogCursor? cursor = null;
+        for (var i = 0; ; i++)
+        {
+            Assert.True(i < 20, "Cursor did not advance.");
+            var page = await client.GetItemsPage(641, query with { Cursor = cursor }, ct);
+            Assert.True(page.Items.Count <= pageSize);
+            walked.AddRange(page.Items);
+            if ((cursor = page.NextCursor) is null)
+                break;
+        }
+
+        Assert.Equal([
+            (TransactionKind.Cash, 3L),
+            (TransactionKind.Cash, 2L), (TransactionKind.Bond, 2L), (TransactionKind.Investment, 2L), (TransactionKind.Dividend, 2L),
+            (TransactionKind.Cash, 1L), (TransactionKind.Bond, 1L), (TransactionKind.Investment, 1L), (TransactionKind.Dividend, 1L)],
+            walked.Select(item => (item.Kind, item.EntryId)));
+        var payout = Assert.IsType<DividendTransactionHistoryItem>(walked.Single(item => item.Kind == TransactionKind.Dividend && item.EntryId == 2));
+        Assert.Equal(new DividendPaymentDto(2, 1, "Asset", "HIST", DateOnly.FromDateTime(day), 2.25m, "PLN", "Quarterly payout"), payout.Payment);
+        Assert.Equal(day, payout.Date);
+        // The compact dashboard list reads the same merge.
+        var summary = (await client.GetLastTransactions(641, 100)).Where(e => e.Date >= day).Select(e => (e.Kind, e.EntryId));
+        Assert.Equal(walked.Select(item => (item.Kind, item.EntryId)), summary);
+    }
+
+    [Theory]
+    [InlineData(new[] { TransactionKind.Dividend }, null, null, new long[] { 2, 1 })]
+    [InlineData(new[] { TransactionKind.Dividend }, "pln", null, new long[] { 2 })]
+    [InlineData(new[] { TransactionKind.Cash, TransactionKind.Dividend }, "USD", null, new long[] { 1 })]
+    [InlineData(null, null, "quarterly", new long[] { 2 })]
+    [InlineData(new[] { TransactionKind.Cash }, null, null, new long[0])]
+    public async Task DividendRows_AnswerTheKindCurrencyAndSearchFilters(TransactionKind[]? kinds, string? currency, string? search, long[] expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var day = await SeedHistoryAsync(ct);
+        await SeedDividendsAsync(day, ct);
+
+        var page = await new TransactionLogHttpClient(Client).GetItemsPage(641,
+            new(day, day.AddDays(1), 100, null, kinds, currency is null ? null : [currency], search), ct);
+
+        Assert.Equal(expected, page.Items.OfType<DividendTransactionHistoryItem>().Select(item => item.EntryId));
+    }
+
+    [Fact]
+    public async Task Currencies_IncludeTheDividendPayoutCurrencies()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var day = await SeedHistoryAsync(ct);
+        var db = _database!.Context;
+        db.DividendPayments.Add(new DividendPayment { Id = 5, UserId = 641, AssetListingId = 1, PaymentDate = DateOnly.FromDateTime(day), Amount = 1m, Currency = "CHF" });
+        db.DividendPayments.Add(new DividendPayment { Id = 6, UserId = 999, AssetListingId = 1, PaymentDate = DateOnly.FromDateTime(day), Amount = 1m, Currency = "JPY" });
+        await db.SaveChangesAsync(ct);
+
+        Assert.Equal(["CHF", "PLN", "USD"], await new TransactionLogHttpClient(Client).GetCurrencies(641, ct));
+    }
+
+    // What the Transactions page does: a payout recorded through the dividend route shows up in the feed, and an edit or delete there is reflected.
+    [Fact]
+    public async Task DividendRecordedThroughTheOwnerRoute_AppearsInTheFeed_AndFollowsEditAndDelete()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var day = await SeedHistoryAsync(ct);
+        var dividends = new DividendPaymentHttpClient(Client);
+        var log = new TransactionLogHttpClient(Client);
+        var request = new DividendPaymentRequest { AssetListingId = 1, PaymentDate = DateOnly.FromDateTime(day), Amount = 7.5m, Currency = "USD" };
+        var query = new TransactionLogQuery(day.AddDays(-5), day.AddDays(1), 100, Kinds: [TransactionKind.Dividend]);
+
+        var id = await dividends.AddAsync(request, ct);
+
+        var added = Assert.IsType<DividendTransactionHistoryItem>(Assert.Single((await log.GetItemsPage(641, query, ct)).Items));
+        Assert.Equal((id, 7.5m, "USD", "HIST"), (added.EntryId, added.Payment.Amount, added.Payment.Currency, added.Payment.Ticker));
+
+        request.PaymentDate = DateOnly.FromDateTime(day.AddDays(-2));
+        request.Amount = 8m;
+        await dividends.UpdateAsync(id, request, ct);
+        var edited = Assert.IsType<DividendTransactionHistoryItem>(Assert.Single((await log.GetItemsPage(641, query, ct)).Items));
+        Assert.Equal((8m, day.AddDays(-2)), (edited.Payment.Amount, edited.Date));
+
+        await dividends.DeleteAsync(id, ct);
+        Assert.Empty((await log.GetItemsPage(641, query, ct)).Items);
     }
 
     public override void Dispose()

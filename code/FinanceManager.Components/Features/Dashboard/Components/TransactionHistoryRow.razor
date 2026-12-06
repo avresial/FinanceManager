@@ -1,3 +1,4 @@
+@using FinanceManager.Components.Features.Transactions.Dividends.Components.TransactionHistory
 @using FinanceManager.Components.Features.Transactions.Investments.Components.TransactionHistory
 @using FinanceManager.Components.Features.Dashboard.Models
 <div data-testid="transaction-history-row" data-kind="@Item.Kind">
@@ -13,6 +14,10 @@
         case InvestmentTransactionHistoryItem investment:
             <InvestmentTransactionRow @key="Item.Key" Transaction="investment.Transaction" Valuation="@Valuation" IsMobile="@IsMobile"
                                       OnEdit="OnEditInvestment" OnDelete="OnDeleteInvestment" />
+            break;
+        case DividendTransactionHistoryItem dividend:
+            <DividendTransactionRow @key="Item.Key" Payment="dividend.Payment" IsMobile="@IsMobile"
+                                    OnEdit="OnEditDividend" OnDelete="OnDeleteDividend" />
             break;
     }
 </div>

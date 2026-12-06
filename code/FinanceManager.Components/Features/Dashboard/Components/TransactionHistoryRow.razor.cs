@@ -1,6 +1,7 @@
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Contracts.Portfolio;
 using FinanceManager.Contracts.Transactions.Investments;
+using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using Microsoft.AspNetCore.Components;
 
@@ -22,4 +23,6 @@ public partial class TransactionHistoryRow : ComponentBase
 
     [Parameter] public EventCallback<InvestmentTransactionDto> OnEditInvestment { get; set; }
     [Parameter] public EventCallback<InvestmentTransactionDto> OnDeleteInvestment { get; set; }
+    [Parameter] public EventCallback<DividendPaymentDto> OnEditDividend { get; set; }
+    [Parameter] public EventCallback<DividendPaymentDto> OnDeleteDividend { get; set; }
 }

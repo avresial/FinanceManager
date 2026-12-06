@@ -7,4 +7,5 @@ namespace FinanceManager.Contracts.Dashboard;
 [JsonDerivedType(typeof(CurrencyTransactionLogItemDto), "currency")]
 [JsonDerivedType(typeof(BondTransactionLogItemDto), "bond")]
 [JsonDerivedType(typeof(InvestmentTransactionLogItemDto), "investment")]
+[JsonDerivedType(typeof(DividendTransactionLogItemDto), "dividend")]
 public abstract record TransactionLogItemDto;

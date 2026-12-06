@@ -48,6 +48,8 @@ public class TransactionLogHttpClient(HttpClient httpClient)
                     Labels = [.. e.Labels.Select(FinancialLabelMapping.ToDomain)]
                 }, e.BondName, e.PositionAfter),
             InvestmentTransactionLogItemDto investment => new InvestmentTransactionHistoryItem(investment.Transaction),
+            DividendTransactionLogItemDto e => new DividendTransactionHistoryItem(
+                new(e.Id, e.AssetListingId, e.HoldingName, e.Ticker, e.PaymentDate, e.Amount, e.Currency, e.Notes)),
             _ => throw new NotSupportedException($"Transaction log item {item.GetType().Name} is not supported.")
         }).ToList();
 
