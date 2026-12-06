@@ -44,6 +44,31 @@ public sealed class TransactionsSnapshotStoreTests
     }
 
     [Fact]
+    public async Task SnapshotWithDividendAndRunningTotals_RestoresIdentically()
+    {
+        var dividend = new DividendTransactionLogItemDto(2, 1, "ETF", "TCK", DateOnly.FromDateTime(_oct15), 12.345m, "USD", "Payout");
+        var page = new TransactionsFirstPageModel(new TransactionLogItemsPageDto([
+            new CurrencyTransactionLogItemDto(5, _oct15, -12.5m, "Rent", 1, "PLN", "Landlord", [], BalanceAfter: 150.25m),
+            new BondTransactionLogItemDto(4, _oct15, 2.5m, "Bond buy", 3, "PLN", "EDO", [], PositionAfter: 12.5m),
+            dividend
+        ], new(_oct15.Date, TransactionKindDto.Dividend, dividend.Id)), OwnerHasNoTransactions: false);
+        var scope = TransactionsSnapshotStore.BuildScope("3M", null, null,
+            [TransactionKind.Cash, TransactionKind.Bond, TransactionKind.Dividend], [], null);
+        await Run(7, scope, page);
+        TransactionsFirstPageModel? painted = null;
+
+        var result = await Run(7, scope, page, onPainted: model => painted = model, store: NewSession());
+
+        Assert.Equal(SnapshotRefreshOutcome.Unchanged, result.Outcome);
+        Assert.NotNull(painted);
+        Assert.Equal(150.25m, Assert.IsType<CurrencyTransactionLogItemDto>(painted.Page.Items[0]).BalanceAfter);
+        Assert.Equal(12.5m, Assert.IsType<BondTransactionLogItemDto>(painted.Page.Items[1]).PositionAfter);
+        Assert.Equal(dividend, Assert.IsType<DividendTransactionLogItemDto>(painted.Page.Items[2]));
+        Assert.Equal(page.Page.NextCursor, painted.Page.NextCursor);
+        Assert.True(JsonContentComparer<TransactionsFirstPageModel>.Default.Equals(page, painted));
+    }
+
+    [Fact]
     public async Task SnapshotOfAnotherScope_IsNotPainted()
     {
         await Run(7, _scope, Model());
@@ -170,6 +195,8 @@ public sealed class TransactionsSnapshotStoreTests
 
         Assert.Equal("range=1M;kinds=Cash,Bond;currencies=PLN,USD;search=rent", scope);
         Assert.Equal(scope, TransactionsSnapshotStore.BuildScope("1M", null, null, [TransactionKind.Cash, TransactionKind.Bond], ["PLN", "USD"], "rent"));
+        Assert.Equal("range=1M;kinds=Cash,Bond,Dividend;currencies=PLN,USD;search=rent",
+            TransactionsSnapshotStore.BuildScope("1M", null, null, [TransactionKind.Dividend, TransactionKind.Bond, TransactionKind.Cash], ["PLN", "USD"], "rent"));
         Assert.NotEqual(scope, TransactionsSnapshotStore.BuildScope("1M", null, null, [TransactionKind.Cash], ["PLN", "USD"], "rent"));
         Assert.NotEqual(scope, TransactionsSnapshotStore.BuildScope("1M", null, null, [TransactionKind.Cash, TransactionKind.Bond], ["PLN"], "rent"));
         Assert.NotEqual(scope, TransactionsSnapshotStore.BuildScope("1M", null, null, [TransactionKind.Cash, TransactionKind.Bond], ["PLN", "USD"], "rental"));

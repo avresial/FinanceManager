@@ -1,5 +1,6 @@
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Portfolio.Dividends.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 
 namespace FinanceManager.Domain.Portfolio.Dividends.Repositories;
 
@@ -9,6 +10,9 @@ public interface IDividendPaymentRepository
     Task<DividendPayment?> Get(long id, CancellationToken ct = default);
     // A null accountId reads the owner's payments across every account and the unlinked ones.
     Task<DividendPaymentPage> GetHistory(int userId, int page, int pageSize, CancellationToken ct = default);
+    /// <summary>The owner's payments for the Transactions feed, newest first; a payment sits at UTC midnight of its payment date.</summary>
+    Task<IReadOnlyList<DividendPaymentDto>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
+    Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default);
     Task<IReadOnlyList<DividendHoldingOption>> GetHoldings(int userId, CancellationToken ct = default);
     Task<bool> HasHolding(int userId, long listingId, CancellationToken ct = default);
     Task<DividendPayment> Add(DividendPayment payment, CancellationToken ct = default);

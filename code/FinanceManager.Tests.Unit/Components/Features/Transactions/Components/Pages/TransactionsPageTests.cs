@@ -13,9 +13,11 @@ using FinanceManager.Components.Features.Transactions.Cash.Components.Transactio
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Components;
 using FinanceManager.Components.Features.Transactions.Components.Pages;
+using FinanceManager.Components.Features.Transactions.Dividends.Components.TransactionHistory;
 using FinanceManager.Components.Features.Transactions.Investments.Components.TransactionHistory;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Components.Shared.Components.Dialogs;
 using FinanceManager.Components.Shared.Layout;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
@@ -179,6 +181,60 @@ public sealed class TransactionsPageTests
         Assert.False(query.ContainsKey("cursorDate"));
         Assert.Empty(cut.FindAll("[data-testid='transactions-load-more']"));
         Assert.NotEmpty(cut.FindAll("[data-testid='transactions-end']"));
+    }
+
+    [Fact]
+    public async Task DayHeaders_ShowTheNetPerCurrencyAndBondUnits()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page(
+        [
+            Entry(5, _oct15),
+            Entry(4, _oct15, TransactionKind.Bond),
+            Entry(3, _oct15, TransactionKind.Investment),
+            Entry(2, _oct14),
+        ], null)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var nets = cut.FindAll("[data-testid='transactions-day-net']");
+            Assert.Equal(2, nets.Count);
+            // Cash -12.50 PLN plus a 2 x 10 PLN buy, and the bond's 25 units.
+            Assert.Equal("-32.50 PLN · +25 units", NetFigures(nets[0]));
+            Assert.Equal("+25.00 PLN", NetFigures(nets[1]));
+            Assert.All(nets, net => Assert.Equal("false", net.GetAttribute("data-partial")));
+        });
+    }
+
+    [Fact]
+    public async Task DayHeaders_MarkTheDayALoadMoreCanContinue_UntilItIsLoaded()
+    {
+        var cursor = new TransactionLogCursor(_oct14, TransactionKind.Cash, 3);
+        using var handler = new PageHandler((count, _) => Respond(count == 1
+            ? Page([Entry(5, _oct15), Entry(4, _oct15), Entry(3, _oct14)], cursor)
+            : Page([Entry(2, _oct14), Entry(1, _oct13)], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var nets = cut.FindAll("[data-testid='transactions-day-net']");
+            Assert.Equal(["false", "true"], nets.Select(net => net.GetAttribute("data-partial")));
+            Assert.Equal("-12.50 PLN so far", NetFigures(nets[1]));
+            Assert.Contains("may not be loaded yet", nets[1].TextContent);
+        });
+
+        cut.Find("[data-testid='transactions-load-more']").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            var nets = cut.FindAll("[data-testid='transactions-day-net']");
+            Assert.Equal(3, nets.Count);
+            Assert.All(nets, net => Assert.Equal("false", net.GetAttribute("data-partial")));
+            Assert.Equal("+12.50 PLN", NetFigures(nets[1]));
+        });
     }
 
     [Fact]
@@ -389,7 +445,7 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task PaintedPage_OffersLoadMoreOnlyOnceTheRefresh_ReplacedItsCursor()
+    public async Task PaintedPage_MarksTheLastDayPartial_AndWaitsForTheFreshCursorToLoadMore()
     {
         var snapshots = new JsonSnapshotService();
         await VisitOnce(snapshots, Page([Entry(5, _oct15)], new(_oct15, TransactionKind.Cash, 5)));
@@ -400,15 +456,19 @@ public sealed class TransactionsPageTests
 
         var cut = context.Render<TransactionsPage>();
 
+        var paintedNet = cut.Find("[data-testid='transactions-day-net']");
+        Assert.Equal("true", paintedNet.GetAttribute("data-partial"));
+        Assert.EndsWith("so far", NetFigures(paintedNet));
         Assert.True(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled"));
-        cut.Find("[data-testid='transactions-load-more']").Click();
+        await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-load-more']").Click());
         Assert.Single(handler.Requests);
 
         refresh.SetResult(JsonResponse(Page([Entry(6, _oct15), Entry(4, _oct14)], freshCursor)));
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
-        cut.Find("[data-testid='transactions-load-more']").Click();
+        await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-load-more']").Click());
 
         cut.WaitForAssertion(() => Assert.Equal([6L, 4L, 1L], EntryIds(cut)));
+        Assert.All(cut.FindAll("[data-testid='transactions-day-net']"), net => Assert.Equal("false", net.GetAttribute("data-partial")));
         var query = QueryHelpers.ParseQuery(handler.Requests[1].Query);
         Assert.Equal(freshCursor.Date, ParseDate(query["cursorDate"]!));
         Assert.Equal("4", query["cursorEntryId"].ToString());
@@ -512,12 +572,12 @@ public sealed class TransactionsPageTests
         // The painted cursor may no longer match the data, so Load more stays off.
         Assert.True(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled"));
 
-        cut.Find("[data-testid='transactions-refresh-error'] button").Click();
+        await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-refresh-error'] button").Click());
 
         cut.WaitForAssertion(() => Assert.Equal([6L, 4L], EntryIds(cut)));
         Assert.Empty(cut.FindAll("[data-testid='transactions-refresh-error']"));
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
-        cut.Find("[data-testid='transactions-load-more']").Click();
+        await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-load-more']").Click());
         cut.WaitForAssertion(() => Assert.Equal([6L, 4L, 1L], EntryIds(cut)));
         Assert.Equal("4", QueryHelpers.ParseQuery(handler.Requests[2].Query)["cursorEntryId"].ToString());
     }
@@ -927,6 +987,121 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
+    public async Task DividendRows_ShowTickerHoldingAndCashReceived_AndExpandToEditAndDelete()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(4, _oct15, TransactionKind.Dividend), Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Equal(["Dividend", "Cash"],
+            cut.FindAll("[data-testid='transaction-history-row']").Select(row => row.GetAttribute("data-kind"))));
+        var row = cut.FindComponent<DividendTransactionRow>();
+        Assert.Equal(4, row.Instance.Payment.Id);
+        Assert.Contains("VWRL", row.Markup);
+        Assert.Contains("Vanguard FTSE All-World", row.Markup);
+        Assert.Contains("+12.345 USD", row.Markup);
+        Assert.Equal("false", row.Find("[role=button]").GetAttribute("aria-expanded"));
+
+        row.Find("[role=button]").Click();
+
+        Assert.Equal("true", row.Find("[role=button]").GetAttribute("aria-expanded"));
+        Assert.Contains("Payment date", row.Markup);
+        Assert.Contains("Row 4", row.Markup);
+        Assert.Equal(["Edit", "Delete"], row.FindAll("button").Select(button => button.TextContent.Trim()));
+    }
+
+    [Fact]
+    public async Task EditingADividendRow_OpensTheFormOnThatPayment_AndASavePublishesOnceAndReloads()
+    {
+        var snapshots = new JsonSnapshotService();
+        var dividend = (DividendTransactionLogItemDto)Entry(4, _oct15, TransactionKind.Dividend);
+        var refresh = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((count, _) => count == 1 ? Respond(Page([dividend], null)) : refresh.Task);
+        using var formsHandler = RecordingHttpHandler.ForEntryForms(
+            holdings: [new DividendHoldingOption(42, "Vanguard FTSE All-World", "VWRL", "XLON", "USD")]);
+        await using var context = CreateContext(handler, formsHandler: formsHandler, snapshots: snapshots);
+        var published = 0;
+        context.Services.GetRequiredService<TransactionDataSynchronizationService>().TransactionsChanged += () => published++;
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<DividendTransactionRow>()));
+        var row = cut.FindComponent<DividendTransactionRow>();
+
+        await cut.InvokeAsync(() => row.Instance.OnEdit.InvokeAsync(row.Instance.Payment));
+
+        Assert.Equal(4, cut.FindComponent<DividendPaymentFormBody>().Instance.Payment!.Id);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<MudSelect<long>>(), s => s.Instance.Label == "Holding"));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        Assert.Equal(["transactions-changed-at:v1:7"], snapshots.Keys);
+        Assert.Empty(cut.FindComponents<DividendTransactionRow>());
+        refresh.SetResult(JsonResponse(Page([dividend with { Amount = 15.50m }], null)));
+        cut.WaitForAssertion(() => Assert.Equal(15.50m, cut.FindComponent<DividendTransactionRow>().Instance.Payment.Amount));
+        Assert.Single(formsHandler.Requests, r => r.Method == HttpMethod.Put && r.PathAndQuery == "/api/dividends/4");
+        Assert.Equal(1, published);
+        Assert.Empty(cut.FindComponents<DividendPaymentForm>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeletingADividendRow_AsksFirst_ThenUsesTheDividendRouteAndReloads(bool confirmed)
+    {
+        var snapshots = new JsonSnapshotService();
+        var refresh = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((count, _) => count == 1 ? Respond(Page([Entry(4, _oct15, TransactionKind.Dividend)], null)) : refresh.Task);
+        using var formsHandler = RecordingHttpHandler.ForEntryForms();
+        await using var context = CreateContext(handler, formsHandler: formsHandler, snapshots: snapshots);
+        var reference = new Mock<IDialogReference>();
+        reference.Setup(r => r.Result).ReturnsAsync(confirmed ? DialogResult.Ok(true) : DialogResult.Cancel());
+        var dialogs = new Mock<IDialogService>();
+        dialogs.Setup(d => d.ShowAsync<ConfirmDeleteDialog>("Delete dividend", It.IsAny<DialogParameters>())).ReturnsAsync(reference.Object);
+        context.Services.AddSingleton(dialogs.Object);
+        var published = 0;
+        context.Services.GetRequiredService<TransactionDataSynchronizationService>().TransactionsChanged += () => published++;
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<DividendTransactionRow>()));
+        var row = cut.FindComponent<DividendTransactionRow>();
+
+        await cut.InvokeAsync(() => row.Instance.OnDelete.InvokeAsync(row.Instance.Payment));
+
+        dialogs.Verify(d => d.ShowAsync<ConfirmDeleteDialog>("Delete dividend", It.IsAny<DialogParameters>()), Times.Once);
+        if (confirmed)
+        {
+            cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+            Assert.Equal(["transactions-changed-at:v1:7"], snapshots.Keys);
+            Assert.Empty(cut.FindComponents<DividendTransactionRow>());
+            refresh.SetResult(JsonResponse(Page([], null)));
+            cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
+        }
+        else
+        {
+            Assert.Equal(["transactions-first-page:v1:7"], snapshots.Keys);
+        }
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal(confirmed ? 1 : 0, formsHandler.Requests.Count(r => r.Method == HttpMethod.Delete && r.PathAndQuery == "/api/dividends/4"));
+        Assert.Equal(confirmed ? 1 : 0, published);
+        Assert.Equal(confirmed ? 2 : 1, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task DividendsChip_FiltersTheFeedToDividends_AndAddOpensOnDividend()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests));
+
+        cut.FindAll(".fm-txlog-type-chip").Single(chip => chip.TextContent.Contains("Dividends")).Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        Assert.Equal(["Dividend"], QueryHelpers.ParseQuery(handler.Requests[1].Query)["kinds"].ToArray());
+        cut.Find("[data-testid='transactions-add']").Click();
+        Assert.Equal(AddTransactionKind.Dividend, cut.FindComponent<AddTransactionDialog>().Instance.InitialKind);
+    }
+
+    [Fact]
     public async Task HeaderOffersAddAndImportExport()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
@@ -1186,9 +1361,14 @@ public sealed class TransactionsPageTests
             TransactionKind.Bond => new BondTransactionLogItemDto(id, date, valueChange, $"Row {id}", 1, "PLN", null, []),
             TransactionKind.Investment => new InvestmentTransactionLogItemDto(new InvestmentTransactionDto(
                 id, 7, 1, InvestmentTransactionTypeDto.Buy, 2m, 10m, "PLN", DateOnly.FromDateTime(date), null, $"Row {id}", "TCK")),
+            TransactionKind.Dividend => new DividendTransactionLogItemDto(id, 42, "Vanguard FTSE All-World", "VWRL",
+                DateOnly.FromDateTime(date), 12.345m, "USD", $"Row {id}"),
             _ => new CurrencyTransactionLogItemDto(id, date, valueChange, $"Row {id}", 1, "PLN", null, []),
         };
     }
+
+    private static string NetFigures(AngleSharp.Dom.IElement net) =>
+        net.QuerySelector("[data-testid='transactions-day-net-figures']")!.TextContent.Trim();
 
     private static TransactionLogItemsPageDto Page(IReadOnlyList<TransactionLogItemDto> items, TransactionLogCursor? cursor) =>
         new(items, cursor is null ? null : new(cursor.Date, (TransactionKindDto)cursor.Kind, cursor.EntryId));

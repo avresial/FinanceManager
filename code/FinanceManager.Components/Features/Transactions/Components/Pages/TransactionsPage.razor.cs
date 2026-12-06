@@ -8,6 +8,7 @@ using FinanceManager.Components.Features.Transactions.Components;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Components.Shared.Components.Dialogs;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
@@ -15,6 +16,7 @@ using FinanceManager.Contracts.Portfolio;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
@@ -24,7 +26,7 @@ using System.Globalization;
 namespace FinanceManager.Components.Features.Transactions.Components.Pages;
 
 /// <summary>
-/// Every cash, bond and investment transaction of the user in one newest-first list, grouped by day. The list is read
+/// Every cash, bond, investment and dividend transaction of the user in one newest-first list, grouped by day. The list is read
 /// page by page through the transaction log cursor; changing the date range or the kind or currency filters starts
 /// again from the newest entry of the new selection. Each entry renders with the account pages' own row
 /// (details, labels, valuation, edit and delete); a successful edit or delete reloads from the first page.
@@ -69,6 +71,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private readonly Guid _viewportSubscriptionId = Guid.NewGuid();
     private bool _isMobile;
+    // Phone widths only: the rows switch to their mobile layout from Md down, but the day net is cut short only on Xs/Sm.
+    private bool _isCompact;
 
     // Row enrichment loaded after a page paints: bond definitions (shared across pages) and investment
     // valuations. A reset bumps the generation so replies for the previous selection are dropped.
@@ -80,6 +84,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private InvestmentTransactionDto? _editingInvestment;
     private bool _investmentFormVisible;
+    private DividendPaymentDto? _editingDividend;
 
     private bool _addVisible;
     private AddTransactionKind _addKind = AddTransactionKind.Cash;
@@ -109,6 +114,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     [Inject] public required BondDetailsHttpClient BondDetailsHttpClient { get; set; }
     [Inject] public required InvestmentValuationHttpClient InvestmentValuationHttpClient { get; set; }
     [Inject] public required InvestmentTradesHttpClient InvestmentTradesHttpClient { get; set; }
+    [Inject] public required DividendPaymentHttpClient DividendPaymentHttpClient { get; set; }
     [Inject] public required IDialogService DialogService { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required ISnackbar Snackbar { get; set; }
@@ -154,8 +160,10 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         await BrowserViewportService.SubscribeAsync(_viewportSubscriptionId, async args =>
         {
             var isMobile = args.Breakpoint is Breakpoint.Xs or Breakpoint.Sm or Breakpoint.Md;
-            if (isMobile == _isMobile) return;
+            var isCompact = args.Breakpoint is Breakpoint.Xs or Breakpoint.Sm;
+            if (isMobile == _isMobile && isCompact == _isCompact) return;
             _isMobile = isMobile;
+            _isCompact = isCompact;
             await InvokeAsync(StateHasChanged);
         }, fireImmediately: true);
     }
@@ -359,8 +367,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
         var page = TransactionLogHttpClient.ToHistoryPage(model.Page);
         _entries = [.. page.Items];
-        _dayGroups = BuildDayGroups(_entries);
         _nextCursor = page.NextCursor;
+        _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
         _ownerHasNoTransactions = model.OwnerHasNoTransactions;
         _isLoading = false;
         _showSkeleton = false;
@@ -385,8 +393,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
             if (_disposed || !_loadGate.IsCurrent(version)) return;
 
             _entries = [.. _entries, .. page.Items];
-            _dayGroups = BuildDayGroups(_entries);
             _nextCursor = page.NextCursor;
+            _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
             _ = EnrichAsync(page.Items);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -421,16 +429,24 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
     }
 
-    internal static List<DayGroup> BuildDayGroups(IEnumerable<TransactionHistoryItem> entries) =>
-    [
-        .. entries.GroupBy(entry => entry.Date.Date).Select(day =>
-        {
-            List<TransactionHistoryItem> items = [.. day];
-            // As on the cash account page: a time every cash row of the day shares says nothing, so it is hidden.
-            var cashTimes = items.OfType<CurrencyTransactionHistoryItem>().Select(item => item.Entry.PostingDate.ToLocalTime()).ToList();
-            return new DayGroup(day.Key, items, cashTimes.Count > 1 && TransactionRowPresentation.AllShareSameTime(cashTimes));
-        })
-    ];
+    // The feed is newest first, so only the oldest loaded day can continue on the next page; while a next cursor
+    // exists that day is marked partial and its header net reads as a running sum, not the day's total.
+    internal static List<DayGroup> BuildDayGroups(IEnumerable<TransactionHistoryItem> entries, bool lastDayMayContinue)
+    {
+        List<DayGroup> groups =
+        [
+            .. entries.GroupBy(entry => entry.Date.Date).Select(day =>
+            {
+                List<TransactionHistoryItem> items = [.. day];
+                // As on the cash account page: a time every cash row of the day shares says nothing, so it is hidden.
+                var cashTimes = items.OfType<CurrencyTransactionHistoryItem>().Select(item => item.Entry.PostingDate.ToLocalTime()).ToList();
+                return new DayGroup(day.Key, items, cashTimes.Count > 1 && TransactionRowPresentation.AllShareSameTime(cashTimes), IsPartial: false);
+            })
+        ];
+        if (lastDayMayContinue && groups.Count > 0)
+            groups[^1] = groups[^1] with { IsPartial = true };
+        return groups;
+    }
 
     private void ResetEnrichment()
     {
@@ -522,6 +538,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     {
         TransactionKind.Bond => AddTransactionKind.Bond,
         TransactionKind.Investment => AddTransactionKind.Investment,
+        TransactionKind.Dividend => AddTransactionKind.Dividend,
         _ => AddTransactionKind.Cash
     };
 
@@ -593,7 +610,45 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
     }
 
-    internal sealed record DayGroup(DateTime Day, IReadOnlyList<TransactionHistoryItem> Items, bool CashSiblingsShareSameTime);
+    private void ShowDividendEdit(DividendPaymentDto payment) => _editingDividend = payment;
+
+    private void OnDividendFormVisibleChanged(bool visible)
+    {
+        if (!visible) _editingDividend = null;
+    }
+
+    private Task OnDividendSavedAsync()
+    {
+        _editingDividend = null;
+        return TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
+    }
+
+    // Unlike a trade, a payout is removed only after a confirmation, as on the old dividend list.
+    private async Task DeleteDividendAsync(DividendPaymentDto payment)
+    {
+        var date = DateFormatter.Format(payment.PaymentDate);
+        var parameters = new DialogParameters<ConfirmDeleteDialog>
+        {
+            { x => x.Title, "Delete dividend" },
+            { x => x.Message, $"Delete {payment.Ticker} dividend received on {date}?" }
+        };
+        var dialog = await DialogService.ShowAsync<ConfirmDeleteDialog>("Delete dividend", parameters);
+        var result = await dialog.Result;
+        if (_disposed || result is null || result.Canceled) return;
+        try
+        {
+            await DividendPaymentHttpClient.DeleteAsync(payment.Id);
+            Snackbar.Add("Dividend removed.", Severity.Success);
+            await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to delete dividend payment {PaymentId}", payment.Id);
+            Snackbar.Add("Could not remove the dividend.", Severity.Error);
+        }
+    }
+
+    internal sealed record DayGroup(DateTime Day, IReadOnlyList<TransactionHistoryItem> Items, bool CashSiblingsShareSameTime, bool IsPartial);
 
     private string EmptyMessage => _ownerHasNoTransactions
         ? "Add your first transaction or import a CSV statement to get started."

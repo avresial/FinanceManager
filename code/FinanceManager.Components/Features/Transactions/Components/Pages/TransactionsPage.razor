@@ -1,5 +1,6 @@
 @page "/Transactions"
 @using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Components.Features.Portfolio.Components
 @using FinanceManager.Components.Features.Transactions.Components
 
 <PageTitle>Transactions</PageTitle>
@@ -107,10 +108,11 @@
     {
         @foreach (var group in _dayGroups)
         {
-            <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsMobile="@_isMobile"
-                                            CashSiblingsShareSameTime="@group.CashSiblingsShareSameTime"
+            <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsMobile="@_isMobile" CompactNet="@_isCompact"
+                                            CashSiblingsShareSameTime="@group.CashSiblingsShareSameTime" IsPartial="@group.IsPartial"
                                             BondDetails="_bondDetails" Valuations="_valuations"
-                                            OnEditInvestment="ShowInvestmentEdit" OnDeleteInvestment="DeleteInvestmentAsync" />
+                                            OnEditInvestment="ShowInvestmentEdit" OnDeleteInvestment="DeleteInvestmentAsync"
+                                            OnEditDividend="ShowDividendEdit" OnDeleteDividend="DeleteDividendAsync" />
         }
 
         <div class="d-flex flex-column align-center py-2">
@@ -147,4 +149,10 @@
     <InvestmentTransactionForm @key="_editingInvestment.Id" Visible="@_investmentFormVisible"
                                VisibleChanged="OnInvestmentFormVisibleChanged" Transaction="@_editingInvestment"
                                OnSaved="OnInvestmentSavedAsync" />
+}
+
+@if (_editingDividend is not null)
+{
+    <DividendPaymentForm @key="_editingDividend.Id" Visible="true" VisibleChanged="OnDividendFormVisibleChanged"
+                         Payment="_editingDividend" DefaultCurrency="@_editingDividend.Currency" OnSaved="OnDividendSavedAsync" />
 }
