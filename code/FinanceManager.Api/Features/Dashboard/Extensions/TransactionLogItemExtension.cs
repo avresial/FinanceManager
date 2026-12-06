@@ -19,6 +19,8 @@ public static class TransactionLogItemExtension
         BondTransactionLogItem { Entry: var e } => new BondTransactionLogItemDto(
             e.EntryId, e.PostingDate, e.ValueChange, e.Description, e.BondDetailsId, e.Currency, e.BondName, [.. e.Labels.Select(label => label.ToLabelDto())]),
         InvestmentTransactionLogItem investment => new InvestmentTransactionLogItemDto(investment.Transaction.ToDto()),
+        DividendTransactionLogItem { Payment: var p } => new DividendTransactionLogItemDto(
+            p.Id, p.AssetListingId, p.HoldingName, p.Ticker, p.PaymentDate, p.Amount, p.Currency, p.Notes),
         _ => throw new NotSupportedException($"Transaction log item {item.GetType().Name} is not supported."),
     };
 

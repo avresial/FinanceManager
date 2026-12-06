@@ -63,6 +63,7 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         codes.AddRange(await cash.GetCurrencies(userId, cancellationToken));
         codes.AddRange(await bonds.GetCurrencies(userId, cancellationToken));
         codes.AddRange(await investments.GetCurrenciesByUser(userId, cancellationToken));
+        codes.AddRange(await dividends.GetCurrencies(userId, cancellationToken));
         // Quote units such as GBX are a price convention, not something a user holds, so they are not offered.
         return [.. codes.Select(code => code.Trim().ToUpperInvariant())
             .Where(code => code.Length == 3 && code.All(char.IsAsciiLetter) && !DefaultCurrency.MinorQuoteUnits.ContainsKey(code))
@@ -99,6 +100,10 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
             foreach (var t in await investments.GetHistoryByUser(userId, History(TransactionKind.Investment), token))
                 rows.Add(new(new(TransactionKind.Investment, t.EntryId, t.PostingDate, t.SignedQuantity * t.UnitPrice,
                     $"{t.Type} {t.Quantity:0.####} {t.AssetListing?.Ticker}".TrimEnd(), t.Currency, t.AssetListing?.Ticker), new InvestmentTransactionLogItem(t)));
+        if (Includes(TransactionKind.Dividend))
+            foreach (var p in await dividends.GetHistory(userId, History(TransactionKind.Dividend), token))
+                rows.Add(new(new(TransactionKind.Dividend, p.Id, p.PaymentDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), p.Amount,
+                    $"Dividend {p.Ticker}", p.Currency, p.Ticker), new DividendTransactionLogItem(p)));
 
         return [.. rows.OrderByDescending(r => r.Summary.Date).ThenByDescending(r => r.Summary.EntryId).ThenBy(r => r.Summary.Kind)];
     }

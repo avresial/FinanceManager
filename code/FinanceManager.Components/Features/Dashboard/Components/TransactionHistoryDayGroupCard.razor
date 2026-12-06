@@ -1,5 +1,6 @@
 @using FinanceManager.Contracts.Portfolio
 @using FinanceManager.Contracts.Transactions.Investments
+@using FinanceManager.Domain.Portfolio.Dividends.Dtos
 @using FinanceManager.Domain.Transactions.Bonds.Entities
 @using FinanceManager.Components.Features.Dashboard.Models
 @using FinanceManager.Components.Shared.Helpers
@@ -23,7 +24,8 @@
                 <TransactionHistoryRow @key="item.Key" Item="item" IsMobile="@IsMobile"
                                        SiblingsShareSameTime="@CashSiblingsShareSameTime"
                                        BondDetails="@GetBondDetails(item)" Valuation="@GetValuation(item)"
-                                       OnEditInvestment="OnEditInvestment" OnDeleteInvestment="OnDeleteInvestment" />
+                                       OnEditInvestment="OnEditInvestment" OnDeleteInvestment="OnDeleteInvestment"
+                                       OnEditDividend="OnEditDividend" OnDeleteDividend="OnDeleteDividend" />
                 <MudDivider />
             }
         </MudStack>
@@ -39,6 +41,8 @@
     [Parameter] public IReadOnlyDictionary<long, InvestmentTransactionValuationDto>? Valuations { get; set; }
     [Parameter] public EventCallback<InvestmentTransactionDto> OnEditInvestment { get; set; }
     [Parameter] public EventCallback<InvestmentTransactionDto> OnDeleteInvestment { get; set; }
+    [Parameter] public EventCallback<DividendPaymentDto> OnEditDividend { get; set; }
+    [Parameter] public EventCallback<DividendPaymentDto> OnDeleteDividend { get; set; }
 
     private BondDetails? GetBondDetails(TransactionHistoryItem item) =>
         item is BondTransactionHistoryItem bond && BondDetails is not null && BondDetails.TryGetValue(bond.Entry.BondDetailsId, out var details) ? details : null;

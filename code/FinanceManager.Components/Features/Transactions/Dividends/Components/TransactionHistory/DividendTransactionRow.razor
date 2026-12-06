@@ -1,0 +1,79 @@
+@using FinanceManager.Components.Shared.Helpers
+@namespace FinanceManager.Components.Features.Transactions.Dividends.Components.TransactionHistory
+
+@* Laid out like the trade row: kind chip, ticker over the holding, and the cash received on the right. *@
+<div class="pa-2 mud-list-item-clickable"
+     style="@(_expanded ? "background: color-mix(in srgb, var(--mud-palette-primary) 6%, transparent);" : "")"
+     role="button" tabindex="0" aria-expanded="@(_expanded ? "true" : "false")"
+     aria-label="@($"Dividend {Payment.Ticker} on {DateFormatter.Format(Payment.PaymentDate)}, {CashReceived}")"
+     @onclick="ToggleExpanded" @onkeydown="OnKeyDown">
+    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="w-100">
+        <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown"
+                 Style="@($"transition: transform 220ms; transform: rotate({(_expanded ? 180 : 0)}deg); flex-shrink: 0; color: {(_expanded ? "var(--mud-palette-primary)" : "var(--mud-palette-text-secondary)")}")"
+                 Size="Size.Small" />
+
+        <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined" Style="flex-shrink: 0;">Dividend</MudChip>
+
+        <MudStack Spacing="0" Class="flex-grow-1" Style="min-width: 0;">
+            <MudText Typo="Typo.body1" Style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">@Payment.Ticker</MudText>
+            <MudText Typo="Typo.caption" Color="Color.Default" Style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                     title="@Payment.HoldingName">@Payment.HoldingName</MudText>
+        </MudStack>
+
+        <MudStack Spacing="0" AlignItems="AlignItems.End" Style="flex-shrink: 0;">
+            <MudText Typo="Typo.overline" Color="Color.Default">Cash received</MudText>
+            <MudText Typo="Typo.body1" Class="fm-tabular" Style="white-space: nowrap;" Color="@AmountSign.ColorFor(Payment.Amount)">
+                @CashReceived
+            </MudText>
+        </MudStack>
+    </MudStack>
+</div>
+
+<MudCollapse Expanded="_expanded">
+    <div class="@(IsMobile ? "px-3 pb-3" : "px-4 pb-3")" style="@(IsMobile ? "" : "padding-left: 60px;")" @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">
+        <MudDivider Class="mb-2" Style="border-style: dashed;" />
+        <MudGrid Spacing="2">
+            <MudItem xs="6" sm="6">
+                <MudText Typo="Typo.overline" Color="Color.Default">Payment date</MudText>
+                <MudText Typo="Typo.body2" Class="fm-tabular">@DateFormatter.Format(Payment.PaymentDate)</MudText>
+            </MudItem>
+            <MudItem xs="6" sm="6">
+                <MudText Typo="Typo.overline" Color="Color.Default">Ticker</MudText>
+                <MudText Typo="Typo.body2">@Payment.Ticker</MudText>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudText Typo="Typo.overline" Color="Color.Default">Holding</MudText>
+                <MudText Typo="Typo.body2">@Payment.HoldingName</MudText>
+            </MudItem>
+            <MudItem xs="6" sm="6">
+                <MudText Typo="Typo.overline" Color="Color.Default">Cash received</MudText>
+                <MudText Typo="Typo.body2" Class="fm-tabular">@MoneyFormatter.FormatPrecise(Payment.Amount, Payment.Currency)</MudText>
+            </MudItem>
+            <MudItem xs="6" sm="6">
+                <MudText Typo="Typo.overline" Color="Color.Default">Currency</MudText>
+                <MudText Typo="Typo.body2">@Payment.Currency</MudText>
+            </MudItem>
+            @if (!string.IsNullOrWhiteSpace(Payment.Notes))
+            {
+                <MudItem xs="12">
+                    <MudText Typo="Typo.overline" Color="Color.Default">Notes</MudText>
+                    <MudText Typo="Typo.body2">@Payment.Notes</MudText>
+                </MudItem>
+            }
+            <MudItem xs="12">
+                <MudText Typo="Typo.caption" Color="Color.Default">Recorded dividends do not change balances or investment returns.</MudText>
+            </MudItem>
+            @if (OnEdit.HasDelegate || OnDelete.HasDelegate)
+            {
+                <MudItem xs="12">
+                    <MudStack Row="true" Spacing="2">
+                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Edit" OnClick="OnEditClicked"
+                                   aria-label="@($"Edit dividend {Payment.Ticker} on {DateFormatter.Format(Payment.PaymentDate)}")">Edit</MudButton>
+                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Delete" OnClick="OnDeleteClicked"
+                                   aria-label="@($"Delete dividend {Payment.Ticker} on {DateFormatter.Format(Payment.PaymentDate)}")">Delete</MudButton>
+                    </MudStack>
+                </MudItem>
+            }
+        </MudGrid>
+    </div>
+</MudCollapse>

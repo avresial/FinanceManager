@@ -22,7 +22,7 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     private const int _maxCurrencies = 100;
 
     /// <summary>
-    /// Returns the user's most recent cash, bond and investment transactions
+    /// Returns the user's most recent cash, bond, investment and dividend transactions
     /// as compact summaries, ordered newest first.
     /// </summary>
     [HttpGet("Get/{userId:int}")]
