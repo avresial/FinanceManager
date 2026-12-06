@@ -85,6 +85,8 @@ public static class ServiceCollectionExtension
                 .AddScoped<DashboardCardsSnapshotStore>()
                 .AddScoped<DiversificationSnapshotStore>()
                 .AddScoped<SubscriptionsSnapshotStore>()
+                .AddScoped<TransactionsSnapshotStore>()
+                .AddScoped<ITransactionsChangedHandler>(sp => sp.GetRequiredService<TransactionsSnapshotStore>())
                 .AddScoped<AdminDashboardSnapshotStore>()
                 .AddTransient<CurrencyImportJobTracker>()
                 .AddScoped<AssetsPageCardsRequestCoordinator>()

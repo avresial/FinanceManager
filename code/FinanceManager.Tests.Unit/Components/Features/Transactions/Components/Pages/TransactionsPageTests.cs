@@ -17,6 +17,7 @@ using FinanceManager.Components.Features.Transactions.Investments.Components.Tra
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Layout;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Contracts.Portfolio;
 using FinanceManager.Contracts.Transactions.Investments;
@@ -298,7 +299,7 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task WhileFirstPageLoads_ShowsSkeleton()
+    public async Task SlowFirstPage_WithNothingPainted_ShowsTheSkeletonOnlyAfterADelay()
     {
         var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var handler = new PageHandler((_, _) => pending.Task);
@@ -306,15 +307,288 @@ public sealed class TransactionsPageTests
 
         var cut = context.Render<TransactionsPage>();
 
+        // Blank at first, so a fast load never flashes the skeleton; neither the empty state nor rows show meanwhile.
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-loading']"));
+        Assert.Empty(cut.FindAll(".mud-skeleton"));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-empty']"));
         cut.WaitForAssertion(() =>
         {
-            Assert.NotEmpty(cut.FindAll("[data-testid='transactions-loading']"));
-            Assert.NotEmpty(cut.FindAll(".mud-skeleton"));
+            Assert.NotEmpty(cut.FindAll("[data-testid='transactions-loading'] .mud-skeleton"));
             Assert.Empty(cut.FindAll("[data-testid='transaction-history-row']"));
-        });
+        }, TimeSpan.FromSeconds(5));
         pending.SetResult(JsonResponse(Page([Entry(1, _oct15)], null)));
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='transactions-loading']")));
     }
+
+    [Fact]
+    public async Task FastFirstPage_NeverShowsTheSkeleton()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        await Task.Delay(TimeSpan.FromSeconds(1.5), Xunit.TestContext.Current.CancellationToken);
+        Assert.Empty(cut.FindAll(".mud-skeleton"));
+    }
+
+    [Fact]
+    public async Task RepeatVisit_PaintsTheLastFirstPage_ThenShowsTheRefreshedOne()
+    {
+        var snapshots = new JsonSnapshotService();
+        await VisitOnce(snapshots, Page([Entry(5, _oct15), Entry(3, _oct14, TransactionKind.Bond)], null));
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => pending.Task);
+        await using var context = CreateContext(handler, snapshots: snapshots);
+
+        var cut = context.Render<TransactionsPage>();
+
+        // Painted from the snapshot while the request is still out: rows at once, no loading state at all.
+        Assert.Equal([5L, 3L], EntryIds(cut));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-loading']"));
+        Assert.Single(handler.Requests);
+
+        pending.SetResult(JsonResponse(Page([Entry(6, _oct15), Entry(5, _oct15), Entry(3, _oct14, TransactionKind.Bond)], null)));
+        cut.WaitForAssertion(() => Assert.Equal([6L, 5L, 3L], EntryIds(cut)));
+        cut.WaitForAssertion(() => Assert.Equal(2, snapshots.WriteCount));
+    }
+
+    [Fact]
+    public async Task RepeatVisit_WithAnUnchangedPage_KeepsThePaintedRows_AndDoesNotRewriteTheSnapshot()
+    {
+        var snapshots = new JsonSnapshotService();
+        var page = Page([Entry(5, _oct15), Entry(4, _oct15, TransactionKind.Investment)], null);
+        await VisitOnce(snapshots, page);
+        using var handler = new PageHandler((_, _) => Respond(page));
+        await using var context = CreateContext(handler, snapshots: snapshots);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests));
+        Assert.Equal([5L, 4L], EntryIds(cut));
+        Assert.Equal(1, snapshots.WriteCount);
+    }
+
+    [Fact]
+    public async Task RepeatVisit_WithOtherFilters_DoesNotPaintTheStoredPage()
+    {
+        var snapshots = new JsonSnapshotService();
+        await VisitOnce(snapshots, Page([Entry(5, _oct15)], null));
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => pending.Task);
+        await using var context = CreateContext(handler, snapshots: snapshots);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?search=rent");
+
+        var cut = context.Render<TransactionsPage>();
+
+        Assert.Empty(cut.FindAll("[data-testid='transaction-history-row']"));
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-loading']"));
+        pending.SetResult(JsonResponse(Page([Entry(8, _oct15)], null)));
+        cut.WaitForAssertion(() => Assert.Equal([8L], EntryIds(cut)));
+    }
+
+    [Fact]
+    public async Task PaintedPage_OffersLoadMoreOnlyOnceTheRefresh_ReplacedItsCursor()
+    {
+        var snapshots = new JsonSnapshotService();
+        await VisitOnce(snapshots, Page([Entry(5, _oct15)], new(_oct15, TransactionKind.Cash, 5)));
+        var refresh = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var freshCursor = new TransactionLogCursor(_oct14, TransactionKind.Cash, 4);
+        using var handler = new PageHandler((count, _) => count == 1 ? refresh.Task : Respond(Page([Entry(1, _oct13)], null)));
+        await using var context = CreateContext(handler, snapshots: snapshots);
+
+        var cut = context.Render<TransactionsPage>();
+
+        Assert.True(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled"));
+        cut.Find("[data-testid='transactions-load-more']").Click();
+        Assert.Single(handler.Requests);
+
+        refresh.SetResult(JsonResponse(Page([Entry(6, _oct15), Entry(4, _oct14)], freshCursor)));
+        cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
+        cut.Find("[data-testid='transactions-load-more']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal([6L, 4L, 1L], EntryIds(cut)));
+        var query = QueryHelpers.ParseQuery(handler.Requests[1].Query);
+        Assert.Equal(freshCursor.Date, ParseDate(query["cursorDate"]!));
+        Assert.Equal("4", query["cursorEntryId"].ToString());
+    }
+
+    [Fact]
+    public async Task RefreshOfAPaintedPage_SupersededByAFilterChange_NeitherShowsNorSavesItsResponse()
+    {
+        var snapshots = new JsonSnapshotService();
+        await VisitOnce(snapshots, Page([Entry(5, _oct15)], null));
+        var slowRefresh = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((count, _) => count == 1 ? slowRefresh.Task : Respond(Page([Entry(9, _oct13)], null)));
+        await using var context = CreateContext(handler, snapshots: snapshots);
+        var cut = context.Render<TransactionsPage>();
+        Assert.Equal([5L], EntryIds(cut));
+
+        await cut.InvokeAsync(() => cut.FindComponent<TransactionLogToolbar>().Instance.SelectedRangeChanged.InvokeAsync("1M"));
+        cut.WaitForAssertion(() => Assert.Equal([9L], EntryIds(cut)));
+        slowRefresh.SetResult(JsonResponse(Page([Entry(7, _oct15)], null)));
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal([9L], EntryIds(cut));
+        Assert.Equal(2, snapshots.WriteCount);
+    }
+
+    [Fact]
+    public async Task ReloadAfterTheUsersOwnChange_NeverPaintsThePageFromBeforeIt()
+    {
+        var reload = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((count, _) => count == 1 ? Respond(Page([Entry(5, _oct15)], null)) : reload.Task);
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Equal([5L], EntryIds(cut)));
+
+        // What a row publishes after a successful edit or delete.
+        await cut.InvokeAsync(() => context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync());
+
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        Assert.Empty(cut.FindAll("[data-testid='transaction-history-row']"));
+        reload.SetResult(JsonResponse(Page([Entry(8, _oct15)], null)));
+        cut.WaitForAssertion(() => Assert.Equal([8L], EntryIds(cut)));
+    }
+
+    [Fact]
+    public async Task VisitAfterAChangeInAnEarlierSession_DoesNotPaintThePageFromBeforeIt()
+    {
+        var snapshots = new JsonSnapshotService();
+        await VisitOnce(snapshots, Page([Entry(5, _oct15)], null));
+        // An import, then a reload of the app (or another tab): a new session that never saw the change.
+        using (var importHandler = new PageHandler((_, _) => Respond(Page([], null))))
+        await using (var importSession = CreateContext(importHandler, snapshots: snapshots))
+            await importSession.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync();
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => pending.Task);
+        await using var context = CreateContext(handler, snapshots: snapshots);
+
+        var cut = context.Render<TransactionsPage>();
+
+        Assert.Empty(cut.FindAll("[data-testid='transaction-history-row']"));
+        pending.SetResult(JsonResponse(Page([Entry(5, _oct15), Entry(2, _oct14)], null)));
+        cut.WaitForAssertion(() => Assert.Equal([5L, 2L], EntryIds(cut)));
+    }
+
+    [Fact]
+    public async Task VisitAfterAChangeMadeElsewhere_DoesNotPaintThePageFromBeforeIt()
+    {
+        var snapshots = new JsonSnapshotService();
+        await VisitOnce(snapshots, Page([Entry(5, _oct15)], null));
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => pending.Task);
+        await using var context = CreateContext(handler, snapshots: snapshots);
+        // An import (or a dividend saved on Portfolio) publishes while the Transactions page is not open.
+        await context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync();
+
+        var cut = context.Render<TransactionsPage>();
+
+        Assert.Empty(cut.FindAll("[data-testid='transaction-history-row']"));
+        pending.SetResult(JsonResponse(Page([Entry(5, _oct15), Entry(2, _oct14)], null)));
+        cut.WaitForAssertion(() => Assert.Equal([5L, 2L], EntryIds(cut)));
+    }
+
+    [Fact]
+    public async Task FailedRefreshBehindAPaintedPage_KeepsTheRowsUnderANotice_AndHoldsLoadMoreUntilARetrySucceeds()
+    {
+        var snapshots = new JsonSnapshotService();
+        await VisitOnce(snapshots, Page([Entry(5, _oct15)], new(_oct15, TransactionKind.Cash, 5)));
+        var freshCursor = new TransactionLogCursor(_oct14, TransactionKind.Cash, 4);
+        using var handler = new PageHandler((count, _) => count switch
+        {
+            1 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)),
+            2 => Respond(Page([Entry(6, _oct15), Entry(4, _oct14)], freshCursor)),
+            _ => Respond(Page([Entry(1, _oct13)], null)),
+        });
+        await using var context = CreateContext(handler, snapshots: snapshots);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Contains("Couldn't refresh", cut.Find("[data-testid='transactions-refresh-error']").TextContent));
+        Assert.Equal([5L], EntryIds(cut));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-error']"));
+        // The painted cursor may no longer match the data, so Load more stays off.
+        Assert.True(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled"));
+
+        cut.Find("[data-testid='transactions-refresh-error'] button").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal([6L, 4L], EntryIds(cut)));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-refresh-error']"));
+        cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
+        cut.Find("[data-testid='transactions-load-more']").Click();
+        cut.WaitForAssertion(() => Assert.Equal([6L, 4L, 1L], EntryIds(cut)));
+        Assert.Equal("4", QueryHelpers.ParseQuery(handler.Requests[2].Query)["cursorEntryId"].ToString());
+    }
+
+    [Fact]
+    public async Task PaintedBondAndInvestmentRows_StillGetTheirDetailsAndValuations()
+    {
+        var snapshots = new JsonSnapshotService();
+        var page = Page([Entry(5, _oct15, TransactionKind.Bond), Entry(4, _oct15, TransactionKind.Investment)], new(_oct15, TransactionKind.Investment, 4));
+        await VisitOnce(snapshots, page);
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => pending.Task);
+        using var services = new PageHandler((_, uri) => Task.FromResult(uri.AbsolutePath.Contains("TransactionValuations")
+            ? new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create<IReadOnlyList<InvestmentTransactionValuationDto>>([new(4, 10m, 20m, 13m, 26m, 6m, 30m, "PLN", false, true)])
+            }
+            : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var forms = new RecordingHttpHandler();
+        await using var context = CreateContext(handler, services, formsHandler: forms, snapshots: snapshots);
+
+        var cut = context.Render<TransactionsPage>();
+
+        // The feed request is still out, yet the painted rows already loaded their valuation and asked for their bond definition.
+        cut.WaitForAssertion(() => Assert.Equal(26m, cut.FindComponent<InvestmentTransactionRow>().Instance.Valuation?.CurrentValuation));
+        Assert.Contains(forms.Requests, request => request.PathAndQuery == "/api/BondDetails/1");
+        Assert.Single(handler.Requests);
+        pending.SetResult(JsonResponse(page));
+        // An unchanged refresh keeps the painted rows and their valuations.
+        cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
+        Assert.Equal(26m, cut.FindComponent<InvestmentTransactionRow>().Instance.Valuation?.CurrentValuation);
+    }
+
+    [Fact]
+    public async Task ChangedRefresh_DropsThePaintedRowsLateValuation_InFavourOfTheFreshOne()
+    {
+        var snapshots = new JsonSnapshotService();
+        await VisitOnce(snapshots, Page([Entry(4, _oct15, TransactionKind.Investment)], null));
+        var feed = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => feed.Task);
+        var paintedValuation = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var services = new PageHandler((count, _) => count == 1 ? paintedValuation.Task : Task.FromResult(Valuation(4, 26m)));
+        await using var context = CreateContext(handler, services, snapshots: snapshots);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(services.Requests));
+
+        // The fresh page differs (a new row) but still holds purchase 4, so both pages value it.
+        feed.SetResult(JsonResponse(Page([Entry(5, _oct15), Entry(4, _oct15, TransactionKind.Investment)], null)));
+        cut.WaitForAssertion(() => Assert.Equal(26m, cut.FindComponent<InvestmentTransactionRow>().Instance.Valuation?.CurrentValuation));
+        paintedValuation.SetResult(Valuation(4, 20m));
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal(26m, cut.FindComponent<InvestmentTransactionRow>().Instance.Valuation?.CurrentValuation);
+    }
+
+    private static HttpResponseMessage Valuation(long transactionId, decimal currentValuation) => new(HttpStatusCode.OK)
+    {
+        Content = JsonContent.Create<IReadOnlyList<InvestmentTransactionValuationDto>>(
+            [new(transactionId, 10m, 20m, currentValuation / 2, currentValuation, 6m, 30m, "PLN", false, true)])
+    };
+
+    private static async Task VisitOnce(JsonSnapshotService snapshots, TransactionLogItemsPageDto page)
+    {
+        using var handler = new PageHandler((_, _) => Respond(page));
+        await using var context = CreateContext(handler, snapshots: snapshots);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Equal(1, snapshots.WriteCount));
+    }
+
+    private static List<long> EntryIds(IRenderedComponent<TransactionsPage> cut) =>
+        [.. cut.FindComponents<TransactionHistoryRow>().Select(row => row.Instance.Item.EntryId)];
 
     [Fact]
     public async Task EmptyRange_ShowsEmptyState()
@@ -927,7 +1201,8 @@ public sealed class TransactionsPageTests
 
     private static Task<HttpResponseMessage> Respond(TransactionLogItemsPageDto page) => Task.FromResult(JsonResponse(page));
 
-    private static BunitContext CreateContext(HttpMessageHandler handler, HttpMessageHandler? services = null, RecordingHttpHandler? formsHandler = null)
+    private static BunitContext CreateContext(HttpMessageHandler handler, HttpMessageHandler? services = null, RecordingHttpHandler? formsHandler = null,
+        JsonSnapshotService? snapshots = null)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -961,6 +1236,11 @@ public sealed class TransactionsPageTests
         context.Services.AddSingleton(new FinanceManager.Components.Features.Labels.HttpClients.FinancialLabelHttpClient(forms));
         context.Services.AddSingleton<IDateTimeProvider>(new FakeDateTimeProvider(DateTime.UtcNow));
         context.Services.AddSingleton<TransactionDataSynchronizationService>();
+        // Local storage outlives the page, so a test passes the same store to two contexts to stand for a repeat visit.
+        context.Services.AddSingleton<ISnapshotService>(snapshots ?? new JsonSnapshotService());
+        context.Services.AddSingleton<ISnapshotRefreshCoordinator, SnapshotRefreshCoordinator>();
+        context.Services.AddSingleton<TransactionsSnapshotStore>();
+        context.Services.AddSingleton<ITransactionsChangedHandler>(provider => provider.GetRequiredService<TransactionsSnapshotStore>());
         var settings = new Mock<ISettingsService>();
         settings.Setup(service => service.GetCurrencyAsync()).ReturnsAsync(DefaultCurrency.PLN);
         settings.Setup(service => service.GetCurrency()).Returns(DefaultCurrency.PLN);
