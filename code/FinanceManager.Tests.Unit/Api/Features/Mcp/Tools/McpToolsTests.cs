@@ -111,6 +111,8 @@ public sealed class McpToolsTests
         var json = JsonSerializer.Serialize(result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.DoesNotContain("account", json, StringComparison.OrdinalIgnoreCase);
         _log.Verify(service => service.GetItemsPage(_userId, It.Is<TransactionLogQuery>(query => query.PageSize == 100 && query.Kinds == null && query.Currencies == null), It.IsAny<CancellationToken>()), Times.Once);
+        // The tool scans many pages and never shows balances, so it must not pay for the running-total reads.
+        _log.Verify(service => service.GetItemsPage(It.IsAny<int>(), It.Is<TransactionLogQuery>(query => query.IncludeRunningTotals), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
