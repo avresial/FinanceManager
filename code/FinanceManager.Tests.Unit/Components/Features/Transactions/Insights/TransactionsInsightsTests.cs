@@ -366,6 +366,37 @@ public sealed class TransactionsInsightsTests
         cut.WaitForAssertion(() => Assert.Equal("+12.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
     }
 
+    [Fact]
+    public async Task AssetAppreciation_SameDayReloadDoesNotRepaintAnOlderStoredSnapshotOverShownValues()
+    {
+        var releaseLater = new TaskCompletionSource<HttpResponseMessage>();
+        var requests = new List<Uri>();
+        var backend = new Backend(_ => Ok([]), request =>
+        {
+            requests.Add(request.RequestUri!);
+            return requests.Count == 1 ? Appreciation([new("PLN", 100m, 110m, 1, 0, 0)]) : releaseLater.Task;
+        });
+        await using var context = CreateContext(backend);
+        var cut = Render(context, isMobile: false);
+        var selection = _defaultQuery with { Kinds = [TransactionKind.Bond] };
+        cut.Render(parameters => parameters.Add(p => p.Query, selection));
+        cut.WaitForAssertion(() => Assert.Equal("+10.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
+        // A failed replacement write leaves an older entry for the same scope in storage.
+        backend.Snapshots.Stored["transactions-asset-appreciation:v1:7:Bond"] = new AssetAppreciationSnapshot
+        {
+            UserId = _userId,
+            Scope = RangeChangeModel.ScopeOf(selection with { Start = selection.End }),
+            Groups = [new("PLN", 100m, 105m, 1, 0, 0)],
+        };
+
+        cut.Render(parameters => parameters.Add(p => p.Query, selection with { End = _end.AddHours(2) }));
+        cut.WaitForAssertion(() => Assert.Equal(2, requests.Count));
+        Assert.Equal("+10.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim());
+
+        releaseLater.SetResult(await Appreciation([new("PLN", 100m, 112m, 1, 0, 0)]));
+        cut.WaitForAssertion(() => Assert.Equal("+12.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
+    }
+
     private static IRenderedComponent<TransactionsInsights> Render(BunitContext context, bool isMobile, bool open = false, Action<bool>? openChanged = null) =>
         context.Render<TransactionsInsights>(parameters => parameters
             .Add(p => p.IsMobile, isMobile)

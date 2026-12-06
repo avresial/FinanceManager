@@ -66,7 +66,9 @@ public partial class AssetAppreciationCard : ComponentBase, IDisposable
             ToModel = snapshot => snapshot.UserId == userId && snapshot.Scope == scope ? snapshot.Groups : null,
             FetchAsync = () => AssetsHttpClient.GetAssetAppreciationAsync(userId, kind, end, currencies),
             ToSnapshot = groups => new AssetAppreciationSnapshot { UserId = userId, Scope = scope, Groups = groups },
-            OnSnapshotPainted = Show,
+            // Groups on screen always belong to this user and scope (a scope change cleared them), so a stored snapshot only
+            // paints an empty card: an older entry left by a failed write must not replace newer values while refreshing.
+            OnSnapshotPainted = groups => _groups is null ? Show(groups) : Task.CompletedTask,
             // Nothing to clear here: OnParametersSetAsync already cleared the groups of another scope, and a same-day later end
             // keeps its values painted even when the earlier snapshot was never stored.
             OnSnapshotMissing = () => Task.CompletedTask,
