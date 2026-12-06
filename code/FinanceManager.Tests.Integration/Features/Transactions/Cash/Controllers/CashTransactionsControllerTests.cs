@@ -8,6 +8,7 @@ using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Cash.Entities;
+using FinanceManager.Domain.Transactions.Import;
 using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Tests.Integration.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -430,13 +431,89 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
     }
 
     [Fact]
-    public async Task Import_RunsAsAnOwnerJob_SkipsExactMatches_AndSavesTheReviewedSurplusOnce()
+    public async Task Import_RunsAsAnOwnerJob_AndKeepingImportedReplacesTheDay_LeavingOtherOwnersAndCurrenciesAlone()
     {
         Seed();
         await SeedEntry(_owner, _pln, _day.AddHours(8), 10m, description: "statement row");
-        await SeedEntry(_owner, _pln, _day.AddHours(20), 7m, description: "unrelated, never offered");
+        await SeedEntry(_owner, _pln, _day.AddHours(20), 7m, description: "not in the file");
+        await SeedEntry(_owner, _usd, _day.AddHours(8), 4m, description: "other currency");
+        await SeedEntry(_other, _pln, _day.AddHours(8), 3m, description: "other owner");
         Authorize("owner", _owner, UserRole.User);
         var ct = TestContext.Current.CancellationToken;
+        var (jobId, conflicts) = await StartOverlappingJob(ct);
+
+        Assert.Equal(["surplus on the same day", null], conflicts.Select(c => c.Conflict.ImportEntry?.Description));
+        Assert.Equal("not in the file", conflicts[1].Conflict.ExistingEntry!.Description);
+
+        // Another owner never sees the job; an unknown conflict id is rejected.
+        Authorize("other", _other, UserRole.User);
+        using var foreign = await Client.GetAsync($"api/transactions/cash/import/jobs/{jobId}", ct);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        Authorize("owner", _owner, UserRole.User);
+        using var bogus = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{jobId}/resolve",
+            new CurrencyImportResolveConflictsRequestDto { JobId = jobId, Decisions = [new("not-a-conflict", true, false)] }, ct);
+        Assert.Equal(HttpStatusCode.NotFound, bogus.StatusCode);
+
+        // Keeping imported replaces the day with the file's rows; repeating the decision is a no-op.
+        var request = Decide(jobId, conflicts, pickImported: true);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var resolved = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{jobId}/resolve", request, ct);
+            Assert.Equal(HttpStatusCode.OK, resolved.StatusCode);
+        }
+
+        Db.ChangeTracker.Clear();
+        var owned = await OwnedPln(ct);
+        Assert.Equal(["already present", "surplus on the same day", "a clean day"], owned.Select(e => e.Description));
+        Assert.Equal(17m, owned.Sum(e => e.ValueChange)); // the balance change of the file
+        Assert.Equal(["other currency"], await Db.CurrencyEntries.AsNoTracking().Where(e => e.CurrencyId == _usd).Select(e => e.Description).ToListAsync(ct));
+        Assert.Equal(["other owner"], await Db.CurrencyEntries.AsNoTracking().Where(e => e.UserId == _other).Select(e => e.Description).ToListAsync(ct));
+    }
+
+    [Fact]
+    public async Task Import_KeepingExisting_LeavesTheDayAsItWas()
+    {
+        Seed();
+        await SeedEntry(_owner, _pln, _day.AddHours(8), 10m, description: "statement row");
+        await SeedEntry(_owner, _pln, _day.AddHours(20), 7m, description: "not in the file");
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        var (jobId, conflicts) = await StartOverlappingJob(ct);
+
+        using var resolved = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{jobId}/resolve", Decide(jobId, conflicts, pickImported: false), ct);
+
+        Assert.Equal(HttpStatusCode.OK, resolved.StatusCode);
+        var status = await resolved.Content.ReadFromJsonAsync<CurrencyImportJobStatusDto>(ct);
+        Assert.Equal(status!.ConflictCount, status.ResolvedConflictCount);
+        Db.ChangeTracker.Clear();
+        Assert.Equal(["statement row", "not in the file", "a clean day"], (await OwnedPln(ct)).Select(e => e.Description));
+    }
+
+    [Fact]
+    public async Task Import_MixedSidesForOneDay_AreRejectedAndChangeNothing()
+    {
+        Seed();
+        await SeedEntry(_owner, _pln, _day.AddHours(8), 10m, description: "statement row");
+        await SeedEntry(_owner, _pln, _day.AddHours(20), 7m, description: "not in the file");
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        var (jobId, conflicts) = await StartOverlappingJob(ct);
+        var request = new CurrencyImportResolveConflictsRequestDto
+        {
+            JobId = jobId,
+            Decisions = [new(conflicts[0].ConflictId, true, false), new(conflicts[1].ConflictId, false, true)],
+        };
+
+        using var mixed = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{jobId}/resolve", request, ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, mixed.StatusCode);
+        Db.ChangeTracker.Clear();
+        Assert.Equal(["statement row", "not in the file", "a clean day"], (await OwnedPln(ct)).Select(e => e.Description));
+    }
+
+    // The statement row is already present, a surplus row joins it on the same day, and a clean day is saved at once.
+    private async Task<(Guid JobId, List<ImportJobConflict> Conflicts)> StartOverlappingJob(CancellationToken ct)
+    {
         CurrencyEntryImportRecordDto[] rows =
         [
             new(_day.AddHours(8), 10m, "Shop", "already present"),
@@ -450,34 +527,17 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         var status = await WaitForJob(jobId, ct);
 
         Assert.Equal(1, status.Imported); // the clean day
-        var actionable = status.Conflicts.Where(c => !c.Conflict.IsExactMatch).ToList();
-        var conflict = Assert.Single(actionable);
-        Assert.Equal("surplus on the same day", conflict.Conflict.ImportEntry!.Description);
-        Assert.Null(conflict.Conflict.ExistingEntry);
-        Assert.Equal(0, conflict.Conflict.ExistingMatchCount);
-
-        // Another owner never sees the job; an unknown conflict id is rejected.
-        Authorize("other", _other, UserRole.User);
-        using var foreign = await Client.GetAsync($"api/transactions/cash/import/jobs/{jobId}", ct);
-        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
-        Authorize("owner", _owner, UserRole.User);
-        using var bogus = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{jobId}/resolve",
-            new CurrencyImportResolveConflictsRequestDto { JobId = jobId, Decisions = [new("not-a-conflict", true, false)] }, ct);
-        Assert.Equal(HttpStatusCode.NotFound, bogus.StatusCode);
-
-        // Accepting the surplus adds it once; repeating the decision is a no-op.
-        var request = new CurrencyImportResolveConflictsRequestDto { JobId = jobId, Decisions = [new(conflict.ConflictId, PickImported: true, PickExisting: false)] };
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            using var resolved = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{jobId}/resolve", request, ct);
-            Assert.Equal(HttpStatusCode.OK, resolved.StatusCode);
-        }
-
-        Db.ChangeTracker.Clear();
-        var owned = await Db.CurrencyEntries.AsNoTracking().Where(e => e.UserId == _owner).OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId).ToListAsync(ct);
-        Assert.Equal([10m, 5m, 7m, 2m], owned.Select(e => e.ValueChange)); // the statement row, surplus once, the unrelated row, the clean day
-        Assert.All(owned, e => Assert.Equal(_pln, e.CurrencyId));
+        return (jobId, status.Conflicts.Where(c => !c.Conflict.IsExactMatch).ToList());
     }
+
+    private static CurrencyImportResolveConflictsRequestDto Decide(Guid jobId, IEnumerable<ImportJobConflict> conflicts, bool pickImported) => new()
+    {
+        JobId = jobId,
+        Decisions = [.. conflicts.Select(c => new CurrencyImportConflictResolutionDecisionDto(c.ConflictId, pickImported, !pickImported))],
+    };
+
+    private Task<List<CashEntry>> OwnedPln(CancellationToken ct) => Db.CurrencyEntries.AsNoTracking()
+        .Where(e => e.UserId == _owner && e.CurrencyId == _pln).OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId).ToListAsync(ct);
 
     [Fact]
     public async Task ImportDecision_ThatCannotBeSavedIsReopened_SoItCanBeRetried()

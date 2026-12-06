@@ -1,3 +1,4 @@
+using FinanceManager.Application.Shared.Persistence;
 using FinanceManager.Application.TransactionRules;
 using FinanceManager.Application.TransactionRules.Services;
 using FinanceManager.Domain.Transactions.Cash.Entities;
@@ -9,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace FinanceManager.Application.Transactions.Import;
 
 public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAccountEntryRepository,
-    ImportEntryLimitValidator importEntryLimitValidator, ILogger<CashImportService> logger,
+    ImportEntryLimitValidator importEntryLimitValidator, IAtomicOperation atomicOperation, ILogger<CashImportService> logger,
     ITransactionRuleService? transactionRuleService = null) : ICashImportService
 {
     // Keep each persistence operation bounded so large imports retain partial-failure semantics and
@@ -76,6 +77,9 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
                     null,
                     "Import not found in existing",
                     ExistingMatchCount: x.ExistingMatchCount)));
+                // Rows the owner has that the file does not: keeping the imported side removes them.
+                dailyConflicts.AddRange(ImportConflictDetector.GetExistingMissingFromImports(existingThisDay, importsThisDay, ExistingKey, ImportKey)
+                    .Select(x => new ImportConflict(null, x, "Existing not found in import")));
 
                 conflicts.AddRange(dailyConflicts);
 
@@ -162,39 +166,66 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
         return new(imported, failed, errors, conflicts);
     }
 
-    public async Task<bool> ApplyOwnerConflict(int userId, int currencyId, CurrencyEntryImport entry, CancellationToken cancellationToken)
+    public async Task<bool> ReplaceOwnerDays(int userId, int currencyId, IReadOnlyCollection<CurrencyEntryImport> fileRows, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(fileRows);
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         cancellationToken.ThrowIfCancellationRequested();
+        if (fileRows.Count == 0)
+            return true;
 
-        if (entry.PostingDate.Kind != DateTimeKind.Utc)
+        if (fileRows.Any(row => row.PostingDate.Kind != DateTimeKind.Utc))
         {
-            logger.LogError("Could not add a resolved currency import entry: its posting date is not UTC.");
+            logger.LogError("Could not replace imported days: a posting date is not UTC.");
             return false;
         }
 
-        // An approved addition counts against the plan like an initial admission.
-        await importEntryLimitValidator.EnsureWithinPlanLimit(userId, 1);
+        var days = fileRows.GroupBy(row => row.PostingDate.Date).ToList();
+        var existingCount = 0;
+        foreach (var day in days)
+            existingCount += await currencyAccountEntryRepository
+                .GetByOwner(userId, currencyId, ImportDay.Start(day.Key), ImportDay.End(day.Key), cancellationToken)
+                .CountAsync(cancellationToken);
 
-        var newEntry = NewEntry(userId, currencyId, entry);
-        if (transactionRuleService is not null)
-            (await transactionRuleService.LoadApplicationAsync(userId, cancellationToken)).ApplyTo(newEntry);
+        // The plan covers what the replacement adds on top of the rows it removes.
+        var increase = fileRows.Count - existingCount;
+        if (increase > 0)
+            await importEntryLimitValidator.EnsureWithinPlanLimit(userId, increase);
+
+        var ruleApplication = transactionRuleService is null
+            ? null
+            : await transactionRuleService.LoadApplicationAsync(userId, cancellationToken);
+        var replacements = days.Select(day => (Day: day.Key, Entries: day.Select(row =>
+        {
+            var entry = NewEntry(userId, currencyId, row);
+            ruleApplication?.ApplyTo(entry);
+            return entry;
+        }).ToList())).ToList();
 
         try
         {
-            var added = await currencyAccountEntryRepository.Add(newEntry, cancellationToken);
-            if (!added) logger.LogError("Could not add a resolved currency import entry.");
-            return added;
+            // Every replaced day commits or rolls back together, so a failure never leaves a day half replaced.
+            return await atomicOperation.ExecuteAsync(async token =>
+            {
+                foreach (var (day, entries) in replacements)
+                {
+                    await currencyAccountEntryRepository.DeleteByOwner(userId, currencyId, ImportDay.Start(day), ImportDay.End(day), token);
+                    foreach (var batch in entries.Chunk(_persistenceBatchSize))
+                        if (!await currencyAccountEntryRepository.Add(batch, token))
+                            throw new InvalidOperationException($"Could not save the imported entries of {day:yyyy-MM-dd}.");
+                }
+
+                return true;
+            }, cancellationToken);
         }
-        catch (OperationCanceledException ex)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            logger.LogDebug(ex, "Applying resolved currency import conflict cancelled.");
+            logger.LogDebug(ex, "Replacing imported currency days cancelled.");
             throw;
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Error applying resolved currency import conflict.");
+            logger.LogError(ex, "Error replacing imported currency days.");
             return false;
         }
     }

@@ -21,7 +21,8 @@ else if (_dayGroups.Any())
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
                 We found <b>@_dayGroups.Count conflict@(_dayGroups.Count == 1 ? string.Empty : "s")</b>
                 between imported and existing transactions.
-                Choose what to keep for each day.
+                Choose what to keep for each day: imported replaces that day's entries of the bond with the rows from the file,
+                existing leaves them as they are.
             </MudText>
         </MudStack>
 
@@ -87,7 +88,7 @@ else if (_dayGroups.Any())
                             </MudStack>
                             @if (importedEntries.Count == 0)
                             {
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary"><em>No imported entries for this day.</em></MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary"><em>Every row from the file for this day is already recorded.</em></MudText>
                             }
                             else
                             {
@@ -165,6 +166,14 @@ else if (_dayGroups.Any())
                                                     {
                                                         <MudText Inline="true" Typo="Typo.body2" Class="ml-1 text-nowrap"><b>×@count</b></MudText>
                                                     }
+                                                    @if (row.NotInFile)
+                                                    {
+                                                        @* Not in the file, so keeping the imported side deletes it. Its own line keeps narrow tables from overflowing. *@
+                                                        <MudText Typo="Typo.caption" HtmlTag="div" Class="@(importedSelected ? null : "mud-text-secondary")"
+                                                                 Color="@(importedSelected ? Color.Error : Color.Default)" data-testid="existing-not-in-file">
+                                                            @(importedSelected ? "Will be removed" : "Not in file")
+                                                        </MudText>
+                                                    }
                                                 </td>
                                                 <td>@GetBondName(row.BondDetailsId)</td>
                                             </tr>
@@ -181,9 +190,9 @@ else if (_dayGroups.Any())
         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mt-1">
             <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Class="mud-text-secondary" />
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                When you're done, you'll keep imported data for
+                When you're done, imported rows will replace
                 <b>@ImportedCount day@(ImportedCount == 1 ? string.Empty : "s")</b>
-                and existing data for
+                and existing data stays for
                 <b>@ExistingCount day@(ExistingCount == 1 ? string.Empty : "s")</b>.
                 @if (UnresolvedCount > 0)
                 {

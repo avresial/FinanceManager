@@ -19,14 +19,16 @@ public class BondEntryConflictResolverTests
     private static readonly DateTime _dayB = new(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public async Task ResubmitsEveryRowOfTheAcceptedKeys_AndNothingOfTheSkippedOnes()
+    public async Task SendsEveryFileRowOfEachAcceptedDayAndBond_AndNothingOfTheSkippedDays()
     {
         var handler = RecordingHttpHandler.ForEntryForms(saved: new BondImportResult(1, 0, [], []));
         await using var context = CreateContext(handler);
-        // The file holds the 5-unit row twice on day A and once more on day B; both days conflict with a different existing entry.
+        // Day A of bond 1 is replaced, so every bond 1 row of that day goes, including a key that was never offered;
+        // bond 2 has no conflict on day A and day B is kept.
         BondEntryImportRecordDto[] rows =
         [
-            new(_dayA, 5m, 1, "first"), new(_dayA, 5m, 1, "second"), new(_dayA, 7m, 2, "other bond"), new(_dayB, 5m, 1, "skipped day"),
+            new(_dayA, 5m, 1, "first"), new(_dayA, 5m, 1, "second"), new(_dayA.AddHours(9), 9m, 1, "paired"),
+            new(_dayA, 7m, 2, "other bond"), new(_dayB, 5m, 1, "skipped day"),
         ];
         var cut = context.Render<BondEntryConflictResolver>(p => p
             .Add(x => x.ImportRows, rows)
@@ -38,7 +40,7 @@ public class BondEntryConflictResolverTests
 
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery == "/api/transactions/bonds/import/resolve");
         var sent = JsonSerializer.Deserialize<BondEntryImportRecordDto[]>(request.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        Assert.Equal(["first", "second"], sent.Select(row => row.Description));
+        Assert.Equal(["first", "second", "paired"], sent.Select(row => row.Description));
     }
 
     [Fact]
@@ -160,6 +162,28 @@ public class BondEntryConflictResolverTests
         Assert.Contains("Not in your transactions yet.", cut.Markup);
         Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
         Assert.DoesNotContain("already recorded", cut.Markup);
+    }
+
+    [Fact]
+    public async Task ExistingRowMissingFromTheFile_IsMarkedNotInFile_AndWillBeRemovedOnceImportedIsPicked()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms();
+        await using var context = CreateContext(handler);
+        var missingFromFile = new BondImportConflict(null, new BondEntry(4, _dayA.AddHours(12), 2m, 1), "Existing not found in import");
+
+        var cut = context.Render<BondEntryConflictResolver>(p => p
+            .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 5m, 1, "incoming")])
+            .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1), missingFromFile]));
+
+        Assert.Equal("Not in file", cut.Find("[data-testid=existing-not-in-file]").TextContent.Trim());
+        Assert.Contains("imported replaces that day's entries of the bond with the rows from the file", cut.Markup);
+
+        await cut.InvokeAsync(() => cut.Instance.PickDay(_dayA, BondEntryConflictResolver.ResolveChoice.Imported));
+
+        var label = cut.Find("[data-testid=existing-not-in-file]");
+        Assert.Equal("Will be removed", label.TextContent.Trim());
+        Assert.Contains("mud-error-text", label.ClassList);
+        Assert.Contains("imported rows will replace", cut.Markup);
     }
 
     [Fact]

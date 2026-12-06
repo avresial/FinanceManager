@@ -17,8 +17,8 @@ public partial class BondEntryConflictResolver
     [Parameter] public bool SkipExactMatches { get; set; } = true;
 
     /// <summary>
-    /// Every row of the import. Accepting a day re-submits all rows of the accepted keys and the server
-    /// adds only the occurrences that are missing.
+    /// Every row of the import. Accepting a day submits all rows of each of its bonds on that day, and the server
+    /// replaces the owner's entries there with them.
     /// </summary>
     [Parameter, EditorRequired] public required IReadOnlyList<BondEntryImportRecordDto> ImportRows { get; set; }
 
@@ -102,17 +102,12 @@ public partial class BondEntryConflictResolver
         _errorMessage = null;
         try
         {
-            var acceptedConflicts = _dayGroups
+            // "Imported" replaces each accepted (day, bond) with the file's rows; "Existing" sends nothing for its day.
+            var acceptedPartitions = _dayGroups
                 .Where(g => _dayChoices.TryGetValue(g.Date, out var choice) && choice == ResolveChoice.Imported)
-                .SelectMany(g => g.Conflicts)
-                .ToList();
-
-            // "Existing" skips: the import never deletes existing entries.
-            var acceptedKeys = acceptedConflicts
-                .Where(c => c.ImportEntry is not null)
-                .Select(c => (ImportConflictExistingDisplay.TruncateToSecond(c.ImportEntry!.PostingDate), c.ImportEntry.ValueChange, c.ImportEntry.BondDetailsId))
+                .SelectMany(g => g.Conflicts.Select(c => (g.Date, BondDetailsId: c.ImportEntry?.BondDetailsId ?? c.ExistingEntry!.BondDetailsId)))
                 .ToHashSet();
-            var acceptedRows = ImportRows.Where(r => acceptedKeys.Contains((ImportConflictExistingDisplay.TruncateToSecond(r.PostingDate), r.ValueChange, r.BondDetailsId))).ToList();
+            var acceptedRows = ImportRows.Where(r => acceptedPartitions.Contains((r.PostingDate.Date, r.BondDetailsId))).ToList();
             if (acceptedRows.Count > 0)
             {
                 var result = await BondTransactionsHttpClient.ResolveImportAsync(acceptedRows);
@@ -148,7 +143,8 @@ public partial class BondEntryConflictResolver
         [
             .. day.Conflicts
                 .Where(c => c.ExistingEntry is not null)
-                .Select(c => new ExistingDisplayRow(c.ExistingEntry!.PostingDate, c.ExistingEntry.ValueChange, c.ExistingEntry.BondDetailsId, MatchCount: null))
+                .Select(c => new ExistingDisplayRow(c.ExistingEntry!.PostingDate, c.ExistingEntry.ValueChange, c.ExistingEntry.BondDetailsId, MatchCount: null,
+                    NotInFile: c.ImportEntry is null))
         ];
 
         var surplusMatches = ImportConflictExistingDisplay.GroupSurplusMatches(
@@ -157,7 +153,7 @@ public partial class BondEntryConflictResolver
             c => c.ExistingMatchCount,
             e => (ImportConflictExistingDisplay.TruncateToSecond(e.PostingDate), e.ValueChange, e.BondDetailsId));
 
-        rows.AddRange(surplusMatches.Select(m => new ExistingDisplayRow(m.Entry.PostingDate, m.Entry.ValueChange, m.Entry.BondDetailsId, m.Count)));
+        rows.AddRange(surplusMatches.Select(m => new ExistingDisplayRow(m.Entry.PostingDate, m.Entry.ValueChange, m.Entry.BondDetailsId, m.Count, NotInFile: false)));
 
         var summary = ImportConflictExistingDisplay.DescribeSurplusSummary(surplusMatches.Count, surplusMatches.Sum(m => m.Count));
         return (rows, summary);
@@ -166,5 +162,5 @@ public partial class BondEntryConflictResolver
     public enum ResolveChoice { Imported, Existing }
 
     private sealed record DayGroup(DateTime Date, List<BondImportConflict> Conflicts);
-    private sealed record ExistingDisplayRow(DateTime PostingDate, decimal ValueChange, int BondDetailsId, int? MatchCount);
+    private sealed record ExistingDisplayRow(DateTime PostingDate, decimal ValueChange, int BondDetailsId, int? MatchCount, bool NotInFile);
 }

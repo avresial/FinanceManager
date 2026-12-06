@@ -148,8 +148,9 @@ public class BondTransactionsController(
     }
 
     /// <summary>
-    /// Adds what is still missing for the incoming rows the caller accepted after reviewing import conflicts. Submit
-    /// the original rows of each accepted key, including the occurrences that already exist; only the missing ones are added.
+    /// Replaces each (day, bond definition) the caller kept the imported side for after reviewing import conflicts. Submit
+    /// every file row of each accepted day and definition: the caller's entries there are deleted and these rows inserted
+    /// in one atomic operation, so a retry gives the same result.
     /// </summary>
     [HttpPost("import/resolve")]
     [RequestSizeLimit(RequestBodySizeLimits.ImportEndpointBytes)]
@@ -163,7 +164,7 @@ public class BondTransactionsController(
 
         try
         {
-            var result = await importService.ApplyOwnerConflicts(ownerId, ToImports(acceptedEntries), cancellationToken);
+            var result = await importService.ReplaceOwnerDays(ownerId, ToImports(acceptedEntries), cancellationToken);
             await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
             return Ok(result);
         }

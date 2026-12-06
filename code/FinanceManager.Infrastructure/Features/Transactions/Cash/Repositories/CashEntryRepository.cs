@@ -69,6 +69,22 @@ public class CashEntryRepository(AppDbContext context) : ITransactionEntryReposi
         return true;
     }
 
+    public async Task<int> DeleteByOwner(int userId, int partitionId, DateTime startDate, DateTime endDate, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        // Labels are loaded so their join rows are removed with the entries on providers without cascading deletes.
+        var entries = await context.CurrencyEntries
+            .Include(x => x.Labels)
+            .Where(x => x.UserId == userId && x.CurrencyId == partitionId && x.PostingDate >= startDate && x.PostingDate <= endDate)
+            .ToListAsync(cancellationToken);
+        if (entries.Count == 0) return 0;
+
+        context.CurrencyEntries.RemoveRange(entries);
+        await context.SaveChangesAsync(cancellationToken);
+        context.ChangeTracker.Clear();
+        return entries.Count;
+    }
+
     public async Task<CashEntry?> GetByOwner(int userId, long entryId, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);

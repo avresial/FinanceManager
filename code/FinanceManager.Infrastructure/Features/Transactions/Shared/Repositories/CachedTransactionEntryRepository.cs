@@ -74,6 +74,18 @@ public class CachedTransactionEntryRepository<T>(
         }
     }
 
+    public async Task<int> DeleteByOwner(int userId, int partitionId, DateTime startDate, DateTime endDate, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await inner.DeleteByOwner(userId, partitionId, startDate, endDate, cancellationToken);
+        }
+        finally
+        {
+            await InvalidateOwner(userId);
+        }
+    }
+
     public async Task<int> AddLabels(int userId, IEnumerable<(long entryId, int labelId)> labelAssignments, CancellationToken cancellationToken = default)
     {
         var assignments = labelAssignments as IList<(long entryId, int labelId)> ?? labelAssignments.ToList();
