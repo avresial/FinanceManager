@@ -14,6 +14,7 @@ using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
@@ -84,6 +85,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     /// <summary><c>?currency=EUR</c> opens the list filtered to the cash transactions in that currency, the way distribution rows link to them.</summary>
     [SupplyParameterFromQuery(Name = "currency")] public string? Currency { get; set; }
 
+    /// <summary><c>?direction=in</c> or <c>out</c> opens the list on one direction; anything else lists both.</summary>
+    [SupplyParameterFromQuery(Name = "direction")] public string? Direction { get; set; }
+
     /// <summary><c>?range=</c> picks one of the toolbar's preset ranges (e.g. 1M, YTD); anything else keeps the default.</summary>
     [SupplyParameterFromQuery(Name = "range")] public string? Range { get; set; }
 
@@ -115,6 +119,10 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
         if (!string.IsNullOrWhiteSpace(Currency))
             _filter = new TransactionLogFilter([TransactionKind.Cash], [Currency.Trim().ToUpperInvariant()]);
+        _filter = _filter with
+        {
+            Direction = Direction?.Trim().ToLowerInvariant() switch { "in" => TransactionFlow.In, "out" => TransactionFlow.Out, _ => null }
+        };
         ApplyRange();
         if (string.Equals(Dialog, "add-entry", StringComparison.OrdinalIgnoreCase))
         {
@@ -268,7 +276,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         {
             TransactionHistoryPage? page = null;
             if (_userId is int userId)
-                page = await TransactionLogHttpClient.GetItemsPage(userId, new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search), cts.Token);
+                page = await TransactionLogHttpClient.GetItemsPage(userId, new TransactionLogQuery(_rangeStart, _rangeEnd, PageSize, cursor, _filter.Kinds, _filter.Currencies, _search, _filter.Direction), cts.Token);
             if (_disposed || !_loadGate.IsCurrent(version)) return;
 
             if (page is not null)

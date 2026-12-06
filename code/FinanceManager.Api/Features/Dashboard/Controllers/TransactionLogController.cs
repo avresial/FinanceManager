@@ -4,6 +4,7 @@ using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -63,7 +64,8 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     }
 
     /// <summary>
-    /// One page of the user's typed transactions, newest first. Missing unit prices of the investment trades
+    /// One page of the user's typed transactions, newest first, optionally narrowed by kind, currency, text and
+    /// direction (<c>In</c> or <c>Out</c>; see <see cref="TransactionFlow"/>). Missing unit prices of the investment trades
     /// on the page are recovered and saved before the page is returned.
     /// </summary>
     [HttpGet("ItemsPage/{userId:int}")]
@@ -76,12 +78,12 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         [FromQuery] int pageSize = 25, [FromQuery] DateTime? cursorDate = null,
         [FromQuery] TransactionKind? cursorKind = null, [FromQuery] long? cursorEntryId = null,
         [FromQuery] TransactionKind[]? kinds = null, [FromQuery] string[]? currencies = null,
-        [FromQuery] string? search = null,
+        [FromQuery] string? search = null, [FromQuery] TransactionFlow? direction = null,
         CancellationToken cancellationToken = default)
     {
         if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
             return Forbid();
-        if (BuildQuery(start, end, pageSize, cursorDate, cursorKind, cursorEntryId, kinds, currencies, search) is not TransactionLogQuery query)
+        if (BuildQuery(start, end, pageSize, cursorDate, cursorKind, cursorEntryId, kinds, currencies, search, direction) is not TransactionLogQuery query)
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
 
         var page = await transactionLogService.GetItemsPage(ownerId, query, cancellationToken);
@@ -94,7 +96,8 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
 
     // Records every problem in ModelState and returns null when the query is invalid.
     private TransactionLogQuery? BuildQuery(DateTime start, DateTime end, int pageSize, DateTime? cursorDate,
-        TransactionKind? cursorKind, long? cursorEntryId, TransactionKind[]? kinds, string[]? currencies, string? search)
+        TransactionKind? cursorKind, long? cursorEntryId, TransactionKind[]? kinds, string[]? currencies, string? search,
+        TransactionFlow? direction)
     {
         if (pageSize is < 1 or > 100)
             ModelState.AddModelError(nameof(pageSize), "Page size must be between 1 and 100.");
@@ -113,10 +116,12 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
             ModelState.AddModelError(nameof(currencies), $"At most {_maxCurrencies} currencies are allowed.");
         if (currencies is not null && currencies.Any(code => code?.Trim() is not { Length: 3 } trimmed || !trimmed.All(char.IsAsciiLetter)))
             ModelState.AddModelError(nameof(currencies), "Currency codes must contain three ASCII letters.");
+        if (direction is TransactionFlow way && !Enum.IsDefined(way))
+            ModelState.AddModelError(nameof(direction), "Direction must be In or Out.");
         if (!ModelState.IsValid)
             return null;
 
         var cursor = hasCursor ? new TransactionLogCursor(cursorDate!.Value, cursorKind!.Value, cursorEntryId!.Value) : null;
-        return new TransactionLogQuery(start, end, pageSize, cursor, kinds, currencies?.Select(code => code.Trim().ToUpperInvariant()).Distinct().ToArray(), search);
+        return new TransactionLogQuery(start, end, pageSize, cursor, kinds, currencies?.Select(code => code.Trim().ToUpperInvariant()).Distinct().ToArray(), search, direction);
     }
 }

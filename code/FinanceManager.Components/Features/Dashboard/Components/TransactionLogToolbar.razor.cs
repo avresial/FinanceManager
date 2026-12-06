@@ -1,6 +1,7 @@
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
@@ -17,6 +18,14 @@ public partial class TransactionLogToolbar : ComponentBase
         (TransactionKind.Cash, "Cash"),
         (TransactionKind.Bond, "Bonds"),
         (TransactionKind.Investment, "Investments"),
+    ];
+
+    // "All" is no direction filter; the hints spell out what In and Out mean for each kind.
+    private static readonly (TransactionFlow? Direction, string Label, string Hint)[] _directionOptions =
+    [
+        (null, "All", "All directions"),
+        (TransactionFlow.In, "In", "Money in, bond units added, investment sales"),
+        (TransactionFlow.Out, "Out", "Money out, bond units removed, investment purchases"),
     ];
 
     private readonly string _searchPanelId = $"fm-txlog-search-{Guid.NewGuid():N}";
@@ -122,6 +131,16 @@ public partial class TransactionLogToolbar : ComponentBase
 
     private Task OnKindsChanged(IReadOnlyCollection<TransactionKind>? selected) =>
         FilterChanged.InvokeAsync(Filter with { Kinds = [.. (selected ?? []).Distinct().Order()] });
+
+    private static string DirectionKey(TransactionFlow? direction) => direction?.ToString() ?? "All";
+
+    private Task OnDirectionChanged(string? key)
+    {
+        // MudToggleGroup reports null when the selected item is clicked again; that keeps the current direction.
+        if (string.IsNullOrEmpty(key)) return Task.CompletedTask;
+        TransactionFlow? direction = Enum.TryParse<TransactionFlow>(key, out var parsed) ? parsed : null;
+        return direction == Filter.Direction ? Task.CompletedTask : FilterChanged.InvokeAsync(Filter with { Direction = direction });
+    }
 
     private Task OnCurrenciesChanged(IEnumerable<string>? selected) =>
         FilterChanged.InvokeAsync(Filter with { Currencies = [.. (selected ?? []).Distinct()] });

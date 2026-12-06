@@ -21,6 +21,8 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         if (query.Boundary is OwnerHistoryBoundary cursor)
             entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
+        if (query.Direction == TransactionFlow.In) entries = entries.Where(e => e.ValueChange > 0);
+        else if (query.Direction == TransactionFlow.Out) entries = entries.Where(e => e.ValueChange < 0);
 
         var rows = entries.Select(e => new
         {

@@ -15,6 +15,7 @@ using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Tests.Integration.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -140,6 +141,85 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
         // Owner 641's PLN cash entries 3 and 1 and bond entries 1 and 2, newest first with ties broken by id, then kind;
         // USD cash entry 2 and every GBX trade are filtered out.
         Assert.Equal([(TransactionKind.Cash, 3L), (TransactionKind.Bond, 2L), (TransactionKind.Cash, 1L), (TransactionKind.Bond, 1L)], walked);
+    }
+
+    // Cash counts by the sign of its amount, bonds by the sign of the units change and trades by side (a sale is In, a
+    // purchase Out). Zero amounts match neither; user 999's entries of both directions never show up.
+    [Theory]
+    [InlineData(TransactionFlow.Out, 1)]
+    [InlineData(TransactionFlow.Out, 2)]
+    [InlineData(TransactionFlow.In, 1)]
+    [InlineData(TransactionFlow.In, 4)]
+    public async Task DirectionFilter_WalksEveryPageOfThatDirection_ForTheOwnerOnly(TransactionFlow direction, int pageSize)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var day = await SeedDirectionsAsync(ct);
+        var client = new TransactionLogHttpClient(Client);
+        var query = new TransactionLogQuery(day, day.AddDays(1), pageSize, Direction: direction);
+
+        List<(TransactionKind Kind, long EntryId)> walked = [];
+        TransactionLogCursor? cursor = null;
+        for (var i = 0; ; i++)
+        {
+            Assert.True(i < 20, "Cursor did not advance.");
+            var page = await client.GetItemsPage(641, query with { Cursor = cursor }, ct);
+            Assert.True(page.Items.Count <= pageSize);
+            walked.AddRange(page.Items.Select(item => (item.Kind, item.EntryId)));
+            if ((cursor = page.NextCursor) is null)
+                break;
+        }
+
+        List<(TransactionKind, long)> expected = direction == TransactionFlow.Out
+            ? [(TransactionKind.Cash, 5L), (TransactionKind.Bond, 3L), (TransactionKind.Investment, 2L), (TransactionKind.Investment, 1L)]
+            : [(TransactionKind.Cash, 3L), (TransactionKind.Investment, 3L), (TransactionKind.Cash, 2L), (TransactionKind.Bond, 2L),
+                (TransactionKind.Cash, 1L), (TransactionKind.Bond, 1L)];
+        Assert.Equal(expected, walked);
+    }
+
+    [Fact]
+    public async Task DirectionFilter_CombinesWithKindCurrencyAndSearch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var day = await SeedDirectionsAsync(ct);
+        var client = new TransactionLogHttpClient(Client);
+
+        var cashOut = await client.GetItemsPage(641, new(day, day.AddDays(1), 100, Kinds: [TransactionKind.Cash], Currencies: ["PLN"],
+            Direction: TransactionFlow.Out), ct);
+        var searchedIn = await client.GetItemsPage(641, new(day, day.AddDays(1), 100, Search: "HIST", Direction: TransactionFlow.In), ct);
+
+        Assert.Equal([5L], cashOut.Items.Select(item => item.EntryId));
+        Assert.Equal([(TransactionKind.Investment, 3L)], searchedIn.Items.Select(item => (item.Kind, item.EntryId)));
+    }
+
+    [Theory]
+    [InlineData("api/TransactionLog/ItemsPage/999?start=2024-03-05&end=2024-03-06&direction=Out", HttpStatusCode.Forbidden)]
+    [InlineData("api/TransactionLog/ItemsPage/641?start=2024-03-05&end=2024-03-06&direction=sideways", HttpStatusCode.BadRequest)]
+    [InlineData("api/TransactionLog/ItemsPage/641?start=2024-03-05&end=2024-03-06&direction=7", HttpStatusCode.BadRequest)]
+    [InlineData("api/TransactionLog/ItemsPage/641?start=2024-03-05&end=2024-03-06&direction=out", HttpStatusCode.OK)]
+    public async Task DirectionQuery_IsOwnerOnly_AndRejectsUnknownValues(string url, HttpStatusCode expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedDirectionsAsync(ct);
+
+        Assert.Equal(expected, (await Client.GetAsync(url, ct)).StatusCode);
+    }
+
+    // On top of SeedHistoryAsync (all owner amounts positive, both owner trades purchases): an outgoing and a zero
+    // cash entry, an outgoing bond entry and a sale for owner 641, and one of each direction for user 999.
+    private async Task<DateTime> SeedDirectionsAsync(CancellationToken ct)
+    {
+        var day = await SeedHistoryAsync(ct);
+        var db = _database!.Context;
+        db.CurrencyEntries.AddRange(
+            new CashEntry(5, day, -6) { UserId = 641, CurrencyId = 0 }, new CashEntry(6, day, 0) { UserId = 641, CurrencyId = 0 },
+            new CashEntry(96, day, -9) { UserId = 999, CurrencyId = 0 });
+        db.BondEntries.AddRange(new BondEntry(3, day, -1, 7) { UserId = 641 }, new BondEntry(95, day, -4, 7) { UserId = 999 });
+        db.InvestmentTransactions.AddRange(
+            new InvestmentTransaction { EntryId = 3, UserId = 641, AssetListingId = 1, TradeDate = DateOnly.FromDateTime(day), Type = InvestmentTransactionType.Sell, Quantity = 1, UnitPrice = 2, Currency = "GBX" },
+            new InvestmentTransaction { EntryId = 94, UserId = 999, AssetListingId = 1, TradeDate = DateOnly.FromDateTime(day), Type = InvestmentTransactionType.Sell, Quantity = 1, UnitPrice = 2, Currency = "GBX" });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+        return day;
     }
 
     // What the Transactions page writes: entries created through the owner routes belong in
