@@ -39,16 +39,40 @@ public class DividendPaymentRepository(AppDbContext context) : IDividendPaymentR
     public async Task<IReadOnlyList<DividendPaymentDto>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
+        if (query.Take <= 0 || HistoryPayments(userId, query) is not IQueryable<DividendPayment> payments) return [];
+        return await payments.OrderByDescending(x => x.PaymentDate).ThenByDescending(x => x.Id).Take(query.Take)
+            .Select(x => new DividendPaymentDto(x.Id, x.AssetListingId, x.AssetListing.Asset.Name,
+                x.AssetListing.Ticker, x.PaymentDate, x.Amount, x.Currency, x.Notes)).ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        if (HistoryPayments(userId, query with { Boundary = null }) is not IQueryable<DividendPayment> payments) return [];
+        return await payments.GroupBy(x => x.Currency)
+            .Select(g => new OwnerRangeTotal(g.Key, g.Sum(x => x.Amount), g.Count())).ToListAsync(ct);
+    }
+
+    // Shared filter path for GetHistory and GetRangeTotals. Return null for any filter a dividend can never match
+    // (such as an empty date window, outflow-only, or labels) so both callers skip the query together.
+    private IQueryable<DividendPayment>? HistoryPayments(int userId, OwnerHistoryQuery query)
+    {
         // Dividend payments count as In and have no labels, so Out or any active label filter returns nothing.
-        if (query.Take <= 0 || query.Direction == TransactionFlow.Out || query.NormalizedLabels().Count > 0) return [];
+        if (query.Direction == TransactionFlow.Out || query.NormalizedLabels().Count > 0) return null;
         // The feed places a payment at UTC midnight of its payment date, so each DateTime bound becomes a whole-day bound
         // on the date column: a bound later than midnight excludes that day's payment.
+        if (query.Start is DateTime s && query.End is DateTime e)
+        {
+            var (firstDay, lastDay) = (DateOnly.FromDateTime(s), DateOnly.FromDateTime(e));
+            if (s.TimeOfDay > TimeSpan.Zero ? firstDay >= lastDay : firstDay > lastDay) return null;
+        }
         var payments = Payments(userId).AsNoTracking();
         if (query.Start is DateTime start)
         {
             var first = DateOnly.FromDateTime(start);
-            if (start.TimeOfDay > TimeSpan.Zero) first = first.AddDays(1);
-            payments = payments.Where(x => x.PaymentDate >= first);
+            payments = start.TimeOfDay > TimeSpan.Zero
+                ? payments.Where(x => x.PaymentDate > first)
+                : payments.Where(x => x.PaymentDate >= first);
         }
         if (query.End is DateTime end)
         {
@@ -73,9 +97,7 @@ public class DividendPaymentRepository(AppDbContext context) : IDividendPaymentR
             payments = payments.Where(x => x.AssetListing.Ticker.ToUpper().Contains(term) || x.AssetListing.Asset.Name.ToUpper().Contains(term)
                 || x.Notes != null && x.Notes.ToUpper().Contains(term));
         }
-        return await payments.OrderByDescending(x => x.PaymentDate).ThenByDescending(x => x.Id).Take(query.Take)
-            .Select(x => new DividendPaymentDto(x.Id, x.AssetListingId, x.AssetListing.Asset.Name,
-                x.AssetListing.Ticker, x.PaymentDate, x.Amount, x.Currency, x.Notes)).ToListAsync(ct);
+        return payments;
     }
 
     public async Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default) =>

@@ -9,6 +9,13 @@ public interface IInvestmentTransactionRepository
 {
     Task<IReadOnlyList<InvestmentTransaction>> GetHistoryByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default);
 
+    /// <summary>
+    /// The summed cash impact (a sale's gross value less its fee, a purchase's gross value plus its fee, negated) and the trade count per trade
+    /// currency of every trade <see cref="GetHistoryByUser"/> would list for the same range, currency and search filters, however many pages
+    /// that is. <c>Take</c>, the boundary and <c>IncludeDetails</c> are ignored.
+    /// </summary>
+    Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotalsByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default);
+
     /// <summary>Distinct currency codes of the user's trades.</summary>
     Task<IReadOnlyList<string>> GetCurrenciesByUser(long userId, CancellationToken ct = default);
 
