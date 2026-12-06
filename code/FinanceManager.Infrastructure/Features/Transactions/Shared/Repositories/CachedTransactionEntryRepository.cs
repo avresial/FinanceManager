@@ -13,6 +13,8 @@ public class CachedTransactionEntryRepository<T>(
     public Task<T?> GetByOwner(int userId, long entryId, CancellationToken cancellationToken = default) => inner.GetByOwner(userId, entryId, cancellationToken);
     public IAsyncEnumerable<T> GetByOwner(int userId, int partitionId, DateTime startDate, DateTime endDate, CancellationToken cancellationToken = default) =>
         inner.GetByOwner(userId, partitionId, startDate, endDate, cancellationToken);
+    public Task<(DateTime First, DateTime Last)?> GetPostingDateRangeByOwner(int userId, int partitionId, CancellationToken cancellationToken = default) =>
+        inner.GetPostingDateRangeByOwner(userId, partitionId, cancellationToken);
     public Task<IReadOnlyList<T>> GetByIds(int userId, IReadOnlyCollection<long> entryIds, CancellationToken cancellationToken = default) => inner.GetByIds(userId, entryIds, cancellationToken);
 
     public Task<IReadOnlyList<T>> GetRecentUnlabelled(int count, CancellationToken cancellationToken = default) => inner.GetRecentUnlabelled(count, cancellationToken);

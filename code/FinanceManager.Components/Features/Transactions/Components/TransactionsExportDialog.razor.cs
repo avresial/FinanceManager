@@ -13,7 +13,10 @@ using MudBlazor;
 
 namespace FinanceManager.Components.Features.Transactions.Components;
 
-/// <summary>Exports one currency's cash entries or one bond's entries as CSV. Opened from the Transactions page with its current range and filters as defaults.</summary>
+/// <summary>
+/// Exports one currency's cash entries or one bond's entries as CSV. Opened from the Transactions page with its current range and filters as defaults;
+/// the pickers are bounded to the days of the selection's oldest and newest entry, and Export all covers exactly those days.
+/// </summary>
 public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
 {
     private readonly CancellationTokenSource _exportCts = new();
@@ -24,9 +27,17 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     private BondDetails? _bond;
     private DateTime? _from;
     private DateTime? _to;
+    // The days asked for: the page range until the user picks a date. Each range load fits these, never the previous fit,
+    // so switching between selections cannot trim the dates step by step.
+    private DateTime? _requestedFrom;
+    private DateTime? _requestedTo;
     private bool _isDownloading;
     private string? _message;
     private Severity _messageSeverity = Severity.Error;
+    private CancellationTokenSource? _rangeCts;
+    private (DateTime First, DateTime Last)? _availableRange;
+    private bool _isLoadingRange;
+    private bool _hasNoEntries;
 
     [CascadingParameter] private IMudDialogInstance? MudDialog { get; set; }
 
@@ -47,14 +58,17 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     [Inject] public required IJSRuntime JSRuntime { get; set; }
     [Inject] public required ILogger<TransactionsExportDialog> Logger { get; set; }
 
-    private bool CanExport => !_isDownloading && _from is not null && _to is not null && _from <= _to
-        && (_kind == TransactionKind.Cash ? _currency is not null : _bond is not null);
+    private bool HasSelection => _kind == TransactionKind.Cash ? _currency is not null : _bond is not null;
+    private bool HasValidDates => _from is DateTime from && _to is DateTime to && from <= to;
+    // A dated export does not wait for the range: a slow range read must not block it.
+    private bool CanExport => !_isDownloading && !_hasNoEntries && HasSelection && HasValidDates;
+    private bool CanExportAll => !_isDownloading && !_isLoadingRange && HasSelection && _availableRange is not null;
 
     protected override async Task OnInitializedAsync()
     {
         _kind = Kind == TransactionKind.Bond ? TransactionKind.Bond : TransactionKind.Cash;
-        _from = RangeStart.Date;
-        _to = RangeEnd.Date;
+        (_requestedFrom, _requestedTo) = (RangeStart.Date, RangeEnd.Date);
+        (_from, _to) = (_requestedFrom, _requestedTo);
         try
         {
             _currencies = [.. (await CurrencyHttpClient.GetAll()).OrderBy(x => x.ShortName)];
@@ -69,14 +83,115 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
         {
             Logger.LogError(ex, "Failed to load the export options.");
             Show("Could not load the export options. Close the dialog and try again.", Severity.Error);
+            return;
+        }
+
+        await LoadAvailableRangeAsync();
+    }
+
+    private Task OnKindChanged(TransactionKind kind)
+    {
+        _kind = kind;
+        return OnSelectionChangedAsync();
+    }
+
+    private Task OnCurrencyChanged(Currency? currency)
+    {
+        _currency = currency;
+        return OnSelectionChangedAsync();
+    }
+
+    private Task OnBondChanged(BondDetails? bond)
+    {
+        _bond = bond;
+        return OnSelectionChangedAsync();
+    }
+
+    // The pickers echo a date the dialog set back through DateChanged; only a different date is the user's pick.
+    private void OnFromChanged(DateTime? from)
+    {
+        if (from != _from) _from = _requestedFrom = from;
+    }
+
+    private void OnToChanged(DateTime? to)
+    {
+        if (to != _to) _to = _requestedTo = to;
+    }
+
+    private Task OnSelectionChangedAsync()
+    {
+        _message = null;
+        return LoadAvailableRangeAsync();
+    }
+
+    // Reads the oldest and newest entry of the current selection. A newer selection cancels an older read, so a late answer never bounds the wrong pickers.
+    // When the read fails the pickers stay unbounded and a dated export still works.
+    private async Task LoadAvailableRangeAsync()
+    {
+        _rangeCts?.Cancel();
+        _rangeCts?.Dispose();
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_exportCts.Token);
+        _rangeCts = cts;
+        // Kept apart from the source, which the next read disposes.
+        var token = cts.Token;
+        _availableRange = null;
+        _hasNoEntries = false;
+        (_from, _to) = (_requestedFrom, _requestedTo);
+        if (!HasSelection)
+        {
+            _isLoadingRange = false;
+            return;
+        }
+
+        _isLoadingRange = true;
+        // OnInitializedAsync renders only at its first await (the option lookups), so show the loading line now.
+        StateHasChanged();
+        try
+        {
+            var range = _kind == TransactionKind.Cash
+                ? await CashTransactionsHttpClient.GetExportRangeAsync(_currency!.Id, token)
+                : await BondTransactionsHttpClient.GetExportRangeAsync(_bond!.Id, token);
+            token.ThrowIfCancellationRequested();
+            if (range is null)
+            {
+                _hasNoEntries = true;
+                return;
+            }
+
+            _availableRange = (LocalDay(range.FirstPostingDate), LocalDay(range.LastPostingDate));
+            FitDatesToAvailableRange();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // A newer selection or closing the dialog replaced this read.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load the available export range.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_rangeCts, cts)) _isLoadingRange = false;
         }
     }
 
-    private void OnKindChanged(TransactionKind kind)
+    // Requested dates that overlap the entries are trimmed to them; dates that miss them entirely (or are missing) start on all of them.
+    private void FitDatesToAvailableRange()
     {
-        _kind = kind;
-        _message = null;
+        if (_availableRange is not (DateTime first, DateTime last)) return;
+        if (_requestedFrom is not DateTime from || _requestedTo is not DateTime to || to < first || from > last)
+        {
+            (_from, _to) = (first, last);
+            return;
+        }
+
+        _from = from < first ? first : from;
+        _to = to > last ? last : to;
     }
+
+    // The API answers in UTC; the pickers and the export work in local calendar days.
+    private static DateTime LocalDay(DateTime utc) =>
+        (utc.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(utc, DateTimeKind.Utc) : utc).ToLocalTime().Date;
 
     private void Cancel()
     {
@@ -88,22 +203,29 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     public ValueTask DisposeAsync()
     {
         _exportCts.Cancel();
+        _rangeCts?.Dispose();
         _exportCts.Dispose();
         return ValueTask.CompletedTask;
     }
 
-    private async Task ExportAsync()
+    private Task ExportAsync() => CanExport ? ExportAsync(_from!.Value, _to!.Value) : Task.CompletedTask;
+
+    private Task ExportAllAsync() =>
+        CanExportAll && _availableRange is (DateTime first, DateTime last) ? ExportAsync(first, last) : Task.CompletedTask;
+
+    private async Task ExportAsync(DateTime fromDay, DateTime toDay)
     {
-        if (!CanExport) return;
+        // The selection can change while the file downloads; the request and the file name both use the one exported.
+        var (kind, currency, bond) = (_kind, _currency, _bond);
         _isDownloading = true;
         _message = null;
         try
         {
-            var (start, end) = DateRangeHelper.LocalDaysToUtc(_from!.Value, _to!.Value);
+            var (start, end) = DateRangeHelper.LocalDaysToUtc(fromDay, toDay);
             var token = _exportCts.Token;
-            var csv = _kind == TransactionKind.Cash
-                ? await CashTransactionsHttpClient.ExportCsvAsync(_currency!.Id, start, end, token)
-                : await BondTransactionsHttpClient.ExportCsvAsync(_bond!.Id, start, end, token);
+            var csv = kind == TransactionKind.Cash
+                ? await CashTransactionsHttpClient.ExportCsvAsync(currency!.Id, start, end, token)
+                : await BondTransactionsHttpClient.ExportCsvAsync(bond!.Id, start, end, token);
             token.ThrowIfCancellationRequested();
             if (csv.Content.Length == 0)
             {
@@ -111,7 +233,7 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
                 return;
             }
 
-            await JSRuntime.InvokeVoidAsync("financeManager.downloadFileFromBase64", FileName(), "text/csv", Convert.ToBase64String(csv.Content));
+            await JSRuntime.InvokeVoidAsync("financeManager.downloadFileFromBase64", FileName(kind, currency, bond, fromDay, toDay), "text/csv", Convert.ToBase64String(csv.Content));
             MudDialog?.Close(DialogResult.Ok(true));
         }
         catch (OperationCanceledException) when (_exportCts.IsCancellationRequested)
@@ -135,10 +257,10 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     }
 
     // Named from the days the user picked: the server names the file from the UTC bounds, which can fall on the previous day.
-    private string FileName()
+    private static string FileName(TransactionKind kind, Currency? currency, BondDetails? bond, DateTime fromDay, DateTime toDay)
     {
-        var days = $"{_from!.Value:yyyyMMdd}-{_to!.Value:yyyyMMdd}";
-        return _kind == TransactionKind.Cash ? $"cash-{_currency!.ShortName.ToLowerInvariant()}-{days}.csv" : $"bond-{_bond!.Id}-{days}.csv";
+        var days = $"{fromDay:yyyyMMdd}-{toDay:yyyyMMdd}";
+        return kind == TransactionKind.Cash ? $"cash-{currency!.ShortName.ToLowerInvariant()}-{days}.csv" : $"bond-{bond!.Id}-{days}.csv";
     }
 
     private void Show(string message, Severity severity)

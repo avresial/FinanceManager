@@ -199,6 +199,40 @@ public sealed class SqliteOwnerEntryRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Cash_PostingDateRangeByOwner_SpansOnlyTheOwnersRowsOfOneCurrency()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _cash.Add([
+            Cash(_jan1.AddDays(4), 1),
+            Cash(_jan1.AddHours(6), 2),
+            Cash(_jan1.AddDays(2), 3),
+            Cash(_jan1.AddDays(-9), 4, currency: 1),
+            Cash(_jan1.AddDays(-20), 5, owner: _other),
+            Cash(_jan1.AddDays(20), 6, owner: _other),
+        ], ct);
+
+        var range = await _cash.GetPostingDateRangeByOwner(_owner, 0, ct);
+
+        Assert.Equal((_jan1.AddHours(6), _jan1.AddDays(4)), range);
+        Assert.Null(await _cash.GetPostingDateRangeByOwner(_guest, 0, ct));
+    }
+
+    [Fact]
+    public async Task Bonds_PostingDateRangeByOwner_SpansOnlyTheOwnersRowsOfOneDefinition()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _bonds.Add([
+            Bond(_jan1.AddDays(3), 1),
+            Bond(_jan1.AddDays(1), 2),
+            Bond(_jan1.AddDays(-5), 3, _bondB),
+            Bond(_jan1.AddDays(-7), 4, owner: _other),
+        ], ct);
+
+        Assert.Equal((_jan1.AddDays(1), _jan1.AddDays(3)), await _bonds.GetPostingDateRangeByOwner(_owner, _bondA, ct));
+        Assert.Null(await _bonds.GetPostingDateRangeByOwner(_other, _bondB, ct));
+    }
+
+    [Fact]
     public async Task EntriesCountPerUser_CountsRowsOnceEach_ForTheRequestedOwnersOnly()
     {
         var ct = TestContext.Current.CancellationToken;

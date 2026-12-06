@@ -1,8 +1,10 @@
 using FinanceManager.Components.Features.Transactions.Shared.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Contracts.Transactions;
 using FinanceManager.Contracts.Transactions.Cash;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
+using System.Net;
 using System.Net.Http.Json;
 
 namespace FinanceManager.Components.Features.Transactions.Cash.HttpClients;
@@ -60,6 +62,17 @@ public class CashTransactionsHttpClient(HttpClient httpClient)
         await OwnerTransactionsHttpResponse.EnsureSuccess(response, cancellationToken);
         return await response.Content.ReadFromJsonAsync<CurrencyImportJobStartResponseDto>(cancellationToken)
             ?? throw new InvalidOperationException("The server returned no import job.");
+    }
+
+    /// <summary>The posting dates of the caller's oldest and newest entry of one currency; null when there are none.</summary>
+    public async Task<TransactionEntryDateRangeDto?> GetExportRangeAsync(int currencyId, CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.GetAsync($"{Endpoint}/export/range?currencyId={currencyId}", cancellationToken);
+        await OwnerTransactionsHttpResponse.EnsureSuccess(response, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NoContent) return null;
+
+        return await response.Content.ReadFromJsonAsync<TransactionEntryDateRangeDto>(cancellationToken)
+            ?? throw new InvalidOperationException("The server returned no range.");
     }
 
     public async Task<CsvDownload> ExportCsvAsync(int currencyId, DateTime startDate, DateTime endDate, CancellationToken cancellationToken = default)

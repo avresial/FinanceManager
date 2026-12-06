@@ -1,5 +1,6 @@
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Contracts.Transactions;
 using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
@@ -100,6 +101,7 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
             await Client.PostAsJsonAsync(_route + "/import", rows, ct),
             await Client.PostAsJsonAsync(_route + "/import/resolve", rows, ct),
             await Client.GetAsync(_route + "/export?bondDetailsId=11&startDate=2024-01-01&endDate=2024-12-31", ct),
+            await Client.GetAsync(_route + "/export/range?bondDetailsId=11", ct),
         };
         Assert.All(responses, x => Assert.Equal(HttpStatusCode.Unauthorized, x.StatusCode));
     }
@@ -277,6 +279,55 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
             await Client.GetAsync($"{_route}/export?startDate=2024-01-01&endDate=2024-12-31", ct),
             await Client.GetAsync($"{_route}/export?bondDetailsId={_missingBond}&startDate=2024-01-01&endDate=2024-12-31", ct),
             await Client.GetAsync($"{_route}/export?bondDetailsId={_bondA}&startDate=2024-12-31&endDate=2024-01-01", ct),
+        };
+
+        Assert.All(responses, x => Assert.Equal(HttpStatusCode.BadRequest, x.StatusCode));
+    }
+
+    [Fact]
+    public async Task ExportRange_SpansOnlyTheOwnersRowsOfTheDefinition()
+    {
+        Seed();
+        await SeedEntry(_owner, _bondA, _day.AddDays(2).AddHours(7), 10m);
+        await SeedEntry(_owner, _bondA, _day.AddHours(1), -3m);
+        await SeedEntry(_owner, _bondB, _day.AddDays(-30), 99m);
+        await SeedEntry(_other, _bondA, _day.AddDays(-60), 98m);
+        await SeedEntry(_other, _bondA, _day.AddDays(60), 97m);
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+
+        using var response = await Client.GetAsync($"{_route}/export/range?bondDetailsId={_bondA}", ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var range = await response.Content.ReadFromJsonAsync<TransactionEntryDateRangeDto>(ct);
+        Assert.NotNull(range);
+        Assert.Equal(_day.AddHours(1), range.FirstPostingDate);
+        Assert.Equal(_day.AddDays(2).AddHours(7), range.LastPostingDate);
+    }
+
+    [Fact]
+    public async Task ExportRange_IsNoContentWhenOnlySomeoneElseHasEntries()
+    {
+        Seed();
+        await SeedEntry(_other, _bondB, _day, 1m);
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+
+        using var response = await Client.GetAsync($"{_route}/export/range?bondDetailsId={_bondB}", ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ExportRange_RejectsAMissingOrUnknownDefinition()
+    {
+        Seed();
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        var responses = new[]
+        {
+            await Client.GetAsync($"{_route}/export/range", ct),
+            await Client.GetAsync($"{_route}/export/range?bondDetailsId={_missingBond}", ct),
         };
 
         Assert.All(responses, x => Assert.Equal(HttpStatusCode.BadRequest, x.StatusCode));

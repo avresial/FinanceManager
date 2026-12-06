@@ -94,4 +94,18 @@ public class CachedTransactionEntryRepositoryTests
         Assert.Equal(11, Assert.Single(entries).EntryId);
         inner.Verify(r => r.GetByIds(_userId, It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task GetPostingDateRangeByOwner_PassesThrough_WithoutInvalidating()
+    {
+        var inner = new Mock<ITransactionEntryRepository<CashEntry>>();
+        inner.Setup(r => r.GetPostingDateRangeByOwner(_userId, 3, It.IsAny<CancellationToken>())).ReturnsAsync((_date, _date.AddDays(9)));
+        var invalidator = new Mock<ICacheInvalidator>();
+        var sut = new CachedTransactionEntryRepository<CashEntry>(inner.Object, invalidator.Object);
+
+        var range = await sut.GetPostingDateRangeByOwner(_userId, 3, TestContext.Current.CancellationToken);
+
+        Assert.Equal((_date, _date.AddDays(9)), range);
+        invalidator.VerifyNoOtherCalls();
+    }
 }
