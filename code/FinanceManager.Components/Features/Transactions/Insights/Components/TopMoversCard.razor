@@ -74,7 +74,10 @@
     {
         if (movers.Count == 0)
         {
-            <MudText Typo="Typo.caption" Class="fm-muted" data-testid="@($"{testId}-empty")">No entries in range.</MudText>
+            @* With a currency left out, the range may hold entries that just could not be ranked. *@
+            <MudText Typo="Typo.caption" Class="fm-muted" data-testid="@($"{testId}-empty")">
+                @(Model?.UnrankedCurrencies.Count > 0 ? "No ranked entries." : "No entries in range.")
+            </MudText>
             return;
         }
 

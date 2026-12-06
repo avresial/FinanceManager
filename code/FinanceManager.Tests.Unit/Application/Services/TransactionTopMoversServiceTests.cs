@@ -6,6 +6,7 @@ using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Portfolio.Dividends.Repositories;
+using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
@@ -29,9 +30,11 @@ public class TransactionTopMoversServiceTests
     private readonly Mock<IUserRepository> _users = new();
     private readonly Mock<ICurrencyRepository> _currencies = new();
     private readonly Mock<ICurrencyExchangeService> _exchange = new(MockBehavior.Strict);
+    private readonly Mock<IDateTimeProvider> _clock = new();
 
     public TransactionTopMoversServiceTests()
     {
+        _clock.SetupGet(c => c.UtcNow).Returns(_end.AddDays(1));
         _users.Setup(r => r.GetUser(_userId)).ReturnsAsync(new User { UserId = _userId, Login = "owner", CreationDate = _start, PreferredCurrencyId = DefaultCurrency.PLN.Id });
         _currencies.Setup(r => r.GetCurrency(DefaultCurrency.PLN.Id, It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.PLN);
         _currencies.Setup(r => r.GetCurrency(DefaultCurrency.USD.Id, It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.USD);
@@ -40,7 +43,7 @@ public class TransactionTopMoversServiceTests
     }
 
     private TransactionTopMoversService Service =>
-        new(_cash.Object, _bonds.Object, _trades.Object, _dividends.Object, _users.Object, _currencies.Object, _exchange.Object);
+        new(_cash.Object, _bonds.Object, _trades.Object, _dividends.Object, _users.Object, _currencies.Object, _exchange.Object, _clock.Object);
 
     [Fact]
     public async Task RanksMixedCurrenciesAndKinds_ByValueInTheSettingsCurrency_ButKeepsNativeAmounts()
@@ -119,6 +122,44 @@ public class TransactionTopMoversServiceTests
         Assert.Equal([2L], movers.Inflows.Select(m => m.EntryId));
         Assert.Empty(movers.Outflows);
         Assert.Equal(["EUR", "USD"], movers.UnrankedCurrencies);
+    }
+
+    [Fact]
+    public async Task RanksAMinorQuoteUnit_AtAHundredthOfItsMajorRate_KeepingTheNativeAmount()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var gbp = new Currency(3, "GBP", "£");
+        _currencies.Setup(r => r.GetCurrencies(It.IsAny<CancellationToken>()))
+            .Returns(() => new[] { DefaultCurrency.PLN, DefaultCurrency.USD, gbp }.ToAsyncEnumerable());
+        _cash.Setup(r => r.GetTopMovers(_userId, It.IsAny<OwnerHistoryQuery>(), TransactionTopMoversService.Take, ct))
+            .ReturnsAsync([Mover(1, "PLN", -400m), Mover(2, "GBP", -50m)]);
+        // 10,000 GBX = 100 GBP = 500 PLN: a bigger outflow than 400 PLN, though 50 GBP (250 PLN) is not.
+        _trades.Setup(r => r.GetTopMoversByUser(_userId, It.IsAny<OwnerHistoryQuery>(), TransactionTopMoversService.Take, ct))
+            .ReturnsAsync([Mover(3, "GBX", -10000m)]);
+        Rate(gbp, [(_end.Date, 5m)]);
+
+        var movers = await Service.GetTopMovers(_userId, new TransactionLogQuery(_start, _end, Kinds: [TransactionKind.Cash, TransactionKind.Investment]), ct);
+
+        Assert.Equal([3L, 1L, 2L], movers.Outflows.Select(m => m.EntryId));
+        Assert.Equal(("GBX", -10000m), (movers.Outflows[0].Currency, movers.Outflows[0].Amount));
+        Assert.Empty(movers.UnrankedCurrencies);
+        // GBX and GBP share one lookup of the GBP rate.
+        _exchange.Verify(e => e.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), ct), Times.Once);
+    }
+
+    [Fact]
+    public async Task ARangeEndingInTheFuture_LooksForRatesUpToNow()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var now = _end.AddDays(1);
+        OnlyCash(ct, [Mover(1, "USD", 10m)]);
+        Rate(DefaultCurrency.USD, [(now.Date, 4m)]);
+
+        var movers = await Service.GetTopMovers(_userId, new TransactionLogQuery(_start, _end.AddMonths(1), Kinds: [TransactionKind.Cash]), ct);
+
+        Assert.Equal([1L], movers.Inflows.Select(m => m.EntryId));
+        _exchange.Verify(e => e.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(),
+            now.AddDays(-TransactionTopMoversService.RateLookBackDays), now, ct), Times.Once);
     }
 
     [Fact]

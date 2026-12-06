@@ -437,6 +437,19 @@ public sealed class TransactionsInsightsTests
     }
 
     [Fact]
+    public async Task TopMovers_AnEmptyListBesideAnUnrankedCurrency_SaysNothingWasRanked()
+    {
+        var backend = new Backend(_ => Ok([]), movers: _ => Movers(new("PLN",
+            [new(TransactionKindDto.Cash, 1, _end, "Salary", null, 100m, "PLN")], [], ["USD"])));
+        await using var context = CreateContext(backend);
+
+        var cut = Render(context, isMobile: false);
+
+        cut.WaitForAssertion(() => Assert.Equal("No ranked entries.", cut.Find("[data-testid='top-movers-outflows-empty']").TextContent.Trim()));
+        Assert.Equal("USD entries not ranked: no exchange rate.", cut.Find("[data-testid='top-movers-unranked']").TextContent.Trim());
+    }
+
+    [Fact]
     public async Task TopMovers_SwitchingBetweenColumnAndDrawer_KeepsTheLoadedMoversWithoutAnotherRequest()
     {
         var requests = 0;

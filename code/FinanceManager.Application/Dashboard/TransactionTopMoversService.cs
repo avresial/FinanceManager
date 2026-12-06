@@ -5,6 +5,7 @@ using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Portfolio.Dividends.Repositories;
+using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
@@ -14,7 +15,7 @@ namespace FinanceManager.Application.Dashboard;
 
 public class TransactionTopMoversService(ICashTransactionReader cash, IBondTransactionReader bonds,
     IInvestmentTransactionRepository investments, IDividendPaymentRepository dividends,
-    IUserRepository users, ICurrencyRepository currencies, ICurrencyExchangeService exchange) : ITransactionTopMoversService
+    IUserRepository users, ICurrencyRepository currencies, ICurrencyExchangeService exchange, IDateTimeProvider clock) : ITransactionTopMoversService
 {
     /// <summary>How many entries each direction lists.</summary>
     public const int Take = 5;
@@ -71,6 +72,7 @@ public class TransactionTopMoversService(ICashTransactionReader cash, IBondTrans
     }
 
     // The latest rate on or before the range end from each currency to the target; null when none was published in the look-back window.
+    // A minor quote unit (GBX, ZAC, ILA) has no rate of its own: it is a hundredth of its major currency, which is looked up once.
     private async Task<Dictionary<string, decimal?>> RatesTo(Currency target, IReadOnlyList<string> codes, DateTime end, CancellationToken ct)
     {
         Dictionary<string, decimal?> rates = [];
@@ -81,17 +83,28 @@ public class TransactionTopMoversService(ICashTransactionReader cash, IBondTrans
         await foreach (var currency in currencies.GetCurrencies(ct))
             if (CodeOf(currency.ShortName) is string knownCode)
                 known.TryAdd(knownCode, currency);
+        // A range that ends in the future still has rates up to today.
+        var now = clock.UtcNow;
+        var windowEnd = end > now ? now : end;
+        Dictionary<string, decimal?> majorRates = [];
         foreach (var code in codes)
         {
-            if (code == targetCode)
+            var (major, multiplier) = DefaultCurrency.MinorQuoteUnits.TryGetValue(code, out var majorCode)
+                ? (majorCode.ToUpperInvariant(), 0.01m)
+                : (code, 1m);
+            if (!majorRates.TryGetValue(major, out var rate))
             {
-                rates[code] = 1m;
-                continue;
+                rate = major == targetCode ? 1m : await LatestRate(known.GetValueOrDefault(major) ?? new Currency(0, major, major), target, windowEnd, ct);
+                majorRates[major] = rate;
             }
-            var from = known.GetValueOrDefault(code) ?? new Currency(0, code, code);
-            var window = await exchange.GetExchangeRateAsync(from, target, end.AddDays(-RateLookBackDays), end, ct);
-            rates[code] = window.Where(day => day.Value is > 0m).OrderBy(day => day.Date).Select(day => day.Value).LastOrDefault();
+            rates[code] = rate * multiplier;
         }
         return rates;
+    }
+
+    private async Task<decimal?> LatestRate(Currency from, Currency target, DateTime end, CancellationToken ct)
+    {
+        var window = await exchange.GetExchangeRateAsync(from, target, end.AddDays(-RateLookBackDays), end, ct);
+        return window.Where(day => day.Value is > 0m).OrderBy(day => day.Date).Select(day => day.Value).LastOrDefault();
     }
 }
