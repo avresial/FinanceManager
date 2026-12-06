@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MudBlazor.Services;
+using System.Globalization;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Bonds.Components;
 
@@ -115,6 +116,27 @@ public class BondTransactionRowTests
         cut.Find("[role='button']").Click();
         Assert.Contains("Units change", cut.Markup);
         Assert.Empty(cut.FindAll("[data-testid=bond-row-units]"));
+    }
+
+    [Fact]
+    public async Task FractionalUnits_IgnoreTheCurrentCulture()
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
+            await using var context = CreateContext();
+            var cut = context.Render<BondTransactionRow>(p => p
+                .Add(x => x.Entry, new BondEntry(7, new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), 2.5m, 1)));
+
+            Assert.Contains("change +2.5 units", cut.Find("[role='button']").GetAttribute("aria-label"));
+            Assert.Contains("+2.5 units", cut.Markup);
+            Assert.DoesNotContain("2,5", cut.Markup);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
     }
 
     [Fact]
