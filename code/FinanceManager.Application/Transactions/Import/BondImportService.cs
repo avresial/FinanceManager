@@ -167,44 +167,45 @@ public class BondImportService(
         if (partitions.Count == 0)
             return new(0, failed, errors, []);
 
-        // Per (day, definition), saved rows that pair with a file row stay untouched (keeping their labels and
-        // descriptions); only saved rows missing from the file are deleted and only the file's surplus rows are inserted.
-        List<long> toDelete = [];
-        List<BondEntryImport> toAdd = [];
-        foreach (var (day, bondDetailsId, rows) in partitions)
-        {
-            var existing = await bondAccountEntryRepository
-                .GetByOwner(userId, bondDetailsId, UtcDay.StartOf(day), UtcDay.EndOf(day), cancellationToken)
-                .ToListAsync(cancellationToken);
-            toDelete.AddRange(ImportConflictDetector.GetExistingMissingFromImports(existing, rows, ExistingKey, ImportKey).Select(entry => entry.EntryId));
-            toAdd.AddRange(ImportConflictDetector.GetImportsMissingFromExisting(rows, existing, ImportKey, ExistingKey).Select(x => x.Import));
-        }
-
-        if (toDelete.Count == 0 && toAdd.Count == 0)
-            return new(0, failed, errors, []);
-
-        // The plan covers what the change adds on top of the rows it removes.
-        if (toAdd.Count > toDelete.Count)
-            await importEntryLimitValidator.EnsureWithinPlanLimit(userId, toAdd.Count - toDelete.Count);
-
+        var plannedAdds = 0;
+        BondReplaceOutcome outcome;
         try
         {
-            // The deletes and inserts commit or roll back together, so a failure never leaves a day half changed.
-            var imported = await atomicOperation.ExecuteAsync(async token =>
+            // Reading the saved rows inside the operation keeps the compare and the writes close together, so an
+            // overlapping resolve has less room to change the day in between; the writes commit or roll back together.
+            outcome = await atomicOperation.ExecuteAsync(async token =>
             {
+                // Per (day, definition), saved rows that pair with a file row stay untouched (keeping their labels and
+                // descriptions); only saved rows missing from the file are deleted and only unpaired file rows inserted.
+                List<long> toDelete = [];
+                List<BondEntryImport> toAdd = [];
+                foreach (var (day, bondDetailsId, rows) in partitions)
+                {
+                    var existing = await bondAccountEntryRepository
+                        .GetByOwner(userId, bondDetailsId, UtcDay.StartOf(day), UtcDay.EndOf(day), token)
+                        .ToListAsync(token);
+                    var (existingToDelete, importsToInsert) = ImportConflictDetector.GetChangesToMatchImports(
+                        rows, existing, ImportKey, ExistingKey, row => row.Description ?? string.Empty, entry => entry.Description ?? string.Empty);
+                    toDelete.AddRange(existingToDelete.Select(entry => entry.EntryId));
+                    toAdd.AddRange(importsToInsert);
+                }
+
+                plannedAdds = toAdd.Count;
+                if (toDelete.Count == 0 && toAdd.Count == 0)
+                    return BondReplaceOutcome.NothingToChange;
+
+                // The plan covers what the change adds on top of the rows it removes.
+                if (toAdd.Count > toDelete.Count && !await importEntryLimitValidator.IsWithinPlanLimit(userId, toAdd.Count - toDelete.Count))
+                    return BondReplaceOutcome.OverPlan;
+
                 if (toDelete.Count != 0)
                     await bondAccountEntryRepository.DeleteByOwner(userId, toDelete, token);
                 foreach (var batch in toAdd.Chunk(_persistenceBatchSize))
                     if (!await bondAccountEntryRepository.Add(batch.Select(row => NewEntry(userId, row)).ToList(), token))
                         throw new InvalidOperationException("Could not save the imported entries.");
 
-                return toAdd.Count;
+                return BondReplaceOutcome.Saved;
             }, cancellationToken);
-
-            // The repository invalidates inside the transaction; invalidate again once the change is committed so a read
-            // in between cannot leave stale values cached. A committed write must invalidate even when the request is cancelled.
-            await cacheInvalidator.InvalidateUser(userId, CancellationToken.None);
-            return new(imported, failed, errors, []);
         }
         catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
@@ -215,9 +216,25 @@ public class BondImportService(
         {
             logger.LogError(ex, "Error replacing imported bond days.");
             errors.Add(ex.Message);
-            return new(0, failed + toAdd.Count, errors, []);
+            return new(0, failed + plannedAdds, errors, []);
+        }
+
+        switch (outcome)
+        {
+            case BondReplaceOutcome.OverPlan:
+                // Outside the catch above, so the caller can answer a plan-limit breach as a bad request.
+                throw new InvalidOperationException(ImportEntryLimitValidator.LimitExceededMessage);
+            case BondReplaceOutcome.NothingToChange:
+                return new(0, failed, errors, []);
+            default:
+                // The repository invalidates inside the transaction; invalidate again once the change is committed so a read
+                // in between cannot leave stale values cached. A committed write must invalidate even when the request is cancelled.
+                await cacheInvalidator.InvalidateUser(userId, CancellationToken.None);
+                return new(plannedAdds, failed, errors, []);
         }
     }
+
+    private enum BondReplaceOutcome { NothingToChange, OverPlan, Saved }
 
     // The owner's rows of each named bond definition between the first and last UTC day, whatever their link.
     private async Task<List<BondEntry>> GetOwnerEntries(

@@ -181,42 +181,45 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
             return false;
         }
 
-        // Per day, saved rows that pair with a file row stay untouched (keeping their labels and descriptions);
-        // only saved rows missing from the file are deleted and only the file's surplus rows are inserted.
-        List<long> toDelete = [];
-        List<CurrencyEntryImport> toAdd = [];
-        foreach (var day in fileRows.GroupBy(row => row.PostingDate.Date))
-        {
-            var dayRows = day.ToList();
-            var existing = await currencyAccountEntryRepository
-                .GetByOwner(userId, currencyId, UtcDay.StartOf(day.Key), UtcDay.EndOf(day.Key), cancellationToken)
-                .ToListAsync(cancellationToken);
-            toDelete.AddRange(ImportConflictDetector.GetExistingMissingFromImports(existing, dayRows, ExistingKey, ImportKey).Select(entry => entry.EntryId));
-            toAdd.AddRange(ImportConflictDetector.GetImportsMissingFromExisting(dayRows, existing, ImportKey, ExistingKey).Select(x => x.Import));
-        }
-
-        if (toDelete.Count == 0 && toAdd.Count == 0)
-            return true;
-
-        // The plan covers what the change adds on top of the rows it removes.
-        if (toAdd.Count > toDelete.Count)
-            await importEntryLimitValidator.EnsureWithinPlanLimit(userId, toAdd.Count - toDelete.Count);
-
-        var ruleApplication = transactionRuleService is null || toAdd.Count == 0
-            ? null
-            : await transactionRuleService.LoadApplicationAsync(userId, cancellationToken);
-        var newEntries = toAdd.Select(row =>
-        {
-            var entry = NewEntry(userId, currencyId, row);
-            ruleApplication?.ApplyTo(entry);
-            return entry;
-        }).ToList();
-
+        bool withinPlan;
         try
         {
-            // The deletes and inserts commit or roll back together, so a failure never leaves a day half changed.
-            return await atomicOperation.ExecuteAsync(async token =>
+            // Reading the saved rows inside the operation keeps the compare and the writes close together, so an
+            // overlapping resolve has less room to change the day in between; the writes commit or roll back together.
+            withinPlan = await atomicOperation.ExecuteAsync(async token =>
             {
+                // Per day, saved rows that pair with a file row stay untouched (keeping their labels and descriptions);
+                // only saved rows missing from the file are deleted and only the file's unpaired rows are inserted.
+                List<long> toDelete = [];
+                List<CurrencyEntryImport> toAdd = [];
+                foreach (var day in fileRows.GroupBy(row => row.PostingDate.Date))
+                {
+                    var existing = await currencyAccountEntryRepository
+                        .GetByOwner(userId, currencyId, UtcDay.StartOf(day.Key), UtcDay.EndOf(day.Key), token)
+                        .ToListAsync(token);
+                    var (existingToDelete, importsToInsert) = ImportConflictDetector.GetChangesToMatchImports(
+                        day.ToList(), existing, ImportKey, ExistingKey, ImportDetail, ExistingDetail);
+                    toDelete.AddRange(existingToDelete.Select(entry => entry.EntryId));
+                    toAdd.AddRange(importsToInsert);
+                }
+
+                if (toDelete.Count == 0 && toAdd.Count == 0)
+                    return true;
+
+                // The plan covers what the change adds on top of the rows it removes.
+                if (toAdd.Count > toDelete.Count && !await importEntryLimitValidator.IsWithinPlanLimit(userId, toAdd.Count - toDelete.Count))
+                    return false;
+
+                var ruleApplication = transactionRuleService is null || toAdd.Count == 0
+                    ? null
+                    : await transactionRuleService.LoadApplicationAsync(userId, token);
+                var newEntries = toAdd.Select(row =>
+                {
+                    var entry = NewEntry(userId, currencyId, row);
+                    ruleApplication?.ApplyTo(entry);
+                    return entry;
+                }).ToList();
+
                 if (toDelete.Count != 0)
                     await currencyAccountEntryRepository.DeleteByOwner(userId, toDelete, token);
                 foreach (var batch in newEntries.Chunk(_persistenceBatchSize))
@@ -236,6 +239,11 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
             logger.LogError(ex, "Error replacing imported currency days.");
             return false;
         }
+
+        // Outside the catch above, so the caller can answer a plan-limit breach as a bad request.
+        if (!withinPlan)
+            throw new InvalidOperationException(ImportEntryLimitValidator.LimitExceededMessage);
+        return true;
     }
 
     private static CashEntry NewEntry(int userId, int currencyId, CurrencyEntryImport import) =>
@@ -254,4 +262,11 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
 
     private static (DateTime Date, decimal ValueChange) ExistingKey(CashEntry entry) =>
         (ImportDateNormalizer.ToSecond(entry.PostingDate), entry.ValueChange);
+
+    // Among rows with the same key, the ones with the same description and contractor pair first.
+    private static (string Description, string Contractor) ImportDetail(CurrencyEntryImport import) =>
+        (import.Description ?? string.Empty, import.ContractorDetails ?? string.Empty);
+
+    private static (string Description, string Contractor) ExistingDetail(CashEntry entry) =>
+        (entry.Description ?? string.Empty, entry.ContractorDetails ?? string.Empty);
 }

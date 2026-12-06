@@ -17,6 +17,7 @@ public partial class CurrencyEntryConflictResolver
     [Parameter] public bool SkipExactMatches { get; set; } = true;
     [Parameter] public EventCallback<IReadOnlyCollection<string>> OnConflictsResolved { get; set; }
     [Parameter] public EventCallback OnResolutionChanged { get; set; }
+    [Parameter] public EventCallback OnResolveFailed { get; set; }
 
     private bool _isLoading = false;
     private string? _errorMessage;
@@ -119,6 +120,7 @@ public partial class CurrencyEntryConflictResolver
         {
             _errorMessage = "Could not submit conflict decisions. Please try again.";
             Logger.LogError(ex, "Error submitting conflict resolutions");
+            await OnResolveFailed.InvokeAsync();
         }
         _isLoading = false;
         StateHasChanged();

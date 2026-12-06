@@ -115,9 +115,13 @@ public partial class BondEntryConflictResolver
                 var result = await BondTransactionsHttpClient.ResolveImportAsync(acceptedRows);
                 if (result.Failed > 0 || result.Errors.Count > 0)
                 {
-                    _errorMessage = result.Errors.Count > 0
-                        ? $"{result.Failed} entries could not be imported: {result.Errors[0]}"
-                        : $"{result.Failed} entries could not be imported.";
+                    // A change that only removes rows can fail without any entry to count.
+                    _errorMessage = (result.Failed, result.Errors.Count) switch
+                    {
+                        (0, _) => $"The changes could not be saved: {result.Errors[0]}",
+                        (_, > 0) => $"{result.Failed} entries could not be imported: {result.Errors[0]}",
+                        _ => $"{result.Failed} entries could not be imported.",
+                    };
                     _isLoading = false;
                     StateHasChanged();
                     return;

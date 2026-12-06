@@ -207,6 +207,7 @@
                                 JobConflicts="@LiveConflicts.Where(x => !x.IsResolved && !x.Conflict.IsExactMatch).ToList()"
                                 JobId="jobId"
                                 OnConflictsResolved="OnConflictsResolved"
+                                OnResolveFailed="JobTracker.ReloadAfterFailedResolveAsync"
                                 OnResolutionChanged="StateHasChanged" />
                         }
                         else if (ShowImportCompletedMessage)

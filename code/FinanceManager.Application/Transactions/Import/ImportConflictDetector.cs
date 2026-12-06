@@ -62,4 +62,46 @@ public static class ImportConflictDetector
                 yield return existingItems[i];
         }
     }
+
+    // What to change so the existing rows match the imports. Within each key, rows whose detail (such as the description)
+    // is also equal pair first, then the rest pair by position; whatever stays unpaired is deleted or inserted.
+    public static (List<TExisting> ExistingToDelete, List<TImport> ImportsToInsert) GetChangesToMatchImports<TImport, TExisting, TKey, TDetail>(
+        IReadOnlyCollection<TImport> imports,
+        IReadOnlyCollection<TExisting> existing,
+        Func<TImport, TKey> importKey,
+        Func<TExisting, TKey> existingKey,
+        Func<TImport, TDetail> importDetail,
+        Func<TExisting, TDetail> existingDetail)
+        where TKey : notnull
+    {
+        List<TExisting> existingToDelete = [];
+        List<TImport> importsToInsert = [];
+        var existingByKey = existing.GroupBy(existingKey).ToDictionary(g => g.Key, g => g.ToList());
+        var importsByKey = imports.GroupBy(importKey).ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var (key, keyImports) in importsByKey)
+        {
+            var unpairedExisting = existingByKey.GetValueOrDefault(key) ?? [];
+            List<TImport> unpairedImports = [];
+            foreach (var import in keyImports)
+            {
+                var detail = importDetail(import);
+                var index = unpairedExisting.FindIndex(row => EqualityComparer<TDetail>.Default.Equals(existingDetail(row), detail));
+                if (index < 0)
+                    unpairedImports.Add(import);
+                else
+                    unpairedExisting = [.. unpairedExisting.Where((_, i) => i != index)];
+            }
+
+            var paired = Math.Min(unpairedImports.Count, unpairedExisting.Count);
+            importsToInsert.AddRange(unpairedImports.Skip(paired));
+            existingToDelete.AddRange(unpairedExisting.Skip(paired));
+        }
+
+        foreach (var (key, keyExisting) in existingByKey)
+            if (!importsByKey.ContainsKey(key))
+                existingToDelete.AddRange(keyExisting);
+
+        return (existingToDelete, importsToInsert);
+    }
 }
