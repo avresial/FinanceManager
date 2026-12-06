@@ -50,6 +50,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private DateRange? _customRange;
     private DateTime _rangeStart;
     private DateTime _rangeEnd;
+    private bool _rangeWasSelected;
 
     private IReadOnlyList<string> _currencies = [];
     private IReadOnlyList<string> _labels = [];
@@ -72,6 +73,11 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool _loadMoreFailed;
     // True only for an owner who has recorded nothing at all, so the empty list is a first-run prompt instead of "pick a longer date range".
     private bool _ownerHasNoTransactions;
+    private DateTime? _latestOlderEntryDate;
+
+    private bool HasActiveFilters => _filter.IsActive || !string.IsNullOrWhiteSpace(_search);
+    // An unknown ?range= or malformed ?from= falls back to the default window, so it counts as default too.
+    private bool UsesDefaultRange => !_rangeWasSelected;
 
     private readonly Guid _viewportSubscriptionId = Guid.NewGuid();
     private bool _isMobile;
@@ -137,9 +143,13 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     {
         if (!string.IsNullOrWhiteSpace(Search)) _search = Search.Trim();
         if (TransactionLogToolbar.Ranges.FirstOrDefault(range => range.Equals(Range, StringComparison.OrdinalIgnoreCase)) is string preset)
+        {
+            _rangeWasSelected = true;
             _selectedRange = preset;
+        }
         if (DateTime.TryParseExact(From, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from))
         {
+            _rangeWasSelected = true;
             _selectedRange = DateRangeHelper.CustomRangeKey;
             _customRange = new DateRange(from, DateTime.UtcNow.Date);
         }
@@ -217,6 +227,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private Task OnRangeChanged(string range)
     {
+        _rangeWasSelected = true;
         _selectedRange = range;
         ApplyRange();
         return LoadAsync(reset: true);
@@ -224,11 +235,20 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private Task OnCustomRangeChanged(DateRange? range)
     {
+        // MudDateRangePicker echoes DateRangeChanged when its DateRange parameter is updated programmatically (e.g. ShowOlderEntries).
+        if (_selectedRange == DateRangeHelper.CustomRangeKey && _customRange?.Start == range?.Start && _customRange?.End == range?.End)
+            return Task.CompletedTask;
+        _rangeWasSelected = true;
         _customRange = range;
         _selectedRange = DateRangeHelper.CustomRangeKey;
         ApplyRange();
         return LoadAsync(reset: true);
     }
+
+    private Task ShowOlderEntries() =>
+        UsesDefaultRange && !HasActiveFilters && _latestOlderEntryDate is DateTime date
+            ? OnCustomRangeChanged(new DateRange(date, DateTime.UtcNow.Date))
+            : Task.CompletedTask;
 
     private Task OnFilterChanged(TransactionLogFilter filter)
     {
@@ -324,6 +344,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _dayGroups = [];
         _nextCursor = null;
         _ownerHasNoTransactions = false;
+        _latestOlderEntryDate = null;
         _isLoading = true;
         _showSkeleton = false;
         _isRefreshing = true;
@@ -336,27 +357,40 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         if (_userId is int userId)
         {
             var painted = false;
+            // Kept off the snapshot: an older-entry hint only belongs to a fresh empty default-range response and would go stale in storage.
+            DateTime? latestOlderEntryDate = null;
             var query = BuildQuery();
-            var unfiltered = !_filter.IsActive && string.IsNullOrWhiteSpace(_search);
+            var unfiltered = !HasActiveFilters;
+            var usesDefaultRange = UsesDefaultRange;
             var result = await SnapshotStore.RefreshFirstPageAsync(
                 userId,
                 TransactionsSnapshotStore.BuildScope(_selectedRange, _customRange?.Start, _customRange?.End, _filter.Kinds, _filter.Currencies, _search, _filter.Direction, _filter.Labels),
                 _loadGate,
                 version,
-                fetchAsync: () => FetchFirstPageAsync(userId, query, unfiltered, showSkeletonWhenSlow: !painted, version, cts.Token),
+                fetchAsync: async () =>
+                {
+                    var fetched = await FetchFirstPageAsync(userId, query, unfiltered, usesDefaultRange, showSkeletonWhenSlow: !painted, version, cts.Token);
+                    if (fetched is null) return null;
+                    latestOlderEntryDate = fetched.LatestOlderEntryDate;
+                    return fetched.Model;
+                },
                 onSnapshotPainted: model =>
                 {
                     painted = true;
-                    return ShowFirstPage(model);
+                    return ShowFirstPage(model, latestOlderEntryDate: null);
                 },
                 onRefreshed: model =>
                 {
                     // A changed page replaces the painted one, so the painted rows' enrichment still in flight must not
                     // land on top of the fresh rows' (the same purchase can be on both pages).
                     ResetEnrichment();
-                    return ShowFirstPage(model);
+                    return ShowFirstPage(model, latestOlderEntryDate);
                 });
             if (_disposed || !_loadGate.IsCurrent(version)) return;
+
+            // An unchanged empty refresh skips onRefreshed, so apply the fresh older-entry hint without rewriting the snapshot.
+            if (result.Outcome == SnapshotRefreshOutcome.Unchanged)
+                _latestOlderEntryDate = latestOlderEntryDate;
 
             // A failed refresh behind a painted page keeps it on screen under a notice; only an empty screen turns into the error state.
             if (result.Outcome == SnapshotRefreshOutcome.Failed)
@@ -375,10 +409,10 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     // Returns null only for a load cancelled by a newer one, which the coordinator then treats as superseded.
     // An HttpClient timeout also surfaces as a cancellation but is a failure, so it propagates.
-    private async Task<TransactionsFirstPageModel?> FetchFirstPageAsync(
-        int userId, TransactionLogQuery query, bool unfiltered, bool showSkeletonWhenSlow, int version, CancellationToken cancellationToken)
+    private async Task<FreshFirstPage?> FetchFirstPageAsync(
+        int userId, TransactionLogQuery query, bool unfiltered, bool usesDefaultRange, bool showSkeletonWhenSlow, int version, CancellationToken cancellationToken)
     {
-        var load = LoadFirstPageModelAsync(userId, query, unfiltered, cancellationToken);
+        var load = LoadFirstPageModelAsync(userId, query, unfiltered, usesDefaultRange, cancellationToken);
 
         // With nothing painted the list is blank, so show the skeleton once the load looks slow.
         if (showSkeletonWhenSlow && await Task.WhenAny(load, Task.Delay(_skeletonDelay, cancellationToken)) != load
@@ -398,16 +432,25 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
     }
 
-    private async Task<TransactionsFirstPageModel> LoadFirstPageModelAsync(int userId, TransactionLogQuery query, bool unfiltered, CancellationToken cancellationToken)
+    private async Task<FreshFirstPage> LoadFirstPageModelAsync(
+        int userId, TransactionLogQuery query, bool unfiltered, bool usesDefaultRange, CancellationToken cancellationToken)
     {
         var page = await TransactionLogHttpClient.GetItemsPageDto(userId, query, cancellationToken);
-        var ownerHasNoTransactions = page.Items.Count == 0 && unfiltered && !await HasAnyTransactionsAsync(userId, cancellationToken);
-        return new TransactionsFirstPageModel(page, ownerHasNoTransactions);
+        DateTime? latestOlderEntryDate = null;
+        var ownerHasNoTransactions = false;
+        if (page.Items.Count == 0 && unfiltered)
+        {
+            if (usesDefaultRange)
+                latestOlderEntryDate = await FindLatestOlderEntryDateAsync(userId, query.Start, cancellationToken);
+
+            ownerHasNoTransactions = latestOlderEntryDate is null && !await HasAnyTransactionsAsync(userId, cancellationToken);
+        }
+        return new FreshFirstPage(new TransactionsFirstPageModel(page, ownerHasNoTransactions), latestOlderEntryDate);
     }
 
     // Used for both the painted snapshot and a changed fresh page. Row enrichment starts from either; a refresh that
     // matches the painted page never gets here, so the enrichment of the painted rows stands.
-    private Task ShowFirstPage(TransactionsFirstPageModel model)
+    private Task ShowFirstPage(TransactionsFirstPageModel model, DateTime? latestOlderEntryDate)
     {
         if (_disposed) return Task.CompletedTask;
 
@@ -416,6 +459,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _nextCursor = page.NextCursor;
         _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
         _ownerHasNoTransactions = model.OwnerHasNoTransactions;
+        _latestOlderEntryDate = latestOlderEntryDate;
         _isLoading = false;
         _showSkeleton = false;
         StateHasChanged();
@@ -459,6 +503,22 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
         _isLoadingMore = false;
         StateHasChanged();
+    }
+
+    private async Task<DateTime?> FindLatestOlderEntryDateAsync(int userId, DateTime rangeStart, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // The feed is newest first and its end is inclusive, so stop just before the current range.
+            var query = new TransactionLogQuery(DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), rangeStart.AddTicks(-1), PageSize: 1);
+            var olderPage = await TransactionLogHttpClient.GetItemsPage(userId, query, cancellationToken);
+            return olderPage.Items.FirstOrDefault()?.Date.Date;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            Logger.LogWarning(ex, "Failed to find the latest transaction before the selected range.");
+            return null;
+        }
     }
 
     // The date range may simply be empty, so an empty first page asks whether the owner has anything at all. A failed check assumes they do.
@@ -698,9 +758,21 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     internal sealed record DayGroup(DateTime Day, IReadOnlyList<TransactionHistoryItem> Items, bool CashSiblingsShareSameTime, bool IsPartial);
 
-    private string EmptyMessage => _ownerHasNoTransactions
-        ? "Add your first transaction or import a CSV statement to get started."
-        : _filter.IsActive || !string.IsNullOrWhiteSpace(_search)
-        ? $"No transactions match the selected filters between {DateFormatter.Format(_rangeStart)} and {DateFormatter.Format(_rangeEnd)}. Adjust the filters or pick a longer date range."
-        : $"No transactions between {DateFormatter.Format(_rangeStart)} and {DateFormatter.Format(_rangeEnd)}. Pick a longer date range to look further back.";
+    private sealed record FreshFirstPage(TransactionsFirstPageModel Model, DateTime? LatestOlderEntryDate);
+
+    private string EmptyMessage
+    {
+        get
+        {
+            if (_ownerHasNoTransactions)
+                return "Add your first transaction or import a CSV statement to get started.";
+
+            var period = $"between {DateFormatter.Format(_rangeStart)} and {DateFormatter.Format(_rangeEnd)}";
+            if (HasActiveFilters)
+                return $"No transactions match the selected filters {period}. Adjust the filters or pick a longer date range.";
+            if (UsesDefaultRange && _latestOlderEntryDate.HasValue)
+                return $"No transactions {period}. Earlier transactions are available.";
+            return $"No transactions {period}. Pick a longer date range to look further back.";
+        }
+    }
 }
