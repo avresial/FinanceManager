@@ -22,6 +22,7 @@ using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Exports;
+using FinanceManager.Domain.Transactions.Cash.Imports;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Shared.Repositories;
 using Microsoft.AspNetCore.Authorization;
@@ -276,33 +277,54 @@ public class CashTransactionsController(
         if (unknown is not null)
             return NotFound($"Conflict {unknown.ConflictId} was not found.");
 
+        // A decision applies to its conflict's whole day: imported replaces the day, existing keeps it as it is.
+        var conflictDays = current.Conflicts.ToDictionary(conflict => conflict.ConflictId, conflict => conflict.Conflict.DateTime.Date);
+        var dayDecisions = request.Decisions
+            .GroupBy(decision => conflictDays[decision.ConflictId])
+            .Select(day => (Day: day.Key, Sides: day.Select(decision => decision.PickImported).Distinct().ToList()))
+            .ToList();
+        if (dayDecisions.Any(day => day.Sides.Count > 1))
+            return BadRequest("Pick the same side for every conflict of a day.");
+
         var anyApplied = false;
         try
         {
-            foreach (var decision in request.Decisions)
+            List<DateTime> replacedDays = [];
+            List<CurrencyEntryImport> replacementRows = [];
+            foreach (var (day, sides) in dayDecisions)
             {
-                if (!jobStore.TryResolveConflict(jobId, userId, decision, out var addition))
-                    return NotFound($"Conflict {decision.ConflictId} was not found.");
-                // An already resolved decision comes back empty and stays a no-op.
-                if (addition is null)
+                if (!jobStore.TryResolveDay(jobId, userId, day, sides[0], out var replacement))
+                {
+                    ReopenDays(jobStore, jobId, userId, replacedDays);
+                    return NotFound($"No conflict of {day:yyyy-MM-dd} was found.");
+                }
+
+                // An already resolved day comes back empty and stays a no-op.
+                if (replacement is null)
                     continue;
 
-                bool added;
+                replacedDays.Add(day);
+                replacementRows.AddRange(replacement);
+            }
+
+            if (replacedDays.Count != 0)
+            {
+                bool replaced;
                 try
                 {
-                    added = await importService.ApplyOwnerConflict(userId, currencyId, addition, HttpContext.RequestAborted);
+                    replaced = await importService.ReplaceOwnerDays(userId, currencyId, replacementRows, HttpContext.RequestAborted);
                 }
                 catch
                 {
-                    jobStore.TryReopenConflict(jobId, userId, decision.ConflictId);
+                    ReopenDays(jobStore, jobId, userId, replacedDays);
                     throw;
                 }
 
-                if (!added)
+                if (!replaced)
                 {
-                    jobStore.TryReopenConflict(jobId, userId, decision.ConflictId);
+                    ReopenDays(jobStore, jobId, userId, replacedDays);
                     return Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Could not save the decision.",
-                        detail: $"Conflict {decision.ConflictId} could not be saved; check the import status and retry.");
+                        detail: "The imported days could not be saved and nothing was changed; check the import status and retry.");
                 }
 
                 anyApplied = true;
@@ -310,7 +332,7 @@ public class CashTransactionsController(
         }
         catch (InvalidOperationException ex)
         {
-            // The plan limit is rechecked for every approved addition.
+            // The plan limit is rechecked for what the replaced days add.
             return BadRequest(ex.Message);
         }
         finally
@@ -335,5 +357,11 @@ public class CashTransactionsController(
 
         await hub.Clients.Group(CashImportHub.GetJobGroupName(jobId)).SendAsync("ImportStatusUpdated", status);
         return Ok(status);
+    }
+
+    private static void ReopenDays(ICashImportJobStore jobStore, Guid jobId, int userId, IEnumerable<DateTime> days)
+    {
+        foreach (var day in days)
+            jobStore.TryReopenDay(jobId, userId, day);
     }
 }

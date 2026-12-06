@@ -46,4 +46,10 @@ public interface ITransactionEntryRepository<T>
 
     /// <summary>Deletes the owner's entry. Returns false when the entry is missing or belongs to someone else.</summary>
     Task<bool> DeleteByOwner(int userId, long entryId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the owner's entries of one partition (currency or bond definition) between two timestamps (both inclusive)
+    /// and returns how many were deleted. Other owners' and other partitions' entries are never touched.
+    /// </summary>
+    Task<int> DeleteByOwner(int userId, int partitionId, DateTime startDate, DateTime endDate, CancellationToken cancellationToken = default);
 }

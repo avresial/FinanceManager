@@ -130,7 +130,8 @@ public partial class CurrencyEntryConflictResolver
         [
             .. day.Conflicts
                 .Where(c => c.Conflict.ExistingEntry is not null)
-                .Select(c => new ExistingDisplayRow(c.Conflict.ExistingEntry!.PostingDate, c.Conflict.ExistingEntry.ValueChange, MatchCount: null))
+                .Select(c => new ExistingDisplayRow(c.Conflict.ExistingEntry!.PostingDate, c.Conflict.ExistingEntry.ValueChange, MatchCount: null,
+                    NotInFile: c.Conflict.ImportEntry is null))
         ];
 
         var surplusMatches = ImportConflictExistingDisplay.GroupSurplusMatches(
@@ -139,7 +140,7 @@ public partial class CurrencyEntryConflictResolver
             c => c.Conflict.ExistingMatchCount,
             e => (ImportConflictExistingDisplay.TruncateToSecond(e.PostingDate), e.ValueChange));
 
-        rows.AddRange(surplusMatches.Select(m => new ExistingDisplayRow(m.Entry.PostingDate, m.Entry.ValueChange, m.Count)));
+        rows.AddRange(surplusMatches.Select(m => new ExistingDisplayRow(m.Entry.PostingDate, m.Entry.ValueChange, m.Count, NotInFile: false)));
 
         var summary = ImportConflictExistingDisplay.DescribeSurplusSummary(surplusMatches.Count, surplusMatches.Sum(m => m.Count));
         return (rows, summary);
@@ -149,5 +150,5 @@ public partial class CurrencyEntryConflictResolver
 
     private sealed record ResolverConflict(ImportConflict Conflict, string ConflictId);
     private sealed record DayGroup(DateTime Date, List<ResolverConflict> Conflicts);
-    private sealed record ExistingDisplayRow(DateTime PostingDate, decimal ValueChange, int? MatchCount);
+    private sealed record ExistingDisplayRow(DateTime PostingDate, decimal ValueChange, int? MatchCount, bool NotInFile);
 }

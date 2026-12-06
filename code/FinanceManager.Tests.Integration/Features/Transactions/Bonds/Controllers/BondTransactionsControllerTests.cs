@@ -386,13 +386,54 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
     }
 
     [Fact]
-    public async Task Resolve_AddsOnlyTheStillMissingOccurrences_SoARetryNeverDuplicates()
+    public async Task Import_ReportsRowsMissingFromTheFile_AndKeepingImportedReplacesOnlyThatDayAndBond()
+    {
+        Seed();
+        await SeedEntry(_owner, _bondA, _day.AddHours(8), 10m, description: "statement row");
+        await SeedEntry(_owner, _bondA, _day.AddHours(12), 3m, description: "not in the file");
+        await SeedEntry(_owner, _bondA, _day.AddDays(1).AddHours(8), 4m, description: "kept day");
+        await SeedEntry(_owner, _bondA, _day.AddDays(1).AddHours(12), 6m, description: "kept, not in the file");
+        await SeedEntry(_owner, _bondB, _day.AddHours(8), 7m, description: "other bond");
+        await SeedEntry(_other, _bondA, _day.AddHours(8), 9m, description: "other owner");
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        BondEntryImportRecordDto[] rows =
+        [
+            new(_day.AddHours(8), 10m, _bondA, "from file"),
+            new(_day.AddHours(9), 5m, _bondA, "surplus"),
+            new(_day.AddDays(1).AddHours(8), 4m, _bondA, "file row of the kept day"),
+        ];
+
+        using var import = await Client.PostAsJsonAsync($"{_route}/import", rows, ct);
+        var result = await import.Content.ReadFromJsonAsync<BondImportResult>(ct);
+
+        Assert.Equal(0, result!.Imported);
+        // Conflicts come newest day first.
+        Assert.Equal(["kept, not in the file", "not in the file"], result.Conflicts.Where(c => c.ImportEntry is null).Select(c => c.ExistingEntry!.Description));
+        Assert.Equal(["surplus"], result.Conflicts.Where(c => !c.IsExactMatch && c.ImportEntry is not null).Select(c => c.ImportEntry!.Description));
+
+        // The wizard keeps imported for the first day (all of its bond A rows) and existing for the second (nothing sent).
+        using var resolve = await Client.PostAsJsonAsync($"{_route}/import/resolve", rows[..2], ct);
+        var resolved = await resolve.Content.ReadFromJsonAsync<BondImportResult>(ct);
+
+        Assert.Equal(HttpStatusCode.OK, resolve.StatusCode);
+        Assert.Equal(2, resolved!.Imported);
+        Db.ChangeTracker.Clear();
+        var bondA = await Db.BondEntries.AsNoTracking().Where(e => e.UserId == _owner && e.BondDetailsId == _bondA)
+            .OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId).ToListAsync(ct);
+        Assert.Equal(["from file", "surplus", "kept day", "kept, not in the file"], bondA.Select(e => e.Description));
+        Assert.Equal(15m, bondA.Where(e => e.PostingDate.Date == _day).Sum(e => e.ValueChange)); // the day's change matches the file
+        Assert.Equal(["other bond"], await Db.BondEntries.AsNoTracking().Where(e => e.BondDetailsId == _bondB).Select(e => e.Description).ToListAsync(ct));
+        Assert.Equal(["other owner"], await Db.BondEntries.AsNoTracking().Where(e => e.UserId == _other).Select(e => e.Description).ToListAsync(ct));
+    }
+
+    [Fact]
+    public async Task Resolve_ReplacesTheDayWithTheSubmittedRows_SoARetryNeverDuplicates()
     {
         Seed();
         await SeedEntry(_owner, _bondA, _day.AddHours(8), 10m, description: "present");
         Authorize("owner", _owner, UserRole.User);
         var ct = TestContext.Current.CancellationToken;
-        // The original rows of the accepted key: the occurrence that exists and two more.
         BondEntryImportRecordDto[] accepted = [new(_day.AddHours(8), 10m, _bondA, "one"), new(_day.AddHours(8), 10m, _bondA, "two"), new(_day.AddHours(8), 10m, _bondA, "three")];
 
         using var first = await Client.PostAsJsonAsync($"{_route}/import/resolve", accepted, ct);
@@ -400,21 +441,21 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
         using var retry = await Client.PostAsJsonAsync($"{_route}/import/resolve", accepted, ct);
         var retryResult = await retry.Content.ReadFromJsonAsync<BondImportResult>(ct);
 
-        Assert.Equal(2, firstResult!.Imported);
-        Assert.Equal(0, retryResult!.Imported);
+        Assert.Equal(3, firstResult!.Imported);
+        Assert.Equal(3, retryResult!.Imported);
         Db.ChangeTracker.Clear();
         var stored = await Db.BondEntries.AsNoTracking().OrderBy(e => e.EntryId).ToListAsync(ct);
-        Assert.Equal(["present", "two", "three"], stored.Select(e => e.Description)); // the surplus keeps its own metadata
+        Assert.Equal(["one", "two", "three"], stored.Select(e => e.Description));
         Assert.All(stored, e => Assert.Equal(_owner, e.UserId));
     }
 
     [Fact]
-    public async Task Resolve_RechecksThePlanLimitForWhatIsActuallyAdded()
+    public async Task Resolve_RechecksThePlanLimitForTheNetIncrease()
     {
         Seed();
         await SeedEntry(_owner, _bondA, _day.AddHours(8), 10m);
         Authorize("owner", _owner, UserRole.User);
-        // Only one more entry fits: confirming one existing occurrence plus one new one needs exactly that.
+        // Only one more entry fits: replacing the one existing row with two rows adds exactly that.
         _planVerifier.Setup(x => x.CanAddMoreEntries(It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync((int _, int count) => count <= 1);
         BondEntryImportRecordDto[] accepted = [new(_day.AddHours(8), 10m, _bondA), new(_day.AddHours(8), 10m, _bondA)];
         var ct = TestContext.Current.CancellationToken;

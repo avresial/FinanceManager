@@ -12,14 +12,23 @@ public interface ICashImportJobStore
     /// <summary>The target fixed when the job was created. False when the job does not exist or belongs to someone else.</summary>
     bool TryGetCurrencyId(Guid jobId, int userId, out int currencyId);
 
-    /// <summary>Marks a conflict unresolved again after its decision could not be saved, so it can be retried.</summary>
-    bool TryReopenConflict(Guid jobId, int userId, string conflictId);
+    /// <summary>Marks a day's conflicts unresolved again after its decision could not be saved, so it can be retried.</summary>
+    bool TryReopenDay(Guid jobId, int userId, DateTime day);
     bool TrySetRunning(Guid jobId);
     bool TryUpdateProgress(Guid jobId, int processedEntries, int imported, int failed);
-    ImportJobConflict? TryAddConflict(Guid jobId, ImportConflict conflict);
+    /// <summary>
+    /// Records one conflicting day: its actionable conflicts are added and returned, and the file's rows of that day
+    /// (exact matches included) are kept for a later replacement. Empty when the job does not exist.
+    /// </summary>
+    IReadOnlyList<ImportJobConflict> TryAddDayConflicts(Guid jobId, IReadOnlyList<ImportConflict> dayConflicts);
     bool TryMarkCompleted(Guid jobId, ImportResult result);
     bool TryMarkFailed(Guid jobId, string error);
     bool TryGetStatus(Guid jobId, int userId, out CurrencyImportJobStatusDto? status);
     bool CanAccessJob(Guid jobId, int userId);
-    bool TryResolveConflict(Guid jobId, int userId, CurrencyImportConflictResolutionDecisionDto decision, out CurrencyEntryImport? addition);
+    /// <summary>
+    /// Resolves every open conflict of one UTC day to one side. False when the job or the day's conflicts are not found.
+    /// <paramref name="replacement"/> holds the file's rows of that day when this call resolved it to the imported side,
+    /// and is null otherwise, so a repeated decision stays a no-op.
+    /// </summary>
+    bool TryResolveDay(Guid jobId, int userId, DateTime day, bool pickImported, out IReadOnlyList<CurrencyEntryImport>? replacement);
 }

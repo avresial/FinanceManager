@@ -49,17 +49,10 @@ public sealed class CashImportBackgroundService(
 
                 async Task OnConflicts(IReadOnlyList<ImportConflict> conflicts)
                 {
-                    foreach (var conflict in conflicts.Where(x => !x.IsExactMatch))
+                    foreach (var added in jobStore.TryAddDayConflicts(request.JobId, conflicts))
                     {
-                        var added = jobStore.TryAddConflict(request.JobId, conflict);
-                        if (added is null)
-                            continue;
-
-                        if (!added.IsResolved)
-                        {
-                            await hub.Clients.Group(CashImportHub.GetJobGroupName(request.JobId))
-                                .SendAsync("ConflictDiscovered", added, stoppingToken);
-                        }
+                        await hub.Clients.Group(CashImportHub.GetJobGroupName(request.JobId))
+                            .SendAsync("ConflictDiscovered", added, stoppingToken);
                     }
 
                     await PublishStatus(request.JobId, request.UserId, stoppingToken);

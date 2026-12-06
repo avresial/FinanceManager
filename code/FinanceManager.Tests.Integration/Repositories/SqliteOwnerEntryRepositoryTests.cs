@@ -1,3 +1,4 @@
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
@@ -245,5 +246,42 @@ public sealed class SqliteOwnerEntryRepositoryTests : IDisposable
         Assert.Equal(new Dictionary<int, int> { [_owner] = 2, [_guest] = 1 }, cash.ToDictionary(x => x.Key, x => x.Value));
         Assert.Equal(new Dictionary<int, int> { [_owner] = 3, [_guest] = 1 }, bonds.ToDictionary(x => x.Key, x => x.Value));
         Assert.Empty(await _cash.GetEntriesCountPerUser([], ct));
+    }
+
+    [Fact]
+    public async Task Cash_DeleteByOwnerInRange_RemovesOnlyTheOwnersRowsOfOneCurrencyInRange_WithTheirLabels()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var label = new FinancialLabel { Name = "Groceries" };
+        _context.FinancialLabels.Add(label);
+        await _context.SaveChangesAsync(ct);
+        _context.ChangeTracker.Clear();
+        var dayEnd = _jan1.AddDays(1).AddTicks(-1);
+        var labelled = Cash(_jan1.AddHours(8), 10);
+        labelled.Labels = [new FinancialLabel { Id = label.Id, Name = label.Name }];
+        await _cash.Add([labelled, Cash(_jan1.AddHours(23), 20), Cash(dayEnd.AddTicks(1), 30), Cash(_jan1.AddHours(8), 40, currency: 1),
+            Cash(_jan1.AddHours(8), 50, owner: _other)], ct);
+
+        Assert.Equal(2, await _cash.DeleteByOwner(_owner, 0, _jan1, dayEnd, ct));
+
+        var left = await _context.CurrencyEntries.AsNoTracking().OrderBy(e => e.EntryId).ToListAsync(ct);
+        Assert.Equal([30m, 40m, 50m], left.Select(e => e.ValueChange)); // next day, other currency, other owner
+        Assert.Equal(0, await _context.CurrencyEntries.Where(e => e.Labels.Any()).CountAsync(ct));
+        Assert.Equal(1, await _context.FinancialLabels.CountAsync(ct));
+        Assert.Equal(0, await _cash.DeleteByOwner(_owner, 0, _jan1, dayEnd, ct));
+    }
+
+    [Fact]
+    public async Task Bonds_DeleteByOwnerInRange_RemovesOnlyTheOwnersRowsOfOneDefinitionInRange()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var dayEnd = _jan1.AddDays(1).AddTicks(-1);
+        await _bonds.Add([Bond(_jan1.AddHours(1), 1), Bond(_jan1.AddHours(2), 2), Bond(_jan1.AddHours(1), 3, bond: _bondB),
+            Bond(_jan1.AddHours(1), 4, owner: _other), Bond(_jan1.AddDays(-1), 5)], ct);
+
+        Assert.Equal(2, await _bonds.DeleteByOwner(_owner, _bondA, _jan1, dayEnd, ct));
+
+        var left = await _context.BondEntries.AsNoTracking().OrderBy(e => e.EntryId).ToListAsync(ct);
+        Assert.Equal([3m, 4m, 5m], left.Select(e => e.ValueChange)); // other definition, other owner, previous day
     }
 }

@@ -54,10 +54,12 @@ public class BondImportServiceTests
         _service = new BondImportService(
             _mockBondEntryRepository.Object,
             importEntryLimitValidator,
+            _atomicOperation,
             mockLogger.Object);
     }
 
     private const int _owner = 7;
+    private readonly PassThroughAtomicOperation _atomicOperation = new();
 
     // The default mock answers Add with false; owner flows write through the cancellable overload.
     private void SetupAddSucceeds() =>
@@ -91,7 +93,7 @@ public class BondImportServiceTests
     }
 
     [Fact]
-    public async Task ImportOwnerEntries_ReviewsEachDefinitionOnItsOwn_AndOffersOnlyTheSurplus()
+    public async Task ImportOwnerEntries_ReviewsEachDefinitionOnItsOwn_OffersTheSurplus_AndTheRowsMissingFromTheFile()
     {
         var date = new DateTime(2025, 3, 4, 10, 0, 0, DateTimeKind.Utc);
         SetupAddSucceeds();
@@ -107,53 +109,55 @@ public class BondImportServiceTests
 
         Assert.Equal(1, result.Imported); // bond 3 has no overlap, so a bond 2 review never holds it back
         Assert.Equal(2, result.Conflicts.Count(x => x.IsExactMatch));
-        var surplus = Assert.Single(result.Conflicts, x => !x.IsExactMatch);
+        var surplus = Assert.Single(result.Conflicts, x => !x.IsExactMatch && x.ImportEntry is not null);
         Assert.Equal("third", surplus.ImportEntry!.Description);
         Assert.Null(surplus.ExistingEntry);
         Assert.Equal(2, surplus.ExistingMatchCount);
-        Assert.DoesNotContain(result.Conflicts, x => x.ExistingEntry?.EntryId == 3);
+        var missingFromFile = Assert.Single(result.Conflicts, x => x.ImportEntry is null);
+        Assert.Equal(3, missingFromFile.ExistingEntry!.EntryId);
+        Assert.DoesNotContain(result.Conflicts, x => x.ExistingEntry?.EntryId == 4); // bond 3 had no overlap
         Assert.Contains(result.Conflicts, x => x.IsExactMatch && x.ExistingEntry!.EntryId == 1);
     }
 
+    private static readonly DateTime _day = new(2025, 3, 4, 0, 0, 0, DateTimeKind.Utc);
+
     [Fact]
-    public async Task ApplyOwnerConflicts_AddsOnlyTheMissingOccurrencesOfEachKey_KeepingTheSurplusMetadata()
+    public async Task ReplaceOwnerDays_DeletesEachOwnersBondDay_ThenInsertsTheFileRows_InOneAtomicOperation()
     {
-        var date = new DateTime(2025, 3, 4, 10, 0, 0, DateTimeKind.Utc);
-        SetupOwnerRows(2, OwnerRow(1, date, 10m, 2));
+        SetupOwnerRows(2, OwnerRow(1, _day.AddHours(10), 10m, 2), OwnerRow(2, _day.AddHours(12), 2m, 2));
+        SetupOwnerRows(3);
+        List<string> calls = [];
+        _mockBondEntryRepository.Setup(x => x.DeleteByOwner(_owner, It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Callback((int _, int bond, DateTime start, DateTime end, CancellationToken _) => calls.Add($"delete {bond} {start:O}..{end:O}"))
+            .ReturnsAsync(1);
         List<BondEntry> added = [];
         _mockBondEntryRepository.Setup(x => x.Add(It.IsAny<IEnumerable<BondEntry>>(), It.IsAny<CancellationToken>()))
-            .Callback((IEnumerable<BondEntry> entries, CancellationToken _) => added.AddRange(entries)).ReturnsAsync(true);
+            .Callback((IEnumerable<BondEntry> entries, CancellationToken _) => { calls.Add("add"); added.AddRange(entries); })
+            .ReturnsAsync(true);
 
-        var result = await _service.ApplyOwnerConflicts(_owner,
-            [new BondEntryImport(date, 10m, 2, "one"), new BondEntryImport(date, 10m, 2, "two"), new BondEntryImport(date, 10m, 2, "three")], TestContext.Current.CancellationToken);
+        var result = await _service.ReplaceOwnerDays(_owner,
+            [new BondEntryImport(_day.AddHours(10), 10m, 2, "one"), new BondEntryImport(_day.AddHours(10), 10m, 2, "two"), new BondEntryImport(_day.AddHours(11), 4m, 3, "other bond")],
+            TestContext.Current.CancellationToken);
 
-        Assert.Equal(2, result.Imported);
-        Assert.Equal(["two", "three"], added.Select(e => e.Description));
+        Assert.Equal(3, result.Imported);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(1, _atomicOperation.Calls);
+        var end = _day.AddDays(1).AddTicks(-1);
+        Assert.Equal([$"delete 2 {_day:O}..{end:O}", "add", $"delete 3 {_day:O}..{end:O}", "add"], calls);
+        Assert.Equal(["one", "two", "other bond"], added.Select(e => e.Description));
         Assert.All(added, e => Assert.Equal(_owner, e.UserId));
+        _mockBondEntryRepository.Verify(x => x.DeleteByOwner(It.Is<int>(user => user != _owner), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task ApplyOwnerConflicts_WhenEverythingExists_WritesNothing()
+    public async Task ReplaceOwnerDays_ChecksThePlanForTheNetIncreaseAndBatchesTheWrites()
     {
-        var date = new DateTime(2025, 3, 4, 10, 0, 0, DateTimeKind.Utc);
-        SetupOwnerRows(2, OwnerRow(1, date, 10m, 2), OwnerRow(2, date, 10m, 2));
-
-        var result = await _service.ApplyOwnerConflicts(_owner, [new BondEntryImport(date, 10m, 2), new BondEntryImport(date, 10m, 2)], TestContext.Current.CancellationToken);
-
-        Assert.Equal(0, result.Imported);
-        _mockBondEntryRepository.Verify(x => x.Add(It.IsAny<IEnumerable<BondEntry>>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task ApplyOwnerConflicts_ChecksThePlanForWhatIsAddedAndBatchesTheWrites()
-    {
-        var date = new DateTime(2025, 3, 4, 10, 0, 0, DateTimeKind.Utc);
-        SetupOwnerRows(2);
+        SetupOwnerRows(2, OwnerRow(1, _day.AddHours(10), 1m, 2));
         var calls = new List<int>();
         _mockBondEntryRepository.Setup(x => x.Add(It.IsAny<IEnumerable<BondEntry>>(), It.IsAny<CancellationToken>()))
             .Callback((IEnumerable<BondEntry> entries, CancellationToken _) => calls.Add(entries.Count())).ReturnsAsync(true);
 
-        var result = await _service.ApplyOwnerConflicts(_owner, Enumerable.Range(0, 1_200).Select(_ => new BondEntryImport(date, 1m, 2)), TestContext.Current.CancellationToken);
+        var result = await _service.ReplaceOwnerDays(_owner, Enumerable.Range(0, 1_200).Select(_ => new BondEntryImport(_day.AddHours(10), 1m, 2)), TestContext.Current.CancellationToken);
 
         Assert.Equal(1_200, result.Imported);
         Assert.Equal([500, 500, 200], calls);
@@ -161,21 +165,33 @@ public class BondImportServiceTests
         _mockUserRepository.Setup(x => x.GetUser(It.IsAny<int>())).ReturnsAsync(new User { Login = "Free", UserId = _owner, PricingLevel = PricingLevel.Free, CreationDate = DateTime.UtcNow });
         _mockBondEntryRepository.Setup(x => x.GetEntriesCountPerUser(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<int, int> { [_owner] = int.MaxValue / 2 });
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.ApplyOwnerConflicts(_owner, [new BondEntryImport(date, 1m, 2)], TestContext.Current.CancellationToken));
+        // Replacing the one existing row with one row adds nothing; a second row does.
+        Assert.Equal(1, (await _service.ReplaceOwnerDays(_owner, [new BondEntryImport(_day.AddHours(10), 1m, 2)], TestContext.Current.CancellationToken)).Imported);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.ReplaceOwnerDays(_owner,
+            [new BondEntryImport(_day.AddHours(10), 1m, 2), new BondEntryImport(_day.AddHours(11), 1m, 2)], TestContext.Current.CancellationToken));
     }
 
     [Fact]
-    public async Task ApplyOwnerConflicts_ReportsNonUtcRowsAndFailedBatches()
+    public async Task ReplaceOwnerDays_LeavesAPartitionWithANonUtcRowUntouched_AndReportsAFailedWrite()
     {
-        var date = new DateTime(2025, 3, 4, 10, 0, 0, DateTimeKind.Utc);
         SetupOwnerRows(2);
-        _mockBondEntryRepository.Setup(x => x.Add(It.IsAny<IEnumerable<BondEntry>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        SetupOwnerRows(3);
+        SetupAddSucceeds();
 
-        var result = await _service.ApplyOwnerConflicts(_owner,
-            [new BondEntryImport(date, 1m, 2), new BondEntryImport(DateTime.SpecifyKind(date, DateTimeKind.Unspecified), 2m, 2)], TestContext.Current.CancellationToken);
+        var result = await _service.ReplaceOwnerDays(_owner,
+            [new BondEntryImport(_day.AddHours(1), 1m, 2), new BondEntryImport(DateTime.SpecifyKind(_day.AddHours(2), DateTimeKind.Unspecified), 2m, 2), new BondEntryImport(_day.AddHours(1), 3m, 3)],
+            TestContext.Current.CancellationToken);
 
-        Assert.Equal(0, result.Imported);
+        Assert.Equal(1, result.Imported);
         Assert.Equal(2, result.Failed);
-        Assert.Equal(2, result.Errors.Count);
+        Assert.Single(result.Errors);
+        _mockBondEntryRepository.Verify(x => x.DeleteByOwner(_owner, 2, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        _mockBondEntryRepository.Setup(x => x.Add(It.IsAny<IEnumerable<BondEntry>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var failed = await _service.ReplaceOwnerDays(_owner, [new BondEntryImport(_day.AddHours(1), 3m, 3)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, failed.Imported);
+        Assert.Equal(1, failed.Failed);
+        Assert.Single(failed.Errors);
     }
 }
