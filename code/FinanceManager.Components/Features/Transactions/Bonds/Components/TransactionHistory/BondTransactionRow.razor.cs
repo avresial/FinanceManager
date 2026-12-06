@@ -1,7 +1,9 @@
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Valuation;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
@@ -14,6 +16,9 @@ public partial class BondTransactionRow
     private bool _expanded;
     private bool _updateEntryVisibility;
     private bool _removeEntryVisibility;
+    private BondEntryValuation? _valuation;
+    // What the last valuation was computed from; the details are compared by reference, as the page replaces them when it reloads.
+    private (long EntryId, DateTime PostingDate, decimal UnitsChange, BondDetails? Details, DateOnly Today)? _valuationInputs;
 
     [Parameter] public required BondEntry Entry { get; set; }
     [Parameter] public string? BondName { get; set; }
@@ -27,8 +32,39 @@ public partial class BondTransactionRow
     [Inject] public required BondTransactionsHttpClient BondTransactionsHttpClient { get; set; }
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
     [Inject] public required ILogger<BondTransactionRow> Logger { get; set; }
+    [Inject] public required IDateTimeProvider DateTimeProvider { get; set; }
 
-    private void ToggleExpanded() => _expanded = !_expanded;
+    // The accrual model walks one day at a time from the posting date, so only expanded rows are valued,
+    // and only when an input changed since the last computation (the parent re-renders the row often).
+    protected override void OnParametersSet()
+    {
+        if (_expanded) RefreshValuation();
+    }
+
+    private void ToggleExpanded()
+    {
+        _expanded = !_expanded;
+        if (_expanded) RefreshValuation();
+    }
+
+    private void RefreshValuation()
+    {
+        var today = DateOnly.FromDateTime(DateTimeProvider.UtcNow);
+        var inputs = (Entry.EntryId, Entry.PostingDate, Entry.ValueChange, BondDetails, today);
+        if (_valuationInputs == inputs) return;
+        _valuationInputs = inputs;
+
+        try
+        {
+            _valuation = BondEntryValuation.TryCompute(Entry, BondDetails, today);
+        }
+        catch (Exception ex)
+        {
+            // Bad calculation-method data (an unparsable date, an unsupported capitalization) hides the block.
+            Logger.LogDebug(ex, "Could not compute bond valuation for entry {EntryId}", Entry.EntryId);
+            _valuation = null;
+        }
+    }
 
     private void OnKeyDown(KeyboardEventArgs e)
     {
