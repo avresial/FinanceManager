@@ -1,11 +1,12 @@
-using FinanceManager.Components.Features.Transactions.Bonds.Components.TransactionHistory;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Valuation;
 
-namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Bonds.Components;
+namespace FinanceManager.Tests.Unit.Domain.Entities.Bonds;
 
+[Collection("Domain")]
 [Trait("Category", "Unit")]
 public class BondEntryValuationTests
 {
