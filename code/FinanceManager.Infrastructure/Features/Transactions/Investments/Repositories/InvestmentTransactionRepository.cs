@@ -86,7 +86,7 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
         if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
             trades = trades.Where(x => currencies.Contains(x.Currency.ToUpper()));
         if (query.NormalizedLabels() is { Count: > 0 } labelNames)
-            trades = trades.Where(x => x.Labels.Any(l => labelNames.Contains(l.Name.ToUpper())));
+            trades = trades.Where(x => x.Labels.Any(l => labelNames.Contains(l.Name.Trim().ToUpper())));
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var term = query.Search.Trim().ToUpperInvariant();

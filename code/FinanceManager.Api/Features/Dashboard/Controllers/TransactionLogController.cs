@@ -20,7 +20,7 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     InvestmentTransactionPriceRecoveryService priceRecoveryService) : ControllerBase
 {
     private const int _maxCurrencies = 100;
-    private const int _maxLabels = 100;
+    private const int _maxLabels = TransactionLogQuery.MaxLabels;
     private const int _maxLabelLength = 200;
 
     /// <summary>

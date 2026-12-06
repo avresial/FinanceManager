@@ -107,7 +107,8 @@ public class TransactionLogSearchTests
     }
 
     // Every entry gets its own label rows: a bond entry owns its labels (one-to-many), so rows cannot be shared across
-    // streams or entries. Names repeat with different casing to prove the match is by name, case-insensitively.
+    // streams or entries. Names repeat with different casing to prove the match is by name, case-insensitively; " Rent " is
+    // stored padded, as the label catalog accepts it, and still matches the trimmed name the filter offers.
     [Theory]
     [InlineData("InMemory", "Currency")]
     [InlineData("InMemory", "Bond")]
@@ -127,7 +128,7 @@ public class TransactionLogSearchTests
         var context = database.Context;
         (long Id, int UserId, string[] Labels)[] seed =
         [
-            (1, 1, ["Groceries"]), (2, 1, ["Rent"]), (3, 1, ["GROCERIES", "Other"]), (4, 1, []), (5, 1, ["other"]), (6, 999, ["groceries"])
+            (1, 1, ["Groceries"]), (2, 1, [" Rent "]), (3, 1, ["GROCERIES", "Other"]), (4, 1, []), (5, 1, ["other"]), (6, 999, ["groceries"])
         ];
         static List<FinancialLabel> Labels(string[] names) => [.. names.Select(name => new FinancialLabel { Name = name })];
         if (stream == "Currency")

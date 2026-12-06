@@ -45,6 +45,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private IReadOnlyList<string> _currencies = [];
     private IReadOnlyList<string> _labels = [];
+    // Reloads overlap (each save starts one), so only the newest label list is shown.
+    private int _labelsGeneration;
     private TransactionLogFilter _filter = TransactionLogFilter.None;
 
     private List<TransactionHistoryItem> _entries = [];
@@ -122,7 +124,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         if (Label is { Length: > 0 })
             _filter = _filter with
             {
-                Labels = [.. Label.Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)]
+                // Capped like the menu, so a long link still loads instead of failing the endpoint's limit.
+                Labels = [.. Label.Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Take(TransactionLogQuery.MaxLabels)]
             };
         ApplyRange();
         if (string.Equals(Dialog, "add-entry", StringComparison.OrdinalIgnoreCase))
@@ -230,10 +234,11 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private async Task LoadLabelsAsync(int? userId)
     {
         if (userId is not int id) return;
+        var generation = ++_labelsGeneration;
         try
         {
             var labels = await TransactionLogHttpClient.GetLabelNames(id);
-            if (_disposed) return;
+            if (_disposed || generation != _labelsGeneration) return;
             _labels = labels;
             StateHasChanged();
         }

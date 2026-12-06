@@ -269,6 +269,51 @@ public sealed class TransactionLogToolbarTests
     }
 
     [Fact]
+    public async Task ClickingTheCheckboxItself_ReachesTheMenuItem()
+    {
+        await using var context = CreateContext();
+        var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { }, labels: ["Groceries"]);
+
+        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
+        // A checkbox that stops click propagation swallows clicks on its square, so the label would not toggle.
+        Assert.All(cut.FindComponents<MudCheckBox<bool>>(), box => Assert.False(box.Instance.StopClickPropagation));
+    }
+
+    [Fact]
+    public async Task AtTheLabelLimit_OnlyUnselectedLabelsAreDisabled_AndTheLimitIsExplained()
+    {
+        await using var context = CreateContext();
+        TransactionLogFilter? raised = null;
+        string[] selected = [.. Enumerable.Range(0, TransactionLogQuery.MaxLabels).Select(i => $"L{i:000}")];
+        var cut = RenderToolbar(context, TransactionLogFilter.None with { Labels = selected }, filter => raised = filter,
+            labels: [.. selected, "Zz extra"]);
+        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
+        Assert.Contains("Up to 100 labels", cut.Find("[data-testid='transactions-label-limit']").TextContent);
+        var extra = cut.FindAll("[data-testid='transactions-label-option']").Single(item => item.TextContent.Contains("Zz extra"));
+        Assert.Equal("true", extra.GetAttribute("aria-disabled"));
+        extra.Click();
+        Assert.Null(raised);
+
+        cut.FindAll("[data-testid='transactions-label-option']").Single(item => item.TextContent.Trim() == "L000").Click();
+        Assert.NotNull(raised);
+        Assert.Equal(TransactionLogQuery.MaxLabels - 1, raised.Labels.Count);
+    }
+
+    [Fact]
+    public async Task BelowTheLabelLimit_NoOptionIsDisabled()
+    {
+        await using var context = CreateContext();
+        var cut = RenderToolbar(context, TransactionLogFilter.None with { Labels = ["Rent"] }, _ => { }, labels: ["Groceries", "Rent"]);
+
+        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
+        Assert.Empty(cut.FindAll("[data-testid='transactions-label-limit']"));
+        Assert.All(cut.FindAll("[data-testid='transactions-label-option']"), item => Assert.NotEqual("true", item.GetAttribute("aria-disabled")));
+    }
+
+    [Fact]
     public async Task LabelOptions_SortByTheCurrentCulture()
     {
         var previous = CultureInfo.CurrentCulture;

@@ -21,8 +21,9 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         if (query.Boundary is OwnerHistoryBoundary cursor)
             entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
+        // Stored names are trimmed too: a label saved as " Rent " is offered (and selected) as "Rent".
         if (query.NormalizedLabels() is { Count: > 0 } labelNames)
-            entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.ToUpper())));
+            entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.Trim().ToUpper())));
 
         var rows = entries.Select(e => new
         {

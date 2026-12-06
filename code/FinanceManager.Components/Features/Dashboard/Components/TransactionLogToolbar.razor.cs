@@ -149,18 +149,21 @@ public partial class TransactionLogToolbar : ComponentBase
 
     private bool IsLabelSelected(string label) => Filter.Labels.Contains(label, StringComparer.OrdinalIgnoreCase);
 
+    // The feed endpoint rejects more names than this, so further labels can only be unticked until one is cleared.
+    private bool IsAtLabelLimit => Filter.Labels.Count >= TransactionLogQuery.MaxLabels;
+
     private async Task ToggleLabelMenu(MouseEventArgs args)
     {
         if (_labelMenu is not null)
             await _labelMenu.ToggleMenuAsync(args);
     }
 
-    private Task ToggleLabel(string label) => FilterChanged.InvokeAsync(Filter with
+    private Task ToggleLabel(string label)
     {
-        Labels = IsLabelSelected(label)
-            ? [.. Filter.Labels.Where(name => !name.Equals(label, StringComparison.OrdinalIgnoreCase))]
-            : [.. Filter.Labels, label]
-    });
+        if (IsLabelSelected(label))
+            return FilterChanged.InvokeAsync(Filter with { Labels = [.. Filter.Labels.Where(name => !name.Equals(label, StringComparison.OrdinalIgnoreCase))] });
+        return IsAtLabelLimit ? Task.CompletedTask : FilterChanged.InvokeAsync(Filter with { Labels = [.. Filter.Labels, label] });
+    }
 
     private Task ClearLabels() =>
         Filter.Labels.Count == 0 ? Task.CompletedTask : FilterChanged.InvokeAsync(Filter with { Labels = [] });

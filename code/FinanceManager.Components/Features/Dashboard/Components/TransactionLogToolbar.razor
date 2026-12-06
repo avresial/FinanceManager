@@ -26,13 +26,20 @@
                     </ActivatorContent>
                     <ChildContent>
                         <MudText Typo="Typo.overline" Class="px-4 pt-2 pb-1" Style="display:block">Filter by label</MudText>
+                        @if (IsAtLabelLimit)
+                        {
+                            <MudText Typo="Typo.caption" Class="px-4 pb-1 mud-text-secondary" Style="display:block"
+                                     data-testid="transactions-label-limit">Up to @TransactionLogQuery.MaxLabels labels at once</MudText>
+                        }
                         <div class="fm-txlog-label-options">
                             @foreach (var label in LabelOptions)
                             {
                                 <MudMenuItem OnClick="@(() => ToggleLabel(label))" AutoClose="false" Style="padding: 2px 16px 2px 4px;"
-                                             data-testid="transactions-label-option">
+                                             Disabled="@(IsAtLabelLimit && !IsLabelSelected(label))" data-testid="transactions-label-option">
                                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                                        <MudCheckBox Value="@IsLabelSelected(label)" T="bool" Dense="true" ReadOnly="true" Color="Color.Primary" />
+                                        @* The checkbox only shows the state; its click must reach the menu item, which does the toggling. *@
+                                        <MudCheckBox Value="@IsLabelSelected(label)" T="bool" Dense="true" ReadOnly="true" StopClickPropagation="false"
+                                                     Color="Color.Primary" />
                                         <MudText Typo="Typo.body2">@label</MudText>
                                     </MudStack>
                                 </MudMenuItem>

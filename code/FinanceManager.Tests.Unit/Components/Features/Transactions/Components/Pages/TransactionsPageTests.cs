@@ -935,6 +935,39 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
+    public async Task AnOlderLabelListArrivingLast_DoesNotReplaceTheNewerOne()
+    {
+        var first = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)), respondLabels: count => count == 1
+            ? first.Task
+            : Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new List<string> { "New" }) }));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(handler.LabelRequests));
+
+        await cut.InvokeAsync(() => context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync());
+        cut.WaitForAssertion(() => Assert.Equal(["New"], cut.FindComponent<TransactionLogToolbar>().Instance.Labels));
+        first.SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new List<string> { "Old" }) });
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal(["New"], cut.FindComponent<TransactionLogToolbar>().Instance.Labels);
+    }
+
+    [Fact]
+    public async Task QueryString_Label_IsCappedAtTheEndpointLimit()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(5, _oct15)], null)));
+        await using var context = CreateContext(handler);
+        var labels = string.Join("&", Enumerable.Range(0, TransactionLogQuery.MaxLabels + 20).Select(i => $"label=L{i}"));
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?" + labels);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests));
+        Assert.Equal(TransactionLogQuery.MaxLabels, QueryHelpers.ParseQuery(handler.Requests[0].Query)["labels"].Count);
+    }
+
+    [Fact]
     public async Task FailingToLoadLabels_StillLoadsTheTransactions_AndHidesTheLabelFilter()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
@@ -1042,7 +1075,7 @@ public sealed class TransactionsPageTests
     // Feed requests go to `respond`; the currency-options request is answered from `currencies` (unavailable when null)
     // and recorded apart, so request counts and indexes only ever describe the feed.
     private sealed class PageHandler(Func<int, Uri, Task<HttpResponseMessage>> respond, IReadOnlyList<string>? currencies = null, bool ownerHasTransactions = true,
-        IReadOnlyList<string>? labels = null) : HttpMessageHandler
+        IReadOnlyList<string>? labels = null, Func<int, Task<HttpResponseMessage>>? respondLabels = null) : HttpMessageHandler
     {
         private readonly List<Uri> _requests = [];
         private readonly List<Uri> _currencyRequests = [];
@@ -1092,6 +1125,8 @@ public sealed class TransactionsPageTests
                 if (request.RequestUri!.AbsolutePath.Contains("/TransactionLog/Labels/", StringComparison.Ordinal))
                 {
                     _labelRequests.Add(request.RequestUri);
+                    if (respondLabels is not null)
+                        return respondLabels(_labelRequests.Count);
                     return Task.FromResult(labels is null
                         ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                         : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(labels) });
