@@ -33,6 +33,12 @@ public interface ITransactionEntryRepository<T>
     IAsyncEnumerable<T> GetByOwner(int userId, int partitionId, DateTime startDate, DateTime endDate, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The posting dates of the owner's oldest and newest entry of one partition (currency or bond definition);
+    /// null when the owner has no entry there.
+    /// </summary>
+    Task<(DateTime First, DateTime Last)?> GetPostingDateRangeByOwner(int userId, int partitionId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Updates the editable fields and labels of the owner's entry. Ownership comes from <paramref name="userId"/>.
     /// Returns false when the entry is missing or belongs to someone else.
     /// </summary>

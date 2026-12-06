@@ -14,7 +14,7 @@
             </div>
             @if (_kind == TransactionKind.Cash)
             {
-                <MudSelect T="Currency" Label="Currency" Variant="Variant.Outlined" @bind-Value="_currency"
+                <MudSelect T="Currency" Label="Currency" Variant="Variant.Outlined" Value="_currency" ValueChanged="OnCurrencyChanged"
                            ToStringFunc="@(c => c?.ShortName)">
                     @foreach (var currency in _currencies)
                     {
@@ -24,7 +24,7 @@
             }
             else
             {
-                <MudSelect T="BondDetails" Label="Bond" Variant="Variant.Outlined" @bind-Value="_bond"
+                <MudSelect T="BondDetails" Label="Bond" Variant="Variant.Outlined" Value="_bond" ValueChanged="OnBondChanged"
                            ToStringFunc="@(b => b?.Name)">
                     @foreach (var bond in _bonds)
                     {
@@ -32,16 +32,38 @@
                     }
                 </MudSelect>
             }
+            @if (_isLoadingRange)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="export-range-loading">Loading available range…</MudText>
+            }
+            else if (_availableRange is (DateTime first, DateTime last))
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="export-available-range">
+                    Available range: @DateFormatter.FormatRange(first, last)
+                </MudText>
+            }
             <MudGrid Spacing="2">
                 <MudItem xs="12" sm="6">
-                    <MudDatePicker Label="From" Variant="Variant.Outlined" @bind-Date="_from"
+                    <MudDatePicker Label="From" Variant="Variant.Outlined" Date="_from" DateChanged="OnFromChanged" Disabled="_hasNoEntries"
+                                   MinDate="_availableRange?.First" MaxDate="_availableRange?.Last"
                                    DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudDatePicker Label="To" Variant="Variant.Outlined" @bind-Date="_to"
+                    <MudDatePicker Label="To" Variant="Variant.Outlined" Date="_to" DateChanged="OnToChanged" Disabled="_hasNoEntries"
+                                   MinDate="_availableRange?.First" MaxDate="_availableRange?.Last"
                                    DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" />
                 </MudItem>
             </MudGrid>
+            @if (_hasNoEntries)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" data-testid="export-no-entries">
+                    This @(_kind == TransactionKind.Cash ? "currency" : "bond") has no entries available to export.
+                </MudAlert>
+            }
+            else if (!HasValidDates)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" data-testid="export-invalid-range">Please provide a valid date range.</MudAlert>
+            }
             @if (_message is not null)
             {
                 <MudAlert Severity="@_messageSeverity" Dense="true" data-testid="export-message">@_message</MudAlert>
@@ -50,6 +72,10 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="ExportAllAsync" Disabled="@(!CanExportAll)"
+                   data-testid="export-all">
+            Export all
+        </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ExportAsync" Disabled="@(!CanExport)"
                    data-testid="export-submit">
             @if (_isDownloading)

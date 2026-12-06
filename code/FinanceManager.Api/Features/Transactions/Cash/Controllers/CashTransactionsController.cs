@@ -10,6 +10,7 @@ using FinanceManager.Application.TransactionRules.Services;
 using FinanceManager.Application.Transactions.Export;
 using FinanceManager.Application.Transactions.Import;
 using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Contracts.Transactions;
 using FinanceManager.Contracts.Transactions.Cash;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
@@ -194,6 +195,22 @@ public class CashTransactionsController(
         var csv = await csvExportService.GetOwnerExportResults(ownerId, currencyId, start, end, cancellationToken);
         var fileName = $"cash-{currency.ShortName.ToLowerInvariant()}-{start:yyyyMMdd}-{end:yyyyMMdd}.csv";
         return File(Encoding.UTF8.GetBytes(csv), "text/csv", fileName);
+    }
+
+    /// <summary>The posting dates of the caller's oldest and newest entry of one currency, which bound what an export can cover. No content when there are none.</summary>
+    [HttpGet("export/range")]
+    [ProducesResponseType<TransactionEntryDateRangeDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ExportRange([FromQuery, BindRequired] int currencyId, CancellationToken cancellationToken = default)
+    {
+        if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
+        if (await currencyRepository.GetCurrency(currencyId, cancellationToken) is null) return BadRequest("Unknown currency.");
+
+        var range = await entryRepository.GetPostingDateRangeByOwner(ownerId, currencyId, cancellationToken);
+        return range is (DateTime first, DateTime last)
+            ? Ok(new TransactionEntryDateRangeDto(TransactionLogQuery.AsUtc(first), TransactionLogQuery.AsUtc(last)))
+            : NoContent();
     }
 
     // Guest sandboxes are ephemeral and never reach the shared label worker; only real owners' unlabelled, described entries are queued.

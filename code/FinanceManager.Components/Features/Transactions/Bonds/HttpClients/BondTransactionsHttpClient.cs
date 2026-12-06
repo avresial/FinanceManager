@@ -1,10 +1,12 @@
 using FinanceManager.Components.Features.Transactions.Shared.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Contracts.Transactions;
 using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Domain.Transactions.Bonds.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Imports;
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 
 namespace FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
@@ -44,6 +46,17 @@ public class BondTransactionsHttpClient(HttpClient httpClient)
     {
         using var response = await httpClient.PostAsJsonAsync($"{Endpoint}/import/resolve", acceptedEntries, cancellationToken);
         return await ReadImportResult(response, cancellationToken);
+    }
+
+    /// <summary>The posting dates of the caller's oldest and newest entry of one bond definition; null when there are none.</summary>
+    public async Task<TransactionEntryDateRangeDto?> GetExportRangeAsync(int bondDetailsId, CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.GetAsync($"{Endpoint}/export/range?bondDetailsId={bondDetailsId}", cancellationToken);
+        await OwnerTransactionsHttpResponse.EnsureSuccess(response, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NoContent) return null;
+
+        return await response.Content.ReadFromJsonAsync<TransactionEntryDateRangeDto>(cancellationToken)
+            ?? throw new InvalidOperationException("The server returned no range.");
     }
 
     public async Task<CsvDownload> ExportCsvAsync(int bondDetailsId, DateTime startDate, DateTime endDate, CancellationToken cancellationToken = default)

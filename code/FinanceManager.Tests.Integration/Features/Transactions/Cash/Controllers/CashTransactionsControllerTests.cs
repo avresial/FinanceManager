@@ -1,6 +1,7 @@
 using FinanceManager.Api.Features.Labels.Services;
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Contracts.Transactions;
 using FinanceManager.Contracts.Transactions.Cash;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
@@ -102,6 +103,7 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
             await Client.DeleteAsync(_route + "/1", ct),
             await Client.PostAsJsonAsync(_route + "/import?currencyId=0", new[] { new CurrencyEntryImportRecordDto(_day, 1m) }, ct),
             await Client.GetAsync(_route + "/export?currencyId=0&startDate=2024-01-01&endDate=2024-12-31", ct),
+            await Client.GetAsync(_route + "/export/range?currencyId=0", ct),
             await Client.GetAsync(_route + "?entryIds=1", ct),
         };
         Assert.All(responses, x => Assert.Equal(HttpStatusCode.Unauthorized, x.StatusCode));
@@ -371,6 +373,57 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
             await Client.GetAsync($"{_route}/export?startDate=2024-01-01&endDate=2024-12-31", ct),
             await Client.GetAsync($"{_route}/export?currencyId=999&startDate=2024-01-01&endDate=2024-12-31", ct),
             await Client.GetAsync($"{_route}/export?currencyId=0&startDate=2024-12-31&endDate=2024-01-01", ct),
+        };
+
+        Assert.All(responses, x => Assert.Equal(HttpStatusCode.BadRequest, x.StatusCode));
+    }
+
+    [Fact]
+    public async Task ExportRange_SpansOnlyTheOwnersRowsOfTheCurrency()
+    {
+        Seed();
+        await SeedEntry(_owner, _pln, _day.AddDays(3).AddHours(8), 10m);
+        await SeedEntry(_owner, _pln, _day.AddHours(9), -3m);
+        await SeedEntry(_owner, _pln, _day.AddDays(1), 4m);
+        await SeedEntry(_owner, _usd, _day.AddDays(-30), 99m);
+        await SeedEntry(_other, _pln, _day.AddDays(-60), 98m);
+        await SeedEntry(_other, _pln, _day.AddDays(60), 97m);
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+
+        using var response = await Client.GetAsync($"{_route}/export/range?currencyId={_pln}", ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var range = await response.Content.ReadFromJsonAsync<TransactionEntryDateRangeDto>(ct);
+        Assert.NotNull(range);
+        Assert.Equal(_day.AddHours(9), range.FirstPostingDate);
+        Assert.Equal(_day.AddDays(3).AddHours(8), range.LastPostingDate);
+        Assert.Equal(DateTimeKind.Utc, range.FirstPostingDate.Kind);
+    }
+
+    [Fact]
+    public async Task ExportRange_IsNoContentWhenOnlySomeoneElseHasEntries()
+    {
+        Seed();
+        await SeedEntry(_other, _usd, _day, 1m);
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+
+        using var response = await Client.GetAsync($"{_route}/export/range?currencyId={_usd}", ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ExportRange_RejectsAMissingOrUnknownCurrency()
+    {
+        Seed();
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        var responses = new[]
+        {
+            await Client.GetAsync($"{_route}/export/range", ct),
+            await Client.GetAsync($"{_route}/export/range?currencyId=999", ct),
         };
 
         Assert.All(responses, x => Assert.Equal(HttpStatusCode.BadRequest, x.StatusCode));

@@ -98,6 +98,18 @@ public class CashEntryRepository(AppDbContext context) : ITransactionEntryReposi
         }
     }
 
+    public async Task<(DateTime First, DateTime Last)?> GetPostingDateRangeByOwner(int userId, int partitionId, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        // The filter pins one owner, so grouping by it yields one group (or none): MIN and MAX come back together in one query.
+        var range = await context.CurrencyEntries.AsNoTracking()
+            .Where(x => x.UserId == userId && x.CurrencyId == partitionId)
+            .GroupBy(x => x.UserId)
+            .Select(g => new { First = g.Min(x => x.PostingDate), Last = g.Max(x => x.PostingDate) })
+            .SingleOrDefaultAsync(cancellationToken);
+        return range is null ? null : (range.First, range.Last);
+    }
+
     public async Task<IReadOnlyDictionary<int, int>> GetEntriesCountPerUser(IReadOnlyCollection<int> userIds, CancellationToken cancellationToken = default)
     {
         if (userIds.Count == 0) return new Dictionary<int, int>();
