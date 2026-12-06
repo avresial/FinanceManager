@@ -52,7 +52,8 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
             var last = page[^1].Summary;
             next = new(last.Date, last.Kind, last.EntryId);
         }
-        return new(await WithRunningTotals(userId, [.. page.Select(row => row.Item)], cancellationToken), next);
+        List<TransactionLogItem> items = [.. page.Select(row => row.Item)];
+        return new(query.IncludeRunningTotals ? await WithRunningTotals(userId, items, cancellationToken) : items, next);
     }
 
     public async Task<List<string>> GetCurrencies(int userId, CancellationToken cancellationToken = default)

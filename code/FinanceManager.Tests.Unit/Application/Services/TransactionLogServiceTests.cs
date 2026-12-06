@@ -100,8 +100,6 @@ public class TransactionLogServiceTests
         _bonds.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Boundary == new OwnerHistoryBoundary(_day, long.MaxValue, true)
             && q.Currencies!.Contains("PLN") && q.Search == "sale"), ct)).ReturnsAsync([
                 new(long.MaxValue, _day, 1, "sale", 1, "PLN", null, []), new(2, _day, 1, "sale", 1, "PLN", null, [])]);
-        _bonds.Setup(r => r.GetPositionsAfter(_guestId, It.Is<IReadOnlyCollection<long>>(ids => ids.SequenceEqual(new[] { long.MaxValue })), ct))
-            .ReturnsAsync(new Dictionary<long, decimal>());
         var page = await Service.GetItemsPage(_guestId, new(_day, _day.AddDays(1), 1, cursor,
             [TransactionKind.Cash, TransactionKind.Bond], ["PLN"], "sale"), ct);
         Assert.Single(page.Items);
@@ -146,7 +144,6 @@ public class TransactionLogServiceTests
         _cash.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Boundary == null && q.Take == 3 && q.End == _day.AddDays(1)
             && q.Currencies!.Contains("PLN") && q.Search == "shop"), ct))
             .ReturnsAsync([new(5, noon, 1, "shop", 0, "PLN", null, []), new(4, noon, 1, "shop", 0, "PLN", null, []), new(3, _day, 1, "shop", 0, "PLN", null, [])]);
-        _cash.Setup(r => r.GetBalancesAfter(_guestId, It.IsAny<IReadOnlyCollection<long>>(), ct)).ReturnsAsync(new Dictionary<long, decimal>());
         var first = await Service.GetItemsPage(_guestId, query, ct);
         Assert.Equal([5L, 4L], first.Items.Cast<CurrencyTransactionLogItem>().Select(item => item.Entry.EntryId));
         Assert.Equal(new(noon, TransactionKind.Cash, 4), first.NextCursor);
@@ -165,7 +162,7 @@ public class TransactionLogServiceTests
     public async Task ItemsPage_AttachesLedgerTotalsToThePageRowsOnly()
     {
         var ct = TestContext.Current.CancellationToken;
-        var query = new TransactionLogQuery(_day, _day.AddDays(1), 2, Kinds: [TransactionKind.Cash, TransactionKind.Bond]);
+        var query = new TransactionLogQuery(_day, _day.AddDays(1), 2, Kinds: [TransactionKind.Cash, TransactionKind.Bond]) { IncludeRunningTotals = true };
         _cash.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([
             new(9, _day.AddHours(3), -5, "a", 0, "PLN", null, []), new(8, _day.AddHours(1), -5, "b", 0, "PLN", null, [])]);
         _bonds.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([new(4, _day.AddHours(2), 3, "", 1, "PLN", "EDO", [])]);
@@ -197,9 +194,23 @@ public class TransactionLogServiceTests
             .Returns((int userId, IReadOnlyCollection<long> ids, CancellationToken token) => ledger.GetBalancesAfter(userId, ids, token));
 
         var page = await new TransactionLogService(cash.Object, _bonds.Object, _trades.Object, _dividends.Object)
-            .GetItemsPage(_guestId, new(_day, _day.AddDays(1), Search: "x"), ct);
+            .GetItemsPage(_guestId, new(_day, _day.AddDays(1), Search: "x") { IncludeRunningTotals = true }, ct);
 
         Assert.Equal([75m, 70m], page.Items.Cast<CurrencyTransactionLogItem>().Select(item => item.BalanceAfter));
+    }
+
+    [Fact]
+    public async Task ItemsPage_WithoutOptingIn_ReadsNoTotals()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // Strict mocks without total setups: any GetBalancesAfter / GetPositionsAfter call would throw.
+        _cash.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([new(9, _day, -5, "a", 0, "PLN", null, [])]);
+        _bonds.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([new(4, _day, 3, "", 1, "PLN", "EDO", [])]);
+
+        var page = await Service.GetItemsPage(_guestId, new(_day, _day.AddDays(1), Kinds: [TransactionKind.Cash, TransactionKind.Bond]), ct);
+
+        Assert.Null(page.Items.OfType<CurrencyTransactionLogItem>().Single().BalanceAfter);
+        Assert.Null(page.Items.OfType<BondTransactionLogItem>().Single().PositionAfter);
     }
 
     [Fact]
@@ -208,7 +219,7 @@ public class TransactionLogServiceTests
         var ct = TestContext.Current.CancellationToken;
         _trades.Setup(r => r.GetHistoryByUser(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([new InvestmentTransaction(1) { PostingDate = _day }]);
 
-        var page = await Service.GetItemsPage(_guestId, new(_day, _day.AddDays(1), Kinds: [TransactionKind.Investment]), ct);
+        var page = await Service.GetItemsPage(_guestId, new(_day, _day.AddDays(1), Kinds: [TransactionKind.Investment]) { IncludeRunningTotals = true }, ct);
 
         Assert.IsType<InvestmentTransactionLogItem>(Assert.Single(page.Items));
         _cash.VerifyNoOtherCalls();

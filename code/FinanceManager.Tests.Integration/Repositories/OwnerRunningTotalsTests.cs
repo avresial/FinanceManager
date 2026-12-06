@@ -45,6 +45,8 @@ public class OwnerRunningTotalsTests
         // Entry 6 belongs to someone else and 404 does not exist, so neither is answered; duplicates count once.
         Assert.Equal(new Dictionary<long, decimal> { [2] = 70, [3] = 75, [4] = 7, [5] = 55 }, balances.OrderBy(x => x.Key).ToDictionary());
         Assert.Empty(await new CashTransactionRepository(context).GetBalancesAfter(_owner, [], ct));
+        // Entries 2 and 5 are not adjacent: entry 3 between them is walked but not answered.
+        Assert.Equal(new Dictionary<long, decimal> { [2] = 70, [5] = 55 }, (await new CashTransactionRepository(context).GetBalancesAfter(_owner, [5, 2], ct)).OrderBy(x => x.Key).ToDictionary());
     }
 
     [Theory]
@@ -71,6 +73,8 @@ public class OwnerRunningTotalsTests
         var positions = await new BondTransactionRepository(context).GetPositionsAfter(_owner, [1, 2, 3, 4, 5], ct);
 
         Assert.Equal(new Dictionary<long, decimal> { [1] = 15, [2] = 18, [3] = 13, [4] = 40 }, positions.OrderBy(x => x.Key).ToDictionary());
+        // Alone on the page, entry 3 still counts entry 2, which shares its posting date and has the lower id.
+        Assert.Equal(new Dictionary<long, decimal> { [3] = 13 }, await new BondTransactionRepository(context).GetPositionsAfter(_owner, [3], ct));
     }
 
     private static CashEntry Cash(long id, int owner, int currencyId, DateTime date, decimal change) =>

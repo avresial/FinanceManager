@@ -97,21 +97,16 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         return new OwnerLedgerRange(opening, points);
     }
 
-    public async Task<IReadOnlyDictionary<long, decimal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
+    public Task<IReadOnlyDictionary<long, decimal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
-        var ids = entryIds.Distinct().ToArray();
-        if (ids.Length == 0) return new Dictionary<long, decimal>();
-
-        // One correlated sum per requested entry (a page at most), served by the (UserId, CurrencyId, PostingDate, EntryId) index.
-        return await OwnerEntries(userId).Where(e => ids.Contains(e.EntryId))
-            .Select(e => new
-            {
-                e.EntryId,
-                Balance = context.CurrencyEntries.Where(o => o.UserId == userId && o.CurrencyId == e.CurrencyId &&
-                    (o.PostingDate < e.PostingDate || o.PostingDate == e.PostingDate && o.EntryId <= e.EntryId)).Sum(o => o.ValueChange)
-            })
-            .ToDictionaryAsync(x => x.EntryId, x => x.Balance, ct);
+        return OwnerRunningTotals.After(OwnerEntries(userId).Select(e => new OwnerRunningTotals.Row
+        {
+            PartitionId = e.CurrencyId,
+            EntryId = e.EntryId,
+            PostingDate = e.PostingDate,
+            ValueChange = e.ValueChange
+        }), entryIds, ct);
     }
 
     public async Task<bool> HasAnyEntries(int userId, CancellationToken ct = default)
