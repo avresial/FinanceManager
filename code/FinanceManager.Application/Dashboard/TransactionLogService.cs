@@ -104,7 +104,8 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         if (Includes(TransactionKind.Dividend))
             foreach (var p in await dividends.GetHistory(userId, History(TransactionKind.Dividend), token))
                 rows.Add(new(new(TransactionKind.Dividend, p.Id, p.PaymentDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), p.Amount,
-                    $"Dividend {p.Ticker}", p.Currency, p.Ticker), new DividendTransactionLogItem(p)));
+                    $"Dividend {p.Ticker}", p.Currency, string.IsNullOrWhiteSpace(p.HoldingName) ? p.Ticker : p.HoldingName),
+                    new DividendTransactionLogItem(p)));
 
         return [.. rows.OrderByDescending(r => r.Summary.Date).ThenByDescending(r => r.Summary.EntryId).ThenBy(r => r.Summary.Kind)];
     }

@@ -25,7 +25,17 @@
             <MudText Typo="Typo.body1" Class="fm-tabular" Style="white-space: nowrap;" Color="@AmountSign.ColorFor(Payment.Amount)">
                 @CashReceived
             </MudText>
+            @if (!IsMobile)
+            {
+                <MudText Typo="Typo.caption" aria-hidden="true">&nbsp;</MudText>
+            }
         </MudStack>
+
+        @* Desktop: an empty column as wide as the trade row's Gain / loss, so the amount lines up with "Cash impact" and is not read as a balance. *@
+        @if (!IsMobile)
+        {
+            <div aria-hidden="true" style="flex-shrink: 0; min-width: 130px;"></div>
+        }
     </MudStack>
 </div>
 

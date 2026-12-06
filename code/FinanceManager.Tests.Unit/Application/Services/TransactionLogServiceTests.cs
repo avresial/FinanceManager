@@ -74,7 +74,26 @@ public class TransactionLogServiceTests
             new(TransactionKind.Cash, 1, _day, -11, "Bakery", "PLN", "Groceries"),
             new(TransactionKind.Bond, 1, _day, 2, "Treasury", "units", "Treasury"),
             new(TransactionKind.Investment, 1, _day, -15, "Sell 3 ABC", "GBX", "ABC"),
-            new(TransactionKind.Dividend, 1, _day, 4.5m, "Dividend DIV", "USD", "DIV")], rows);
+            new(TransactionKind.Dividend, 1, _day, 4.5m, "Dividend DIV", "USD", "Fund")], rows);
+    }
+
+    [Theory]
+    [InlineData("World Fund", "World Fund")]
+    [InlineData(" ", "DIV")]
+    public async Task DividendSummary_CaptionsTheHoldingName_FallingBackToTheTicker(string holdingName, string expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _dividends.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .ReturnsAsync([new DividendPaymentDto(1, 8, holdingName, "DIV", DateOnly.FromDateTime(_day), 1m, "USD", null)]);
+        _cash.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
+        _bonds.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
+        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
+
+        var page = await Service.GetItemsPage(_guestId, new(_day, _day.AddDays(1), Kinds: [TransactionKind.Dividend]), ct);
+        var summary = await Service.GetLastTransactions(_guestId, 1, ct);
+
+        Assert.IsType<DividendTransactionLogItem>(Assert.Single(page.Items));
+        Assert.Equal(("Dividend DIV", expected), (Assert.Single(summary).Description, summary[0].Subtitle));
     }
 
     [Theory]
