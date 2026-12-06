@@ -8,6 +8,28 @@ FinanceManager's quality priorities are financial correctness, isolation/securit
 
 This tree groups the documented quality scenarios; priorities are the architecture baseline's proposed ordering, not evidence of stakeholder approval or measured compliance.
 
+```mermaid
+mindmap
+  root((Quality))
+    Integrity & security
+      Q1 Owner isolation
+      Q2 Financial semantics
+      Q3 Safe startup & OAuth
+    Reliability & consistency
+      Q4 Recoverable snapshots
+      Q5 Write / cache consistency
+      Q6 Dependency outcomes
+      Q7 Partial-import integrity
+    Maintainability
+      Q8 Enforced boundaries
+    Performance & usability
+      Q9 Responsive reads
+      Q10 Accessibility
+    Operability
+      Q11 Health & recovery
+      Q12 Diagnosability
+```
+
 | Quality attribute | Refinement / scenario leaves |
 | --- | --- |
 | Integrity and security | Owner isolation (Q1), financial semantics (Q2), safe startup and OAuth validation (Q3) |
@@ -17,6 +39,31 @@ This tree groups the documented quality scenarios; priorities are the architectu
 | Operability | Health/recovery behavior (Q11), actionable and safe diagnostics (Q12) |
 
 ## 10.2 Quality scenarios
+
+```mermaid
+quadrantChart
+    title Scenario priority vs. evidence strength
+    x-axis Weak evidence --> Strong automated evidence
+    y-axis Medium priority --> Highest priority
+    quadrant-1 Guarded
+    quadrant-2 Gap - priority work
+    quadrant-3 Watch
+    quadrant-4 Covered, lower stakes
+    Q1 Isolation: [0.62, 0.95]
+    Q2 Financial: [0.75, 0.92]
+    Q3 Safe startup: [0.6, 0.88]
+    Q4 Snapshots: [0.8, 0.68]
+    Q5 Cache consistency: [0.66, 0.64]
+    Q6 Dependencies: [0.7, 0.6]
+    Q7 Import: [0.7, 0.56]
+    Q8 Boundaries: [0.85, 0.52]
+    Q9 Reads: [0.3, 0.2]
+    Q10 Accessibility: [0.2, 0.6]
+    Q11 Recovery: [0.35, 0.66]
+    Q12 Diagnostics: [0.55, 0.25]
+```
+
+Positions are a qualitative reading of the *Status and available evidence* column below (Required + dedicated tests = right; Proposed or operator-dependent = left), not a measurement.
 
 | ID / priority | Scenario: stimulus and environment | Expected response and measurement | Status and available evidence |
 | --- | --- | --- | --- |
@@ -34,6 +81,21 @@ This tree groups the documented quality scenarios; priorities are the architectu
 | Q12 / medium — diagnosability | API/provider/background processing fails | Correlatable ProblemDetails/log/trace/status information reaches authorized operators without secrets or tenant-bearing snapshot keys; recursive DB logging is prevented | **Required.** [Exception handler tests](../../code/FinanceManager.Tests.Unit/Api/Shared/Middleware/GlobalExceptionHandlerTests.cs), [logging tests](../../code/FinanceManager.Tests.Unit/Api/Features/Administration/Logging/DatabaseLoggerTests.cs), [Program filters](../../code/FinanceManager.Api/Program.cs). OTLP export and retention depend on host configuration |
 
 ## 10.3 Verification strategy and limits
+
+```mermaid
+flowchart TB
+    subgraph Pyramid["Test layers — what each proves"]
+        direction TB
+        E2E["🖥 Manual UI on guest account<br/>mobile + desktop screenshots"]
+        BEN["⏱ Benchmarks — SQLite, in-memory transport"]
+        INT["🔌 Integration — WebApplicationFactory<br/>InMemory · SQLite · Docker PostgreSQL"]
+        ARC["🏛 Architecture — ArchUnitNET on compiled IL"]
+        UNIT["🧪 Unit + bUnit — services, controllers, components"]
+    end
+    E2E --- BEN --- INT --- ARC --- UNIT
+    INT -. "≠ proof of" .-> SQL["SQL translation on production provider"]
+    BEN -. "≠ proof of" .-> P95["Production / browser P95"]
+```
 
 Use the [testing guide](quality/testing.md) for executable commands and current test layouts. Unit tests cover calculations, controllers/services and bUnit component behavior. WebApplicationFactory exercises HTTP middleware/auth and service composition, commonly with EF InMemory overrides. Dedicated SQLite repository tests add relational behavior checks; Docker/PostgreSQL timeout tests exercise a real network/provider mechanism when Docker is available. These scopes complement each other: InMemory does not prove SQL translation, SQLite is not PostgreSQL/SQL Server, and a skipped Docker test is not a passed database check.
 

@@ -1,0 +1,126 @@
+# Money flow and net worth
+
+[Architecture index](../README.md) · [Slices](README.md) · [8.1 Financial semantics](../08-crosscutting-concepts.md#81-domain-and-financial-semantics) · [Owner ledger](owner-ledger.md)
+
+**Answers:** where does the owner's money go, how much do they save, and what are they worth?
+
+## In one picture
+
+```mermaid
+flowchart LR
+    subgraph Reads["Owner readers (owner ledger slice)"]
+        POS["GetPositions / GetValueRange<br/>cash · bonds"]
+        LT["GetLabelTotals<br/>one grouped SUM per label"]
+        LE["GetLabeledEntries<br/>entries + label ids"]
+        RC["GetRecurringCandidates"]
+    end
+    SL["'Salary' label<br/>(looked up by name)"]
+    CAT["Spending-necessity classifications<br/>on shared labels (Investment, essential, want …)"]
+    POS --> NW["Net worth · assets · liabilities · balances"]
+    INV["Investment valuation<br/>(portfolio slice)"] --> NW
+    LT --> LV["Labels value card"]
+    LE --> SR["Savings rate"] & IR["Investment rate"] & ED["Expense distribution"] & ES["Essential spending"] & PAY["Paycheck estimator"]
+    SL --> SR & IR & PAY
+    CAT --> SR & ED & ES
+    TR[("Owner trades<br/>signed amount + fee")] --> IR
+    INV --> PAY
+    BV["Pooled bond value"] --> PAY
+    RC --> REC["Recurring payments"] --> FC["Cash-flow forecast"]
+    POS --> FC
+```
+
+## How it works
+
+### Net worth composition
+
+```mermaid
+flowchart LR
+    C["Σ cash per currency<br/>(native amounts)"] --> SUM(("+"))
+    B["Σ bond units × accrued price<br/>(native amounts)"] --> SUM
+    I["Investments valued in the<br/>requested currency (or USD fallback)"] --> SUM
+    SUM --> NW["Net worth, rounded to 2 dp"]
+```
+
+Cash and bond sums are added without FX conversion; only the investment part is converted. The per-day series walks the owner ledger once ([OwnerLedgerWalk](owner-ledger.md#read-path-positions-and-daily-series)) and prepares each bond's accrual history once per request.
+
+### Savings rate for one month
+
+```mermaid
+flowchart TB
+    E["All owned cash entries in the month<br/>(with their label ids, possibly none)"] --> CHK["Two independent checks per entry"]
+    CHK --> S{"Has the Salary label?"}
+    CHK --> O{"Outflow, and resolved classification<br/>is not Investment?"}
+    S -->|yes| FX
+    O -->|yes| FX{"Entry currency = requested?"}
+    S & O -->|"both no"| IGN["Ignored"]
+    FX -->|yes| ADD
+    FX -->|"no: posting-date FX"| RT{"Rate known?"}
+    RT -->|no| ERR["InvalidOperationException<br/>(no silent zero)"]
+    RT -->|yes| ADD["Add converted amount"]
+    ADD --> SAL["Salary += signed amount<br/>(if Salary)"]
+    ADD --> SP["Spending += |amount|<br/>(if the outflow check passed; a negative Salary entry<br/>not classified Investment counts in both)"]
+    SAL & SP --> R{"Salary = 0?"}
+    R -->|yes| NO["No rate for the month"]
+    R -->|no| RATE["Rate = (salary − spending) / salary<br/>may be negative"]
+```
+
+The resolved classification is the most frequent spending-necessity value across the entry's labels; a tie resolves to none, so such an outflow counts as spending ([FinancialLabelClassificationCatalog.cs](../../../code/FinanceManager.Domain/Labels/Entities/FinancialLabelClassificationCatalog.cs)).
+
+The investment rate uses the same Salary label for income, but its outflow side is signed trade amounts: buys add quantity × price + fee, sells subtract quantity × price and add the fee, each at trade-date FX. The paycheck estimator values pooled bond positions (in their own currency, no FX) plus pooled investments in the requested currency. Both it and the investment rate sum salary as stored, without FX.
+
+The dashboard's year-to-date figure weights rated months by salary and omits months without salary.
+
+### Cash-flow forecast
+
+```mermaid
+flowchart LR
+    H["Last 30 days of pooled cash<br/>(GetValueRange + OwnerLedgerWalk)"] --> HS["Historical series"]
+    HS -->|"last point"| CB["Current balance"]
+    RD["Recurring detector flows"] --> FL{"Muted, cancelled, or next<br/>date not after today?"}
+    FL -->|yes| DROP["Excluded"]
+    FL -->|no| EX["Expected occurrences up to the horizon<br/>at today's carried FX rate"]
+    CB --> FS["Forecast = current balance<br/>+ expected occurrences, for 30 / 60 / 90 days"]
+    EX --> FS
+    PLN["Summed cash treated as PLN, converted to the requested currency;<br/>no PLN rate in the window → error (unless PLN requested)"] -.-> HS & EX
+```
+
+## Rules that must hold
+
+| # | Rule | Where |
+| --- | --- | --- |
+| M1 | Net cash per currency counts as an asset above zero and as a liability below zero; there is no FX netting across currencies | [NetWorthService.cs](../../../code/FinanceManager.Application/MoneyFlow/NetWorth/NetWorthService.cs), [LiabilitiesService.cs](../../../code/FinanceManager.Application/MoneyFlow/NetWorth/LiabilitiesService.cs) |
+| M2 | Classifications come from the shared label catalog; entries carry label ids only | [SavingsRateService.cs](../../../code/FinanceManager.Application/MoneyFlow/SavingsRate/SavingsRateService.cs) |
+| M3 | Savings rate: no rate without salary; negative savings stay negative | savings-rate service |
+| M4 | Reads include entries through the UTC as-of instant; daily chart dates are bucket labels | [CurrencyBalanceService.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/CurrencyBalanceService.cs) |
+| M5 | Both read the owner's pooled cash regardless of former accounts: the forecast seeds from the full balance, recurring detection reads non-zero entries from the last 25 months | [CashFlowForecastService.cs](../../../code/FinanceManager.Application/MoneyFlow/CashFlowForecast/CashFlowForecastService.cs) |
+| M6 | Plan levels cap only the entry count (cash, bond and trades) | `UserPlanVerifier` |
+
+## Edge cases
+
+| Situation | Behaviour |
+| --- | --- |
+| Loan repayments without a recorded disbursement | Cash in that currency can go negative and shows as a liability |
+| Owner holds several cash currencies | Net worth adds them as native numbers; the forecast treats the sum as PLN ([R7](../11-risks-and-technical-debt.md)) |
+| No PLN → requested-currency rate for the forecast window | Forecast fails with an explicit error instead of a zero forecast |
+| Outgoing transfer to own savings or a broker | Counted as spending unless labelled with an Investment classification |
+| Labels on bonds or trades | Not used by spending analytics, which are cash-only |
+
+## Code map
+
+| Layer | Where |
+| --- | --- |
+| Components | `Features/MoneyFlow`, `Features/Dashboard` cards (savings rate, forecast, net worth) |
+| Api | `Features/MoneyFlow/Controllers` (assets, liabilities, forecast, spending, unconverted currencies, money flow) |
+| Application | `MoneyFlow/*` (NetWorth, Balances, Assets, SavingsRate, InvestmentRate, InvestmentPaycheck, Spending, LabelsValue, CashFlowForecast), `Labels` (recurring detection) |
+| Domain | `MoneyFlow/Entities`, `Labels` (classification catalog), `Transactions/Shared/OwnerLedgerWalk.cs` |
+| Infrastructure | cash transaction reader (`GetLabelTotals`, `GetLabeledEntries`, `GetRecurringCandidates`), cash/bond readers (`GetPositions`, `GetValueRange`) |
+
+## Tests that prove it
+
+- `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
+- `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
+- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringDetectionRulesTests`.
+
+## Detailed rules
+
+The money-flow services read the owner's cash through `ICashTransactionReader` instead of accounts: `GetLabelTotals` (one grouped SQL sum per label, for the labels value card), `GetLabeledEntries` (entries with their label ids, optionally filtered to outflows or one label, with an explicit `endInclusive` so no tick arithmetic is needed on PostgreSQL) and `GetRecurringCandidates` (non-zero entries with description, contractor and entry id). Savings rate, expense distribution and essential spending resolve classifications from the shared label catalog; the investment rate and the paycheck estimator's salary average select entries by the `Salary` label only (the investment rate takes its investment side from trades). Entries carry label ids only. Recurring-payment detection reads its candidates (non-zero entries from 25 months before the as-of date) once per call, and the cash-flow forecast seeds its balance by walking the whole pooled cash ledger with `OwnerLedgerWalk`; neither is limited to a former account. `RecurringTransactionEntryReference` carries only the entry id; the recurring drill-down loads its entries through `GET /api/transactions/cash?entryIds=…` (1 to 100 ids, owner-scoped, newest first), chunked by the client. `UserPlanVerifier` limits only the entry count (cash, bond and trades, each counted by the owner key in grouped SQL); plan levels no longer cap accounts, and the account endpoints have no cap. The administration total tracked money values each user's pooled cash and bond positions plus their pooled investments; the accounts-count metric is gone.

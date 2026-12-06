@@ -2,6 +2,25 @@
 
 [Architecture index](README.md)
 
+```mermaid
+flowchart LR
+    subgraph Sync["Request / response"]
+        R1["6.1 Snapshot refresh"]
+        R2["6.2 Valuation & price retrieval"]
+        R4["6.4 Login & token refresh"]
+        R5["6.5 MCP tool call"]
+        R6["6.6 Transaction history"]
+        R7["6.7 Welcome or Dashboard"]
+        R8["6.8 Guest sandbox"]
+        R9["6.9 FX rate resolution"]
+    end
+    subgraph Async["Background / push"]
+        R3["6.3 Cash import job"]
+        R10["6.10 AI insights & labels"]
+        R11["6.11 Price backfill"]
+    end
+```
+
 These sequences trace representative implementations. They omit framework internals and describe code paths, not measured latency or production execution. Feature request processing normally follows component → typed HTTP client → authenticated controller → application service/repository; some endpoints use repository contracts directly.
 
 ## 6.1 Rendered snapshot refresh
@@ -178,6 +197,25 @@ sequenceDiagram
 
 Evidence: [controller](../../code/FinanceManager.Api/Features/Transactions/Cash/Controllers/CashTransactionsController.cs), [channel](../../code/FinanceManager.Api/Features/Transactions/Cash/Services/CashImportJobChannel.cs), [worker](../../code/FinanceManager.Api/Features/Transactions/Cash/Services/CashImportBackgroundService.cs), [job store](../../code/FinanceManager.Api/Features/Transactions/Cash/Services/CashImportJobStore.cs), [hub](../../code/FinanceManager.Api/Features/Transactions/Cash/Hubs/CashImportHub.cs), [import service](../../code/FinanceManager.Application/Transactions/Import/CashImportService.cs), [browser tracker](../../code/FinanceManager.Components/Features/Transactions/Cash/Services/CurrencyImportJobTracker.cs).
 
+Job lifecycle held by [CashImportJobStore](../../code/FinanceManager.Api/Features/Transactions/Cash/Services/CashImportJobStore.cs):
+
+```mermaid
+stateDiagram-v2
+    [*] --> Queued : 202 Accepted
+    Queued --> Running : worker TrySetRunning
+    Running --> WaitingForResolution : actionable conflict found
+    WaitingForResolution --> Running : all decided, rows remain
+    WaitingForResolution --> Completed : all decided, all rows processed
+    Running --> Completed : finished, no open conflicts
+    Running --> CompletedWithConflicts : finished, conflicts open
+    WaitingForResolution --> CompletedWithConflicts : finished, conflicts open
+    Running --> Failed : exception
+    WaitingForResolution --> Failed : exception while rows remain
+    Completed --> [*] : dropped 5 h after last update
+    CompletedWithConflicts --> [*] : dropped 5 h after last update
+    Failed --> [*] : dropped 5 h after last update
+```
+
 The queue is bounded to 256 requests, uses one reader, and waits when full; `202` follows successful queue admission, not completed persistence. The worker publishes progress with a 200 ms throttling interval and a final update. Status polling complements events that can race group subscription. Store and queue are process-local; restart does not preserve queued jobs/status. The worker uses the host shutdown token, not the original HTTP request token. Shutdown cancellation exits processing; other exceptions mark the job failed and publish status. Import effects and job metadata have different persistence lifetimes.
 
 Cash imports start with `POST api/transactions/cash/import?currencyId=`: the job store records the owner and currency as the job scope at creation, the worker calls `ImportOwnerEntries` for the stored owner and currency, and status, hub join and conflict decisions are authorized by the owner alone. A decision on an owner job only adds the reviewed incoming row (picking the existing side is a skip and never deletes a row); the plan limit is rechecked per approved addition, and a decision that cannot be saved is reopened so it can be retried while earlier decisions stay resolved. Owner bond imports are synchronous and return their conflicts directly.
@@ -260,6 +298,32 @@ When `McpOAuth:Enabled` is false, the MCP endpoint/discovery mappings return 404
 
 The Transactions page loads currency and label choices independently of the first page of events. The first page runs through the snapshot workflow of [6.1](#61-rendered-snapshot-refresh): a stored page of the same filters paints at once, the fresh request always runs, and Load more waits until a refresh succeeds. Changing the date range, kind, currency, direction, label or search cancels the old request and resets the cursor. Later pages append to the existing day groups. The feed gets owner identity from the authenticated request and reads events by persisted owner. A successful mutation reloads the active selection from the first page. Every row edits and deletes through the owner routes of its kind, so linked and unlinked rows behave alike.
 
+```mermaid
+sequenceDiagram
+    participant P as TransactionsPage
+    participant HC as Typed HTTP client
+    participant C as TransactionLogController
+    participant S as TransactionLogService
+    participant R as Cash · bond · investment · dividend readers (one scoped DbContext)
+    participant PR as InvestmentTransactionPriceRecoveryService
+    P->>HC: range, kinds, currencies, direction, labels, search, cursor?
+    HC->>C: GET TransactionLog/ItemsPage/{userId}
+    C->>C: owner from principal must equal userId, else 403
+    C->>S: GetItemsPage(owner, query)
+    loop each selected stream, sequentially
+        S->>R: read pageSize + 1 rows after cursor
+    end
+    S->>S: merge by (time desc, entry id, kind) and build next cursor
+    S->>R: BalanceAfter / PositionAfter for returned cash and bond rows
+    S-->>C: page
+    opt page contains trades
+        C->>PR: RecoverMissingPricesAsync(page trades)
+        PR->>PR: skip priced trades, fetch only unpriced ones
+    end
+    C-->>HC: items + (cursorDate, cursorKind, cursorEntryId)
+    HC-->>P: append to day groups
+```
+
 The page writes as well as reads. The Add button opens one dialog with a cash, bond, investment or dividend toggle, which hosts the entry forms (the owner comes from the principal) and calls `api/transactions/cash`, `bonds`, `investment`, or `api/dividends` (through `OwnerDividendsController`, reusing the shared dividend form from the Assets dividend card). Cash and bond saves announce the change through `TransactionDataSynchronizationService`, which reloads the list; the investment and dividend forms do not, so the dialog raises `OnSaved` and the page publishes `NotifyTransactionsChangedAsync()` (its own subscriber then reloads the list once and the menu refreshes its Assets and Liabilities flags). The cash, bond and investment import wizards publish it as well once entries are committed (a bond import with imported rows, accepted conflicts, a finished cash or investment job with imported rows, including accepted investment conflicts). `?dialog=add-entry` opens the dialog on arrival, and an accompanying `?kind=` (`cash`, `bond`, `investment` or `dividend`) picks its starting tab; both are removed from the URL once the dialog closes. Import opens the cash, bond or investment wizard on `/Transactions/Import/{kind}`: a cash import first picks the currency and then follows the asynchronous job flow of 6.3, and a bond import posts all rows (any mix of bond definitions) to `bonds/import` and re-submits the rows of each accepted conflict key to `bonds/import/resolve`. Investment import posts mapped buys and sells to `investment/import`, polls owner-scoped job status, and submits the selected surplus row numbers for review. Export is a dialog rather than a page because it starts from the page's own range and filters; it downloads one currency's cash entries or one bond's entries. For each selection it reads `cash/export/range` or `bonds/export/range`, shows that available range, bounds and trims its dates to it, and offers Export all for the whole range; a selection without entries disables both exports.
 
 ## 6.7 First run: Welcome or Dashboard
@@ -267,3 +331,133 @@ The page writes as well as reads. The Add button opens one dialog with a cash, b
 `Home` (`/`) decides what a signed-in user sees. It reads `NavMenuStateCacheService`, which holds `HasTransactions` (whether the owner has recorded any cash, bond, investment or dividend entry, from the short-circuiting `GET api/TransactionLog/Exists/{userId}`) next to the Assets and Liabilities link flags. A cached `HasTransactions == true` renders the Dashboard without a request. Anything else, a missing entry or a cached `false`, refreshes the cache first, so the first transaction a new user adds shows the Dashboard on the next visit. A failed check shows a retry alert rather than guessing.
 
 A user without transactions gets `WelcomePage`: three tiles (cash, bond, investment) that open `/Transactions?dialog=add-entry&kind=…`, and an Import CSV button each on the cash and bond tiles that open `/Transactions/Import/cash` and `/Transactions/Import/bond`. The navigation menu has no Accounts section; the Assets link is shown while the user holds assets or has recorded dividends.
+
+## 6.8 Guest login and sandbox lifecycle
+
+```mermaid
+sequenceDiagram
+    participant B as Browser ("Check out demo")
+    participant L as LoginController
+    participant G as GuestLoginService
+    participant St as GuestSessionStore (process memory)
+    participant Seed as GuestAccountSeeder
+    participant Db as Per-guest InMemory AppDbContext
+    participant Cl as GuestSessionCleanupService
+    B->>L: POST login (guest)
+    L->>G: LoginAsGuest()
+    G->>St: CreateSession() → negative guest user id
+    G->>Seed: SeedForGuest(id) in a fresh scope pinned to the guest
+    Seed->>Db: Cash stream, bonds, trades, quotes
+    alt Seeding fails
+        G->>St: Remove(id)
+        G-->>L: failure (no half-seeded sandbox)
+    else Seeded
+        G-->>L: JWT with guest claim (no refresh token)
+        L-->>B: Access token
+    end
+    loop every 5 minutes
+        Cl->>St: GetExpired(1 hour TTL)
+        Cl->>Db: Drop expired sandboxes
+    end
+```
+
+Evidence: [GuestLoginService](../../code/FinanceManager.Api/Features/Identity/Guest/GuestLoginService.cs), [GuestSessionCleanupService](../../code/FinanceManager.Api/Features/Identity/Guest/GuestSessionCleanupService.cs). Guest data never reaches the relational database, the shared label-setter queue or user deletion; sandboxes are lost on process restart.
+
+## 6.9 FX rate resolution
+
+Point lookup (one date). Each resolution carries a **result** (Success · NotYetPublished · NotFound/failure) and a separate **provenance** source.
+
+```mermaid
+flowchart TB
+    REQ["CurrencyExchangeService<br/>rate(from → to, date)"] --> SAME{"Same currency?"}
+    SAME -->|yes| ONE["Success 1 · SameCurrency"]
+    SAME -->|no| C1
+    subgraph Chain["ICurrencyExchangeRateSource decorators (direct pair)"]
+        C1["CachedCurrencyExchangeRateSource<br/>reuses exact successes; point lookups<br/>also reuse cached misses (15 min)<br/>hit keeps original source"] -->|not reusable| C2["StoredCurrencyExchangeRateSource<br/>ExchangeRates (direct or inverse) → Stored"]
+        C2 -->|missing dates| C3["CurrencyExchangeRateProviderSource"]
+        C3 --> N["NBP (PLN pairs)"] -->|no usable rate| E["ECB (EUR & crosses)"] -->|no usable rate| F["Fawaz currency API<br/>(≥ 2024-03-02)"]
+        C3 -. "provider successes persisted" .-> C2
+    end
+    C1 --> OK{"Direct result Success<br/>or NotYetPublished?"}
+    OK -->|yes| RES["Return as is<br/>(NotYetPublished carries retry time,<br/>provenance Unavailable)"]
+    OK -->|"no, and from or to is USD"| DF["Return direct failure"]
+    OK -->|"no, neither is USD"| USD["from → USD, then USD → to<br/>Success · DerivedViaUsd"]
+    USD -->|"a leg fails"| UN["Combined failure result<br/>provenance Unavailable"]
+```
+
+Evidence: [Currencies registration](../../code/FinanceManager.Application/Currencies/Registration.cs), [CurrencyExchangeService](../../code/FinanceManager.Application/Currencies/ExchangeRates/CurrencyExchangeService.cs), [provider order](../../code/FinanceManager.Infrastructure/ServiceCollectionExtension.cs). Daily FX *series* for price conversion use a separate Alpha Vantage → Twelve Data `FallbackFxDailySource`.
+
+## 6.10 AI insights and automatic labelling
+
+```mermaid
+sequenceDiagram
+    participant TI as Login / insights API
+    participant IC as Insights channel
+    participant IW as InsightsGenerationBackgroundService
+    participant LC as Label-setter channel
+    participant LW as LabelSetterBackgroundService
+    participant AI as FallbackChatClient
+    participant P as Configured providers (ordered fallback entries)
+    participant DB as Repositories
+    participant TL as Cash create / startup scan
+    participant PT as LabelSetterProgressTracker
+    participant H as Admin-only progress hub group
+    TI->>IC: queue user id
+    IC-->>IW: user id
+    IW->>DB: latest insight still fresh?
+    alt fresh
+        IW-->>IW: skip
+    else stale
+        IW->>AI: generate 5 insights (bounded, label-free cash/bond rows)
+        AI->>P: try entries in configured order
+        P-->>AI: first non-empty response
+        AI-->>IW: insights
+        IW->>DB: AddRange(insights)
+    end
+    TL->>LC: queue (user id, entry ids)
+    LC-->>LW: job (guests and id 0 skipped)
+    LW->>DB: GetByIds(owner, ids)
+    LW->>AI: suggest labels
+    LW->>DB: AddLabels(owner) + bust cache tags
+    LW->>PT: report progress per user
+    PT->>H: /hubs/label-setter-progress (Admin subscribers)
+```
+
+AI output is generated, not calculated; callers treat an exhausted fallback chain as an error or empty result ([integrations](concepts/integrations.md#reliability-and-failure-behavior)).
+
+## 6.11 Weekly price backfill
+
+```mermaid
+sequenceDiagram
+    participant GH as GitHub Actions (Sat 06:00 UTC)
+    participant API as PriceBackfillController
+    participant Ch as Price backfill channel
+    participant W as PriceBackfillBackgroundService
+    participant Bf as InvestmentPriceBackfillService
+    participant Ing as InvestmentPriceProvider
+    participant Qi as PriceQuoteIngestionService
+    participant Prov as Market providers
+    GH->>API: POST api/PriceBackfill + X-Maintenance-Key (retries wake the idle app)
+    API->>API: Rate limit
+    alt no maintenance key configured anywhere
+        API-->>GH: 404 (route looks absent)
+    else key missing or matches neither stored hash nor configured break-glass key
+        API-->>GH: 401
+    else valid
+        API->>Ch: TryQueueJob(start, end) — capacity 1, DropWrite
+        API-->>GH: 202 {start, end, queued}
+        Note over API,Ch: DropWrite reports success even when a full channel discards the request, so queued=true does not guarantee a new run
+    end
+    Ch-->>W: run (start = end − 7 days)
+    W->>Bf: BackfillAsync(start, end)
+    Bf->>Bf: distinct traded listing ids
+    loop each traded listing
+        Bf->>Ing: EnsureQuotesAsync(listing, start, end)
+        Ing->>Qi: FetchAndStoreAsync (when quotes are missing)
+        Qi->>Prov: daily series by symbol priority
+        Prov-->>Qi: closing prices
+        Qi->>Qi: normalize + upsert PriceQuotes
+    end
+```
+
+The schedule lives in [weekly-price-backfill.yml](../../.github/workflows/weekly-price-backfill.yml) because the free-tier App Service unloads when idle; an in-process timer cannot be trusted to fire. See the [maintenance skill](../../.claude/skills/fm-maintenance/SKILL.md).
