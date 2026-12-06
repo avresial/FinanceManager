@@ -115,6 +115,28 @@ public sealed class TransactionLogToolbarTests
         Assert.Equal(["Out"], SelectedDirections(cut));
     }
 
+    [Theory]
+    [InlineData(TransactionFlow.In, "In: money in, bond units added, investment sales")]
+    [InlineData(TransactionFlow.Out, "Out: money out, bond units removed, investment purchases")]
+    public async Task PickedDirection_SpellsOutItsMeaningWithoutHover(TransactionFlow direction, string expected)
+    {
+        await using var context = CreateContext();
+
+        var cut = RenderToolbar(context, new([], [], direction), _ => { });
+
+        Assert.Equal(expected, cut.Find("[data-testid='transactions-direction-hint']").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task AllDirections_ShowNoDirectionHint()
+    {
+        await using var context = CreateContext();
+
+        var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { });
+
+        Assert.Empty(cut.FindAll("[data-testid='transactions-direction-hint']"));
+    }
+
     [Fact]
     public async Task PickingADirection_RaisesFilterChangedWithIt_AndKeepsKindsAndCurrencies()
     {

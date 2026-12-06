@@ -80,6 +80,12 @@
         }
     </div>
 
+    @* The item tooltips need a hover, so a picked direction also spells out its meaning per kind for touch screens. *@
+    @if (DirectionHint is string directionHint)
+    {
+        <MudText Typo="Typo.caption" Class="fm-muted d-block pt-1" data-testid="transactions-direction-hint">@directionHint</MudText>
+    }
+
     <MudCollapse Expanded="_isSearchExpanded">
         <div id="@_searchPanelId" class="pt-2">
             <MudTextField @ref="_searchField" T="string" Value="SearchText" ValueChanged="OnSearchChanged"

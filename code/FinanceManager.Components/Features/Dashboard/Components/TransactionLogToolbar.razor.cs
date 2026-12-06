@@ -134,6 +134,12 @@ public partial class TransactionLogToolbar : ComponentBase
 
     private static string DirectionKey(TransactionFlow? direction) => direction?.ToString() ?? "All";
 
+    /// <summary>What the picked direction includes, e.g. "Out: money out, bond units removed, investment purchases"; null for All.</summary>
+    private string? DirectionHint => Filter.Direction is TransactionFlow direction
+        && _directionOptions.First(option => option.Direction == direction).Hint is var hint
+            ? $"{direction}: {char.ToLowerInvariant(hint[0])}{hint[1..]}"
+            : null;
+
     private Task OnDirectionChanged(string? key)
     {
         // MudToggleGroup reports null when the selected item is clicked again; that keeps the current direction.
