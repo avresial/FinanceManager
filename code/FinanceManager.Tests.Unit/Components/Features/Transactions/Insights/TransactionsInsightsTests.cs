@@ -11,6 +11,7 @@ using FinanceManager.Domain.Dashboard.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 
@@ -122,8 +123,11 @@ public sealed class TransactionsInsightsTests
         cut.WaitForAssertion(() => Assert.Equal("+4.00 PLN", cut.Find("[data-testid='range-change-amount']").TextContent.Trim()));
         release.SetResult();
         cut.WaitForAssertion(() => Assert.Equal("+10.00 PLN", cut.Find("[data-testid='range-change-amount']").TextContent.Trim()));
-        var stored = Assert.IsType<RangeChangeSnapshot>(backend.Snapshots.Stored["transactions-range-change:v1:7"]);
-        Assert.Equal(10m, Assert.Single(stored.Lines).Net);
+        cut.WaitForAssertion(() =>
+        {
+            var stored = Assert.IsType<RangeChangeSnapshot>(backend.Snapshots.Stored["transactions-range-change:v1:7"]);
+            Assert.Equal(10m, Assert.Single(stored.Lines).Net);
+        });
     }
 
     [Fact]
@@ -209,7 +213,7 @@ public sealed class TransactionsInsightsTests
 
     private sealed class SnapshotStore : ISnapshotService
     {
-        public Dictionary<string, SnapshotBase> Stored { get; } = [];
+        public ConcurrentDictionary<string, SnapshotBase> Stored { get; } = [];
 
         public Task<T?> GetAsync<T>(string key) where T : SnapshotBase => Task.FromResult(Stored.GetValueOrDefault(key) as T);
 
@@ -221,7 +225,7 @@ public sealed class TransactionsInsightsTests
 
         public Task RemoveAsync(string key)
         {
-            Stored.Remove(key);
+            Stored.TryRemove(key, out _);
             return Task.CompletedTask;
         }
     }
