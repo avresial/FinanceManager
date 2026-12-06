@@ -135,6 +135,19 @@ public class TransactionLogServiceTests
     }
 
     [Fact]
+    public async Task GetLabelNames_MergesTheStreams_TrimmedDistinctIgnoringCaseAndSorted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sequence = new MockSequence();
+        _cash.InSequence(sequence).Setup(r => r.GetLabelNames(_guestId, ct)).ReturnsAsync(["Rent", "groceries", " "]);
+        _bonds.InSequence(sequence).Setup(r => r.GetLabelNames(_guestId, ct)).ReturnsAsync(["Groceries"]);
+        _trades.InSequence(sequence).Setup(r => r.GetLabelNamesByUser(_guestId, ct)).ReturnsAsync([" Long term ", "RENT"]);
+
+        Assert.Equal(["groceries", "Long term", "Rent"], await Service.GetLabelNames(_guestId, ct));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Service.GetLabelNames(0, ct));
+    }
+
+    [Fact]
     public async Task FilteredCursorWalkReadsEveryPageOnce()
     {
         var ct = TestContext.Current.CancellationToken;

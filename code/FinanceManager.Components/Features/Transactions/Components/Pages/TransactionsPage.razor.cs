@@ -1,6 +1,5 @@
 using FinanceManager.Components.Features.Dashboard.Components;
 using FinanceManager.Components.Features.Dashboard.Models;
-using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Portfolio.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
@@ -97,7 +96,6 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     [Inject] public required ILogger<TransactionsPage> Logger { get; set; }
     [Inject] public required TransactionLogHttpClient TransactionLogHttpClient { get; set; }
-    [Inject] public required FinancialLabelHttpClient FinancialLabelHttpClient { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
     [Inject] public required BondDetailsHttpClient BondDetailsHttpClient { get; set; }
@@ -141,7 +139,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _userId = user?.UserId;
         // The currency and label lists only feed the filter options, so they must not delay (or fail) the first page.
         var currenciesTask = LoadCurrenciesAsync(user?.UserId);
-        var labelsTask = LoadLabelsAsync();
+        var labelsTask = LoadLabelsAsync(user?.UserId);
         await LoadAsync(reset: true);
         await Task.WhenAll(currenciesTask, labelsTask);
     }
@@ -180,8 +178,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private void OnTransactionsChanged() => _ = InvokeAsync(ReloadAsync);
 
-    // A save or delete can add the first or remove the last transaction of a currency, so the filter options reload with the list.
-    private Task ReloadAsync() => _disposed ? Task.CompletedTask : Task.WhenAll(LoadAsync(reset: true), LoadCurrenciesAsync(_userId));
+    // A save or delete can add the first or remove the last transaction of a currency or label, so the filter options reload with the list.
+    private Task ReloadAsync() => _disposed ? Task.CompletedTask : Task.WhenAll(LoadAsync(reset: true), LoadCurrenciesAsync(_userId), LoadLabelsAsync(_userId));
 
     private Task OnRangeChanged(string range)
     {
@@ -228,16 +226,15 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
     }
 
-    // The label filter offers the label catalog, the same list the add and edit dialogs pick from.
-    private async Task LoadLabelsAsync()
+    // The label filter offers only the labels on the user's own entries: the label catalog is shared by every user.
+    private async Task LoadLabelsAsync(int? userId)
     {
+        if (userId is not int id) return;
         try
         {
-            var count = await FinancialLabelHttpClient.GetCount();
-            var labels = count > 0 ? await FinancialLabelHttpClient.Get(0, count) : [];
+            var labels = await TransactionLogHttpClient.GetLabelNames(id);
             if (_disposed) return;
-            _labels = [.. labels.Select(label => label.Name).Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+            _labels = labels;
             StateHasChanged();
         }
         catch (Exception ex)

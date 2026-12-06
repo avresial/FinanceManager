@@ -91,6 +91,8 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
 
     public Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default) => throw new NotSupportedException();
 
+    public Task<IReadOnlyList<string>> GetLabelNames(int userId, CancellationToken ct = default) => throw new NotSupportedException();
+
     Task<IReadOnlyList<CashLogEntry>> ICashTransactionReader.GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct) =>
         throw new NotSupportedException();
 

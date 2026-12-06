@@ -79,6 +79,13 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         return await context.Bonds.AsNoTracking().Where(b => bondIds.Contains(b.Id)).Select(b => b.Currency.ShortName).Distinct().ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<string>> GetLabelNames(int userId, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        return await context.BondEntries.AsNoTracking().Where(e => e.UserId == userId)
+            .SelectMany(e => e.Labels).Select(l => l.Name).Distinct().ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<OwnerLedgerPosition>> GetPositions(int userId, DateTime asOf, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);

@@ -132,6 +132,19 @@ public class TransactionLogHttpClientTests
     }
 
     [Fact]
+    public async Task GetLabelNames_ReadsTheOwnersLabelsEndpoint()
+    {
+        using var handler = new StubHandler(request =>
+        {
+            Assert.Equal("/api/TransactionLog/Labels/7", request.RequestUri!.AbsolutePath);
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new List<string> { "Groceries" }) };
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+
+        Assert.Equal(["Groceries"], await new TransactionLogHttpClient(http).GetLabelNames(7, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task GetItemsPage_WithoutFilters_OmitsFilterParameters()
     {
         string? rawQuery = null;

@@ -112,6 +112,9 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
     public async Task<IReadOnlyList<string>> GetCurrenciesByUser(long userId, CancellationToken ct = default) =>
         await OwnedTrades(userId, null, null).Select(x => x.Currency).Distinct().ToListAsync(ct);
 
+    public async Task<IReadOnlyList<string>> GetLabelNamesByUser(long userId, CancellationToken ct = default) =>
+        await OwnedTrades(userId, null, null).SelectMany(x => x.Labels).Select(l => l.Name).Distinct().ToListAsync(ct);
+
     public async Task<InvestmentTransaction> Add(InvestmentTransaction transaction, CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;

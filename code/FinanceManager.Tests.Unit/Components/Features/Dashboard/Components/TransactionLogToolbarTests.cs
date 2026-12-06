@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Services;
+using System.Globalization;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components;
 
@@ -268,7 +269,27 @@ public sealed class TransactionLogToolbarTests
     }
 
     [Fact]
-    public async Task ALabelSelectedFromTheUrl_IsListed_EvenWhenTheCatalogLacksIt()
+    public async Task LabelOptions_SortByTheCurrentCulture()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
+        try
+        {
+            await using var context = CreateContext();
+            var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { }, labels: ["Zakupy", "Śniadanie", "Rachunki", "Tankowanie"]);
+
+            cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
+            Assert.Equal(["Rachunki", "Śniadanie", "Tankowanie", "Zakupy"], LabelOptionTexts(cut));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Fact]
+    public async Task ALabelSelectedFromTheUrl_IsListed_EvenWhenNoEntryCarriesIt()
     {
         await using var context = CreateContext();
 

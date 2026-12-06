@@ -308,6 +308,25 @@ public class TransactionLogControllerTests
     }
 
     [Fact]
+    public async Task Labels_ReturnsTheOwnersLabelNames()
+    {
+        _transactionLogService.Setup(x => x.GetLabelNames(_testUserId, TestContext.Current.CancellationToken)).ReturnsAsync(["Groceries", "Rent"]);
+
+        var result = await _controller.Labels(_testUserId, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["Groceries", "Rent"], Assert.IsType<List<string>>(Assert.IsType<OkObjectResult>(result).Value));
+    }
+
+    [Fact]
+    public async Task Labels_ForOtherUser_IsForbiddenWithoutCallingTheService()
+    {
+        var result = await _controller.Labels(_testUserId + 1, TestContext.Current.CancellationToken);
+
+        Assert.IsType<ForbidResult>(result);
+        _transactionLogService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task Currencies_ForOtherUser_DoesNotCallService()
     {
         Assert.IsType<ForbidResult>(await _controller.Currencies(_testUserId + 1, TestContext.Current.CancellationToken));

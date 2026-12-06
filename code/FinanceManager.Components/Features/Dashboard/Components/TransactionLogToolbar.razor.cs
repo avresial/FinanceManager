@@ -4,6 +4,7 @@ using FinanceManager.Domain.Dashboard.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
+using System.Globalization;
 
 namespace FinanceManager.Components.Features.Dashboard.Components;
 
@@ -128,13 +129,16 @@ public partial class TransactionLogToolbar : ComponentBase
 
     private MudMenu? _labelMenu;
 
-    /// <summary>The label names offered by the label filter: the user's label catalog, not only the labels of the loaded rows.</summary>
+    /// <summary>The label names offered by the label filter: every label on the user's own entries, not only on the loaded rows.</summary>
     [Parameter] public IReadOnlyList<string> Labels { get; set; } = [];
 
-    // A label selected from the URL stays listed (and can be cleared) even when the catalog does not have it.
-    private IReadOnlyList<string> LabelOptions =>
-        [.. Labels.Concat(Filter.Labels).Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+    private IReadOnlyList<string> LabelOptions { get; set; } = [];
+
+    // A label selected from the URL stays listed (so it can be unticked) even when none of the user's entries carries it.
+    // Sorted by the current culture, so a Polish "Śniadanie" sits among the S names instead of after every Z.
+    protected override void OnParametersSet() =>
+        LabelOptions = [.. Labels.Concat(Filter.Labels).Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Create(CultureInfo.CurrentCulture, ignoreCase: true))];
 
     private string LabelButtonText => Filter.Labels.Count switch
     {

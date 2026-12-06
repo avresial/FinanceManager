@@ -64,6 +64,19 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         return Ok(await transactionLogService.GetCurrencies(ownerId, cancellationToken));
     }
 
+    /// <summary>The label names in use on the user's own cash, bond and trade entries, for the label filter options.</summary>
+    [HttpGet("Labels/{userId:int}")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<string>))]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> Labels(int userId, CancellationToken cancellationToken = default)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
+            return Forbid();
+
+        return Ok(await transactionLogService.GetLabelNames(ownerId, cancellationToken));
+    }
+
     /// <summary>
     /// One page of the user's typed transactions, newest first. Repeated <c>labels</c> keep the entries carrying any of
     /// those label names (case-insensitive); <c>search</c> also matches label names. Missing unit prices of the

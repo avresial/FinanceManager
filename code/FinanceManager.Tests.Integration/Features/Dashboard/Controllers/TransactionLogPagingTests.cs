@@ -301,6 +301,34 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
         Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
     }
 
+    [Fact]
+    public async Task Labels_ListsTheNamesOnTheOwnersEntriesOfEveryKind_OnlyOnceIgnoringCase()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedLabelsAsync(ct);
+        var db = _database!.Context;
+        // A catalog label nobody uses, and labels only user 999 carries (cash, bond, trade), are never offered to 641.
+        var unused = new FinancialLabel { Name = "Unused" };
+        var theirs = new FinancialLabel { Name = "Their secret" };
+        db.FinancialLabels.AddRange(unused, theirs);
+        (await db.CurrencyEntries.SingleAsync(e => e.EntryId == 99, ct)).Labels.Add(theirs);
+        (await db.InvestmentTransactions.SingleAsync(t => t.EntryId == 97, ct)).Labels.Add(theirs);
+        (await db.BondEntries.SingleAsync(e => e.EntryId == 98, ct)).Labels.Add(new FinancialLabel { Name = "Their bond label" });
+        // A label only on a bond and one only on a trade prove those streams are read.
+        (await db.BondEntries.SingleAsync(e => e.EntryId == 1, ct)).Labels.Add(new FinancialLabel { Name = "Bond only" });
+        var tradeOnly = new FinancialLabel { Name = "Trade only" };
+        db.FinancialLabels.Add(tradeOnly);
+        (await db.InvestmentTransactions.SingleAsync(t => t.EntryId == 1, ct)).Labels.Add(tradeOnly);
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+
+        // "Groceries" (cash and trades) and "groceries" (bond 2) are one option.
+        var names = await new TransactionLogHttpClient(Client).GetLabelNames(641, ct);
+
+        Assert.Equal(["Bond only", "Groceries", "Rent", "Trade only"], names);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.GetAsync("api/TransactionLog/Labels/999", ct)).StatusCode);
+    }
+
     // On top of SeedHistoryAsync: the shared catalog label "Groceries" sits on owner 641's cash 1 and 3 and trade 2 and on
     // user 999's cash and trade; "Rent" on cash 2. A bond entry owns its label rows, so bond 2 and user 999's bond get their own.
     private async Task<DateTime> SeedLabelsAsync(CancellationToken ct)

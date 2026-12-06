@@ -78,6 +78,13 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         return await context.Currencies.AsNoTracking().Where(c => currencyIds.Contains(c.Id)).Select(c => c.ShortName).Distinct().ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<string>> GetLabelNames(int userId, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        return await context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId)
+            .SelectMany(e => e.Labels).Select(l => l.Name).Distinct().ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<OwnerLedgerPosition>> GetPositions(int userId, DateTime asOf, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);

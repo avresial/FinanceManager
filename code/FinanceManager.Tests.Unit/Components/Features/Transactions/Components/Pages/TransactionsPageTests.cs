@@ -920,20 +920,31 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task OffersTheLabelCatalog_SortedAndDistinct_AsLabelOptions()
+    public async Task OffersTheLabelsOfTheUsersOwnEntries_NotTheSharedCatalog()
     {
-        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
-        var forms = RecordingHttpHandler.ForEntryForms(labels:
-        [
-            new FinancialLabel { Id = 1, Name = "Rent" }, new FinancialLabel { Id = 2, Name = "groceries" }, new FinancialLabel { Id = 3, Name = "Groceries" }
-        ]);
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)), labels: ["Groceries", "Rent"]);
+        var forms = RecordingHttpHandler.ForEntryForms(labels: [new FinancialLabel { Id = 9, Name = "Someone else's label" }]);
         await using var context = CreateContext(handler, formsHandler: forms);
 
         var cut = context.Render<TransactionsPage>();
 
-        cut.WaitForAssertion(() => Assert.Equal(["groceries", "Rent"], cut.FindComponent<TransactionLogToolbar>().Instance.Labels));
+        cut.WaitForAssertion(() => Assert.Equal(["Groceries", "Rent"], cut.FindComponent<TransactionLogToolbar>().Instance.Labels));
+        Assert.Equal("/api/TransactionLog/Labels/7", Assert.Single(handler.LabelRequests).AbsolutePath);
         Assert.NotEmpty(cut.FindAll("[data-testid='transactions-label-filter']"));
-        Assert.DoesNotContain(handler.Requests, request => request.AbsolutePath.Contains("FinancialLabel"));
+        Assert.DoesNotContain(forms.Requests, request => request.PathAndQuery.Contains("FinancialLabel"));
+    }
+
+    [Fact]
+    public async Task FailingToLoadLabels_StillLoadsTheTransactions_AndHidesTheLabelFilter()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        Assert.Empty(cut.FindComponent<TransactionLogToolbar>().Instance.Labels);
+        Assert.Empty(cut.FindAll("[data-testid='transactions-label-filter']"));
     }
 
     [Fact]
@@ -1030,10 +1041,21 @@ public sealed class TransactionsPageTests
 
     // Feed requests go to `respond`; the currency-options request is answered from `currencies` (unavailable when null)
     // and recorded apart, so request counts and indexes only ever describe the feed.
-    private sealed class PageHandler(Func<int, Uri, Task<HttpResponseMessage>> respond, IReadOnlyList<string>? currencies = null, bool ownerHasTransactions = true) : HttpMessageHandler
+    private sealed class PageHandler(Func<int, Uri, Task<HttpResponseMessage>> respond, IReadOnlyList<string>? currencies = null, bool ownerHasTransactions = true,
+        IReadOnlyList<string>? labels = null) : HttpMessageHandler
     {
         private readonly List<Uri> _requests = [];
         private readonly List<Uri> _currencyRequests = [];
+        private readonly List<Uri> _labelRequests = [];
+
+        public IReadOnlyList<Uri> LabelRequests
+        {
+            get
+            {
+                lock (_requests)
+                    return [.. _labelRequests];
+            }
+        }
 
         public IReadOnlyList<Uri> CurrencyRequests
         {
@@ -1066,6 +1088,13 @@ public sealed class TransactionsPageTests
                     return Task.FromResult(currencies is null
                         ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                         : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(currencies) });
+                }
+                if (request.RequestUri!.AbsolutePath.Contains("/TransactionLog/Labels/", StringComparison.Ordinal))
+                {
+                    _labelRequests.Add(request.RequestUri);
+                    return Task.FromResult(labels is null
+                        ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                        : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(labels) });
                 }
                 _requests.Add(request.RequestUri!);
                 count = _requests.Count;
