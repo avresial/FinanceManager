@@ -98,6 +98,23 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         return new OwnerLedgerRange(opening, points);
     }
 
+    public async Task<IReadOnlyDictionary<long, decimal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        var ids = entryIds.Distinct().ToArray();
+        if (ids.Length == 0) return new Dictionary<long, decimal>();
+
+        // One correlated sum per requested entry (a page at most), served by the (UserId, BondDetailsId, PostingDate, EntryId) index.
+        return await OwnerEntries(userId).Where(e => ids.Contains(e.EntryId))
+            .Select(e => new
+            {
+                e.EntryId,
+                Position = context.BondEntries.Where(o => o.UserId == userId && o.BondDetailsId == e.BondDetailsId &&
+                    (o.PostingDate < e.PostingDate || o.PostingDate == e.PostingDate && o.EntryId <= e.EntryId)).Sum(o => o.ValueChange)
+            })
+            .ToDictionaryAsync(x => x.EntryId, x => x.Position, ct);
+    }
+
     public async Task<bool> HasAnyEntries(int userId, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
