@@ -20,6 +20,7 @@ public partial class TransactionLogRow : ComponentBase
     {
         TransactionKind.Investment => Icons.Material.Filled.ShowChart,
         TransactionKind.Bond => Icons.Material.Filled.Savings,
+        TransactionKind.Dividend => Icons.Material.Filled.Payments,
         _ => Icons.Material.Filled.AccountBalanceWallet,
     };
 }

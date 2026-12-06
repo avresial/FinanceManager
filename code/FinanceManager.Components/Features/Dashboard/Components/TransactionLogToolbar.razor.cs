@@ -18,6 +18,7 @@ public partial class TransactionLogToolbar : ComponentBase
         (TransactionKind.Cash, "Cash"),
         (TransactionKind.Bond, "Bonds"),
         (TransactionKind.Investment, "Investments"),
+        (TransactionKind.Dividend, "Dividends"),
     ];
 
     private readonly string _searchPanelId = $"fm-txlog-search-{Guid.NewGuid():N}";

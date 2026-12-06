@@ -16,14 +16,14 @@ public sealed class TransactionLogToolbarTests
     private static readonly string[] _currencies = ["EUR", "PLN", "USD"];
 
     [Fact]
-    public async Task Renders_CashBondsAndInvestmentsChips_NoneSelected()
+    public async Task Renders_CashBondsInvestmentsAndDividendsChips_NoneSelected()
     {
         await using var context = CreateContext();
 
         var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { });
 
         var chips = cut.FindAll(".fm-txlog-type-chip");
-        Assert.Equal(["Cash", "Bonds", "Investments"], chips.Select(chip => chip.TextContent.Trim()));
+        Assert.Equal(["Cash", "Bonds", "Investments", "Dividends"], chips.Select(chip => chip.TextContent.Trim()));
         Assert.All(chips, chip => Assert.DoesNotContain("mud-chip-selected", chip.ClassList));
     }
 
