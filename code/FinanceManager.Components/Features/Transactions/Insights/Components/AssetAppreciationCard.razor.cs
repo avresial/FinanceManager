@@ -11,7 +11,8 @@ namespace FinanceManager.Components.Features.Transactions.Insights.Components;
 public partial class AssetAppreciationCard : ComponentBase, IDisposable
 {
     private readonly RefreshVersionGate _gate = new();
-    private (int UserId, string Scope)? _loaded;
+    // The scope matches snapshots to the day; the exact end also reloads a same-day later end, such as a re-selected preset.
+    private (int UserId, string Scope, DateTime End)? _loaded;
     private List<AssetAppreciationGroupDto>? _groups;
     private bool _failed;
     private bool _disposed;
@@ -29,9 +30,10 @@ public partial class AssetAppreciationCard : ComponentBase, IDisposable
     protected override Task OnParametersSetAsync()
     {
         var scope = RangeChangeModel.ScopeOf(new TransactionLogQuery(End, End, Kinds: [Kind], Currencies: Currencies));
-        if (_loaded == (UserId, scope)) return Task.CompletedTask;
-        _loaded = (UserId, scope);
-        _groups = null;
+        if (_loaded == (UserId, scope, End)) return Task.CompletedTask;
+        // A later end on the same day keeps the painted values while it refreshes; another selection starts from the skeleton.
+        if (_loaded is not (var userId, var loadedScope, _) || userId != UserId || loadedScope != scope) _groups = null;
+        _loaded = (UserId, scope, End);
         return RefreshAsync();
     }
 
@@ -50,7 +52,7 @@ public partial class AssetAppreciationCard : ComponentBase, IDisposable
 
     private async Task RefreshAsync()
     {
-        if (_disposed || _loaded is not (int userId, string scope)) return;
+        if (_disposed || _loaded is not (int userId, string scope, _)) return;
         var kind = Kind;
         var end = End;
         var currencies = Currencies;

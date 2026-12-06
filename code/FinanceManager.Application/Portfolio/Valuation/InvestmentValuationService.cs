@@ -42,11 +42,16 @@ internal class InvestmentValuationService(
 
     public Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesAsync(
         int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default) =>
-        ValueHoldingsAsync(userId, holdings, targetCurrency, asOf, requireTargetCurrency: false, ct);
+        ValueHoldingsAsync(userId, holdings, targetCurrency, asOf, requireTargetCurrency: false, capitalInputs: null, ct);
 
     public Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesInTargetCurrencyAsync(
         int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default) =>
-        ValueHoldingsAsync(userId, holdings, targetCurrency, asOf, requireTargetCurrency: true, ct);
+        ValueHoldingsAsync(userId, holdings, targetCurrency, asOf, requireTargetCurrency: true, capitalInputs: null, ct);
+
+    public Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesInTargetCurrencyAsync(
+        int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf,
+        IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> capitalInputs, CancellationToken ct = default) =>
+        ValueHoldingsAsync(userId, holdings, targetCurrency, asOf, requireTargetCurrency: true, capitalInputs, ct);
 
     private async Task<IReadOnlyList<InvestmentHoldingValue>> ValueHoldingsAsync(
         int userId,
@@ -54,6 +59,7 @@ internal class InvestmentValuationService(
         Currency targetCurrency,
         DateTime asOf,
         bool requireTargetCurrency,
+        IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput>? capitalInputs,
         CancellationToken ct)
     {
         var open = holdings.Where(h => h.Units != 0m).ToList();
@@ -67,7 +73,7 @@ internal class InvestmentValuationService(
         }
 
         var missing = prices.Where(p => p.Value <= 0m).Select(p => p.Key).ToHashSet();
-        var (costs, firstQuotes) = await GetFallbackCostsAsync(userId, targetCurrency, asOf, asOf, missing, ct);
+        var (costs, firstQuotes) = await GetFallbackCostsAsync(userId, targetCurrency, asOf, asOf, missing, capitalInputs, ct);
         return open.Select(h =>
         {
             var price = prices[h.AssetListingId];
@@ -77,13 +83,16 @@ internal class InvestmentValuationService(
     }
 
     private async Task<(IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>> Costs, IReadOnlyDictionary<long, DateTimeOffset> FirstQuotes)> GetFallbackCostsAsync(
-        int userId, Currency currency, DateTime start, DateTime end, HashSet<long> missing, CancellationToken ct)
+        int userId, Currency currency, DateTime start, DateTime end, HashSet<long> missing,
+        IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput>? capitalInputs, CancellationToken ct)
     {
         if (missing.Count == 0) return (new Dictionary<long, IReadOnlyDictionary<DateTime, decimal>>(), new Dictionary<long, DateTimeOffset>());
         // A quote can exist even though its FX rate has not been published. Only pre-quote days use capital.
         var firstQuotes = await quotes.GetFirstQuoteTimes(missing, ct);
         missing.RemoveWhere(id => HasQuote(firstQuotes, id, start));
-        var costs = await capitalSeries.GetListingCapitalSeriesAsync(userId, currency, start, end, missing, ct);
+        var costs = capitalInputs is null
+            ? await capitalSeries.GetListingCapitalSeriesAsync(userId, currency, start, end, missing, ct)
+            : await capitalSeries.GetListingCapitalSeriesAsync(capitalInputs, currency, start, end, missing, ct);
         return (costs, firstQuotes);
     }
 
@@ -130,7 +139,7 @@ internal class InvestmentValuationService(
 
         var days = (endDate - startDate).Days + 1;
         var missing = priceSeries.Where(p => p.Value.Count < days || p.Value.Values.Any(v => v <= 0m)).Select(p => p.Key).ToHashSet();
-        var (costs, firstQuotes) = await GetFallbackCostsAsync(userId, targetCurrency, start, end, missing, ct);
+        var (costs, firstQuotes) = await GetFallbackCostsAsync(userId, targetCurrency, start, end, missing, capitalInputs: null, ct);
         return BuildSeries(listingIds, opening, tradesByListing, startDate, endDate, priceSeries, costs, firstQuotes);
     }
 

@@ -298,11 +298,12 @@ public sealed class TransactionsInsightsTests
     public async Task AssetAppreciation_PaintsMatchingSnapshotAndRefreshesByCurrencyAndEndDate()
     {
         var release = new TaskCompletionSource<HttpResponseMessage>();
+        var releaseChanged = new TaskCompletionSource<HttpResponseMessage>();
         var requests = new List<Uri>();
         var backend = new Backend(_ => Ok([]), request =>
         {
             requests.Add(request.RequestUri!);
-            return requests.Count == 1 ? release.Task : Appreciation([new("USD", 100m, 105m, 1, 0, 0)]);
+            return requests.Count == 1 ? release.Task : releaseChanged.Task;
         });
         var selection = _defaultQuery with { Kinds = [TransactionKind.Investment], Currencies = ["PLN"] };
         backend.Snapshots.Stored["transactions-asset-appreciation:v1:7:Investment"] = new AssetAppreciationSnapshot
@@ -318,6 +319,11 @@ public sealed class TransactionsInsightsTests
 
         var end = _end.AddDays(-1);
         cut.Render(parameters => parameters.Add(p => p.Query, selection with { Currencies = ["USD"], End = end }));
+        // The stored snapshot belongs to the PLN selection, so the changed selection shows the skeleton, not that snapshot.
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='asset-appreciation-loading']")));
+        Assert.DoesNotContain("+10.00 PLN", cut.Find("[data-testid='asset-appreciation-card']").TextContent);
+
+        releaseChanged.SetResult(await Appreciation([new("USD", 100m, 105m, 1, 0, 0)]));
         cut.WaitForAssertion(() => Assert.Equal("+5.00 USD", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
         var query = QueryHelpers.ParseQuery(requests[1].Query);
         Assert.Equal("USD", query["currencies"]);
@@ -325,6 +331,34 @@ public sealed class TransactionsInsightsTests
         Assert.Equal(end.ToString("O"), query["asOf"]);
         release.SetResult(await Appreciation([new("PLN", 100m, 150m, 1, 0, 0)]));
         cut.WaitForAssertion(() => Assert.Equal("+5.00 USD", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
+    }
+
+    [Fact]
+    public async Task AssetAppreciation_ReloadsForALaterEndOnTheSameDay()
+    {
+        var releaseLater = new TaskCompletionSource<HttpResponseMessage>();
+        var requests = new List<Uri>();
+        var backend = new Backend(_ => Ok([]), request =>
+        {
+            requests.Add(request.RequestUri!);
+            return requests.Count == 1 ? Appreciation([new("PLN", 100m, 110m, 1, 0, 0)]) : releaseLater.Task;
+        });
+        await using var context = CreateContext(backend);
+        var cut = Render(context, isMobile: false);
+        var selection = _defaultQuery with { Kinds = [TransactionKind.Bond] };
+        cut.Render(parameters => parameters.Add(p => p.Query, selection));
+        cut.WaitForAssertion(() => Assert.Equal("+10.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
+
+        // Re-selecting the preset two hours later keeps the day, so only the exact end tells the card to reload.
+        var later = _end.AddHours(2);
+        cut.Render(parameters => parameters.Add(p => p.Query, selection with { End = later }));
+        cut.WaitForAssertion(() => Assert.Equal(2, requests.Count));
+        Assert.Equal(later.ToString("O"), QueryHelpers.ParseQuery(requests[1].Query)["asOf"]);
+        // The same-day values stay painted while the later end refreshes.
+        Assert.Equal("+10.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim());
+
+        releaseLater.SetResult(await Appreciation([new("PLN", 100m, 112m, 1, 0, 0)]));
+        cut.WaitForAssertion(() => Assert.Equal("+12.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
     }
 
     private static IRenderedComponent<TransactionsInsights> Render(BunitContext context, bool isMobile, bool open = false, Action<bool>? openChanged = null) =>

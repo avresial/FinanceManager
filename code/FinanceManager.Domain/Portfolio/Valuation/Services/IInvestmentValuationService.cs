@@ -3,6 +3,7 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.Portfolio.Valuation.Dtos;
 using FinanceManager.Domain.Transactions.Investments.Dtos;
+using FinanceManager.Domain.Transactions.Investments.Repositories;
 
 namespace FinanceManager.Domain.Portfolio.Valuation.Services;
 
@@ -33,6 +34,13 @@ public interface IInvestmentValuationService
     /// instead of the historical USD fallback, so every returned value is denominated in <paramref name="targetCurrency"/>.
     /// </summary>
     Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesInTargetCurrencyAsync(int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
+
+    /// <summary>
+    /// Same as the overload above, with the owner's capital-flow inputs up to <paramref name="asOf"/> already read by the caller, so
+    /// valuing several currency groups reads the capital history once.
+    /// </summary>
+    Task<IReadOnlyList<InvestmentHoldingValue>> GetHoldingValuesInTargetCurrencyAsync(int userId, IReadOnlyList<InvestmentHolding> holdings, Currency targetCurrency, DateTime asOf,
+        IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> capitalInputs, CancellationToken ct = default);
 
     /// <summary>
     /// The same pooled valuation as <see cref="GetUserValueByListingAsync"/>, with each listing's display metadata (ticker, exchange) kept next to its value
