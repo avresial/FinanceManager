@@ -45,6 +45,11 @@
                          Style="white-space: nowrap;">
                     @MoneyFormatter.FormatSigned(Entry.ValueChange, Currency)
                 </MudText>
+                @if (BalanceAfter is decimal balance)
+                {
+                    <MudText Typo="Typo.caption" Class="fm-tabular" title="@_balanceHint" data-testid="cash-row-balance"
+                             Style="white-space: nowrap; color: var(--mud-palette-text-secondary);">@MoneyFormatter.Format(balance, Currency)</MudText>
+                }
             </MudStack>
         }
         else
@@ -55,6 +60,13 @@
                 @MoneyFormatter.FormatSigned(Entry.ValueChange, Currency)
             </MudText>
 
+            @if (BalanceAfter is decimal balance)
+            {
+                <MudStack Spacing="0" AlignItems="AlignItems.End" Style="min-width: 110px; flex-shrink: 0;">
+                    <MudText Typo="Typo.caption" Class="fm-tabular" title="@_balanceHint" data-testid="cash-row-balance"
+                             Style="white-space: nowrap;">@MoneyFormatter.Format(balance, Currency)</MudText>
+                </MudStack>
+            }
         }
     </MudStack>
 </div>
@@ -70,6 +82,13 @@
                     <MudText Typo="Typo.overline" Color="Color.Default">Posting date</MudText>
                     <MudText Typo="Typo.body2" Class="fm-tabular">@DateFormatter.FormatDateTime(Entry.PostingDate.ToLocalTime())</MudText>
                 </MudItem>
+                @if (BalanceAfter is decimal runningBalance)
+                {
+                    <MudItem xs="12" sm="6">
+                        <MudText Typo="Typo.overline" Color="Color.Default">Running balance</MudText>
+                        <MudText Typo="Typo.body2" Class="fm-tabular" data-testid="cash-row-running-balance">@MoneyFormatter.Format(runningBalance, Currency)</MudText>
+                    </MudItem>
+                }
                 @* The row title already shows a short description in full; repeat it only when the title cut it off. *@
                 @if (!string.IsNullOrWhiteSpace(Entry.Description) && GetTitle() != Entry.Description)
                 {
