@@ -61,7 +61,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private DateTime? _latestOlderEntryDate;
 
     private bool HasActiveFilters => _filter.IsActive || !string.IsNullOrWhiteSpace(_search);
-    private bool UsesDefaultRange => !_rangeWasSelected && Range is null && From is null;
+    // An unknown ?range= or malformed ?from= falls back to the default window, so it counts as default too.
+    private bool UsesDefaultRange => !_rangeWasSelected;
 
     private readonly Guid _viewportSubscriptionId = Guid.NewGuid();
     private bool _isMobile;

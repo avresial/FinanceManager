@@ -91,7 +91,7 @@
                                Href="/Transactions/Import/bond">Import bond CSV</MudButton>
                     <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.Upload"
                                Href="/Transactions/Import/investment">Import investment CSV</MudButton>
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                    <MudButton Variant="@(UsesDefaultRange && _latestOlderEntryDate is not null ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
                                OnClick="OpenAdd">Add transaction</MudButton>
                 </MudStack>
             }

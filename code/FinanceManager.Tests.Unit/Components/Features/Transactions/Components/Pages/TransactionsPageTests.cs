@@ -447,6 +447,25 @@ public sealed class TransactionsPageTests
     }
 
     [Theory]
+    [InlineData("?range=forever")]
+    [InlineData("?from=yesterday")]
+    public async Task EmptyRangeFromAnUnusableRangeQuery_StillOffersTheLatestOlderEntry(string query)
+    {
+        var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Respond(Page([Entry(1, olderDay.AddHours(9))], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/Transactions{query}");
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
+        Assert.Equal("3M", cut.FindComponent<TransactionLogToolbar>().Instance.SelectedRange);
+        var add = cut.FindAll("button").Single(button => button.TextContent.Contains("Add transaction"));
+        Assert.Contains("mud-button-outlined", add.ClassName);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task PickingARange_HidesTheOlderEntriesAction_WithoutLookingAgain(bool custom)
