@@ -2,7 +2,76 @@
 
 FinanceManager is a personal finance application with a Blazor WebAssembly browser client and one ASP.NET Core API host. This documentation follows the [arc42 template](https://arc42.org/overview/) using multiple Markdown chapters, source-linked evidence and Mermaid diagrams. It documents the implemented layered modular monolith, its financial semantics and its operational boundaries.
 
-Baseline: repository `develop` at `61a36c9c`, inspected on **2026-10-05** for [issue #888](https://github.com/avresial/FinanceManager/issues/888). Source/configuration evidence establishes repository behavior and intended deployment; it does not attest to live Azure settings, current production measurements or completed historical audit remediation.
+Baseline: repository `develop` at `61a36c9c`, inspected on **2026-10-05** for [issue #888](https://github.com/avresial/FinanceManager/issues/888); diagrams were added and re-checked against `develop` at `da1016e7` on **2026-12-06**. Source/configuration evidence establishes repository behavior and intended deployment; it does not attest to live Azure settings, current production measurements or completed historical audit remediation.
+
+## System at a glance
+
+```mermaid
+flowchart LR
+    subgraph Users["👤 Who uses it"]
+        U[Registered user]
+        G[Guest / demo]
+        A[Administrator]
+        M[MCP client]
+    end
+    subgraph FM["💼 FinanceManager — one deployable host"]
+        direction TB
+        WASM["Blazor WASM client<br/>(runs in the browser)"]
+        API["ASP.NET Core API<br/>REST · SignalR · MCP · workers"]
+        WASM -->|typed HTTP clients| API
+    end
+    subgraph Ext["🌐 Outside the boundary"]
+        DB[(PostgreSQL / SQL Server)]
+        MKT[Market data<br/>Alpha Vantage · Twelve Data · EODHD · OpenFIGI]
+        FX[FX & inflation<br/>NBP · ECB · currency API · Eurostat]
+        AI[AI providers<br/>LM Studio · OpenRouter · Copilot · Ollama]
+    end
+    U & G & A --> WASM
+    M -->|OAuth + /mcp| API
+    API --> DB
+    API --> MKT
+    API --> FX
+    API --> AI
+```
+
+| | |
+| --- | --- |
+| **Style** | Layered modular monolith with feature folders ([ADR 0001](decisions/0001-layered-modular-monolith.md)) |
+| **Core model** | Owner-keyed ledger: cash, bonds, trades and dividends pooled per owner ([ADR 0008](decisions/0008-owner-keyed-transaction-ledger.md)) |
+| **Top quality goals** | ① financial correctness ② owner isolation ③ useful state through failures |
+| **Deployment** | One Azure Web App per branch (`main` → prod, `develop` → dev), Aspire + PostgreSQL locally |
+
+## Documentation map
+
+```mermaid
+flowchart TB
+    subgraph Why["Why — goals & limits"]
+        C1["1 · Introduction & goals"]
+        C2["2 · Constraints"]
+        C3["3 · Context & scope"]
+    end
+    subgraph How["How — the solution"]
+        C4["4 · Solution strategy"]
+        C5["5 · Building blocks"]
+        C6["6 · Runtime"]
+        C7["7 · Deployment"]
+        C8["8 · Crosscutting concepts"]
+    end
+    subgraph Judge["Judge — decisions & quality"]
+        C9["9 · Decisions (ADRs)"]
+        C10["10 · Quality"]
+        C11["11 · Risks & debt"]
+        C12["12 · Glossary"]
+    end
+    C1 --> C4
+    C2 --> C4
+    C3 --> C4
+    C4 --> C5 --> C6
+    C5 --> C7
+    C4 --> C8
+    C4 --> C9
+    C1 --> C10 --> C11
+```
 
 ## The twelve sections
 

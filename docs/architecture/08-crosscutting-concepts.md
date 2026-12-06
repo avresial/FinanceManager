@@ -2,6 +2,38 @@
 
 [Architecture index](README.md)
 
+```mermaid
+mindmap
+  root((Crosscutting))
+    8.1 Financial semantics
+      decimal amounts and quantities
+      owner-pooled positions
+      native currency until valuation
+      typed result statuses
+    8.2 Identity & isolation
+      JWT + rotating refresh cookie
+      owner from principal
+      guest sandbox
+      MCP OAuth
+    8.3 Caching
+      rendered snapshots
+      TTL client cache
+      HybridCache + owner tags
+    8.4 Persistence & jobs
+      shared AppDbContext
+      in-process channels
+    8.5 Resilience
+      HTTP pipeline
+      provider fallback chains
+    8.6 Diagnostics
+      ProblemDetails
+      OpenTelemetry
+      DB log sink
+    8.7 Conventions
+      layer tests
+      colour roles
+```
+
 This section states concepts shared across feature slices. Detailed implementation guides remain under [concepts](concepts/integrations.md), [operations](operations/deployment.md), and [quality](quality/testing.md); those documents are part of this architecture set rather than competing architecture summaries.
 
 ## 8.1 Domain and financial semantics
@@ -23,6 +55,39 @@ Financial calculations run in Domain and Application; API endpoints enforce tran
 | Current cash balances | Reads include entries effective through the UTC as-of instant; daily chart dates are bucket labels. Every currency pools across the owner’s entries and equal posting timestamps resolve by entry ID. The forecast and recurring-payment detection cover every owned cash entry and value the pooled balance natively like net worth; net worth and aggregate closing balances also include bonds and investments | [Currency balance](../../code/FinanceManager.Application/MoneyFlow/Balances/CurrencyBalanceService.cs), [forecast](../../code/FinanceManager.Application/MoneyFlow/CashFlowForecast/CashFlowForecastService.cs), [reconciliation regression](../../code/FinanceManager.Tests.Integration/Features/MoneyFlow/Controllers/CurrentBalanceReconciliationTests.cs) |
 | Bond history | Definitions and owner-pooled entries jointly determine valuation. The pooled units accrue from the posting date of the latest pooled entry of that bond, so a later purchase restarts accrual for every unit; preserve calculation method, capitalization and rounding when optimizing | [Bond dashboard context](../../code/FinanceManager.Application/Transactions/Bonds/Valuation/BondDashboardContext.cs), [pooled valuation](../../code/FinanceManager.Application/Transactions/Bonds/Valuation/PooledBondValuation.cs), [performance audit](audits/performance-2026-09-05.md) |
 
+### Owner-pooled positions at a glance
+
+```mermaid
+flowchart LR
+    subgraph Owner["One owner (UserId)"]
+        direction TB
+        subgraph Cash["Cash — partition (UserId, CurrencyId)"]
+            C1["PLN: +5 000 −1 200 −8 000 = −4 200"]
+            C2["EUR: +900"]
+        end
+        subgraph Bonds["Bonds — partition (UserId, BondDetailsId)"]
+            B1["EDO: +10 units −2 units = 8 units"]
+        end
+        subgraph Inv["Investments — per listing"]
+            I1["VWCE@XETR: +5 −1 = 4 shares"]
+        end
+    end
+    C1 -->|"below zero"| LIA["Liability (PLN, native)"]
+    C2 -->|"above zero"| AST["Asset (EUR, native)"]
+    B1 -->|"units × accrued price<br/>(bond currency, native)"| AST
+    I1 --> Q{"Listing has a quote?"}
+    Q -->|no| CB["Remaining purchase cost<br/>→ requested currency · Not priced"]
+    Q -->|"yes, FX available"| MV["qty × quote × FX<br/>→ requested currency"]
+    Q -->|"yes, FX not yet published"| OM["Omitted from totals<br/>(Holdings shows last trade price)"]
+    Q -->|"yes, historical FX unknown"| USDQ{"Quote in USD, or<br/>quote → USD rate found?"}
+    USDQ -->|yes| USDF["USD fallback amount<br/>⚠ not requested currency (R4)"]
+    USDQ -->|no| OM
+    CB & MV & USDF --> AST
+    AST & LIA --> NW["Net worth = Σ cash + Σ bonds (native amounts)<br/>+ investments (requested currency, or USD fallback)"]
+```
+
+Each partition is the sum of signed `ValueChange` (or signed trade quantity); nothing stores a running balance. Cash and bond values are summed without FX conversion; only the investment path converts into the requested currency, and an unknown historical rate can leave a USD amount in that sum. Example values are illustrative.
+
 [NetWorthService](../../code/FinanceManager.Application/MoneyFlow/NetWorth/NetWorthService.cs), the assets and liabilities services and the balance services read the owner readers `GetPositions` (pooled balance per partition up to an instant, with the latest posting date) and `GetValueRange` (pooled balance before the range plus the ordered entries inside it). Two plain no-tracking queries run sequentially on the scoped context; there is no transaction, position cache or concurrent database work. [OwnerLedgerWalk](../../code/FinanceManager.Domain/Transactions/Shared/OwnerLedgerWalk.cs) is the single running-balance walk over such a range, used for every daily series. Net worth values each day at the walk-back instant (the time of day of the range end), while the balance and asset series value the end of each calendar day.
 
 The range overload of net worth keeps bond histories only inside one invocation. [PooledBondValuation](../../code/FinanceManager.Application/Transactions/Bonds/Valuation/PooledBondValuation.cs) prepares one daily history per (bond, anchor date, units) through the request end, using domain `BondEntry.GetPrice`, and reads it per day, so a long-held bond is not re-accrued from its anchor on every day. Histories never outlive the operation. The request-scoped `BondDashboardContext` exact-date lookup takes precedence, preserving sharing with other dashboard services. The pooled asset, bond closing-balance and currency asset series emit an explicit value for every day when the owner has any entry (zero once a balance turns negative or a bond is sold) and nothing when the owner has none. [Parity and allocation tests](../../code/FinanceManager.Tests.Unit/Application/Services/NetWorthServiceTests.cs) and [hosted overview parity tests](../../code/FinanceManager.Tests.Integration/Features/Dashboard/Controllers/DashboardLongHeldBondParityTests.cs) cover this boundary.
@@ -36,6 +101,18 @@ FX resolution retains source/status distinctions. [CachedCurrencyExchangeRateSou
 Investment price caches include the guest session identity because each guest sandbox can reuse listing ids with different seeded quotes. The closing day of a price series resolves through the point-price path, including its weekday quote and exact FX policies; historical days retain batched FX gap filling. Before a listing has a market quote, pooled valuations use its remaining cost basis in the requested currency. The dashboard and Assets cards carry the pricing status with the amount. Dashboard and Assets totals omit a quoted position while its exchange rate is pending. Holdings displays the open quantity times the last trade price in the trade currency whenever the quote cannot be converted, and marks the value “Not priced”. The series includes an explicit closing zero after a final sale or unavailable conversion so downstream buckets do not carry a stale balance. Regression coverage: [price-provider unit tests](../../code/FinanceManager.Tests.Unit/Application/Services/Assets/InvestmentPriceProviderTests.cs) and [valuation API integration tests](../../code/FinanceManager.Tests.Integration/Features/Portfolio/Controllers/InvestmentValuationControllerTests.cs).
 
 ## 8.2 Authentication, authorization and tenant isolation
+
+```mermaid
+stateDiagram-v2
+    [*] --> Anonymous
+    Anonymous --> Authenticated : login → JWT (memory) + HttpOnly refresh cookie
+    Anonymous --> Guest : demo login → guest JWT, sandbox, no refresh
+    Authenticated --> Refreshing : API answers 401
+    Refreshing --> Authenticated : CSRF + rotate refresh token → replay once
+    Refreshing --> Anonymous : invalid / revoked / expired
+    Authenticated --> Anonymous : logout (revoke refresh token, clear cookie)
+    Guest --> Anonymous : sandbox expires (1 h) or logout
+```
 
 The browser uses a short-lived bearer JWT and a server-set HttpOnly refresh cookie. [LoginService](../../code/FinanceManager.Components/Features/Identity/Services/LoginService.cs) keeps the access token/session in memory, coalesces concurrent refreshes, and clears legacy browser session storage at logout. A script-readable presence cookie is only a restoration hint, not an authentication credential. Cookie-backed refresh/logout requests use antiforgery protection; [AuthController](../../code/FinanceManager.Api/Features/Identity/Controllers/AuthController.cs) owns the server endpoints.
 
@@ -52,6 +129,28 @@ MCP has a separate OAuth authorization-code/refresh flow and `mcp` scope/resourc
 ## 8.3 Caching, rendered snapshots and invalidation
 
 Three mechanisms solve different problems:
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        SW["Service worker<br/>versioned shell assets;<br/>/api and /hubs always network;<br/>other navigations → cached index.html ⚠ incl. /connect/* (R14)"]
+        SNAP["① Rendered snapshot<br/>paint first, <b>always</b> fetch"]
+        TTL["② TTL state cache<br/>may <b>skip</b> the fetch"]
+    end
+    subgraph Server
+        HY["③ HybridCache dashboard overview<br/>5 min · tag dash:u{id}"]
+        DIST["Asset distribution<br/>recomputed on every hit"]
+        QT[("Stored PriceQuotes &amp; ExchangeRates<br/>durable, not a cache")]
+    end
+    SNAP -->|fetch| API["API"]
+    TTL -->|"fetch when expired"| API
+    API --> HY --> DBc[("Ledger")]
+    HY -->|hit| DIST
+    W["Owner write"] --> INV["CacheInvalidator<br/>removes dash:u{id} + global:u{id}"] --> HY
+    API --> QT
+```
+
+The service worker activates a new asset version only after old clients close; it never caches API or hub responses ([PWA guide](concepts/pwa.md)).
 
 | Mechanism | Location | Contract |
 | --- | --- | --- |
@@ -81,11 +180,44 @@ Apply schema changes using the [migration guide](operations/migrations.md) and u
 
 Provider adapters belong to Infrastructure and are accessed through application/domain contracts. [Integration details](concepts/integrations.md) list configuration and external boundaries. AI fallback is dynamically configured rather than universally fixed to one provider order. Registered adapters include LM Studio, OpenRouter, GitHub Copilot SDK (`GitHub` provider) and Ollama; stock providers include Alpha Vantage, Twelve Data and EODHD; official/general FX sources have their own ordered resolution chain.
 
+```mermaid
+flowchart TB
+    subgraph AppLevel["Application level — provider fallback chains (price, FX, AI)"]
+        CHAIN["Try provider 1 → 2 → 3 by configured priority"]
+        CHAIN -->|"empty / error / timeout"| NEXT["next provider"]
+        CHAIN -->|"caller cancelled"| STOP["propagate, no fallback"]
+    end
+    subgraph HttpLevel["HTTP level — per HttpClient"]
+        direction LR
+        TT["Total timeout<br/>90 s (≤ 300)"] --> RT["Retry ×3<br/>backoff + jitter<br/>safe methods only"] --> CB["Circuit breaker"] --> AT["Attempt timeout<br/>30 s (≤ 120)"]
+        OPT["Resilience handlers removed:<br/>AlphaVantageClient · AlphaVantageFxClient · TwelveDataClient ·<br/>Alpha Vantage / Twelve Data / EODHD symbol resolvers<br/>(local quota budgets: Alpha Vantage and Twelve Data only)"]
+    end
+    CHAIN --> TT
+    AT --> NET(("Provider"))
+```
+
 [ServiceDefaults](../../code/ServiceDefaults/Extensions.cs) supplies bounded HTTP attempt/total timeouts, retries with exponential backoff and jitter, a circuit breaker and service discovery. Unsafe HTTP methods have retry disabled by default. Provider-local quotas, timeouts, symbol mapping, capability checks and explicit provider selection still matter. [FallbackStockPriceSource](../../code/FinanceManager.Application/Assets/Pricing/FallbackStockPriceSource.cs) orders providers by priority, falls through on empty/error/timeout, and propagates caller cancellation; requested-provider selection is a separate path. AI exhausted-fallback behavior can produce an aggregate failure or empty response depending on outcomes. Neither fallback nor retry guarantees that data exists or that services are available. See [ADR 0002](decisions/0002-compose-external-provider-fallback.md).
 
 ## 8.6 Errors, diagnostics and configuration
 
 [GlobalExceptionHandler](../../code/FinanceManager.Api/Shared/Middleware/GlobalExceptionHandler.cs) and ProblemDetails provide a consistent unhandled API failure envelope. Feature-specific result/status models distinguish expected cases such as insufficient financial data, rate-limited login, ownership failures and import conflicts. Do not replace actionable failures with a success-shaped zero/default. Client refresh and snapshot paths intentionally preserve usability on recoverable failures and log diagnostics; that is different from claiming fresh results were obtained.
+
+```mermaid
+flowchart LR
+    REQ["HTTP API request"] --> EX{"Unhandled?"}
+    EX -->|yes| PD["GlobalExceptionHandler<br/>ProblemDetails response"]
+    EX -->|no| RS["Typed result / status DTO"]
+    WK["Hosted worker"] -->|exception| WL["Log (all workers)"]
+    WL -.->|"cash import"| JS["Job status Failed<br/>+ SignalR status push"]
+    WL -.->|"investment import"| JI["Job completes with an error<br/>in its polled result"]
+    HB["SignalR hub method"] -->|exception| HE["SignalR error to caller + log"]
+    REQ & WK --> OTEL["OpenTelemetry<br/>traces · metrics"]
+    OTEL -->|"OTEL_EXPORTER_OTLP_ENDPOINT set"| COL["OTLP collector"]
+    REQ & WK & HB --> LOG["ILogger"]
+    LOG -->|"filtered: no EF / SignalR noise"| LQ[["Log queue"]] --> LP["LogEntryPersistence worker"] --> LDB[("LogEntries")]
+    LDB --> RET["LogRetention worker"]
+    LDB --> ADM["Admin logs page + hub · maintenance log API"]
+```
 
 OpenTelemetry instruments ASP.NET Core, HTTP clients, runtime metrics, Npgsql and FinanceManager business diagnostics. Export requires the configured OTLP endpoint. Database-backed logs travel through a queue/persistence worker and retention worker; Program filters EF/SignalR/connection noise from the sink to prevent recursion. HTTP resilience callbacks redact dependency diagnostics; tokens, provider keys, raw sensitive payloads and owner-bearing cache keys should not be logged. Admin log/progress/detail endpoints remain authorization boundaries.
 
@@ -100,6 +232,20 @@ Follow [coding conventions](concepts/coding-conventions.md), [testing guidance](
 ### Color usage
 
 The UI palette is defined in [`App.razor`](../../code/FinanceManager/App.razor); `Secondary` stays amber, close to `Primary`, so amber must signal "important or clickable".
+
+```mermaid
+flowchart LR
+    A["Accent · amber<br/>actions · selected · one key figure"]:::amber
+    M["Muted text<br/>descriptions · footnotes · hints"]:::muted
+    G["Success<br/>gains"]:::ok
+    E["Error<br/>losses"]:::err
+    W["Warning<br/>alerts"]:::warn
+    classDef amber fill:#FFB300,color:#000
+    classDef muted fill:#9e9e9e,color:#000
+    classDef ok fill:#2e7d32,color:#fff
+    classDef err fill:#c62828,color:#fff
+    classDef warn fill:#ef6c00,color:#fff
+```
 
 - **Accent (amber, `Primary`/`Secondary`):** actions (buttons, links), the selected/active state, and at most one key figure per card.
 - **Muted text:** descriptions, subtitles, footnotes, period labels, empty-state hints and their decorative icons use the `mud-text-secondary` class (`var(--mud-palette-text-secondary)`), not `Color.Secondary`.

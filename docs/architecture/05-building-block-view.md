@@ -6,6 +6,37 @@
 
 The deployable system consists of the API host and the browser assets it publishes. The host composes Application and Infrastructure; the browser composes Components and shared Application/Domain types. AppHost orchestrates local infrastructure rather than becoming a production business service.
 
+```mermaid
+flowchart TB
+    subgraph Browser["🖥 Browser (WASM)"]
+        WebUi["FinanceManager.WebUi<br/>bootstrap · root components"]
+        Comp["FinanceManager.Components<br/>pages · typed HTTP clients · snapshots"]
+    end
+    subgraph Server["☁️ API host process"]
+        Api["FinanceManager.Api<br/>controllers · hubs · workers · MCP · migrations"]
+        Infra["FinanceManager.Infrastructure<br/>EF Core · repositories · provider adapters"]
+        App["FinanceManager.Application<br/>use cases · valuation · performance · orchestration"]
+    end
+    subgraph Core["🧩 Shared core (no framework refs)"]
+        Dom["FinanceManager.Domain<br/>entities · contracts · value types"]
+        Con["FinanceManager.Contracts<br/>wire DTOs · requests · enums"]
+    end
+    subgraph Ops["🧰 Host support"]
+        AppHost["AppHost (Aspire)"]
+        SD["ServiceDefaults<br/>OTel · resilience · health"]
+    end
+    WebUi --> Comp
+    Comp -->|HTTP at runtime| Api
+    Comp --> App
+    Api --> Infra --> App --> Dom
+    App --> Con
+    Comp --> Con
+    Api --> SD
+    AppHost -.orchestrates.-> Api
+    classDef core fill:#1f6f8b,color:#fff
+    class Dom,Con core
+```
+
 | Block / path | Owns | Boundary and evidence |
 |---|---|---|
 | [FinanceManager](../../code/FinanceManager) / `FinanceManager.WebUi.csproj` | WASM root components, browser bootstrap, API-base client, browser storage/authorization registrations | [Program.cs](../../code/FinanceManager/Program.cs); no controller or persistence implementation |
@@ -79,6 +110,34 @@ Domain, Contracts and ServiceDefaults have no project references. Application re
 
 Feature organization is similar across projects but not identical: Domain/Application primarily use named feature folders; API/Infrastructure/Components use `Features/`. The owner ledger lives in `Transactions/{Cash,Bonds,Investments,Import,Export,Shared}`, with `Portfolio/`, `Assets/`, `Currencies/`, `Labels/` and `MoneyFlow/` beside it. Shared infrastructure concerns use `Shared/`, `Persistence/`, and bootstrap registrations. Folder names are navigation aids, not independently isolated bounded contexts.
 
+```mermaid
+flowchart LR
+    subgraph Resp["Feature responsibilities (navigation, not bounded contexts)"]
+        direction TB
+        T["Transactions — Cash · Bonds · Investments · Import · Export"]
+        P["Portfolio — Valuation · Performance · Dividends"]
+        AS["Assets — Catalog · Discovery · Pricing"]
+        MF["MoneyFlow — Balances · NetWorth · Forecast · SavingsRate"]
+        DSH["Dashboard — overview · transaction log · cache"]
+        LB["Labels · TransactionRules · Alerts · Insights"]
+        CUR["Currencies — FX resolution · rates"]
+        ID["Identity · Administration · MCP"]
+    end
+    subgraph Slice["Example slice: cash transactions across projects"]
+        direction TB
+        S1["Components/Features/Transactions/Cash"]
+        S2["Api/Features/Transactions/Cash"]
+        S3["Contracts/Transactions"]
+        S4["Application/Transactions/Cash · Transactions/Import"]
+        S5["Domain/Transactions/Cash"]
+        S6["Infrastructure/Features/Transactions/Cash"]
+        S1 -->|HTTP| S2 --> S4 --> S5
+        S6 -.implements.-> S5
+        S1 & S2 --> S3
+    end
+    T --> Slice
+```
+
 Small calculation rules that several layers need are Domain value types, so Application, Infrastructure and Components share one definition instead of re-deriving it: [CalendarMonth](../../code/FinanceManager.Domain/Shared/CalendarMonth.cs) (month start and inclusive month end, UTC unless the caller passes a kind), [Percentage](../../code/FinanceManager.Domain/Shared/Percentage.cs) (`null` for a zero base) and [GainLoss](../../code/FinanceManager.Domain/MoneyFlow/Entities/GainLoss.cs) (amount and percent against cost basis, 0% without one).
 
 | Feature/refinement | Principal model and implementation responsibilities | Evidence |
@@ -97,7 +156,144 @@ Financial alerts belong to the owner, not to an account. `AccountBalance` ("Cash
 
 ## 5.4 Level 3: selected internal boundaries
 
+### Core domain model
+
+```mermaid
+classDiagram
+    direction LR
+    class ILedgerEntry {
+        <<interface>>
+        UserId
+        EntryId
+        PostingDate
+        ValueChange
+    }
+    class CashEntry {
+        int UserId
+        int CurrencyId
+        decimal ValueChange
+        string Description
+        string? ContractorDetails
+    }
+    class BondEntry {
+        int UserId
+        int BondDetailsId
+        decimal ValueChange (units)
+    }
+    class BondDetails {
+        Name · Issuer · Type
+        Currency · UnitValue
+        CalculationMethods
+    }
+    class InvestmentTransaction {
+        long UserId
+        long AssetListingId
+        Type (Buy/Sell)
+        Quantity · UnitPrice
+        string Currency
+        decimal? Fee
+    }
+    class DividendPayment {
+        int UserId
+        long AssetListingId
+        DateOnly PaymentDate
+        decimal Amount · string Currency
+    }
+    class Asset {
+        Name · Type
+        Isin · ShareClassFigi · CompositeFigi
+        BaseCurrency
+    }
+    class AssetListing {
+        Ticker · ExchangeMic?
+        TradingCurrency?
+        PriceMultiplier
+    }
+    class MarketDataSymbol {
+        Provider · Symbol
+        IsPrimary · IsEnabled
+        LastError
+    }
+    class PriceQuote {
+        Price · Currency (normalized)
+        RawPrice · RawCurrency
+        PriceTime · Provider
+    }
+    class Currency {
+        Id · ShortName · Symbol
+    }
+    class FinancialLabel {
+        Name
+        Classifications
+    }
+    ILedgerEntry <|.. CashEntry
+    ILedgerEntry <|.. BondEntry
+    CashEntry --> Currency : pooled per currency
+    BondEntry --> BondDetails : pooled per definition
+    InvestmentTransaction --> AssetListing : pooled per listing
+    DividendPayment --> AssetListing
+    Asset "1" *-- "many" AssetListing
+    AssetListing "1" *-- "many" MarketDataSymbol
+    AssetListing "1" *-- "many" PriceQuote
+    CashEntry "many" -- "many" FinancialLabel
+    BondEntry "0..1" -- "many" FinancialLabel : legacy nullable FK
+    InvestmentTransaction "many" -- "many" FinancialLabel
+```
+
+Every owned row carries its owner key directly; there is no account aggregate between the user and the entries ([ADR 0008](decisions/0008-owner-keyed-transaction-ledger.md)).
+
+### Persistence map
+
+```mermaid
+erDiagram
+    Users ||..o{ CurrencyEntries : "UserId key"
+    Users ||..o{ BondEntries : "UserId key"
+    Users ||..o{ InvestmentTransactions : "UserId key"
+    Users ||..o{ DividendPayments : "UserId key"
+    Users ||..o{ FinancialInsights : "UserId key"
+    Users ||--o{ FinancialAlerts : "FK"
+    Users ||--o{ TransactionRules : "FK"
+    Users ||--o{ RecurringSubscriptions : "FK"
+    Currencies ||..o{ CurrencyEntries : "CurrencyId key"
+    Bonds ||..o{ BondEntries : "BondDetailsId key"
+    Bonds ||--o{ BondCalculationMethod : "FK"
+    Currencies ||--o{ Bonds : "CurrencyId FK"
+    Assets ||--o{ AssetListings : ""
+    Assets ||--o{ AssetIdentifiers : ""
+    AssetListings ||--o{ MarketDataSymbols : ""
+    AssetListings ||--o{ PriceQuotes : ""
+    MarketDataSymbols |o--o{ PriceQuotes : "optional provenance FK"
+    AssetListings ||--o{ InvestmentTransactions : ""
+    AssetListings ||--o{ DividendPayments : ""
+    FinancialLabels }o--o{ CurrencyEntries : "label join"
+    BondEntries |o--o{ FinancialLabels : "BondAccountEntryEntryId"
+    FinancialLabels }o--o{ InvestmentTransactions : "label join"
+    FinancialLabels ||--o{ FinancialLabelClassifications : ""
+    ExchangeRates {
+        string FromCurrency
+        string ToCurrency
+        date Date
+        decimal Rate
+    }
+    AiProviderConfigurations ||..o{ AiProviderModels : "ProviderName"
+    AiProviderConfigurations ||..o{ AiFallbackEntries : "ProviderName"
+```
+
+Tables not drawn: `RefreshTokens`, `ActiveUsers`, `NewVisits`, `GiftCodes`, `PasswordResetTokens`, `CsvHeaderMappings`, `LogEntries`, `ExternalServiceConfigurations`, `MaintenanceApiKeys` and the OpenIddict tables. Dotted lines are keys without a database foreign key (solid lines are foreign keys); owned ledger rows are removed by application code rather than database cascades — see the user-deletion rules below. Source: [AppDbContext](../../code/FinanceManager.Infrastructure/Persistence/AppDbContext.cs) and [configurations](../../code/FinanceManager.Infrastructure/Persistence/Configurations).
+
 ### Asset identity, quote, and valuation
+
+```mermaid
+flowchart LR
+    A["Asset<br/><i>what it is</i><br/>ISIN · FIGI"] --> L["AssetListing<br/><i>where it trades</i><br/>ticker · MIC · currency · multiplier"]
+    L --> S1["MarketDataSymbol<br/>Alpha Vantage"]
+    L --> S2["MarketDataSymbol<br/>Twelve Data"]
+    L --> S3["MarketDataSymbol<br/>EODHD"]
+    S1 & S2 & S3 -->|"fetch by priority"| Q["PriceQuote<br/>normalized price + raw provenance"]
+    T["InvestmentTransaction<br/><i>what the owner did</i>"] -->|"Σ signed quantity"| H["Holding per listing"]
+    H --> V["Valuation = qty × price × FX"]
+    Q --> V
+```
 
 `Asset` identifies the instrument; `AssetListing` describes a tradable listing with optional `ExchangeMic`/`TradingCurrency` (when curated or discovered completely) and price multiplier; `MarketDataSymbol` maps that listing to a provider-specific symbol. [AssetListingConfiguration](../../code/FinanceManager.Infrastructure/Persistence/Configurations/AssetListingConfiguration.cs) enforces uniqueness on `(Ticker, ExchangeMic, TradingCurrency)` via a filtered index (`ExchangeMic IS NOT NULL AND TradingCurrency IS NOT NULL`) so PostgreSQL and SQL Server treat incomplete listings identically while application import deduplicates incomplete entries by FIGI, ISIN, or ticker/venue. `PriceQuote` stores normalized price/currency together with raw quote metadata and provenance. [InvestmentPriceProvider](../../code/FinanceManager.Application/Assets/Pricing/InvestmentPriceProvider.cs) normalizes and stores provider prices, resolves FX, and caches suitable results, returning `null` for listings whose `TradingCurrency` has not yet been curated. [InvestmentTransactionValuationService](../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentTransactionValuationService.cs) converts historical purchase values using the recorded `InvestmentTransaction.Currency`; later listing enrichment does not reinterpret stored transaction amounts. Current market prices retain their quote/listing currency. Holdings are derived from [investment transactions](../../code/FinanceManager.Domain/Transactions/Investments/Entities/InvestmentTransaction.cs), not stored quote rows.
 
@@ -120,6 +316,42 @@ Both log endpoints carry `TransactionLogEntryDto.CurrencyOrUnit`: cash uses the 
 [ISnapshotService](../../code/FinanceManager.Components/Shared/Services/ISnapshotService.cs) stores a surface's last-rendered model. [SnapshotRefreshCoordinator](../../code/FinanceManager.Components/Shared/Services/SnapshotRefreshCoordinator.cs) paints it, invokes a fresh load, compares content, and persists changed rendered state. The caller owns [RefreshVersionGate](../../code/FinanceManager.Components/Shared/Services/RefreshVersionGate.cs) and context matching. [LocalStorageStateCacheService](../../code/FinanceManager.Components/Shared/Services/LocalStorageStateCacheService.cs) is a different TTL cache that may skip a fetch. See [UI snapshots](concepts/ui-snapshots.md).
 
 ### Background jobs
+
+```mermaid
+flowchart LR
+    subgraph Producers
+        P1["CashTransactionsController<br/>POST import"]
+        P2["OwnerInvestmentImportController<br/>start + resolve"]
+        P3["Login / insights endpoint"]
+        P4["Cash create · startup scan"]
+        P5["Maintenance / admin backfill<br/>+ weekly GitHub cron"]
+        P6["ILogger sink"]
+    end
+    subgraph Channels["In-process channels (not durable)"]
+        C1[[Cash import channel<br/>bounded 256]]
+        C2[[Investment import queue<br/>1 job per owner]]
+        C3[[Insights channel]]
+        C4[[Label-setter channel]]
+        C5[[Price backfill channel]]
+        C6[[Log entry queue]]
+    end
+    subgraph Workers["Hosted services"]
+        W1[CashImportBackgroundService]
+        W2[InvestmentImportJobs]
+        W3[InsightsGenerationBackgroundService]
+        W4[LabelSetterBackgroundService]
+        W5[PriceBackfillBackgroundService]
+        W6[LogEntryPersistenceBackgroundService]
+    end
+    P1 --> C1 --> W1
+    P2 --> C2 --> W2
+    P3 --> C3 --> W3
+    P4 --> C4 --> W4
+    P5 --> C5 --> W5
+    P6 --> C6 --> W6
+    W1 & W4 -->|progress| HUB((SignalR hubs))
+    O["Other hosted services: GuestSessionCleanup · LogRetention ·<br/>StartupBackfill · LabelSetterStartup · DatabaseInitializer"]
+```
 
 The host registers channels and services for insights, labels, currency import, price backfill, guest cleanup, and database logs/retention in [ApiConfigurationExtensions](../../code/FinanceManager.Api/ApiConfigurationExtensions.cs). Singleton channels/stores admit and track work; workers create scopes to resolve repositories and services. This allows request handlers to return before execution, but it does not create durable distributed queues. The [runtime view](06-runtime-view.md) details currency import admission, execution, notification, and conflict resolution.
 
@@ -146,6 +378,39 @@ The Assets page renders [DividendPaymentHistory](../../code/FinanceManager.Compo
 The card shows owner-wide history and recording. The Assets page also displays investment value alongside capital and the configured benchmark, with an all-time unrealized gain measured against the pooled cost basis of the open positions as of the range end; the chip is neutral at zero and hidden when no position is open. The valuation API serves the investment-only capital series, which tracks the remaining cost basis and therefore falls when positions are sold, so bond contributions are excluded from this overlay. Net worth, assets history and distribution, Investments value and Holdings use the market quote for each valuation date. Before a listing has a quote, they include its remaining weighted-average purchase cost and mark it “Not priced”. A holding whose purchase cost cannot be converted at all is left out of the totals and reported as not converted instead. Buys include fees and use trade-date FX, falling back to the valuation date’s rate when the trade-date rate is missing, and sales remove the corresponding share of pooled cost. The unrealized gain of a priced holding uses the same remaining cost, so after a partial sale it no longer averages every buy, and a first quote changes only the current value. Holdings states per row whether a not-priced value is the purchase cost or the open units times the last trade price. The holdings response carries `valueBasis` (`InvestmentHoldingValueBasis`, serialized as an integer: 0 `Market`, 1 `PurchaseCost`, 2 `LastTradePrice`) in place of the former `isPriced` flag. Holdings displays the latest trade price separately and totals values per native currency. Both list cards size to their content on phones. `AssetsServiceInvestment.HasAssets` also counts recorded dividends, and the dividend card publishes `TransactionDataSynchronizationService.AccountChanged` after every create, edit and delete so the cached navigation state refreshes; Assets therefore stays available when only dividends remain.
 
 ### Owner-scoped trades and dividends
+
+```mermaid
+sequenceDiagram
+    participant UI as Investment import wizard
+    participant C as OwnerInvestmentImportController
+    participant J as InvestmentImportJobs (one reader)
+    participant S as InvestmentTradeImportService
+    UI->>C: POST investment/import (mapped rows)
+    C->>J: Start(owner, rows)
+    alt owner already has a queued/running job
+        J-->>C: OwnerBusy
+        C-->>UI: rejected
+    else shared queue full
+        J-->>C: QueueFull (owner slot released)
+        C-->>UI: rejected
+    else job admitted
+        J-->>C: job id (queued)
+        J->>S: import rows, find exact matches
+        S-->>J: imported + rows for review
+        loop until finished
+            UI->>C: GET status (owner-scoped)
+            C-->>UI: progress / review rows
+        end
+        opt rows await review
+            UI->>C: resolve(selected surplus row numbers)
+            C->>J: Resolve — same queue, same per-owner slot
+            J->>S: add selected rows
+        end
+    end
+    Note over J: result kept in memory for 1 hour, then expires
+```
+
+Unlike the cash import (§6.3), investment import has no SignalR hub; the browser polls status.
 
 [OwnerInvestmentTradesController](../../code/FinanceManager.Api/Features/Transactions/Investments/Controllers/OwnerInvestmentTradesController.cs) (`api/transactions/investment`) and [OwnerDividendsController](../../code/FinanceManager.Api/Features/Portfolio/Dividends/Controllers/OwnerDividendsController.cs) (`api/dividends`) serve the caller's trades and dividend payments without an account. They take the owner from the principal (zero is rejected, negative guest ids are valid), never from the route or body, and answer `404` for a missing id and for another user's id alike. Trades and dividends are read and written by owner. Instrument discovery, listing metadata and listing prices use `api/investments/instruments`. [OwnerInvestmentImportController](../../code/FinanceManager.Api/Features/Transactions/Investments/Controllers/OwnerInvestmentImportController.cs) starts and resolves owner-scoped CSV import jobs. Both phases use one bounded worker queue with at most one queued or running job per owner, restore the guest sandbox when applicable, and keep results in memory for one hour. [InvestmentTradeImportService](../../code/FinanceManager.Application/Transactions/Investments/InvestmentTradeImportService.cs) uses the Add trade instrument search and write service, and compares occurrences by listing, date, side, quantity, unit price, currency and fee. The worker checks the full file against the entry limit and allows at most 50 distinct searched instrument identifiers before any instrument lookup; exact `listing:<id>` rows need no search and do not count. An exact match on a listing and day sends additional rows in that group to review.
 

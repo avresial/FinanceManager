@@ -6,6 +6,42 @@ This section migrates every concern, debt item, security/performance finding, hi
 
 ## 11.1 Prioritized risk register
 
+```mermaid
+quadrantChart
+    title Risk register — severity vs. current status
+    x-axis Resolved --> Open
+    y-axis Low / medium severity --> High severity
+    quadrant-1 Act on these
+    quadrant-2 Closed, keep guard
+    quadrant-3 Closed
+    quadrant-4 Monitor
+    R1 Secrets: [0.58, 0.9]
+    R2 DB parity: [0.85, 0.85]
+    R13 Unverified host: [0.9, 0.93]
+    R9 CORS: [0.08, 0.88]
+    R10 JWT https: [0.12, 0.82]
+    R3 Root artifacts: [0.1, 0.3]
+    R4 Swallowed errors: [0.56, 0.44]
+    R5 Import UI size: [0.36, 0.38]
+    R6 FX latency: [0.22, 0.2]
+    R7 PLN in money flow: [0.64, 0.16]
+    R11 FX per day: [0.76, 0.46]
+    R12 Process-local state: [0.9, 0.3]
+    R8 CI solution path: [0.05, 0.12]
+    R14 SW vs OAuth: [0.7, 0.75]
+```
+
+```mermaid
+pie showData
+    title Risk status (14 items)
+    "Open (R2, R11, R12, R13, R14)" : 5
+    "Partly addressed (R1, R4, R7)" : 3
+    "Superseded / changed (R3, R5, R6)" : 3
+    "Resolved (R8, R9, R10)" : 3
+```
+
+Placement follows each row's *original severity* and *current status* columns below; it is a reading aid, not a probability estimate.
+
 | ID / original severity | Original concern and impact | Current evidence / status | Mitigation or next action |
 | --- | --- | --- | --- |
 | R1 / high | Committed development/test JWT keys and database details could leak or be reused | **Partially addressed.** [Development](../../code/FinanceManager.Api/appsettings.Development.json) and [test](../../code/FinanceManager.Api/appsettings.test.json) settings no longer contain a JWT signing key. Development still includes machine-specific integrated-auth SQL Server details and predictable seed passwords. [Security startup](../../code/FinanceManager.Api/ApiSecurityExtensions.cs) requires a host-supplied signing key outside Development; Development has an explicit insecure fallback | Keep secrets in User Secrets/environment/secret store; verify historical keys were rotated rather than assume removal rotates them. Keep predictable seeding strictly local; do not reproduce actual secrets in documentation |
@@ -21,6 +57,7 @@ This section migrates every concern, debt item, security/performance finding, hi
 | R11 / medium | FX range provider performs one HTTP request per day in batches of 50, making large windows dependency-sensitive | **Still true for the general provider path.** [Fawaz provider](../../code/FinanceManager.Infrastructure/Features/Currencies/Providers/FawazAhmedCurrencyApiClient.cs) batches 50; official providers, stored rates, exact caching and resolution budgets now reduce reliance on it | Measure unresolved-date workload and provider calls before choosing further batching/bulk/caching. Preserve out-of-range/not-yet-published/cancellation statuses |
 | R12 / medium | Browser/in-process caches are not shared across instances, reducing hits and risking inconsistent invalidation | **Still an architectural limit.** [Program](../../code/FinanceManager.Api/Program.cs) registers HybridCache/memory cache without a distributed backend; browser snapshots are local. Job stores/channels and guest session state also require process-local review | Introduce coordinated cache/job/session behavior only when multi-instance requirements justify it; include invalidation ownership and restart semantics, rather than adding a distributed cache blindly |
 | R13 / high, added by reconstruction | Backup/certificate/telemetry/runtime configuration may differ from repository intent | **Unverified external state.** [Deployment view](07-deployment-view.md) and runbooks describe requirements; neither proves active secrets, rotation, database separation, host tier or collector export | Operator verification and a restore/reconnect exercise establish actual behavior; agree RTO/RPO instead of inventing them |
+| R14 / high, added 2026-12-06 | The published PWA service worker answers a GET navigation with cached `index.html` when the URL is not an asset-manifest URL, contains neither `/api/` nor `/hubs/`, and the cache holds `index.html`, so a browser navigation to `/connect/authorize` can receive the SPA shell instead of reaching OpenIddict | **Open, unverified end to end.** The fallback condition in [service-worker.published.js](../../code/FinanceManager/wwwroot/service-worker.published.js) does not exclude `/connect/`; MCP OAuth is disabled in the committed Production overlay, so impact applies where MCP is enabled and the worker controls the page | Exclude server-rendered OAuth routes (at least `/connect/`) from the index fallback and add an end-to-end authorization test before enabling MCP in a PWA-controlled origin |
 
 R1 also carries forward the original OWASP A05 security-misconfiguration concern and its mitigation that the API has User Secrets/environment configuration support. The remaining gap is local defaults/details plus historical rotation verification. R9/R10 retain the original categories and resolved mechanisms. Risks share evidence and should not be counted as separate independent incidents merely because they appeared in multiple original tables.
 
