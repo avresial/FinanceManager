@@ -1,9 +1,12 @@
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Domain.Portfolio.Dividends.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
+using FinanceManager.Infrastructure.Features.Portfolio.Dividends.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Investments.Repositories;
@@ -233,6 +236,105 @@ public class TransactionLogSearchTests
         };
     }
 
+    // The Top movers read ranks inside the database: per currency, the largest inflows and outflows by value, however many rows match.
+    [Theory]
+    [InlineData("InMemory", "Currency")]
+    [InlineData("InMemory", "Bond")]
+    [InlineData("InMemory", "Investment")]
+    [InlineData("InMemory", "Dividend")]
+    [InlineData("Sqlite", "Currency")]
+    [InlineData("Sqlite", "Bond")]
+    [InlineData("Sqlite", "Investment")]
+    [InlineData("Sqlite", "Dividend")]
+    [InlineData("PostgreSql", "Currency")]
+    [InlineData("PostgreSql", "Bond")]
+    [InlineData("PostgreSql", "Investment")]
+    [InlineData("PostgreSql", "Dividend")]
+    [InlineData("SqlServer", "Currency")]
+    [InlineData("SqlServer", "Bond")]
+    [InlineData("SqlServer", "Investment")]
+    [InlineData("SqlServer", "Dividend")]
+    public async Task TopMoversRankEachCurrencyByValueInTheDatabase(string provider, string stream)
+    {
+        await using var database = await SearchDatabase.Create(provider);
+        var context = database.Context;
+        var ct = TestContext.Current.CancellationToken;
+        var query = new OwnerHistoryQuery(_day, _day.AddDays(1), 0);
+        IReadOnlyList<OwnerMover> movers;
+        (long, decimal, decimal)[] expected;
+        if (stream == "Currency")
+        {
+            context.CurrencyEntries.AddRange(
+                new CashEntry(1, _day, 5) { UserId = 1, CurrencyId = 0 }, new CashEntry(2, _day, 50) { UserId = 1, CurrencyId = 0 },
+                new CashEntry(3, _day, 20) { UserId = 1, CurrencyId = 0 }, new CashEntry(4, _day, -7) { UserId = 1, CurrencyId = 0 },
+                new CashEntry(5, _day, -70) { UserId = 1, CurrencyId = 0 }, new CashEntry(6, _day, -9) { UserId = 1, CurrencyId = 0 },
+                new CashEntry(7, _day, 1) { UserId = 1, CurrencyId = 1 }, new CashEntry(8, _day, 0) { UserId = 1, CurrencyId = 1 },
+                new CashEntry(9, _day, 1000) { UserId = 999, CurrencyId = 0 }, new CashEntry(10, _day.AddDays(-1), 900) { UserId = 1, CurrencyId = 0 });
+            await context.SaveChangesAsync(ct);
+            movers = await new CashTransactionRepository(context).GetTopMovers(1, query, 2, ct);
+            expected = [(2, 50, 50), (3, 20, 20), (5, -70, -70), (6, -9, -9), (7, 1, 1)];
+        }
+        else if (stream == "Bond")
+        {
+            // A cheap bond with more units ranks below a dear one with fewer: value is units times unit value.
+            var pln = DefaultCurrency.PLN;
+            context.Bonds.AddRange(
+                new BondDetails("Cheap", "Issuer", new(2026, 1, 1), new(2036, 1, 1), [], pln, unitValue: 100m) { Id = 1 },
+                new BondDetails("Dear", "Issuer", new(2026, 1, 1), new(2036, 1, 1), [], pln, unitValue: 1000m) { Id = 2 });
+            context.BondEntries.AddRange(
+                new BondEntry(1, _day, 3, 1) { UserId = 1 }, new BondEntry(2, _day, 1, 2) { UserId = 1 },
+                new BondEntry(3, _day, 5, 1) { UserId = 1 }, new BondEntry(4, _day, -1, 2) { UserId = 1 },
+                new BondEntry(5, _day, -2, 1) { UserId = 1 }, new BondEntry(6, _day, -9, 1) { UserId = 1 },
+                new BondEntry(7, _day, 100, 99) { UserId = 1 }, new BondEntry(8, _day, 50, 2) { UserId = 999 });
+            await context.SaveChangesAsync(ct);
+            movers = await new BondTransactionRepository(context).GetTopMovers(1, query, 2, ct);
+            expected = [(2, 1, 1000), (3, 5, 500), (6, -9, -900), (4, -1, -1000)];
+        }
+        else if (stream == "Investment")
+        {
+            context.AssetListings.Add(Listing(1, "CSPX", "iShares Core S&P 500"));
+            context.InvestmentTransactions.AddRange(
+                Priced(Trade(1, 1, 1, type: InvestmentTransactionType.Sell), 10, 2, fee: 1), Priced(Trade(2, 1, 1, type: InvestmentTransactionType.Sell), 100, 1),
+                Priced(Trade(3, 1, 1), 5, 1, fee: 1), Priced(Trade(4, 1, 1), 50, 1), Priced(Trade(5, 1, 1), 1, 1),
+                // An unpriced sale only costs its fee, so it is an outflow.
+                Priced(Trade(6, 1, 1, type: InvestmentTransactionType.Sell), 4, 0, fee: 2),
+                Priced(Trade(7, 1, 1, type: InvestmentTransactionType.Sell), 1, 3, currency: "USD"), Priced(Trade(8, 999, 1, type: InvestmentTransactionType.Sell), 1000, 1));
+            await context.SaveChangesAsync(ct);
+            movers = await new InvestmentTransactionRepository(context).GetTopMoversByUser(1, query, 2, ct);
+            expected = [(2, 100, 100), (1, 19, 19), (4, -50, -50), (3, -6, -6), (7, 3, 3)];
+        }
+        else
+        {
+            context.AssetListings.Add(Listing(1, "CSPX", "iShares Core S&P 500"));
+            context.DividendPayments.AddRange(
+                Dividend(1, 1, "PLN", 5m), Dividend(2, 1, "PLN", 15m), Dividend(3, 1, "PLN", 10m), Dividend(4, 1, "USD", 2m), Dividend(5, 999, "PLN", 100m));
+            await context.SaveChangesAsync(ct);
+            movers = await new DividendPaymentRepository(context).GetTopMovers(1, query, 2, ct);
+            expected = [(2, 15, 15), (3, 10, 10), (4, 2, 2)];
+        }
+
+        Assert.Equal(expected.OrderBy(x => x.Item1), movers.Select(m => (m.EntryId, m.Amount, m.Value)).OrderBy(x => x.EntryId));
+    }
+
+    private static InvestmentTransaction Priced(InvestmentTransaction trade, decimal quantity, decimal unitPrice, decimal? fee = null, string currency = "PLN")
+    {
+        trade.Quantity = quantity;
+        trade.UnitPrice = unitPrice;
+        trade.Fee = fee;
+        trade.Currency = currency;
+        return trade;
+    }
+
+    private static DividendPayment Dividend(long id, int owner, string currency, decimal amount) => new()
+    {
+        Id = id,
+        UserId = owner,
+        AssetListingId = 1,
+        PaymentDate = DateOnly.FromDateTime(_day),
+        Currency = currency,
+        Amount = amount
+    };
+
     private static AssetListing Listing(long id, string ticker, string name) => new()
     {
         Id = id,
@@ -268,6 +370,7 @@ public class TransactionLogSearchTests
             modelBuilder.Entity<Asset>().Property(e => e.Id).ValueGeneratedNever();
             modelBuilder.Entity<AssetListing>().Property(e => e.Id).ValueGeneratedNever();
             modelBuilder.Entity<InvestmentTransaction>().Property(e => e.EntryId).ValueGeneratedNever();
+            modelBuilder.Entity<DividendPayment>().Property(e => e.Id).ValueGeneratedNever();
         }
     }
 

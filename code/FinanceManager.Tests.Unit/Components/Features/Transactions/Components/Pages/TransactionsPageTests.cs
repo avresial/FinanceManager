@@ -125,6 +125,12 @@ public sealed class TransactionsPageTests
         Assert.Equal(feedQuery["end"].ToString(), query["end"].ToString());
         Assert.Equal("Bond", query["kinds"].ToString());
         Assert.Equal("EUR", query["currencies"].ToString());
+
+        // The Top movers card follows the same query as the feed and the Range change card, once per selection.
+        cut.WaitForAssertion(() => Assert.Equal(3, handler.TopMoversRequests.Count));
+        var moversQuery = QueryHelpers.ParseQuery(handler.TopMoversRequests[^1].Query);
+        Assert.Equal((feedQuery["start"].ToString(), feedQuery["end"].ToString(), "Bond", "EUR", "edo"),
+            (moversQuery["start"].ToString(), moversQuery["end"].ToString(), moversQuery["kinds"].ToString(), moversQuery["currencies"].ToString(), moversQuery["search"].ToString()));
         Assert.Equal("edo", query["search"].ToString());
         Assert.False(query.ContainsKey("cursorDate"));
     }
@@ -2171,6 +2177,7 @@ public sealed class TransactionsPageTests
         private readonly List<Uri> _requests = [];
         private readonly List<Uri> _currencyRequests = [];
         private readonly List<Uri> _rangeChangeRequests = [];
+        private readonly List<Uri> _topMoversRequests = [];
         private readonly List<Uri> _olderRequests = [];
         private readonly List<Uri> _labelRequests = [];
 
@@ -2182,6 +2189,15 @@ public sealed class TransactionsPageTests
             {
                 lock (_requests)
                     return [.. _rangeChangeRequests];
+            }
+        }
+
+        public IReadOnlyList<Uri> TopMoversRequests
+        {
+            get
+            {
+                lock (_requests)
+                    return [.. _topMoversRequests];
             }
         }
 
@@ -2230,6 +2246,11 @@ public sealed class TransactionsPageTests
                 {
                     ExistsRequests++;
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(ownerHasTransactions) });
+                }
+                if (request.RequestUri.AbsolutePath.Contains("/TopMovers/", StringComparison.Ordinal))
+                {
+                    _topMoversRequests.Add(request.RequestUri);
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionTopMoversDto("PLN", [], [], [])) });
                 }
                 if (request.RequestUri.AbsolutePath.Contains("/RangeChange/", StringComparison.Ordinal))
                 {

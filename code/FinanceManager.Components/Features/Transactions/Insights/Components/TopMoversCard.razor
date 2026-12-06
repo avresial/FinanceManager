@@ -1,0 +1,98 @@
+@using FinanceManager.Components.Features.Transactions.Insights.Models
+@using FinanceManager.Contracts.Dashboard
+@* The largest inflows and outflows of the filtered range, after the old account pages' Top movers card: ranked across currencies by
+   value in the settings currency, listed in native amounts (bonds in units). *@
+<MudCard Outlined="true" Style="background-color: transparent;" data-testid="top-movers-card">
+    <CardHeader Title="Top movers" InfoText="@InfoText" InfoAriaLabel="About Top movers card" StackedAside="true">
+        <Actions>
+            <div class="fm-view-toggle fm-view-toggle--compact">
+                <MudToggleGroup T="TopMoversMode" Value="_mode" ValueChanged="OnModeChanged" SelectionMode="SelectionMode.SingleSelection"
+                                Dense="true" Size="Size.Small" Color="Color.Default" aria-label="Top movers mode" data-testid="top-movers-mode">
+                    <MudToggleItem Value="@TopMoversMode.All" Text="All" />
+                    <MudToggleItem Value="@TopMoversMode.Top" Text="Top" />
+                    <MudToggleItem Value="@TopMoversMode.Bottom" Text="Bottom" />
+                </MudToggleGroup>
+            </div>
+        </Actions>
+    </CardHeader>
+    <MudCardContent Class="pt-0">
+        @if (Model is null && HasError)
+        {
+            <div data-testid="top-movers-error">
+                <MudText Typo="Typo.body2" Class="fm-muted">Couldn't load the top movers.</MudText>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
+                           Class="mt-1" OnClick="OnRetry">Try again</MudButton>
+            </div>
+        }
+        else if (Model is null)
+        {
+            <div aria-busy="true" aria-label="Loading top movers" data-testid="top-movers-loading">
+                <MudSkeleton SkeletonType="SkeletonType.Text" Width="80%" />
+                <MudSkeleton SkeletonType="SkeletonType.Text" Width="70%" />
+                <MudSkeleton SkeletonType="SkeletonType.Text" Width="80%" />
+            </div>
+        }
+        else
+        {
+            @if (_mode is TopMoversMode.All or TopMoversMode.Top)
+            {
+                @if (_mode == TopMoversMode.All)
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                        <MudIcon Size="Size.Small" Icon="@Icons.Material.Filled.ArrowUpward" Color="Color.Success" />
+                        <MudText Typo="Typo.caption">Top 5 inflows</MudText>
+                    </MudStack>
+                }
+                @RenderList(Model.Inflows, Color.Success, "top-movers-inflows")
+            }
+            @if (_mode is TopMoversMode.All or TopMoversMode.Bottom)
+            {
+                @if (_mode == TopMoversMode.All)
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2 mt-4">
+                        <MudIcon Size="Size.Small" Icon="@Icons.Material.Filled.ArrowDownward" Color="Color.Error" />
+                        <MudText Typo="Typo.caption">Bottom 5 outflows</MudText>
+                    </MudStack>
+                }
+                @RenderList(Model.Outflows, Color.Error, "top-movers-outflows")
+            }
+            @if (TopMoversPresentation.UnrankedNote(Model.UnrankedCurrencies) is string note)
+            {
+                <MudText Typo="Typo.caption" Class="fm-muted mt-3 d-block" data-testid="top-movers-unranked">@note</MudText>
+            }
+        }
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private string InfoText =>
+        "The largest entries in the range that match the filters: the biggest inflows and outflows. Entries in different currencies are ranked by " +
+        $"their value in {(string.IsNullOrWhiteSpace(Model?.Currency) ? "your settings currency" : Model.Currency)} at the latest exchange rate " +
+        "on or before the range end, and bonds by units times their unit value. Amounts are shown in their own currency, bonds in units.";
+
+    private RenderFragment RenderList(IReadOnlyList<TransactionMoverDto> movers, Color accent, string testId) => __builder =>
+    {
+        if (movers.Count == 0)
+        {
+            <MudText Typo="Typo.caption" Class="fm-muted" data-testid="@($"{testId}-empty")">No entries in range.</MudText>
+            return;
+        }
+
+        <ol class="fm-top-movers-list" data-testid="@testId">
+            @for (var index = 0; index < movers.Count; index++)
+            {
+                var mover = movers[index];
+                // A local copy: the child content below renders after the loop has moved on.
+                var rank = (index + 1).ToString("00");
+                <li @key="(mover.Kind, mover.EntryId)" class="fm-top-movers-item">
+                    <MudText Typo="Typo.caption" Class="fm-tabular fm-muted">@rank</MudText>
+                    <div class="fm-top-movers-text">
+                        <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@TopMoversPresentation.Title(mover)</MudText>
+                        <MudText Typo="Typo.caption" Class="fm-muted text-truncate d-block">@TopMoversPresentation.Subtitle(mover)</MudText>
+                    </div>
+                    <MudText Typo="Typo.body2" Class="fm-tabular fm-top-movers-amount" Color="@accent">@TopMoversPresentation.Amount(mover)</MudText>
+                </li>
+            }
+        </ol>
+    };
+}

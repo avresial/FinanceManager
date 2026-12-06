@@ -1,0 +1,97 @@
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Currencies.Services;
+using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Dashboard.Services;
+using FinanceManager.Domain.Identity.Repositories;
+using FinanceManager.Domain.Portfolio.Dividends.Repositories;
+using FinanceManager.Domain.Transactions.Bonds.Repositories;
+using FinanceManager.Domain.Transactions.Cash.Repositories;
+using FinanceManager.Domain.Transactions.Investments.Repositories;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
+
+namespace FinanceManager.Application.Dashboard;
+
+public class TransactionTopMoversService(ICashTransactionReader cash, IBondTransactionReader bonds,
+    IInvestmentTransactionRepository investments, IDividendPaymentRepository dividends,
+    IUserRepository users, ICurrencyRepository currencies, ICurrencyExchangeService exchange) : ITransactionTopMoversService
+{
+    /// <summary>How many entries each direction lists.</summary>
+    public const int Take = 5;
+
+    /// <summary>How many days before the range end a rate may come from: weekends and today's unpublished rate need a few.</summary>
+    public const int RateLookBackDays = 7;
+
+    public async Task<TransactionTopMovers> GetTopMovers(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        var filter = TransactionLogService.BuildHistoryQuery(query);
+        if (filter.End is not DateTime end || filter.End < filter.Start) throw new ArgumentException("End precedes start.", nameof(query));
+
+        // The readers share a scoped DbContext, so they run one after another.
+        List<(TransactionKind Kind, OwnerMover Mover)> candidates = [];
+        if (TransactionLogService.IncludesKind(query, TransactionKind.Cash))
+            candidates.AddRange((await cash.GetTopMovers(userId, filter, Take, cancellationToken)).Select(m => (TransactionKind.Cash, m)));
+        if (TransactionLogService.IncludesKind(query, TransactionKind.Bond))
+            candidates.AddRange((await bonds.GetTopMovers(userId, filter, Take, cancellationToken)).Select(m => (TransactionKind.Bond, m)));
+        if (TransactionLogService.IncludesKind(query, TransactionKind.Investment))
+            candidates.AddRange((await investments.GetTopMoversByUser(userId, filter, Take, cancellationToken)).Select(m => (TransactionKind.Investment, m)));
+        if (TransactionLogService.IncludesKind(query, TransactionKind.Dividend))
+            candidates.AddRange((await dividends.GetTopMovers(userId, filter, Take, cancellationToken)).Select(m => (TransactionKind.Dividend, m)));
+
+        var target = await SettingsCurrency(userId, cancellationToken);
+        // Each currency is converted once per request, whichever kinds its entries come from.
+        var rates = await RatesTo(target, [.. candidates.Select(c => CodeOf(c.Mover.Currency)).OfType<string>().Distinct()], end, cancellationToken);
+
+        var ranked = candidates
+            .Where(c => CodeOf(c.Mover.Currency) is string code && rates[code] is not null)
+            .Select(c => (c.Kind, c.Mover, Value: c.Mover.Value * rates[CodeOf(c.Mover.Currency)!]!.Value))
+            .ToList();
+        // Ties fall back to the newest entry, so the order is stable from one request to the next.
+        var inflows = ranked.Where(r => r.Value > 0).OrderByDescending(r => r.Value)
+            .ThenByDescending(r => r.Mover.Date).ThenBy(r => r.Kind).ThenByDescending(r => r.Mover.EntryId).Take(Take);
+        var outflows = ranked.Where(r => r.Value < 0).OrderBy(r => r.Value)
+            .ThenByDescending(r => r.Mover.Date).ThenBy(r => r.Kind).ThenByDescending(r => r.Mover.EntryId).Take(Take);
+
+        return new(target.ShortName.ToUpperInvariant(),
+            [.. inflows.Select(r => ToMover(r.Kind, r.Mover))],
+            [.. outflows.Select(r => ToMover(r.Kind, r.Mover))],
+            [.. rates.Where(rate => rate.Value is null).Select(rate => rate.Key).Order(StringComparer.Ordinal)]);
+    }
+
+    private static TransactionMover ToMover(TransactionKind kind, OwnerMover mover) =>
+        new(kind, mover.EntryId, mover.Date, mover.Title, mover.Detail, mover.Amount, kind == TransactionKind.Bond ? null : CodeOf(mover.Currency));
+
+    private static string? CodeOf(string? currency) => string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
+
+    private async Task<Currency> SettingsCurrency(int userId, CancellationToken ct)
+    {
+        var user = await users.GetUser(userId);
+        return user is not null && await currencies.GetCurrency(user.PreferredCurrencyId, ct) is Currency preferred ? preferred : DefaultCurrency.PLN;
+    }
+
+    // The latest rate on or before the range end from each currency to the target; null when none was published in the look-back window.
+    private async Task<Dictionary<string, decimal?>> RatesTo(Currency target, IReadOnlyList<string> codes, DateTime end, CancellationToken ct)
+    {
+        Dictionary<string, decimal?> rates = [];
+        if (codes.Count == 0) return rates;
+
+        var targetCode = CodeOf(target.ShortName);
+        Dictionary<string, Currency> known = [];
+        await foreach (var currency in currencies.GetCurrencies(ct))
+            if (CodeOf(currency.ShortName) is string knownCode)
+                known.TryAdd(knownCode, currency);
+        foreach (var code in codes)
+        {
+            if (code == targetCode)
+            {
+                rates[code] = 1m;
+                continue;
+            }
+            var from = known.GetValueOrDefault(code) ?? new Currency(0, code, code);
+            var window = await exchange.GetExchangeRateAsync(from, target, end.AddDays(-RateLookBackDays), end, ct);
+            rates[code] = window.Where(day => day.Value is > 0m).OrderBy(day => day.Date).Select(day => day.Value).LastOrDefault();
+        }
+        return rates;
+    }
+}

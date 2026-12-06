@@ -37,6 +37,35 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         return [.. totals.Select(x => new OwnerRangeTotal(codes.GetValueOrDefault(x.CurrencyId), x.Net, x.Count))];
     }
 
+    public async Task<IReadOnlyList<OwnerMover>> GetTopMovers(int userId, OwnerHistoryQuery query, int take, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        var rows = HistoryRows(userId, query with { Boundary = null });
+        // The caller converts each currency at one rate, which keeps its order, so only a currency's own largest entries can make the cut.
+        var currencyIds = await rows.Select(x => x.Entry.CurrencyId).Distinct().ToListAsync(ct);
+        List<OwnerMover> movers = [];
+        foreach (var currencyId in currencyIds)
+        {
+            var inCurrency = rows.Where(x => x.Entry.CurrencyId == currencyId);
+            movers.AddRange(await TopMovers(inCurrency.Where(x => x.Entry.ValueChange > 0).OrderByDescending(x => x.Entry.ValueChange), take, ct));
+            movers.AddRange(await TopMovers(inCurrency.Where(x => x.Entry.ValueChange < 0).OrderBy(x => x.Entry.ValueChange), take, ct));
+        }
+        if (movers.Count == 0) return movers;
+
+        var labels = await LabelsByEntry(userId, [.. movers.Select(x => x.EntryId)], ct);
+        return [.. movers.Select(x => x with { Detail = labels.GetValueOrDefault(x.EntryId)?.FirstOrDefault()?.Name })];
+    }
+
+    private static async Task<List<OwnerMover>> TopMovers(IOrderedQueryable<HistoryRow> rows, int take, CancellationToken ct)
+    {
+        var picked = await rows.ThenByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId).Take(take)
+            .Select(x => new { x.Entry.EntryId, x.Entry.PostingDate, x.Currency, x.Entry.ValueChange, x.Entry.Description, x.Entry.ContractorDetails })
+            .ToListAsync(ct);
+        return [.. picked.Select(x => new OwnerMover(x.EntryId, x.PostingDate, x.Currency, x.ValueChange, x.ValueChange,
+            string.IsNullOrWhiteSpace(x.Description) ? x.ContractorDetails : x.Description, null))];
+    }
+
     // The owner's entries matching the history filters (range, cursor, direction, currency codes and search), with each entry's currency code.
     private IQueryable<HistoryRow> HistoryRows(int userId, OwnerHistoryQuery query)
     {

@@ -111,6 +111,12 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
     Task<IReadOnlyList<OwnerRangeTotal>> IBondTransactionReader.GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct) =>
         throw new NotSupportedException();
 
+    Task<IReadOnlyList<OwnerMover>> ICashTransactionReader.GetTopMovers(int userId, OwnerHistoryQuery query, int take, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    Task<IReadOnlyList<OwnerMover>> IBondTransactionReader.GetTopMovers(int userId, OwnerHistoryQuery query, int take, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     // The partition's sum over every row ordered at or before the entry (posting date, then entry id), as the readers compute it.
     private IReadOnlyDictionary<long, decimal> RunningTotalsAfter(int userId, IReadOnlyCollection<long> entryIds)
     {

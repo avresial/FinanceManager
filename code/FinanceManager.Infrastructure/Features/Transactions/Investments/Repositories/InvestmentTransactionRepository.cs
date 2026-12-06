@@ -112,6 +112,50 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
         return [.. totals.Select(x => new OwnerRangeTotal(x.Currency, x.Net, x.Count, x.UnpricedCount))];
     }
 
+    public async Task<IReadOnlyList<OwnerMover>> GetTopMoversByUser(long userId, OwnerHistoryQuery query, int take, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        // Ranked by cash impact, the same figure GetRangeTotalsByUser sums: an unpriced trade counts only its fee.
+        var trades = HistoryTrades(userId, query with { Boundary = null }).Select(x => new TradeImpact
+        {
+            EntryId = x.EntryId,
+            PostingDate = x.PostingDate,
+            Currency = x.Currency,
+            Type = x.Type,
+            Ticker = x.AssetListing.Ticker,
+            Impact = x.Type == InvestmentTransactionType.Sell
+                ? x.Quantity * x.UnitPrice - (x.Fee ?? 0m)
+                : -(x.Quantity * x.UnitPrice + (x.Fee ?? 0m))
+        });
+        // The caller converts each currency at one rate, which keeps its order, so only a currency's own largest trades can make the cut.
+        var currencies = await trades.Select(x => x.Currency).Distinct().ToListAsync(ct);
+        List<OwnerMover> movers = [];
+        foreach (var currency in currencies)
+        {
+            var inCurrency = trades.Where(x => x.Currency == currency);
+            movers.AddRange(await TopMovers(inCurrency.Where(x => x.Impact > 0).OrderByDescending(x => x.Impact), take, ct));
+            movers.AddRange(await TopMovers(inCurrency.Where(x => x.Impact < 0).OrderBy(x => x.Impact), take, ct));
+        }
+        return movers;
+    }
+
+    private static async Task<List<OwnerMover>> TopMovers(IOrderedQueryable<TradeImpact> trades, int take, CancellationToken ct)
+    {
+        var picked = await trades.ThenByDescending(x => x.PostingDate).ThenByDescending(x => x.EntryId).Take(take).ToListAsync(ct);
+        return [.. picked.Select(x => new OwnerMover(x.EntryId, x.PostingDate, x.Currency, x.Impact, x.Impact,
+            x.Ticker, x.Type == InvestmentTransactionType.Sell ? "Sell" : "Buy"))];
+    }
+
+    private sealed class TradeImpact
+    {
+        public long EntryId { get; init; }
+        public DateTime PostingDate { get; init; }
+        public string Currency { get; init; } = string.Empty;
+        public InvestmentTransactionType Type { get; init; }
+        public string? Ticker { get; init; }
+        public decimal Impact { get; init; }
+    }
+
     // The owner's trades matching the history filters: range, cursor, direction, currency codes and a ticker or asset name search.
     private IQueryable<InvestmentTransaction> HistoryTrades(long userId, OwnerHistoryQuery query)
     {
