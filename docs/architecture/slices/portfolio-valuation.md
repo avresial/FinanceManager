@@ -1,0 +1,127 @@
+# Portfolio valuation and returns
+
+[Architecture index](../README.md) · [Slices](README.md) · [4.3 Calculation separation](../04-solution-strategy.md#43-financial-calculation-separation) · [8.1 Financial semantics](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)
+
+**Answers:** what are the owner's holdings worth, what did they cost, and how did they perform over a period?
+
+## In one picture
+
+```mermaid
+flowchart LR
+    T[("Owner trades<br/>per listing")] --> H["Holdings<br/>Σ signed quantity as of a date"]
+    T --> CB["InvestmentCapitalSeriesService<br/>replays Buy/Sell: weighted-average cost,<br/>fees in, trade-date FX"]
+    H --> VAL["Valuation<br/>qty × price (assets slice)"]
+    CB --> CAP["Capital series<br/>remaining cost basis"]
+    VAL & CAP --> UGL["Unrealized gain/loss<br/>value − remaining cost"]
+    T --> BEN["Benchmark<br/>daily level = chosen listing's price or inflation index<br/>units += (opening market value + signed trade qty<br/>× trade-day price) ÷ level · value = units × level"]
+    T & BO[("Owner bond entries")] --> LED["PortfolioPeriodLedger<br/>native, typed movements"]
+    LED --> MWR["MWR (XIRR)"]
+    LED --> ATT["Attribution"]
+    VAL --> MWR & ATT
+    T & BO --> TF["TWR flow builder<br/>(own, not the period ledger)"] --> TWR["TWR"]
+    DV["PortfolioDailyValuation<br/>investment + bond value per day"] --> TWR
+    H --> FD["Fee drag<br/>positive ETF holdings,<br/>priced on their own"]
+    H & BO & CA[("Owner cash")] --> DI["Diversification<br/>names of positive holdings<br/>per class"]
+    DIV[("Dividend payments<br/>separate record: no effect on<br/>holdings, cost, value or returns")]
+```
+
+## How it works
+
+### Valuation basis per holding
+
+Two callers of `InvestmentValuationService.ValueHoldingsAsync` decide differently when a price is missing:
+
+```mermaid
+flowchart TB
+    subgraph Agg["Totals: GetHoldingValuesAsync<br/>(net worth, assets, investment value, paycheck)"]
+        A1["Open holding"] --> A2{"GetPricePerUnitAsync<br/>(USD fallback allowed)"}
+        A2 -->|"> 0"| A3["qty × price"]
+        A2 -->|"≤ 0, valuation day before<br/>the listing's first quote"| A4["Remaining cost from the capital series<br/>'Not priced'"]
+        A4 -->|"cost not convertible"| A6["Left out, reported as not converted"]
+        A2 -->|"≤ 0 after the first quote"| A5["No value → position left out<br/>(GetUserValueByListingAsync keeps valued rows only)"]
+    end
+    subgraph Hold["Holdings card: OwnerInvestmentHoldingsService"]
+        H1["Open holding, last trade price and currency<br/>(missing trade prices recovered;<br/>minor units such as GBX → major currency)"] --> H2{"GetHoldingValuesInTargetCurrencyAsync<br/>(no USD fallback), per trade currency"}
+        H2 -->|priced| H3["valueBasis = Market (0)"]
+        H2 -->|"cost before first quote"| H4["valueBasis = PurchaseCost (1)"]
+        H2 -->|"no value"| H5["valueBasis = LastTradePrice (2)<br/>open qty × last trade price, trade currency"]
+    end
+```
+
+The `valueBasis` integer replaced the former `isPriced` flag on the holdings response. Because the totals path allows the USD fallback, a position whose FX is unknown can enter totals as a USD amount while Holdings shows it at its last trade price ([R4](../11-risks-and-technical-debt.md)).
+
+### Cost basis through buys and sells
+
+```mermaid
+stateDiagram-v2
+    [*] --> Empty
+    Empty --> Open : Buy — add qty, add cost incl. fee at trade-date FX
+    Open --> Open : Buy — add qty and cost
+    Open --> Open : partial Sell — remove the sold share of pooled cost
+    Open --> Empty : final Sell — cost back to zero, series writes a closing zero
+```
+
+Trade-date FX falls back to the valuation date's rate when the trade-date rate is missing. A first quote changes only the current value, never the cost.
+
+### Return calculations
+
+| Measure | Inputs | Method | Service |
+| --- | --- | --- | --- |
+| Money-weighted return | `PortfolioPeriodLedger` movements, opening (negative) and ending (positive) valuation | XIRR, annualized | [PortfolioMoneyWeightedReturnService.cs](../../../code/FinanceManager.Application/Portfolio/Performance/PortfolioMoneyWeightedReturnService.cs) |
+| Time-weighted return | `PortfolioDailyValuation` (investment + bond value per day; any unpriced day → `Unavailable`) and the service's own dated external flows | Per day: factor = end value ÷ (start value + external flow); factors chain-linked, result = product − 1. Days with zero start, flow and end are skipped (for example before the first contribution); a negative value or non-positive adjusted start → `Unavailable`; no meaningful day → `InsufficientData` | [PortfolioTimeWeightedReturnService.cs](../../../code/FinanceManager.Application/Portfolio/Performance/PortfolioTimeWeightedReturnService.cs), [TimeWeightedReturnCalculator.cs](../../../code/FinanceManager.Domain/MoneyFlow/Services/TimeWeightedReturnCalculator.cs) |
+| Attribution | `PortfolioPeriodLedger` movements, opening/closing stock and bond value, FX | total change = closing − opening; market effect = total change − external cash − fees − FX (the residual) | [PortfolioReturnAttributionService.cs](../../../code/FinanceManager.Application/Portfolio/Performance/PortfolioReturnAttributionService.cs) |
+| Unrealized gain/loss | Valuation, remaining cost from `InvestmentCapitalSeriesService` | Value − remaining cost; neutral chip at zero | [AssetsServiceInvestment.cs](../../../code/FinanceManager.Application/MoneyFlow/Assets/AssetsServiceInvestment.cs) |
+
+Each return service reports `Unavailable` / `InsufficientData` for missing inputs instead of a zero return. The valuation request sequence is in [§6.2](../06-runtime-view.md#62-investment-account-valuation-and-price-retrieval).
+
+## Rules that must hold
+
+| # | Rule | Where |
+| --- | --- | --- |
+| P1 | Historical purchase values convert from the trade's recorded currency; later listing enrichment never re-denominates a trade | [InvestmentTransactionValuationService.cs](../../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentTransactionValuationService.cs) |
+| P2 | The period ledger only normalizes movements: no valuation, no FX, no return signs | [PortfolioPeriodLedger.cs](../../../code/FinanceManager.Application/Portfolio/Performance/PortfolioPeriodLedger.cs) |
+| P3 | Minor-unit trade amounts (GBX) convert to the major currency with a fixed 0.01 factor | period ledger |
+| P4 | Return measures (MWR, TWR, attribution) read the authenticated owner's pooled trades and bond entries; diversification also reads cash, fee drag only ETF trades | performance services |
+| P5 | Return services report a missing price, FX rate or bond definition they detect as `Unavailable`/`InsufficientData`, never as a zero return. Scalar price wrappers and the USD fallback can still mask an FX gap upstream ([8.1](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)) | return result types |
+| P6 | Dividends never change quantities, valuations, returns, cash entries or the paycheck estimate | [DividendPaymentService.cs](../../../code/FinanceManager.Application/Portfolio/Dividends/DividendPaymentService.cs) |
+| P7 | When any listing is held in the window, the valuation series writes the range-end day (even at zero), non-zero days and days valued partly at cost (`IsPriced = false`); a day whose only holding lacks a series price after its first quote can be missing. The Assets chart fills every missing day with zero, so a position sold mid-range drops to zero instead of being carried forward by bucketing | [InvestmentValuationService.cs](../../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentValuationService.cs), [AssetsServiceInvestment.cs](../../../code/FinanceManager.Application/MoneyFlow/Assets/AssetsServiceInvestment.cs) |
+
+## Edge cases
+
+| Situation | Behaviour |
+| --- | --- |
+| Holding bought before any quote exists | Valued at remaining cost, marked "Not priced" |
+| Quote exists but today's FX is not yet published | Omitted from Dashboard/Assets totals; Holdings shows qty × last trade price |
+| No series price for a day after the first quote (for example no FX rate) | That position adds nothing to that day's series value |
+| Historical FX unknown | A USD fallback amount can enter totals ([R4](../11-risks-and-technical-debt.md)) |
+| Zero-price trade | Quantity change recorded; no principal movement |
+| Bond bought again later | Accrual for every pooled unit restarts from the latest entry ([8.1](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)) |
+| Only dividends remain | Assets page stays available; card publishes `AccountChanged` to refresh navigation |
+
+## Code map
+
+| Layer | Where |
+| --- | --- |
+| Components | `Features/Portfolio` (cards, dividend history, typed clients), `Features/Dashboard/Components/Pages/AssetsPage.razor` |
+| Api | `Features/Portfolio/Controllers/InvestmentValuationController.cs` (`api/InvestmentValuation/...`), `Features/Portfolio/Dividends` (`api/dividends`) |
+| Application | `Portfolio/Valuation`, `Portfolio/Performance`, `Portfolio/FeeDrag`, `Portfolio/Dividends`, `MoneyFlow/Assets/AssetsServiceInvestment.cs` |
+| Domain | `MoneyFlow/Services` (XIRR, TWR calculators), `MoneyFlow/Entities` (result types), `Portfolio/Dividends` |
+| Infrastructure | `Features/Transactions/Investments/Repositories` (valuation, capital-flow and holdings inputs), `Features/Portfolio/Dividends/Repositories` |
+
+## Tests that prove it
+
+- Performance: `PortfolioPeriodLedgerTests`, `PortfolioMoneyWeightedReturnServiceTests`, `PortfolioTimeWeightedReturnServiceTests`, `PortfolioReturnAttributionServiceTests`, `PortfolioReturnConsistencyTests`, `XirrCalculatorTests`, `TimeWeightedReturnCalculatorTests`.
+- Valuation: `InvestmentValuationServiceTests`, `InvestmentTransactionValuationServiceTests`, `InvestmentValuationControllerTests`, `InvestmentCapitalSeriesRegressionTests`, `PooledBondValuationTests`.
+- Other measures: `FeeDragServiceTests`, `DiversificationServiceTests`, `DividendPaymentServiceTests`, `OwnerDividendsControllerTests`.
+
+## Detailed rules
+
+### Shared movement ledger
+
+[PortfolioPeriodLedger](../../../code/FinanceManager.Application/Portfolio/Performance/PortfolioPeriodLedger.cs) shares normalized movements between return calculations while preserving quantity changes separately. This avoids making the ledger responsible for valuation, FX, or return signs. See [solution strategy](../04-solution-strategy.md#43-financial-calculation-separation) for interpretation boundaries.
+
+### Dividend history and Assets-page valuation
+
+The Assets page renders [DividendPaymentHistory](../../../code/FinanceManager.Components/Features/Portfolio/Components/DividendPaymentHistory.razor) as its Dividend income card. Its [typed client](../../../code/FinanceManager.Components/Features/Portfolio/HttpClients/DividendPaymentHttpClient.cs) calls the owner-scoped [OwnerDividendsController](../../../code/FinanceManager.Api/Features/Portfolio/Dividends/Controllers/OwnerDividendsController.cs) (`api/dividends`). [DividendPaymentService](../../../code/FinanceManager.Application/Portfolio/Dividends/DividendPaymentService.cs) enforces ownership, historical dates, positive cash amounts and supported payout currencies. [DividendPaymentRepository](../../../code/FinanceManager.Infrastructure/Features/Portfolio/Dividends/Repositories/DividendPaymentRepository.cs) stores a separate ledger and returns bounded pages ordered by payment date and id. The owner's traded listings and previously recorded dividend listings populate the holding choices, including sold holdings. Listing deletion remains restricted while dividend records reference it.
+
+The card shows owner-wide history and recording. The Assets page also displays investment value alongside capital and the configured benchmark, with an all-time unrealized gain measured against the pooled cost basis of the open positions as of the range end; the chip is neutral at zero and hidden when no position is open. The valuation API serves the investment-only capital series, which tracks the remaining cost basis and therefore falls when positions are sold, so bond contributions are excluded from this overlay. Net worth, assets history and distribution, Investments value and Holdings use the market quote for each valuation date. Before a listing has a quote, they include its remaining weighted-average purchase cost and mark it “Not priced”. A holding whose purchase cost cannot be converted at all is left out of the totals and reported as not converted instead. Buys include fees and use trade-date FX, falling back to the valuation date’s rate when the trade-date rate is missing, and sales remove the corresponding share of pooled cost. The unrealized gain of a priced holding uses the same remaining cost, so after a partial sale it no longer averages every buy, and a first quote changes only the current value. Holdings states per row whether a not-priced value is the purchase cost or the open units times the last trade price. The holdings response carries `valueBasis` (`InvestmentHoldingValueBasis`, serialized as an integer: 0 `Market`, 1 `PurchaseCost`, 2 `LastTradePrice`) in place of the former `isPriced` flag. Holdings displays the latest trade price separately and totals values per native currency. Both list cards size to their content on phones. `AssetsServiceInvestment.HasAssets` also counts recorded dividends, and the dividend card publishes `TransactionDataSynchronizationService.AccountChanged` after every create, edit and delete so the cached navigation state refreshes; Assets therefore stays available when only dividends remain.

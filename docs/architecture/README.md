@@ -94,7 +94,7 @@ flowchart TB
 
 New contributors: sections 1 → 3 → 4 → 5 → 6, then [testing](quality/testing.md) and [coding conventions](concepts/coding-conventions.md).
 
-Feature changes: relevant building blocks and runtime scenarios, section 8's contracts, then section 10's verification requirements. For snapshots, read the full [snapshot guide](concepts/ui-snapshots.md) before adding state persistence.
+Feature changes: the matching [slice article](slices/README.md), then relevant building blocks and runtime scenarios, section 8's contracts, then section 10's verification requirements. For snapshots, read the full [snapshot guide](concepts/ui-snapshots.md) before adding state persistence.
 
 Operators: section 7 → [deployment and MCP configuration](operations/deployment.md) → [database backup/restore/rollback](operations/database-recovery.md). Run operational commands only with the required access and an approved change/recovery plan; documentation migration does not execute them.
 
@@ -105,6 +105,7 @@ Architecture review: sections 4, 9, 10 and 11. ADRs identify reconstructed ratio
 | Owner | Detailed documents |
 | --- | --- |
 | 7. Deployment | [Deployment](operations/deployment.md), [EF migrations](operations/migrations.md), [database recovery](operations/database-recovery.md) |
+| 5. Building blocks | [Slice articles](slices/README.md): [owner ledger](slices/owner-ledger.md), [assets and pricing](slices/assets-pricing.md), [portfolio valuation and returns](slices/portfolio-valuation.md), [imports](slices/imports.md), [money flow and net worth](slices/money-flow.md) |
 | 8. Concepts | [Integrations](concepts/integrations.md), [UI snapshots](concepts/ui-snapshots.md), [PWA caching/offline/update behavior](concepts/pwa.md), [coding conventions](concepts/coding-conventions.md), [transaction automation mockup](concepts/mockups/transaction-automation-inline.svg), [Transactions page redesign concepts](concepts/transactions-redesign-concepts.md) |
 | 10. Quality | [Testing](quality/testing.md), [benchmark operation and interpretation](quality/benchmarks.md), [historical accessibility audit](audits/accessibility-audit.md), [historical performance audit](audits/performance-2026-09-05.md) |
 | 11. Risks/debt | [Historical backend cleanup audit](audits/backend-cleanup.md), [historical .NET upgrade assessment](audits/dotnet10-upgrade/assessment.md) and its preserved [CSV](audits/dotnet10-upgrade/assessment.csv)/[JSON](audits/dotnet10-upgrade/assessment.json) |
