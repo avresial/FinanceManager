@@ -1,8 +1,11 @@
+using FinanceManager.Domain.Transactions.Shared.Dtos;
+
 namespace FinanceManager.Domain.Dashboard.Dtos;
 
 public record TransactionLogQuery(
     DateTime Start, DateTime End, int PageSize = 25, TransactionLogCursor? Cursor = null,
-    IReadOnlyList<TransactionKind>? Kinds = null, IReadOnlyList<string>? Currencies = null, string? Search = null)
+    IReadOnlyList<TransactionKind>? Kinds = null, IReadOnlyList<string>? Currencies = null, string? Search = null,
+    TransactionFlow? Direction = null)
 {
     /// <summary>
     /// True to attach the balance after each cash row and the position after each bond row. Only the Transactions page shows them, so other

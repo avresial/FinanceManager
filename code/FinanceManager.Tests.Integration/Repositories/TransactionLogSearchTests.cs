@@ -105,10 +105,63 @@ public class TransactionLogSearchTests
         Assert.Equal(new long[] { 1L }, await Page(context, "Currency", 10, null, "%_sale[one]"));
     }
 
-    private static async Task<long[]> Page(AppDbContext context, string stream, int take, long? cursor, string search)
+    // Cash follows the sign of the amount and bonds the sign of the units change, so a zero entry is neither In nor Out;
+    // a trade is In when it is a sale and Out when it is a purchase. The direction applies before the take and the cursor.
+    [Theory]
+    [InlineData("InMemory", "Currency")]
+    [InlineData("InMemory", "Bond")]
+    [InlineData("InMemory", "Investment")]
+    [InlineData("Sqlite", "Currency")]
+    [InlineData("Sqlite", "Bond")]
+    [InlineData("Sqlite", "Investment")]
+    [InlineData("PostgreSql", "Currency")]
+    [InlineData("PostgreSql", "Bond")]
+    [InlineData("PostgreSql", "Investment")]
+    [InlineData("SqlServer", "Currency")]
+    [InlineData("SqlServer", "Bond")]
+    [InlineData("SqlServer", "Investment")]
+    public async Task OwnerDirectionAppliesPerKindBeforeTakeAndCursor(string provider, string stream)
+    {
+        await using var database = await SearchDatabase.Create(provider);
+        var context = database.Context;
+        decimal[] values = [5m, -3m, 0m, 1m, -2m];
+        if (stream == "Currency")
+        {
+            context.CurrencyEntries.AddRange(values.Select((value, i) => new CashEntry(i + 1, _day, value) { UserId = 1, CurrencyId = 0 }));
+            context.CurrencyEntries.AddRange(new CashEntry(6, _day, -1) { UserId = 999, CurrencyId = 0 }, new CashEntry(7, _day, 1) { UserId = 999, CurrencyId = 0 });
+        }
+        else if (stream == "Bond")
+        {
+            context.Bonds.Add(new BondDetails("Treasury", "Issuer", new(2026, 1, 1), new(2036, 1, 1), []) { Id = 1 });
+            context.BondEntries.AddRange(values.Select((value, i) => new BondEntry(i + 1, _day, value, 1) { UserId = 1 }));
+            context.BondEntries.AddRange(new BondEntry(6, _day, -1, 1) { UserId = 999 }, new BondEntry(7, _day, 1, 1) { UserId = 999 });
+        }
+        else
+        {
+            // Sales are entries 1 and 4, purchases 2, 3 and 5; user 999 has one of each.
+            context.AssetListings.Add(Listing(1, "ABC", "Asset"));
+            context.InvestmentTransactions.AddRange(
+                Trade(1, 1, 1, type: InvestmentTransactionType.Sell), Trade(2, 1, 1), Trade(3, 1, 1),
+                Trade(4, 1, 1, type: InvestmentTransactionType.Sell), Trade(5, 1, 1),
+                Trade(6, 999, 1), Trade(7, 999, 1, type: InvestmentTransactionType.Sell));
+        }
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        context.ChangeTracker.Clear();
+
+        long[] expectedOut = stream == "Investment" ? [5L, 3L, 2L] : [5L, 2L];
+        Assert.Equal(new long[] { 4L, 1L }, await Page(context, stream, 10, null, null, TransactionFlow.In));
+        Assert.Equal(expectedOut, await Page(context, stream, 10, null, null, TransactionFlow.Out));
+        Assert.Equal(new long[] { 5L, 4L, 3L, 2L, 1L }, await Page(context, stream, 10, null, null, null));
+        // One row at a time, the cursor walks only the requested direction.
+        Assert.Equal(new long[] { 5L }, await Page(context, stream, 1, null, null, TransactionFlow.Out));
+        Assert.Equal(new long[] { expectedOut[1] }, await Page(context, stream, 1, 5, null, TransactionFlow.Out));
+        Assert.Equal(new long[] { 1L }, await Page(context, stream, 1, 4, null, TransactionFlow.In));
+    }
+
+    private static async Task<long[]> Page(AppDbContext context, string stream, int take, long? cursor, string? search, TransactionFlow? direction = null)
     {
         var ct = TestContext.Current.CancellationToken;
-        var query = new OwnerHistoryQuery(_day, _day, take, cursor.HasValue ? new(_day, cursor.Value, false) : null, Search: search);
+        var query = new OwnerHistoryQuery(_day, _day, take, cursor.HasValue ? new(_day, cursor.Value, false) : null, Search: search, Direction: direction);
         return stream switch
         {
             "Currency" => [.. (await new CashTransactionRepository(context).GetHistory(1, query, ct)).Select(e => e.EntryId)],
@@ -127,17 +180,18 @@ public class TransactionLogSearchTests
         TradingCurrency = "PLN"
     };
 
-    private static InvestmentTransaction Trade(long id, int accountId, long listingId, int offset = 0) => new()
-    {
-        EntryId = id,
-        UserId = accountId == 999 ? 999 : 1,
-        AssetListingId = listingId,
-        TradeDate = DateOnly.FromDateTime(_day).AddDays(offset),
-        Type = InvestmentTransactionType.Buy,
-        Quantity = 1,
-        UnitPrice = 1,
-        Currency = "PLN"
-    };
+    private static InvestmentTransaction Trade(long id, int accountId, long listingId, int offset = 0,
+        InvestmentTransactionType type = InvestmentTransactionType.Buy) => new()
+        {
+            EntryId = id,
+            UserId = accountId == 999 ? 999 : 1,
+            AssetListingId = listingId,
+            TradeDate = DateOnly.FromDateTime(_day).AddDays(offset),
+            Type = type,
+            Quantity = 1,
+            UnitPrice = 1,
+            Currency = "PLN"
+        };
 
     // Stable explicit IDs make the same ordering assertions usable on every provider.
     private sealed class SearchContext(DbContextOptions<AppDbContext> options) : AppDbContext(options)
