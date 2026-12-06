@@ -236,6 +236,97 @@ public sealed class TransactionsInsightsTests
         Assert.Equal([null, "In", "Out"], directions);
     }
 
+    [Fact]
+    public async Task AssetAppreciation_ShowsSeparateSignedGainsOnlyForOneSupportedKind()
+    {
+        var backend = new Backend(_ => Ok([]), _ => Appreciation(
+        [
+            new("EUR", 100m, 120m, 1, 0, 0),
+            new("USD", 200m, 180m, 1, 0, 0),
+            new(null, 0m, 0m, 0, 1, 0),
+        ]));
+        await using var context = CreateContext(backend);
+        var cut = Render(context, isMobile: true, open: true);
+        Assert.Empty(cut.FindAll("[data-testid='asset-appreciation-card']"));
+
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Kinds = [TransactionKind.Investment] }));
+
+        cut.WaitForAssertion(() =>
+        {
+            var drawer = cut.Find("[data-testid='transactions-insights-drawer']");
+            var gains = drawer.QuerySelectorAll("[data-testid='asset-appreciation-gain']");
+            Assert.Equal(["+20.00 EUR", "-20.00 USD"], gains.Select(g => g.TextContent.Trim()));
+            Assert.Contains("+20.0%", drawer.TextContent);
+            Assert.Contains("-10.0%", drawer.TextContent);
+            Assert.Contains("1 position unavailable because the currency is unknown.", drawer.TextContent);
+        });
+
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Kinds = [TransactionKind.Bond, TransactionKind.Investment] }));
+        Assert.Empty(cut.FindAll("[data-testid='asset-appreciation-card']"));
+    }
+
+    [Fact]
+    public async Task AssetAppreciation_HasLoadingRetryAndEmptyStates_AndAnEditReloads()
+    {
+        var release = new TaskCompletionSource<HttpResponseMessage>();
+        var calls = 0;
+        var backend = new Backend(_ => Ok([]), _ => ++calls switch
+        {
+            1 => release.Task,
+            2 => Appreciation([]),
+            _ => Appreciation([new("PLN", 0m, 125m, 1, 0, 0)]),
+        });
+        await using var context = CreateContext(backend);
+        var cut = Render(context, isMobile: false);
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Kinds = [TransactionKind.Bond] }));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='asset-appreciation-loading']")));
+
+        release.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='asset-appreciation-error']")));
+        cut.Find("[data-testid='asset-appreciation-error'] button").Click();
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='asset-appreciation-empty']")));
+
+        await cut.InvokeAsync(() => context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync());
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal("+125.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim());
+            Assert.DoesNotContain("%", cut.Find("[data-testid='asset-appreciation-card']").TextContent);
+        });
+    }
+
+    [Fact]
+    public async Task AssetAppreciation_PaintsMatchingSnapshotAndRefreshesByCurrencyAndEndDate()
+    {
+        var release = new TaskCompletionSource<HttpResponseMessage>();
+        var requests = new List<Uri>();
+        var backend = new Backend(_ => Ok([]), request =>
+        {
+            requests.Add(request.RequestUri!);
+            return requests.Count == 1 ? release.Task : Appreciation([new("USD", 100m, 105m, 1, 0, 0)]);
+        });
+        var selection = _defaultQuery with { Kinds = [TransactionKind.Investment], Currencies = ["PLN"] };
+        backend.Snapshots.Stored["transactions-asset-appreciation:v1:7:Investment"] = new AssetAppreciationSnapshot
+        {
+            UserId = _userId,
+            Scope = RangeChangeModel.ScopeOf(selection with { Start = selection.End }),
+            Groups = [new("PLN", 100m, 110m, 1, 0, 0)],
+        };
+        await using var context = CreateContext(backend);
+        var cut = Render(context, isMobile: false);
+        cut.Render(parameters => parameters.Add(p => p.Query, selection));
+        cut.WaitForAssertion(() => Assert.Equal("+10.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
+
+        var end = _end.AddDays(-1);
+        cut.Render(parameters => parameters.Add(p => p.Query, selection with { Currencies = ["USD"], End = end }));
+        cut.WaitForAssertion(() => Assert.Equal("+5.00 USD", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
+        var query = QueryHelpers.ParseQuery(requests[1].Query);
+        Assert.Equal("USD", query["currencies"]);
+        Assert.Equal("Investment", query["kind"]);
+        Assert.Equal(end.ToString("O"), query["asOf"]);
+        release.SetResult(await Appreciation([new("PLN", 100m, 150m, 1, 0, 0)]));
+        cut.WaitForAssertion(() => Assert.Equal("+5.00 USD", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
+    }
+
     private static IRenderedComponent<TransactionsInsights> Render(BunitContext context, bool isMobile, bool open = false, Action<bool>? openChanged = null) =>
         context.Render<TransactionsInsights>(parameters => parameters
             .Add(p => p.IsMobile, isMobile)
@@ -252,6 +343,7 @@ public sealed class TransactionsInsightsTests
         context.Services.AddLogging();
         context.Services.AddMudServices();
         context.Services.AddSingleton(new TransactionLogHttpClient(new HttpClient(backend) { BaseAddress = new Uri("http://localhost/") }));
+        context.Services.AddSingleton(new AssetsHttpClient(new HttpClient(backend) { BaseAddress = new Uri("http://localhost/") }));
         context.Services.AddSingleton<ISnapshotService>(backend.Snapshots);
         context.Services.AddSingleton<ISnapshotRefreshCoordinator, SnapshotRefreshCoordinator>();
         context.Services.AddSingleton<TransactionDataSynchronizationService>();
@@ -261,12 +353,18 @@ public sealed class TransactionsInsightsTests
     private static Task<HttpResponseMessage> Ok(List<TransactionRangeChangeDto> lines) =>
         Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(lines) });
 
-    private sealed class Backend(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    private static Task<HttpResponseMessage> Appreciation(List<AssetAppreciationGroupDto> groups) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(groups) });
+
+    private sealed class Backend(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond,
+        Func<HttpRequestMessage, Task<HttpResponseMessage>>? appreciate = null) : HttpMessageHandler
     {
         public SnapshotStore Snapshots { get; } = new();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri!.AbsolutePath == "/api/Assets/GetAssetAppreciation/7" && appreciate is not null)
+                return appreciate(request);
             Assert.Equal("/api/TransactionLog/RangeChange/7", request.RequestUri!.AbsolutePath);
             return respond(request);
         }

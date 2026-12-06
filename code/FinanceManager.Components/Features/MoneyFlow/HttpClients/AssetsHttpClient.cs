@@ -1,4 +1,6 @@
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.Portfolio.FeeDrag.Dtos;
@@ -10,6 +12,15 @@ namespace FinanceManager.Components.Features.MoneyFlow.HttpClients;
 
 public class AssetsHttpClient(HttpClient httpClient)
 {
+    public Task<List<AssetAppreciationGroupDto>?> GetAssetAppreciationAsync(int userId, TransactionKind kind, DateTime asOf,
+        IReadOnlyList<string>? currencies, CancellationToken cancellationToken = default)
+    {
+        var endpoint = $"api/Assets/GetAssetAppreciation/{userId}?kind={kind}&asOf={Uri.EscapeDataString(asOf.ToString("O", CultureInfo.InvariantCulture))}";
+        foreach (var currency in currencies ?? [])
+            endpoint += $"&currencies={Uri.EscapeDataString(currency)}";
+        return httpClient.GetFromJsonAsync<List<AssetAppreciationGroupDto>>(endpoint, cancellationToken);
+    }
+
     public async Task<bool> HasAssets(int userId)
     {
         try
