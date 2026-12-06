@@ -32,7 +32,11 @@
                     }
                 </MudSelect>
             }
-            @if (_availableRange is (DateTime first, DateTime last))
+            @if (_isLoadingRange)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="export-range-loading">Loading available range…</MudText>
+            }
+            else if (_availableRange is (DateTime first, DateTime last))
             {
                 <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="export-available-range">
                     Available range: @DateFormatter.FormatRange(first, last)
@@ -40,12 +44,12 @@
             }
             <MudGrid Spacing="2">
                 <MudItem xs="12" sm="6">
-                    <MudDatePicker Label="From" Variant="Variant.Outlined" @bind-Date="_from" Disabled="_hasNoEntries"
+                    <MudDatePicker Label="From" Variant="Variant.Outlined" Date="_from" DateChanged="OnFromChanged" Disabled="_hasNoEntries"
                                    MinDate="_availableRange?.First" MaxDate="_availableRange?.Last"
                                    DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudDatePicker Label="To" Variant="Variant.Outlined" @bind-Date="_to" Disabled="_hasNoEntries"
+                    <MudDatePicker Label="To" Variant="Variant.Outlined" Date="_to" DateChanged="OnToChanged" Disabled="_hasNoEntries"
                                    MinDate="_availableRange?.First" MaxDate="_availableRange?.Last"
                                    DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" />
                 </MudItem>

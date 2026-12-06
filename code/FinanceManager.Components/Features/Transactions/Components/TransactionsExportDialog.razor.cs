@@ -27,6 +27,10 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     private BondDetails? _bond;
     private DateTime? _from;
     private DateTime? _to;
+    // The days asked for: the page range until the user picks a date. Each range load fits these, never the previous fit,
+    // so switching between selections cannot trim the dates step by step.
+    private DateTime? _requestedFrom;
+    private DateTime? _requestedTo;
     private bool _isDownloading;
     private string? _message;
     private Severity _messageSeverity = Severity.Error;
@@ -56,14 +60,15 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
 
     private bool HasSelection => _kind == TransactionKind.Cash ? _currency is not null : _bond is not null;
     private bool HasValidDates => _from is DateTime from && _to is DateTime to && from <= to;
-    private bool CanExport => !_isDownloading && !_isLoadingRange && !_hasNoEntries && HasSelection && HasValidDates;
+    // A dated export does not wait for the range: a slow range read must not block it.
+    private bool CanExport => !_isDownloading && !_hasNoEntries && HasSelection && HasValidDates;
     private bool CanExportAll => !_isDownloading && !_isLoadingRange && HasSelection && _availableRange is not null;
 
     protected override async Task OnInitializedAsync()
     {
         _kind = Kind == TransactionKind.Bond ? TransactionKind.Bond : TransactionKind.Cash;
-        _from = RangeStart.Date;
-        _to = RangeEnd.Date;
+        (_requestedFrom, _requestedTo) = (RangeStart.Date, RangeEnd.Date);
+        (_from, _to) = (_requestedFrom, _requestedTo);
         try
         {
             _currencies = [.. (await CurrencyHttpClient.GetAll()).OrderBy(x => x.ShortName)];
@@ -102,6 +107,17 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
         return OnSelectionChangedAsync();
     }
 
+    // The pickers echo a date the dialog set back through DateChanged; only a different date is the user's pick.
+    private void OnFromChanged(DateTime? from)
+    {
+        if (from != _from) _from = _requestedFrom = from;
+    }
+
+    private void OnToChanged(DateTime? to)
+    {
+        if (to != _to) _to = _requestedTo = to;
+    }
+
     private Task OnSelectionChangedAsync()
     {
         _message = null;
@@ -120,6 +136,7 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
         var token = cts.Token;
         _availableRange = null;
         _hasNoEntries = false;
+        (_from, _to) = (_requestedFrom, _requestedTo);
         if (!HasSelection)
         {
             _isLoadingRange = false;
@@ -127,6 +144,8 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
         }
 
         _isLoadingRange = true;
+        // OnInitializedAsync renders only at its first await (the option lookups), so show the loading line now.
+        StateHasChanged();
         try
         {
             var range = _kind == TransactionKind.Cash
@@ -156,11 +175,11 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
         }
     }
 
-    // Dates that overlap the entries are trimmed to them; dates that miss them entirely (or are missing) start on all of them.
+    // Requested dates that overlap the entries are trimmed to them; dates that miss them entirely (or are missing) start on all of them.
     private void FitDatesToAvailableRange()
     {
         if (_availableRange is not (DateTime first, DateTime last)) return;
-        if (_from is not DateTime from || _to is not DateTime to || to < first || from > last)
+        if (_requestedFrom is not DateTime from || _requestedTo is not DateTime to || to < first || from > last)
         {
             (_from, _to) = (first, last);
             return;
@@ -196,15 +215,17 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
 
     private async Task ExportAsync(DateTime fromDay, DateTime toDay)
     {
+        // The selection can change while the file downloads; the request and the file name both use the one exported.
+        var (kind, currency, bond) = (_kind, _currency, _bond);
         _isDownloading = true;
         _message = null;
         try
         {
             var (start, end) = DateRangeHelper.LocalDaysToUtc(fromDay, toDay);
             var token = _exportCts.Token;
-            var csv = _kind == TransactionKind.Cash
-                ? await CashTransactionsHttpClient.ExportCsvAsync(_currency!.Id, start, end, token)
-                : await BondTransactionsHttpClient.ExportCsvAsync(_bond!.Id, start, end, token);
+            var csv = kind == TransactionKind.Cash
+                ? await CashTransactionsHttpClient.ExportCsvAsync(currency!.Id, start, end, token)
+                : await BondTransactionsHttpClient.ExportCsvAsync(bond!.Id, start, end, token);
             token.ThrowIfCancellationRequested();
             if (csv.Content.Length == 0)
             {
@@ -212,7 +233,7 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
                 return;
             }
 
-            await JSRuntime.InvokeVoidAsync("financeManager.downloadFileFromBase64", FileName(fromDay, toDay), "text/csv", Convert.ToBase64String(csv.Content));
+            await JSRuntime.InvokeVoidAsync("financeManager.downloadFileFromBase64", FileName(kind, currency, bond, fromDay, toDay), "text/csv", Convert.ToBase64String(csv.Content));
             MudDialog?.Close(DialogResult.Ok(true));
         }
         catch (OperationCanceledException) when (_exportCts.IsCancellationRequested)
@@ -236,10 +257,10 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     }
 
     // Named from the days the user picked: the server names the file from the UTC bounds, which can fall on the previous day.
-    private string FileName(DateTime fromDay, DateTime toDay)
+    private static string FileName(TransactionKind kind, Currency? currency, BondDetails? bond, DateTime fromDay, DateTime toDay)
     {
         var days = $"{fromDay:yyyyMMdd}-{toDay:yyyyMMdd}";
-        return _kind == TransactionKind.Cash ? $"cash-{_currency!.ShortName.ToLowerInvariant()}-{days}.csv" : $"bond-{_bond!.Id}-{days}.csv";
+        return kind == TransactionKind.Cash ? $"cash-{currency!.ShortName.ToLowerInvariant()}-{days}.csv" : $"bond-{bond!.Id}-{days}.csv";
     }
 
     private void Show(string message, Severity severity)
