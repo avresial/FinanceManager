@@ -1,10 +1,11 @@
 @using FinanceManager.Contracts.Portfolio
 @using FinanceManager.Contracts.Transactions.Investments
+@using FinanceManager.Domain.Portfolio.Dividends.Dtos
 @using FinanceManager.Domain.Transactions.Bonds.Entities
 @using FinanceManager.Components.Features.Dashboard.Models
 @using FinanceManager.Components.Shared.Helpers
 @* One day of the Transactions page, framed as a card per day. Entries of a day can mix currencies, bond units
-   and trades, so the header's net has one part per currency (cash changes plus trade cash impacts) and one for
+   and trades, so the header's net has one part per currency (cash changes, trade cash impacts and dividends received) and one for
    bond units instead of a single total. A cursor page can split the oldest loaded day: while it may continue on
    the next page its net is muted and marked "so far", never shown as a complete total, and the count is of the
    entries loaded so far. *@
@@ -41,7 +42,8 @@
                 <TransactionHistoryRow @key="item.Key" Item="item" IsMobile="@IsMobile"
                                        SiblingsShareSameTime="@CashSiblingsShareSameTime"
                                        BondDetails="@GetBondDetails(item)" Valuation="@GetValuation(item)"
-                                       OnEditInvestment="OnEditInvestment" OnDeleteInvestment="OnDeleteInvestment" />
+                                       OnEditInvestment="OnEditInvestment" OnDeleteInvestment="OnDeleteInvestment"
+                                       OnEditDividend="OnEditDividend" OnDeleteDividend="OnDeleteDividend" />
                 <MudDivider />
             }
         </MudStack>
@@ -70,6 +72,8 @@
     [Parameter] public IReadOnlyDictionary<long, InvestmentTransactionValuationDto>? Valuations { get; set; }
     [Parameter] public EventCallback<InvestmentTransactionDto> OnEditInvestment { get; set; }
     [Parameter] public EventCallback<InvestmentTransactionDto> OnDeleteInvestment { get; set; }
+    [Parameter] public EventCallback<DividendPaymentDto> OnEditDividend { get; set; }
+    [Parameter] public EventCallback<DividendPaymentDto> OnDeleteDividend { get; set; }
 
     protected override void OnParametersSet() => _net = TransactionDayNet.Calculate(Items);
 

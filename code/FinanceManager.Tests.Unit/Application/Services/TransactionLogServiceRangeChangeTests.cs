@@ -20,10 +20,12 @@ public class TransactionLogServiceRangeChangeTests
     private readonly Mock<IBondTransactionReader> _bonds = new(MockBehavior.Strict);
     private readonly Mock<IInvestmentTransactionRepository> _trades = new(MockBehavior.Strict);
 
-    private TransactionLogService Service => new(_cash.Object, _bonds.Object, _trades.Object, new Mock<IDividendPaymentRepository>(MockBehavior.Strict).Object);
+    private readonly Mock<IDividendPaymentRepository> _dividends = new(MockBehavior.Strict);
+
+    private TransactionLogService Service => new(_cash.Object, _bonds.Object, _trades.Object, _dividends.Object);
 
     [Fact]
-    public async Task ReturnsCashPerCurrency_BondsAsOneUnitsLine_AndTradesPerCurrency_InThatOrder()
+    public async Task ReturnsCashPerCurrency_BondsAsOneUnitsLine_TradesAndDividendsPerCurrency_InThatOrder()
     {
         var ct = TestContext.Current.CancellationToken;
         var sequence = new MockSequence();
@@ -33,6 +35,8 @@ public class TransactionLogServiceRangeChangeTests
             .ReturnsAsync([new("PLN", 6m, 2), new("EUR", 3m, 1)]);
         _trades.InSequence(sequence).Setup(r => r.GetRangeTotalsByUser(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
             .ReturnsAsync([new("USD", -1383.13m, 4), new("EUR", 120m, 1)]);
+        _dividends.InSequence(sequence).Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .ReturnsAsync([new("USD", 12.345678m, 2), new("EUR", 7m, 1)]);
 
         var lines = await Service.GetRangeChange(_userId, new TransactionLogQuery(_start, _end), ct);
 
@@ -44,6 +48,8 @@ public class TransactionLogServiceRangeChangeTests
             new(TransactionKind.Bond, null, 9m, 3),
             new(TransactionKind.Investment, "EUR", 120m, 1),
             new(TransactionKind.Investment, "USD", -1383.13m, 4),
+            new(TransactionKind.Dividend, "EUR", 7m, 1),
+            new(TransactionKind.Dividend, "USD", 12.345678m, 2),
         ], lines);
     }
 
@@ -56,6 +62,7 @@ public class TransactionLogServiceRangeChangeTests
             .Callback<int, OwnerHistoryQuery, CancellationToken>((_, query, _) => seen = query).ReturnsAsync([]);
         _bonds.Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
         _trades.Setup(r => r.GetRangeTotalsByUser(_userId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
+        _dividends.Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
         var unspecifiedStart = DateTime.SpecifyKind(_start, DateTimeKind.Unspecified);
 
         var lines = await Service.GetRangeChange(_userId, new TransactionLogQuery(unspecifiedStart, _end, Currencies: ["PLN"], Search: "rent"), ct);
@@ -68,6 +75,7 @@ public class TransactionLogServiceRangeChangeTests
         Assert.Equal(["PLN"], seen.Currencies!);
         Assert.Equal("rent", seen.Search);
         Assert.Null(seen.Boundary);
+        _dividends.Verify(r => r.GetRangeTotals(_userId, seen, ct), Times.Once);
     }
 
     [Fact]
@@ -81,6 +89,22 @@ public class TransactionLogServiceRangeChangeTests
         Assert.Equal([new TransactionRangeChange(TransactionKind.Bond, null, -2m, 1)], lines);
         _cash.VerifyNoOtherCalls();
         _trades.VerifyNoOtherCalls();
+        _dividends.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ReadsOnlyDividendsWhenSelected()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _dividends.Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .ReturnsAsync([new("USD", 12.345678m, 2)]);
+
+        var lines = await Service.GetRangeChange(_userId, new(_start, _end, Kinds: [TransactionKind.Dividend]), ct);
+
+        Assert.Equal([new TransactionRangeChange(TransactionKind.Dividend, "USD", 12.345678m, 2)], lines);
+        _cash.VerifyNoOtherCalls();
+        _bonds.VerifyNoOtherCalls();
+        _trades.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -90,6 +114,8 @@ public class TransactionLogServiceRangeChangeTests
         _cash.Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([new("PLN", 0m, 0)]);
         _bonds.Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
         _trades.Setup(r => r.GetRangeTotalsByUser(_userId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
+
+        _dividends.Setup(r => r.GetRangeTotals(_userId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
 
         Assert.Empty(await Service.GetRangeChange(_userId, new TransactionLogQuery(_start, _end), ct));
     }
@@ -103,5 +129,6 @@ public class TransactionLogServiceRangeChangeTests
         _cash.VerifyNoOtherCalls();
         _bonds.VerifyNoOtherCalls();
         _trades.VerifyNoOtherCalls();
+        _dividends.VerifyNoOtherCalls();
     }
 }

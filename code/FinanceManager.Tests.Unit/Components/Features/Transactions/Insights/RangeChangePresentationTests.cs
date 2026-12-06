@@ -15,6 +15,7 @@ public class RangeChangePresentationTests
     [InlineData(TransactionKind.Bond, null, -2.5, "Bonds", "-2.5 units")]
     [InlineData(TransactionKind.Bond, null, 1234, "Bonds", "+1234 units")]
     [InlineData(TransactionKind.Investment, "USD", -1383.125, "Trades · USD", "-1,383.13 USD")]
+    [InlineData(TransactionKind.Dividend, "EUR", 12.345678, "Dividends · EUR", "+12.35 EUR")]
     public void LabelsAndSignsEachLineInItsOwnUnit(TransactionKind kind, string? currency, double net, string label, string amount)
     {
         var line = new RangeChangeLine(kind, currency, (decimal)net, 1);

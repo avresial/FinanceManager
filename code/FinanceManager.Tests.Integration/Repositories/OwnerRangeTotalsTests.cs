@@ -1,9 +1,11 @@
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Portfolio.Dividends.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
+using FinanceManager.Infrastructure.Features.Portfolio.Dividends.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Investments.Repositories;
@@ -113,6 +115,50 @@ public class OwnerRangeTotalsTests
         Assert.Equal([new OwnerRangeTotal("USD", -83, 2)], await repository.GetRangeTotalsByUser(_owner, Query(search: "s&p"), ct));
         Assert.Equal([new OwnerRangeTotal("PLN", -500, 1)], await repository.GetRangeTotalsByUser(_owner, Query(currencies: ["pln"]), ct));
     }
+
+    [Theory]
+    [InlineData("InMemory")]
+    [InlineData("Sqlite")]
+    [InlineData("PostgreSql")]
+    [InlineData("SqlServer")]
+    public async Task Dividends_SumCashReceivedPerPayoutCurrency_UsingTheHistoryFilters(string provider)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await TotalsDatabase.Create(provider);
+        var context = database.Context;
+        context.AssetListings.AddRange(Listing(11, "CSPX", "iShares Core S&P 500"), Listing(12, "CDR", "CD Projekt"));
+        context.DividendPayments.AddRange(
+            Payment(_owner, 11, _day, "EUR", 1.23456789m, "Special"),
+            Payment(_owner, 11, _day.AddDays(1), "EUR", 2.76543211m, null),
+            Payment(_owner, 12, _day.AddDays(3), "USD", 20m, "Special"),
+            Payment(_owner, 11, _day.AddDays(-1), "USD", 100m, "Special"),
+            Payment(_owner, 11, _day.AddDays(4), "USD", 200m, "Special"),
+            Payment(_other, 11, _day, "EUR", 900m, "Special"));
+        await context.SaveChangesAsync(ct);
+        context.ChangeTracker.Clear();
+        var repository = new DividendPaymentRepository(context);
+
+        var all = await repository.GetRangeTotals(_owner, Query(), ct);
+        Assert.Equal([new OwnerRangeTotal("EUR", 4m, 2), new OwnerRangeTotal("USD", 20m, 1)], all.OrderBy(t => t.Currency));
+        Assert.Equal([new OwnerRangeTotal("EUR", 4m, 2)], await repository.GetRangeTotals(_owner, Query(search: "cspx"), ct));
+        Assert.Equal([new OwnerRangeTotal("EUR", 4m, 2)], await repository.GetRangeTotals(_owner, Query(search: "s&p"), ct));
+        Assert.Equal([new OwnerRangeTotal("EUR", 1.23456789m, 1)],
+            await repository.GetRangeTotals(_owner, Query(currencies: [" eur "], search: "special"), ct));
+        Assert.Equal([new OwnerRangeTotal("EUR", 2.76543211m, 1)],
+            await repository.GetRangeTotals(_owner, Query(currencies: ["EUR"]) with { Start = _day.AddHours(1) }, ct));
+        Assert.Equal(all.OrderBy(t => t.Currency),
+            (await repository.GetRangeTotals(_owner, Query() with { Boundary = new(_day, 1, false), Take = 1 }, ct)).OrderBy(t => t.Currency));
+    }
+
+    private static DividendPayment Payment(int owner, long listingId, DateTime date, string currency, decimal amount, string? notes) => new()
+    {
+        UserId = owner,
+        AssetListingId = listingId,
+        PaymentDate = DateOnly.FromDateTime(date),
+        Currency = currency,
+        Amount = amount,
+        Notes = notes
+    };
 
     private static OwnerHistoryQuery Query(IReadOnlyList<string>? currencies = null, string? search = null) =>
         new(_day, _day.AddDays(3), 0, null, currencies, search, IncludeDetails: false);

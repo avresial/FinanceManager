@@ -1,9 +1,11 @@
+using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Portfolio.Dividends.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
@@ -52,6 +54,8 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
             new(TransactionKindDto.Cash, "USD", 50m, 1),
             new(TransactionKindDto.Bond, null, 2m, 2),
             new(TransactionKindDto.Investment, "USD", -21m, 1),
+            new(TransactionKindDto.Dividend, "EUR", 3.125m, 1),
+            new(TransactionKindDto.Dividend, "USD", 12.345678m, 2),
         ], lines);
     }
 
@@ -62,13 +66,48 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
         await SeedAsync(ct);
         var client = RangeChange();
 
-        Assert.Equal([new TransactionRangeChangeDto(TransactionKindDto.Cash, "USD", 50m, 1), new(TransactionKindDto.Investment, "USD", -21m, 1)],
+        Assert.Equal([new TransactionRangeChangeDto(TransactionKindDto.Cash, "USD", 50m, 1), new(TransactionKindDto.Investment, "USD", -21m, 1),
+                new(TransactionKindDto.Dividend, "USD", 12.345678m, 2)],
             await client.GetRangeChange(_owner, new(_day, _day.AddDays(2), Currencies: ["USD"]), ct));
         Assert.Equal([new TransactionRangeChangeDto(TransactionKindDto.Cash, "PLN", 100m, 1)],
             await client.GetRangeChange(_owner, new(_day, _day.AddDays(2), Kinds: [TransactionKind.Cash], Search: "salary"), ct));
         Assert.Equal([new TransactionRangeChangeDto(TransactionKindDto.Bond, null, 2m, 2)],
             await client.GetRangeChange(_owner, new(_day, _day.AddDays(2), Kinds: [TransactionKind.Bond]), ct));
         Assert.Empty((await client.GetRangeChange(_owner, new(_day.AddDays(10), _day.AddDays(20)), ct))!);
+    }
+
+    [Theory]
+    [InlineData(false, null, null)]
+    [InlineData(true, "usd", "quarterly")]
+    [InlineData(true, "eur", "s&p")]
+    [InlineData(true, "pln", "quarterly")]
+    public async Task RangeChangeMatchesTheSumOfEveryFilteredDayNet(bool dividendsOnly, string? currency, string? search)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+        var client = RangeChange();
+        var query = new TransactionLogQuery(_day, _day.AddDays(2), PageSize: 10,
+            Kinds: dividendsOnly ? [TransactionKind.Dividend] : null,
+            Currencies: currency is null ? null : [currency], Search: search);
+
+        List<TransactionHistoryItem> items = [];
+        TransactionHistoryPage page;
+        do
+        {
+            page = await client.GetItemsPage(_owner, query, ct);
+            items.AddRange(page.Items);
+            query = query with { Cursor = page.NextCursor };
+        } while (page.NextCursor is not null);
+
+        var dayNets = items.GroupBy(item => item.Date.Date).SelectMany(TransactionDayNet.Calculate);
+        var range = await client.GetRangeChange(_owner, query, ct);
+        Assert.NotNull(range);
+        Assert.Equal(items.Count, range.Sum(line => line.Count));
+        Assert.Equal(
+            dayNets.GroupBy(part => part.Currency, StringComparer.OrdinalIgnoreCase)
+                .Select(group => (group.Key, Net: group.Sum(part => part.Amount))).OrderBy(part => part.Key),
+            range.GroupBy(line => line.Currency, StringComparer.OrdinalIgnoreCase)
+                .Select(group => (group.Key, Net: group.Sum(line => line.Net))).OrderBy(part => part.Key));
     }
 
     [Fact]
@@ -134,8 +173,24 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
                 UnitPrice = 10,
                 Currency = "USD"
             });
+        db.DividendPayments.AddRange(
+            Payment(_owner, _day, "USD", 10.123456m, "Quarterly"),
+            Payment(_owner, _day.AddDays(2), "USD", 2.222222m, "Special"),
+            Payment(_owner, _day.AddDays(1), "EUR", 3.125m, "Quarterly"),
+            Payment(_owner, _day.AddDays(-1), "USD", 100m, "Quarterly"),
+            Payment(999, _day, "USD", 500m, "Quarterly"));
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
         Authorize("owner", _owner, UserRole.User);
     }
+
+    private static DividendPayment Payment(int owner, DateTime date, string currency, decimal amount, string notes) => new()
+    {
+        UserId = owner,
+        AssetListingId = 31,
+        PaymentDate = DateOnly.FromDateTime(date),
+        Currency = currency,
+        Amount = amount,
+        Notes = notes
+    };
 }

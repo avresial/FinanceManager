@@ -3,7 +3,7 @@ using FinanceManager.Components.Features.Transactions.Investments.Components.Tra
 namespace FinanceManager.Components.Features.Dashboard.Models;
 
 /// <summary>
-/// The net of one day of the Transactions page, per unit of measure: cash changes and trade cash impacts are summed
+/// The net of one day of the Transactions page, per unit of measure: cash changes, trade cash impacts and dividends received are summed
 /// per currency (a plain sum across currencies would be wrong), and bond changes are summed in units. Each part is the
 /// sum of the same figure its rows show.
 /// </summary>
@@ -25,6 +25,10 @@ public static class TransactionDayNet
                     break;
                 case InvestmentTransactionHistoryItem trade:
                     Add(trade.Transaction.Currency, InvestmentCashImpact.Of(trade.Transaction));
+                    break;
+                // Like a trade's cash impact, the cash received shown on the row, in its payout currency.
+                case DividendTransactionHistoryItem dividend:
+                    Add(dividend.Payment.Currency, dividend.Payment.Amount);
                     break;
                 case BondTransactionHistoryItem bond:
                     units = (units ?? 0m) + bond.Entry.ValueChange;

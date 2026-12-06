@@ -22,7 +22,7 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     private const int _maxCurrencies = 100;
 
     /// <summary>
-    /// Returns the user's most recent cash, bond and investment transactions
+    /// Returns the user's most recent cash, bond, investment and dividend transactions
     /// as compact summaries, ordered newest first.
     /// </summary>
     [HttpGet("Get/{userId:int}")]
@@ -95,7 +95,8 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
 
     /// <summary>
     /// The net change of the whole range for the same kind, currency and search filters as <see cref="ItemsPage"/>: cash per currency,
-    /// bonds in units and trades by cash impact per trade currency, never converted. An empty list means nothing matched.
+    /// bonds in units, trades by cash impact per trade currency and dividends by cash received per payout currency.
+    /// An empty list means nothing matched.
     /// </summary>
     [HttpGet("RangeChange/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<TransactionRangeChangeDto>))]
