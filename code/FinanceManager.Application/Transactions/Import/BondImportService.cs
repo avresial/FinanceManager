@@ -1,3 +1,4 @@
+using FinanceManager.Application.Shared.Persistence;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Imports;
 using FinanceManager.Domain.Transactions.Shared.Repositories;
@@ -8,6 +9,7 @@ namespace FinanceManager.Application.Transactions.Import;
 public class BondImportService(
     ITransactionEntryRepository<BondEntry> bondAccountEntryRepository,
     ImportEntryLimitValidator importEntryLimitValidator,
+    IAtomicOperation atomicOperation,
     ILogger<BondImportService> logger) : IBondImportService
 {
     // Keep each persistence operation bounded so a large import can make progress across
@@ -61,6 +63,9 @@ public class BondImportService(
                     null,
                     "Import not found in existing",
                     ExistingMatchCount: x.ExistingMatchCount)));
+                // Rows the owner has that the file does not: keeping the imported side removes them.
+                conflicts.AddRange(ImportConflictDetector.GetExistingMissingFromImports(existingThisDay, importsThisDay, ExistingKey, ImportKey)
+                    .Select(x => new BondImportConflict(null, x, "Existing not found in import")));
                 continue;
             }
 
@@ -132,73 +137,72 @@ public class BondImportService(
         return new(imported, failed, errors, conflicts);
     }
 
-    public async Task<BondImportResult> ApplyOwnerConflicts(int userId, IEnumerable<BondEntryImport> acceptedEntries, CancellationToken cancellationToken)
+    public async Task<BondImportResult> ReplaceOwnerDays(int userId, IEnumerable<BondEntryImport> fileRows, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(acceptedEntries);
+        ArgumentNullException.ThrowIfNull(fileRows);
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var accepted = acceptedEntries.OrderBy(e => e.PostingDate).ToList();
-        if (accepted.Count == 0)
-            return new(0, 0, [], []);
-
         var errors = new List<string>();
         var failed = 0;
-        var valid = new List<BondEntryImport>(accepted.Count);
-        foreach (var entry in accepted)
+        var partitions = new List<(DateTime Day, int BondDetailsId, List<BondEntryImport> Rows)>();
+        foreach (var partition in fileRows.GroupBy(row => (Day: row.PostingDate.Date, row.BondDetailsId)))
         {
-            if (entry.PostingDate.Kind != DateTimeKind.Utc)
+            var rows = partition.ToList();
+            var invalid = rows.Where(row => row.PostingDate.Kind != DateTimeKind.Utc).ToList();
+            if (invalid.Count == 0)
             {
-                failed++;
-                errors.Add($"Date kind of this entry posting date: {entry.PostingDate}, value change: {entry.ValueChange} is not UTC - {entry.PostingDate.Kind}");
+                partitions.Add((partition.Key.Day, partition.Key.BondDetailsId, rows));
+                continue;
             }
-            else
-                valid.Add(entry);
+
+            // A partition with an unusable row is left untouched, so a day is never replaced by only part of the file.
+            failed += rows.Count;
+            errors.AddRange(invalid.Select(row => $"Date kind of this entry posting date: {row.PostingDate}, value change: {row.ValueChange} is not UTC - {row.PostingDate.Kind}"));
         }
 
-        // Only the still-missing occurrences are added: per key, the surplus of the accepted rows over what the owner has.
-        var existing = valid.Count == 0
-            ? []
-            : await GetOwnerEntries(userId, valid.Select(x => x.BondDetailsId), valid.Min(x => x.PostingDate).Date, valid.Max(x => x.PostingDate).Date, cancellationToken);
-        var existingCounts = existing.CountBy(ExistingKey).ToDictionary();
-        var toAdd = valid
-            .GroupBy(ImportKey)
-            .SelectMany(group => group.Skip(existingCounts.GetValueOrDefault(group.Key)))
-            .ToList();
-        if (toAdd.Count == 0)
+        if (partitions.Count == 0)
             return new(0, failed, errors, []);
 
-        // The quota covers what is actually added, not the confirmed rows that already exist.
-        await importEntryLimitValidator.EnsureWithinPlanLimit(userId, toAdd.Count);
+        var existingCount = 0;
+        foreach (var (day, bondDetailsId, _) in partitions)
+            existingCount += await bondAccountEntryRepository
+                .GetByOwner(userId, bondDetailsId, ImportDay.Start(day), ImportDay.End(day), cancellationToken)
+                .CountAsync(cancellationToken);
 
-        var imported = 0;
-        foreach (var batch in toAdd.Chunk(_persistenceBatchSize))
+        // The plan covers what the replacement adds on top of the rows it removes.
+        var rowCount = partitions.Sum(p => p.Rows.Count);
+        if (rowCount > existingCount)
+            await importEntryLimitValidator.EnsureWithinPlanLimit(userId, rowCount - existingCount);
+
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var batchList = batch.Select(import => NewEntry(userId, import)).ToList();
-            try
+            // Every replaced day commits or rolls back together, so a failure never leaves a day half replaced.
+            var imported = await atomicOperation.ExecuteAsync(async token =>
             {
-                if (await bondAccountEntryRepository.Add(batchList, cancellationToken))
-                    imported += batchList.Count;
-                else
+                foreach (var (day, bondDetailsId, rows) in partitions)
                 {
-                    failed += batchList.Count;
-                    errors.AddRange(batchList.Select(entry => $"Failed to import entry with date {entry.PostingDate}."));
+                    await bondAccountEntryRepository.DeleteByOwner(userId, bondDetailsId, ImportDay.Start(day), ImportDay.End(day), token);
+                    foreach (var batch in rows.Chunk(_persistenceBatchSize))
+                        if (!await bondAccountEntryRepository.Add(batch.Select(row => NewEntry(userId, row)).ToList(), token))
+                            throw new InvalidOperationException($"Could not save the imported entries of {day:yyyy-MM-dd}.");
                 }
-            }
-            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
-            {
-                logger.LogDebug(ex, "Applying resolved bond import conflicts cancelled.");
-                throw;
-            }
-            catch (Exception ex)
-            {
-                failed += batchList.Count;
-                errors.AddRange(batchList.Select(_ => ex.Message));
-            }
-        }
 
-        return new(imported, failed, errors, []);
+                return rowCount;
+            }, cancellationToken);
+            return new(imported, failed, errors, []);
+        }
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+        {
+            logger.LogDebug(ex, "Replacing imported bond days cancelled.");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error replacing imported bond days.");
+            errors.Add(ex.Message);
+            return new(0, failed + rowCount, errors, []);
+        }
     }
 
     // The owner's rows of each named bond definition between the first and last UTC day, whatever their link.

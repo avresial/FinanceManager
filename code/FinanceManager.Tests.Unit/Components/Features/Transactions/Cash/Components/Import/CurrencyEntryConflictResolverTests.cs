@@ -1,10 +1,13 @@
 using Bunit;
 using FinanceManager.Components.Features.Transactions.Cash.Components.Import;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
+using FinanceManager.Domain.Transactions.Cash.Dtos;
+using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Imports;
 using FinanceManager.Domain.Transactions.Import;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
+using System.Text.Json;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Cash.Components.Import;
 
@@ -118,6 +121,53 @@ public class CurrencyEntryConflictResolverTests
     }
 
     [Fact]
+    public async Task ExistingRowMissingFromTheFile_IsMarkedNotInFile_AndWillBeRemovedOnceImportedIsPicked()
+    {
+        await using var context = CreateContext();
+        JobConflictsOfOneDay(out var conflicts);
+
+        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
+            .Add(x => x.JobId, Guid.NewGuid())
+            .Add(x => x.JobConflicts, conflicts));
+
+        Assert.Equal("Not in file", cut.Find("[data-testid=existing-not-in-file]").TextContent.Trim());
+        Assert.Contains("imported replaces that day's transactions in this currency with the rows from the file", cut.Markup);
+
+        await cut.InvokeAsync(() => cut.Instance.PickDay(_day.Date, CurrencyEntryConflictResolver.ResolveChoice.Imported));
+
+        var label = cut.Find("[data-testid=existing-not-in-file]");
+        Assert.Equal("Will be removed", label.TextContent.Trim());
+        Assert.Contains("mud-error-text", label.ClassList);
+    }
+
+    [Fact]
+    public async Task PickingADay_SendsTheSameSideForEveryConflictOfIt()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms();
+        await using var context = CreateContext(handler);
+        JobConflictsOfOneDay(out var conflicts);
+        var jobId = Guid.NewGuid();
+        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
+            .Add(x => x.JobId, jobId)
+            .Add(x => x.JobConflicts, conflicts));
+
+        await cut.InvokeAsync(() => cut.Instance.PickDay(_day.Date, CurrencyEntryConflictResolver.ResolveChoice.Imported));
+        await cut.InvokeAsync(cut.Instance.SubmitAsync);
+
+        var request = Assert.Single(handler.Requests, r => r.PathAndQuery == $"/api/transactions/cash/import/jobs/{jobId}/resolve");
+        var sent = JsonSerializer.Deserialize<CurrencyImportResolveConflictsRequestDto>(request.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(["surplus", "missing"], sent.Decisions.Select(d => d.ConflictId));
+        Assert.All(sent.Decisions, d => Assert.True(d.PickImported && !d.PickExisting));
+    }
+
+    // A conflicting day as the job publishes it: an incoming surplus row and an owner row the file does not carry.
+    private static void JobConflictsOfOneDay(out IReadOnlyCollection<ImportJobConflict> conflicts) => conflicts =
+    [
+        new("surplus", new ImportConflict(new CurrencyEntryImport(_day, 5m), null, "Import not found in existing")),
+        new("missing", new ImportConflict(null, new CashEntry(9, _day.AddHours(2), 7m), "Existing not found in import")),
+    ];
+
+    [Fact]
     public async Task ImportedAndExistingCards_StackFullWidth_AndTheirTitleRowsWrap()
     {
         await using var context = CreateContext();
@@ -139,13 +189,13 @@ public class CurrencyEntryConflictResolverTests
         });
     }
 
-    private static BunitContext CreateContext()
+    private static BunitContext CreateContext(RecordingHttpHandler? handler = null)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging();
         context.Services.AddMudServices();
-        var http = RecordingHttpHandler.ForEntryForms().CreateClient();
+        var http = (handler ?? RecordingHttpHandler.ForEntryForms()).CreateClient();
         context.Services.AddSingleton(new CashTransactionsHttpClient(http));
         return context;
     }

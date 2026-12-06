@@ -172,8 +172,8 @@ sequenceDiagram
     Worker->>Worker: Create DI scope
     Worker->>Import: ImportOwnerEntries with progress/conflict callbacks
     loop Batches / discovered conflicts
-        Import-->>Worker: Progress and non-exact conflicts
-        Worker->>Store: Update counters / add conflict
+        Import-->>Worker: Progress and each conflicting day's conflicts
+        Worker->>Store: Update counters / add the day's actionable conflicts and keep its file rows
         Worker->>Hub: ImportStatusUpdated / ConflictDiscovered
         Hub-->>Browser: Notify job group
     end
@@ -186,9 +186,9 @@ sequenceDiagram
     API-->>Browser: Status or 404
     opt User selects sides for conflicts
         Browser->>API: POST import/jobs/{jobId}/resolve
-        API->>API: Require exactly one selected side per decision
-        API->>Store: Resolve owned conflicts
-        API->>Import: ApplyOwnerConflict for each approved addition
+        API->>API: Require exactly one side per decision and one side per day
+        API->>Store: Resolve owned conflicts day by day
+        API->>Import: ReplaceOwnerDays for the days kept as imported (one atomic operation)
         API->>API: Invalidate user cache and evaluate alerts
         API->>Hub: Publish updated status
         API-->>Browser: Updated status
@@ -218,7 +218,7 @@ stateDiagram-v2
 
 The queue is bounded to 256 requests, uses one reader, and waits when full; `202` follows successful queue admission, not completed persistence. The worker publishes progress with a 200 ms throttling interval and a final update. Status polling complements events that can race group subscription. Store and queue are process-local; restart does not preserve queued jobs/status. The worker uses the host shutdown token, not the original HTTP request token. Shutdown cancellation exits processing; other exceptions mark the job failed and publish status. Import effects and job metadata have different persistence lifetimes.
 
-Cash imports start with `POST api/transactions/cash/import?currencyId=`: the job store records the owner and currency as the job scope at creation, the worker calls `ImportOwnerEntries` for the stored owner and currency, and status, hub join and conflict decisions are authorized by the owner alone. A decision on an owner job only adds the reviewed incoming row (picking the existing side is a skip and never deletes a row); the plan limit is rechecked per approved addition, and a decision that cannot be saved is reopened so it can be retried while earlier decisions stay resolved. Owner bond imports are synchronous and return their conflicts directly.
+Cash imports start with `POST api/transactions/cash/import?currencyId=`: the job store records the owner and currency as the job scope at creation, the worker calls `ImportOwnerEntries` for the stored owner and currency, and status, hub join and conflict decisions are authorized by the owner alone. Decisions apply per UTC day. Keeping the imported side replaces that day of the currency with the file's rows: the owner's entries there are deleted and the file rows inserted in one `IAtomicOperation` (a transaction on relational providers), so the day ends with exactly the file's rows. Picking the existing side is a skip and changes nothing. A request that picks both sides for one day is `400`; the plan limit is rechecked for the net increase, and days that cannot be saved are reopened so they can be retried. Owner bond imports are synchronous and return their conflicts directly.
 
 ## 6.4 Browser login and token refresh
 
@@ -330,7 +330,7 @@ From the desktop breakpoint (`Lg`) the toolbar and list share the width with an 
 
 Selecting only Bonds or Investments shows [Asset appreciation](../../code/FinanceManager.Components/Features/Transactions/Insights/Components/AssetAppreciationCard.razor). It values open positions as of the selected end date, grouping by bond denomination or listing currency. The selected currencies filter the groups. The card paints a snapshot for the same selection and refreshes after transaction changes.
 
-The page writes as well as reads. The Add button opens one dialog with a cash, bond, investment or dividend toggle, which hosts the entry forms (the owner comes from the principal) and calls `api/transactions/cash`, `bonds`, `investment`, or `api/dividends` (through `OwnerDividendsController`, reusing the shared dividend form from the Assets dividend card). Cash and bond saves announce the change through `TransactionDataSynchronizationService`, which reloads the list; the investment and dividend forms do not, so the dialog raises `OnSaved` and the page publishes `NotifyTransactionsChangedAsync()` (its own subscriber then reloads the list once and the menu refreshes its Assets and Liabilities flags). The cash, bond and investment import wizards publish it as well once entries are committed (a bond import with imported rows, accepted conflicts, a finished cash or investment job with imported rows, including accepted investment conflicts). `?dialog=add-entry` opens the dialog on arrival, and an accompanying `?kind=` (`cash`, `bond`, `investment` or `dividend`) picks its starting tab; both are removed from the URL once the dialog closes. Import opens the cash, bond or investment wizard on `/Transactions/Import/{kind}`: a cash import first picks the currency and then follows the asynchronous job flow of 6.3, and a bond import posts all rows (any mix of bond definitions) to `bonds/import` and re-submits the rows of each accepted conflict key to `bonds/import/resolve`. Investment import posts mapped buys and sells to `investment/import`, polls owner-scoped job status, and submits the selected surplus row numbers for review. Export is a dialog rather than a page because it starts from the page's own range and filters; it downloads one currency's cash entries or one bond's entries. For each selection it reads `cash/export/range` or `bonds/export/range`, shows that available range, bounds and trims its dates to it, and offers Export all for the whole range; a selection without entries disables both exports.
+The page writes as well as reads. The Add button opens one dialog with a cash, bond, investment or dividend toggle, which hosts the entry forms (the owner comes from the principal) and calls `api/transactions/cash`, `bonds`, `investment`, or `api/dividends` (through `OwnerDividendsController`, reusing the shared dividend form from the Assets dividend card). Cash and bond saves announce the change through `TransactionDataSynchronizationService`, which reloads the list; the investment and dividend forms do not, so the dialog raises `OnSaved` and the page publishes `NotifyTransactionsChangedAsync()` (its own subscriber then reloads the list once and the menu refreshes its Assets and Liabilities flags). The cash, bond and investment import wizards publish it as well once entries are committed (a bond import with imported rows, accepted conflicts, a finished cash or investment job with imported rows, including accepted investment conflicts). `?dialog=add-entry` opens the dialog on arrival, and an accompanying `?kind=` (`cash`, `bond`, `investment` or `dividend`) picks its starting tab; both are removed from the URL once the dialog closes. Import opens the cash, bond or investment wizard on `/Transactions/Import/{kind}`: a cash import first picks the currency and then follows the asynchronous job flow of 6.3, and a bond import posts all rows (any mix of bond definitions) to `bonds/import` and submits every row of each (day, bond) kept as imported to `bonds/import/resolve`, which replaces those days. Investment import posts mapped buys and sells to `investment/import`, polls owner-scoped job status, and submits the selected surplus row numbers for review. Export is a dialog rather than a page because it starts from the page's own range and filters; it downloads one currency's cash entries or one bond's entries. For each selection it reads `cash/export/range` or `bonds/export/range`, shows that available range, bounds and trims its dates to it, and offers Export all for the whole range; a selection without entries disables both exports.
 
 ## 6.7 First run: Welcome or Dashboard
 
