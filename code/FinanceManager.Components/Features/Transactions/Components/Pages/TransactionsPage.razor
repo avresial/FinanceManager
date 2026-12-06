@@ -68,7 +68,7 @@
                 @EmptyMessage
             </MudText>
             @* The header already offers Import and Add; a filtered view only needs the way back out of the filters. *@
-            @if (_filter.IsActive || !string.IsNullOrWhiteSpace(_search))
+            @if (HasActiveFilters)
             {
                 <MudStack Row Justify="Justify.Center" Class="mt-3">
                     <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="ClearFilters"
@@ -77,6 +77,13 @@
             }
             else
             {
+                @if (UsesDefaultRange && _latestOlderEntryDate is DateTime olderEntryDate)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3"
+                               OnClick="ShowOlderEntries" data-testid="transactions-show-older">
+                        Show from @DateFormatter.Format(olderEntryDate)
+                    </MudButton>
+                }
                 <MudStack Row Wrap="Wrap.Wrap" Justify="Justify.Center" Spacing="2" Class="mt-3">
                     <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.Upload"
                                Href="/Transactions/Import/cash">Import cash CSV</MudButton>

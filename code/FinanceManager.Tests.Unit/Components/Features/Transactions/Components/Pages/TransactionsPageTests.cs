@@ -18,6 +18,7 @@ using FinanceManager.Components.Features.Transactions.Investments.Components.Tra
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Components.Dialogs;
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Layout;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Contracts.Portfolio;
@@ -386,6 +387,104 @@ public sealed class TransactionsPageTests
             Assert.Empty(cut.FindAll("[data-testid='transactions-day']"));
             Assert.Empty(cut.FindAll("[data-testid='transactions-load-more']"));
         });
+    }
+
+    [Theory]
+    [InlineData(TransactionKind.Cash)]
+    [InlineData(TransactionKind.Dividend)]
+    public async Task EmptyDefaultRange_OffersTheLatestOlderEntry_AndWidensOnlyOnClick(TransactionKind kind)
+    {
+        var olderDay = DateTime.UtcNow.Date.AddMonths(-6);
+        var older = Entry(1, olderDay.AddHours(9), kind);
+        using var handler = new PageHandler(
+            (count, _) => Respond(Page(count == 1 ? [] : [older], null)),
+            olderEntries: () => Respond(Page([older], null)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Equal($"Show from {DateFormatter.Format(olderDay)}",
+            cut.Find("[data-testid='transactions-show-older']").TextContent.Trim()));
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+        Assert.Equal("3M", toolbar.Instance.SelectedRange);
+        var originalQuery = QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query);
+        var olderQuery = QueryHelpers.ParseQuery(Assert.Single(handler.OlderRequests).Query);
+        Assert.Equal(ParseDate(originalQuery["start"]!).AddTicks(-1), ParseDate(olderQuery["end"]!));
+        Assert.False(olderQuery.ContainsKey("kinds"));
+        Assert.False(olderQuery.ContainsKey("currencies"));
+        Assert.False(olderQuery.ContainsKey("search"));
+        Assert.Equal(0, handler.ExistsRequests);
+
+        cut.Find("[data-testid='transactions-show-older']").Click();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        Assert.Equal("Custom", toolbar.Instance.SelectedRange);
+        Assert.Equal(olderDay, toolbar.Instance.CustomDateRange!.Start);
+        Assert.Equal(DateTime.UtcNow.Date, toolbar.Instance.CustomDateRange!.End);
+        Assert.Equal(2, handler.Requests.Count);
+        var widenedQuery = QueryHelpers.ParseQuery(handler.Requests[1].Query);
+        Assert.Equal(olderDay, ParseDate(widenedQuery["start"]!));
+        Assert.Single(handler.OlderRequests);
+    }
+
+    [Theory]
+    [InlineData("?range=3M")]
+    [InlineData("?from=2024-02-29")]
+    [InlineData("?currency=PLN")]
+    [InlineData("?search=rent")]
+    public async Task EmptyRangeWithAnExplicitRangeOrFilter_DoesNotLookForOlderEntries(string query)
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Respond(Page([Entry(1, _oct13)], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/Transactions{query}");
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
+        Assert.Single(handler.Requests);
+        Assert.Empty(handler.OlderRequests);
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PickingARange_HidesTheOlderEntriesAction_WithoutLookingAgain(bool custom)
+    {
+        var older = Entry(1, DateTime.UtcNow.AddMonths(-6));
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Respond(Page([older], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+
+        if (custom)
+            await cut.InvokeAsync(() => toolbar.Instance.CustomDateRangeChanged.InvokeAsync(new DateRange(_oct13.Date, _oct15.Date)));
+        else
+            await cut.InvokeAsync(() => toolbar.Instance.SelectedRangeChanged.InvokeAsync("3M"));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Single(handler.OlderRequests);
+        Assert.Equal(custom ? "Custom" : "3M", toolbar.Instance.SelectedRange);
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+    }
+
+    [Fact]
+    public async Task FailedOlderEntriesLookup_KeepsTheEmptyState()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)),
+            olderEntries: () => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Contains("Pick a longer date range", cut.Find("[data-testid='transactions-empty']").TextContent));
+        Assert.Single(handler.OlderRequests);
+        Assert.Equal(1, handler.ExistsRequests);
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-error']"));
     }
 
     [Fact]
@@ -972,6 +1071,7 @@ public sealed class TransactionsPageTests
         Assert.Contains("Import cash CSV", empty);
         Assert.Contains("Import bond CSV", empty);
         Assert.Contains("Add transaction", empty);
+        Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
     }
 
     [Fact]
@@ -1131,12 +1231,24 @@ public sealed class TransactionsPageTests
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
     }
 
-    // Feed requests go to `respond`; the currency-options request is answered from `currencies` (unavailable when null)
-    // and recorded apart, so request counts and indexes only ever describe the feed.
-    private sealed class PageHandler(Func<int, Uri, Task<HttpResponseMessage>> respond, IReadOnlyList<string>? currencies = null, bool ownerHasTransactions = true) : HttpMessageHandler
+    // Regular feed pages go to `respond`. The older-entry probe and other requests have their own fixtures and counts.
+    private sealed class PageHandler(Func<int, Uri, Task<HttpResponseMessage>> respond, IReadOnlyList<string>? currencies = null,
+        bool ownerHasTransactions = true, Func<Task<HttpResponseMessage>>? olderEntries = null) : HttpMessageHandler
     {
         private readonly List<Uri> _requests = [];
         private readonly List<Uri> _currencyRequests = [];
+        private readonly List<Uri> _olderRequests = [];
+
+        public int ExistsRequests { get; private set; }
+
+        public IReadOnlyList<Uri> OlderRequests
+        {
+            get
+            {
+                lock (_requests)
+                    return [.. _olderRequests];
+            }
+        }
 
         public IReadOnlyList<Uri> CurrencyRequests
         {
@@ -1162,7 +1274,16 @@ public sealed class TransactionsPageTests
             lock (_requests)
             {
                 if (request.RequestUri!.AbsolutePath.Contains("/Exists/", StringComparison.Ordinal))
+                {
+                    ExistsRequests++;
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(ownerHasTransactions) });
+                }
+                if (request.RequestUri.AbsolutePath.Contains("/ItemsPage/", StringComparison.Ordinal)
+                    && QueryHelpers.ParseQuery(request.RequestUri.Query)["pageSize"] == "1")
+                {
+                    _olderRequests.Add(request.RequestUri);
+                    return olderEntries?.Invoke() ?? Respond(Page([], null));
+                }
                 if (request.RequestUri!.AbsolutePath.Contains("/Currencies/", StringComparison.Ordinal))
                 {
                     _currencyRequests.Add(request.RequestUri);
