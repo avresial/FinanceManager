@@ -125,4 +125,45 @@ public partial class TransactionLogToolbar : ComponentBase
 
     private Task OnCurrenciesChanged(IEnumerable<string>? selected) =>
         FilterChanged.InvokeAsync(Filter with { Currencies = [.. (selected ?? []).Distinct()] });
+
+    private MudMenu? _labelMenu;
+
+    /// <summary>The label names offered by the label filter: the user's label catalog, not only the labels of the loaded rows.</summary>
+    [Parameter] public IReadOnlyList<string> Labels { get; set; } = [];
+
+    // A label selected from the URL stays listed (and can be cleared) even when the catalog does not have it.
+    private IReadOnlyList<string> LabelOptions =>
+        [.. Labels.Concat(Filter.Labels).Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+
+    private string LabelButtonText => Filter.Labels.Count switch
+    {
+        0 => "Filter by label",
+        1 => $"Label: {Filter.Labels[0]}",
+        var count => $"{count} labels"
+    };
+
+    private bool IsLabelSelected(string label) => Filter.Labels.Contains(label, StringComparer.OrdinalIgnoreCase);
+
+    private async Task ToggleLabelMenu(MouseEventArgs args)
+    {
+        if (_labelMenu is not null)
+            await _labelMenu.ToggleMenuAsync(args);
+    }
+
+    private Task ToggleLabel(string label) => FilterChanged.InvokeAsync(Filter with
+    {
+        Labels = IsLabelSelected(label)
+            ? [.. Filter.Labels.Where(name => !name.Equals(label, StringComparison.OrdinalIgnoreCase))]
+            : [.. Filter.Labels, label]
+    });
+
+    private Task ClearLabels() =>
+        Filter.Labels.Count == 0 ? Task.CompletedTask : FilterChanged.InvokeAsync(Filter with { Labels = [] });
+
+    private async Task CloseLabelMenu()
+    {
+        if (_labelMenu is not null)
+            await _labelMenu.CloseMenuAsync();
+    }
 }

@@ -24,6 +24,7 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
@@ -902,6 +903,59 @@ public sealed class TransactionsPageTests
 
         cut.WaitForAssertion(() => Assert.False(toolbar.Instance.Filter.IsActive));
         Assert.Empty(cut.FindAll("[data-testid='transactions-clear-filters']"));
+    }
+
+    [Fact]
+    public async Task QueryString_Label_FiltersTheFirstPageByThoseLabels()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(5, _oct15)], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?label=Groceries&label=%20rent%20&label=GROCERIES&label=");
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        Assert.Equal(["Groceries", "rent"], QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query)["labels"].ToArray());
+        Assert.Equal(["Groceries", "rent"], cut.FindComponent<TransactionLogToolbar>().Instance.Filter.Labels);
+    }
+
+    [Fact]
+    public async Task OffersTheLabelCatalog_SortedAndDistinct_AsLabelOptions()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
+        var forms = RecordingHttpHandler.ForEntryForms(labels:
+        [
+            new FinancialLabel { Id = 1, Name = "Rent" }, new FinancialLabel { Id = 2, Name = "groceries" }, new FinancialLabel { Id = 3, Name = "Groceries" }
+        ]);
+        await using var context = CreateContext(handler, formsHandler: forms);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Equal(["groceries", "Rent"], cut.FindComponent<TransactionLogToolbar>().Instance.Labels));
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-label-filter']"));
+        Assert.DoesNotContain(handler.Requests, request => request.AbsolutePath.Contains("FinancialLabel"));
+    }
+
+    [Fact]
+    public async Task PickingALabel_ReloadsFromTheFirstPage_AndClearFiltersResetsIt()
+    {
+        using var handler = new PageHandler((count, _) => Respond(count == 2 ? Page([], null) : Page([Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests));
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+
+        await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(TransactionLogFilter.None with { Labels = ["Groceries"] }));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-clear-filters']")));
+        Assert.Contains("No transactions match the selected filters", cut.Find("[data-testid='transactions-empty']").TextContent);
+        Assert.Equal(["Groceries"], QueryHelpers.ParseQuery(handler.Requests[1].Query)["labels"].ToArray());
+
+        cut.Find("[data-testid='transactions-clear-filters']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(3, handler.Requests.Count));
+        Assert.False(QueryHelpers.ParseQuery(handler.Requests[2].Query).ContainsKey("labels"));
+        Assert.Empty(toolbar.Instance.Filter.Labels);
     }
 
     private static TransactionLogItemDto Entry(long id, DateTime date, TransactionKind type = TransactionKind.Cash, int? accountId = 10)

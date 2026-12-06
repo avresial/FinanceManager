@@ -189,6 +189,127 @@ public sealed class TransactionLogToolbarTests
         Assert.True(cut.FindComponent<MudCollapse>().Instance.Expanded);
     }
 
+    [Fact]
+    public async Task LabelFilter_IsHidden_WhenThereAreNoLabels()
+    {
+        await using var context = CreateContext();
+
+        var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { });
+
+        Assert.Empty(cut.FindAll("[data-testid='transactions-label-filter']"));
+    }
+
+    [Fact]
+    public async Task LabelMenu_ListsTheLabelsSortedAndDistinctIgnoringCase_WithClearAllAndDone()
+    {
+        await using var context = CreateContext();
+        var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { }, labels: ["rent", "Groceries", "groceries", " Fuel "]);
+        var button = cut.Find("[data-testid='transactions-label-filter'] button");
+        Assert.Equal("Filter by label", button.GetAttribute("aria-label"));
+
+        button.Click();
+
+        Assert.Contains("Filter by label", cut.Markup);
+        Assert.Equal(["Fuel", "Groceries", "rent"], LabelOptionTexts(cut));
+        Assert.True(cut.Find("[data-testid='transactions-label-clear']").HasAttribute("disabled"));
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-label-done']"));
+        Assert.False(cut.FindComponent<MudBadge>().Instance.Visible);
+    }
+
+    [Fact]
+    public async Task CheckingALabel_AddsItToTheFilter_KeepingTheOtherFilters_AndTheMenuOpen()
+    {
+        await using var context = CreateContext();
+        TransactionLogFilter? raised = null;
+        var cut = RenderToolbar(context, new TransactionLogFilter([TransactionKind.Cash], ["PLN"]) { Labels = ["Rent"] },
+            filter => raised = filter, labels: ["Groceries", "Rent"]);
+        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
+        cut.FindAll("[data-testid='transactions-label-option']").Single(item => item.TextContent.Contains("Groceries")).Click();
+
+        Assert.NotNull(raised);
+        Assert.Equal(["Rent", "Groceries"], raised.Labels);
+        Assert.Equal([TransactionKind.Cash], raised.Kinds);
+        Assert.Equal(["PLN"], raised.Currencies);
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-label-option']"));
+    }
+
+    [Fact]
+    public async Task UncheckingALabel_RemovesItIgnoringCase()
+    {
+        await using var context = CreateContext();
+        TransactionLogFilter? raised = null;
+        var cut = RenderToolbar(context, TransactionLogFilter.None with { Labels = ["groceries", "Rent"] },
+            filter => raised = filter, labels: ["Groceries", "Rent"]);
+        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
+        var groceries = cut.FindAll("[data-testid='transactions-label-option']").Single(item => item.TextContent.Contains("Groceries"));
+        groceries.Click();
+
+        Assert.NotNull(raised);
+        Assert.Equal(["Rent"], raised.Labels);
+    }
+
+    [Theory]
+    [InlineData(new[] { "Groceries" }, "Label: Groceries", "1")]
+    [InlineData(new[] { "Groceries", "Rent" }, "2 labels", "2")]
+    public async Task SelectedLabels_ShowInTheBadgeAndTheButtonText(string[] selected, string text, string badge)
+    {
+        await using var context = CreateContext();
+
+        var cut = RenderToolbar(context, TransactionLogFilter.None with { Labels = selected }, _ => { }, labels: ["Groceries", "Rent"]);
+
+        var button = cut.Find("[data-testid='transactions-label-filter'] button");
+        Assert.Equal(text, button.GetAttribute("aria-label"));
+        Assert.Equal(text, button.GetAttribute("title"));
+        var badgeComponent = cut.FindComponent<MudBadge>();
+        Assert.True(badgeComponent.Instance.Visible);
+        Assert.Equal(badge, cut.Find(".mud-badge").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task ALabelSelectedFromTheUrl_IsListed_EvenWhenTheCatalogLacksIt()
+    {
+        await using var context = CreateContext();
+
+        var cut = RenderToolbar(context, TransactionLogFilter.None with { Labels = ["Holiday"] }, _ => { });
+        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
+        Assert.Equal(["Holiday"], LabelOptionTexts(cut));
+    }
+
+    [Fact]
+    public async Task ClearAll_EmptiesOnlyTheLabels_AndDoneClosesTheMenu()
+    {
+        await using var context = CreateContext();
+        TransactionLogFilter? raised = null;
+        var cut = RenderToolbar(context, new TransactionLogFilter([TransactionKind.Bond], []) { Labels = ["Rent"] },
+            filter => raised = filter, labels: ["Groceries", "Rent"]);
+        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
+        cut.Find("[data-testid='transactions-label-clear']").Click();
+
+        Assert.NotNull(raised);
+        Assert.Empty(raised.Labels);
+        Assert.Equal([TransactionKind.Bond], raised.Kinds);
+
+        cut.Find("[data-testid='transactions-label-done']").Click();
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='transactions-label-option']")));
+    }
+
+    [Fact]
+    public async Task SearchPlaceholder_MentionsLabels()
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<TransactionLogToolbar>();
+
+        Assert.Contains("labels", cut.FindComponents<MudTextField<string>>().Single().Instance.Placeholder);
+    }
+
+    private static string[] LabelOptionTexts(IRenderedComponent<IComponent> cut) =>
+        [.. cut.FindAll("[data-testid='transactions-label-option']").Select(item => item.TextContent.Trim())];
+
     private static void OpenCurrencySelect(IRenderedComponent<IComponent> cut) =>
         cut.Find(".fm-txlog-currency-select").MouseDown();
 
@@ -199,7 +320,8 @@ public sealed class TransactionLogToolbarTests
         BunitContext context,
         TransactionLogFilter filter,
         Action<TransactionLogFilter> onChanged,
-        IReadOnlyList<string>? currencies = null) =>
+        IReadOnlyList<string>? currencies = null,
+        IReadOnlyList<string>? labels = null) =>
         context.Render(builder =>
         {
             builder.OpenComponent<MudPopoverProvider>(0);
@@ -209,6 +331,7 @@ public sealed class TransactionLogToolbarTests
             builder.AddComponentParameter(3, nameof(TransactionLogToolbar.Filter), filter);
             builder.AddComponentParameter(4, nameof(TransactionLogToolbar.FilterChanged),
                 EventCallback.Factory.Create<TransactionLogFilter>(new object(), onChanged));
+            builder.AddComponentParameter(5, nameof(TransactionLogToolbar.Labels), labels ?? []);
             builder.CloseComponent();
         });
 

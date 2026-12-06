@@ -159,6 +159,46 @@ public class TransactionLogServiceTests
     }
 
     [Fact]
+    public async Task LabelFilterIsPassedToEverySelectedReader()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string[] labels = ["Groceries", "rent"];
+        _cash.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == labels && q.Search == "shop"), ct))
+            .ReturnsAsync([new(2, _day, -5, "shop", 0, "PLN", null, [new FinancialLabel { Name = "Groceries" }])]);
+        _bonds.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == labels && q.Search == "shop"), ct))
+            .ReturnsAsync([]);
+        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == labels && q.Search == "shop"), ct))
+            .ReturnsAsync([new InvestmentTransaction(1) { PostingDate = _day }]);
+
+        var page = await Service.GetItemsPage(_guestId, new(_day, _day.AddDays(1), Search: "shop", Labels: labels), ct);
+
+        Assert.Equal(2, page.Items.Count);
+        Assert.IsType<CurrencyTransactionLogItem>(page.Items[0]);
+        Assert.IsType<InvestmentTransactionLogItem>(page.Items[1]);
+        _cash.VerifyAll();
+        _bonds.VerifyAll();
+        _trades.VerifyAll();
+    }
+
+    [Fact]
+    public async Task CompactFeedPassesNoLabelFilter()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _cash.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == null), ct)).ReturnsAsync([]);
+        _bonds.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == null), ct)).ReturnsAsync([]);
+        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == null), ct)).ReturnsAsync([]);
+
+        Assert.Empty(await Service.GetLastTransactions(_guestId, 5, ct));
+    }
+
+    [Theory]
+    [InlineData(null, new string[0])]
+    [InlineData(new string[0], new string[0])]
+    [InlineData(new[] { " Groceries ", "groceries", "GROCERIES", "  ", "", "Żywność" }, new[] { "GROCERIES", "ŻYWNOŚĆ" })]
+    public void NormalizedLabels_TrimsUpperCasesAndDeduplicates(string[]? labels, string[] expected) =>
+        Assert.Equal(expected, new OwnerHistoryQuery(null, null, 1, Labels: labels).NormalizedLabels());
+
+    [Fact]
     public async Task CursorBeforeRangeSkipsAllReaders()
     {
         var page = await Service.GetItemsPage(_guestId, new(_day, _day, Cursor: new(_day.AddTicks(-1), TransactionKind.Cash, 1)), TestContext.Current.CancellationToken);

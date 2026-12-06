@@ -67,6 +67,8 @@ public class TransactionLogHttpClient(HttpClient httpClient)
             endpoint += $"&currencies={Uri.EscapeDataString(currency)}";
         if (!string.IsNullOrWhiteSpace(query.Search))
             endpoint += $"&search={Uri.EscapeDataString(query.Search)}";
+        foreach (var label in query.Labels ?? [])
+            endpoint += $"&labels={Uri.EscapeDataString(label)}";
         return endpoint;
     }
 

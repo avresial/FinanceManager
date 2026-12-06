@@ -21,6 +21,8 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         if (query.Boundary is OwnerHistoryBoundary cursor)
             entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
+        if (query.NormalizedLabels() is { Count: > 0 } labelNames)
+            entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.ToUpper())));
 
         var rows = entries.Select(e => new
         {
@@ -33,7 +35,8 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         {
             var term = query.Search.Trim().ToUpperInvariant();
             rows = rows.Where(x => x.Entry.Description.ToUpper().Contains(term) ||
-                x.Entry.ContractorDetails != null && x.Entry.ContractorDetails.ToUpper().Contains(term));
+                x.Entry.ContractorDetails != null && x.Entry.ContractorDetails.ToUpper().Contains(term) ||
+                x.Entry.Labels.Any(l => l.Name.ToUpper().Contains(term)));
         }
 
         var page = await rows.OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)

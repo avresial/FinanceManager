@@ -21,6 +21,8 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         if (query.Boundary is OwnerHistoryBoundary cursor)
             entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
+        if (query.NormalizedLabels() is { Count: > 0 } labelNames)
+            entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.ToUpper())));
 
         // A bond definition that is missing keeps its entry visible, just without a currency or name.
         var rows = from e in entries
@@ -33,7 +35,8 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         {
             var term = query.Search.Trim().ToUpperInvariant();
             rows = rows.Where(x => x.Entry.Description.ToUpper().Contains(term) ||
-                x.BondName != null && x.BondName.ToUpper().Contains(term));
+                x.BondName != null && x.BondName.ToUpper().Contains(term) ||
+                x.Entry.Labels.Any(l => l.Name.ToUpper().Contains(term)));
         }
 
         var page = await rows.OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)

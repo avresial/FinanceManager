@@ -9,6 +9,7 @@ using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System.Security.Claims;
@@ -186,11 +187,58 @@ public class TransactionLogControllerTests
     }
 
     [Fact]
+    public async Task Page_WithLabels_PassesTrimmedNamesDeduplicatedCaseInsensitively()
+    {
+        var day = new DateTime(2024, 3, 5);
+        _transactionLogService.Setup(s => s.GetItemsPage(_testUserId, It.Is<TransactionLogQuery>(q =>
+                q.Labels!.SequenceEqual(new[] { "Groceries", "Rent" }) && q.Search == "shop"), TestContext.Current.CancellationToken))
+            .ReturnsAsync(new TransactionLogItemsPage([], null));
+
+        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day, search: "shop",
+            labels: [" Groceries ", "Rent", "GROCERIES"], cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.IsType<OkObjectResult>(result);
+        _transactionLogService.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public async Task Page_WithBlankLabel_ReturnsValidationProblem(string? label)
+    {
+        var day = new DateTime(2024, 3, 5);
+
+        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day,
+            labels: ["Rent", label!], cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
+        _transactionLogService.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(100, 200, 200)]
+    [InlineData(101, 5, 400)]
+    [InlineData(1, 201, 400)]
+    public async Task Page_LimitsTheNumberAndLengthOfLabels(int count, int length, int expectedStatus)
+    {
+        var day = new DateTime(2024, 3, 5);
+        _transactionLogService.Setup(s => s.GetItemsPage(_testUserId, It.IsAny<TransactionLogQuery>(), TestContext.Current.CancellationToken))
+            .ReturnsAsync(new TransactionLogItemsPage([], null));
+
+        var result = await _controller.ItemsPage(_testUserId, day.AddDays(-1), day,
+            labels: [.. Enumerable.Range(0, count).Select(i => (i.ToString() + new string('x', length)).Substring(0, length))],
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectedStatus, Assert.IsAssignableFrom<IStatusCodeActionResult>(result).StatusCode);
+    }
+
+    [Fact]
     public async Task Page_WithoutFilters_PassesNoFilterToTheQuery()
     {
         var day = new DateTime(2024, 3, 5);
         _transactionLogService.Setup(s => s.GetItemsPage(_testUserId, It.Is<TransactionLogQuery>(q =>
-                q.Kinds == null && q.Currencies == null), TestContext.Current.CancellationToken))
+                q.Kinds == null && q.Currencies == null && q.Labels == null), TestContext.Current.CancellationToken))
             .ReturnsAsync(new TransactionLogItemsPage([], null));
 
         await _controller.ItemsPage(_testUserId, day.AddDays(-1), day, cancellationToken: TestContext.Current.CancellationToken);

@@ -85,10 +85,13 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
                 (cursor.IncludeEqualId ? x.EntryId <= cursor.EntryId : x.EntryId < cursor.EntryId));
         if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
             trades = trades.Where(x => currencies.Contains(x.Currency.ToUpper()));
+        if (query.NormalizedLabels() is { Count: > 0 } labelNames)
+            trades = trades.Where(x => x.Labels.Any(l => labelNames.Contains(l.Name.ToUpper())));
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var term = query.Search.Trim().ToUpperInvariant();
-            trades = trades.Where(x => x.AssetListing.Ticker.ToUpper().Contains(term) || x.AssetListing.Asset.Name.ToUpper().Contains(term));
+            trades = trades.Where(x => x.AssetListing.Ticker.ToUpper().Contains(term) || x.AssetListing.Asset.Name.ToUpper().Contains(term) ||
+                x.Labels.Any(l => l.Name.ToUpper().Contains(term)));
         }
         var page = trades.OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.EntryId).Take(query.Take);
         if (query.IncludeDetails)
