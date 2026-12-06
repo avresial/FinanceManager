@@ -551,6 +551,34 @@ public sealed class TransactionsPageTests
         Assert.Equal(26m, cut.FindComponent<InvestmentTransactionRow>().Instance.Valuation?.CurrentValuation);
     }
 
+    [Fact]
+    public async Task ChangedRefresh_DropsThePaintedRowsLateValuation_InFavourOfTheFreshOne()
+    {
+        var snapshots = new JsonSnapshotService();
+        await VisitOnce(snapshots, Page([Entry(4, _oct15, TransactionKind.Investment)], null));
+        var feed = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((_, _) => feed.Task);
+        var paintedValuation = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var services = new PageHandler((count, _) => count == 1 ? paintedValuation.Task : Task.FromResult(Valuation(4, 26m)));
+        await using var context = CreateContext(handler, services, snapshots: snapshots);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(services.Requests));
+
+        // The fresh page differs (a new row) but still holds purchase 4, so both pages value it.
+        feed.SetResult(JsonResponse(Page([Entry(5, _oct15), Entry(4, _oct15, TransactionKind.Investment)], null)));
+        cut.WaitForAssertion(() => Assert.Equal(26m, cut.FindComponent<InvestmentTransactionRow>().Instance.Valuation?.CurrentValuation));
+        paintedValuation.SetResult(Valuation(4, 20m));
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal(26m, cut.FindComponent<InvestmentTransactionRow>().Instance.Valuation?.CurrentValuation);
+    }
+
+    private static HttpResponseMessage Valuation(long transactionId, decimal currentValuation) => new(HttpStatusCode.OK)
+    {
+        Content = JsonContent.Create<IReadOnlyList<InvestmentTransactionValuationDto>>(
+            [new(transactionId, 10m, 20m, currentValuation / 2, currentValuation, 6m, 30m, "PLN", false, true)])
+    };
+
     private static async Task VisitOnce(JsonSnapshotService snapshots, TransactionLogItemsPageDto page)
     {
         using var handler = new PageHandler((_, _) => Respond(page));

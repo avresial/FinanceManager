@@ -104,9 +104,10 @@ snapshots on the user's own changes yet.
 - **The user's own changes.** A page stored before the user added, edited, deleted or imported
   something shows that change undone, so it is never painted. The store is an
   `ITransactionsChangedHandler`: every `TransactionDataSynchronizationService.NotifyTransactionsChangedAsync`
-  deletes the stored entry, whether or not the page is open, so a reload of the app or another tab
-  cannot paint it either. The store also remembers when the change was published and rejects any
-  snapshot whose request started before then, which covers a request that was in flight during the change.
+  deletes the stored entry and writes the change time under `transactions-changed-at:v1:{user}`,
+  whether or not the page is open. Each run reads that time and rejects any stored page whose
+  request started before it, so neither a reload of the app nor another tab paints a page from
+  before the change, even one that a request in flight during the change saved afterwards.
 - **Failed refresh.** The painted rows stay under a "Couldn't refresh" notice with Retry, and Load
   more stays disabled until a refresh succeeds, because the painted cursor may no longer match the data.
 
@@ -174,7 +175,7 @@ Splitting the request must not split the snapshot either.
 | Liabilities cards | [LiabilitiesSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Dashboard/Services/LiabilitiesSnapshotStore.cs) |
 | Dashboard insights / recurring / transaction-log cards (`financial-insights:v2:{user}:{count}`; alerts card `financial-alerts:v2:{user}`; Alerts page `alerts-page:v2:{user}`; the `v2` keys retire snapshots keyed per account) | [DashboardCardsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Dashboard/Services/DashboardCardsSnapshotStore.cs) |
 | Subscriptions page summary tiles and list | [SubscriptionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Labels/Services/SubscriptionsSnapshotStore.cs) |
-| Transactions page first feed page (`transactions-first-page:v1:{user}`; the range preset or custom days, kinds, currencies and search are stored as the snapshot's scope, and a snapshot of another scope is not painted; deleted when the session publishes a transaction change; with nothing painted, the skeleton appears only after 1 s; see [the Transactions page rules](#the-transactions-page-one-entry-own-changes-failed-refreshes)) | [TransactionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Transactions/Shared/Services/TransactionsSnapshotStore.cs) |
+| Transactions page first feed page (`transactions-first-page:v1:{user}`; the range preset or custom days, kinds, currencies and search are stored as the snapshot's scope, and a snapshot of another scope is not painted; deleted, and older pages refused, when the session publishes a transaction change; with nothing painted, the skeleton appears only after 1 s; see [the Transactions page rules](#the-transactions-page-one-entry-own-changes-failed-refreshes)) | [TransactionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Transactions/Shared/Services/TransactionsSnapshotStore.cs) |
 
 `SubscriptionsSnapshotStore` shows the recommended shape for a surface with several callers: a thin
 feature-level wrapper that owns the key shape and the snapshot↔model mapping, leaving the workflow

@@ -92,7 +92,7 @@ public sealed class TransactionsSnapshotStoreTests
         await new TransactionDataSynchronizationService([_store]).NotifyTransactionsChangedAsync();
 
         // A reload of the app, or another tab: a new store with no memory of the change.
-        Assert.Empty(_snapshots.Keys);
+        Assert.Equal(["transactions-changed-at:v1:7"], _snapshots.Keys);
         var painted = false;
         await Run(7, _scope, Model(), onPainted: _ => painted = true, store: NewSession());
         Assert.False(painted);
@@ -108,12 +108,32 @@ public sealed class TransactionsSnapshotStoreTests
             await synchronization.NotifyTransactionsChangedAsync();
             return Model();
         });
-        Assert.Single(_snapshots.Keys);
+        Assert.Contains("transactions-first-page:v1:7", _snapshots.Keys);
 
         var painted = false;
         await Run(7, _scope, Model(), onPainted: _ => painted = true);
 
         Assert.False(painted);
+    }
+
+    [Fact]
+    public async Task PageSavedInAnotherTabAfterAChangeHere_IsNotPaintedByAnyLaterSession_UntilAFreshOneIsSaved()
+    {
+        var otherTab = NewSession();
+        // The other tab's request is out when this tab publishes a change, and saves its page afterwards.
+        await otherTab.RefreshFirstPageAsync(7, _scope, new RefreshVersionGate(), claimedVersion: null, fetchAsync: async () =>
+        {
+            await new TransactionDataSynchronizationService([_store]).NotifyTransactionsChangedAsync();
+            return Model();
+        });
+        Assert.Contains("transactions-first-page:v1:7", _snapshots.Keys);
+
+        var paintedAfterReload = false;
+        await Run(7, _scope, Model(), onPainted: _ => paintedAfterReload = true, store: NewSession());
+        var nextVisit = await Run(7, _scope, Model(), store: NewSession());
+
+        Assert.False(paintedAfterReload);
+        Assert.True(nextVisit.SnapshotPainted, "a page whose request started after the change is painted again");
     }
 
     [Fact]

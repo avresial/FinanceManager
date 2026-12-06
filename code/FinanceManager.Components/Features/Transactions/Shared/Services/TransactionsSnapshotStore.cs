@@ -17,9 +17,10 @@ namespace FinanceManager.Components.Features.Transactions.Shared.Services;
 /// <remarks>
 /// <para>The workflow itself lives in <see cref="ISnapshotRefreshCoordinator"/> — see docs/architecture/concepts/ui-snapshots.md.
 /// Only the first page is stored; pages added with Load more are never painted from storage.</para>
-/// <para>A page saved before the user's own latest change shows that change undone, so it is never painted. When the
-/// session publishes a change the stored entry is deleted, which also holds after a reload of the app and in other
-/// tabs; a run that was already fetching when the change was published is rejected by its start time.</para>
+/// <para>A page whose request started before the user's own latest change can show that change undone, so it is never
+/// painted. When the session publishes a change, the store deletes the stored page and records the change time in
+/// browser storage. Every tab and every later session reads that time and refuses older pages, including one that a
+/// request already in flight during the change saves afterwards.</para>
 /// </remarks>
 public sealed class TransactionsSnapshotStore(
     ISnapshotRefreshCoordinator coordinator,
@@ -38,7 +39,7 @@ public sealed class TransactionsSnapshotStore(
     /// <param name="onSnapshotPainted">Renders the stored page before the fresh request completes.</param>
     /// <param name="onSnapshotMissing">Runs instead of <paramref name="onSnapshotPainted"/> when no usable snapshot exists.</param>
     /// <param name="onRefreshed">Renders the fresh page; only invoked when it differs from what was painted.</param>
-    public Task<SnapshotRefreshResult<TransactionsFirstPageModel>> RefreshFirstPageAsync(
+    public async Task<SnapshotRefreshResult<TransactionsFirstPageModel>> RefreshFirstPageAsync(
         int userId,
         string scope,
         RefreshVersionGate gate,
@@ -51,7 +52,8 @@ public sealed class TransactionsSnapshotStore(
         // The stored page shows the data as of the request's start, not of its save: a change published while the
         // request was out may be missing from it.
         var startedAtUtc = DateTime.UtcNow;
-        return coordinator.RunAsync(new SnapshotRefreshRequest<TransactionsFirstPageSnapshot, TransactionsFirstPageModel>
+        var changedAtUtc = Latest(_lastChangedAtUtc, await ReadLastChangeAsync(userId));
+        return await coordinator.RunAsync(new SnapshotRefreshRequest<TransactionsFirstPageSnapshot, TransactionsFirstPageModel>
         {
             Key = BuildKey(userId),
             Gate = gate,
@@ -59,7 +61,8 @@ public sealed class TransactionsSnapshotStore(
 
             // Another user's or another filter's page is unusable, and so is one saved before the user's own latest
             // add, edit, delete or import: painting it would show the change undone until the refresh lands.
-            ToModel = snapshot => snapshot.UserId == userId && snapshot.Scope == scope && !IsOlderThanLastChange(snapshot)
+            ToModel = snapshot => snapshot.UserId == userId && snapshot.Scope == scope
+                && !(changedAtUtc is DateTime changedAt && snapshot.FetchedAtUtc <= changedAt)
                 ? new TransactionsFirstPageModel(snapshot.Page, snapshot.OwnerHasNoTransactions)
                 : null,
             FetchAsync = fetchAsync,
@@ -77,22 +80,41 @@ public sealed class TransactionsSnapshotStore(
         });
     }
 
-    /// <summary>Forgets the stored page once the session has published a change.</summary>
+    /// <summary>Records the change and forgets the stored page once the session has published a change.</summary>
     public async Task OnTransactionsChangedAsync()
     {
         // Set before the first await, so a reload started by the same change already refuses the old page.
-        _lastChangedAtUtc = DateTime.UtcNow;
+        var changedAtUtc = DateTime.UtcNow;
+        _lastChangedAtUtc = changedAtUtc;
         try
         {
-            if (await loginService.GetLoggedUser() is UserSession user)
-                await snapshots.RemoveAsync(BuildKey(user.UserId));
+            if (await loginService.GetLoggedUser() is not UserSession user) return;
+            await snapshots.SetAsync(BuildChangeKey(user.UserId), new TransactionsChangeMarker { ChangedAtUtc = changedAtUtc });
+            await snapshots.RemoveAsync(BuildKey(user.UserId));
         }
         catch (Exception ex)
         {
-            // This session still refuses the old page by its timestamp; only a later session could paint it once.
-            logger.LogWarning(ex, "Failed to remove the stored Transactions page after a change.");
+            // This session still refuses the old page by its timestamp; only another tab or a later session could paint it once.
+            logger.LogWarning(ex, "Failed to record a Transactions change in browser storage.");
         }
     }
+
+    // Written by whichever tab or session published the change; unreadable storage leaves only this session's own time.
+    private async Task<DateTime?> ReadLastChangeAsync(int userId)
+    {
+        try
+        {
+            return (await snapshots.GetAsync<TransactionsChangeMarker>(BuildChangeKey(userId)))?.ChangedAtUtc;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read the last Transactions change from browser storage.");
+            return null;
+        }
+    }
+
+    private static DateTime? Latest(DateTime? first, DateTime? second) =>
+        first is DateTime a && second is DateTime b ? (a > b ? a : b) : first ?? second;
 
     /// <summary>
     /// The filters a first page depends on. A preset range is kept by name rather than by dates, so the next visit
@@ -110,11 +132,10 @@ public sealed class TransactionsSnapshotStore(
         return $"range={range};kinds={kindList};currencies={currencyList};search={search?.Trim()}";
     }
 
-    private bool IsOlderThanLastChange(TransactionsFirstPageSnapshot snapshot) =>
-        _lastChangedAtUtc is DateTime changedAt && snapshot.FetchedAtUtc <= changedAt;
-
     private static string Day(DateTime? date) => date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
 
     // One entry per user with no date or search component, so each save overwrites it; the scope lives in the snapshot.
     private static string BuildKey(int userId) => $"transactions-first-page:v1:{userId}";
+
+    private static string BuildChangeKey(int userId) => $"transactions-changed-at:v1:{userId}";
 }

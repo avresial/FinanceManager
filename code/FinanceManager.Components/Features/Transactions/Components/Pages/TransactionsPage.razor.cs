@@ -295,7 +295,13 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
                     painted = true;
                     return ShowFirstPage(model);
                 },
-                onRefreshed: ShowFirstPage);
+                onRefreshed: model =>
+                {
+                    // A changed page replaces the painted one, so the painted rows' enrichment still in flight must not
+                    // land on top of the fresh rows' (the same purchase can be on both pages).
+                    ResetEnrichment();
+                    return ShowFirstPage(model);
+                });
             if (_disposed || !_loadGate.IsCurrent(version)) return;
 
             // A failed refresh behind a painted page keeps it on screen under a notice; only an empty screen turns into the error state.
