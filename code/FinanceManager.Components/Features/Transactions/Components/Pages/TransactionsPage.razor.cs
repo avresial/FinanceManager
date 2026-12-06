@@ -7,12 +7,14 @@ using FinanceManager.Components.Features.Transactions.Bonds.Services;
 using FinanceManager.Components.Features.Transactions.Components;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Components.Shared.Components.Dialogs;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Portfolio;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
@@ -22,7 +24,7 @@ using System.Globalization;
 namespace FinanceManager.Components.Features.Transactions.Components.Pages;
 
 /// <summary>
-/// Every cash, bond and investment transaction of the user in one newest-first list, grouped by day. The list is read
+/// Every cash, bond, investment and dividend transaction of the user in one newest-first list, grouped by day. The list is read
 /// page by page through the transaction log cursor; changing the date range or the kind or currency filters starts
 /// again from the newest entry of the new selection. Each entry renders with the account pages' own row
 /// (details, labels, valuation, edit and delete); a successful edit or delete reloads from the first page.
@@ -71,6 +73,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private InvestmentTransactionDto? _editingInvestment;
     private bool _investmentFormVisible;
+    private DividendPaymentDto? _editingDividend;
 
     private bool _addVisible;
     private AddTransactionKind _addKind = AddTransactionKind.Cash;
@@ -99,6 +102,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     [Inject] public required BondDetailsHttpClient BondDetailsHttpClient { get; set; }
     [Inject] public required InvestmentValuationHttpClient InvestmentValuationHttpClient { get; set; }
     [Inject] public required InvestmentTradesHttpClient InvestmentTradesHttpClient { get; set; }
+    [Inject] public required DividendPaymentHttpClient DividendPaymentHttpClient { get; set; }
     [Inject] public required IDialogService DialogService { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required ISnackbar Snackbar { get; set; }
@@ -431,6 +435,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     {
         TransactionKind.Bond => AddTransactionKind.Bond,
         TransactionKind.Investment => AddTransactionKind.Investment,
+        TransactionKind.Dividend => AddTransactionKind.Dividend,
         _ => AddTransactionKind.Cash
     };
 
@@ -499,6 +504,44 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         {
             Logger.LogError(ex, "Failed to delete investment transaction {TransactionId}", transaction.Id);
             Snackbar.Add("Could not remove the transaction.", Severity.Error);
+        }
+    }
+
+    private void ShowDividendEdit(DividendPaymentDto payment) => _editingDividend = payment;
+
+    private void OnDividendFormVisibleChanged(bool visible)
+    {
+        if (!visible) _editingDividend = null;
+    }
+
+    private Task OnDividendSavedAsync()
+    {
+        _editingDividend = null;
+        return TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
+    }
+
+    // Unlike a trade, a payout is removed only after a confirmation, as on the old dividend list.
+    private async Task DeleteDividendAsync(DividendPaymentDto payment)
+    {
+        var date = DateFormatter.Format(payment.PaymentDate);
+        var parameters = new DialogParameters<ConfirmDeleteDialog>
+        {
+            { x => x.Title, "Delete dividend" },
+            { x => x.Message, $"Delete {payment.Ticker} dividend received on {date}?" }
+        };
+        var dialog = await DialogService.ShowAsync<ConfirmDeleteDialog>("Delete dividend", parameters);
+        var result = await dialog.Result;
+        if (_disposed || result is null || result.Canceled) return;
+        try
+        {
+            await DividendPaymentHttpClient.DeleteAsync(payment.Id);
+            Snackbar.Add("Dividend removed.", Severity.Success);
+            await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to delete dividend payment {PaymentId}", payment.Id);
+            Snackbar.Add("Could not remove the dividend.", Severity.Error);
         }
     }
 

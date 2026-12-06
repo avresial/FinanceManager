@@ -13,9 +13,11 @@ using FinanceManager.Components.Features.Transactions.Cash.Components.Transactio
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Components;
 using FinanceManager.Components.Features.Transactions.Components.Pages;
+using FinanceManager.Components.Features.Transactions.Dividends.Components.TransactionHistory;
 using FinanceManager.Components.Features.Transactions.Investments.Components.TransactionHistory;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Components.Shared.Components.Dialogs;
 using FinanceManager.Components.Shared.Layout;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Contracts.Portfolio;
@@ -707,6 +709,102 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
+    public async Task DividendRows_ShowTickerHoldingAndCashReceived_AndExpandToEditAndDelete()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(4, _oct15, TransactionKind.Dividend), Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler);
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Equal(["Dividend", "Cash"],
+            cut.FindAll("[data-testid='transaction-history-row']").Select(row => row.GetAttribute("data-kind"))));
+        var row = cut.FindComponent<DividendTransactionRow>();
+        Assert.Equal(4, row.Instance.Payment.Id);
+        Assert.Contains("VWRL", row.Markup);
+        Assert.Contains("Vanguard FTSE All-World", row.Markup);
+        Assert.Contains("+12.345 USD", row.Markup);
+        Assert.Equal("false", row.Find("[role=button]").GetAttribute("aria-expanded"));
+
+        row.Find("[role=button]").Click();
+
+        Assert.Equal("true", row.Find("[role=button]").GetAttribute("aria-expanded"));
+        Assert.Contains("Payment date", row.Markup);
+        Assert.Contains("Row 4", row.Markup);
+        Assert.Equal(["Edit", "Delete"], row.FindAll("button").Select(button => button.TextContent.Trim()));
+    }
+
+    [Fact]
+    public async Task EditingADividendRow_OpensTheFormOnThatPayment_AndASavePublishesOnceAndReloads()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(4, _oct15, TransactionKind.Dividend)], null)));
+        using var formsHandler = RecordingHttpHandler.ForEntryForms(
+            holdings: [new DividendHoldingOption(42, "Vanguard FTSE All-World", "VWRL", "XLON", "USD")]);
+        await using var context = CreateContext(handler, formsHandler: formsHandler);
+        var published = 0;
+        context.Services.GetRequiredService<TransactionDataSynchronizationService>().TransactionsChanged += () => published++;
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<DividendTransactionRow>()));
+        var row = cut.FindComponent<DividendTransactionRow>();
+
+        await cut.InvokeAsync(() => row.Instance.OnEdit.InvokeAsync(row.Instance.Payment));
+
+        Assert.Equal(4, cut.FindComponent<DividendPaymentFormBody>().Instance.Payment!.Id);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<MudSelect<long>>(), s => s.Instance.Label == "Holding"));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        Assert.Single(formsHandler.Requests, r => r.Method == HttpMethod.Put && r.PathAndQuery == "/api/dividends/4");
+        Assert.Equal(1, published);
+        Assert.Empty(cut.FindComponents<DividendPaymentForm>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeletingADividendRow_AsksFirst_ThenUsesTheDividendRouteAndReloads(bool confirmed)
+    {
+        using var handler = new PageHandler((count, _) => Respond(count == 1 ? Page([Entry(4, _oct15, TransactionKind.Dividend)], null) : Page([], null)));
+        using var formsHandler = RecordingHttpHandler.ForEntryForms();
+        await using var context = CreateContext(handler, formsHandler: formsHandler);
+        var reference = new Mock<IDialogReference>();
+        reference.Setup(r => r.Result).ReturnsAsync(confirmed ? DialogResult.Ok(true) : DialogResult.Cancel());
+        var dialogs = new Mock<IDialogService>();
+        dialogs.Setup(d => d.ShowAsync<ConfirmDeleteDialog>("Delete dividend", It.IsAny<DialogParameters>())).ReturnsAsync(reference.Object);
+        context.Services.AddSingleton(dialogs.Object);
+        var published = 0;
+        context.Services.GetRequiredService<TransactionDataSynchronizationService>().TransactionsChanged += () => published++;
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<DividendTransactionRow>()));
+        var row = cut.FindComponent<DividendTransactionRow>();
+
+        await cut.InvokeAsync(() => row.Instance.OnDelete.InvokeAsync(row.Instance.Payment));
+
+        dialogs.Verify(d => d.ShowAsync<ConfirmDeleteDialog>("Delete dividend", It.IsAny<DialogParameters>()), Times.Once);
+        if (confirmed)
+            cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal(confirmed ? 1 : 0, formsHandler.Requests.Count(r => r.Method == HttpMethod.Delete && r.PathAndQuery == "/api/dividends/4"));
+        Assert.Equal(confirmed ? 1 : 0, published);
+        Assert.Equal(confirmed ? 2 : 1, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task DividendsChip_FiltersTheFeedToDividends_AndAddOpensOnDividend()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests));
+
+        cut.FindAll(".fm-txlog-type-chip").Single(chip => chip.TextContent.Contains("Dividends")).Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        Assert.Equal(["Dividend"], QueryHelpers.ParseQuery(handler.Requests[1].Query)["kinds"].ToArray());
+        cut.Find("[data-testid='transactions-add']").Click();
+        Assert.Equal(AddTransactionKind.Dividend, cut.FindComponent<AddTransactionDialog>().Instance.InitialKind);
+    }
+
+    [Fact]
     public async Task HeaderOffersAddAndImportExport()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
@@ -966,6 +1064,8 @@ public sealed class TransactionsPageTests
             TransactionKind.Bond => new BondTransactionLogItemDto(id, date, valueChange, $"Row {id}", 1, "PLN", null, []),
             TransactionKind.Investment => new InvestmentTransactionLogItemDto(new InvestmentTransactionDto(
                 id, 7, 1, InvestmentTransactionTypeDto.Buy, 2m, 10m, "PLN", DateOnly.FromDateTime(date), null, $"Row {id}", "TCK")),
+            TransactionKind.Dividend => new DividendTransactionLogItemDto(id, 42, "Vanguard FTSE All-World", "VWRL",
+                DateOnly.FromDateTime(date), 12.345m, "USD", $"Row {id}"),
             _ => new CurrencyTransactionLogItemDto(id, date, valueChange, $"Row {id}", 1, "PLN", null, []),
         };
     }

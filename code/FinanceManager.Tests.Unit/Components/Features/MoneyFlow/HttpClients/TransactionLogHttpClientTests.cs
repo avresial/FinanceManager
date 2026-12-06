@@ -4,6 +4,7 @@ using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Contracts.Labels;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using Microsoft.AspNetCore.WebUtilities;
 using System.Globalization;
 using System.Net;
@@ -70,7 +71,8 @@ public class TransactionLogHttpClientTests
             new BondTransactionLogItemDto(1, date, 5, "", 7, "EUR", "Treasury", [label], PositionAfter: 18m),
             new InvestmentTransactionLogItemDto(new InvestmentTransactionDto(
                 long.MaxValue, 7, 1, InvestmentTransactionTypeDto.Sell, 1, 2, "USD", new DateOnly(2024, 3, 1), null, null, Labels: [label])),
-        ], new TransactionLogCursorDto(date, TransactionKindDto.Investment, long.MaxValue));
+            new DividendTransactionLogItemDto(9, 8, "World Fund", "FUND", new DateOnly(2024, 2, 29), 1.25m, "USD", "Quarterly"),
+        ], new TransactionLogCursorDto(date, TransactionKindDto.Dividend, 9));
         using var handler = new StubHandler(request =>
         {
             Assert.Equal("/api/TransactionLog/ItemsPage/7", request.RequestUri!.AbsolutePath);
@@ -80,8 +82,9 @@ public class TransactionLogHttpClientTests
 
         var result = await new TransactionLogHttpClient(http).GetItemsPage(7, new(date, date), TestContext.Current.CancellationToken);
 
-        Assert.Equal(new TransactionLogCursor(date, TransactionKind.Investment, long.MaxValue), result.NextCursor);
-        Assert.Equal([TransactionKind.Cash, TransactionKind.Cash, TransactionKind.Bond, TransactionKind.Investment], result.Items.Select(i => i.Kind));
+        Assert.Equal(new TransactionLogCursor(date, TransactionKind.Dividend, 9), result.NextCursor);
+        Assert.Equal([TransactionKind.Cash, TransactionKind.Cash, TransactionKind.Bond, TransactionKind.Investment, TransactionKind.Dividend],
+            result.Items.Select(i => i.Kind));
         var cash = Assert.IsType<CurrencyTransactionHistoryItem>(result.Items[0]);
         Assert.Equal(3, cash.Entry.CurrencyId);
         Assert.Equal(("EUR", "Lunch", -10m, "Food"), (cash.Currency, cash.Entry.Description, cash.Entry.ValueChange, cash.Entry.Labels.Single().Name));
@@ -92,6 +95,9 @@ public class TransactionLogHttpClientTests
         var trade = Assert.IsType<InvestmentTransactionHistoryItem>(result.Items[3]);
         Assert.Equal((long.MaxValue, "Food"), (trade.EntryId, trade.Transaction.Labels!.Single().Name));
         Assert.Equal(new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc), trade.Date);
+        var dividend = Assert.IsType<DividendTransactionHistoryItem>(result.Items[4]);
+        Assert.Equal(new DividendPaymentDto(9, 8, "World Fund", "FUND", new DateOnly(2024, 2, 29), 1.25m, "USD", "Quarterly"), dividend.Payment);
+        Assert.Equal((9L, new DateTime(2024, 2, 29, 0, 0, 0, DateTimeKind.Utc)), (dividend.EntryId, dividend.Date));
     }
 
     [Fact]

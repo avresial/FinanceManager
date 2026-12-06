@@ -1,5 +1,6 @@
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Contracts.Transactions.Investments;
+using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using System.Globalization;
@@ -47,6 +48,19 @@ public class TransactionDayNetTests
 
         // Buy: -(200 + 5); sell: 150 - 1.5.
         Assert.Equal("-56.50 USD", Assert.Single(net).Text);
+    }
+
+    [Fact]
+    public void Calculate_AddsDividendsReceivedInTheirPayoutCurrency()
+    {
+        var net = TransactionDayNet.Calculate(
+        [
+            Cash(1, -10m, "USD"),
+            new DividendTransactionHistoryItem(new DividendPaymentDto(2, 8, "Fund", "FUND", DateOnly.FromDateTime(_day), 12.34m, "USD", null)),
+            new DividendTransactionHistoryItem(new DividendPaymentDto(3, 8, "Fund", "FUND", DateOnly.FromDateTime(_day), 5m, "EUR", null)),
+        ]);
+
+        Assert.Equal(["+2.34 USD", "+5.00 EUR"], net.Select(part => part.Text));
     }
 
     [Fact]
