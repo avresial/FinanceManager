@@ -16,6 +16,8 @@ public sealed class CurrencyImportJobTracker(
 {
     private HubConnection? _hub;
     private CancellationTokenSource? _polling;
+    private int _statusGeneration;
+    private bool _serverResolutionPending;
 
     public event Action? Changed;
     public Guid? JobId { get; internal set; }
@@ -32,9 +34,10 @@ public sealed class CurrencyImportJobTracker(
         Error = null;
         await EnsureHubAsync();
         await _hub!.InvokeAsync("JoinJob", jobId.ToString());
+        var generation = _statusGeneration;
         await RefreshAsync();
-        _polling = new CancellationTokenSource();
-        _ = PollAsync(_polling.Token);
+        if (generation == _statusGeneration)
+            StartPolling();
     }
 
     public async Task ResetAsync()
@@ -50,6 +53,11 @@ public sealed class CurrencyImportJobTracker(
     public void MarkResolved(IReadOnlyCollection<string> conflictIds)
     {
         if (conflictIds.Count == 0) return;
+        if (_serverResolutionPending)
+        {
+            _statusGeneration++;
+            if (_polling is null) StartPolling();
+        }
         Conflicts = Conflicts.Select(x => conflictIds.Contains(x.ConflictId) ? x with { IsResolved = true } : x).ToList();
         if (Status is not null)
         {
@@ -59,24 +67,18 @@ public sealed class CurrencyImportJobTracker(
         Changed?.Invoke();
     }
 
-    // A failed decision reopens its days on the server, but a poll during the request may already have shown them resolved
-    // and stopped polling once every conflict looked decided. Reload the status, take its resolution as it is, and poll again
-    // while the job is not finished.
+    // A GET started before the decision failed can still return a resolved day after the reload.
     public async Task ReloadAfterFailedResolveAsync()
     {
-        if (JobId is not Guid jobId) return;
-        try
-        {
-            var status = await importClient.GetCurrencyImportStatusAsync(jobId);
-            if (status is null || !ApplyServerResolution(status)) return;
-            Changed?.Invoke();
-            if (status.IsCompleted) return;
-            _polling?.Cancel();
-            _polling?.Dispose();
-            _polling = new CancellationTokenSource();
-            _ = PollAsync(_polling.Token);
-        }
-        catch (Exception ex) { logger.LogDebug(ex, "Unable to reload import job status after a failed decision"); }
+        if (JobId is null) return;
+
+        var generation = ++_statusGeneration;
+        StopPolling();
+        _serverResolutionPending = true;
+        await RefreshAsync();
+
+        if (generation == _statusGeneration && ShouldPoll)
+            StartPolling();
     }
 
     internal bool ApplyServerResolution(CurrencyImportJobStatusDto status)
@@ -84,6 +86,7 @@ public sealed class CurrencyImportJobTracker(
         if (JobId != status.JobId) return false;
         Status = status;
         Conflicts = MergeConflicts(Conflicts, status.Conflicts, takeServerResolution: true);
+        ApplyErrors(status);
         return true;
     }
 
@@ -97,10 +100,15 @@ public sealed class CurrencyImportJobTracker(
         if (JobId != status.JobId || Status is not null && status.ProcessedEntries < Status.ProcessedEntries) return false;
         Status = status;
         Conflicts = MergeConflicts(Conflicts, status.Conflicts);
+        ApplyErrors(status);
+        return true;
+    }
+
+    private void ApplyErrors(CurrencyImportJobStatusDto status)
+    {
         if (status.IsCompleted && status.Failed > 0)
             Error = $"Import completed with {status.Failed} failed entr{(status.Failed == 1 ? "y" : "ies")}.";
         if (status.Errors.Count > 0) Error = status.Errors.LastOrDefault();
-        return true;
     }
 
     // Polls keep a conflict the client already resolved hidden, so a status read before the decision landed cannot bring it back;
@@ -129,6 +137,16 @@ public sealed class CurrencyImportJobTracker(
         await _hub.StartAsync();
     }
 
+    private bool ShouldPoll => _serverResolutionPending || Status?.IsCompleted != true;
+
+    private void StartPolling()
+    {
+        if (JobId is null) return;
+
+        _polling = new CancellationTokenSource();
+        _ = PollAsync(_polling.Token);
+    }
+
     private async Task PollAsync(CancellationToken ct)
     {
         try
@@ -137,7 +155,7 @@ public sealed class CurrencyImportJobTracker(
             while (await timer.WaitForNextTickAsync(ct))
             {
                 await RefreshAsync();
-                if (Status?.IsCompleted == true) break;
+                if (!ShouldPoll) break;
             }
         }
         catch (OperationCanceledException) { }
@@ -146,22 +164,44 @@ public sealed class CurrencyImportJobTracker(
     private async Task RefreshAsync()
     {
         if (JobId is not Guid jobId) return;
+        var generation = _statusGeneration;
         try
         {
             var status = await importClient.GetCurrencyImportStatusAsync(jobId);
-            if (status is not null) Receive(status);
+            if (status is null || generation != _statusGeneration) return;
+
+            if (_serverResolutionPending && ApplyServerResolution(status))
+            {
+                _serverResolutionPending = false;
+                Changed?.Invoke();
+            }
+            else
+            {
+                Receive(status);
+            }
         }
         catch (Exception ex) { logger.LogDebug(ex, "Unable to refresh import job status"); }
     }
 
-    private async Task StopAsync()
+    private void StopPolling()
     {
         _polling?.Cancel();
         _polling?.Dispose();
         _polling = null;
+    }
+
+    private async Task StopAsync()
+    {
+        _statusGeneration++;
+        _serverResolutionPending = false;
+        StopPolling();
         if (_hub is not null) await _hub.DisposeAsync();
         _hub = null;
     }
 
-    public async ValueTask DisposeAsync() => await StopAsync();
+    public async ValueTask DisposeAsync()
+    {
+        JobId = null;
+        await StopAsync();
+    }
 }

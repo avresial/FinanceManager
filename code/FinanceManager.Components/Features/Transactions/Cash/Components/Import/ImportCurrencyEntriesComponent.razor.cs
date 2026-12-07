@@ -26,6 +26,7 @@ public partial class ImportCurrencyEntriesComponent :
     private Currency? _currency;
     private (Guid JobId, string CurrencyCode) _startedImport;
     private bool _isStartingImport;
+    private Guid? _failedJobId;
 
     [Inject] public required CashTransactionsHttpClient CashTransactionsHttpClient { get; set; }
     [Inject] public required CurrencyHttpClient CurrencyHttpClient { get; set; }
@@ -182,6 +183,7 @@ public partial class ImportCurrencyEntriesComponent :
         try
         {
             _warnings.Clear();
+            _failedJobId = null;
             await JobTracker.ResetAsync();
 
             if (string.IsNullOrEmpty(_uploadedContent))
@@ -232,6 +234,7 @@ public partial class ImportCurrencyEntriesComponent :
 
     public override async Task Clear()
     {
+        _failedJobId = null;
         await JobTracker.ResetAsync();
         await base.Clear();
     }
@@ -247,8 +250,18 @@ public partial class ImportCurrencyEntriesComponent :
 
     protected override async Task SubmitConflictsAsync()
     {
-        if (_resolverRef is not null)
-            await _resolverRef.SubmitAsync();
+        if (_resolverRef is not CurrencyEntryConflictResolver resolver) return;
+
+        _failedJobId = null;
+        await resolver.SubmitAsync();
+    }
+
+    private async Task OnResolveFailed(Guid jobId)
+    {
+        if (_startedImport.JobId != jobId || ActiveImportJobId != jobId) return;
+
+        _failedJobId = jobId;
+        await JobTracker.ReloadAfterFailedResolveAsync();
     }
 
     private void EnsureRequiredMapping()
