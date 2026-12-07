@@ -3,7 +3,6 @@ using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Dashboard.Dtos;
-using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Moq;
@@ -43,21 +42,41 @@ public class TransactionCashBalanceServiceTests
             result.Series);
     }
 
-    private static Task<TransactionCashBalanceDto> ReadAsync(string[]? selected, decimal opening)
+    [Fact]
+    public async Task CashOnlyPln_ShowsChartEvenWithUsdInCatalog_AndUsdSelectionIsEmpty()
     {
+        var all = await ReadAsync(null, 100m, ["PLN"]);
+        Assert.Equal("PLN", Assert.Single(all.Balances).Currency);
+        Assert.NotEmpty(all.Series);
+
+        var usd = await ReadAsync(["USD"], 100m, ["PLN"]);
+        Assert.Empty(usd.Balances);
+        Assert.Empty(usd.Series);
+    }
+
+    [Fact]
+    public async Task OneDay_PlotsOpeningAndClosing()
+    {
+        var end = _start.AddHours(12);
+        var result = await ReadAsync(["PLN"], 100m, end: end);
+
+        Assert.Equal([new CashBalancePointDto(_start, 100m), new CashBalancePointDto(end, 65m)], result.Series);
+    }
+
+    private static Task<TransactionCashBalanceDto> ReadAsync(string[]? selected, decimal opening, string[]? cashCodes = null, DateTime? end = null)
+    {
+        var rangeEnd = end ?? _end;
         var cash = new Mock<ICashTransactionReader>(MockBehavior.Strict);
-        cash.Setup(reader => reader.GetValueRange(_owner, _start, _end, It.IsAny<CancellationToken>()))
+        cash.Setup(reader => reader.GetCurrencies(_owner, It.IsAny<CancellationToken>())).ReturnsAsync(cashCodes ?? ["PLN", "USD"]);
+        cash.Setup(reader => reader.GetValueRange(_owner, _start, rangeEnd, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new OwnerLedgerRange(
                 [new(DefaultCurrency.PLN.Id, opening, _start.AddDays(-1)), new(DefaultCurrency.USD.Id, -20m, _start.AddDays(-1))],
-                [new(DefaultCurrency.PLN.Id, 1, _start, -35m), new(DefaultCurrency.USD.Id, 2, _start, 10m),
-                 new(DefaultCurrency.PLN.Id, 3, _start.AddDays(2), 10m)]));
+                new OwnerLedgerPoint[] {new(DefaultCurrency.PLN.Id, 1, _start, -35m), new(DefaultCurrency.USD.Id, 2, _start, 10m),
+                 new(DefaultCurrency.PLN.Id, 3, _start.AddDays(2), 10m)}.Where(point => point.PostingDate <= rangeEnd).ToArray()));
         var currencies = new Mock<ICurrencyRepository>();
         currencies.Setup(repository => repository.GetCurrencies(It.IsAny<CancellationToken>()))
             .Returns(new[] { DefaultCurrency.USD, DefaultCurrency.PLN }.ToAsyncEnumerable());
-        var log = new Mock<ITransactionLogService>(MockBehavior.Strict);
-        log.Setup(service => service.GetCurrencies(_owner, It.IsAny<CancellationToken>())).ReturnsAsync(["USD", "PLN"]);
-
-        return new TransactionCashBalanceService(cash.Object, currencies.Object, log.Object)
-            .GetAsync(_owner, new TransactionLogQuery(_start, _end, Currencies: selected), TestContext.Current.CancellationToken);
+        return new TransactionCashBalanceService(cash.Object, currencies.Object)
+            .GetAsync(_owner, new TransactionLogQuery(_start, rangeEnd, Currencies: selected), TestContext.Current.CancellationToken);
     }
 }

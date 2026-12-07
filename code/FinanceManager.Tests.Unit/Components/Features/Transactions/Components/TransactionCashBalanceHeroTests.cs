@@ -1,0 +1,154 @@
+using Bunit;
+using FinanceManager.Components.Features.MoneyFlow.HttpClients;
+using FinanceManager.Components.Features.Transactions.Components;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
+using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Components.Shared.Services;
+using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Tests.Unit.Components.Features.Transactions.Insights;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using MudBlazor.Services;
+using System.Net;
+using System.Net.Http.Json;
+
+namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Components;
+
+public sealed class TransactionCashBalanceHeroTests
+{
+    private const string _key = "transactions-cash-balance:v1:7";
+    private const string _chart = "[data-testid='transaction-cash-balance-chart']";
+    private static readonly DateTime _start = new(2026, 9, 7, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime _end = _start.AddMonths(3);
+
+    [Fact]
+    public async Task Failure_RetryAndTransactionChangeEachFetchAgain()
+    {
+        var calls = 0;
+        var backend = new Backend(() => ++calls == 1 ? Fail() : Ok(calls * 100));
+        await using var context = CreateContext(backend);
+        var cut = Render(context);
+
+        cut.WaitForAssertion(() => Assert.Contains("Retry", cut.Markup));
+        cut.Find("button").Click();
+        cut.WaitForAssertion(() => Assert.Contains("200.00 PLN", cut.Markup));
+
+        await cut.InvokeAsync(context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync);
+        cut.WaitForAssertion(() => Assert.Contains("300.00 PLN", cut.Markup));
+    }
+
+    [Fact]
+    public async Task OneCurrencyChangingToSeveral_RemovesChart()
+    {
+        var calls = 0;
+        var backend = new Backend(() => Ok(200, ++calls > 1));
+        await using var context = CreateContext(backend);
+        var cut = Render(context);
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(_chart)));
+        cut.Render(parameters => parameters.Add(p => p.Currencies, new[] { "PLN", "USD" }));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("20.00 USD", cut.Markup);
+            Assert.Empty(cut.FindAll(_chart));
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WrongScopeOrPreChangeSnapshot_IsNeverPainted(bool wrongScope)
+    {
+        var backend = new Backend(Fail);
+        var snapshotTime = DateTime.UtcNow.AddMinutes(-2);
+        backend.Snapshots.Stored[_key] = new TransactionCashBalanceSnapshot
+        {
+            UserId = 7,
+            Scope = wrongScope ? "2026-09-06:2026-12-07:PLN" : "2026-09-07:2026-12-07:PLN",
+            Balance = Balance(900, false),
+            FetchedAtUtc = snapshotTime,
+        };
+        if (!wrongScope)
+            backend.Snapshots.Stored["transactions-changed-at:v1:7"] = new TransactionsChangeMarker { ChangedAtUtc = snapshotTime.AddMinutes(1) };
+        await using var context = CreateContext(backend);
+        var cut = Render(context);
+
+        cut.WaitForAssertion(() => Assert.Contains("Retry", cut.Markup));
+        Assert.DoesNotContain("900.00 PLN", cut.Markup);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SupersededFetchOrWrite_KeepsNewerRetry(bool delayWrite)
+    {
+        var release = new TaskCompletionSource();
+        var entered = new TaskCompletionSource();
+        var calls = 0;
+        var backend = new Backend(async () =>
+        {
+            if (++calls != 1) return await Fail();
+            if (!delayWrite)
+            {
+                entered.SetResult();
+                await release.Task;
+            }
+            return await Ok(900);
+        });
+        if (delayWrite)
+            backend.Snapshots.BeforeWrite = _ =>
+            {
+                entered.SetResult();
+                return release.Task;
+            };
+        await using var context = CreateContext(backend);
+        var cut = Render(context);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+
+        cut.Render(parameters => parameters.Add(p => p.Start, _start.AddDays(-1)));
+        cut.WaitForAssertion(() => Assert.Contains("Retry", cut.Markup));
+
+        var written = delayWrite ? backend.Snapshots.NextWrite(_key) : Task.CompletedTask;
+        await cut.InvokeAsync(release.SetResult);
+        await written;
+        await cut.InvokeAsync(() => { });
+        Assert.Contains("Retry", cut.Markup);
+        Assert.DoesNotContain("900.00 PLN", cut.Markup);
+    }
+
+    private static IRenderedComponent<TransactionCashBalanceHero> Render(BunitContext context) =>
+        context.Render<TransactionCashBalanceHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Start, _start)
+            .Add(x => x.End, _end).Add(x => x.Currencies, new[] { "PLN" }));
+
+    private static BunitContext CreateContext(Backend backend)
+    {
+        var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddLogging();
+        context.Services.AddMudServices();
+        context.Services.AddSingleton(new TransactionLogHttpClient(new HttpClient(backend) { BaseAddress = new Uri("http://localhost/") }));
+        context.Services.AddSingleton<ISnapshotService>(backend.Snapshots);
+        context.Services.AddSingleton<ISnapshotRefreshCoordinator, SnapshotRefreshCoordinator>();
+        context.Services.AddSingleton<TransactionDataSynchronizationService>();
+        context.Services.AddSingleton(Mock.Of<ILoginService>());
+        context.Services.AddSingleton<TransactionsSnapshotStore>();
+        return context;
+    }
+
+    private static Task<HttpResponseMessage> Fail() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+
+    private static Task<HttpResponseMessage> Ok(decimal value, bool several = false) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Balance(value, several)) });
+
+    private static TransactionCashBalanceDto Balance(decimal value, bool several) => several
+        ? new([new("PLN", value, 0, 0), new("USD", 20, 0, 0)], [])
+        : new([new("PLN", value, 0, 0)], [new(_start, value), new(_end, value)]);
+
+    private sealed class Backend(Func<Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    {
+        public TransactionsInsightsTests.SnapshotStore Snapshots { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => respond();
+    }
+}

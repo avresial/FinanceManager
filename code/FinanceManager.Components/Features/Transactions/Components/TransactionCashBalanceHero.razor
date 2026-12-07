@@ -3,7 +3,7 @@
 
 @if (_balance?.Balances.Count != 0 || _failed)
 {
-    <MudPaper Outlined Class="pa-4 mb-4" data-testid="transaction-cash-balance">
+    <MudPaper Outlined Class="pa-4 mb-4" Style="background-color: transparent;" data-testid="transaction-cash-balance">
         <MudText Typo="Typo.subtitle1" HtmlTag="h2">Cash balance</MudText>
 
         @if (_failed)
@@ -20,7 +20,7 @@
             <div aria-busy="true" aria-label="Loading cash balance" class="mt-2">
                 <MudSkeleton SkeletonType="SkeletonType.Text" Width="140px" Height="36px" />
                 <MudSkeleton SkeletonType="SkeletonType.Text" Width="190px" />
-                @if (Currencies.Count == 1)
+                @if (Currencies.Count == 1 || (Currencies.Count == 0 && _hadSeries))
                 {
                     <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="200px" Class="mt-2 rounded" />
                 }
@@ -30,7 +30,6 @@
         @if (_balance is not null && _balance.Balances.Count > 0)
         {
             var single = _balance.Balances.Count == 1;
-            <MudText Typo="Typo.caption" Class="fm-muted">Change · @DateFormatter.FormatRange(Start, End)</MudText>
             <MudStack Spacing="1" Class="mt-2">
                 @foreach (var row in _balance.Balances)
                 {
@@ -39,18 +38,24 @@
                         <MudText Typo="@(single ? IsMobile ? Typo.h4 : Typo.h3 : Typo.subtitle1)" Class="fm-tabular">
                             @MoneyFormatter.Format(row.Balance, row.Currency)
                         </MudText>
-                        <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
-                            @if (row.Change != 0)
+                        <MudStack Spacing="0" AlignItems="@(IsMobile && single ? AlignItems.Start : AlignItems.End)">
+                            <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
+                                @if (row.Change != 0)
+                                {
+                                    <MudIcon Icon="@(row.Change > 0 ? Icons.Material.Filled.TrendingUp : Icons.Material.Filled.TrendingDown)"
+                                             Color="@(row.Change > 0 ? Color.Success : Color.Error)" Size="Size.Small" />
+                                }
+                                <MudText Typo="Typo.body2" Class="fm-tabular"
+                                         Color="@(row.Change > 0 ? Color.Success : row.Change < 0 ? Color.Error : Color.Default)">
+                                    @MoneyFormatter.FormatSigned(row.Change, row.Currency)@(row.ChangePercent is decimal percent
+                                        ? $" · {percent.ToString("+0.0;-0.0;0.0", CultureInfo.CurrentCulture)}%"
+                                        : null)
+                                </MudText>
+                            </MudStack>
+                            @if (single || row == _balance.Balances[0])
                             {
-                                <MudIcon Icon="@(row.Change > 0 ? Icons.Material.Filled.TrendingUp : Icons.Material.Filled.TrendingDown)"
-                                         Color="@(row.Change > 0 ? Color.Success : Color.Error)" Size="Size.Small" />
+                                <MudText Typo="Typo.caption" Class="fm-muted">Change · @DateFormatter.FormatRange(Start, End)</MudText>
                             }
-                            <MudText Typo="Typo.body2" Class="fm-tabular"
-                                     Color="@(row.Change > 0 ? Color.Success : row.Change < 0 ? Color.Error : Color.Default)">
-                                @MoneyFormatter.FormatSigned(row.Change, row.Currency)@(row.ChangePercent is decimal percent
-                                    ? $" · {percent.ToString("+0.0;-0.0;0.0", CultureInfo.CurrentCulture)}%"
-                                    : null)
-                            </MudText>
                         </MudStack>
                     </MudStack>
                 }

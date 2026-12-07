@@ -83,8 +83,8 @@ public class TransactionLogControllerTests(OptionsProvider optionsProvider) : Co
         if (expected == HttpStatusCode.OK)
         {
             var balance = await response.Content.ReadFromJsonAsync<TransactionCashBalanceDto>(ct);
-            Assert.Equal(new CashBalanceSummaryDto("PLN", 0m, 0m, null), Assert.Single(balance!.Balances));
-            Assert.Equal(2, balance.Series.Count);
+            Assert.Empty(balance!.Balances);
+            Assert.Empty(balance.Series);
         }
     }
 

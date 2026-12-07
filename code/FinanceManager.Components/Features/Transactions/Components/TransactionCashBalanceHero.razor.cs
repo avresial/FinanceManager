@@ -14,6 +14,7 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
     private (int UserId, string Scope, DateTime Start, DateTime End)? _selection;
     private TransactionCashBalanceDto? _balance;
     private bool _failed;
+    private bool _hadSeries;
 
     [Parameter] public int UserId { get; set; }
     [Parameter] public DateTime Start { get; set; }
@@ -36,6 +37,7 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
         if (_selection is not (var owner, var previousScope, _, _) || owner != UserId || previousScope != scope)
             _balance = null;
 
+        if (_selection is (var previousOwner, _, _, _) && previousOwner != UserId) _hadSeries = false;
         _selection = selection;
         return RefreshAsync();
     }
@@ -73,15 +75,21 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
 
         _failed = result.Outcome is SnapshotRefreshOutcome.Failed or SnapshotRefreshOutcome.Empty;
         if (!_failed && result.Model is TransactionCashBalanceDto fresh)
-            _balance = fresh;
+            SetBalance(fresh);
         StateHasChanged();
     }
 
     private Task Show(TransactionCashBalanceDto balance)
     {
-        _balance = balance;
+        SetBalance(balance);
         StateHasChanged();
         return Task.CompletedTask;
+    }
+
+    private void SetBalance(TransactionCashBalanceDto balance)
+    {
+        _balance = balance;
+        _hadSeries = balance.Series.Count > 0;
     }
 
     public ValueTask DisposeAsync()
