@@ -14,6 +14,7 @@ public partial class CurrencyEntryConflictResolver
 
     [Parameter, EditorRequired] public IReadOnlyCollection<ImportJobConflict> JobConflicts { get; set; } = [];
     [Parameter, EditorRequired] public Guid JobId { get; set; }
+    [Parameter, EditorRequired] public string CurrencyCode { get; set; } = string.Empty;
     [Parameter] public bool SkipExactMatches { get; set; } = true;
     [Parameter] public EventCallback<IReadOnlyCollection<string>> OnConflictsResolved { get; set; }
     [Parameter] public EventCallback OnResolutionChanged { get; set; }

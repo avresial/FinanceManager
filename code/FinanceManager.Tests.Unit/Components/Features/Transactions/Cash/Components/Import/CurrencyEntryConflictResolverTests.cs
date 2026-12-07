@@ -30,6 +30,7 @@ public class CurrencyEntryConflictResolverTests
 
         var cut = context.Render<CurrencyEntryConflictResolver>(p => p
             .Add(x => x.JobId, Guid.NewGuid())
+            .Add(x => x.CurrencyCode, "USD")
             .Add(x => x.JobConflicts, [conflict]));
 
         Assert.Contains("<b>2 identical entries</b> already recorded", cut.Markup);
@@ -38,6 +39,7 @@ public class CurrencyEntryConflictResolverTests
         Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
         Assert.Contains("4 Mar 2025", cut.Markup);
         Assert.Contains("-42.50", cut.Markup);
+        Assert.Equal(["USD", "USD"], cut.FindAll("td .mud-typography-caption").Select(x => x.TextContent.Trim()));
     }
 
     [Fact]

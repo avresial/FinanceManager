@@ -24,6 +24,7 @@ public partial class ImportCurrencyEntriesComponent :
     private List<(DateTime PostingDate, decimal ValueChange, string? ContractorDetails, string? Description)> _mappedPreview = [];
     private List<Currency> _currencies = [];
     private Currency? _currency;
+    private string _importCurrencyCode = string.Empty;
 
     [Inject] public required CashTransactionsHttpClient CashTransactionsHttpClient { get; set; }
     [Inject] public required CurrencyHttpClient CurrencyHttpClient { get; set; }
@@ -202,10 +203,11 @@ public partial class ImportCurrencyEntriesComponent :
                 .Select(x => new CurrencyEntryImportRecordDto(x.PostingDate, x.ValueChange, x.ContractorDetails, x.Description))
                 .ToList();
 
-            if (_currency is null)
+            if (_currency is not Currency currency)
                 throw new InvalidOperationException("Select a currency before importing.");
 
-            var startResponse = await CashTransactionsHttpClient.StartImportAsync(_currency.Id, entries);
+            var startResponse = await CashTransactionsHttpClient.StartImportAsync(currency.Id, entries);
+            _importCurrencyCode = currency.ShortName;
 
             await JobTracker.StartAsync(startResponse.JobId);
         }

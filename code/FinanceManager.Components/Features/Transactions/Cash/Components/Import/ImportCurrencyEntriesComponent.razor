@@ -206,6 +206,7 @@
                             <CurrencyEntryConflictResolver @ref="_resolverRef"
                                 JobConflicts="@LiveConflicts.Where(x => !x.IsResolved && !x.Conflict.IsExactMatch).ToList()"
                                 JobId="jobId"
+                                CurrencyCode="@_importCurrencyCode"
                                 OnConflictsResolved="OnConflictsResolved"
                                 OnResolveFailed="JobTracker.ReloadAfterFailedResolveAsync"
                                 OnResolutionChanged="StateHasChanged" />
