@@ -40,8 +40,8 @@ Guarantees the coordinator makes so no caller has to re-implement them:
 - **Storage failures are non-fatal.** An unreadable snapshot is logged, evicted, and the run continues
   as a plain load. A failed write is logged and never discards the fresh result.
 - **Stale runs cannot win.** With a `RefreshVersionGate`, a run superseded by a newer one commits
-  neither UI nor storage. Its failure is reported as superseded too, so it cannot clear the newer run's
-  error state.
+  neither UI nor storage. Its failure is reported as superseded too, so it cannot overwrite the newer
+  run's state.
 
 ## Using it
 
