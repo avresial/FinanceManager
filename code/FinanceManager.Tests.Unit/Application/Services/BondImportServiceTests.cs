@@ -157,6 +157,24 @@ public class BondImportServiceTests
     }
 
     [Fact]
+    public async Task ReplaceOwnerDays_ReadsSavedRowsInsideTheAtomicOperation()
+    {
+        BondEntry[] rows = [OwnerRow(1, _day.AddHours(10), 10m, 2)];
+        _mockBondEntryRepository.Setup(x => x.GetByOwner(_owner, 2, _day, _day.AddDays(1).AddTicks(-1), It.IsAny<CancellationToken>()))
+            .Callback(() => Assert.True(_atomicOperation.IsExecuting))
+            .Returns(() => rows.ToAsyncEnumerable().Select(row =>
+            {
+                Assert.True(_atomicOperation.IsExecuting);
+                return row;
+            }));
+
+        var result = await _service.ReplaceOwnerDays(_owner, [new BondEntryImport(_day.AddHours(10), 10m, 2)], TestContext.Current.CancellationToken);
+
+        Assert.Empty(result.Errors);
+        _mockBondEntryRepository.Verify(x => x.GetByOwner(_owner, 2, _day, _day.AddDays(1).AddTicks(-1), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ReplaceOwnerDays_WhenTheDayAlreadyMatchesTheFile_WritesNothing()
     {
         SetupOwnerRows(2, OwnerRow(1, _day.AddHours(10), 10m, 2));

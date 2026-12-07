@@ -8,12 +8,23 @@ internal sealed class PassThroughAtomicOperation : IAtomicOperation
 {
     public int Calls { get; private set; }
 
+    public bool IsExecuting { get; private set; }
+
     public Action? Committed { get; set; }
 
     public async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
     {
         Calls++;
-        var result = await operation(cancellationToken);
+        T result;
+        IsExecuting = true;
+        try
+        {
+            result = await operation(cancellationToken);
+        }
+        finally
+        {
+            IsExecuting = false;
+        }
         Committed?.Invoke();
         return result;
     }

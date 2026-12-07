@@ -7,6 +7,7 @@ using FinanceManager.Domain.Transactions.Cash.Imports;
 using FinanceManager.Domain.Transactions.Import;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
+using System.Net;
 using System.Text.Json;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Cash.Components.Import;
@@ -165,6 +166,31 @@ public class CurrencyEntryConflictResolverTests
         var sent = JsonSerializer.Deserialize<CurrencyImportResolveConflictsRequestDto>(request.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.Equal(["surplus", "missing"], sent.Decisions.Select(d => d.ConflictId));
         Assert.All(sent.Decisions, d => Assert.True(d.PickImported && !d.PickExisting));
+    }
+
+    [Fact]
+    public async Task FailedPost_InvokesOnResolveFailedInsteadOfReportingSuccess()
+    {
+        var handler = new RecordingHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        await using var context = CreateContext(handler);
+        JobConflictsOfOneDay(out var conflicts);
+        var jobId = Guid.NewGuid();
+        var failures = 0;
+        var successes = 0;
+        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
+            .Add(x => x.JobId, jobId)
+            .Add(x => x.JobConflicts, conflicts)
+            .Add(x => x.OnResolveFailed, () => { failures++; })
+            .Add(x => x.OnConflictsResolved, _ => { successes++; }));
+
+        await cut.InvokeAsync(() => cut.Instance.PickDay(_day.Date, CurrencyEntryConflictResolver.ResolveChoice.Imported));
+        await cut.InvokeAsync(cut.Instance.SubmitAsync);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal($"/api/transactions/cash/import/jobs/{jobId}/resolve", request.PathAndQuery);
+        Assert.Equal(1, failures);
+        Assert.Equal(0, successes);
     }
 
     // A conflicting day as the job publishes it: an incoming surplus row and an owner row the file does not carry.

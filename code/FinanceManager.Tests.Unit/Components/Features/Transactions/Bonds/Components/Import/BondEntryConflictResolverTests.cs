@@ -215,6 +215,23 @@ public class BondEntryConflictResolverTests
         });
     }
 
+    [Fact]
+    public async Task ResolveWithErrorsAndNoFailedEntries_ShowsThatTheChangesCouldNotBeSaved()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms(saved: new BondImportResult(0, 0, ["Delete failed."], []));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<BondEntryConflictResolver>(p => p
+            .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 5m, 1, "incoming")])
+            .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1)])
+            .Add(x => x.OnSubmitted, () => throw new InvalidOperationException("The failed save must not report success.")));
+
+        await cut.InvokeAsync(() => cut.Instance.Pick(_dayA, 1, BondEntryConflictResolver.ResolveChoice.Imported));
+        await cut.InvokeAsync(cut.Instance.SubmitAsync);
+
+        Assert.Contains("The changes could not be saved: Delete failed.", cut.Markup);
+        Assert.DoesNotContain("0 entries could not be imported", cut.Markup);
+    }
+
     // An incoming row whose key (day, units, definition) differs from the existing entry of the day, so it is a real conflict.
     private static BondImportConflict Conflict(DateTime day, decimal units, int bondDetailsId) => new(
         new BondEntryImport(day, units, bondDetailsId, "incoming"),
