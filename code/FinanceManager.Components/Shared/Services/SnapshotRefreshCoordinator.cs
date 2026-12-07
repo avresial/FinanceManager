@@ -31,6 +31,15 @@ public sealed class SnapshotRefreshCoordinator(
 
         // Paint the last-rendered state first so the surface feels instant; the fetch below runs regardless.
         var paintedModel = snapshot is null ? null : request.ToModel(snapshot);
+        if (snapshot is not null && paintedModel is not null && request.CanPaintSnapshotAsync is not null)
+        {
+            if (!await request.CanPaintSnapshotAsync(snapshot))
+                paintedModel = null;
+
+            if (!IsCurrent())
+                return new SnapshotRefreshResult<TModel>(SnapshotRefreshOutcome.Superseded, null, false);
+        }
+
         if (paintedModel is not null)
         {
             if (request.OnSnapshotPainted is not null)
@@ -52,6 +61,9 @@ public sealed class SnapshotRefreshCoordinator(
             // Request timeouts surface here as TaskCanceledException and must keep that treatment, so
             // cancellation is deliberately not singled out.
             logger.LogError(ex, "Fresh load for {SnapshotType} failed.", snapshotTypeName);
+            // A newer load owns the surface: reporting this failure would let the caller overwrite that load's state.
+            if (!IsCurrent())
+                return new SnapshotRefreshResult<TModel>(SnapshotRefreshOutcome.Superseded, paintedModel, paintedModel is not null);
             return new SnapshotRefreshResult<TModel>(SnapshotRefreshOutcome.Failed, paintedModel, paintedModel is not null, ex);
         }
 

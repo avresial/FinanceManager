@@ -2,15 +2,18 @@ using Bunit;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Transactions.Insights.Components;
 using FinanceManager.Components.Features.Transactions.Insights.Models;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using MudBlazor.Services;
 using System.Collections.Concurrent;
 using System.Net;
@@ -333,6 +336,253 @@ public sealed class TransactionsInsightsTests
         cut.WaitForAssertion(() => Assert.Equal("+5.00 USD", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
     }
 
+    [Fact]
+    public async Task TopMovers_ListsTheLargestEachWayInNativeAmounts_AndTheToggleShowsOneListAtATime()
+    {
+        var backend = new Backend(_ => Ok([]), movers: _ => Movers(new("PLN",
+            [
+                new(TransactionKindDto.Bond, 4, _end, "EDO1235", null, 3m, null),
+                new(TransactionKindDto.Dividend, 6, _end.AddDays(-1), "iShares Core S&P 500", null, 10m, "USD"),
+            ],
+            [new(TransactionKindDto.Investment, 5, _end.AddDays(-3), "CSPX", "Buy", -500.01m, "USD")],
+            ["EUR"])));
+        await using var context = CreateContext(backend);
+
+        var cut = Render(context, isMobile: false);
+
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("[data-testid='top-movers-inflows'] li").Count));
+        var card = cut.Find("[data-testid='top-movers-card']");
+        Assert.Equal(["01 | EDO1235 | 6 Dec · Uncategorised | +3 units", "02 | iShares Core S&P 500 | 5 Dec · Dividend | +10.00 USD"],
+            cut.FindAll("[data-testid='top-movers-inflows'] li").Select(Row));
+        Assert.Equal(["01 | CSPX | 3 Dec · Buy | -500.01 USD"], cut.FindAll("[data-testid='top-movers-outflows'] li").Select(Row));
+        Assert.Contains("Top 5 inflows", card.TextContent);
+        Assert.Contains("Bottom 5 outflows", card.TextContent);
+        Assert.Equal("EUR entries not ranked: no exchange rate.", cut.Find("[data-testid='top-movers-unranked']").TextContent.Trim());
+
+        cut.FindAll("[data-testid='top-movers-card'] .mud-toggle-item").Single(item => item.TextContent.Trim() == "Top").Click();
+        Assert.Single(cut.FindAll("[data-testid='top-movers-inflows']"));
+        Assert.Empty(cut.FindAll("[data-testid='top-movers-outflows']"));
+        Assert.DoesNotContain("Top 5 inflows", cut.Find("[data-testid='top-movers-card']").TextContent);
+
+        cut.FindAll("[data-testid='top-movers-card'] .mud-toggle-item").Single(item => item.TextContent.Trim() == "Bottom").Click();
+        Assert.Empty(cut.FindAll("[data-testid='top-movers-inflows']"));
+        Assert.Single(cut.FindAll("[data-testid='top-movers-outflows']"));
+    }
+
+    [Fact]
+    public async Task TopMovers_ShowsEmptyListsLoadingAndRetry_AndAnEditReloads()
+    {
+        var release = new TaskCompletionSource<HttpResponseMessage>();
+        var calls = 0;
+        var backend = new Backend(_ => Ok([]), movers: _ => ++calls switch
+        {
+            1 => release.Task,
+            2 => Movers(new("PLN", [], [], [])),
+            _ => Movers(new("PLN", [new(TransactionKindDto.Cash, 1, _end, "Salary", "Core", 100m, "PLN")], [], [])),
+        });
+        await using var context = CreateContext(backend);
+        var cut = Render(context, isMobile: true, open: true);
+
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='top-movers-loading']")));
+        release.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='top-movers-error']")));
+        cut.Find("[data-testid='top-movers-error'] button").Click();
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal("No entries in range.", cut.Find("[data-testid='top-movers-inflows-empty']").TextContent.Trim());
+            Assert.Equal("No entries in range.", cut.Find("[data-testid='top-movers-outflows-empty']").TextContent.Trim());
+        });
+        Assert.Empty(cut.FindAll("[data-testid='top-movers-unranked']"));
+
+        await cut.InvokeAsync(() => context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync());
+        cut.WaitForAssertion(() => Assert.Equal("01 | Salary | 6 Dec · Core | +100.00 PLN", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+    }
+
+    [Fact]
+    public async Task TopMovers_PaintsAMatchingSnapshotOnlyWhileEmpty_AndReloadsForALaterEndOnTheSameDay()
+    {
+        var requests = new List<Uri>();
+        var releaseFirst = new TaskCompletionSource<HttpResponseMessage>();
+        var releaseEdit = new TaskCompletionSource<HttpResponseMessage>();
+        var backend = new Backend(_ => Ok([]), movers: request =>
+        {
+            requests.Add(request.RequestUri!);
+            return requests.Count switch
+            {
+                1 => releaseFirst.Task,
+                2 => releaseEdit.Task,
+                _ => Movers(new("PLN", [new(TransactionKindDto.Cash, 3, _end, "Later", null, 30m, "PLN")], [], [])),
+            };
+        });
+        backend.Snapshots.Stored["transactions-top-movers:v2:7"] = new TopMoversSnapshot
+        {
+            UserId = _userId,
+            Scope = RangeChangeModel.ScopeOf(_defaultQuery with { End = _end.AddHours(-1) }),
+            Movers = new("PLN", [new(TransactionKindDto.Cash, 1, _end, "Stored", null, 10m, "PLN")], [], []),
+            SchemaVersion = SnapshotBase.CurrentSchemaVersion,
+        };
+        await using var context = CreateContext(backend);
+
+        var cut = Render(context, isMobile: false);
+        cut.WaitForAssertion(() => Assert.StartsWith("01 | Stored |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        releaseFirst.SetResult(await Movers(new("PLN", [new(TransactionKindDto.Cash, 2, _end, "Fresh", null, 20m, "PLN")], [], [])));
+        cut.WaitForAssertion(() => Assert.StartsWith("01 | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+
+        // An edit refreshes while the card shows the fresh movers: the older stored entry must not replace them in the meantime.
+        backend.Snapshots.Stored["transactions-top-movers:v2:7"] = new TopMoversSnapshot
+        {
+            UserId = _userId,
+            Scope = RangeChangeModel.ScopeOf(_defaultQuery),
+            Movers = new("PLN", [new(TransactionKindDto.Cash, 1, _end, "Stored", null, 10m, "PLN")], [], []),
+            SchemaVersion = SnapshotBase.CurrentSchemaVersion,
+        };
+        await cut.InvokeAsync(() => context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync());
+        cut.WaitForAssertion(() => Assert.Equal(2, requests.Count));
+        Assert.StartsWith("01 | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li")));
+        releaseEdit.SetResult(await Movers(new("PLN", [new(TransactionKindDto.Cash, 2, _end, "Fresh", null, 20m, "PLN")], [], [])));
+
+        // A later end on the same day keeps the day-normalised scope but is a different range, so it reloads.
+        var laterEnd = _end.AddHours(2);
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { End = laterEnd }));
+        cut.WaitForAssertion(() => Assert.StartsWith("01 | Later |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        Assert.Equal(laterEnd.ToString("O"), QueryHelpers.ParseQuery(requests[^1].Query)["end"].ToString());
+    }
+
+    [Fact]
+    public async Task TopMovers_DoesNotPaintASnapshotFetchedBeforeTheLatestChange()
+    {
+        // An entry deleted in another tab or an earlier visit: the movers stored before it would show it again until the refresh lands.
+        var pending = new TaskCompletionSource<HttpResponseMessage>();
+        var backend = new Backend(_ => Ok([]), movers: _ => pending.Task);
+        var changedAt = DateTime.UtcNow.AddMinutes(-1);
+        backend.Snapshots.Stored["transactions-changed-at:v1:7"] = new TransactionsChangeMarker { ChangedAtUtc = changedAt };
+        backend.Snapshots.Stored["transactions-top-movers:v2:7"] = new TopMoversSnapshot
+        {
+            UserId = _userId,
+            Scope = RangeChangeModel.ScopeOf(_defaultQuery),
+            Movers = new("PLN", [new(TransactionKindDto.Cash, 1, _end, "Deleted", null, 10m, "PLN")], [], []),
+            SchemaVersion = SnapshotBase.CurrentSchemaVersion,
+            FetchedAtUtc = changedAt.AddMinutes(-1),
+        };
+        await using var context = CreateContext(backend);
+
+        var cut = Render(context, isMobile: false);
+
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='top-movers-loading']")));
+        Assert.Empty(cut.FindAll("[data-testid='top-movers-inflows'] li"));
+        var written = backend.Snapshots.NextWrite("transactions-top-movers:v2:7");
+        pending.SetResult(await Movers(new("PLN", [new(TransactionKindDto.Cash, 2, _end, "Fresh", null, 20m, "PLN")], [], [])));
+        cut.WaitForAssertion(() => Assert.StartsWith("01 | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        await written;
+        Assert.True(((TopMoversSnapshot)backend.Snapshots.Stored["transactions-top-movers:v2:7"]).FetchedAtUtc > changedAt);
+    }
+
+    [Fact]
+    public async Task TopMovers_RejectsASnapshotWhenAChangeIsRecordedDuringItsRead()
+    {
+        const string moversKey = "transactions-top-movers:v2:7";
+        var backend = new Backend(_ => Ok([]), movers: _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var changedAt = DateTime.UtcNow;
+        backend.Snapshots.Stored[moversKey] = new TopMoversSnapshot
+        {
+            UserId = _userId,
+            Scope = RangeChangeModel.ScopeOf(_defaultQuery),
+            Movers = new("PLN", [new(TransactionKindDto.Cash, 1, _end, "Deleted", null, 10m, "PLN")], [], []),
+            SchemaVersion = SnapshotBase.CurrentSchemaVersion,
+            FetchedAtUtc = changedAt.AddMinutes(-1),
+        };
+        backend.Snapshots.OnRead = key =>
+        {
+            if (key == moversKey)
+                backend.Snapshots.Stored["transactions-changed-at:v1:7"] = new TransactionsChangeMarker { ChangedAtUtc = changedAt };
+        };
+        await using var context = CreateContext(backend);
+
+        var cut = Render(context, isMobile: false);
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.NotNull(cut.Find("[data-testid='top-movers-error'] button"));
+            Assert.Empty(cut.FindAll("[data-testid='top-movers-inflows'] li"));
+        });
+    }
+
+    [Fact]
+    public async Task TopMovers_AnEarlierRunFinishingItsSnapshotWriteLate_KeepsTheNewerSelectionsRetry()
+    {
+        var calls = 0;
+        var backend = new Backend(_ => Ok([]), movers: _ => ++calls == 1
+            ? Movers(new("PLN", [new(TransactionKindDto.Cash, 1, _end, "First", null, 10m, "PLN")], [], []))
+            : Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var releaseWrite = new TaskCompletionSource();
+        backend.Snapshots.BeforeWrite = key => key == "transactions-top-movers:v2:7" ? releaseWrite.Task : Task.CompletedTask;
+        await using var context = CreateContext(backend);
+
+        // The first selection paints its movers, then pauses in the coordinator's snapshot write.
+        var cut = Render(context, isMobile: false);
+        cut.WaitForAssertion(() => Assert.StartsWith("01 | First |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+
+        // Another selection fails with nothing stored, so the card offers Retry.
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Start = _start.AddDays(-1) }));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='top-movers-error']")));
+
+        // The first run's write then completes; it must not clear the newer selection's Retry.
+        var written = backend.Snapshots.NextWrite("transactions-top-movers:v2:7");
+        releaseWrite.SetResult();
+        await written;
+        await cut.InvokeAsync(() => { });
+        Assert.NotNull(cut.Find("[data-testid='top-movers-error']"));
+    }
+
+    [Fact]
+    public async Task TopMovers_UnpricedTradesLeftOut_AreNotedAndEmptyListsSayNothingWasRanked()
+    {
+        var backend = new Backend(_ => Ok([]), movers: _ => Movers(new("PLN", [], [], [], UnpricedTrades: 2)));
+        await using var context = CreateContext(backend);
+
+        var cut = Render(context, isMobile: false);
+
+        cut.WaitForAssertion(() => Assert.Equal("2 trades not ranked: no price.", cut.Find("[data-testid='top-movers-unpriced']").TextContent.Trim()));
+        Assert.Equal("No ranked entries.", cut.Find("[data-testid='top-movers-inflows-empty']").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task TopMovers_AnEmptyListBesideAnUnrankedCurrency_SaysNothingWasRanked()
+    {
+        var backend = new Backend(_ => Ok([]), movers: _ => Movers(new("PLN",
+            [new(TransactionKindDto.Cash, 1, _end, "Salary", null, 100m, "PLN")], [], ["USD"])));
+        await using var context = CreateContext(backend);
+
+        var cut = Render(context, isMobile: false);
+
+        cut.WaitForAssertion(() => Assert.Equal("No ranked entries.", cut.Find("[data-testid='top-movers-outflows-empty']").TextContent.Trim()));
+        Assert.Equal("USD entries not ranked: no exchange rate.", cut.Find("[data-testid='top-movers-unranked']").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task TopMovers_SwitchingBetweenColumnAndDrawer_KeepsTheLoadedMoversWithoutAnotherRequest()
+    {
+        var requests = 0;
+        var backend = new Backend(_ => Ok([]), movers: _ =>
+        {
+            requests++;
+            return Movers(new("PLN", [new(TransactionKindDto.Cash, 1, _end, "Salary", null, 100m, "PLN")], [], []));
+        });
+        await using var context = CreateContext(backend);
+        var cut = Render(context, isMobile: false);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='top-movers-inflows'] li")));
+
+        cut.Render(parameters => parameters.Add(p => p.IsMobile, true).Add(p => p.Open, true));
+
+        Assert.Equal("01 | Salary | 6 Dec · Uncategorised | +100.00 PLN",
+            Row(cut.Find("[data-testid='transactions-insights-drawer'] [data-testid='top-movers-inflows'] li")));
+        Assert.Equal(1, requests);
+    }
+
+    // "01 | EDO1235 | 6 Dec · Uncategorised | +3 units": the rank, title, date line and amount of one mover row.
+    private static string Row(AngleSharp.Dom.IElement item) =>
+        string.Join(" | ", item.QuerySelectorAll(".mud-typography").Select(text => text.TextContent.Trim()));
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -417,6 +667,8 @@ public sealed class TransactionsInsightsTests
         context.Services.AddSingleton<ISnapshotService>(backend.Snapshots);
         context.Services.AddSingleton<ISnapshotRefreshCoordinator, SnapshotRefreshCoordinator>();
         context.Services.AddSingleton<TransactionDataSynchronizationService>();
+        context.Services.AddSingleton(Mock.Of<ILoginService>());
+        context.Services.AddSingleton<TransactionsSnapshotStore>();
         return context;
     }
 
@@ -426,8 +678,12 @@ public sealed class TransactionsInsightsTests
     private static Task<HttpResponseMessage> Appreciation(List<AssetAppreciationGroupDto> groups) =>
         Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(groups) });
 
+    private static Task<HttpResponseMessage> Movers(TransactionTopMoversDto movers) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(movers) });
+
     private sealed class Backend(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond,
-        Func<HttpRequestMessage, Task<HttpResponseMessage>>? appreciate = null) : HttpMessageHandler
+        Func<HttpRequestMessage, Task<HttpResponseMessage>>? appreciate = null,
+        Func<HttpRequestMessage, Task<HttpResponseMessage>>? movers = null) : HttpMessageHandler
     {
         public SnapshotStore Snapshots { get; } = new();
 
@@ -435,6 +691,8 @@ public sealed class TransactionsInsightsTests
         {
             if (request.RequestUri!.AbsolutePath == "/api/Assets/GetAssetAppreciation/7" && appreciate is not null)
                 return appreciate(request);
+            if (request.RequestUri!.AbsolutePath == "/api/TransactionLog/TopMovers/7")
+                return movers?.Invoke(request) ?? Movers(new("PLN", [], [], []));
             Assert.Equal("/api/TransactionLog/RangeChange/7", request.RequestUri!.AbsolutePath);
             return respond(request);
         }
@@ -444,12 +702,29 @@ public sealed class TransactionsInsightsTests
     {
         public ConcurrentDictionary<string, SnapshotBase> Stored { get; } = [];
 
-        public Task<T?> GetAsync<T>(string key) where T : SnapshotBase => Task.FromResult(Stored.GetValueOrDefault(key) as T);
+        public Action<string>? OnRead { get; set; }
 
-        public Task SetAsync<T>(string key, T snapshot) where T : SnapshotBase
+        public Task<T?> GetAsync<T>(string key) where T : SnapshotBase
         {
+            var snapshot = Stored.GetValueOrDefault(key) as T;
+            OnRead?.Invoke(key);
+            return Task.FromResult(snapshot);
+        }
+
+        // Lets a test hold a snapshot write open, as a slow localStorage write would.
+        public Func<string, Task>? BeforeWrite { get; set; }
+
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> _writes = [];
+
+        // Completes once the next write of the key is stored; a write does not render, so WaitForAssertion cannot wait for it.
+        public Task NextWrite(string key) =>
+            _writes.GetOrAdd(key, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        public async Task SetAsync<T>(string key, T snapshot) where T : SnapshotBase
+        {
+            if (BeforeWrite is not null) await BeforeWrite(key);
             Stored[key] = snapshot;
-            return Task.CompletedTask;
+            if (_writes.TryRemove(key, out var written)) written.SetResult();
         }
 
         public Task RemoveAsync(string key)

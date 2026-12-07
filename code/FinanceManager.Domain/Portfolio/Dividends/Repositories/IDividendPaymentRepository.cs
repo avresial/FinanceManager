@@ -14,6 +14,12 @@ public interface IDividendPaymentRepository
     Task<IReadOnlyList<DividendPaymentDto>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
     /// <summary>Cash received per payout currency for the owner's filtered range, ignoring the page limit and cursor.</summary>
     Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
+    /// <summary>
+    /// Top movers candidates: per currency, the <paramref name="take"/> largest inflows and the <paramref name="take"/> largest outflows by
+    /// value among every entry the feed's history read would list for the same filters, however many pages that is. The boundary, <c>Take</c> and
+    /// <c>IncludeDetails</c> of the query are ignored. Payments are always inflows; the title is the holding name or ticker.
+    /// </summary>
+    Task<IReadOnlyList<OwnerMover>> GetTopMovers(int userId, OwnerHistoryQuery query, int take, CancellationToken ct = default);
     Task<IReadOnlyList<string>> GetCurrencies(int userId, CancellationToken ct = default);
     Task<IReadOnlyList<DividendHoldingOption>> GetHoldings(int userId, CancellationToken ct = default);
     Task<bool> HasHolding(int userId, long listingId, CancellationToken ct = default);

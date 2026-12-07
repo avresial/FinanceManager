@@ -20,18 +20,7 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
                 x.Entry.ValueChange, x.Entry.Description, x.Entry.BondDetailsId, x.Currency, x.BondName, Array.Empty<FinancialLabel>())).ToListAsync(ct);
         if (!query.IncludeDetails || page.Count == 0) return page;
 
-        var ids = page.Select(x => x.EntryId).ToArray();
-        var labels = await context.BondEntries.AsNoTracking().Where(e => e.UserId == userId && ids.Contains(e.EntryId))
-            .AsSplitQuery().Select(e => new
-            {
-                e.EntryId,
-                Labels = e.Labels.Select(l => new FinancialLabel
-                {
-                    Id = l.Id,
-                    Name = l.Name,
-                    Classifications = l.Classifications.ToList()
-                }).ToList()
-            }).ToDictionaryAsync(x => x.EntryId, x => x.Labels, ct);
+        var labels = await LabelsByEntry(userId, [.. page.Select(x => x.EntryId)], ct);
         return [.. page.Select(x => x with { Labels = labels.GetValueOrDefault(x.EntryId) ?? [] })];
     }
 
@@ -42,6 +31,47 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
             .Select(g => new { Currency = g.Key, Net = g.Sum(x => x.Entry.ValueChange), Count = g.Count() }).ToListAsync(ct);
         return [.. totals.Select(x => new OwnerRangeTotal(x.Currency, x.Net, x.Count))];
     }
+
+    public async Task<IReadOnlyList<OwnerMover>> GetTopMovers(int userId, OwnerHistoryQuery query, int take, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        // An entry whose bond definition is missing has no currency or unit value to rank by.
+        var rows = HistoryRows(userId, query with { Boundary = null }).Where(x => x.Currency != null && x.UnitValue != null);
+        // The caller converts each currency at one rate, which keeps its order, so only a currency's own largest entries can make the cut.
+        var currencies = await rows.Select(x => x.Currency!).Distinct().ToListAsync(ct);
+        List<OwnerMover> movers = [];
+        foreach (var currency in currencies)
+        {
+            var inCurrency = rows.Where(x => x.Currency == currency);
+            movers.AddRange(await TopMovers(inCurrency.Where(x => x.Entry.ValueChange > 0).OrderByDescending(x => x.Entry.ValueChange * x.UnitValue!.Value), take, ct));
+            movers.AddRange(await TopMovers(inCurrency.Where(x => x.Entry.ValueChange < 0).OrderBy(x => x.Entry.ValueChange * x.UnitValue!.Value), take, ct));
+        }
+        if (movers.Count == 0) return movers;
+
+        var labels = await LabelsByEntry(userId, [.. movers.Select(x => x.EntryId)], ct);
+        return [.. movers.Select(x => x with { Detail = labels.GetValueOrDefault(x.EntryId)?.FirstOrDefault()?.Name })];
+    }
+
+    private static Task<List<OwnerMover>> TopMovers(IOrderedQueryable<HistoryRow> rows, int take, CancellationToken ct) =>
+        rows.ThenByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId).Take(take)
+            .Select(x => new OwnerMover(x.Entry.EntryId, x.Entry.PostingDate, x.Currency, x.Entry.ValueChange,
+                x.Entry.ValueChange * x.UnitValue!.Value, x.BondName, null))
+            .ToListAsync(ct);
+
+    // The labels of the owner's given entries in a second, split query, so the history rows stay one flat read.
+    private async Task<Dictionary<long, List<FinancialLabel>>> LabelsByEntry(int userId, long[] ids, CancellationToken ct) =>
+        await context.BondEntries.AsNoTracking().Where(e => e.UserId == userId && ids.Contains(e.EntryId))
+            .AsSplitQuery().Select(e => new
+            {
+                e.EntryId,
+                Labels = e.Labels.Select(l => new FinancialLabel
+                {
+                    Id = l.Id,
+                    Name = l.Name,
+                    Classifications = l.Classifications.ToList()
+                }).ToList()
+            }).ToDictionaryAsync(x => x.EntryId, x => x.Labels, ct);
 
     // The owner's entries matching the history filters (range, cursor, direction, labels, currency codes and search), with their bond's currency code and name.
     private IQueryable<HistoryRow> HistoryRows(int userId, OwnerHistoryQuery query)
@@ -63,7 +93,13 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         var rows = from e in entries
                    join b in context.Bonds on e.BondDetailsId equals b.Id into bonds
                    from b in bonds.DefaultIfEmpty()
-                   select new HistoryRow { Entry = e, Currency = b != null ? b.Currency.ShortName : null, BondName = b != null ? b.Name : null };
+                   select new HistoryRow
+                   {
+                       Entry = e,
+                       Currency = b != null ? b.Currency.ShortName : null,
+                       BondName = b != null ? b.Name : null,
+                       UnitValue = b != null ? b.UnitValue : null
+                   };
         if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
             rows = rows.Where(x => x.Currency != null && currencies.Contains(x.Currency.ToUpper()));
         if (!string.IsNullOrWhiteSpace(query.Search))
@@ -153,5 +189,6 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         public required BondEntry Entry { get; init; }
         public string? Currency { get; init; }
         public string? BondName { get; init; }
+        public decimal? UnitValue { get; init; }
     }
 }

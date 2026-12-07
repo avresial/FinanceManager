@@ -28,7 +28,7 @@ public class TransactionLogControllerRangeChangeTests
     {
         _controller = new TransactionLogController(_service.Object, new InvestmentTransactionPriceRecoveryService(
             Mock.Of<IInvestmentTransactionRepository>(), Mock.Of<IInvestmentPriceProvider>(), Mock.Of<ICacheInvalidator>(),
-            NullLogger<InvestmentTransactionPriceRecoveryService>.Instance))
+            NullLogger<InvestmentTransactionPriceRecoveryService>.Instance), Mock.Of<ITransactionTopMoversService>())
         {
             ControllerContext = new ControllerContext
             {
