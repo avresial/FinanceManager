@@ -19,9 +19,10 @@ public interface ICashImportService
         Func<int, int, int, Task>? onProgress = null);
 
     /// <summary>
-    /// Replaces each UTC day the file rows fall on with exactly those rows: the owner's entries of the currency on that
-    /// day are deleted and the rows inserted, all in one atomic operation. Throws <see cref="InvalidOperationException"/>
-    /// when the net increase exceeds the plan limit; returns false when the write failed and nothing was changed.
+    /// Makes each UTC day the file rows fall on match those rows in the owner's currency: saved rows that pair with a
+    /// file row stay untouched, saved rows missing from the file are deleted and the file's surplus rows are inserted,
+    /// all in one atomic operation. Throws <see cref="InvalidOperationException"/> when the net increase exceeds the
+    /// plan limit; returns false when the write failed and nothing was changed.
     /// </summary>
     Task<bool> ReplaceOwnerDays(int userId, int currencyId, IReadOnlyCollection<CurrencyEntryImport> fileRows, CancellationToken cancellationToken);
 }

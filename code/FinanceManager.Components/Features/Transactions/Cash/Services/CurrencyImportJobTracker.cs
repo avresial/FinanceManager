@@ -59,6 +59,34 @@ public sealed class CurrencyImportJobTracker(
         Changed?.Invoke();
     }
 
+    // A failed decision reopens its days on the server, but a poll during the request may already have shown them resolved
+    // and stopped polling once every conflict looked decided. Reload the status, take its resolution as it is, and poll again
+    // while the job is not finished.
+    public async Task ReloadAfterFailedResolveAsync()
+    {
+        if (JobId is not Guid jobId) return;
+        try
+        {
+            var status = await importClient.GetCurrencyImportStatusAsync(jobId);
+            if (status is null || !ApplyServerResolution(status)) return;
+            Changed?.Invoke();
+            if (status.IsCompleted) return;
+            _polling?.Cancel();
+            _polling?.Dispose();
+            _polling = new CancellationTokenSource();
+            _ = PollAsync(_polling.Token);
+        }
+        catch (Exception ex) { logger.LogDebug(ex, "Unable to reload import job status after a failed decision"); }
+    }
+
+    internal bool ApplyServerResolution(CurrencyImportJobStatusDto status)
+    {
+        if (JobId != status.JobId) return false;
+        Status = status;
+        Conflicts = MergeConflicts(Conflicts, status.Conflicts, takeServerResolution: true);
+        return true;
+    }
+
     internal void Receive(CurrencyImportJobStatusDto status)
     {
         if (ApplyStatus(status)) Changed?.Invoke();
@@ -75,10 +103,13 @@ public sealed class CurrencyImportJobTracker(
         return true;
     }
 
-    internal static IReadOnlyList<ImportJobConflict> MergeConflicts(IReadOnlyCollection<ImportJobConflict> current, IReadOnlyCollection<ImportJobConflict> incoming)
+    // Polls keep a conflict the client already resolved hidden, so a status read before the decision landed cannot bring it back;
+    // after a failed decision the server's resolution is taken as it is, so reopened days show again.
+    internal static IReadOnlyList<ImportJobConflict> MergeConflicts(IReadOnlyCollection<ImportJobConflict> current, IReadOnlyCollection<ImportJobConflict> incoming,
+        bool takeServerResolution = false)
     {
         var currentById = current.ToDictionary(x => x.ConflictId);
-        return [.. incoming.Select(x => currentById.TryGetValue(x.ConflictId, out var old) && old.IsResolved ? x with { IsResolved = true } : x),
+        return [.. incoming.Select(x => !takeServerResolution && currentById.TryGetValue(x.ConflictId, out var old) && old.IsResolved ? x with { IsResolved = true } : x),
             .. current.Where(x => incoming.All(y => y.ConflictId != x.ConflictId))];
     }
 

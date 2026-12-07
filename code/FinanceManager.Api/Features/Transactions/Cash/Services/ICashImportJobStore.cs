@@ -12,7 +12,10 @@ public interface ICashImportJobStore
     /// <summary>The target fixed when the job was created. False when the job does not exist or belongs to someone else.</summary>
     bool TryGetCurrencyId(Guid jobId, int userId, out int currencyId);
 
-    /// <summary>Marks a day's conflicts unresolved again after its decision could not be saved, so it can be retried.</summary>
+    /// <summary>
+    /// Marks a day's conflicts unresolved again after its decision could not be saved, so it can be retried, and moves a job
+    /// that resolving had finished back to waiting (still running) or completed with conflicts (worker done).
+    /// </summary>
     bool TryReopenDay(Guid jobId, int userId, DateTime day);
     bool TrySetRunning(Guid jobId);
     bool TryUpdateProgress(Guid jobId, int processedEntries, int imported, int failed);
@@ -27,8 +30,9 @@ public interface ICashImportJobStore
     bool CanAccessJob(Guid jobId, int userId);
     /// <summary>
     /// Resolves every open conflict of one UTC day to one side. False when the job or the day's conflicts are not found.
-    /// <paramref name="replacement"/> holds the file's rows of that day when this call resolved it to the imported side,
-    /// and is null otherwise, so a repeated decision stays a no-op.
+    /// <paramref name="newlyResolved"/> is true when this call resolved the day, so a failed save can reopen it; a repeated
+    /// decision stays a no-op. <paramref name="replacement"/> holds the file's rows of that day when this call resolved it
+    /// to the imported side, and is null otherwise.
     /// </summary>
-    bool TryResolveDay(Guid jobId, int userId, DateTime day, bool pickImported, out IReadOnlyList<CurrencyEntryImport>? replacement);
+    bool TryResolveDay(Guid jobId, int userId, DateTime day, bool pickImported, out bool newlyResolved, out IReadOnlyList<CurrencyEntryImport>? replacement);
 }

@@ -56,7 +56,7 @@ public class CashImportJobStoreTests
         store.TryAddDayConflicts(jobId, DayConflicts(_day));
         store.TryAddDayConflicts(jobId, DayConflicts(_day.AddDays(1)));
 
-        Assert.True(store.TryResolveDay(jobId, userId: 1, _day, pickImported: true, out var replacement));
+        Assert.True(store.TryResolveDay(jobId, userId: 1, _day, pickImported: true, out _, out var replacement));
         store.TryGetStatus(jobId, userId: 1, out var status);
 
         // The paired row is part of the replacement even though it was never offered for review.
@@ -72,9 +72,10 @@ public class CashImportJobStoreTests
         var jobId = store.CreateOwnerJob(userId: 1, currencyId: 10, totalEntries: 2);
         store.TryAddDayConflicts(jobId, DayConflicts(_day));
 
-        Assert.True(store.TryResolveDay(jobId, userId: 1, _day, pickImported: false, out var replacement));
+        Assert.True(store.TryResolveDay(jobId, userId: 1, _day, pickImported: false, out var newlyResolved, out var replacement));
         store.TryGetStatus(jobId, userId: 1, out var status);
 
+        Assert.True(newlyResolved);
         Assert.Null(replacement);
         Assert.Equal(2, status!.ResolvedConflictCount);
     }
@@ -86,12 +87,14 @@ public class CashImportJobStoreTests
         var jobId = store.CreateOwnerJob(userId: 1, currencyId: 10, totalEntries: 2);
         store.TryAddDayConflicts(jobId, DayConflicts(_day));
 
-        Assert.False(store.TryResolveDay(jobId, userId: 2, _day, pickImported: true, out _));
-        Assert.False(store.TryResolveDay(jobId, userId: 1, _day.AddDays(3), pickImported: true, out _));
-        Assert.True(store.TryResolveDay(jobId, userId: 1, _day, pickImported: true, out var first));
-        Assert.True(store.TryResolveDay(jobId, userId: 1, _day, pickImported: true, out var again));
+        Assert.False(store.TryResolveDay(jobId, userId: 2, _day, pickImported: true, out _, out _));
+        Assert.False(store.TryResolveDay(jobId, userId: 1, _day.AddDays(3), pickImported: true, out _, out _));
+        Assert.True(store.TryResolveDay(jobId, userId: 1, _day, pickImported: true, out var firstResolved, out var first));
+        Assert.True(store.TryResolveDay(jobId, userId: 1, _day, pickImported: true, out var againResolved, out var again));
 
+        Assert.True(firstResolved);
         Assert.NotNull(first);
+        Assert.False(againResolved);
         Assert.Null(again);
     }
 
@@ -102,7 +105,7 @@ public class CashImportJobStoreTests
         var jobId = store.CreateOwnerJob(userId: 1, currencyId: 10, totalEntries: 1);
         var conflicts = DayConflicts(_day);
         store.TryAddDayConflicts(jobId, conflicts);
-        store.TryResolveDay(jobId, userId: 1, _day, pickImported: true, out _);
+        store.TryResolveDay(jobId, userId: 1, _day, pickImported: true, out _, out _);
 
         store.TryMarkCompleted(jobId, new ImportResult(Imported: 0, Failed: 0, Errors: [], Conflicts: [.. conflicts]));
         var found = store.TryGetStatus(jobId, userId: 1, out var status);
@@ -139,8 +142,8 @@ public class CashImportJobStoreTests
         var otherJob = store.CreateOwnerJob(userId: 1, currencyId: 4, totalEntries: 1);
         store.TryAddDayConflicts(job, DayConflicts(_day));
 
-        Assert.False(store.TryResolveDay(otherJob, 1, _day, pickImported: true, out _));
-        Assert.True(store.TryResolveDay(job, 1, _day, pickImported: true, out _));
+        Assert.False(store.TryResolveDay(otherJob, 1, _day, pickImported: true, out _, out _));
+        Assert.True(store.TryResolveDay(job, 1, _day, pickImported: true, out _, out _));
     }
 
     [Fact]
@@ -149,7 +152,7 @@ public class CashImportJobStoreTests
         var store = new CashImportJobStore();
         var job = store.CreateOwnerJob(userId: 1, currencyId: 3, totalEntries: 1);
         store.TryAddDayConflicts(job, DayConflicts(_day));
-        store.TryResolveDay(job, 1, _day, pickImported: true, out _);
+        store.TryResolveDay(job, 1, _day, pickImported: true, out _, out _);
 
         Assert.False(store.TryReopenDay(job, 2, _day)); // not the owner
         Assert.False(store.TryReopenDay(job, 1, _day.AddDays(1)));
@@ -157,7 +160,27 @@ public class CashImportJobStoreTests
 
         store.TryGetStatus(job, 1, out var status);
         Assert.Equal(0, status!.ResolvedConflictCount);
-        Assert.True(store.TryResolveDay(job, 1, _day, pickImported: true, out var retried));
+        Assert.True(store.TryResolveDay(job, 1, _day, pickImported: true, out _, out var retried));
         Assert.Equal(2, retried!.Count);
+    }
+
+    [Theory]
+    [InlineData(1, AsyncImportJobState.Completed, AsyncImportJobState.CompletedWithConflicts)] // the worker had read every row
+    [InlineData(5, AsyncImportJobState.Running, AsyncImportJobState.WaitingForResolution)] // the worker is still reading
+    public void TryReopenDay_MovesAJobThatResolvingFinishedBackToWaitingForDecisions(int totalEntries, AsyncImportJobState resolved, AsyncImportJobState reopened)
+    {
+        var store = new CashImportJobStore();
+        var job = store.CreateOwnerJob(userId: 1, currencyId: 3, totalEntries);
+        store.TryAddDayConflicts(job, DayConflicts(_day));
+        store.TryUpdateProgress(job, processedEntries: 1, imported: 0, failed: 0);
+        store.TryResolveDay(job, 1, _day, pickImported: true, out _, out _);
+        store.TryGetStatus(job, 1, out var afterResolve);
+        Assert.Equal(resolved, afterResolve!.Status);
+
+        Assert.True(store.TryReopenDay(job, 1, _day));
+
+        store.TryGetStatus(job, 1, out var afterReopen);
+        Assert.Equal(reopened, afterReopen!.Status);
+        Assert.Equal(0, afterReopen.ResolvedConflictCount);
     }
 }

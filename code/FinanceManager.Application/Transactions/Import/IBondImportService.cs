@@ -12,9 +12,10 @@ public interface IBondImportService
     Task<BondImportResult> ImportOwnerEntries(int userId, IEnumerable<BondEntryImport> entries, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Replaces each (UTC day, bond definition) the file rows fall on with exactly those rows: the owner's entries of that
-    /// definition on that day are deleted and the rows inserted, all in one atomic operation, so a retry gives the same
-    /// result. Throws <see cref="InvalidOperationException"/> when the net increase exceeds the plan limit.
+    /// Makes each (UTC day, bond definition) the file rows fall on match those rows: saved rows that pair with a file
+    /// row stay untouched, saved rows missing from the file are deleted and the file's surplus rows are inserted, all in
+    /// one atomic operation, so a retry changes nothing more. <see cref="BondImportResult.Imported"/> counts the inserted
+    /// rows. Throws <see cref="InvalidOperationException"/> when the net increase exceeds the plan limit.
     /// </summary>
     Task<BondImportResult> ReplaceOwnerDays(int userId, IEnumerable<BondEntryImport> fileRows, CancellationToken cancellationToken);
 }
