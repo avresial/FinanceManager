@@ -21,13 +21,13 @@ internal class BondBalanceService(
     ICurrencyExchangeService currencyExchangeService) : IBalanceServiceTyped
 {
     public Task<List<TimeSeriesModel>> GetInflow(int userId, Currency currency, DateTime start, DateTime end) =>
-        AggregateByDay(userId, currency, start, end, change => change > 0);
+        AggregateByDay(userId, start, end, change => change > 0);
 
     public Task<List<TimeSeriesModel>> GetOutflow(int userId, Currency currency, DateTime start, DateTime end) =>
-        AggregateByDay(userId, currency, start, end, change => change < 0);
+        AggregateByDay(userId, start, end, change => change < 0);
 
     public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end) =>
-        AggregateByDay(userId, currency, start, end, _ => true);
+        AggregateByDay(userId, start, end, _ => true);
 
     public async Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end)
     {
@@ -63,7 +63,16 @@ internal class BondBalanceService(
     {
         if (flows.Count == 0) return [];
 
-        var ratesByCurrency = await LoadRates(flows.Select(flow => flow.Currency), currency, start, end);
+        var ratesByCurrency = new Dictionary<string, IReadOnlyDictionary<DateTime, decimal>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in flows.GroupBy(flow => flow.Currency.ShortName, StringComparer.OrdinalIgnoreCase))
+        {
+            ratesByCurrency[group.Key] = await CurrencyRateSeries.LoadAsync(
+                currencyExchangeService,
+                group.First().Currency,
+                currency,
+                start.Date,
+                end.Date);
+        }
 
         Dictionary<DateTime, decimal> dailyDeltas = [];
         foreach (var flow in flows)
@@ -111,15 +120,15 @@ internal class BondBalanceService(
                                  .ToList();
     }
 
-    private async Task<List<TimeSeriesModel>> AggregateByDay(int userId, Currency currency, DateTime start, DateTime end, Func<decimal, bool> predicate)
+    private async Task<List<TimeSeriesModel>> AggregateByDay(int userId, DateTime start, DateTime end, Func<decimal, bool> predicate)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
-        return await AggregateOwnerByDay(userId, currency, start, end, predicate);
+        return await AggregateOwnerByDay(userId, start, end, predicate);
     }
 
-    // A purchase costs the unit value and a sale pays out what returns book for it, each converted at the rate on its day.
-    private async Task<List<TimeSeriesModel>> AggregateOwnerByDay(
-        int userId, Currency currency, DateTime start, DateTime end, Func<decimal, bool> predicate)
+    // A purchase costs the unit value and a sale pays out what returns book for it, both in the bond's currency: like the cash
+    // leg this series applies no FX, so a purchase funded from cash in the same currency nets to zero.
+    private async Task<List<TimeSeriesModel>> AggregateOwnerByDay(int userId, DateTime start, DateTime end, Func<decimal, bool> predicate)
     {
         if (start.Kind == DateTimeKind.Local) start = start.ToUniversalTime();
         // Sale payouts are priced from the position held when their day opened, so the read starts with the first day.
@@ -130,40 +139,24 @@ internal class BondBalanceService(
         if (points.Count == 0) return [];
 
         var bondDetails = await bondDashboardContext.LoadReferencedDetailsAsync(points.Select(p => p.PartitionId));
-        BondDetails GetDetails(int bondDetailsId) => bondDetails.TryGetValue(bondDetailsId, out var details)
-            ? details
-            : throw new InvalidOperationException($"Bond valuation requires details for bond id {bondDetailsId}.");
-
         var payouts = PooledBondSales.GetPayouts(range, bondDetails, new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end)));
-        var ratesByCurrency = await LoadRates(points.Select(p => GetDetails(p.PartitionId).Currency), currency, start, end);
 
         Dictionary<DateTime, decimal> result = [];
         foreach (var point in points)
         {
-            var details = GetDetails(point.PartitionId);
-            if (!CurrencyRateSeries.TryGet(ratesByCurrency[details.Currency.ShortName], point.PostingDate, out var rate))
-                continue;
+            if (!bondDetails.TryGetValue(point.PartitionId, out var details))
+                throw new InvalidOperationException($"Bond valuation requires details for bond id {point.PartitionId}.");
 
             // A payout that cannot be determined makes returns unavailable; a series has no such state, so it keeps the principal.
             var amount = point.ValueChange >= 0
                 ? point.ValueChange * details.UnitValue
                 : -(payouts[point.EntryId] ?? -point.ValueChange * details.UnitValue);
-            result[point.PostingDate.Date] = result.GetValueOrDefault(point.PostingDate.Date) + amount * rate;
+            result[point.PostingDate.Date] = result.GetValueOrDefault(point.PostingDate.Date) + amount;
         }
 
         return TimeBucketService.Get(result.OrderBy(x => x.Key).Select(x => (x.Key, x.Value)))
                                  .Select(bucket => new TimeSeriesModel(bucket.Date, bucket.Objects.Sum()))
                                  .ToList();
-    }
-
-    private async Task<Dictionary<string, IReadOnlyDictionary<DateTime, decimal>>> LoadRates(
-        IEnumerable<Currency> sources, Currency target, DateTime start, DateTime end)
-    {
-        var ratesByCurrency = new Dictionary<string, IReadOnlyDictionary<DateTime, decimal>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var source in sources.DistinctBy(x => x.ShortName, StringComparer.OrdinalIgnoreCase))
-            ratesByCurrency[source.ShortName] = await CurrencyRateSeries.LoadAsync(currencyExchangeService, source, target, start.Date, end.Date);
-
-        return ratesByCurrency;
     }
 
     private sealed record BondCapitalFlow(DateTime Date, decimal Amount, Currency Currency);

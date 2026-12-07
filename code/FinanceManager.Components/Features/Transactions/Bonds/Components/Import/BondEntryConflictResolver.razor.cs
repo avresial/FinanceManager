@@ -4,6 +4,7 @@ using FinanceManager.Domain.Transactions.Bonds.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Imports;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
+using System.Net;
 
 namespace FinanceManager.Components.Features.Transactions.Bonds.Components.Import;
 
@@ -124,6 +125,12 @@ public partial class BondEntryConflictResolver
 
             _dayChoices.Clear();
             await OnSubmitted.InvokeAsync();
+        }
+        // The server explains a rejected request (such as units with too many decimals); show that, as the import step does.
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest)
+        {
+            _errorMessage = ex.Message;
+            Logger.LogWarning(ex, "Conflict resolutions rejected");
         }
         catch (Exception ex)
         {
