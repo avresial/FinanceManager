@@ -1,0 +1,73 @@
+@using ApexCharts
+@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Contracts.Dashboard
+
+<div class="mt-2" role="img" aria-label="Cash closing balance over time in @Currency" data-testid="transaction-cash-balance-chart">
+    <ApexChart @ref="_chart" TItem="CashBalancePointDto" Options="_options" Height="200">
+        <ApexPointSeries TItem="CashBalancePointDto" Items="Series" Name="Cash balance" SeriesType="SeriesType.Area"
+                         XValue="@(point => point.Date)" YValue="@(point => point.Balance)" />
+    </ApexChart>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<CashBalancePointDto> Series { get; set; } = [];
+    [Parameter, EditorRequired] public string Currency { get; set; } = string.Empty;
+    [CascadingParameter(Name = "IsDarkMode")] public bool IsDarkMode { get; set; }
+
+    private ApexChart<CashBalancePointDto>? _chart;
+    private (IReadOnlyList<CashBalancePointDto> Series, string Currency, bool Dark)? _drawn;
+    private readonly ApexChartOptions<CashBalancePointDto> _options = new()
+    {
+        Chart = new Chart
+        {
+            Background = "transparent",
+            Toolbar = new Toolbar { Show = false },
+            Zoom = new Zoom { Enabled = false },
+            Animations = new Animations { Enabled = false },
+        },
+        DataLabels = new DataLabels { Enabled = false },
+        Stroke = new Stroke { Curve = Curve.Stepline, Width = 2 },
+        Fill = new Fill
+        {
+            Type = [FillType.Gradient],
+            Gradient = new FillGradient { OpacityFrom = 0.45, OpacityTo = 0, Stops = [0, 100] },
+        },
+        Grid = new Grid { BorderColor = "rgba(128,128,128,0.22)" },
+        Xaxis = new XAxis
+        {
+            Type = XAxisType.Datetime,
+            AxisBorder = new AxisBorder { Show = false },
+            AxisTicks = new AxisTicks { Show = false },
+            Crosshairs = new AxisCrosshairs { Show = true, Width = 1 },
+            Labels = new XAxisLabels
+            {
+                DatetimeUTC = true,
+                DatetimeFormatter = new DatetimeFormatter { Year = "yyyy", Month = "MMM 'yy", Day = "dd MMM" },
+            },
+        },
+        Yaxis = [new YAxis { ForceNiceScale = false, Labels = new YAxisLabels() }],
+        Tooltip = new Tooltip { Shared = true, Intersect = false, X = new TooltipX { Format = "dd MMM yyyy" } },
+    };
+
+    protected override void OnParametersSet()
+    {
+        var scale = ChartHelper.GetNiceYScale((double)Series.Min(point => point.Balance), (double)Series.Max(point => point.Balance), 5);
+        var axis = _options.Yaxis![0];
+        axis.Min = scale.Min;
+        axis.Max = scale.Max;
+        axis.TickAmount = scale.TickAmount;
+        axis.Labels!.Formatter = ChartHelper.GetYAxisTickFormatter(scale.Min, scale.Max, scale.TickAmount);
+        _options.Tooltip!.Y = new TooltipY { Formatter = ChartHelper.GetCurrencyFormatter(Currency) };
+        _options.Tooltip.Theme = IsDarkMode ? Mode.Dark : Mode.Light;
+        _options.Chart.ForeColor = IsDarkMode ? "#bdbdbd" : "#616161";
+        _options.Colors = [BalanceChartColors.Accent(IsDarkMode)];
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_drawn == (Series, Currency, IsDarkMode)) return;
+        _drawn = (Series, Currency, IsDarkMode);
+        if (!firstRender && _chart is not null)
+            await _chart.RenderAsync();
+    }
+}
