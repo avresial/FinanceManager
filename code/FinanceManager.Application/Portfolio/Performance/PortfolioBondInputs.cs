@@ -48,6 +48,47 @@ internal sealed record PortfolioBondInputs(
     }
 
     /// <summary>
+    /// What each sale or redemption in the period paid out, in the bond's currency, keyed by entry id: the sold units' accrued value
+    /// that day, priced from the position held when the day opened, so a full redemption pays what the position was valued at.
+    /// Units bought that same day have not accrued and pay their unit value. False when the held position cannot be priced or more
+    /// units are sold than were available.
+    /// </summary>
+    public bool TryGetWithdrawalProceeds(out IReadOnlyDictionary<long, decimal> proceedsByEntryId)
+    {
+        Dictionary<long, decimal> result = [];
+        proceedsByEntryId = result;
+
+        foreach (var day in Range.Points.GroupBy(point => (point.PartitionId, Date: point.PostingDate.Date)))
+        {
+            var sales = day.Where(point => point.ValueChange < 0m).OrderBy(point => point.PostingDate).ThenBy(point => point.EntryId).ToList();
+            if (sales.Count == 0) continue;
+            if (!Details.TryGetValue(day.Key.PartitionId, out var details)) return false;
+
+            var held = Walk.PositionAt(day.Key.PartitionId, day.Key.Date.AddTicks(-1));
+            var heldUnits = held?.Value ?? 0m;
+            if (-sales.Sum(sale => sale.ValueChange) > heldUnits + day.Where(point => point.ValueChange > 0m).Sum(point => point.ValueChange))
+                return false;
+
+            var heldValue = 0m;
+            if (held is not null && heldUnits > 0m
+                && (!Valuation.TryValueOn(held, DateOnly.FromDateTime(day.Key.Date), out heldValue) || heldValue <= 0m))
+                return false;
+
+            var remainingHeldUnits = Math.Max(heldUnits, 0m);
+            foreach (var sale in sales)
+            {
+                var units = -sale.ValueChange;
+                var fromHeld = Math.Min(units, remainingHeldUnits);
+                remainingHeldUnits -= fromHeld;
+                result[sale.EntryId] = (units - fromHeld) * details.UnitValue
+                    + (fromHeld == 0m ? 0m : heldValue * fromHeld / heldUnits);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Total value of the positions on <paramref name="valuationDate"/> in the target currency. False when a held bond has no
     /// definition, cannot be priced or priced to zero, or its currency has no rate on that date.
     /// </summary>

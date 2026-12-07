@@ -52,7 +52,10 @@ public class PortfolioReturnAttributionService(
         if (!bonds.HasAllDetails)
             return PortfolioReturnAttributionResult.Unavailable(startDate, endDate);
 
-        var ledger = PortfolioPeriodLedger.Build(transactionFlows, bonds.Range.Points, bonds.Details, startDate, endDate);
+        if (!bonds.TryGetWithdrawalProceeds(out var withdrawalProceeds))
+            return PortfolioReturnAttributionResult.Unavailable(startDate, endDate);
+
+        var ledger = PortfolioPeriodLedger.Build(transactionFlows, bonds.Range.Points, bonds.Details, withdrawalProceeds, startDate, endDate);
         var ratesByCurrency = await PortfolioRates.LoadAsync(
             currencyExchangeService,
             listingCurrencies.Values

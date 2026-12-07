@@ -113,6 +113,40 @@ public class BondEntryTests
     }
 
     [Fact]
+    public void GetPrice_MethodsWithUnsupportedDateOperator_ShouldLeaveLaterDaysUnpriced()
+    {
+        var anchor = new DateOnly(2023, 1, 1);
+        var bondDetails = new BondDetails(
+            "Test Bond",
+            "Issuer",
+            anchor,
+            anchor.AddYears(1),
+            [new BondCalculationMethod { Id = 1, DateOperator = (FinanceManager.Domain.Shared.DateOperator)99, DateValue = "2030-01-01", Rate = 0.0365m }]
+        );
+
+        var result = BondEntry.GetPrice(anchor, 1m, anchor.AddDays(10), bondDetails);
+
+        Assert.Equal(anchor, Assert.Single(result).Key);
+    }
+
+    [Fact]
+    public void GetPrice_ScheduleExpiredBeforeAnyAccrual_ShouldKeepTheUnitValue()
+    {
+        var anchor = new DateOnly(2023, 1, 1);
+        var bondDetails = new BondDetails(
+            "Test Bond",
+            "Issuer",
+            anchor.AddYears(-1),
+            anchor,
+            [new BondCalculationMethod { Id = 1, DateOperator = FinanceManager.Domain.Shared.DateOperator.UntilDate, DateValue = "2022-12-01", Rate = 0.0365m }]
+        );
+
+        var result = BondEntry.GetPrice(anchor, 2m, anchor.AddDays(10), bondDetails);
+
+        Assert.Equal(200m, result[anchor.AddDays(10)]);
+    }
+
+    [Fact]
     public void GetPrice_ShouldApplyUnitValueMultiplier()
     {
         var postingDate = new DateTime(2023, 1, 1, 0, 0, 0, DateTimeKind.Utc);

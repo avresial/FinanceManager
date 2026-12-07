@@ -47,7 +47,10 @@ public class PortfolioMoneyWeightedReturnService(
         if (!bonds.HasAllDetails)
             return Result(null, MoneyWeightedReturnStatus.Unavailable, startDate, endDate);
 
-        var movements = PortfolioPeriodLedger.Build(transactionFlows, bonds.Range.Points, bonds.Details, startDate, endDate).Movements;
+        if (!bonds.TryGetWithdrawalProceeds(out var withdrawalProceeds))
+            return Result(null, MoneyWeightedReturnStatus.Unavailable, startDate, endDate);
+
+        var movements = PortfolioPeriodLedger.Build(transactionFlows, bonds.Range.Points, bonds.Details, withdrawalProceeds, startDate, endDate).Movements;
         var ratesByCurrency = await PortfolioRates.LoadAsync(
             currencyExchangeService,
             movements.Select(flow => flow.Currency).Concat(bonds.Details.Values.Select(details => PortfolioRates.NormalizeCurrency(details.Currency.ShortName))),
