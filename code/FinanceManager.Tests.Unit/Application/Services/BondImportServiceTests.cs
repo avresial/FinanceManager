@@ -259,4 +259,27 @@ public class BondImportServiceTests
         Assert.Equal(deleted, result.Conflicts.Where(c => c.ImportEntry is null).Select(c => c.ExistingEntry!.EntryId));
         Assert.Equal(inserted, result.Conflicts.Where(c => c.ExistingEntry is null).Select(c => c.ImportEntry!.Description));
     }
+
+    [Fact]
+    public async Task ImportOwnerEntries_AndReplaceOwnerDays_PairTheSameRow_WhenTheFileListsSubSecondTimesOutOfOrder()
+    {
+        // Both file rows share the saved row's second-precision key and neither description matches, so they pair by position.
+        SetupOwnerRows(2, new BondEntry(1, _day.AddHours(10), 10m, 2) { UserId = _owner, Description = "Saved" });
+        BondEntryImport[] file =
+        [
+            new(_day.AddHours(10).AddMilliseconds(900), 10m, 2, "Late"),
+            new(_day.AddHours(10).AddMilliseconds(100), 10m, 2, "Early"),
+        ];
+        List<BondEntry> added = [];
+        _mockBondEntryRepository.Setup(x => x.Add(It.IsAny<IEnumerable<BondEntry>>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<BondEntry> entries, CancellationToken _) => added.AddRange(entries))
+            .ReturnsAsync(true);
+
+        var preview = await _service.ImportOwnerEntries(_owner, file, TestContext.Current.CancellationToken);
+        await _service.ReplaceOwnerDays(_owner, file, TestContext.Current.CancellationToken);
+
+        var offered = Assert.Single(preview.Conflicts, c => c.ExistingEntry is null);
+        Assert.Equal("Late", offered.ImportEntry!.Description);
+        Assert.Equal(["Late"], added.Select(e => e.Description));
+    }
 }

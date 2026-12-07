@@ -43,7 +43,11 @@ public class BondImportService(
         var importsByDay = entryList
             .GroupBy(x => (Day: x.PostingDate.Date, Partition: x.BondDetailsId))
             .ToDictionary(g => g.Key, g => g.ToList());
+        // Pairing falls back to position, so both sides are ordered the same way here and in ReplaceOwnerDays: imports by
+        // time in file order (the stable sort above), saved rows by time then id. The resolver submits rows in file order.
         var existingByDay = existingEntries
+            .OrderBy(e => e.PostingDate)
+            .ThenBy(e => e.EntryId)
             .GroupBy(e => (Day: e.PostingDate.Date, Partition: e.BondDetailsId))
             .ToDictionary(g => g.Key, g => g.ToList());
 
@@ -185,7 +189,7 @@ public class BondImportService(
                         .GetByOwner(userId, bondDetailsId, UtcDay.StartOf(day), UtcDay.EndOf(day), token)
                         .ToListAsync(token);
                     var (_, importsToInsert, existingToDelete) = ImportConflictDetector.Pair(
-                        rows, existing, ImportKey, ExistingKey, ImportDetail, ExistingDetail);
+                        [.. rows.OrderBy(row => row.PostingDate)], [.. existing.OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)], ImportKey, ExistingKey, ImportDetail, ExistingDetail);
                     toDelete.AddRange(existingToDelete.Select(entry => entry.EntryId));
                     toAdd.AddRange(importsToInsert);
                 }
@@ -255,11 +259,11 @@ public class BondImportService(
             Description = import.Description
         };
 
-    // Bond entries are compared on posting date (second precision), value change and bond details.
     private static string ImportDetail(BondEntryImport import) => import.Description ?? string.Empty;
 
     private static string ExistingDetail(BondEntry entry) => entry.Description ?? string.Empty;
 
+    // Bond entries are compared on posting date (second precision), value change and bond details.
     private static (DateTime Date, decimal ValueChange, int BondDetailsId) ImportKey(BondEntryImport import) =>
         (ImportDateNormalizer.ToSecond(import.PostingDate), import.ValueChange, import.BondDetailsId);
 

@@ -302,6 +302,29 @@ public class CashImportServiceTests
     }
 
     [Fact]
+    public async Task ImportOwnerEntries_AndReplaceOwnerDays_PairTheSameRow_WhenTheFileListsSubSecondTimesOutOfOrder()
+    {
+        // Both file rows share the saved row's second-precision key and neither detail matches, so they pair by position.
+        SetupOwnerRows(new CashEntry(1, _day.AddHours(8), -10m) { Description = "Saved", ContractorDetails = "Shop" });
+        CurrencyEntryImport[] file =
+        [
+            new(_day.AddHours(8).AddMilliseconds(900), -10m, "Shop", "Late"),
+            new(_day.AddHours(8).AddMilliseconds(100), -10m, "Shop", "Early"),
+        ];
+        List<CashEntry> added = [];
+        _mockAccountEntryRepository.Setup(x => x.Add(It.IsAny<IEnumerable<CashEntry>>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<CashEntry> entries, CancellationToken _) => added.AddRange(entries))
+            .ReturnsAsync(true);
+
+        var preview = await OwnerService().ImportOwnerEntries(_owner, _currency, file, TestContext.Current.CancellationToken);
+        Assert.True(await OwnerService().ReplaceOwnerDays(_owner, _currency, file, TestContext.Current.CancellationToken));
+
+        var offered = Assert.Single(preview.Conflicts, c => c.ExistingEntry is null);
+        Assert.Equal("Late", offered.ImportEntry!.Description);
+        Assert.Equal(["Late"], added.Select(e => e.Description));
+    }
+
+    [Fact]
     public async Task ReplaceOwnerDays_PairsOnTheContractorToo()
     {
         SetupDayRows(_day, new CashEntry(1, _day.AddHours(8), -10m) { Description = "Card", ContractorDetails = "Bakery" },

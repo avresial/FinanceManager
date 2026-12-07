@@ -52,7 +52,11 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
         var importsByDay = entryList
             .GroupBy(x => x.PostingDate.Date)
             .ToDictionary(g => g.Key, g => g.ToList());
+        // Pairing falls back to position, so both sides are ordered the same way here and in ReplaceOwnerDays: imports by
+        // time in file order (the stable sort above), saved rows by time then id. The resolver submits rows in file order.
         var existingByDay = existingEntries
+            .OrderBy(e => e.PostingDate)
+            .ThenBy(e => e.EntryId)
             .GroupBy(e => e.PostingDate.Date)
             .ToDictionary(g => g.Key, g => g.ToList());
         var transactionRuleApplication = transactionRuleService is null
@@ -198,7 +202,7 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
                         .GetByOwner(userId, currencyId, UtcDay.StartOf(day.Key), UtcDay.EndOf(day.Key), token)
                         .ToListAsync(token);
                     var (_, importsToInsert, existingToDelete) = ImportConflictDetector.Pair(
-                        day.ToList(), existing, ImportKey, ExistingKey, ImportDetail, ExistingDetail);
+                        [.. day.OrderBy(row => row.PostingDate)], [.. existing.OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)], ImportKey, ExistingKey, ImportDetail, ExistingDetail);
                     toDelete.AddRange(existingToDelete.Select(entry => entry.EntryId));
                     toAdd.AddRange(importsToInsert);
                 }
