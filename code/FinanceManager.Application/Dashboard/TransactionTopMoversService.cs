@@ -95,6 +95,12 @@ public class TransactionTopMoversService(ICashTransactionReader cash, IBondTrans
         Dictionary<string, decimal?> majorRates = [];
         foreach (var code in codes)
         {
+            if (code == targetCode)
+            {
+                rates[code] = 1m;
+                continue;
+            }
+
             var (major, multiplier) = DefaultCurrency.MinorQuoteUnits.TryGetValue(code, out var majorCode)
                 ? (majorCode.ToUpperInvariant(), 0.01m)
                 : (code, 1m);

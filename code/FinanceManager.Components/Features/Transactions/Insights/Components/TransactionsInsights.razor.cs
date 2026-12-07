@@ -126,21 +126,18 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
     {
         if (_disposed || _loadedTopMovers is not (int userId, string scope, _, _) || Query is not TransactionLogQuery query) return;
         _topMoversFailed = false;
-        // Claimed before the change marker is read, so a refresh started later still wins however the reads interleave.
-        var version = _topMoversGate.Claim();
         // The stored movers show the data as of their request's start, so a change made since, in any tab, may be missing from them.
         var startedAtUtc = DateTime.UtcNow;
-        var changedAtUtc = await TransactionsSnapshotStore.GetLastChangeAsync(userId);
 
         var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<TopMoversSnapshot, TransactionTopMoversDto>
         {
             // v2 stores the request start time and unpriced trade count.
             Key = $"transactions-top-movers:v2:{userId}",
             Gate = _topMoversGate,
-            ClaimedVersion = version,
-            // Paint only into an empty card for the matching scope, if no transaction changed since the snapshot request started.
-            ToModel = snapshot => _topMovers is null && snapshot.UserId == userId && snapshot.Scope == scope
-                && !(changedAtUtc is DateTime changedAt && snapshot.FetchedAtUtc <= changedAt) ? snapshot.Movers : null,
+            ToModel = snapshot => _topMovers is null && snapshot.UserId == userId && snapshot.Scope == scope ? snapshot.Movers : null,
+            // Read the shared marker after retrieving the snapshot to catch changes published while the snapshot was loading.
+            CanPaintSnapshotAsync = async snapshot => await TransactionsSnapshotStore.GetLastChangeAsync(userId) is not DateTime changedAt
+                || snapshot.FetchedAtUtc > changedAt,
             FetchAsync = () => TransactionLogHttpClient.GetTopMovers(userId, query),
             ToSnapshot = movers => new TopMoversSnapshot { UserId = userId, Scope = scope, Movers = movers, FetchedAtUtc = startedAtUtc },
             OnSnapshotPainted = ShowTopMovers,

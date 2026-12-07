@@ -470,6 +470,36 @@ public sealed class TransactionsInsightsTests
     }
 
     [Fact]
+    public async Task TopMovers_RejectsASnapshotWhenAChangeIsRecordedDuringItsRead()
+    {
+        const string moversKey = "transactions-top-movers:v2:7";
+        var backend = new Backend(_ => Ok([]), movers: _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var changedAt = DateTime.UtcNow;
+        backend.Snapshots.Stored[moversKey] = new TopMoversSnapshot
+        {
+            UserId = _userId,
+            Scope = RangeChangeModel.ScopeOf(_defaultQuery),
+            Movers = new("PLN", [new(TransactionKindDto.Cash, 1, _end, "Deleted", null, 10m, "PLN")], [], []),
+            SchemaVersion = SnapshotBase.CurrentSchemaVersion,
+            FetchedAtUtc = changedAt.AddMinutes(-1),
+        };
+        backend.Snapshots.OnRead = key =>
+        {
+            if (key == moversKey)
+                backend.Snapshots.Stored["transactions-changed-at:v1:7"] = new TransactionsChangeMarker { ChangedAtUtc = changedAt };
+        };
+        await using var context = CreateContext(backend);
+
+        var cut = Render(context, isMobile: false);
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.NotNull(cut.Find("[data-testid='top-movers-error'] button"));
+            Assert.Empty(cut.FindAll("[data-testid='top-movers-inflows'] li"));
+        });
+    }
+
+    [Fact]
     public async Task TopMovers_UnpricedTradesLeftOut_AreNotedAndEmptyListsSayNothingWasRanked()
     {
         var backend = new Backend(_ => Ok([]), movers: _ => Movers(new("PLN", [], [], [], UnpricedTrades: 2)));
@@ -573,7 +603,14 @@ public sealed class TransactionsInsightsTests
     {
         public ConcurrentDictionary<string, SnapshotBase> Stored { get; } = [];
 
-        public Task<T?> GetAsync<T>(string key) where T : SnapshotBase => Task.FromResult(Stored.GetValueOrDefault(key) as T);
+        public Action<string>? OnRead { get; set; }
+
+        public Task<T?> GetAsync<T>(string key) where T : SnapshotBase
+        {
+            var snapshot = Stored.GetValueOrDefault(key) as T;
+            OnRead?.Invoke(key);
+            return Task.FromResult(snapshot);
+        }
 
         public Task SetAsync<T>(string key, T snapshot) where T : SnapshotBase
         {

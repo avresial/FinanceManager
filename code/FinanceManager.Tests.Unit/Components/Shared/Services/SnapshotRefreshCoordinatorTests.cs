@@ -262,6 +262,43 @@ public class SnapshotRefreshCoordinatorTests
     }
 
     [Fact]
+    public async Task RunAsync_SupersededDuringSnapshotValidation_DoesNotPaintOrFetch()
+    {
+        GivenStoredSnapshot("cached");
+        var gate = new RefreshVersionGate();
+        var validation = new TaskCompletionSource<bool>();
+        var painted = false;
+        var fetched = false;
+
+        var run = CreateCoordinator().RunAsync(new SnapshotRefreshRequest<TestSnapshot, TestModel>
+        {
+            Key = _key,
+            Gate = gate,
+            ToModel = snapshot => new TestModel(snapshot.Payload),
+            CanPaintSnapshotAsync = _ => validation.Task,
+            OnSnapshotPainted = _ =>
+            {
+                painted = true;
+                return Task.CompletedTask;
+            },
+            FetchAsync = () =>
+            {
+                fetched = true;
+                return Task.FromResult<TestModel?>(null);
+            },
+            ToSnapshot = model => new TestSnapshot { Payload = model.Payload },
+        });
+
+        gate.Claim();
+        validation.SetResult(true);
+        var result = await run;
+
+        Assert.Equal(SnapshotRefreshOutcome.Superseded, result.Outcome);
+        Assert.False(painted);
+        Assert.False(fetched);
+    }
+
+    [Fact]
     public async Task RunAsync_SupersededRunThatFails_ReportsSupersededNotFailed()
     {
         // The older run painted a snapshot; a failure reported as its own would let the caller clear a newer run's error state.

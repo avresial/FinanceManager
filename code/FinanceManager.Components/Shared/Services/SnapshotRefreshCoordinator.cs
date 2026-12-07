@@ -31,6 +31,15 @@ public sealed class SnapshotRefreshCoordinator(
 
         // Paint the last-rendered state first so the surface feels instant; the fetch below runs regardless.
         var paintedModel = snapshot is null ? null : request.ToModel(snapshot);
+        if (snapshot is not null && paintedModel is not null && request.CanPaintSnapshotAsync is not null)
+        {
+            if (!await request.CanPaintSnapshotAsync(snapshot))
+                paintedModel = null;
+
+            if (!IsCurrent())
+                return new SnapshotRefreshResult<TModel>(SnapshotRefreshOutcome.Superseded, null, false);
+        }
+
         if (paintedModel is not null)
         {
             if (request.OnSnapshotPainted is not null)

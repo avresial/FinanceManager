@@ -149,6 +149,28 @@ public class TransactionTopMoversServiceTests
     }
 
     [Fact]
+    public async Task RanksTradesInThePreferredMinorUnitAtTheIdentityRate()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var gbx = new Currency(98, "GBX", "British pence");
+        _users.Setup(r => r.GetUser(_userId)).ReturnsAsync(new User { UserId = _userId, Login = "owner", CreationDate = _start, PreferredCurrencyId = gbx.Id });
+        _currencies.Setup(r => r.GetCurrency(gbx.Id, ct)).ReturnsAsync(gbx);
+        _trades.Setup(r => r.GetTopMoversByUser(_userId, It.IsAny<OwnerHistoryQuery>(), TransactionTopMoversService.Take, ct))
+            .ReturnsAsync([Mover(1, "GBX", -10000m), Mover(2, "EUR", -25m)]);
+        _exchange.Setup(e => e.GetExchangeRateAsync(_eur, gbx, It.IsAny<DateTime>(), It.IsAny<DateTime>(), ct))
+            .ReturnsAsync([(_end, (decimal?)100m)]);
+
+        var movers = await Service.GetTopMovers(_userId, new TransactionLogQuery(_start, _end, Kinds: [TransactionKind.Investment]), ct);
+
+        Assert.Equal("GBX", movers.Currency);
+        Assert.Equal([1L, 2L], movers.Outflows.Select(m => m.EntryId));
+        Assert.Equal(("GBX", -10000m), (movers.Outflows[0].Currency, movers.Outflows[0].Amount));
+        Assert.Empty(movers.UnrankedCurrencies);
+        _exchange.Verify(e => e.GetExchangeRateAsync(_eur, gbx, It.IsAny<DateTime>(), It.IsAny<DateTime>(), ct), Times.Once);
+        _exchange.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task ARangeEndingInTheFuture_LooksForRatesUpToNow()
     {
         var ct = TestContext.Current.CancellationToken;
