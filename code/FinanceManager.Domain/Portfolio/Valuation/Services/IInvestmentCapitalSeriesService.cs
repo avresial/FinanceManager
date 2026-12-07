@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Transactions.Investments.Repositories;
 
 namespace FinanceManager.Domain.Portfolio.Valuation.Services;
 
@@ -7,6 +8,14 @@ public interface IInvestmentCapitalSeriesService
     /// <summary>Remaining purchase cost by listing and day, omitting dates whose open cost cannot be converted.</summary>
     Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetListingCapitalSeriesAsync(
         int userId, Currency targetCurrency, DateTime start, DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct);
+
+    /// <summary>
+    /// Same as the overload above, from capital-flow inputs the caller already read up to <paramref name="end"/>, so one read can
+    /// serve several target currencies. Inputs traded after <paramref name="end"/> are ignored.
+    /// </summary>
+    Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetListingCapitalSeriesAsync(
+        IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> capitalInputs, Currency targetCurrency, DateTime start,
+        DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct);
 
     /// <summary>
     /// Remaining weighted-average cost basis of the owner's pooled holdings (one cost pool per listing across every trade of

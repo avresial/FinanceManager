@@ -46,7 +46,16 @@ internal class InvestmentCapitalSeriesService(
     {
         if (listingIds.Count == 0) return new Dictionary<long, IReadOnlyDictionary<DateTime, decimal>>();
         var inputs = await transactionRepository.GetCapitalFlowInputsByUser(userId, DateOnly.FromDateTime(end), ct);
-        var flows = inputs.Where(f => listingIds.Contains(f.AssetListingId)).Select(ToCapitalFlow).ToList();
+        return await GetListingCapitalSeriesAsync(inputs, targetCurrency, start, end, listingIds, ct);
+    }
+
+    public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetListingCapitalSeriesAsync(
+        IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> capitalInputs, Currency targetCurrency, DateTime start,
+        DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct)
+    {
+        if (listingIds.Count == 0) return new Dictionary<long, IReadOnlyDictionary<DateTime, decimal>>();
+        var endDate = DateOnly.FromDateTime(end);
+        var flows = capitalInputs.Where(f => listingIds.Contains(f.AssetListingId) && f.TradeDate <= endDate).Select(ToCapitalFlow).ToList();
         var rates = await LoadCapitalRatesAsync(flows.Where(f => f.Type == InvestmentTransactionType.Buy).ToList(),
             targetCurrency, end.Date, ct);
         return flows.GroupBy(f => f.AssetListingId).ToDictionary(g => g.Key,

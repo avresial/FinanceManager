@@ -220,7 +220,8 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
         decimal buyUnitPrice = 90m,
         decimal currentPrice = 100m,
         string? listingCurrency = "USD",
-        string? pricingCurrency = null)
+        string? pricingCurrency = null,
+        string? tradeCurrency = null)
     {
         var context = _testDatabase.Context;
         var currency = pricingCurrency ?? listingCurrency ?? "USD";
@@ -269,7 +270,7 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
             Type = InvestmentTransactionType.Buy,
             Quantity = buyQuantity,
             UnitPrice = buyUnitPrice,
-            Currency = currency,
+            Currency = tradeCurrency ?? currency,
             TradeDate = DateOnly.FromDateTime(_nowUtc.AddDays(-5))
         });
 
@@ -359,6 +360,49 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.GetAsync($"{route}&currencies=invalid", ct)).StatusCode);
         Authorize("someone else", 8, UserRole.User);
         Assert.Equal(HttpStatusCode.Forbidden, (await Client.GetAsync(route, ct)).StatusCode);
+    }
+
+    // Owner decision on #1210: a whole position belongs to its listing's currency, whatever currency each trade was recorded in.
+    [Fact]
+    public async Task AssetAppreciation_KeepsAPositionTradedInOtherCurrenciesUnderItsListingCurrency()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // USD listing: buy 10 recorded in EUR at 100 (EUR→USD 1.1 on the trade date), sell 4 recorded in USD.
+        await SeedInvestmentHoldings(9, 704, buyQuantity: 10m, buyUnitPrice: 100m, currentPrice: 120m, tradeCurrency: "EUR");
+        // GBX listing: buy 10 recorded in GBX at 450 pence against a GBP quote of 5.
+        await SeedInvestmentHoldings(9, 705, buyQuantity: 10m, buyUnitPrice: 450m, currentPrice: 5m,
+            listingCurrency: "GBX", pricingCurrency: "GBP", tradeCurrency: "GBX");
+        var context = _testDatabase.Context;
+        context.ExchangeRates.Add(new ExchangeRate
+        {
+            FromCurrency = "EUR",
+            ToCurrency = "USD",
+            Date = DateTime.SpecifyKind(_nowUtc.AddDays(-5).Date, DateTimeKind.Utc),
+            Rate = 1.1m
+        });
+        context.InvestmentTransactions.Add(new InvestmentTransaction
+        {
+            UserId = 9,
+            AssetListingId = 704,
+            Type = InvestmentTransactionType.Sell,
+            Quantity = 4m,
+            UnitPrice = 115m,
+            Currency = "USD",
+            TradeDate = DateOnly.FromDateTime(_nowUtc.AddDays(-1))
+        });
+        await context.SaveChangesAsync(ct);
+        Authorize("owner", 9, UserRole.User);
+        var client = new AssetsHttpClient(Client);
+
+        var groups = await client.GetAssetAppreciationAsync(9, TransactionKind.Investment, _nowUtc, null, ct);
+
+        // 6 remaining units at the converted weighted-average cost of 110 USD are worth 6 × 120.
+        AssetAppreciationGroupDto usd = new("USD", 660m, 720m, 1, 0, 0);
+        AssetAppreciationGroupDto gbp = new("GBP", 45m, 50m, 1, 0, 0);
+        Assert.Equal<AssetAppreciationGroupDto>([gbp, usd], groups!);
+        Assert.Empty((await client.GetAssetAppreciationAsync(9, TransactionKind.Investment, _nowUtc, ["EUR"], ct))!);
+        Assert.Equal(usd, Assert.Single((await client.GetAssetAppreciationAsync(9, TransactionKind.Investment, _nowUtc, ["USD"], ct))!));
+        Assert.Equal(gbp, Assert.Single((await client.GetAssetAppreciationAsync(9, TransactionKind.Investment, _nowUtc, ["GBX"], ct))!));
     }
 
     [Fact]
