@@ -6,7 +6,7 @@ using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Tests.Integration.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using System.Net.Http.Json;
+using System.Net;
 using Xunit;
 
 namespace FinanceManager.Tests.Integration.Features.Labels.Controllers;
@@ -35,6 +35,46 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
 
         _testDatabase!.Context.FinancialLabels.Add(new FinancialLabel { Name = name });
         await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData("GET", "get-by-id", false)]
+    [InlineData("GET", "get-by-index-and-count", false)]
+    [InlineData("GET", "get-count", false)]
+    [InlineData("POST", "add", true)]
+    [InlineData("POST", "update-name", true)]
+    [InlineData("POST", "add-classification", true)]
+    [InlineData("DELETE", "delete", true)]
+    [InlineData("GET", "suggestions", true)]
+    public async Task Endpoint_EnforcesLabelAccess(string method, string route, bool requiresAdmin)
+    {
+        if (!requiresAdmin)
+        {
+            await SeedWithTestFinancialLabel();
+            var labelId = await _testDatabase!.Context.FinancialLabels.Select(label => label.Id)
+                .SingleAsync(TestContext.Current.CancellationToken);
+            route += $"?id={labelId}&index=0&count=10";
+        }
+
+        using var anonymousRequest = new HttpRequestMessage(new HttpMethod(method), $"api/FinancialLabel/{route}");
+        using var anonymousResponse = await Client.SendAsync(anonymousRequest, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
+
+        Authorize("TestUser", 1, UserRole.User);
+        using var userRequest = new HttpRequestMessage(new HttpMethod(method), $"api/FinancialLabel/{route}");
+        using var userResponse = await Client.SendAsync(userRequest, TestContext.Current.CancellationToken);
+        Assert.Equal(requiresAdmin ? HttpStatusCode.Forbidden : HttpStatusCode.OK, userResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetSuggestions_AsAdmin_ReturnsOk()
+    {
+        Authorize("Admin", 1, UserRole.Admin);
+
+        using var response = await Client.GetAsync(
+            "api/FinancialLabel/suggestions?maxSuggestions=0", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
@@ -79,7 +119,7 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
     [Fact]
     public async Task Add_AddsLabel()
     {
-        Authorize("TestUser", 1, UserRole.User);
+        Authorize("Admin", 1, UserRole.Admin);
 
         var addResult = await new FinancialLabelHttpClient(Client).Add(new AddFinancialLabel("New Label"), TestContext.Current.CancellationToken);
         var existing = await new FinancialLabelHttpClient(Client).Get(0, 10, TestContext.Current.CancellationToken);
@@ -91,7 +131,7 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
     [Fact]
     public async Task UpdateName_UpdatesLabel()
     {
-        Authorize("TestUser", 1, UserRole.User);
+        Authorize("Admin", 1, UserRole.Admin);
 
         await new FinancialLabelHttpClient(Client).Add(new AddFinancialLabel("New Label"), TestContext.Current.CancellationToken);
 
@@ -110,7 +150,7 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
     [Fact]
     public async Task AddClassification_StoresNormalizedClassification()
     {
-        Authorize("TestUser", 1, UserRole.User);
+        Authorize("Admin", 1, UserRole.Admin);
 
         await new FinancialLabelHttpClient(Client).Add(new AddFinancialLabel("Rent"), TestContext.Current.CancellationToken);
         var label = (await new FinancialLabelHttpClient(Client).Get(0, 10, TestContext.Current.CancellationToken)).Single();
@@ -132,7 +172,7 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
     [Fact]
     public async Task Delete_DeletesLabel()
     {
-        Authorize("TestUser", 1, UserRole.User);
+        Authorize("Admin", 1, UserRole.Admin);
 
         await new FinancialLabelHttpClient(Client).Add(new AddFinancialLabel("New Label"), TestContext.Current.CancellationToken);
         var labels = await new FinancialLabelHttpClient(Client).Get(0, 10, TestContext.Current.CancellationToken);
