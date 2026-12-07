@@ -92,6 +92,11 @@ public class TransactionTopMoversService(ICashTransactionReader cash, IBondTrans
         // A range that ends in the future still has rates up to today.
         var now = clock.UtcNow;
         var windowEnd = end > now ? now : end;
+        // A minor target (GBX) is priced through its major currency too: GBP 1 is GBX 100 without a published GBP-to-GBX quote.
+        var (targetMajor, targetMultiplier) = targetCode is null ? (null, 1m) : MajorOf(targetCode);
+        var targetMajorCurrency = targetMajor is null || targetMajor == targetCode
+            ? target
+            : known.GetValueOrDefault(targetMajor) ?? new Currency(0, targetMajor, targetMajor);
         Dictionary<string, decimal?> majorRates = [];
         foreach (var code in codes)
         {
@@ -101,18 +106,19 @@ public class TransactionTopMoversService(ICashTransactionReader cash, IBondTrans
                 continue;
             }
 
-            var (major, multiplier) = DefaultCurrency.MinorQuoteUnits.TryGetValue(code, out var majorCode)
-                ? (majorCode.ToUpperInvariant(), 0.01m)
-                : (code, 1m);
+            var (major, multiplier) = MajorOf(code);
             if (!majorRates.TryGetValue(major, out var rate))
             {
-                rate = major == targetCode ? 1m : await LatestRate(known.GetValueOrDefault(major) ?? new Currency(0, major, major), target, windowEnd, ct);
+                rate = major == targetMajor ? 1m : await LatestRate(known.GetValueOrDefault(major) ?? new Currency(0, major, major), targetMajorCurrency, windowEnd, ct);
                 majorRates[major] = rate;
             }
-            rates[code] = rate * multiplier;
+            rates[code] = rate * multiplier / targetMultiplier;
         }
         return rates;
     }
+
+    private static (string Major, decimal Multiplier) MajorOf(string code) =>
+        DefaultCurrency.MinorQuoteUnits.TryGetValue(code, out var majorCode) ? (majorCode.ToUpperInvariant(), 0.01m) : (code, 1m);
 
     private async Task<decimal?> LatestRate(Currency from, Currency target, DateTime end, CancellationToken ct)
     {

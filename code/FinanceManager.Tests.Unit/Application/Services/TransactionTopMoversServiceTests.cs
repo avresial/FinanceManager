@@ -149,24 +149,32 @@ public class TransactionTopMoversServiceTests
     }
 
     [Fact]
-    public async Task RanksTradesInThePreferredMinorUnitAtTheIdentityRate()
+    public async Task RanksInAPreferredMinorUnit_ThroughItsMajorCurrency()
     {
         var ct = TestContext.Current.CancellationToken;
         var gbx = new Currency(98, "GBX", "British pence");
+        var gbp = new Currency(3, "GBP", "£");
         _users.Setup(r => r.GetUser(_userId)).ReturnsAsync(new User { UserId = _userId, Login = "owner", CreationDate = _start, PreferredCurrencyId = gbx.Id });
         _currencies.Setup(r => r.GetCurrency(gbx.Id, ct)).ReturnsAsync(gbx);
+        _currencies.Setup(r => r.GetCurrencies(It.IsAny<CancellationToken>()))
+            .Returns(() => new[] { DefaultCurrency.PLN, DefaultCurrency.USD, _eur, gbp, gbx }.ToAsyncEnumerable());
+        _cash.Setup(r => r.GetTopMovers(_userId, It.IsAny<OwnerHistoryQuery>(), TransactionTopMoversService.Take, ct))
+            .ReturnsAsync([Mover(3, "GBP", -150m)]);
         _trades.Setup(r => r.GetTopMoversByUser(_userId, It.IsAny<OwnerHistoryQuery>(), TransactionTopMoversService.Take, ct))
             .ReturnsAsync([Mover(1, "GBX", -10000m), Mover(2, "EUR", -25m)]);
-        _exchange.Setup(e => e.GetExchangeRateAsync(_eur, gbx, It.IsAny<DateTime>(), It.IsAny<DateTime>(), ct))
-            .ReturnsAsync([(_end, (decimal?)100m)]);
+        // No quote is published in pence: EUR is priced in GBP and scaled, and GBP 1 is GBX 100 without any quote.
+        _exchange.Setup(e => e.GetExchangeRateAsync(_eur, gbp, It.IsAny<DateTime>(), It.IsAny<DateTime>(), ct))
+            .ReturnsAsync([(_end, (decimal?)0.85m)]);
 
-        var movers = await Service.GetTopMovers(_userId, new TransactionLogQuery(_start, _end, Kinds: [TransactionKind.Investment]), ct);
+        var movers = await Service.GetTopMovers(_userId, new TransactionLogQuery(_start, _end, Kinds: [TransactionKind.Cash, TransactionKind.Investment]), ct);
 
         Assert.Equal("GBX", movers.Currency);
-        Assert.Equal([1L, 2L], movers.Outflows.Select(m => m.EntryId));
-        Assert.Equal(("GBX", -10000m), (movers.Outflows[0].Currency, movers.Outflows[0].Amount));
+        // 150 GBP = 15,000 GBX, then 10,000 GBX, then 25 EUR = 21.25 GBP = 2,125 GBX.
+        Assert.Equal([3L, 1L, 2L], movers.Outflows.Select(m => m.EntryId));
+        Assert.Equal(("GBP", -150m), (movers.Outflows[0].Currency, movers.Outflows[0].Amount));
+        Assert.Equal(("GBX", -10000m), (movers.Outflows[1].Currency, movers.Outflows[1].Amount));
         Assert.Empty(movers.UnrankedCurrencies);
-        _exchange.Verify(e => e.GetExchangeRateAsync(_eur, gbx, It.IsAny<DateTime>(), It.IsAny<DateTime>(), ct), Times.Once);
+        _exchange.Verify(e => e.GetExchangeRateAsync(_eur, gbp, It.IsAny<DateTime>(), It.IsAny<DateTime>(), ct), Times.Once);
         _exchange.VerifyNoOtherCalls();
     }
 

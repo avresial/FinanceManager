@@ -470,8 +470,10 @@ public sealed class TransactionsInsightsTests
 
         cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='top-movers-loading']")));
         Assert.Empty(cut.FindAll("[data-testid='top-movers-inflows'] li"));
+        var written = backend.Snapshots.NextWrite("transactions-top-movers:v2:7");
         pending.SetResult(await Movers(new("PLN", [new(TransactionKindDto.Cash, 2, _end, "Fresh", null, 20m, "PLN")], [], [])));
         cut.WaitForAssertion(() => Assert.StartsWith("01 | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        await written;
         Assert.True(((TopMoversSnapshot)backend.Snapshots.Stored["transactions-top-movers:v2:7"]).FetchedAtUtc > changedAt);
     }
 
@@ -525,8 +527,9 @@ public sealed class TransactionsInsightsTests
         cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='top-movers-error']")));
 
         // The first run's write then completes; it must not clear the newer selection's Retry.
+        var written = backend.Snapshots.NextWrite("transactions-top-movers:v2:7");
         releaseWrite.SetResult();
-        cut.WaitForAssertion(() => Assert.True(backend.Snapshots.Stored.ContainsKey("transactions-top-movers:v2:7")));
+        await written;
         await cut.InvokeAsync(() => { });
         Assert.NotNull(cut.Find("[data-testid='top-movers-error']"));
     }
@@ -711,10 +714,17 @@ public sealed class TransactionsInsightsTests
         // Lets a test hold a snapshot write open, as a slow localStorage write would.
         public Func<string, Task>? BeforeWrite { get; set; }
 
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> _writes = [];
+
+        // Completes once the next write of the key is stored; a write does not render, so WaitForAssertion cannot wait for it.
+        public Task NextWrite(string key) =>
+            _writes.GetOrAdd(key, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync(TimeSpan.FromSeconds(5));
+
         public async Task SetAsync<T>(string key, T snapshot) where T : SnapshotBase
         {
             if (BeforeWrite is not null) await BeforeWrite(key);
             Stored[key] = snapshot;
+            if (_writes.TryRemove(key, out var written)) written.SetResult();
         }
 
         public Task RemoveAsync(string key)
