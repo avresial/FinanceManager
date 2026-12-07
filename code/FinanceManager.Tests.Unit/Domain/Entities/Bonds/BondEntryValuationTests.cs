@@ -89,12 +89,14 @@ public class BondEntryValuationTests
     }
 
     [Fact]
-    public void TryCompute_ReturnsNull_WhenNoCalculationMethodCoversToday()
+    public void TryCompute_KeepsTheLastAccruedValue_WhenNoCalculationMethodCoversToday()
     {
-        // The accrual model leaves days no method covers unpriced, so today has no value to compare with.
         var details = CreateDetails(rateUntil: _postingDay.AddDays(5));
 
-        Assert.Null(BondEntryValuation.TryCompute(new BondEntry(7, _postingDate, 2m, details.Id), details, _postingDay.AddDays(10)));
+        var valuation = BondEntryValuation.TryCompute(new BondEntry(7, _postingDate, 2m, details.Id), details, _postingDay.AddDays(10));
+
+        Assert.Equal(200.1m, valuation?.ValueNow);
+        Assert.Equal(0.1m, valuation?.GainLoss.Amount);
     }
 
     private static BondDetails CreateDetails(Currency? currency = null, DateOnly? rateUntil = null)

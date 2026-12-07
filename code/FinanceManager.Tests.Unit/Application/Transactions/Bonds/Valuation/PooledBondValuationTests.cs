@@ -140,6 +140,19 @@ public class PooledBondValuationTests
     }
 
     [Fact]
+    public async Task ValueOn_KeepsTheLastAccruedValueAfterMaturity_ThroughBothLookupPaths()
+    {
+        var position = Position(2m, _anchor);
+        await PooledBondValuation.LoadDetailsAsync(_context, [position], TestContext.Current.CancellationToken);
+        var maturity = new DateOnly(2030, 1, 1);
+        var matured = maturity.AddDays(400);
+        var atMaturity = BondEntry.GetPrice(_anchor, 2m, maturity, _details)[maturity];
+
+        Assert.Equal(atMaturity, new PooledBondValuation(_context, matured).ValueOn(position, matured));
+        Assert.Equal(atMaturity, _context.GetOrComputePrice(1, _anchor, 2m, matured.AddDays(1)));
+    }
+
+    [Fact]
     public async Task ValueOn_SharesMemoizedPricesWithTheRequestContext()
     {
         var position = Position(2m, _anchor);

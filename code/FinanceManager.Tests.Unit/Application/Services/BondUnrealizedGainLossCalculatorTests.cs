@@ -37,6 +37,21 @@ public class BondUnrealizedGainLossCalculatorTests
         Assert.False(result.IsExcludedFromTotals);
     }
 
+    [Fact]
+    public async Task CalculateAsync_KeepsTheLastAccruedValue_AfterTheFinalCalculationPeriod()
+    {
+        // 0.01 per unit-day on 10 units of 100: accrues on 7 and 8 January only, then the bond has matured.
+        var details = CreateDetails(DefaultCurrency.PLN, rate: 0.0365m, unitValue: 100m, rateUntil: "2024-01-08");
+        var position = new OwnerLedgerPosition(5, 10m, new DateTime(2024, 1, 6, 8, 0, 0, DateTimeKind.Utc));
+
+        var result = await _calculator.CalculateAsync(position, details, DefaultCurrency.PLN, _asOf);
+
+        Assert.NotNull(result);
+        Assert.Equal(1000.2m, result.CurrentValue);
+        Assert.Equal(0.2m, result.UnrealizedGainLoss);
+        Assert.False(result.IsExcludedFromTotals);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-2)]
@@ -86,12 +101,12 @@ public class BondUnrealizedGainLossCalculatorTests
         Assert.Equal(1200m, result.CurrentValue);
     }
 
-    private static BondDetails CreateDetails(Currency currency, decimal rate = 0m, decimal unitValue = 1m) => new(
+    private static BondDetails CreateDetails(Currency currency, decimal rate = 0m, decimal unitValue = 1m, string rateUntil = "2030-01-01") => new(
         "Bond",
         "Issuer",
         new DateOnly(2023, 1, 1),
         new DateOnly(2030, 1, 1),
-        [new BondCalculationMethod { Id = 1, DateOperator = DateOperator.UntilDate, DateValue = "2030-01-01", Rate = rate }],
+        [new BondCalculationMethod { Id = 1, DateOperator = DateOperator.UntilDate, DateValue = rateUntil, Rate = rate }],
         currency,
         BondType.InflationBond,
         unitValue)

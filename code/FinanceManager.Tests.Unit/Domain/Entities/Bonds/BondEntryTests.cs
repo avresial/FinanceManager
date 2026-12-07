@@ -92,6 +92,27 @@ public class BondEntryTests
     }
 
     [Fact]
+    public void GetPrice_AfterTheFinalCalculationPeriod_ShouldCarryTheLastAccruedValueForward()
+    {
+        var anchor = new DateOnly(2023, 1, 1);
+        var bondDetails = new BondDetails(
+            "Test Bond",
+            "Issuer",
+            anchor,
+            anchor.AddDays(2),
+            [new BondCalculationMethod { Id = 1, DateOperator = FinanceManager.Domain.Shared.DateOperator.UntilDate, DateValue = "2023-01-03", Rate = 0.0365m }],
+            unitValue: 1m
+        );
+
+        // The range crosses a 365-day capitalization boundary after maturity, which must not change the value.
+        var result = BondEntry.GetPrice(anchor, 100m, anchor.AddDays(800), bondDetails);
+
+        Assert.Equal(801, result.Count);
+        Assert.Equal(100.01m, result[anchor.AddDays(1)]);
+        Assert.All(result.Where(x => x.Key >= anchor.AddDays(2)), x => Assert.Equal(100.02m, x.Value));
+    }
+
+    [Fact]
     public void GetPrice_ShouldApplyUnitValueMultiplier()
     {
         var postingDate = new DateTime(2023, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -352,45 +373,6 @@ public class BondEntryTests
 
         Assert.Equal(2000m, result[DateOnly.FromDateTime(postingDate)]);
         Assert.True(result[targetDate] > 2000m);
-    }
-
-    [Fact]
-    public void GetPrice_NoActiveCalculationMethod_ShouldSkipDays()
-    {
-        // Arrange - Calculation method that expires before target date
-        var postingDate = new DateTime(2023, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        var entry = new BondEntry(1, postingDate, 1000m, 1);
-
-        var calculationMethod = new BondCalculationMethod
-        {
-            Id = 1,
-            DateOperator = FinanceManager.Domain.Shared.DateOperator.UntilDate,
-            DateValue = "2023-01-05", // Expires after 5 days
-            Rate = 0.0365m
-        };
-
-        var bondDetails = new BondDetails(
-            "Test Bond",
-            "Issuer",
-            DateOnly.FromDateTime(postingDate),
-            DateOnly.FromDateTime(postingDate.AddYears(1)),
-            [calculationMethod],
-            unitValue: 1m
-        );
-
-        var targetDate = DateOnly.FromDateTime(postingDate.AddDays(10));
-
-        // Act
-        var result = BondEntry.GetPrice(DateOnly.FromDateTime(postingDate), entry.ValueChange, targetDate, bondDetails);
-
-        // Assert - Should have entries up to when calculation method is active
-        // After calculation method expires (day 5), no more entries should be added
-        Assert.True(result.Count < 6, $"Expected at most 5 entries (days 0-5), got {result.Count}");
-        Assert.Contains(DateOnly.FromDateTime(postingDate), result.Keys);
-        Assert.Contains(DateOnly.FromDateTime(postingDate.AddDays(4)), result.Keys);
-
-        // Days after expiry should not be in the result
-        Assert.DoesNotContain(DateOnly.FromDateTime(postingDate.AddDays(6)), result.Keys);
     }
 
     [Fact]
