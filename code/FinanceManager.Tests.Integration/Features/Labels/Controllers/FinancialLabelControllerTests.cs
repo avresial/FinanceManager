@@ -64,6 +64,13 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
         using var userRequest = new HttpRequestMessage(new HttpMethod(method), $"api/FinancialLabel/{route}");
         using var userResponse = await Client.SendAsync(userRequest, TestContext.Current.CancellationToken);
         Assert.Equal(requiresAdmin ? HttpStatusCode.Forbidden : HttpStatusCode.OK, userResponse.StatusCode);
+
+        if (requiresAdmin) return; // Admin writes are covered by the dedicated tests below.
+
+        Authorize("Admin", 1, UserRole.Admin);
+        using var adminRequest = new HttpRequestMessage(new HttpMethod(method), $"api/FinancialLabel/{route}");
+        using var adminResponse = await Client.SendAsync(adminRequest, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, adminResponse.StatusCode);
     }
 
     [Fact]
