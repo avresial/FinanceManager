@@ -55,6 +55,28 @@ public sealed class TransactionCashBalanceHeroTests
         });
     }
 
+    [Fact]
+    public async Task DifferentRangeSnapshot_ReservesChartSpaceWithoutPaintingItsBalance()
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>();
+        var backend = new Backend(() => pending.Task);
+        backend.Snapshots.Stored[_key] = new TransactionCashBalanceSnapshot
+        {
+            UserId = 7,
+            Scope = "2026-09-06:2026-12-07:",
+            Balance = Balance(900, false),
+        };
+        await using var context = CreateContext(backend);
+        var cut = context.Render<TransactionCashBalanceHero>(p => p.Add(x => x.UserId, 7)
+            .Add(x => x.Start, _start).Add(x => x.End, _end));
+
+        cut.WaitForAssertion(() => Assert.Contains("200px", cut.Find("[aria-busy='true']").InnerHtml));
+        Assert.DoesNotContain("900.00 PLN", cut.Markup);
+        Assert.Empty(cut.FindAll(_chart));
+        pending.SetResult(await Ok(200));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(_chart)));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

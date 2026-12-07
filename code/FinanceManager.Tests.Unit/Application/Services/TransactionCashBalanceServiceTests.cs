@@ -49,6 +49,10 @@ public class TransactionCashBalanceServiceTests
         Assert.Equal("PLN", Assert.Single(all.Balances).Currency);
         Assert.NotEmpty(all.Series);
 
+        var mixedSelection = await ReadAsync(["PLN", "USD"], 100m, ["PLN"]);
+        Assert.Equal(Assert.Single(all.Balances), Assert.Single(mixedSelection.Balances));
+        Assert.Equal(all.Series, mixedSelection.Series);
+
         var usd = await ReadAsync(["USD"], 100m, ["PLN"]);
         Assert.Empty(usd.Balances);
         Assert.Empty(usd.Series);

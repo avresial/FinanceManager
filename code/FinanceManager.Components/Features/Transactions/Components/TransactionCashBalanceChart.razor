@@ -52,6 +52,8 @@
 
     protected override void OnParametersSet()
     {
+        // The range caption and tooltip already give the date for opening and closing points.
+        _options.Xaxis!.Labels!.Show = Series[0].Date.Date != Series[^1].Date.Date;
         var scale = ChartHelper.GetNiceYScale((double)Series.Min(point => point.Balance), (double)Series.Max(point => point.Balance), 5);
         var axis = _options.Yaxis![0];
         axis.Min = scale.Min;

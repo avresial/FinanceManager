@@ -64,8 +64,21 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
             Key = $"transactions-cash-balance:v1:{userId}",
             Gate = _gate,
             ClaimedVersion = version,
-            ToModel = snapshot => snapshot.UserId == userId && snapshot.Scope == scope
-                && !(changed is DateTime lastChange && snapshot.FetchedAtUtc <= lastChange) ? snapshot.Balance : null,
+            ToModel = snapshot =>
+            {
+                if (snapshot.UserId != userId) return null;
+                if (_balance is null && snapshot.Balance.Series.Count > 0)
+                    _hadSeries = true;
+
+                return snapshot.Scope == scope && !(changed is DateTime lastChange && snapshot.FetchedAtUtc <= lastChange)
+                    ? snapshot.Balance : null;
+            },
+            OnSnapshotMissing = () =>
+            {
+                if (_balance is null && currencies.Count == 0 && _hadSeries)
+                    StateHasChanged();
+                return Task.CompletedTask;
+            },
             FetchAsync = async () => await TransactionLog.GetCashBalance(userId, start, end, currencies),
             ToSnapshot = balance => new() { UserId = userId, Scope = scope, Balance = balance, FetchedAtUtc = started },
             OnSnapshotPainted = balance => _balance is null ? Show(balance) : Task.CompletedTask,

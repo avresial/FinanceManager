@@ -34,7 +34,7 @@ public sealed class TransactionCashBalanceService(ICashTransactionReader cash, I
         }
 
         List<CashBalancePointDto> series = [];
-        if (codes.Count == 1 && catalog is [var single])
+        if (catalog is [var single])
         {
             if (start.Date == end.Date)
             {

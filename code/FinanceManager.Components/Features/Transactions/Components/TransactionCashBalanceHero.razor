@@ -52,7 +52,7 @@
                                         : null)
                                 </MudText>
                             </MudStack>
-                            @if (single || row == _balance.Balances[0])
+                            @if (single)
                             {
                                 <MudText Typo="Typo.caption" Class="fm-muted">Change · @DateFormatter.FormatRange(Start, End)</MudText>
                             }
@@ -60,6 +60,10 @@
                     </MudStack>
                 }
             </MudStack>
+            @if (!single)
+            {
+                <MudText Typo="Typo.caption" HtmlTag="p" Align="Align.Right" Class="fm-muted mt-1">Change · @DateFormatter.FormatRange(Start, End)</MudText>
+            }
             @if (_balance.Series.Count > 0)
             {
                 <TransactionCashBalanceChart Series="_balance.Series" Currency="@_balance.Balances[0].Currency" />
