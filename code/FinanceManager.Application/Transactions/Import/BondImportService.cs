@@ -54,21 +54,21 @@ public class BondImportService(
             var importsThisDay = group.Value;
             var existingThisDay = existingByDay.GetValueOrDefault(group.Key) ?? [];
 
-            var exactMatches = ImportConflictDetector.GetExactMatches(importsThisDay, existingThisDay, ImportKey, ExistingKey).ToList();
-            var importsOnly = ImportConflictDetector.GetImportsMissingFromExisting(importsThisDay, existingThisDay, ImportKey, ExistingKey).ToList();
+            // The same pairing as ResolveConflicts, so the rows flagged here are the rows keeping the imported side changes.
+            var (pairs, unpairedImports, unpairedExisting) = ImportConflictDetector.Pair(
+                importsThisDay, existingThisDay, ImportKey, ExistingKey, ImportDetail, ExistingDetail);
 
             // Only a real overlap needs review; unrelated rows already on the day never block an import.
-            if (exactMatches.Count != 0)
+            if (pairs.Count != 0)
             {
-                conflicts.AddRange(exactMatches.Select(x => new BondImportConflict(x.Import, x.Existing, "Exact match")));
-                conflicts.AddRange(importsOnly.Select(x => new BondImportConflict(
-                    x.Import,
+                conflicts.AddRange(pairs.Select(x => new BondImportConflict(x.Import, x.Existing, "Exact match")));
+                conflicts.AddRange(unpairedImports.Select(x => new BondImportConflict(
+                    x,
                     null,
                     "Import not found in existing",
-                    ExistingMatchCount: x.ExistingMatchCount)));
+                    ExistingMatchCount: existingThisDay.Count(e => ExistingKey(e) == ImportKey(x)))));
                 // Rows the owner has that the file does not: keeping the imported side removes them.
-                conflicts.AddRange(ImportConflictDetector.GetExistingMissingFromImports(existingThisDay, importsThisDay, ExistingKey, ImportKey)
-                    .Select(x => new BondImportConflict(null, x, "Existing not found in import")));
+                conflicts.AddRange(unpairedExisting.Select(x => new BondImportConflict(null, x, "Existing not found in import")));
                 continue;
             }
 
@@ -184,8 +184,8 @@ public class BondImportService(
                     var existing = await bondAccountEntryRepository
                         .GetByOwner(userId, bondDetailsId, UtcDay.StartOf(day), UtcDay.EndOf(day), token)
                         .ToListAsync(token);
-                    var (existingToDelete, importsToInsert) = ImportConflictDetector.GetChangesToMatchImports(
-                        rows, existing, ImportKey, ExistingKey, row => row.Description ?? string.Empty, entry => entry.Description ?? string.Empty);
+                    var (_, importsToInsert, existingToDelete) = ImportConflictDetector.Pair(
+                        rows, existing, ImportKey, ExistingKey, ImportDetail, ExistingDetail);
                     toDelete.AddRange(existingToDelete.Select(entry => entry.EntryId));
                     toAdd.AddRange(importsToInsert);
                 }
@@ -256,6 +256,10 @@ public class BondImportService(
         };
 
     // Bond entries are compared on posting date (second precision), value change and bond details.
+    private static string ImportDetail(BondEntryImport import) => import.Description ?? string.Empty;
+
+    private static string ExistingDetail(BondEntry entry) => entry.Description ?? string.Empty;
+
     private static (DateTime Date, decimal ValueChange, int BondDetailsId) ImportKey(BondEntryImport import) =>
         (ImportDateNormalizer.ToSecond(import.PostingDate), import.ValueChange, import.BondDetailsId);
 

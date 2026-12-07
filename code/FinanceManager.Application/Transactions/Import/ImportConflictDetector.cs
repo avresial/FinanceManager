@@ -45,27 +45,11 @@ public static class ImportConflictDetector
         }
     }
 
-    // Existing entries whose key occurs more often in existing entries than in the import set.
-    public static IEnumerable<TExisting> GetExistingMissingFromImports<TImport, TExisting, TKey>(
-        IReadOnlyCollection<TExisting> existing,
-        IReadOnlyCollection<TImport> imports,
-        Func<TExisting, TKey> existingKey,
-        Func<TImport, TKey> importKey)
-    {
-        foreach (var group in existing.GroupBy(existingKey))
-        {
-            var existingItems = group.ToList();
-            var matchingImportsCount = imports.Count(i => EqualityComparer<TKey>.Default.Equals(importKey(i), group.Key));
-            if (existingItems.Count <= matchingImportsCount) continue;
-
-            for (int i = matchingImportsCount; i < existingItems.Count; i++)
-                yield return existingItems[i];
-        }
-    }
-
-    // What to change so the existing rows match the imports. Within each key, rows whose detail (such as the description)
-    // is also equal pair first, then the rest pair by position; whatever stays unpaired is deleted or inserted.
-    public static (List<TExisting> ExistingToDelete, List<TImport> ImportsToInsert) GetChangesToMatchImports<TImport, TExisting, TKey, TDetail>(
+    // Pairs each import with a saved row of the same key: rows whose detail (such as the description) is also equal pair
+    // first, then the rest pair by position. Whatever stays unpaired is inserted (imports) or deleted (saved rows) when the
+    // imported side is kept. The import preview and the save both use this, so the rows a preview flags are the rows a save
+    // changes.
+    public static (List<(TImport Import, TExisting Existing)> Pairs, List<TImport> UnpairedImports, List<TExisting> UnpairedExisting) Pair<TImport, TExisting, TKey, TDetail>(
         IReadOnlyCollection<TImport> imports,
         IReadOnlyCollection<TExisting> existing,
         Func<TImport, TKey> importKey,
@@ -74,34 +58,40 @@ public static class ImportConflictDetector
         Func<TExisting, TDetail> existingDetail)
         where TKey : notnull
     {
-        List<TExisting> existingToDelete = [];
-        List<TImport> importsToInsert = [];
+        List<(TImport, TExisting)> pairs = [];
+        List<TImport> unpairedImports = [];
+        List<TExisting> unpairedExisting = [];
         var existingByKey = existing.GroupBy(existingKey).ToDictionary(g => g.Key, g => g.ToList());
         var importsByKey = imports.GroupBy(importKey).ToDictionary(g => g.Key, g => g.ToList());
 
         foreach (var (key, keyImports) in importsByKey)
         {
-            var unpairedExisting = existingByKey.GetValueOrDefault(key) ?? [];
-            List<TImport> unpairedImports = [];
+            List<TExisting> remaining = [.. existingByKey.GetValueOrDefault(key) ?? []];
+            List<TImport> withoutDetailMatch = [];
             foreach (var import in keyImports)
             {
                 var detail = importDetail(import);
-                var index = unpairedExisting.FindIndex(row => EqualityComparer<TDetail>.Default.Equals(existingDetail(row), detail));
+                var index = remaining.FindIndex(row => EqualityComparer<TDetail>.Default.Equals(existingDetail(row), detail));
                 if (index < 0)
-                    unpairedImports.Add(import);
-                else
-                    unpairedExisting = [.. unpairedExisting.Where((_, i) => i != index)];
+                {
+                    withoutDetailMatch.Add(import);
+                    continue;
+                }
+                pairs.Add((import, remaining[index]));
+                remaining.RemoveAt(index);
             }
 
-            var paired = Math.Min(unpairedImports.Count, unpairedExisting.Count);
-            importsToInsert.AddRange(unpairedImports.Skip(paired));
-            existingToDelete.AddRange(unpairedExisting.Skip(paired));
+            var byPosition = Math.Min(withoutDetailMatch.Count, remaining.Count);
+            for (var i = 0; i < byPosition; i++)
+                pairs.Add((withoutDetailMatch[i], remaining[i]));
+            unpairedImports.AddRange(withoutDetailMatch.Skip(byPosition));
+            unpairedExisting.AddRange(remaining.Skip(byPosition));
         }
 
         foreach (var (key, keyExisting) in existingByKey)
             if (!importsByKey.ContainsKey(key))
-                existingToDelete.AddRange(keyExisting);
+                unpairedExisting.AddRange(keyExisting);
 
-        return (existingToDelete, importsToInsert);
+        return (pairs, unpairedImports, unpairedExisting);
     }
 }

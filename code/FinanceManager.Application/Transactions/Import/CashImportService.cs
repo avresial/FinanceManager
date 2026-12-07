@@ -65,22 +65,22 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
             if (!importsByDay.TryGetValue(day, out var importsThisDay)) continue;
             var existingThisDay = existingByDay.GetValueOrDefault(day) ?? [];
 
-            var exactMatches = ImportConflictDetector.GetExactMatches(importsThisDay, existingThisDay, ImportKey, ExistingKey).ToList();
-            var importsOnly = ImportConflictDetector.GetImportsMissingFromExisting(importsThisDay, existingThisDay, ImportKey, ExistingKey).ToList();
+            // The same pairing as ResolveConflicts, so the rows flagged here are the rows keeping the imported side changes.
+            var (pairs, unpairedImports, unpairedExisting) = ImportConflictDetector.Pair(
+                importsThisDay, existingThisDay, ImportKey, ExistingKey, ImportDetail, ExistingDetail);
 
             // Only a real overlap needs review; unrelated rows already on the day never block an import.
-            if (exactMatches.Count != 0)
+            if (pairs.Count != 0)
             {
                 var dailyConflicts = new List<ImportConflict>();
-                dailyConflicts.AddRange(exactMatches.Select(x => new ImportConflict(x.Import, x.Existing, "Exact match")));
-                dailyConflicts.AddRange(importsOnly.Select(x => new ImportConflict(
-                    x.Import,
+                dailyConflicts.AddRange(pairs.Select(x => new ImportConflict(x.Import, x.Existing, "Exact match")));
+                dailyConflicts.AddRange(unpairedImports.Select(x => new ImportConflict(
+                    x,
                     null,
                     "Import not found in existing",
-                    ExistingMatchCount: x.ExistingMatchCount)));
+                    ExistingMatchCount: existingThisDay.Count(e => ExistingKey(e) == ImportKey(x)))));
                 // Rows the owner has that the file does not: keeping the imported side removes them.
-                dailyConflicts.AddRange(ImportConflictDetector.GetExistingMissingFromImports(existingThisDay, importsThisDay, ExistingKey, ImportKey)
-                    .Select(x => new ImportConflict(null, x, "Existing not found in import")));
+                dailyConflicts.AddRange(unpairedExisting.Select(x => new ImportConflict(null, x, "Existing not found in import")));
 
                 conflicts.AddRange(dailyConflicts);
 
@@ -197,7 +197,7 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
                     var existing = await currencyAccountEntryRepository
                         .GetByOwner(userId, currencyId, UtcDay.StartOf(day.Key), UtcDay.EndOf(day.Key), token)
                         .ToListAsync(token);
-                    var (existingToDelete, importsToInsert) = ImportConflictDetector.GetChangesToMatchImports(
+                    var (_, importsToInsert, existingToDelete) = ImportConflictDetector.Pair(
                         day.ToList(), existing, ImportKey, ExistingKey, ImportDetail, ExistingDetail);
                     toDelete.AddRange(existingToDelete.Select(entry => entry.EntryId));
                     toAdd.AddRange(importsToInsert);

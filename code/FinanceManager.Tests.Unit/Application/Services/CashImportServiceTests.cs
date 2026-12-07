@@ -287,6 +287,20 @@ public class CashImportServiceTests
         Assert.Equal(inserted, added.Select(e => e.Description));
     }
 
+    [Theory]
+    [MemberData(nameof(SameKeyRows))]
+    public async Task ImportOwnerEntries_AmongRowsWithTheSameKey_FlagsTheRowsReplaceOwnerDaysChanges(string[] saved, string[] file, long[] deleted, string[] inserted)
+    {
+        SetupOwnerRows([.. saved.Select((description, i) => new CashEntry(i + 1, _day.AddHours(8), -10m) { Description = description, ContractorDetails = "Shop" })]);
+
+        var result = await OwnerService().ImportOwnerEntries(_owner, _currency,
+            [.. file.Select(description => new CurrencyEntryImport(_day.AddHours(8), -10m, "Shop", description))], TestContext.Current.CancellationToken);
+
+        // The preview pairs like the save, so the rows it offers for removal and insertion are the ones the save changes.
+        Assert.Equal(deleted, result.Conflicts.Where(c => c.ImportEntry is null).Select(c => c.ExistingEntry!.EntryId));
+        Assert.Equal(inserted, result.Conflicts.Where(c => c.ExistingEntry is null).Select(c => c.ImportEntry!.Description));
+    }
+
     [Fact]
     public async Task ReplaceOwnerDays_PairsOnTheContractorToo()
     {

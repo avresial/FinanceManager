@@ -245,4 +245,18 @@ public class BondImportServiceTests
         Assert.Equal(deleted, deletedIds);
         Assert.Equal(inserted, added.Select(e => e.Description));
     }
+
+    [Theory]
+    [MemberData(nameof(SameKeyRows))]
+    public async Task ImportOwnerEntries_AmongRowsWithTheSameKey_FlagsTheRowsReplaceOwnerDaysChanges(string[] saved, string[] file, long[] deleted, string[] inserted)
+    {
+        SetupOwnerRows(2, [.. saved.Select((description, i) => new BondEntry(i + 1, _day.AddHours(10), 10m, 2) { UserId = _owner, Description = description })]);
+
+        var result = await _service.ImportOwnerEntries(_owner,
+            [.. file.Select(description => new BondEntryImport(_day.AddHours(10), 10m, 2, description))], TestContext.Current.CancellationToken);
+
+        // The preview pairs like the save, so the rows it offers for removal and insertion are the ones the save changes.
+        Assert.Equal(deleted, result.Conflicts.Where(c => c.ImportEntry is null).Select(c => c.ExistingEntry!.EntryId));
+        Assert.Equal(inserted, result.Conflicts.Where(c => c.ExistingEntry is null).Select(c => c.ImportEntry!.Description));
+    }
 }
