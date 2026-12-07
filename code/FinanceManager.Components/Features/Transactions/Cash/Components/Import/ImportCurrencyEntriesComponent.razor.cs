@@ -24,7 +24,8 @@ public partial class ImportCurrencyEntriesComponent :
     private List<(DateTime PostingDate, decimal ValueChange, string? ContractorDetails, string? Description)> _mappedPreview = [];
     private List<Currency> _currencies = [];
     private Currency? _currency;
-    private string _importCurrencyCode = string.Empty;
+    private (Guid JobId, string CurrencyCode) _startedImport;
+    private bool _isStartingImport;
 
     [Inject] public required CashTransactionsHttpClient CashTransactionsHttpClient { get; set; }
     [Inject] public required CurrencyHttpClient CurrencyHttpClient { get; set; }
@@ -173,20 +174,23 @@ public partial class ImportCurrencyEntriesComponent :
 
     protected override async Task BeginImport()
     {
-        _isImportingData = true;
-        _warnings.Clear();
-        await JobTracker.ResetAsync();
-
-        if (string.IsNullOrEmpty(_uploadedContent))
-        {
-            _erorrs.Add("No data to import.");
-            _step3Complete = false;
-            _isImportingData = false;
+        if (_isStartingImport)
             return;
-        }
 
+        _isStartingImport = true;
+        _isImportingData = true;
         try
         {
+            _warnings.Clear();
+            await JobTracker.ResetAsync();
+
+            if (string.IsNullOrEmpty(_uploadedContent))
+            {
+                _erorrs.Add("No data to import.");
+                _step3Complete = false;
+                return;
+            }
+
             EnsureRequiredMapping();
 
             var (headers, data) = await ReadCsvAsync(_uploadedContent, Delimiter, CancellationToken.None)
@@ -207,23 +211,23 @@ public partial class ImportCurrencyEntriesComponent :
                 throw new InvalidOperationException("Select a currency before importing.");
 
             var startResponse = await CashTransactionsHttpClient.StartImportAsync(currency.Id, entries);
-            _importCurrencyCode = currency.ShortName;
+            _startedImport = (startResponse.JobId, currency.ShortName);
 
             await JobTracker.StartAsync(startResponse.JobId);
+            await SaveMappingChoices();
+            _step3Complete = true;
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Import start failed");
             _erorrs.Add($"Import start failed - {ex.Message}");
             _step3Complete = false;
-            _isImportingData = false;
-            return;
         }
-
-        await SaveMappingChoices();
-
-        _step3Complete = true;
-        _isImportingData = false;
+        finally
+        {
+            _isImportingData = false;
+            _isStartingImport = false;
+        }
     }
 
     public override async Task Clear()

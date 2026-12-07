@@ -201,12 +201,12 @@
                             <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@JobError</MudAlert>
                         }
 
-                        @if (ActiveImportJobId is Guid jobId && LiveConflicts.Any(x => !x.IsResolved && !x.Conflict.IsExactMatch))
+                        @if (ActiveImportJobId is Guid jobId && _startedImport.JobId == jobId && LiveConflicts.Any(x => !x.IsResolved && !x.Conflict.IsExactMatch))
                         {
                             <CurrencyEntryConflictResolver @ref="_resolverRef"
                                 JobConflicts="@LiveConflicts.Where(x => !x.IsResolved && !x.Conflict.IsExactMatch).ToList()"
                                 JobId="jobId"
-                                CurrencyCode="@_importCurrencyCode"
+                                CurrencyCode="@_startedImport.CurrencyCode"
                                 OnConflictsResolved="OnConflictsResolved"
                                 OnResolveFailed="JobTracker.ReloadAfterFailedResolveAsync"
                                 OnResolutionChanged="StateHasChanged" />

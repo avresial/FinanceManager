@@ -145,6 +145,39 @@ public class ImportCommitNotificationTests
         cut.WaitForAssertion(() => Assert.Equal(1, published()));
     }
 
+    [Fact]
+    public async Task CashImport_WhileStartIsPending_OnlyStartsOneJob()
+    {
+        var releaseStart = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var starts = 0;
+        var fallback = BondRoutes(imported: 0, conflicts: []);
+        await using var context = CreateContext(request =>
+        {
+            if (request.RequestUri!.AbsolutePath != "/api/transactions/cash/import")
+                return Task.FromResult(fallback(request));
+
+            return Interlocked.Increment(ref starts) == 1
+                ? releaseStart.Task
+                : Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+        });
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "cash"));
+        await MapImportColumns(cut);
+        var firstStart = cut.FindAll("button").Single(button => button.TextContent.Contains("Begin import"))
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        try
+        {
+            cut.WaitForAssertion(() => Assert.Equal(1, Volatile.Read(ref starts)));
+            cut.FindAll("[role=tab]")[1].Click();
+            cut.FindAll("button").Single(button => button.TextContent.Contains("Begin import")).Click();
+            Assert.Equal(1, Volatile.Read(ref starts));
+        }
+        finally
+        {
+            releaseStart.SetResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+            await firstStart;
+        }
+    }
+
     private static CurrencyImportJobStatusDto Status(Guid jobId, AsyncImportJobState state, int processed, int imported, bool completed, params ImportJobConflict[] conflicts) =>
         new(jobId, state, 3, processed, imported, 0, conflicts.Length, 0, [], conflicts, completed);
 
@@ -158,6 +191,12 @@ public class ImportCommitNotificationTests
     // Upload, map (suggested by the server), continue and begin the import.
     private static async Task BeginBondImport(IRenderedComponent<TransactionsImportPage> cut)
     {
+        await MapImportColumns(cut);
+        cut.FindAll("button").Single(button => button.TextContent.Contains("Begin import")).Click();
+    }
+
+    private static async Task MapImportColumns(IRenderedComponent<TransactionsImportPage> cut)
+    {
         var file = new Mock<IBrowserFile>();
         file.SetupGet(x => x.Name).Returns("bonds.csv");
         file.SetupGet(x => x.Size).Returns(_bondCsv.Length);
@@ -167,7 +206,6 @@ public class ImportCommitNotificationTests
         cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(button => button.TextContent.Contains("Continue to mapping")).HasAttribute("disabled")));
         cut.FindAll("button").Single(button => button.TextContent.Contains("Continue to mapping")).Click();
         cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(button => button.TextContent.Contains("Begin import")).HasAttribute("disabled")));
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Begin import")).Click();
     }
 
     private static Func<HttpRequestMessage, HttpResponseMessage> BondRoutes(int imported, IReadOnlyList<BondImportConflict> conflicts) => request =>
@@ -191,6 +229,11 @@ public class ImportCommitNotificationTests
 
     private static BunitContext CreateContext(Func<HttpRequestMessage, HttpResponseMessage> routes)
     {
+        return CreateContext(request => Task.FromResult(routes(request)));
+    }
+
+    private static BunitContext CreateContext(Func<HttpRequestMessage, Task<HttpResponseMessage>> routes)
+    {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging();
@@ -213,9 +256,9 @@ public class ImportCommitNotificationTests
         return context;
     }
 
-    private sealed class Routes(Func<HttpRequestMessage, HttpResponseMessage> routes) : HttpMessageHandler
+    private sealed class Routes(Func<HttpRequestMessage, Task<HttpResponseMessage>> routes) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(routes(request));
+            routes(request);
     }
 }
