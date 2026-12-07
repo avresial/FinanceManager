@@ -112,7 +112,7 @@ else if (_dayGroups.Any())
                                                              Color="@(e.ValueChange < 0 ? Color.Error : Color.Success)">
                                                         @MoneyFormatter.FormatSigned(e.ValueChange)
                                                     </MudText>
-                                                    <MudText Inline="true" Typo="Typo.caption" Class="mud-text-secondary">PLN</MudText>
+                                                    <MudText Inline="true" Typo="Typo.caption" Class="mud-text-secondary">@CurrencyCode</MudText>
                                                 </td>
                                             </tr>
                                         }
@@ -163,7 +163,7 @@ else if (_dayGroups.Any())
                                                              Color="@(row.ValueChange < 0 ? Color.Error : Color.Success)">
                                                         @MoneyFormatter.FormatSigned(row.ValueChange)
                                                     </MudText>
-                                                    <MudText Inline="true" Typo="Typo.caption" Class="mud-text-secondary">PLN</MudText>
+                                                    <MudText Inline="true" Typo="Typo.caption" Class="mud-text-secondary">@CurrencyCode</MudText>
                                                     @if (row.MatchCount is int count)
                                                     {
                                                         <MudText Inline="true" Typo="Typo.body2" Class="ml-1 text-nowrap"><b>×@count</b></MudText>
