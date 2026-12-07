@@ -20,6 +20,7 @@ using FinanceManager.Domain.Transactions.Shared.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using System.Globalization;
 using System.Text;
 
 namespace FinanceManager.Api.Features.Transactions.Bonds.Controllers;
@@ -42,6 +43,8 @@ public class BondTransactionsController(
     IFinancialAlertService financialAlertService,
     ICsvExportService<BondExportDto> csvExportService) : ControllerBase
 {
+    private const string _unitPrecisionMessage = "Bond units can have at most 2 decimal places.";
+
     [HttpPost]
     [ProducesResponseType<BondTransactionLogItemDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -49,7 +52,7 @@ public class BondTransactionsController(
     {
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
 
-        OwnerEntryRequestValidation.ValidateFields(ModelState, request.PostingDate, request.Description, descriptionRequired: false);
+        Validate(request);
         if (!ModelState.IsValid)
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
         var bond = (await bondDetailsRepository.GetByIdsAsync([request.BondDetailsId], cancellationToken)).FirstOrDefault();
@@ -80,7 +83,7 @@ public class BondTransactionsController(
     {
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
 
-        OwnerEntryRequestValidation.ValidateFields(ModelState, request.PostingDate, request.Description, descriptionRequired: false);
+        Validate(request);
         if (!ModelState.IsValid)
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
 
@@ -133,6 +136,7 @@ public class BondTransactionsController(
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
         if (entries is null || entries.Count == 0) return BadRequest("No import data provided.");
         if (!await AllDefinitionsExist(entries, cancellationToken)) return BadRequest("Unknown bond definition.");
+        if (UnitPrecisionError(entries) is string precisionError) return BadRequest(precisionError);
 
         try
         {
@@ -161,6 +165,7 @@ public class BondTransactionsController(
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
         if (acceptedEntries is null || acceptedEntries.Count == 0) return BadRequest("No accepted rows provided.");
         if (!await AllDefinitionsExist(acceptedEntries, cancellationToken)) return BadRequest("Unknown bond definition.");
+        if (UnitPrecisionError(acceptedEntries) is string precisionError) return BadRequest(precisionError);
 
         try
         {
@@ -210,6 +215,19 @@ public class BondTransactionsController(
             ? Ok(new TransactionEntryDateRangeDto(TransactionLogQuery.AsUtc(first), TransactionLogQuery.AsUtc(last)))
             : NoContent();
     }
+
+    private void Validate(SaveBondEntryRequest request)
+    {
+        OwnerEntryRequestValidation.ValidateFields(ModelState, request.PostingDate, request.Description, descriptionRequired: false);
+        if (!BondEntry.HasStorableUnits(request.ValueChange))
+            ModelState.AddModelError(nameof(request.ValueChange), _unitPrecisionMessage);
+    }
+
+    // The whole file is refused before anything is written, so a day is never imported or replaced in part.
+    private static string? UnitPrecisionError(IEnumerable<BondEntryImportRecordDto> records) =>
+        records.FirstOrDefault(record => !BondEntry.HasStorableUnits(record.ValueChange)) is BondEntryImportRecordDto record
+            ? string.Create(CultureInfo.InvariantCulture, $"{_unitPrecisionMessage} The row dated {record.PostingDate:yyyy-MM-dd} has {record.ValueChange}.")
+            : null;
 
     private static IEnumerable<BondEntryImport> ToImports(IEnumerable<BondEntryImportRecordDto> records) =>
         records.Select(e => new BondEntryImport(e.PostingDate, e.ValueChange, e.BondDetailsId, e.Description ?? string.Empty));

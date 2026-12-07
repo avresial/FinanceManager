@@ -7,6 +7,12 @@ namespace FinanceManager.Domain.Transactions.Bonds.Entities;
 
 public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, int bondDetailsId) : ILedgerEntry
 {
+    /// <summary>The decimal places bond units are stored with.</summary>
+    public const int UnitDecimalPlaces = 2;
+
+    /// <summary>False when storing the units would round them, which would let the pooled position drift from what was entered.</summary>
+    public static bool HasStorableUnits(decimal units) => decimal.Round(units, UnitDecimalPlaces) == units;
+
     [JsonPropertyOrder(-2)]
     public int BondDetailsId { get; set; } = bondDetailsId;
 

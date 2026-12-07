@@ -1,3 +1,4 @@
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.Portfolio.Performance;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Assets.Entities;
@@ -242,12 +243,15 @@ public class PortfolioReturnConsistencyTests
         Assert.Equal(proceeds - 110m, attribution.MarketEffect);
     }
 
-    [Fact]
-    public async Task GetAsync_IsUnavailableWhenMoreBondUnitsAreSoldThanWereHeld()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // a purchase later that day must not cover the earlier sale
+    public async Task GetAsync_IsUnavailableWhenMoreBondUnitsAreSoldThanWereHeld(bool boughtLaterThatDay)
     {
         var ledger = new InMemoryOwnerLedger()
             .Add(5, _start.AddDays(-10), 1m)
-            .Add(5, _start.AddDays(2), -2m);
+            .Add(5, _start.AddDays(2).AddHours(9), -2m);
+        if (boughtLaterThatDay) ledger.Add(5, _start.AddDays(2).AddHours(16), 1m);
         var fixture = CreateFixture(
             [], openingQuantity: 0m, endingQuantity: 0m, prices: [(0, 1m)],
             bonds: ledger, bondDetails: AccruingBond(_start.AddDays(1000)));
@@ -264,13 +268,46 @@ public class PortfolioReturnConsistencyTests
         Assert.Equal(PortfolioReturnAttributionStatus.Unavailable, attribution.Status);
     }
 
-    private static BondDetails AccruingBond(DateTime maturity) => new(
+    [Fact]
+    public async Task BondRedemption_IsTheSameCashFlowInAttributionAndTheDashboard()
+    {
+        var ledger = new InMemoryOwnerLedger()
+            .Add(5, _start.AddDays(-200), 1m)
+            .Add(5, _start.AddDays(2), -1m);
+        var bond = AccruingBond(_start.AddDays(-100), DefaultCurrency.USD);
+        var exchange = new Mock<ICurrencyExchangeService>();
+        List<(DateTime Date, decimal? Value)> rates = [(_start, 4m), (_start.AddDays(2), 4.5m)];
+        // The return services rebuild the source currency from its code, so match on the code.
+        exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "USD"), DefaultCurrency.PLN, It.IsAny<DateTime>(), It.IsAny<DateTime>())).ReturnsAsync(rates);
+        exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "USD"), DefaultCurrency.PLN, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(rates);
+        var fixture = CreateFixture(
+            [], openingQuantity: 0m, endingQuantity: 0m, prices: [(0, 1m)], bonds: ledger, bondDetails: bond, exchange: exchange.Object);
+        var bondDetailsRepository = new Mock<IBondDetailsRepository>();
+        bondDetailsRepository.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([bond]);
+        var balances = new BondBalanceService(ledger, new BondDashboardContext(bondDetailsRepository.Object), exchange.Object);
+
+        var attribution = await fixture.Attribution.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+        var netCashFlow = await balances.GetNetCashFlow(_userId, DefaultCurrency.PLN, _start, _end);
+        var capital = await balances.GetCapital(_userId, DefaultCurrency.USD, _start, _end);
+
+        Assert.Equal(-495m, attribution.ExternalCashMovement);
+        Assert.Equal(attribution.ExternalCashMovement, netCashFlow.Sum(x => x.Value));
+        // Capital still tracks principal, read here in the bond's own currency.
+        var principal = capital.OrderBy(x => x.DateTime).Select(x => x.Value).ToList();
+        Assert.Equal(100m, principal[0]);
+        Assert.Equal(0m, principal[^1]);
+    }
+
+    private static BondDetails AccruingBond(DateTime maturity, Currency? currency = null) => new(
         "Bond",
         "Issuer",
         new DateOnly(2022, 1, 1),
         DateOnly.FromDateTime(maturity),
         [new BondCalculationMethod { DateOperator = DateOperator.UntilDate, DateValue = maturity.ToString("yyyy-MM-dd"), Rate = 0.365m }],
-        DefaultCurrency.PLN,
+        currency ?? DefaultCurrency.PLN,
         BondType.InflationBond,
         100m)
     { Id = 5 };
@@ -290,7 +327,8 @@ public class PortfolioReturnConsistencyTests
         (int Day, decimal Value)[] prices,
         DateTime? end = null,
         IBondTransactionReader? bonds = null,
-        BondDetails? bondDetails = null)
+        BondDetails? bondDetails = null,
+        ICurrencyExchangeService? exchange = null)
     {
         var rangeEnd = end ?? _end;
         var bondReader = new Mock<IBondTransactionReader>();
@@ -367,19 +405,19 @@ public class PortfolioReturnConsistencyTests
                 transactionRepository.Object,
                 priceProvider.Object,
                 new BondDashboardContext(bondDetailsRepository.Object),
-                currencyExchange.Object),
+                exchange ?? currencyExchange.Object),
             new PortfolioMoneyWeightedReturnService(
                 bonds ?? bondReader.Object,
                 transactionRepository.Object,
                 priceProvider.Object,
                 new BondDashboardContext(bondDetailsRepository.Object),
-                currencyExchange.Object),
+                exchange ?? currencyExchange.Object),
             new PortfolioReturnAttributionService(
                 bonds ?? bondReader.Object,
                 transactionRepository.Object,
                 priceProvider.Object,
                 new BondDashboardContext(bondDetailsRepository.Object),
-                currencyExchange.Object),
+                exchange ?? currencyExchange.Object),
             transactionRepository);
     }
 
