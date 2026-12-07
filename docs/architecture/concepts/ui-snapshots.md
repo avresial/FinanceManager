@@ -40,7 +40,8 @@ Guarantees the coordinator makes so no caller has to re-implement them:
 - **Storage failures are non-fatal.** An unreadable snapshot is logged, evicted, and the run continues
   as a plain load. A failed write is logged and never discards the fresh result.
 - **Stale runs cannot win.** With a `RefreshVersionGate`, a run superseded by a newer one commits
-  neither UI nor storage.
+  neither UI nor storage. Its failure is reported as superseded too, so it cannot clear the newer run's
+  error state.
 
 ## Using it
 
@@ -176,7 +177,7 @@ Splitting the request must not split the snapshot either.
 | Dashboard insights / recurring / transaction-log cards (`financial-insights:v2:{user}:{count}`; alerts card `financial-alerts:v2:{user}`; Alerts page `alerts-page:v2:{user}`; the `v2` keys retire snapshots keyed per account) | [DashboardCardsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Dashboard/Services/DashboardCardsSnapshotStore.cs) |
 | Transactions page Range change card (`transactions-range-change:v2:{user}`; the selection it was computed for is derived from the page's `TransactionLogQuery` to the day and stored in the snapshot so a different selection is not painted; `v2` retires snapshots saved before trade lines carried an unpriced count) | [TransactionsInsights.razor.cs](../../../code/FinanceManager.Components/Features/Transactions/Insights/Components/TransactionsInsights.razor.cs) |
 | Transactions page Asset appreciation card (`transactions-asset-appreciation:v1:{user}:{kind}`; the snapshot matches the selected end day and currencies) | [AssetAppreciationCard.razor.cs](../../../code/FinanceManager.Components/Features/Transactions/Insights/Components/AssetAppreciationCard.razor.cs) |
-| Transactions page Top movers card (`transactions-top-movers:v1:{user}`; the snapshot matches the page's `TransactionLogQuery` to the day and is painted only while the card shows nothing, so a refresh after an edit never flashes an older entry; loaded by the insights host, which survives the column/drawer switch) | [TransactionsInsights.razor.cs](../../../code/FinanceManager.Components/Features/Transactions/Insights/Components/TransactionsInsights.razor.cs) |
+| Transactions page Top movers card (`transactions-top-movers:v2:{user}`; matches normalized filters and range days, allowing reuse on a later visit for presets that end at the current time. Paints only into an empty card and only when the stored request started after the latest transaction change recorded by the first-page store. The insights host survives the column/drawer switch.) | [TransactionsInsights.razor.cs](../../../code/FinanceManager.Components/Features/Transactions/Insights/Components/TransactionsInsights.razor.cs) |
 | Subscriptions page summary tiles and list | [SubscriptionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Labels/Services/SubscriptionsSnapshotStore.cs) |
 | Transactions page first feed page (`transactions-first-page:v1:{user}`; the range preset or custom days, kinds, currencies, direction, labels and search are stored as the snapshot's scope, and a snapshot of another scope is not painted; deleted, and older pages refused, when the session publishes a transaction change; with nothing painted, the skeleton appears only after 1 s; see [the Transactions page rules](#the-transactions-page-one-entry-own-changes-failed-refreshes)) | [TransactionsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Transactions/Shared/Services/TransactionsSnapshotStore.cs) |
 

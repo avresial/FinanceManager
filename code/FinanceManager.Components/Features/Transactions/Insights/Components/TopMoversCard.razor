@@ -60,6 +60,10 @@
             {
                 <MudText Typo="Typo.caption" Class="fm-muted mt-3 d-block" data-testid="top-movers-unranked">@note</MudText>
             }
+            @if (TopMoversPresentation.UnpricedNote(Model.UnpricedTrades) is string unpricedNote)
+            {
+                <MudText Typo="Typo.caption" Class="fm-muted mt-3 d-block" data-testid="top-movers-unpriced">@unpricedNote</MudText>
+            }
         }
     </MudCardContent>
 </MudCard>
@@ -68,15 +72,16 @@
     private string InfoText =>
         "The largest entries in the range that match the filters: the biggest inflows and outflows. Entries in different currencies are ranked by " +
         $"their value in {(string.IsNullOrWhiteSpace(Model?.Currency) ? "your settings currency" : Model.Currency)} at the latest exchange rate " +
-        "on or before the range end, and bonds by units times their unit value. Amounts are shown in their own currency, bonds in units.";
+        "on or before the range end, and bonds by units times their unit value. Trades with no price are left out. Amounts are shown in their own " +
+        "currency, bonds in units.";
 
     private RenderFragment RenderList(IReadOnlyList<TransactionMoverDto> movers, Color accent, string testId) => __builder =>
     {
         if (movers.Count == 0)
         {
-            @* With a currency left out, the range may hold entries that just could not be ranked. *@
+            @* With a currency or a trade left out, the range may hold entries that just could not be ranked. *@
             <MudText Typo="Typo.caption" Class="fm-muted" data-testid="@($"{testId}-empty")">
-                @(Model?.UnrankedCurrencies.Count > 0 ? "No ranked entries." : "No entries in range.")
+                @(Model?.UnrankedCurrencies.Count > 0 || Model?.UnpricedTrades > 0 ? "No ranked entries." : "No entries in range.")
             </MudText>
             return;
         }

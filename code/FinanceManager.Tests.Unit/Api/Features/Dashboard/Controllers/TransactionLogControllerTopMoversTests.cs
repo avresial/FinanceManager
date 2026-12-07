@@ -50,7 +50,7 @@ public class TransactionLogControllerTopMoversTests
             .ReturnsAsync(new TransactionTopMovers("PLN",
                 [new(TransactionKind.Bond, 4, _day, "EDO1235", null, 3m, null)],
                 [new(TransactionKind.Cash, 3, _day.AddDays(-1), "Rent", "Home", -90m, "USD")],
-                ["EUR"]));
+                ["EUR"], UnpricedTrades: 1));
 
         var result = await _controller.TopMovers(_userId, new TransactionLogFilterQuery
         {
@@ -68,6 +68,7 @@ public class TransactionLogControllerTopMoversTests
         Assert.Equal([new TransactionMoverDto(TransactionKindDto.Bond, 4, _day, "EDO1235", null, 3m, null)], movers.Inflows);
         Assert.Equal([new TransactionMoverDto(TransactionKindDto.Cash, 3, _day.AddDays(-1), "Rent", "Home", -90m, "USD")], movers.Outflows);
         Assert.Equal(["EUR"], movers.UnrankedCurrencies);
+        Assert.Equal(1, movers.UnpricedTrades);
     }
 
     [Fact]
@@ -95,12 +96,16 @@ public class TransactionLogControllerTopMoversTests
         _service.VerifyNoOtherCalls();
     }
 
-    [Fact]
-    public async Task ForbidsACallerWithoutAnId()
+    [Theory]
+    [InlineData(null, _userId)]
+    [InlineData("invalid", _userId)]
+    [InlineData("0", 0)]
+    public async Task ForbidsACallerWithoutAValidOwnerId(string? claim, int routeId)
     {
-        _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, "0")], "mock"));
+        Claim[] claims = claim is null ? [] : [new(ClaimTypes.NameIdentifier, claim)];
+        _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "mock"));
 
-        Assert.IsType<ForbidResult>(await _controller.TopMovers(0, new TransactionLogFilterQuery { Start = _day, End = _day }, TestContext.Current.CancellationToken));
+        Assert.IsType<ForbidResult>(await _controller.TopMovers(routeId, new TransactionLogFilterQuery { Start = _day, End = _day }, TestContext.Current.CancellationToken));
         _service.VerifyNoOtherCalls();
     }
 }

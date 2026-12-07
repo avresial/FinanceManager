@@ -1,5 +1,6 @@
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Contracts.Dashboard;
+using System.Globalization;
 
 namespace FinanceManager.Components.Features.Transactions.Insights.Models;
 
@@ -27,6 +28,14 @@ public static class TopMoversPresentation
     public static string? UnrankedNote(IReadOnlyList<string> currencies) => currencies.Count == 0
         ? null
         : $"{string.Join(", ", currencies)} entries not ranked: no exchange rate.";
+
+    /// <summary>"1 trade not ranked: no price."; null when every trade had a price.</summary>
+    public static string? UnpricedNote(int trades) => trades switch
+    {
+        <= 0 => null,
+        1 => "1 trade not ranked: no price.",
+        _ => $"{trades.ToString("N0", CultureInfo.InvariantCulture)} trades not ranked: no price.",
+    };
 
     private static string Detail(TransactionMoverDto mover) => mover.Kind switch
     {

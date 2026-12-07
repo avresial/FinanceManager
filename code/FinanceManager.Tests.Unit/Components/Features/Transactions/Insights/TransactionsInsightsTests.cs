@@ -2,15 +2,18 @@ using Bunit;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Transactions.Insights.Components;
 using FinanceManager.Components.Features.Transactions.Insights.Models;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using MudBlazor.Services;
 using System.Collections.Concurrent;
 using System.Net;
@@ -393,31 +396,34 @@ public sealed class TransactionsInsightsTests
     public async Task TopMovers_PaintsAMatchingSnapshotOnlyWhileEmpty_AndReloadsForALaterEndOnTheSameDay()
     {
         var requests = new List<Uri>();
+        var releaseFirst = new TaskCompletionSource<HttpResponseMessage>();
         var releaseEdit = new TaskCompletionSource<HttpResponseMessage>();
         var backend = new Backend(_ => Ok([]), movers: request =>
         {
             requests.Add(request.RequestUri!);
             return requests.Count switch
             {
-                1 => Movers(new("PLN", [new(TransactionKindDto.Cash, 2, _end, "Fresh", null, 20m, "PLN")], [], [])),
+                1 => releaseFirst.Task,
                 2 => releaseEdit.Task,
                 _ => Movers(new("PLN", [new(TransactionKindDto.Cash, 3, _end, "Later", null, 30m, "PLN")], [], [])),
             };
         });
-        backend.Snapshots.Stored["transactions-top-movers:v1:7"] = new TopMoversSnapshot
+        backend.Snapshots.Stored["transactions-top-movers:v2:7"] = new TopMoversSnapshot
         {
             UserId = _userId,
-            Scope = RangeChangeModel.ScopeOf(_defaultQuery),
+            Scope = RangeChangeModel.ScopeOf(_defaultQuery with { End = _end.AddHours(-1) }),
             Movers = new("PLN", [new(TransactionKindDto.Cash, 1, _end, "Stored", null, 10m, "PLN")], [], []),
             SchemaVersion = SnapshotBase.CurrentSchemaVersion,
         };
         await using var context = CreateContext(backend);
 
         var cut = Render(context, isMobile: false);
+        cut.WaitForAssertion(() => Assert.StartsWith("01 | Stored |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        releaseFirst.SetResult(await Movers(new("PLN", [new(TransactionKindDto.Cash, 2, _end, "Fresh", null, 20m, "PLN")], [], [])));
         cut.WaitForAssertion(() => Assert.StartsWith("01 | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
 
         // An edit refreshes while the card shows the fresh movers: the older stored entry must not replace them in the meantime.
-        backend.Snapshots.Stored["transactions-top-movers:v1:7"] = new TopMoversSnapshot
+        backend.Snapshots.Stored["transactions-top-movers:v2:7"] = new TopMoversSnapshot
         {
             UserId = _userId,
             Scope = RangeChangeModel.ScopeOf(_defaultQuery),
@@ -434,6 +440,45 @@ public sealed class TransactionsInsightsTests
         cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { End = laterEnd }));
         cut.WaitForAssertion(() => Assert.StartsWith("01 | Later |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
         Assert.Equal(laterEnd.ToString("O"), QueryHelpers.ParseQuery(requests[^1].Query)["end"].ToString());
+    }
+
+    [Fact]
+    public async Task TopMovers_DoesNotPaintASnapshotFetchedBeforeTheLatestChange()
+    {
+        // An entry deleted in another tab or an earlier visit: the movers stored before it would show it again until the refresh lands.
+        var pending = new TaskCompletionSource<HttpResponseMessage>();
+        var backend = new Backend(_ => Ok([]), movers: _ => pending.Task);
+        var changedAt = DateTime.UtcNow.AddMinutes(-1);
+        backend.Snapshots.Stored["transactions-changed-at:v1:7"] = new TransactionsChangeMarker { ChangedAtUtc = changedAt };
+        backend.Snapshots.Stored["transactions-top-movers:v2:7"] = new TopMoversSnapshot
+        {
+            UserId = _userId,
+            Scope = RangeChangeModel.ScopeOf(_defaultQuery),
+            Movers = new("PLN", [new(TransactionKindDto.Cash, 1, _end, "Deleted", null, 10m, "PLN")], [], []),
+            SchemaVersion = SnapshotBase.CurrentSchemaVersion,
+            FetchedAtUtc = changedAt.AddMinutes(-1),
+        };
+        await using var context = CreateContext(backend);
+
+        var cut = Render(context, isMobile: false);
+
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='top-movers-loading']")));
+        Assert.Empty(cut.FindAll("[data-testid='top-movers-inflows'] li"));
+        pending.SetResult(await Movers(new("PLN", [new(TransactionKindDto.Cash, 2, _end, "Fresh", null, 20m, "PLN")], [], [])));
+        cut.WaitForAssertion(() => Assert.StartsWith("01 | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        Assert.True(((TopMoversSnapshot)backend.Snapshots.Stored["transactions-top-movers:v2:7"]).FetchedAtUtc > changedAt);
+    }
+
+    [Fact]
+    public async Task TopMovers_UnpricedTradesLeftOut_AreNotedAndEmptyListsSayNothingWasRanked()
+    {
+        var backend = new Backend(_ => Ok([]), movers: _ => Movers(new("PLN", [], [], [], UnpricedTrades: 2)));
+        await using var context = CreateContext(backend);
+
+        var cut = Render(context, isMobile: false);
+
+        cut.WaitForAssertion(() => Assert.Equal("2 trades not ranked: no price.", cut.Find("[data-testid='top-movers-unpriced']").TextContent.Trim()));
+        Assert.Equal("No ranked entries.", cut.Find("[data-testid='top-movers-inflows-empty']").TextContent.Trim());
     }
 
     [Fact]
@@ -493,6 +538,8 @@ public sealed class TransactionsInsightsTests
         context.Services.AddSingleton<ISnapshotService>(backend.Snapshots);
         context.Services.AddSingleton<ISnapshotRefreshCoordinator, SnapshotRefreshCoordinator>();
         context.Services.AddSingleton<TransactionDataSynchronizationService>();
+        context.Services.AddSingleton(Mock.Of<ILoginService>());
+        context.Services.AddSingleton<TransactionsSnapshotStore>();
         return context;
     }
 

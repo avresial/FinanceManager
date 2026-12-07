@@ -115,8 +115,9 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
     public async Task<IReadOnlyList<OwnerMover>> GetTopMoversByUser(long userId, OwnerHistoryQuery query, int take, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
-        // Ranked by cash impact, the same figure GetRangeTotalsByUser sums: an unpriced trade counts only its fee.
-        var trades = HistoryTrades(userId, query with { Boundary = null }).Select(x => new TradeImpact
+        // Ranked by cash impact, the figure GetRangeTotalsByUser sums. A trade with no price would rank by its fee alone, so it is left out;
+        // GetRangeTotalsByUser counts those trades.
+        var trades = HistoryTrades(userId, query with { Boundary = null }).Where(x => x.UnitPrice > 0m).Select(x => new TradeImpact
         {
             EntryId = x.EntryId,
             PostingDate = x.PostingDate,
@@ -133,8 +134,10 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
         foreach (var currency in currencies)
         {
             var inCurrency = trades.Where(x => x.Currency == currency);
-            movers.AddRange(await TopMovers(inCurrency.Where(x => x.Impact > 0).OrderByDescending(x => x.Impact), take, ct));
-            movers.AddRange(await TopMovers(inCurrency.Where(x => x.Impact < 0).OrderBy(x => x.Impact), take, ct));
+            // A trade's direction is its type, as in the feed's direction filter: a sale is only ever an inflow and a purchase an outflow.
+            // A sale whose fee exceeds its value brought no cash in, so it ranks in neither list.
+            movers.AddRange(await TopMovers(inCurrency.Where(x => x.Type == InvestmentTransactionType.Sell && x.Impact > 0).OrderByDescending(x => x.Impact), take, ct));
+            movers.AddRange(await TopMovers(inCurrency.Where(x => x.Type == InvestmentTransactionType.Buy && x.Impact < 0).OrderBy(x => x.Impact), take, ct));
         }
         return movers;
     }

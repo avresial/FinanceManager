@@ -296,9 +296,11 @@ public class TransactionLogSearchTests
             context.InvestmentTransactions.AddRange(
                 Priced(Trade(1, 1, 1, type: InvestmentTransactionType.Sell), 10, 2, fee: 1), Priced(Trade(2, 1, 1, type: InvestmentTransactionType.Sell), 100, 1),
                 Priced(Trade(3, 1, 1), 5, 1, fee: 1), Priced(Trade(4, 1, 1), 50, 1), Priced(Trade(5, 1, 1), 1, 1),
-                // An unpriced sale only costs its fee, so it is an outflow.
-                Priced(Trade(6, 1, 1, type: InvestmentTransactionType.Sell), 4, 0, fee: 2),
-                Priced(Trade(7, 1, 1, type: InvestmentTransactionType.Sell), 1, 3, currency: "USD"), Priced(Trade(8, 999, 1, type: InvestmentTransactionType.Sell), 1000, 1));
+                // A fee alone cannot rank, and a priced sale with negative net proceeds cannot rank as an outflow.
+                Priced(Trade(6, 1, 1, type: InvestmentTransactionType.Sell), 4, 0, fee: 200),
+                Priced(Trade(7, 1, 1, type: InvestmentTransactionType.Sell), 1, 3, currency: "USD"),
+                Priced(Trade(8, 999, 1, type: InvestmentTransactionType.Sell), 1000, 1),
+                Priced(Trade(9, 1, 1, type: InvestmentTransactionType.Sell), 1, 10, fee: 200));
             await context.SaveChangesAsync(ct);
             movers = await new InvestmentTransactionRepository(context).GetTopMoversByUser(1, query, 2, ct);
             expected = [(2, 100, 100), (1, 19, 19), (4, -50, -50), (3, -6, -6), (7, 3, 3)];

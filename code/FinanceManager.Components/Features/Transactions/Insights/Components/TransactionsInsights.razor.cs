@@ -14,8 +14,8 @@ namespace FinanceManager.Components.Features.Transactions.Insights.Components;
 /// <summary>
 /// Hosts the Transactions page's insight cards and loads the Range change and Top movers for the page's active query. Each paints its
 /// last snapshot for the same selection, then always refreshes (docs/architecture/concepts/ui-snapshots.md); each reloads when the selection
-/// changes and after any add, edit, delete or import. Their state lives here because switching between the column and the drawer renders
-/// the cards anew.
+/// changes and after any add, edit, delete or import. Top movers snapshots must also be newer than the latest transaction change.
+/// State lives here because switching between the column and the drawer renders the cards anew.
 /// </summary>
 public partial class TransactionsInsights : ComponentBase, IDisposable
 {
@@ -50,6 +50,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
     [Inject] public required TransactionLogHttpClient TransactionLogHttpClient { get; set; }
     [Inject] public required ISnapshotRefreshCoordinator SnapshotRefreshCoordinator { get; set; }
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
+    [Inject] public required TransactionsSnapshotStore TransactionsSnapshotStore { get; set; }
     [Inject] public required ILogger<TransactionsInsights> Logger { get; set; }
 
     protected override void OnInitialized() => TransactionDataSynchronizationService.TransactionsChanged += OnTransactionsChanged;
@@ -69,7 +70,8 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             _loadedScope = scope;
             refreshes.Add(RefreshRangeChangeAsync());
         }
-        // The scope keeps whole days, so the exact range is part of what the Top movers were ranked for: a later end on the same day reloads them.
+        // Stored snapshots match by day so a preset ending at "now" can paint on a later visit.
+        // Changes to the exact range still fetch new movers while the page is open.
         var topMovers = (userId, scope, query.Start, query.End);
         if (_loadedTopMovers != topMovers)
         {
@@ -124,16 +126,23 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
     {
         if (_disposed || _loadedTopMovers is not (int userId, string scope, _, _) || Query is not TransactionLogQuery query) return;
         _topMoversFailed = false;
+        // Claimed before the change marker is read, so a refresh started later still wins however the reads interleave.
+        var version = _topMoversGate.Claim();
+        // The stored movers show the data as of their request's start, so a change made since, in any tab, may be missing from them.
+        var startedAtUtc = DateTime.UtcNow;
+        var changedAtUtc = await TransactionsSnapshotStore.GetLastChangeAsync(userId);
 
         var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<TopMoversSnapshot, TransactionTopMoversDto>
         {
-            Key = $"transactions-top-movers:v1:{userId}",
+            // v2 stores the request start time and unpriced trade count.
+            Key = $"transactions-top-movers:v2:{userId}",
             Gate = _topMoversGate,
-            // One stored entry per owner, painted only for the same selection and only while the card shows nothing: after an edit the
-            // stored entry is older than the movers already on screen.
-            ToModel = snapshot => _topMovers is null && snapshot.UserId == userId && snapshot.Scope == scope ? snapshot.Movers : null,
+            ClaimedVersion = version,
+            // Paint only into an empty card for the matching scope, if no transaction changed since the snapshot request started.
+            ToModel = snapshot => _topMovers is null && snapshot.UserId == userId && snapshot.Scope == scope
+                && !(changedAtUtc is DateTime changedAt && snapshot.FetchedAtUtc <= changedAt) ? snapshot.Movers : null,
             FetchAsync = () => TransactionLogHttpClient.GetTopMovers(userId, query),
-            ToSnapshot = movers => new TopMoversSnapshot { UserId = userId, Scope = scope, Movers = movers },
+            ToSnapshot = movers => new TopMoversSnapshot { UserId = userId, Scope = scope, Movers = movers, FetchedAtUtc = startedAtUtc },
             OnSnapshotPainted = ShowTopMovers,
             OnSnapshotMissing = () => _topMovers is null ? ShowTopMovers(null) : Task.CompletedTask,
             OnRefreshed = ShowTopMovers,

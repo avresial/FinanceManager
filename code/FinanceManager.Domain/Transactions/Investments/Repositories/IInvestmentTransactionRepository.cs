@@ -20,6 +20,7 @@ public interface IInvestmentTransactionRepository
     /// Top movers candidates: per currency, the <paramref name="take"/> largest inflows and the <paramref name="take"/> largest outflows by
     /// value among every entry <see cref="GetHistoryByUser"/> would list for the same filters, however many pages that is. The boundary, <c>Take</c> and
     /// <c>IncludeDetails</c> of the query are ignored. The amount and value are the cash impact in the trade currency; the title is the ticker, the detail Buy or Sell.
+    /// Inflows are sales and outflows purchases. Trades with no unit price are left out: <see cref="GetRangeTotalsByUser"/> counts them.
     /// </summary>
     Task<IReadOnlyList<OwnerMover>> GetTopMoversByUser(long userId, OwnerHistoryQuery query, int take, CancellationToken ct = default);
 

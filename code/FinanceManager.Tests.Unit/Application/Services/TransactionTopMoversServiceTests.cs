@@ -40,6 +40,7 @@ public class TransactionTopMoversServiceTests
         _currencies.Setup(r => r.GetCurrency(DefaultCurrency.USD.Id, It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.USD);
         _currencies.Setup(r => r.GetCurrencies(It.IsAny<CancellationToken>()))
             .Returns(() => new[] { DefaultCurrency.PLN, DefaultCurrency.USD, _eur }.ToAsyncEnumerable());
+        _trades.Setup(r => r.GetRangeTotalsByUser(_userId, It.IsAny<OwnerHistoryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
     }
 
     private TransactionTopMoversService Service =>
@@ -160,6 +161,36 @@ public class TransactionTopMoversServiceTests
         Assert.Equal([1L], movers.Inflows.Select(m => m.EntryId));
         _exchange.Verify(e => e.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(),
             now.AddDays(-TransactionTopMoversService.RateLookBackDays), now, ct), Times.Once);
+    }
+
+    [Fact]
+    public async Task ARangeEndingInTheFirstWeekOfYearOne_LooksForRatesFromItsStart()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var end = new DateTime(1, 1, 3, 0, 0, 0, DateTimeKind.Utc);
+        OnlyCash(ct, [Mover(1, "USD", 10m)]);
+        Rate(DefaultCurrency.USD, [(end, 4m)]);
+
+        var movers = await Service.GetTopMovers(_userId, new TransactionLogQuery(DateTime.MinValue, end, Kinds: [TransactionKind.Cash]), ct);
+
+        Assert.Equal([1L], movers.Inflows.Select(m => m.EntryId));
+        _exchange.Verify(e => e.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), DateTime.MinValue, end, ct), Times.Once);
+    }
+
+    [Fact]
+    public async Task CountsTheTradesLeftOutForHavingNoPrice()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var query = new TransactionLogQuery(_start, _end, Kinds: [TransactionKind.Investment]);
+        _trades.Setup(r => r.GetTopMoversByUser(_userId, It.IsAny<OwnerHistoryQuery>(), TransactionTopMoversService.Take, ct))
+            .ReturnsAsync([new(1, _start.AddDays(1), "PLN", -1002m, -1002m, "CSPX", "Buy")]);
+        _trades.Setup(r => r.GetRangeTotalsByUser(_userId, TransactionLogService.BuildHistoryQuery(query), ct))
+            .ReturnsAsync([new("PLN", -1004m, 2, 1), new("USD", -2m, 2, 2)]);
+
+        var movers = await Service.GetTopMovers(_userId, query, ct);
+
+        Assert.Equal([1L], movers.Outflows.Select(m => m.EntryId));
+        Assert.Equal(3, movers.UnpricedTrades);
     }
 
     [Fact]

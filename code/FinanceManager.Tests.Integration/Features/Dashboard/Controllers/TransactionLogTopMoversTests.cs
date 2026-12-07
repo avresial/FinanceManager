@@ -110,6 +110,42 @@ public class TransactionLogTopMoversTests(OptionsProvider optionsProvider) : Con
     }
 
     [Fact]
+    public async Task ExcludesAndCountsUnpricedTrades()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+        _database!.Context.InvestmentTransactions.AddRange(
+            Trade(3, InvestmentTransactionType.Buy, quantity: 10, unitPrice: 0, fee: 2),
+            Trade(4, InvestmentTransactionType.Sell, quantity: 10, unitPrice: 0, fee: 2));
+        await _database.Context.SaveChangesAsync(ct);
+
+        var trades = await TopMovers().GetTopMovers(_owner, new(_day, _day.AddDays(2), Kinds: [TransactionKind.Investment]), ct);
+
+        Assert.Empty(trades!.Inflows);
+        Assert.Equal([1L], trades.Outflows.Select(m => m.EntryId));
+        Assert.Equal(2, trades.UnpricedTrades);
+    }
+
+    [Fact]
+    public async Task InFilterOmitsSalesWithNegativeCashImpactFromOutflows()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+        _database!.Context.InvestmentTransactions.AddRange(
+            Trade(3, InvestmentTransactionType.Sell, quantity: 10, unitPrice: 0, fee: 2),
+            Trade(4, InvestmentTransactionType.Sell, quantity: 1, unitPrice: 1, fee: 3),
+            Trade(5, InvestmentTransactionType.Sell, quantity: 10, unitPrice: 5, fee: 2));
+        await _database.Context.SaveChangesAsync(ct);
+
+        var sales = await TopMovers().GetTopMovers(_owner,
+            new(_day, _day.AddDays(2), Kinds: [TransactionKind.Investment], Direction: TransactionFlow.In), ct);
+
+        Assert.Equal([5L], sales!.Inflows.Select(m => m.EntryId));
+        Assert.Empty(sales.Outflows);
+        Assert.Equal(1, sales.UnpricedTrades);
+    }
+
+    [Fact]
     public async Task ForbidsAnotherOwner_AndRejectsInvalidQueries()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -191,6 +227,19 @@ public class TransactionLogTopMoversTests(OptionsProvider optionsProvider) : Con
         db.ChangeTracker.Clear();
         Authorize("owner", _owner, UserRole.User);
     }
+
+    private static InvestmentTransaction Trade(long id, InvestmentTransactionType type, decimal quantity, decimal unitPrice, decimal fee) => new()
+    {
+        EntryId = id,
+        UserId = _owner,
+        AssetListingId = 31,
+        TradeDate = DateOnly.FromDateTime(_day.AddDays(1)),
+        Type = type,
+        Quantity = quantity,
+        UnitPrice = unitPrice,
+        Fee = fee,
+        Currency = "USD"
+    };
 
     private static DividendPayment NewPayment(int owner, DateTime date, string currency, decimal amount) => new()
     {

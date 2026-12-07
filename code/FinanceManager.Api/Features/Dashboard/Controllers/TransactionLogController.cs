@@ -1,6 +1,5 @@
 using FinanceManager.Api.Features.Dashboard.Extensions;
 using FinanceManager.Api.Features.Dashboard.Models;
-using FinanceManager.Api.Shared.Helpers;
 using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
@@ -136,7 +135,8 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     /// <summary>
     /// The five largest inflows and outflows of the whole range for the same filters as <see cref="ItemsPage"/>, in native amounts (bonds in
     /// units). They are ranked by value in the owner's settings currency at one rate per currency, the latest on or before the range end;
-    /// currencies without a rate are left out and listed in <c>unrankedCurrencies</c>.
+    /// currencies without a rate are listed in <c>unrankedCurrencies</c> and trades without a price counted in <c>unpricedTrades</c>.
+    /// Both are excluded from the ranking.
     /// </summary>
     [HttpGet("TopMovers/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(TransactionTopMoversDto))]
@@ -147,14 +147,15 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         [FromQuery] TransactionLogFilterQuery filter,
         CancellationToken cancellationToken = default)
     {
-        if (userId == 0 || !ApiAuthenticationHelper.IsAuthenticatedUser(User, userId))
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
             return Forbid();
         if (BuildQuery(filter) is not TransactionLogQuery query)
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
 
-        var movers = await topMoversService.GetTopMovers(userId, query, cancellationToken);
+        var movers = await topMoversService.GetTopMovers(ownerId, query, cancellationToken);
         return Ok(new TransactionTopMoversDto(movers.Currency, [.. movers.Inflows.Select(ToDto)], [.. movers.Outflows.Select(ToDto)],
-            [.. movers.UnrankedCurrencies]));
+            [.. movers.UnrankedCurrencies],
+            movers.UnpricedTrades));
     }
 
     private static TransactionMoverDto ToDto(TransactionMover mover) =>

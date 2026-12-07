@@ -35,8 +35,13 @@ public class TransactionTopMoversService(ICashTransactionReader cash, IBondTrans
             candidates.AddRange((await cash.GetTopMovers(userId, filter, Take, cancellationToken)).Select(m => (TransactionKind.Cash, m)));
         if (TransactionLogService.IncludesKind(query, TransactionKind.Bond))
             candidates.AddRange((await bonds.GetTopMovers(userId, filter, Take, cancellationToken)).Select(m => (TransactionKind.Bond, m)));
+        var unpricedTrades = 0;
         if (TransactionLogService.IncludesKind(query, TransactionKind.Investment))
+        {
             candidates.AddRange((await investments.GetTopMoversByUser(userId, filter, Take, cancellationToken)).Select(m => (TransactionKind.Investment, m)));
+            // The reader leaves out trades with no price; the card says how many, as the Range change card flags them.
+            unpricedTrades = (await investments.GetRangeTotalsByUser(userId, filter, cancellationToken)).Sum(total => total.UnpricedCount);
+        }
         if (TransactionLogService.IncludesKind(query, TransactionKind.Dividend))
             candidates.AddRange((await dividends.GetTopMovers(userId, filter, Take, cancellationToken)).Select(m => (TransactionKind.Dividend, m)));
 
@@ -57,7 +62,8 @@ public class TransactionTopMoversService(ICashTransactionReader cash, IBondTrans
         return new(target.ShortName.ToUpperInvariant(),
             [.. inflows.Select(r => ToMover(r.Kind, r.Mover))],
             [.. outflows.Select(r => ToMover(r.Kind, r.Mover))],
-            [.. rates.Where(rate => rate.Value is null).Select(rate => rate.Key).Order(StringComparer.Ordinal)]);
+            [.. rates.Where(rate => rate.Value is null).Select(rate => rate.Key).Order(StringComparer.Ordinal)],
+            unpricedTrades);
     }
 
     private static TransactionMover ToMover(TransactionKind kind, OwnerMover mover) =>
@@ -104,7 +110,9 @@ public class TransactionTopMoversService(ICashTransactionReader cash, IBondTrans
 
     private async Task<decimal?> LatestRate(Currency from, Currency target, DateTime end, CancellationToken ct)
     {
-        var window = await exchange.GetExchangeRateAsync(from, target, end.AddDays(-RateLookBackDays), end, ct);
+        // A range ending in the first week of year 1 has no earlier days to look back to.
+        var start = end - DateTime.MinValue < TimeSpan.FromDays(RateLookBackDays) ? DateTime.MinValue : end.AddDays(-RateLookBackDays);
+        var window = await exchange.GetExchangeRateAsync(from, target, start, end, ct);
         return window.Where(day => day.Value is > 0m).OrderBy(day => day.Date).Select(day => day.Value).LastOrDefault();
     }
 }

@@ -33,5 +33,8 @@ public sealed class TopMoversPresentationTests
         Assert.Null(TopMoversPresentation.UnrankedNote([]));
         Assert.Equal("USD entries not ranked: no exchange rate.", TopMoversPresentation.UnrankedNote(["USD"]));
         Assert.Equal("EUR, USD entries not ranked: no exchange rate.", TopMoversPresentation.UnrankedNote(["EUR", "USD"]));
+        Assert.Null(TopMoversPresentation.UnpricedNote(0));
+        Assert.Equal("1 trade not ranked: no price.", TopMoversPresentation.UnpricedNote(1));
+        Assert.Equal("1,200 trades not ranked: no price.", TopMoversPresentation.UnpricedNote(1200));
     }
 }

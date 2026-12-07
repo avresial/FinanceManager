@@ -262,6 +262,23 @@ public class SnapshotRefreshCoordinatorTests
     }
 
     [Fact]
+    public async Task RunAsync_SupersededRunThatFails_ReportsSupersededNotFailed()
+    {
+        // The older run painted a snapshot; a failure reported as its own would let the caller clear a newer run's error state.
+        GivenStoredSnapshot("cached");
+        var gate = new RefreshVersionGate();
+        var fetchGate = new TaskCompletionSource<TestModel?>();
+
+        var run = CreateCoordinator().RunAsync(Request(fetchAsync: () => fetchGate.Task, gate: gate));
+
+        gate.Claim();
+        fetchGate.SetException(new HttpRequestException("boom"));
+        var result = await run;
+
+        Assert.Equal(SnapshotRefreshOutcome.Superseded, result.Outcome);
+    }
+
+    [Fact]
     public async Task RunAsync_CancelledSnapshotRead_DoesNotEvictSnapshot()
     {
         // Cancellation says nothing about whether the stored snapshot is usable, so it must survive.
