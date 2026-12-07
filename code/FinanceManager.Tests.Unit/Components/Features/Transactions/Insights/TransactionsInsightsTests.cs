@@ -506,6 +506,32 @@ public sealed class TransactionsInsightsTests
     }
 
     [Fact]
+    public async Task TopMovers_AnEarlierRunFinishingItsSnapshotWriteLate_KeepsTheNewerSelectionsRetry()
+    {
+        var calls = 0;
+        var backend = new Backend(_ => Ok([]), movers: _ => ++calls == 1
+            ? Movers(new("PLN", [new(TransactionKindDto.Cash, 1, _end, "First", null, 10m, "PLN")], [], []))
+            : Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var releaseWrite = new TaskCompletionSource();
+        backend.Snapshots.BeforeWrite = key => key == "transactions-top-movers:v2:7" ? releaseWrite.Task : Task.CompletedTask;
+        await using var context = CreateContext(backend);
+
+        // The first selection paints its movers, then pauses in the coordinator's snapshot write.
+        var cut = Render(context, isMobile: false);
+        cut.WaitForAssertion(() => Assert.StartsWith("01 | First |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+
+        // Another selection fails with nothing stored, so the card offers Retry.
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Start = _start.AddDays(-1) }));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='top-movers-error']")));
+
+        // The first run's write then completes; it must not clear the newer selection's Retry.
+        releaseWrite.SetResult();
+        cut.WaitForAssertion(() => Assert.True(backend.Snapshots.Stored.ContainsKey("transactions-top-movers:v2:7")));
+        await cut.InvokeAsync(() => { });
+        Assert.NotNull(cut.Find("[data-testid='top-movers-error']"));
+    }
+
+    [Fact]
     public async Task TopMovers_UnpricedTradesLeftOut_AreNotedAndEmptyListsSayNothingWasRanked()
     {
         var backend = new Backend(_ => Ok([]), movers: _ => Movers(new("PLN", [], [], [], UnpricedTrades: 2)));
@@ -682,10 +708,13 @@ public sealed class TransactionsInsightsTests
             return Task.FromResult(snapshot);
         }
 
-        public Task SetAsync<T>(string key, T snapshot) where T : SnapshotBase
+        // Lets a test hold a snapshot write open, as a slow localStorage write would.
+        public Func<string, Task>? BeforeWrite { get; set; }
+
+        public async Task SetAsync<T>(string key, T snapshot) where T : SnapshotBase
         {
+            if (BeforeWrite is not null) await BeforeWrite(key);
             Stored[key] = snapshot;
-            return Task.CompletedTask;
         }
 
         public Task RemoveAsync(string key)

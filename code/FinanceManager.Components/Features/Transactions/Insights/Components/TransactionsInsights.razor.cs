@@ -97,6 +97,9 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
     private async Task RefreshRangeChangeAsync()
     {
         if (_disposed || _loadedUserId is not int userId || _loadedScope is not string scope || Query is not TransactionLogQuery query) return;
+        // The coordinator awaits its snapshot write after OnRefreshed, so a newer refresh can start and fail meanwhile; the
+        // version claimed here lets this run see that once RunAsync returns and leave the newer run's Retry alone.
+        var version = _rangeChangeGate.Claim();
         _rangeChangeFailed = false;
 
         var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<RangeChangeSnapshot, RangeChangeModel>
@@ -104,6 +107,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             // v2 retires v1 snapshots saved before RangeChangeLine carried UnpricedCount and before ScopeOf used the query JSON shape.
             Key = $"transactions-range-change:v2:{userId}",
             Gate = _rangeChangeGate,
+            ClaimedVersion = version,
             // One stored entry per owner; a snapshot of another selection would show the wrong totals, so it is not painted.
             ToModel = snapshot => snapshot.UserId == userId && snapshot.Scope == scope ? new RangeChangeModel(snapshot.Scope, snapshot.Lines) : null,
             FetchAsync = async () => await TransactionLogHttpClient.GetRangeChange(userId, query) is List<TransactionRangeChangeDto> lines
@@ -114,7 +118,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             OnSnapshotMissing = () => ShowRangeChange(null),
             OnRefreshed = ShowRangeChange,
         });
-        if (_disposed || result.Outcome == SnapshotRefreshOutcome.Superseded) return;
+        if (_disposed || !_rangeChangeGate.IsCurrent(version)) return;
 
         // With nothing painted, a failed or bodiless response leaves the card with nothing to show but Retry.
         _rangeChangeFailed = result.Model is null;
@@ -125,6 +129,8 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
     private async Task RefreshTopMoversAsync()
     {
         if (_disposed || _loadedTopMovers is not (int userId, string scope, _, _) || Query is not TransactionLogQuery query) return;
+        // See RefreshRangeChangeAsync: a run that finishes its snapshot write after a newer run started must not touch its state.
+        var version = _topMoversGate.Claim();
         _topMoversFailed = false;
         // The stored movers show the data as of their request's start, so a change made since, in any tab, may be missing from them.
         var startedAtUtc = DateTime.UtcNow;
@@ -134,6 +140,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             // v2 stores the request start time and unpriced trade count.
             Key = $"transactions-top-movers:v2:{userId}",
             Gate = _topMoversGate,
+            ClaimedVersion = version,
             ToModel = snapshot => _topMovers is null && snapshot.UserId == userId && snapshot.Scope == scope ? snapshot.Movers : null,
             // Read the shared marker after retrieving the snapshot to catch changes published while the snapshot was loading.
             CanPaintSnapshotAsync = async snapshot => await TransactionsSnapshotStore.GetLastChangeAsync(userId) is not DateTime changedAt
@@ -144,7 +151,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             OnSnapshotMissing = () => _topMovers is null ? ShowTopMovers(null) : Task.CompletedTask,
             OnRefreshed = ShowTopMovers,
         });
-        if (_disposed || result.Outcome == SnapshotRefreshOutcome.Superseded) return;
+        if (_disposed || !_topMoversGate.IsCurrent(version)) return;
 
         // With nothing on screen, a failed or bodiless response leaves the card with nothing to show but Retry.
         _topMoversFailed = result.Model is null;
