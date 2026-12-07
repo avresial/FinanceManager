@@ -103,6 +103,71 @@ public class CurrencyImportJobTrackerTests
         Assert.Equal(AsyncImportJobState.WaitingForResolution, tracker.Status!.Status);
     }
 
+    [Theory]
+    [InlineData(null, "Import completed with 1 failed entry.")]
+    [InlineData("Save failed.", "Save failed.")]
+    public async Task PendingReload_ReportsErrorsFromTheCompletedStatus(string? serverError, string expected)
+    {
+        var jobId = Guid.NewGuid();
+        var completed = Status(jobId, AsyncImportJobState.Completed, isCompleted: true) with
+        {
+            Failed = 1,
+            Errors = serverError is null ? [] : [serverError]
+        };
+        await using var tracker = CreateTracker(jobId, new StatusHandler(request => Task.FromResult(
+            request == 1 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : JsonStatus(completed))));
+        var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tracker.Changed += () => applied.TrySetResult();
+
+        await tracker.ReloadAfterFailedResolveAsync();
+        await applied.Task.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, tracker.Error);
+    }
+
+    [Fact]
+    public async Task MarkResolved_DiscardsAnOlderPendingReloadResponse_AndPollingContinues()
+    {
+        var jobId = Guid.NewGuid();
+        var reopened = Status(jobId, AsyncImportJobState.WaitingForResolution, isCompleted: false, Conflict("a"));
+        var resolved = Status(jobId, AsyncImportJobState.Completed, isCompleted: true, Conflict("a") with { IsResolved = true });
+        var reloadResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var tracker = CreateTracker(jobId, new StatusHandler(request =>
+            request == 1 ? reloadResponse.Task : Task.FromResult(JsonStatus(resolved))));
+        tracker.Receive(reopened);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tracker.Changed += () =>
+        {
+            if (tracker.Status?.IsCompleted == true)
+                completed.TrySetResult();
+        };
+
+        var reload = tracker.ReloadAfterFailedResolveAsync();
+        tracker.MarkResolved(["a"]);
+        reloadResponse.SetResult(JsonStatus(reopened));
+        await reload;
+
+        Assert.True(Assert.Single(tracker.Conflicts).IsResolved);
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task ReloadAfterDispose_DoesNotRequestStatus()
+    {
+        var requests = 0;
+        var jobId = Guid.NewGuid();
+        var tracker = CreateTracker(jobId, new StatusHandler(_ =>
+        {
+            requests++;
+            return Task.FromResult(JsonStatus(Status(jobId, AsyncImportJobState.Completed, isCompleted: true)));
+        }));
+        await tracker.DisposeAsync();
+
+        await tracker.ReloadAfterFailedResolveAsync();
+
+        Assert.Equal(0, requests);
+    }
+
     private static CurrencyImportJobTracker CreateTracker(Guid jobId, StatusHandler handler) => new(
         new CashTransactionsHttpClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") }),
         new TestNavigationManager(), Mock.Of<ILoginService>(), NullLogger<CurrencyImportJobTracker>.Instance)

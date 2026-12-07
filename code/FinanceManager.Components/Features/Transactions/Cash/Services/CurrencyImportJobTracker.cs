@@ -53,6 +53,11 @@ public sealed class CurrencyImportJobTracker(
     public void MarkResolved(IReadOnlyCollection<string> conflictIds)
     {
         if (conflictIds.Count == 0) return;
+        if (_serverResolutionPending)
+        {
+            _statusGeneration++;
+            if (_polling is null) StartPolling();
+        }
         Conflicts = Conflicts.Select(x => conflictIds.Contains(x.ConflictId) ? x with { IsResolved = true } : x).ToList();
         if (Status is not null)
         {
@@ -81,6 +86,7 @@ public sealed class CurrencyImportJobTracker(
         if (JobId != status.JobId) return false;
         Status = status;
         Conflicts = MergeConflicts(Conflicts, status.Conflicts, takeServerResolution: true);
+        ApplyErrors(status);
         return true;
     }
 
@@ -94,10 +100,15 @@ public sealed class CurrencyImportJobTracker(
         if (JobId != status.JobId || Status is not null && status.ProcessedEntries < Status.ProcessedEntries) return false;
         Status = status;
         Conflicts = MergeConflicts(Conflicts, status.Conflicts);
+        ApplyErrors(status);
+        return true;
+    }
+
+    private void ApplyErrors(CurrencyImportJobStatusDto status)
+    {
         if (status.IsCompleted && status.Failed > 0)
             Error = $"Import completed with {status.Failed} failed entr{(status.Failed == 1 ? "y" : "ies")}.";
         if (status.Errors.Count > 0) Error = status.Errors.LastOrDefault();
-        return true;
     }
 
     // Polls keep a conflict the client already resolved hidden, so a status read before the decision landed cannot bring it back;
@@ -130,6 +141,8 @@ public sealed class CurrencyImportJobTracker(
 
     private void StartPolling()
     {
+        if (JobId is null) return;
+
         _polling = new CancellationTokenSource();
         _ = PollAsync(_polling.Token);
     }
@@ -186,5 +199,9 @@ public sealed class CurrencyImportJobTracker(
         _hub = null;
     }
 
-    public async ValueTask DisposeAsync() => await StopAsync();
+    public async ValueTask DisposeAsync()
+    {
+        JobId = null;
+        await StopAsync();
+    }
 }

@@ -208,8 +208,8 @@
                                 JobId="jobId"
                                 CurrencyCode="@_startedImport.CurrencyCode"
                                 OnConflictsResolved="OnConflictsResolved"
-                                ShowSubmitError="_showConflictSubmitError"
-                                OnResolveFailed="OnResolveFailed"
+                                ShowSubmitError="@(_failedJobId == jobId)"
+                                OnResolveFailed="() => OnResolveFailed(jobId)"
                                 OnResolutionChanged="StateHasChanged" />
                         }
                         else if (ShowImportCompletedMessage)
