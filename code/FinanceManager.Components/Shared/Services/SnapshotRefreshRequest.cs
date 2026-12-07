@@ -28,6 +28,11 @@ public sealed class SnapshotRefreshRequest<TSnapshot, TModel>
     public required Func<TSnapshot, TModel?> ToModel { get; init; }
 
     /// <summary>
+    /// Optionally checks whether a matching snapshot is still usable after it has been read.
+    /// </summary>
+    public Func<TSnapshot, Task<bool>>? CanPaintSnapshotAsync { get; init; }
+
+    /// <summary>
     /// Requests fresh data and maps it to the rendered model. Always invoked, snapshot or not.
     /// Throw to report a failure. Return <c>null</c> only when no usable response came back — that
     /// is treated as a soft failure, leaving a painted snapshot on screen.

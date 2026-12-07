@@ -19,6 +19,6 @@ public enum SnapshotRefreshOutcome
     /// <summary>The fresh request succeeded but produced nothing to render.</summary>
     Empty,
 
-    /// <summary>A newer run claimed the version gate while this one was in flight; it committed nothing.</summary>
+    /// <summary>A newer run claimed the version gate while this one was in flight, whether its request succeeded or threw; it committed nothing.</summary>
     Superseded,
 }

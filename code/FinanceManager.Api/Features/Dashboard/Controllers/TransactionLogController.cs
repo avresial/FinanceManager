@@ -18,7 +18,7 @@ namespace FinanceManager.Api.Features.Dashboard.Controllers;
 [ApiController]
 [Tags("Financial Analysis")]
 public class TransactionLogController(ITransactionLogService transactionLogService,
-    InvestmentTransactionPriceRecoveryService priceRecoveryService) : ControllerBase
+    InvestmentTransactionPriceRecoveryService priceRecoveryService, ITransactionTopMoversService topMoversService) : ControllerBase
 {
     private const int _maxCurrencies = 100;
     private const int _maxLabels = TransactionLogQuery.MaxLabels;
@@ -131,6 +131,35 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         var lines = await transactionLogService.GetRangeChange(ownerId, query, cancellationToken);
         return Ok(lines.Select(line => new TransactionRangeChangeDto((TransactionKindDto)line.Kind, line.Currency, line.Net, line.Count, line.UnpricedCount)).ToList());
     }
+
+    /// <summary>
+    /// The five largest inflows and outflows of the whole range for the same filters as <see cref="ItemsPage"/>, in native amounts (bonds in
+    /// units). They are ranked by value in the owner's settings currency at one rate per currency, the latest on or before the range end;
+    /// currencies without a rate are listed in <c>unrankedCurrencies</c> and trades without a price counted in <c>unpricedTrades</c>.
+    /// Both are excluded from the ranking.
+    /// </summary>
+    [HttpGet("TopMovers/{userId:int}")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(TransactionTopMoversDto))]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> TopMovers(int userId,
+        [FromQuery] TransactionLogFilterQuery filter,
+        CancellationToken cancellationToken = default)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
+            return Forbid();
+        if (BuildQuery(filter) is not TransactionLogQuery query)
+            return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
+
+        var movers = await topMoversService.GetTopMovers(ownerId, query, cancellationToken);
+        return Ok(new TransactionTopMoversDto(movers.Currency, [.. movers.Inflows.Select(ToDto)], [.. movers.Outflows.Select(ToDto)],
+            [.. movers.UnrankedCurrencies],
+            movers.UnpricedTrades));
+    }
+
+    private static TransactionMoverDto ToDto(TransactionMover mover) =>
+        new((TransactionKindDto)mover.Kind, mover.EntryId, mover.Date, mover.Title, mover.Detail, mover.Amount, mover.Currency);
 
     // Records every problem in ModelState and returns null when the query is invalid.
     private TransactionLogQuery? BuildQuery(TransactionLogFilterQuery filter, int pageSize = 25,

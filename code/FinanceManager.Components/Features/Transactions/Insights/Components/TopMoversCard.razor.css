@@ -1,0 +1,26 @@
+.fm-top-movers-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.fm-top-movers-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.fm-top-movers-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+::deep .fm-top-movers-amount {
+    margin-left: auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+    text-align: right;
+}

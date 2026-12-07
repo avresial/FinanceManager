@@ -35,5 +35,6 @@ else
         {
             <AssetAppreciationCard UserId="userId" Kind="Query.Kinds[0]" End="Query.End" Currencies="Query.Currencies" />
         }
+        <TopMoversCard Model="_topMovers" HasError="_topMoversFailed" OnRetry="RefreshTopMoversAsync" />
     </MudStack>;
 }

@@ -43,6 +43,16 @@ public class TransactionLogHttpClient(HttpClient httpClient)
     internal static string BuildRangeChangeEndpoint(int userId, TransactionLogQuery query) =>
         AppendFilters($"api/TransactionLog/RangeChange/{userId}?start={FormatDate(query.Start)}&end={FormatDate(query.End)}", query);
 
+    /// <summary>
+    /// The five largest inflows and outflows of the whole range for the query's filters (its page size and cursor are ignored), ranked in
+    /// the owner's settings currency. Throws on a failed request; null only when the response had no body.
+    /// </summary>
+    public async Task<TransactionTopMoversDto?> GetTopMovers(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<TransactionTopMoversDto>(BuildTopMoversEndpoint(userId, query), cancellationToken);
+
+    internal static string BuildTopMoversEndpoint(int userId, TransactionLogQuery query) =>
+        AppendFilters($"api/TransactionLog/TopMovers/{userId}?start={FormatDate(query.Start)}&end={FormatDate(query.End)}", query);
+
     internal static TransactionHistoryPage ToHistoryPage(TransactionLogItemsPageDto page)
     {
         var items = page.Items.Select<TransactionLogItemDto, TransactionHistoryItem>(item => item switch

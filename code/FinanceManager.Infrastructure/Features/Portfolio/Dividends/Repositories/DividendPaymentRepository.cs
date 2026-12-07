@@ -53,6 +53,27 @@ public class DividendPaymentRepository(AppDbContext context) : IDividendPaymentR
             .Select(g => new OwnerRangeTotal(g.Key, g.Sum(x => x.Amount), g.Count())).ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<OwnerMover>> GetTopMovers(int userId, OwnerHistoryQuery query, int take, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        if (HistoryPayments(userId, query with { Boundary = null }) is not IQueryable<DividendPayment> payments) return [];
+        // The caller converts each currency at one rate, which keeps its order, so only a currency's own largest payments can make the cut.
+        var currencies = await payments.Select(x => x.Currency).Distinct().ToListAsync(ct);
+        List<OwnerMover> movers = [];
+        foreach (var currency in currencies)
+        {
+            var picked = await payments.Where(x => x.Currency == currency && x.Amount > 0)
+                .OrderByDescending(x => x.Amount).ThenByDescending(x => x.PaymentDate).ThenByDescending(x => x.Id).Take(take)
+                .Select(x => new { x.Id, x.PaymentDate, x.Currency, x.Amount, HoldingName = x.AssetListing.Asset.Name, x.AssetListing.Ticker })
+                .ToListAsync(ct);
+            // The feed places a payment at UTC midnight of its payment date.
+            movers.AddRange(picked.Select(x => new OwnerMover(x.Id, x.PaymentDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), x.Currency,
+                x.Amount, x.Amount, string.IsNullOrWhiteSpace(x.HoldingName) ? x.Ticker : x.HoldingName, null)));
+        }
+        return movers;
+    }
+
     // Shared filter path for GetHistory and GetRangeTotals. Return null for any filter a dividend can never match
     // (such as an empty date window, outflow-only, or labels) so both callers skip the query together.
     private IQueryable<DividendPayment>? HistoryPayments(int userId, OwnerHistoryQuery query)

@@ -14,6 +14,13 @@ public interface ICashTransactionReader
     Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
 
     /// <summary>
+    /// Top movers candidates: per currency, the <paramref name="take"/> largest inflows and the <paramref name="take"/> largest outflows by
+    /// value among every entry <see cref="GetHistory"/> would list for the same filters, however many pages that is. The boundary, <c>Take</c> and
+    /// <c>IncludeDetails</c> of the query are ignored. The value is the amount; the title is the description or counterparty, the detail the first label.
+    /// </summary>
+    Task<IReadOnlyList<OwnerMover>> GetTopMovers(int userId, OwnerHistoryQuery query, int take, CancellationToken ct = default);
+
+    /// <summary>
     /// The owner's entries with exactly these ids, linked to an account or not, with their labels, newest first (posting date, then entry id, descending).
     /// Ids that are missing or belong to someone else are skipped; duplicates count once.
     /// </summary>
