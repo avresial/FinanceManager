@@ -3,6 +3,7 @@
 @using FinanceManager.Components.Features.Portfolio.Components
 @using FinanceManager.Components.Features.Transactions.Components
 @using FinanceManager.Components.Features.Transactions.Insights.Components
+@using FinanceManager.Domain.Dashboard.Dtos
 
 <PageTitle>Transactions</PageTitle>
 
@@ -21,6 +22,12 @@
                            CustomDateRange="@_customRange" CustomDateRangeChanged="OnCustomRangeChanged"
                            SearchText="@_search" SearchTextChanged="OnSearchChanged"
                            Currencies="_currencies" Labels="_labels" Filter="_filter" FilterChanged="OnFilterChanged" />
+
+    @if (_userId is int userId && (_filter.Kinds.Count == 0 || _filter.Kinds.Contains(TransactionKind.Cash)))
+    {
+        <TransactionCashBalanceHero UserId="userId" Start="_rangeStart" End="_rangeEnd"
+                                    Currencies="_filter.Currencies" IsMobile="_isMobile" />
+    }
 
     @if (_refreshFailed)
     {

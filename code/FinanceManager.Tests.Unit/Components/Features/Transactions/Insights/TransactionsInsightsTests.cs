@@ -698,7 +698,7 @@ public sealed class TransactionsInsightsTests
         }
     }
 
-    private sealed class SnapshotStore : ISnapshotService
+    internal sealed class SnapshotStore : ISnapshotService
     {
         public ConcurrentDictionary<string, SnapshotBase> Stored { get; } = [];
 
