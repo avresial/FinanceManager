@@ -1,3 +1,4 @@
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.Portfolio.Performance;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Assets.Entities;
@@ -7,6 +8,7 @@ using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.Shared;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Dtos;
 using FinanceManager.Domain.Transactions.Investments.Entities;
@@ -207,6 +209,145 @@ public class PortfolioReturnConsistencyTests
         Assert.Equal(0m, attribution.ReconciliationDifference);
     }
 
+    // One unit of 100 accrues 0.1 a day for 100 days and is worth 110 when the range opens, then it is redeemed on day 2.
+    [Theory]
+    [InlineData(-200, -100, 110)] // matured before the range: flat at 110
+    [InlineData(-100, 1000, 110.2)] // sold before maturity: still accruing
+    public async Task GetAsync_BooksABondRedemptionAtTheAccruedValueInAllThreeServices(int anchorOffset, int maturityOffset, double payout)
+    {
+        var proceeds = Math.Round((decimal)payout, 4);
+        var ledger = new InMemoryOwnerLedger()
+            .Add(5, _start.AddDays(anchorOffset), 1m)
+            .Add(5, _start.AddDays(2), -1m);
+        var fixture = CreateFixture(
+            [], openingQuantity: 0m, endingQuantity: 0m, prices: [(0, 1m)],
+            bonds: ledger, bondDetails: AccruingBond(_start.AddDays(maturityOffset)));
+
+        var timeWeighted = await fixture.TimeWeighted.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+        var moneyWeighted = await fixture.MoneyWeighted.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+        var attribution = await fixture.Attribution.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(TimeWeightedReturnStatus.Available, timeWeighted.Status);
+        Assert.Equal(proceeds / 110m - 1m, timeWeighted.TotalReturn!.Value, precision: 8);
+        Assert.Equal(MoneyWeightedReturnStatus.Available, moneyWeighted.Status);
+        Assert.InRange(
+            Math.Abs(EvaluateNpv([(_start, -110m), (_start.AddDays(2), proceeds)], _start, (double)moneyWeighted.AnnualizedReturn!.Value)),
+            0d,
+            0.0001d);
+        Assert.Equal(PortfolioReturnAttributionStatus.Available, attribution.Status);
+        Assert.Equal(-110m, attribution.TotalChange);
+        Assert.Equal(-proceeds, attribution.ExternalCashMovement);
+        Assert.Equal(proceeds - 110m, attribution.MarketEffect);
+    }
+
+    // Two units worth 110 each; one is redeemed and the other would restart at 100 (#1253), a false market loss of 10.
+    [Theory]
+    [InlineData(-200, -100)] // matured before the range
+    [InlineData(-100, 1000)] // sold before maturity
+    public async Task GetAsync_IsUnavailableWhenAPartialBondSaleLeavesUnitsThatLoseTheirAccrual(int anchorOffset, int maturityOffset)
+    {
+        var ledger = new InMemoryOwnerLedger()
+            .Add(5, _start.AddDays(anchorOffset), 2m)
+            .Add(5, _start.AddDays(2), -1m);
+        var fixture = CreateFixture(
+            [], openingQuantity: 0m, endingQuantity: 0m, prices: [(0, 1m)],
+            bonds: ledger, bondDetails: AccruingBond(_start.AddDays(maturityOffset)));
+
+        var timeWeighted = await fixture.TimeWeighted.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+        var moneyWeighted = await fixture.MoneyWeighted.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+        var attribution = await fixture.Attribution.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(TimeWeightedReturnStatus.Unavailable, timeWeighted.Status);
+        Assert.Equal(MoneyWeightedReturnStatus.Unavailable, moneyWeighted.Status);
+        Assert.Equal(PortfolioReturnAttributionStatus.Unavailable, attribution.Status);
+    }
+
+    [Fact]
+    public async Task GetAsync_PartialBondSaleAtTheUnitValue_StaysAvailable()
+    {
+        // Sold the day it was bought: nothing has accrued, so the kept unit is valued correctly.
+        var ledger = new InMemoryOwnerLedger()
+            .Add(5, _start.AddDays(2).AddHours(9), 2m)
+            .Add(5, _start.AddDays(2).AddHours(16), -1m);
+        var fixture = CreateFixture(
+            [], openingQuantity: 0m, endingQuantity: 0m, prices: [(0, 1m)],
+            bonds: ledger, bondDetails: AccruingBond(_start.AddDays(1000)));
+
+        var timeWeighted = await fixture.TimeWeighted.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(TimeWeightedReturnStatus.Available, timeWeighted.Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // a purchase later that day must not cover the earlier sale
+    public async Task GetAsync_IsUnavailableWhenMoreBondUnitsAreSoldThanWereHeld(bool boughtLaterThatDay)
+    {
+        var ledger = new InMemoryOwnerLedger()
+            .Add(5, _start.AddDays(-10), 1m)
+            .Add(5, _start.AddDays(2).AddHours(9), -2m);
+        if (boughtLaterThatDay) ledger.Add(5, _start.AddDays(2).AddHours(16), 1m);
+        var fixture = CreateFixture(
+            [], openingQuantity: 0m, endingQuantity: 0m, prices: [(0, 1m)],
+            bonds: ledger, bondDetails: AccruingBond(_start.AddDays(1000)));
+
+        var timeWeighted = await fixture.TimeWeighted.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+        var moneyWeighted = await fixture.MoneyWeighted.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+        var attribution = await fixture.Attribution.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(TimeWeightedReturnStatus.Unavailable, timeWeighted.Status);
+        Assert.Equal(MoneyWeightedReturnStatus.Unavailable, moneyWeighted.Status);
+        Assert.Equal(PortfolioReturnAttributionStatus.Unavailable, attribution.Status);
+    }
+
+    [Fact]
+    public async Task BondRedemption_IsTheSameCashFlowInAttributionAndTheDashboard()
+    {
+        var ledger = new InMemoryOwnerLedger()
+            .Add(5, _start.AddDays(-200), 1m)
+            .Add(5, _start.AddDays(2), -1m);
+        var bond = AccruingBond(_start.AddDays(-100));
+        var fixture = CreateFixture(
+            [], openingQuantity: 0m, endingQuantity: 0m, prices: [(0, 1m)], bonds: ledger, bondDetails: bond);
+        var bondDetailsRepository = new Mock<IBondDetailsRepository>();
+        bondDetailsRepository.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([bond]);
+        var balances = new BondBalanceService(ledger, new BondDashboardContext(bondDetailsRepository.Object), Mock.Of<ICurrencyExchangeService>());
+
+        var attribution = await fixture.Attribution.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+        var netCashFlow = await balances.GetNetCashFlow(_userId, DefaultCurrency.PLN, _start, _end);
+        var capital = await balances.GetCapital(_userId, DefaultCurrency.PLN, _start, _end);
+
+        Assert.Equal(-110m, attribution.ExternalCashMovement);
+        Assert.Equal(attribution.ExternalCashMovement, netCashFlow.Sum(x => x.Value));
+        // Capital still tracks principal.
+        var principal = capital.OrderBy(x => x.DateTime).Select(x => x.Value).ToList();
+        Assert.Equal(100m, principal[0]);
+        Assert.Equal(0m, principal[^1]);
+    }
+
+    private static BondDetails AccruingBond(DateTime maturity) => new(
+        "Bond",
+        "Issuer",
+        new DateOnly(2022, 1, 1),
+        DateOnly.FromDateTime(maturity),
+        [new BondCalculationMethod { DateOperator = DateOperator.UntilDate, DateValue = maturity.ToString("yyyy-MM-dd"), Rate = 0.365m }],
+        DefaultCurrency.PLN,
+        BondType.InflationBond,
+        100m)
+    { Id = 5 };
+
     private static IInvestmentTransactionRepository.UserCapitalFlowInput Flow(
         long id,
         DateTime date,
@@ -220,7 +361,9 @@ public class PortfolioReturnConsistencyTests
         decimal openingQuantity,
         decimal endingQuantity,
         (int Day, decimal Value)[] prices,
-        DateTime? end = null)
+        DateTime? end = null,
+        IBondTransactionReader? bonds = null,
+        BondDetails? bondDetails = null)
     {
         var rangeEnd = end ?? _end;
         var bondReader = new Mock<IBondTransactionReader>();
@@ -266,7 +409,7 @@ public class PortfolioReturnConsistencyTests
         bondDetailsRepository
             .Setup(repository => repository.GetByIdsAsync(
                 It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync(bondDetails is null ? [] : [bondDetails]);
         currencyExchange
             .Setup(service => service.GetExchangeRateAsync(
                 It.IsAny<Currency>(),
@@ -293,19 +436,19 @@ public class PortfolioReturnConsistencyTests
 
         return new Fixture(
             new PortfolioTimeWeightedReturnService(
-                bondReader.Object,
+                bonds ?? bondReader.Object,
                 transactionRepository.Object,
                 priceProvider.Object,
                 new BondDashboardContext(bondDetailsRepository.Object),
                 currencyExchange.Object),
             new PortfolioMoneyWeightedReturnService(
-                bondReader.Object,
+                bonds ?? bondReader.Object,
                 transactionRepository.Object,
                 priceProvider.Object,
                 new BondDashboardContext(bondDetailsRepository.Object),
                 currencyExchange.Object),
             new PortfolioReturnAttributionService(
-                bondReader.Object,
+                bonds ?? bondReader.Object,
                 transactionRepository.Object,
                 priceProvider.Object,
                 new BondDashboardContext(bondDetailsRepository.Object),
@@ -313,8 +456,9 @@ public class PortfolioReturnConsistencyTests
             transactionRepository);
     }
 
+    // Like the repository, a listing with no units is not a holding.
     private static IReadOnlyList<InvestmentHolding> Holdings(decimal quantity) =>
-        [new InvestmentHolding(_listingId, "TICK", "Exchange", AssetType.ETF, quantity)];
+        quantity == 0m ? [] : [new InvestmentHolding(_listingId, "TICK", "Exchange", AssetType.ETF, quantity)];
 
     private static double EvaluateNpv(
         IReadOnlyList<(DateTime Date, decimal Amount)> flows,

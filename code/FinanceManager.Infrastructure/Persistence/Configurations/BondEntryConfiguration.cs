@@ -20,7 +20,7 @@ public class BondEntryConfiguration : IEntityTypeConfiguration<BondEntry>
             .ValueGeneratedOnAdd();
 
         builder.Property(e => e.ValueChange)
-          .HasPrecision(18, 2);
+          .HasPrecision(18, BondEntry.UnitDecimalPlaces);
 
         builder.Property(e => e.Description).HasMaxLength(512).IsRequired();
 

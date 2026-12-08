@@ -15,7 +15,9 @@ namespace FinanceManager.Application.Portfolio.Performance;
 /// <summary>
 /// Builds daily portfolio valuation periods for the time-weighted return calculation. The current
 /// investment model represents external investment cash impact with Buy/Sell rows (the semantics
-/// established by #729); bond ValueChange rows provide the equivalent unit movement.
+/// established by #729); bond ValueChange rows provide the equivalent unit movement. Flows count at the
+/// start of their day, except bond withdrawals: they pay that day's accrued value, so they count at its
+/// end, which also keeps a full redemption measurable.
 /// </summary>
 public class PortfolioTimeWeightedReturnService(
     IBondTransactionReader bondTransactionReader,
@@ -55,7 +57,10 @@ public class PortfolioTimeWeightedReturnService(
             DateOnly.FromDateTime(endDate),
             cancellationToken);
 
-        var pendingFlows = BuildPendingFlows(transactionFlows, bonds.Range.Points, bonds.Details, startDate, endDate);
+        if (!bonds.TryGetWithdrawalProceeds(out var withdrawalProceeds))
+            return Result(null, TimeWeightedReturnStatus.Unavailable, startDate, endDate);
+
+        var pendingFlows = BuildPendingFlows(transactionFlows, bonds.Range.Points, bonds.Details, withdrawalProceeds, startDate, endDate);
         var ratesByCurrency = await PortfolioRates.LoadAsync(
             currencyExchangeService,
             pendingFlows.Select(flow => flow.Currency).Concat(bonds.Details.Values.Select(details => PortfolioRates.NormalizeCurrency(details.Currency.ShortName))),
@@ -63,7 +68,7 @@ public class PortfolioTimeWeightedReturnService(
             startDate,
             endDate,
             cancellationToken);
-        if (!TryConvertFlows(pendingFlows, currency, ratesByCurrency, out var externalFlowsByDate))
+        if (!TryConvertFlows(pendingFlows, currency, ratesByCurrency, out var externalFlowsByDate, out var bondWithdrawalsByDate))
             return Result(null, TimeWeightedReturnStatus.Unavailable, startDate, endDate);
 
         try
@@ -91,6 +96,7 @@ public class PortfolioTimeWeightedReturnService(
                 investmentValues,
                 bondValues,
                 externalFlowsByDate,
+                bondWithdrawalsByDate,
                 startDate,
                 endDate);
             return TimeWeightedReturnCalculator.Calculate(periods, startDate, endDate);
@@ -105,6 +111,7 @@ public class PortfolioTimeWeightedReturnService(
         PortfolioValuationSeries investmentValues,
         PortfolioValuationSeries bondValues,
         IReadOnlyDictionary<DateTime, decimal> externalFlowsByDate,
+        IReadOnlyDictionary<DateTime, decimal> bondWithdrawalsByDate,
         DateTime startDate,
         DateTime endDate)
     {
@@ -116,13 +123,14 @@ public class PortfolioTimeWeightedReturnService(
             var endingValue = investmentValues.Values.GetValueOrDefault(date)
                               + bondValues.Values.GetValueOrDefault(date);
             var externalFlow = externalFlowsByDate.GetValueOrDefault(date);
-            if (startingValue == 0m && externalFlow == 0m && endingValue == 0m)
+            var withdrawn = bondWithdrawalsByDate.GetValueOrDefault(date);
+            if (startingValue == 0m && externalFlow == 0m && endingValue + withdrawn == 0m)
             {
                 startingValue = endingValue;
                 continue;
             }
 
-            periods.Add(new(date, startingValue, externalFlow, endingValue));
+            periods.Add(new(date, startingValue, externalFlow, endingValue + withdrawn));
             startingValue = endingValue;
         }
 
@@ -133,6 +141,7 @@ public class PortfolioTimeWeightedReturnService(
         IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> transactionFlows,
         IReadOnlyList<OwnerLedgerPoint> bondPoints,
         IReadOnlyDictionary<int, BondDetails> bondDetails,
+        IReadOnlyDictionary<long, decimal> bondWithdrawalProceeds,
         DateTime startDate,
         DateTime endDate)
     {
@@ -171,11 +180,13 @@ public class PortfolioTimeWeightedReturnService(
             if (!bondDetails.TryGetValue(point.PartitionId, out var details))
                 throw new InvalidOperationException($"Bond valuation requires details for bond id {point.PartitionId}.");
 
+            var isWithdrawal = point.ValueChange < 0m;
             result.Add(new PendingFlow(
                 DateTime.SpecifyKind(date, DateTimeKind.Utc),
-                point.ValueChange * details.UnitValue,
+                isWithdrawal ? bondWithdrawalProceeds[point.EntryId] : point.ValueChange * details.UnitValue,
                 details.Currency.ShortName,
-                point.EntryId));
+                point.EntryId,
+                isWithdrawal));
         }
 
         return result;
@@ -185,18 +196,22 @@ public class PortfolioTimeWeightedReturnService(
         IEnumerable<PendingFlow> pendingFlows,
         Currency targetCurrency,
         IReadOnlyDictionary<string, IReadOnlyDictionary<DateTime, decimal>> ratesByCurrency,
-        out Dictionary<DateTime, decimal> externalFlowsByDate)
+        out Dictionary<DateTime, decimal> externalFlowsByDate,
+        out Dictionary<DateTime, decimal> bondWithdrawalsByDate)
     {
         externalFlowsByDate = [];
+        bondWithdrawalsByDate = [];
         foreach (var flow in pendingFlows.OrderBy(x => x.Date).ThenBy(x => x.Sequence))
         {
             if (!PortfolioDailyValuation.TryConvert(flow.Amount, flow.Currency, flow.Date, targetCurrency, ratesByCurrency, out var amount))
             {
                 externalFlowsByDate.Clear();
+                bondWithdrawalsByDate.Clear();
                 return false;
             }
 
-            externalFlowsByDate[flow.Date.Date] = externalFlowsByDate.GetValueOrDefault(flow.Date.Date) + amount;
+            var flowsByDate = flow.IsBondWithdrawal ? bondWithdrawalsByDate : externalFlowsByDate;
+            flowsByDate[flow.Date.Date] = flowsByDate.GetValueOrDefault(flow.Date.Date) + amount;
         }
 
         return true;
@@ -209,5 +224,6 @@ public class PortfolioTimeWeightedReturnService(
         DateTime endDate) =>
         new(totalReturn, status, startDate, endDate);
 
-    private sealed record PendingFlow(DateTime Date, decimal Amount, string Currency, long Sequence);
+    // A bond withdrawal's amount is the positive payout; every other flow is signed, positive into the portfolio.
+    private sealed record PendingFlow(DateTime Date, decimal Amount, string Currency, long Sequence, bool IsBondWithdrawal = false);
 }

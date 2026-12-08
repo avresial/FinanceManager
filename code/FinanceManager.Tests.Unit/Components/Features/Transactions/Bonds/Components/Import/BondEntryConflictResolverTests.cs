@@ -8,6 +8,8 @@ using FinanceManager.Domain.Transactions.Bonds.Imports;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
+using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Bonds.Components.Import;
@@ -76,6 +78,27 @@ public class BondEntryConflictResolverTests
 
         Assert.Equal(0, submitted);
         Assert.Contains("1 entries could not be imported: Posting date must be UTC.", cut.Find(".mud-alert").TextContent);
+    }
+
+    [Fact]
+    public async Task WhenTheServerRejectsTheRequest_ShowsItsValidationMessage()
+    {
+        const string message = "Bond units can have at most 2 decimal places. The row dated 2026-11-03 has 0.334.";
+        var handler = new RecordingHttpHandler(request => request.RequestUri!.AbsolutePath.EndsWith("/import/resolve", StringComparison.Ordinal)
+            ? new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create(message) }
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<BondDetails>()) });
+        await using var context = CreateContext(handler);
+        var submitted = 0;
+        var cut = context.Render<BondEntryConflictResolver>(p => p
+            .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 0.334m, 1, "first")])
+            .Add(x => x.OnSubmitted, () => submitted++)
+            .Add(x => x.Conflicts, [Conflict(_dayA, 0.334m, 1)]));
+        await cut.InvokeAsync(() => cut.Instance.Pick(_dayA, 1, BondEntryConflictResolver.ResolveChoice.Imported));
+
+        await cut.InvokeAsync(cut.Instance.SubmitAsync);
+
+        Assert.Equal(0, submitted);
+        Assert.Contains(message, cut.Find(".mud-alert").TextContent);
     }
 
     [Fact]

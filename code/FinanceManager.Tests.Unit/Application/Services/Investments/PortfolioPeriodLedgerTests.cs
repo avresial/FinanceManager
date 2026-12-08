@@ -28,7 +28,7 @@ public class PortfolioPeriodLedgerTests
             TradeDate = DateOnly.FromDateTime(_end.AddDays(1)),
         };
 
-        var ledger = PortfolioPeriodLedger.Build([buy, sell], [], new Dictionary<int, BondDetails>(), _start, _end);
+        var ledger = PortfolioPeriodLedger.Build([buy, sell], [], new Dictionary<int, BondDetails>(), new Dictionary<long, decimal>(), _start, _end);
         var movements = ledger.Movements;
 
         Assert.Single(ledger.QuantityChanges);
@@ -65,7 +65,7 @@ public class PortfolioPeriodLedgerTests
             11, 3, DateOnly.FromDateTime(_start), InvestmentTransactionType.Buy,
             2m, 100m, null, minorCurrency);
 
-        var ledger = PortfolioPeriodLedger.Build([buy], [], new Dictionary<int, BondDetails>(), _start, _end);
+        var ledger = PortfolioPeriodLedger.Build([buy], [], new Dictionary<int, BondDetails>(), new Dictionary<long, decimal>(), _start, _end);
 
         var principal = Assert.Single(ledger.Movements);
         Assert.Equal(2m, principal.Amount);
@@ -79,7 +79,7 @@ public class PortfolioPeriodLedgerTests
             12, 3, DateOnly.FromDateTime(_start), InvestmentTransactionType.Sell,
             2m, 100m, -3m, "PLN");
 
-        var movements = PortfolioPeriodLedger.Build([sell], [], new Dictionary<int, BondDetails>(), _start, _end).Movements;
+        var movements = PortfolioPeriodLedger.Build([sell], [], new Dictionary<int, BondDetails>(), new Dictionary<long, decimal>(), _start, _end).Movements;
 
         Assert.Equal(PortfolioMovementKind.Sale, movements[0].Kind);
         Assert.Equal(200m, movements[0].Amount);
@@ -99,12 +99,13 @@ public class PortfolioPeriodLedgerTests
             BondType.InflationBond, 100m)
         { Id = 5 };
 
-        var movements = PortfolioPeriodLedger.Build([], points, new Dictionary<int, BondDetails> { [5] = details }, _start, _end).Movements;
+        var movements = PortfolioPeriodLedger.Build([], points, new Dictionary<int, BondDetails> { [5] = details },
+            new Dictionary<long, decimal> { [12] = 105m }, _start, _end).Movements;
 
         Assert.Equal(PortfolioMovementKind.BondContribution, movements[0].Kind);
         Assert.Equal(200m, movements[0].Amount);
         Assert.Equal(PortfolioMovementKind.BondWithdrawal, movements[1].Kind);
-        Assert.Equal(100m, movements[1].Amount);
+        Assert.Equal(105m, movements[1].Amount);
         Assert.All(movements, movement => Assert.Equal("PLN", movement.Currency));
     }
 
@@ -115,7 +116,7 @@ public class PortfolioPeriodLedgerTests
             13, 3, DateOnly.FromDateTime(_start), InvestmentTransactionType.Buy,
             2m, 0m, null, "EUR");
 
-        var ledger = PortfolioPeriodLedger.Build([buy], [], new Dictionary<int, BondDetails>(), _start, _end);
+        var ledger = PortfolioPeriodLedger.Build([buy], [], new Dictionary<int, BondDetails>(), new Dictionary<long, decimal>(), _start, _end);
 
         Assert.Empty(ledger.Movements);
         var quantityChange = Assert.Single(ledger.QuantityChanges);

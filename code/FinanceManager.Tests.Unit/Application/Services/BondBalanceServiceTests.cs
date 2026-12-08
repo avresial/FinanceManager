@@ -63,6 +63,24 @@ public class BondBalanceServiceTests
         Assert.Equal(-5000m, Assert.Single(outflow).Value);
     }
 
+    // The cash leg of the series is not converted, so the bond leg must not be either.
+    [Fact]
+    public async Task GetNetCashFlow_BondBoughtFromCashOfTheSameCurrency_NetsToZero()
+    {
+        DateTime start = new(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        _ledger.Add(1, start, 1);
+        var cash = new InMemoryOwnerLedger().Add(2, start, -100);
+        SetupDetails(CreateDetails(start, start, DefaultCurrency.USD));
+        _currencyExchangeServiceMock
+            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync([(start, 4m)]);
+        var balances = new BalanceService([new CurrencyBalanceService(cash), _service]);
+
+        var result = await balances.GetNetCashFlow(1, DefaultCurrency.PLN, start, start);
+
+        Assert.Equal(0m, Assert.Single(result).Value);
+    }
+
     [Fact]
     public async Task GetCapital_Unfiltered_CarriesOpeningUnits_CombinesSameDayEntries_AndExcludesInterest()
     {

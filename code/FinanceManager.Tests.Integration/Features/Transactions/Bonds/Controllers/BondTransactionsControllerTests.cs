@@ -147,6 +147,45 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
     }
 
     [Fact]
+    public async Task ManualEntry_RejectsUnitsWithMoreThanTwoDecimals()
+    {
+        Seed();
+        var id = await SeedEntry(_owner, _bondA, _day, 5m);
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+
+        using var create = await Client.PostAsJsonAsync(_route, Save(valueChange: 0.334m), ct);
+        using var update = await Client.PutAsJsonAsync($"{_route}/{id}", Save(valueChange: -0.334m), ct);
+
+        foreach (var response in new[] { create, update })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("at most 2 decimal places", await response.Content.ReadAsStringAsync(ct));
+        }
+        Assert.Equal(5m, (await Db.BondEntries.AsNoTracking().SingleAsync(ct)).ValueChange);
+    }
+
+    [Theory]
+    [InlineData("/import")]
+    [InlineData("/import/resolve")]
+    public async Task Import_RejectsTheWholeFileWhenARowHasMoreThanTwoDecimals(string path)
+    {
+        Seed();
+        var id = await SeedEntry(_owner, _bondA, _day, 5m);
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        BondEntryImportRecordDto[] rows = [new(_day.AddHours(1), 1m, _bondA), new(_day.AddHours(2), 0.334m, _bondA)];
+
+        using var response = await Client.PostAsJsonAsync(_route + path, rows, ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var message = await response.Content.ReadAsStringAsync(ct);
+        Assert.Contains("at most 2 decimal places", message);
+        Assert.Contains("2024-06-03 has 0.334", message);
+        Assert.Equal(id, (await Db.BondEntries.AsNoTracking().SingleAsync(ct)).EntryId);
+    }
+
+    [Fact]
     public async Task Create_IsRefusedWhenThePlanLimitIsReached()
     {
         Seed();

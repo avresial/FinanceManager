@@ -14,6 +14,8 @@ namespace FinanceManager.Api.Features.Transactions.Bonds.Controllers;
 [Tags("Bond Details")]
 public class BondDetailsController(IBondDetailsRepository bondDetailsRepository, IBondService bondService) : ControllerBase
 {
+    private const string _unsupportedDateOperator = "Unsupported calculation method date operator.";
+
     [HttpGet("{id:int}")]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(BondDetails))]
@@ -50,6 +52,9 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Add([FromBody] BondDetails bond, CancellationToken cancellationToken)
     {
+        if (bond.CalculationMethods.Any(method => !Enum.IsDefined(method.DateOperator)))
+            return BadRequest(_unsupportedDateOperator);
+
         var id = await bondDetailsRepository.AddAsync(bond, cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id }, bond);
     }
@@ -89,9 +94,13 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
     [HttpPost("{bondDetailsId:int}/calculation-methods")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> AddCalculationMethod(int bondDetailsId, [FromBody] BondCalculationMethod calculationMethod, CancellationToken cancellationToken)
     {
+        if (!Enum.IsDefined(calculationMethod.DateOperator))
+            return BadRequest(_unsupportedDateOperator);
+
         if (!await bondService.AddCalculationMethodAsync(bondDetailsId, calculationMethod, cancellationToken))
             return NotFound();
 

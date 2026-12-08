@@ -15,6 +15,7 @@ public sealed record PortfolioPeriodLedger(
         IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> transactionFlows,
         IReadOnlyList<OwnerLedgerPoint> bondPoints,
         IReadOnlyDictionary<int, BondDetails> bondDetails,
+        IReadOnlyDictionary<long, decimal> bondWithdrawalProceeds,
         DateTime startDate,
         DateTime endDate)
     {
@@ -59,7 +60,8 @@ public sealed record PortfolioPeriodLedger(
             if (!bondDetails.TryGetValue(point.PartitionId, out var details))
                 throw new InvalidOperationException($"Bond valuation requires details for bond id {point.PartitionId}.");
 
-            var amount = point.ValueChange * details.UnitValue;
+            // A purchase costs the unit value; a sale pays out the accrued value the caller priced.
+            var amount = point.ValueChange > 0m ? point.ValueChange * details.UnitValue : -bondWithdrawalProceeds[point.EntryId];
             if (amount == 0m)
                 continue;
             result.Add(new PortfolioMovement(

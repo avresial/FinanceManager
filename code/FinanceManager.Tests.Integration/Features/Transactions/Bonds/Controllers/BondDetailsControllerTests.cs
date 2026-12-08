@@ -8,6 +8,7 @@ using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Tests.Integration.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using System.Net;
 using System.Net.Http.Json;
 using Xunit;
 
@@ -323,6 +324,39 @@ public class BondDetailsControllerTests(OptionsProvider optionsProvider) : Contr
         Assert.NotNull(retrieved);
         Assert.Single(retrieved.CalculationMethods);
         Assert.DoesNotContain(retrieved.CalculationMethods, m => m.Id == methodToRemove.Id);
+    }
+
+    [Fact]
+    public async Task Save_RejectsAnUndefinedDateOperator()
+    {
+        Authorize("TestUser", 1, UserRole.Admin);
+        var client = new BondDetailsHttpClient(Client);
+        var added = await client.Add(new BondDetails
+        {
+            Name = "Test Bond",
+            Issuer = "Test Issuer",
+            StartEmissionDate = new DateOnly(2024, 1, 1),
+            EndEmissionDate = new DateOnly(2028, 1, 1),
+            Type = BondType.InflationBond,
+            Currency = DefaultCurrency.PLN,
+        }, TestContext.Current.CancellationToken);
+        var method = new BondCalculationMethod { DateOperator = (DateOperator)99, DateValue = "2028-01-01", Rate = 0.05m };
+
+        using var addMethod = await Client.PostAsJsonAsync($"api/BondDetails/{added!.Id}/calculation-methods", method, TestContext.Current.CancellationToken);
+        using var addBond = await Client.PostAsJsonAsync("api/BondDetails", new BondDetails
+        {
+            Name = "Unsupported",
+            Issuer = "Test Issuer",
+            Type = BondType.InflationBond,
+            Currency = DefaultCurrency.PLN,
+            CalculationMethods = [method],
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, addMethod.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, addBond.StatusCode);
+        var stored = Assert.Single(await client.GetAll(TestContext.Current.CancellationToken), b => b.Id == added.Id);
+        Assert.Empty(stored.CalculationMethods);
+        Assert.DoesNotContain(await client.GetAll(TestContext.Current.CancellationToken), b => b.Name == "Unsupported");
     }
 
     public override void Dispose()

@@ -7,6 +7,12 @@ namespace FinanceManager.Domain.Transactions.Bonds.Entities;
 
 public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, int bondDetailsId) : ILedgerEntry
 {
+    /// <summary>The decimal places bond units are stored with.</summary>
+    public const int UnitDecimalPlaces = 2;
+
+    /// <summary>False when storing the units would round them, which would let the pooled position drift from what was entered.</summary>
+    public static bool HasStorableUnits(decimal units) => decimal.Round(units, UnitDecimalPlaces) == units;
+
     [JsonPropertyOrder(-2)]
     public int BondDetailsId { get; set; } = bondDetailsId;
 
@@ -50,6 +56,8 @@ public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, 
     /// <summary>
     /// Daily value of <paramref name="units"/> accruing from <paramref name="anchorDate"/> through <paramref name="throughDate"/>.
     /// Shared by single entries and by the owner-pooled positions, where the anchor is the latest pooled entry's posting date.
+    /// A day with no active calculation method, such as any day after maturity, accrues nothing and keeps the last accrued value.
+    /// A definition whose methods all have an unsupported date operator can never apply, so its later days stay unpriced.
     /// </summary>
     public static Dictionary<DateOnly, decimal> GetPrice(DateOnly anchorDate, decimal units, DateOnly throughDate, BondDetails bondDetails)
     {
@@ -63,15 +71,23 @@ public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, 
                 decimal capital = units;
                 decimal current = capital;
                 result[anchorDate] = current * bondDetails.UnitValue;
+                var hasSupportedMethod = bondDetails.CalculationMethods.Any(cm => Enum.IsDefined(cm.DateOperator));
                 for (var i = anchorDate.AddDays(1); i <= throughDate; i = i.AddDays(1))
                 {
                     var calculation = bondDetails.CalculationMethods.FirstOrDefault(cm => cm.IsActiveAt(i));
-                    if (calculation is null) continue;
-                    decimal change = Math.Round(capital * calculation.Rate / 365, 5);
-                    current += change;
+                    if (calculation is not null)
+                    {
+                        decimal change = Math.Round(capital * calculation.Rate / 365, 5);
+                        current += change;
 
-                    if ((i.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) - anchorDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).Days % 365 == 0)
-                        capital = current;
+                        if ((i.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) - anchorDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).Days % 365 == 0)
+                            capital = current;
+                    }
+                    else if (!hasSupportedMethod)
+                    {
+                        continue;
+                    }
+
                     result[i] = current * bondDetails.UnitValue;
                 }
                 return result;

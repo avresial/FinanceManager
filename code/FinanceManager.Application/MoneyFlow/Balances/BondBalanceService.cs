@@ -126,12 +126,20 @@ internal class BondBalanceService(
         return await AggregateOwnerByDay(userId, start, end, predicate);
     }
 
+    // A purchase costs the unit value and a sale pays out what returns book for it, both in the bond's currency: like the cash
+    // leg this series applies no FX, so a purchase funded from cash in the same currency nets to zero.
     private async Task<List<TimeSeriesModel>> AggregateOwnerByDay(int userId, DateTime start, DateTime end, Func<decimal, bool> predicate)
     {
-        var points = (await bondTransactionReader.GetValueRange(userId, start, end)).Points
-            .Where(p => p.PostingDate.Date >= start.Date && p.PostingDate.Date <= end.Date && predicate(p.ValueChange))
+        if (start.Kind == DateTimeKind.Local) start = start.ToUniversalTime();
+        // Sale payouts are priced from the position held when their day opened, so the read starts with the first day.
+        var range = await bondTransactionReader.GetValueRange(userId, DateTime.SpecifyKind(start.Date, DateTimeKind.Utc), end);
+        var points = range.Points
+            .Where(p => p.PostingDate >= start && p.PostingDate.Date <= end.Date && predicate(p.ValueChange))
             .ToList();
+        if (points.Count == 0) return [];
+
         var bondDetails = await bondDashboardContext.LoadReferencedDetailsAsync(points.Select(p => p.PartitionId));
+        var payouts = PooledBondSales.GetPayouts(range, bondDetails, new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end)));
 
         Dictionary<DateTime, decimal> result = [];
         foreach (var point in points)
@@ -139,8 +147,11 @@ internal class BondBalanceService(
             if (!bondDetails.TryGetValue(point.PartitionId, out var details))
                 throw new InvalidOperationException($"Bond valuation requires details for bond id {point.PartitionId}.");
 
-            var priceAtDate = point.ValueChange * details.UnitValue;
-            result[point.PostingDate.Date] = result.GetValueOrDefault(point.PostingDate.Date) + (point.ValueChange >= 0 ? priceAtDate : -Math.Abs(priceAtDate));
+            // A payout that cannot be determined makes returns unavailable; a series has no such state, so it keeps the principal.
+            var amount = point.ValueChange >= 0
+                ? point.ValueChange * details.UnitValue
+                : -(payouts[point.EntryId] ?? -point.ValueChange * details.UnitValue);
+            result[point.PostingDate.Date] = result.GetValueOrDefault(point.PostingDate.Date) + amount;
         }
 
         return TimeBucketService.Get(result.OrderBy(x => x.Key).Select(x => (x.Key, x.Value)))
