@@ -1,5 +1,6 @@
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Application.Transactions.Import;
+using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Labels.Entities;
@@ -134,7 +135,7 @@ public sealed class SqliteBondImportBatchTests : IDisposable
 
         var importEntryLimitValidator = new ImportEntryLimitValidator(userPlanVerifier);
         var logger = new Mock<ILogger<BondImportService>>();
-        var service = new BondImportService(_repo, importEntryLimitValidator, new EfAtomicOperation(_context), logger.Object);
+        var service = new BondImportService(_repo, importEntryLimitValidator, new EfAtomicOperation(_context), Mock.Of<ICacheInvalidator>(), logger.Object);
 
         // Seed existing baseline entries on Jan 10 and Jan 20
         var jan10 = new DateTime(2025, 1, 10, 0, 0, 0, DateTimeKind.Utc);
@@ -197,28 +198,37 @@ public sealed class SqliteBondImportBatchTests : IDisposable
     }
 
     [Fact]
-    public async Task ServiceReplaceOwnerDays_LeavesExactlyTheFileRowsOfEachDayAndBond()
+    public async Task ServiceReplaceOwnerDays_MakesEachDayAndBondMatchTheFile_KeepingMatchingRowsAndTheirLabels()
     {
         var ct = TestContext.Current.CancellationToken;
         var jan20 = new DateTime(2025, 1, 20, 0, 0, 0, DateTimeKind.Utc);
+        var label = new FinancialLabel { Name = "Savings" };
+        _context.FinancialLabels.Add(label);
+        await _context.SaveChangesAsync(ct);
+        _context.ChangeTracker.Clear();
+        var present = new BondEntry(0, jan20.AddHours(8), 500m, 1) { UserId = _userId, Description = "present", Labels = [new FinancialLabel { Id = label.Id, Name = label.Name }] };
         await _repo.Add([
-            new BondEntry(0, jan20.AddHours(8), 500m, 1) { UserId = _userId, Description = "present" },
+            present,
             new BondEntry(0, jan20.AddHours(12), 20m, 1) { UserId = _userId, Description = "not in file" },
             new BondEntry(0, jan20.AddHours(12), 70m, 2) { UserId = _userId, Description = "other bond" },
             new BondEntry(0, jan20.AddHours(12), 90m, 1) { UserId = _userId + 1, Description = "other owner" },
         ], ct);
-        var service = new BondImportService(_repo, PremiumLimitValidator(), new EfAtomicOperation(_context), new Mock<ILogger<BondImportService>>().Object);
+        var service = new BondImportService(_repo, PremiumLimitValidator(), new EfAtomicOperation(_context), Mock.Of<ICacheInvalidator>(), new Mock<ILogger<BondImportService>>().Object);
 
         var result = await service.ReplaceOwnerDays(_userId, [new(jan20.AddHours(8), 500m, 1, "from file"), new(jan20.AddHours(9), 5m, 1, "surplus")], ct);
 
-        Assert.Equal(2, result.Imported);
-        var rows = await _context.BondEntries.AsNoTracking().OrderBy(e => e.UserId).ThenBy(e => e.BondDetailsId).ThenBy(e => e.PostingDate).ToListAsync(ct);
-        Assert.Equal(["from file", "surplus", "other bond", "other owner"], rows.Select(e => e.Description));
+        Assert.Equal(1, result.Imported); // only the surplus row is new
+        var rows = await _context.BondEntries.AsNoTracking().Include(e => e.Labels)
+            .OrderBy(e => e.UserId).ThenBy(e => e.BondDetailsId).ThenBy(e => e.PostingDate).ToListAsync(ct);
+        Assert.Equal(["present", "surplus", "other bond", "other owner"], rows.Select(e => e.Description));
+        var kept = rows[0];
+        Assert.Equal(present.EntryId, kept.EntryId);
+        Assert.Equal("Savings", Assert.Single(kept.Labels).Name);
         Assert.Equal(505m, rows.Where(e => e.UserId == _userId && e.BondDetailsId == 1).Sum(e => e.ValueChange)); // the balance matches the file
     }
 
     [Fact]
-    public async Task ServiceReplaceOwnerDays_WhenALaterDayFails_RollsBackEveryDeleteAndInsert()
+    public async Task ServiceReplaceOwnerDays_WhenAnInsertFails_RollsBackTheDeletes()
     {
         var ct = TestContext.Current.CancellationToken;
         var jan20 = new DateTime(2025, 1, 20, 0, 0, 0, DateTimeKind.Utc);
@@ -226,16 +236,17 @@ public sealed class SqliteBondImportBatchTests : IDisposable
             new BondEntry(0, jan20.AddHours(8), 500m, 1) { UserId = _userId, Description = "bond 1" },
             new BondEntry(0, jan20.AddHours(8), 70m, 2) { UserId = _userId, Description = "bond 2" },
         ], ct);
-        // The real repository, except that writing bond 2 fails after bond 1 was already replaced inside the transaction.
+        // The real repository, except that inserting a bond 2 row fails after the deletes already ran inside the transaction.
         var failingOnBond2 = new Mock<ITransactionEntryRepository<BondEntry>>();
         failingOnBond2.Setup(x => x.GetByOwner(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .Returns((int user, int bond, DateTime start, DateTime end, CancellationToken token) => _repo.GetByOwner(user, bond, start, end, token));
-        failingOnBond2.Setup(x => x.DeleteByOwner(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Returns((int user, int bond, DateTime start, DateTime end, CancellationToken token) => _repo.DeleteByOwner(user, bond, start, end, token));
+        failingOnBond2.Setup(x => x.DeleteByOwner(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .Returns((int user, IReadOnlyCollection<long> ids, CancellationToken token) => _repo.DeleteByOwner(user, ids, token));
         failingOnBond2.Setup(x => x.Add(It.IsAny<IEnumerable<BondEntry>>(), It.IsAny<CancellationToken>()))
             .Returns((IEnumerable<BondEntry> entries, CancellationToken token) =>
                 entries.Any(e => e.BondDetailsId == 2) ? throw new DbUpdateException("disk full") : _repo.Add(entries, token));
-        var service = new BondImportService(failingOnBond2.Object, PremiumLimitValidator(), new EfAtomicOperation(_context), new Mock<ILogger<BondImportService>>().Object);
+        var cacheInvalidator = new Mock<ICacheInvalidator>();
+        var service = new BondImportService(failingOnBond2.Object, PremiumLimitValidator(), new EfAtomicOperation(_context), cacheInvalidator.Object, new Mock<ILogger<BondImportService>>().Object);
 
         var result = await service.ReplaceOwnerDays(_userId, [new(jan20.AddHours(9), 1m, 1, "new 1"), new(jan20.AddHours(9), 2m, 2, "new 2")], ct);
 
@@ -244,5 +255,6 @@ public sealed class SqliteBondImportBatchTests : IDisposable
         _context.ChangeTracker.Clear();
         var rows = await _context.BondEntries.AsNoTracking().OrderBy(e => e.BondDetailsId).ToListAsync(ct);
         Assert.Equal(["bond 1", "bond 2"], rows.Select(e => e.Description));
+        cacheInvalidator.Verify(x => x.InvalidateUser(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

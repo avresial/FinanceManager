@@ -54,9 +54,18 @@ public sealed class CashImportJobStore : ICashImportJobStore
                 reopened = true;
             }
 
-            if (reopened)
-                state.LastUpdatedUtc = DateTime.UtcNow;
-            return reopened;
+            if (!reopened)
+                return false;
+
+            state.LastUpdatedUtc = DateTime.UtcNow;
+            // Undo the move TryResolveDay made once every conflict was decided, so the tracker keeps offering the day.
+            state.Status = state.Status switch
+            {
+                AsyncImportJobState.Running => AsyncImportJobState.WaitingForResolution,
+                AsyncImportJobState.Completed => AsyncImportJobState.CompletedWithConflicts,
+                _ => state.Status,
+            };
+            return true;
         }
     }
 
@@ -183,10 +192,11 @@ public sealed class CashImportJobStore : ICashImportJobStore
     public bool CanAccessJob(Guid jobId, int userId) =>
         CanAccessJobInternal(jobId, userId);
 
-    public bool TryResolveDay(Guid jobId, int userId, DateTime day, bool pickImported, out IReadOnlyList<CurrencyEntryImport>? replacement)
+    public bool TryResolveDay(Guid jobId, int userId, DateTime day, bool pickImported, out bool newlyResolved, out IReadOnlyList<CurrencyEntryImport>? replacement)
     {
         CleanupExpiredCompletedJobs();
 
+        newlyResolved = false;
         replacement = null;
 
         if (!_jobs.TryGetValue(jobId, out var state) || state.UserId != userId)
@@ -195,7 +205,6 @@ public sealed class CashImportJobStore : ICashImportJobStore
         lock (state.Gate)
         {
             var found = false;
-            var newlyResolved = false;
             for (var index = 0; index < state.Conflicts.Count; index++)
             {
                 var conflict = state.Conflicts[index];

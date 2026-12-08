@@ -249,39 +249,38 @@ public sealed class SqliteOwnerEntryRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task Cash_DeleteByOwnerInRange_RemovesOnlyTheOwnersRowsOfOneCurrencyInRange_WithTheirLabels()
+    public async Task Cash_DeleteByOwner_RemovesOnlyTheOwnersRowsWithTheseIds_WithTheirLabels()
     {
         var ct = TestContext.Current.CancellationToken;
         var label = new FinancialLabel { Name = "Groceries" };
         _context.FinancialLabels.Add(label);
         await _context.SaveChangesAsync(ct);
         _context.ChangeTracker.Clear();
-        var dayEnd = _jan1.AddDays(1).AddTicks(-1);
         var labelled = Cash(_jan1.AddHours(8), 10);
         labelled.Labels = [new FinancialLabel { Id = label.Id, Name = label.Name }];
-        await _cash.Add([labelled, Cash(_jan1.AddHours(23), 20), Cash(dayEnd.AddTicks(1), 30), Cash(_jan1.AddHours(8), 40, currency: 1),
-            Cash(_jan1.AddHours(8), 50, owner: _other)], ct);
+        CashEntry[] rows = [labelled, Cash(_jan1.AddHours(9), 20), Cash(_jan1.AddHours(10), 30), Cash(_jan1.AddHours(8), 40, owner: _other)];
+        await _cash.Add(rows, ct);
 
-        Assert.Equal(2, await _cash.DeleteByOwner(_owner, 0, _jan1, dayEnd, ct));
+        // The other owner's id is skipped, as is an id that does not exist.
+        Assert.Equal(2, await _cash.DeleteByOwner(_owner, [rows[0].EntryId, rows[1].EntryId, rows[3].EntryId, 999_999], ct));
 
         var left = await _context.CurrencyEntries.AsNoTracking().OrderBy(e => e.EntryId).ToListAsync(ct);
-        Assert.Equal([30m, 40m, 50m], left.Select(e => e.ValueChange)); // next day, other currency, other owner
+        Assert.Equal([30m, 40m], left.Select(e => e.ValueChange));
         Assert.Equal(0, await _context.CurrencyEntries.Where(e => e.Labels.Any()).CountAsync(ct));
         Assert.Equal(1, await _context.FinancialLabels.CountAsync(ct));
-        Assert.Equal(0, await _cash.DeleteByOwner(_owner, 0, _jan1, dayEnd, ct));
+        Assert.Equal(0, await _cash.DeleteByOwner(_owner, [], ct));
     }
 
     [Fact]
-    public async Task Bonds_DeleteByOwnerInRange_RemovesOnlyTheOwnersRowsOfOneDefinitionInRange()
+    public async Task Bonds_DeleteByOwner_RemovesOnlyTheOwnersRowsWithTheseIds()
     {
         var ct = TestContext.Current.CancellationToken;
-        var dayEnd = _jan1.AddDays(1).AddTicks(-1);
-        await _bonds.Add([Bond(_jan1.AddHours(1), 1), Bond(_jan1.AddHours(2), 2), Bond(_jan1.AddHours(1), 3, bond: _bondB),
-            Bond(_jan1.AddHours(1), 4, owner: _other), Bond(_jan1.AddDays(-1), 5)], ct);
+        BondEntry[] rows = [Bond(_jan1.AddHours(1), 1), Bond(_jan1.AddHours(2), 2), Bond(_jan1.AddHours(1), 3, owner: _other)];
+        await _bonds.Add(rows, ct);
 
-        Assert.Equal(2, await _bonds.DeleteByOwner(_owner, _bondA, _jan1, dayEnd, ct));
+        Assert.Equal(1, await _bonds.DeleteByOwner(_owner, [rows[1].EntryId, rows[2].EntryId], ct));
 
         var left = await _context.BondEntries.AsNoTracking().OrderBy(e => e.EntryId).ToListAsync(ct);
-        Assert.Equal([3m, 4m, 5m], left.Select(e => e.ValueChange)); // other definition, other owner, previous day
+        Assert.Equal([1m, 3m], left.Select(e => e.ValueChange));
     }
 }

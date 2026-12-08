@@ -74,11 +74,11 @@ public class CachedTransactionEntryRepository<T>(
         }
     }
 
-    public async Task<int> DeleteByOwner(int userId, int partitionId, DateTime startDate, DateTime endDate, CancellationToken cancellationToken = default)
+    public async Task<int> DeleteByOwner(int userId, IReadOnlyCollection<long> entryIds, CancellationToken cancellationToken = default)
     {
         try
         {
-            return await inner.DeleteByOwner(userId, partitionId, startDate, endDate, cancellationToken);
+            return await inner.DeleteByOwner(userId, entryIds, cancellationToken);
         }
         finally
         {
