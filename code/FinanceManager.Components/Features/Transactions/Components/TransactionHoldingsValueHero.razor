@@ -1,0 +1,94 @@
+@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Domain.Shared
+@using System.Globalization
+
+@if (_value?.Groups.Count != 0 || _failed)
+{
+    <MudPaper Outlined Class="pa-4 mb-4" Style="background-color: transparent;" data-testid="transaction-holdings-value">
+        <MudText Typo="Typo.subtitle1" HtmlTag="h2">@Title</MudText>
+
+        @if (_failed)
+        {
+            <MudAlert Severity="Severity.Warning" Dense Class="mt-2">
+                <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                    <span>@(_value is null ? $"Couldn't load {Noun}." : $"Couldn't refresh {Noun}.")</span>
+                    <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" OnClick="RefreshAsync">Retry</MudButton>
+                </MudStack>
+            </MudAlert>
+        }
+        else if (_value is null)
+        {
+            <div aria-busy="true" aria-label="@($"Loading {Noun}")" class="mt-2">
+                <MudSkeleton SkeletonType="SkeletonType.Text" Width="140px" Height="36px" />
+                <MudSkeleton SkeletonType="SkeletonType.Text" Width="190px" />
+                @if (_hadSeries)
+                {
+                    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="200px" Class="mt-2 rounded" />
+                }
+            </div>
+        }
+
+        @if (_value is not null && _value.Groups.Count > 0)
+        {
+            var rows = _value.Groups.Where(group => group.Currency is not null).ToList();
+            var single = rows.Count == 1;
+            <MudStack Spacing="1" Class="mt-2">
+                @foreach (var row in rows)
+                {
+                    var currency = row.Currency!;
+                    var gain = row.CurrentValue - row.CapitalValue;
+                    <MudStack @key="currency" Row="@(!single || !IsMobile)" Wrap="Wrap.Wrap" data-testid="transaction-holdings-value-row"
+                              Justify="Justify.SpaceBetween" AlignItems="@(single && IsMobile ? AlignItems.Start : AlignItems.Center)" Spacing="1">
+                        @if (row.ValuedPositions == 0)
+                        {
+                            <MudText Typo="Typo.subtitle1">@currency</MudText>
+                            <MudText Typo="Typo.body2" Class="fm-muted">Value unavailable</MudText>
+                        }
+                        else
+                        {
+                            <MudText Typo="@(single ? IsMobile ? Typo.h4 : Typo.h3 : Typo.subtitle1)" Class="fm-tabular">
+                                @MoneyFormatter.Format(row.CurrentValue, currency)
+                            </MudText>
+                            <MudStack Spacing="0" AlignItems="@(IsMobile && single ? AlignItems.Start : AlignItems.End)">
+                                <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
+                                    @if (gain != 0)
+                                    {
+                                        <MudIcon Icon="@(gain > 0 ? Icons.Material.Filled.TrendingUp : Icons.Material.Filled.TrendingDown)"
+                                                 Color="@AmountSign.ColorFor(gain)" Size="Size.Small" />
+                                    }
+                                    <MudText Typo="Typo.body2" Class="fm-tabular" Color="@AmountSign.ColorFor(gain)" data-testid="transaction-holdings-value-gain">
+                                        @MoneyFormatter.FormatSigned(gain, currency)@(Percentage.Of(gain, row.CapitalValue) is decimal percent
+                                            ? $" · {percent.ToString("+0.0;-0.0;0.0", CultureInfo.CurrentCulture)}%"
+                                            : null)
+                                    </MudText>
+                                </MudStack>
+                                @if (single)
+                                {
+                                    <MudText Typo="Typo.caption" Class="fm-muted">@Caption</MudText>
+                                }
+                            </MudStack>
+                        }
+                    </MudStack>
+                    @if (row.UnpricedPositions > 0 || row.UnavailablePositions > 0)
+                    {
+                        <MudText Typo="Typo.caption" Class="fm-muted">
+                            @(rows.Count > 1 ? $"{currency}: " : null)@(row.UnpricedPositions > 0 ? $"{PositionCount(row.UnpricedPositions)} valued at remaining cost. " : null)@(row.UnavailablePositions > 0 ? $"{PositionCount(row.UnavailablePositions)} unavailable." : null)
+                        </MudText>
+                    }
+                }
+                @if (_value.Groups.FirstOrDefault(group => group.Currency is null) is { } unknown)
+                {
+                    <MudText Typo="Typo.caption" Class="fm-muted">@PositionCount(unknown.UnavailablePositions) unavailable because the currency is unknown.</MudText>
+                }
+            </MudStack>
+            @if (!single && rows.Count > 0)
+            {
+                <MudText Typo="Typo.caption" HtmlTag="p" Align="Align.Right" Class="fm-muted mt-1">@Caption</MudText>
+            }
+            @if (_value.Series.Count > 0)
+            {
+                <TransactionHoldingsValueChart Series="_value.Series" Currency="@(rows[0].Currency!)" BenchmarkName="@_value.BenchmarkName" />
+            }
+        }
+    </MudPaper>
+}

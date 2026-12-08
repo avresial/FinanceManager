@@ -28,6 +28,11 @@
         <TransactionCashBalanceHero UserId="userId" Start="_rangeStart" End="_rangeEnd"
                                     Currencies="_filter.Currencies" IsMobile="_isMobile" />
     }
+    else if (_userId is int holderId && _filter.Kinds is [TransactionKind.Bond or TransactionKind.Investment])
+    {
+        <TransactionHoldingsValueHero UserId="holderId" Kind="_filter.Kinds[0]" Start="_rangeStart" End="_rangeEnd"
+                                      Currencies="_filter.Currencies" IsMobile="_isMobile" />
+    }
 
     @if (_refreshFailed)
     {

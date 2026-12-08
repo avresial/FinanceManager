@@ -1,0 +1,104 @@
+@using ApexCharts
+@using FinanceManager.Components.Features.Dashboard.Components.Cards
+@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Contracts.Dashboard
+
+<div class="mt-2" role="img" aria-label="@AriaLabel" data-testid="transaction-holdings-value-chart">
+    <ApexChart @key="_seriesKey" @ref="_chart" TItem="HoldingsValuePointDto" Options="_options" Height="200">
+        <ApexPointSeries TItem="HoldingsValuePointDto" Items="Series" Name="Balance" SeriesType="SeriesType.Area"
+                         XValue="@(point => point.Date)" YValue="@(point => point.Value)" />
+        @if (HasBenchmark)
+        {
+            <ApexPointSeries TItem="HoldingsValuePointDto" Items="Series" Name="@BenchmarkName" SeriesType="SeriesType.Line"
+                             XValue="@(point => point.Date)" YValue="@(point => point.Benchmark)" />
+        }
+        @if (HasCapital)
+        {
+            <ApexPointSeries TItem="HoldingsValuePointDto" Items="Series" Name="Capital" SeriesType="SeriesType.Line"
+                             XValue="@(point => point.Date)" YValue="@(point => point.Capital)" />
+        }
+    </ApexChart>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<HoldingsValuePointDto> Series { get; set; } = [];
+    [Parameter, EditorRequired] public string Currency { get; set; } = string.Empty;
+    /// <summary>Null for bonds, which have no benchmark line.</summary>
+    [Parameter] public string? BenchmarkName { get; set; }
+    [CascadingParameter(Name = "IsDarkMode")] public bool IsDarkMode { get; set; }
+
+    private ApexChart<HoldingsValuePointDto>? _chart;
+    private (IReadOnlyList<HoldingsValuePointDto> Series, string Currency, string? Benchmark, bool Dark)? _drawn;
+    // The series set is fixed when the chart is created, so a different set recreates it.
+    private (bool Benchmark, bool Capital) _seriesKey;
+    private readonly ApexChartOptions<HoldingsValuePointDto> _options = new()
+    {
+        Chart = new Chart
+        {
+            Background = "transparent",
+            FontFamily = "Roboto, sans-serif",
+            Toolbar = new Toolbar { Show = false },
+            Zoom = new Zoom { Enabled = false },
+            Animations = new Animations { Enabled = false },
+        },
+        DataLabels = new DataLabels { Enabled = false },
+        Stroke = new Stroke { Curve = Curve.Straight, Width = 2 },
+        Legend = new Legend { Position = LegendPosition.Top, HorizontalAlign = ApexCharts.Align.Left },
+        Grid = new Grid { BorderColor = "rgba(128,128,128,0.22)" },
+        Xaxis = new XAxis
+        {
+            Type = XAxisType.Datetime,
+            AxisBorder = new AxisBorder { Show = false },
+            AxisTicks = new AxisTicks { Show = false },
+            Crosshairs = new AxisCrosshairs { Show = true, Width = 1 },
+            Labels = new XAxisLabels
+            {
+                DatetimeUTC = true,
+                DatetimeFormatter = new DatetimeFormatter { Year = "yyyy", Month = "MMM 'yy", Day = "dd MMM" },
+            },
+        },
+        Yaxis = [new YAxis { ForceNiceScale = false, Labels = new YAxisLabels() }],
+        Tooltip = new Tooltip { Shared = true, Intersect = false, X = new TooltipX { Format = "dd MMM yyyy" } },
+    };
+
+    private bool HasBenchmark => BenchmarkName is not null && Series.Any(point => point.Benchmark is not null);
+    private bool HasCapital => Series.Any(point => point.Capital is not null);
+
+    private string AriaLabel => $"Value over time in {Currency}" + (HasBenchmark ? $", with {BenchmarkName}" : null) + (HasCapital ? " and capital" : null);
+
+    protected override void OnParametersSet()
+    {
+        _seriesKey = (HasBenchmark, HasCapital);
+        _options.Xaxis!.Labels!.Show = Series[0].Date.Date != Series[^1].Date.Date;
+        var plotted = Series.Select(point => point.Value)
+            .Concat(HasBenchmark ? Series.Select(point => point.Benchmark).OfType<decimal>() : [])
+            .Concat(HasCapital ? Series.Select(point => point.Capital).OfType<decimal>() : [])
+            .ToList();
+        var scale = ChartHelper.GetNiceYScale((double)plotted.Min(), (double)plotted.Max(), 5);
+        var axis = _options.Yaxis![0];
+        axis.Min = scale.Min;
+        axis.Max = scale.Max;
+        axis.TickAmount = scale.TickAmount;
+        axis.Labels!.Formatter = ChartHelper.GetYAxisTickFormatter(scale.Min, scale.Max, scale.TickAmount);
+        _options.Tooltip!.Y = new TooltipY { Formatter = ChartHelper.GetCurrencyFormatter(Currency) };
+        _options.Tooltip.Theme = IsDarkMode ? Mode.Dark : Mode.Light;
+        _options.Chart.ForeColor = IsDarkMode ? "#bdbdbd" : "#616161";
+        // The legend names the lines only when there is more than one.
+        _options.Legend!.Show = HasBenchmark || HasCapital;
+        List<string> lineColors = [.. HasBenchmark ? [CardChartColors.Benchmark] : Array.Empty<string>(), .. HasCapital ? [CardChartColors.Capital] : Array.Empty<string>()];
+        _options.Colors = [BalanceChartColors.Accent(IsDarkMode), .. lineColors];
+        _options.Fill = new Fill
+        {
+            Type = [FillType.Gradient, .. lineColors.Select(_ => FillType.Solid)],
+            Gradient = new FillGradient { OpacityFrom = 0.45, OpacityTo = 0, Stops = [0, 100] },
+        };
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_drawn == (Series, Currency, BenchmarkName, IsDarkMode)) return;
+        _drawn = (Series, Currency, BenchmarkName, IsDarkMode);
+        if (!firstRender && _chart is not null)
+            await _chart.RenderAsync();
+    }
+}

@@ -76,6 +76,8 @@ Each return service reports `Unavailable` / `InsufficientData` for missing input
 
 The Transactions [Asset appreciation read](../../../code/FinanceManager.Application/MoneyFlow/Assets/AssetAppreciationService.cs) uses the same pooled positions and remaining cost as unrealized gain/loss. It values each group in its listing currency, or the denomination for bonds. Minor quote units use their major currency. A group sums only positions with both a value and a cost basis. The response counts unavailable positions and positions valued at cost. Holdings are valued as of the selected date, and any trade recorded in a different currency still contributes to its listing's pool. The read loads the owner's capital-flow inputs once and shares them across currency groups through the inputs-taking overloads of `IInvestmentCapitalSeriesService` and `IInvestmentValuationService`.
 
+The Transactions [value hero read](../../../code/FinanceManager.Application/Dashboard/TransactionHoldingsValueService.cs) takes its per-currency rows from that read. It adds a chart only when every open position of the kind is in one visible currency. The chart reuses the pooled series in that currency: `BondBalanceService` closing balance and capital for bonds, and `IInvestmentValuationService`, `IInvestmentCapitalSeriesService` and `IInvestmentBenchmarkService` for investments. [`HoldingsValueTimeline`](../../../code/FinanceManager.Application/Dashboard/HoldingsValueTimeline.cs) aligns the series by day, trims the leading days that have neither value nor capital, and carries the last point to the range end.
+
 ## Rules that must hold
 
 | # | Rule | Where |
@@ -99,6 +101,7 @@ The Transactions [Asset appreciation read](../../../code/FinanceManager.Applicat
 | Zero-price trade | Quantity change recorded; no principal movement |
 | Bond bought again later | Accrual for every pooled unit restarts from the latest entry ([8.1](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)) |
 | Only dividends remain | Assets page stays available; card publishes `AccountChanged` to refresh navigation |
+| Transactions value hero with open positions in several currencies | Per-currency rows only, no chart, even when the filter selects one of those currencies |
 
 ## Code map
 
@@ -114,6 +117,7 @@ The Transactions [Asset appreciation read](../../../code/FinanceManager.Applicat
 
 - Performance: `PortfolioPeriodLedgerTests`, `PortfolioMoneyWeightedReturnServiceTests`, `PortfolioTimeWeightedReturnServiceTests`, `PortfolioReturnAttributionServiceTests`, `PortfolioReturnConsistencyTests`, `XirrCalculatorTests`, `TimeWeightedReturnCalculatorTests`.
 - Valuation: `InvestmentValuationServiceTests`, `InvestmentTransactionValuationServiceTests`, `InvestmentValuationControllerTests`, `InvestmentCapitalSeriesRegressionTests`, `PooledBondValuationTests`.
+- Transactions value hero: `TransactionHoldingsValueServiceTests`, `HoldingsValueTimelineTests`, `TransactionHoldingsValueTests`, `TransactionHoldingsValueHeroTests`.
 - Other measures: `FeeDragServiceTests`, `DiversificationServiceTests`, `DividendPaymentServiceTests`, `OwnerDividendsControllerTests`.
 
 ## Detailed rules
