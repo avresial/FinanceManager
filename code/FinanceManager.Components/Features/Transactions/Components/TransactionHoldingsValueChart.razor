@@ -19,6 +19,10 @@
         }
     </ApexChart>
 </div>
+@if (BenchmarkName is not null && !HasBenchmark)
+{
+    <MudText Typo="Typo.caption" HtmlTag="p" Class="fm-muted" data-testid="transaction-holdings-value-benchmark-unavailable">Benchmark unavailable</MudText>
+}
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<HoldingsValuePointDto> Series { get; set; } = [];
@@ -83,6 +87,8 @@
         _options.Tooltip!.Y = new TooltipY { Formatter = ChartHelper.GetCurrencyFormatter(Currency) };
         _options.Tooltip.Theme = IsDarkMode ? Mode.Dark : Mode.Light;
         _options.Chart.ForeColor = IsDarkMode ? "#bdbdbd" : "#616161";
+        // A single day has no line to draw, so its points need markers to show at all.
+        _options.Markers = new Markers { Size = Series.Count == 1 ? 5 : 0 };
         // The legend names the lines only when there is more than one.
         _options.Legend!.Show = HasBenchmark || HasCapital;
         List<string> lineColors = [.. HasBenchmark ? [CardChartColors.Benchmark] : Array.Empty<string>(), .. HasCapital ? [CardChartColors.Capital] : Array.Empty<string>()];

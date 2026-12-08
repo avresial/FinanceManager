@@ -68,6 +68,32 @@ public sealed class TransactionHoldingsValueHeroTests
     }
 
     [Fact]
+    public async Task OneRowWithoutASeries_SaysWhyThereIsNoChart()
+    {
+        var backend = new Backend(() => Respond(new TransactionHoldingsValueDto([new("PLN", 1_000, 1_000, 1, 0, 0)], [], null)));
+        await using var context = CreateContext(backend);
+        var cut = context.Render<TransactionHoldingsValueHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Kind, TransactionKind.Bond)
+            .Add(x => x.Start, _start).Add(x => x.End, _end).Add(x => x.Currencies, new[] { "PLN" }));
+
+        cut.WaitForAssertion(() => Assert.Equal("Chart available when all bonds share one currency",
+            cut.Find("[data-testid='transaction-holdings-value-no-chart']").TextContent));
+        Assert.Empty(cut.FindAll(_chart));
+    }
+
+    [Fact]
+    public async Task BenchmarkWithoutPoints_SaysItIsUnavailable()
+    {
+        var backend = new Backend(() => Respond(new TransactionHoldingsValueDto([new("USD", 1_000, 1_100, 1, 0, 0)],
+            [new(_start, 1_000, 1_000, null), new(_end, 1_100, 1_000, null)], "Capital + inflation")));
+        await using var context = CreateContext(backend);
+        var cut = Render(context);
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(_chart)));
+        Assert.Equal("Benchmark unavailable", cut.Find("[data-testid='transaction-holdings-value-benchmark-unavailable']").TextContent);
+        Assert.Empty(cut.FindAll("[data-testid='transaction-holdings-value-no-chart']"));
+    }
+
+    [Fact]
     public async Task NoOpenPositions_RendersNothing()
     {
         var backend = new Backend(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
@@ -166,6 +192,9 @@ public sealed class TransactionHoldingsValueHeroTests
         context.Services.AddSingleton<TransactionsSnapshotStore>();
         return context;
     }
+
+    private static Task<HttpResponseMessage> Respond(TransactionHoldingsValueDto value) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(value) });
 
     private static Task<HttpResponseMessage> Fail() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
 

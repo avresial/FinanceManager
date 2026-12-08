@@ -29,16 +29,22 @@ internal class BondBalanceService(
     public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end) =>
         AggregateByDay(userId, start, end, _ => true);
 
-    public async Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end)
+    public async Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end) =>
+        TimeBucketService.Get((await GetDailyCapital(userId, currency, start, end)).Select(x => (x.Key, x.Value)))
+            .Select(bucket => new TimeSeriesModel(bucket.Date, bucket.Objects.Last()))
+            .ToList();
+
+    /// <summary>The capital at the end of every day of the range, before the time bucketing of <see cref="GetCapital"/>.</summary>
+    internal async Task<IReadOnlyDictionary<DateTime, decimal>> GetDailyCapital(int userId, Currency currency, DateTime start, DateTime end)
     {
         if (end > DateTime.UtcNow) end = DateTime.UtcNow;
-        if (start == default || end == default || end.Date < start.Date) return [];
+        if (start == default || end == default || end.Date < start.Date) return new Dictionary<DateTime, decimal>();
         return await GetOwnerCapital(userId, currency, start, end);
     }
 
     // Capital is what the user put in: the units already held before the range count on its first day, then each entry's unit movement.
     // Interest changes the pooled value through bond pricing and never changes contributed capital.
-    private async Task<List<TimeSeriesModel>> GetOwnerCapital(int userId, Currency currency, DateTime start, DateTime end)
+    private async Task<Dictionary<DateTime, decimal>> GetOwnerCapital(int userId, Currency currency, DateTime start, DateTime end)
     {
         var range = await bondTransactionReader.GetValueRange(userId, start, end);
         // A bond bought and fully sold before the range has a zero-unit opening: it neither needs its definition nor contributes capital.
@@ -56,10 +62,10 @@ internal class BondBalanceService(
             .. range.Points.Select(p => new BondCapitalFlow(p.PostingDate.Date, p.ValueChange * GetDetails(p.PartitionId).UnitValue, GetDetails(p.PartitionId).Currency)),
         ];
 
-        return await BucketCapital(flows, currency, start, end);
+        return await AccumulateCapital(flows, currency, start, end);
     }
 
-    private async Task<List<TimeSeriesModel>> BucketCapital(List<BondCapitalFlow> flows, Currency currency, DateTime start, DateTime end)
+    private async Task<Dictionary<DateTime, decimal>> AccumulateCapital(List<BondCapitalFlow> flows, Currency currency, DateTime start, DateTime end)
     {
         if (flows.Count == 0) return [];
 
@@ -92,9 +98,7 @@ internal class BondBalanceService(
             cumulative[date] = capital;
         }
 
-        return TimeBucketService.Get(cumulative.Select(x => (x.Key, x.Value)))
-                                 .Select(bucket => new TimeSeriesModel(bucket.Date, bucket.Objects.Last()))
-                                 .ToList();
+        return cumulative;
     }
 
     public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end)

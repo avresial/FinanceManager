@@ -1,4 +1,5 @@
 using FinanceManager.Application.Dashboard;
+using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
@@ -10,6 +11,8 @@ using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
+using FinanceManager.Domain.Transactions.Bonds.Repositories;
+using FinanceManager.Domain.Transactions.Investments.Repositories;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
@@ -30,10 +33,12 @@ public class TransactionHoldingsValueServiceTests
     private readonly Mock<ICurrencyRepository> _currencies = new();
     private readonly Mock<IUserRepository> _users = new();
     private readonly Mock<IAssetListingRepository> _listings = new();
+    private readonly Mock<IInvestmentTransactionRepository> _trades = new();
 
     public TransactionHoldingsValueServiceTests()
     {
         _currencies.Setup(r => r.GetByCode("USD", It.IsAny<CancellationToken>())).ReturnsAsync(new Currency(2, "USD", "$"));
+        HeldInRange(new AssetListing { Id = 1, Ticker = "CSPX", TradingCurrency = "USD" });
         _users.Setup(r => r.GetUser(_owner)).ReturnsAsync(new User { UserId = _owner, Login = "owner", CreationDate = _start });
         _valuation.Setup(s => s.GetUserValueSeriesAsync(_owner, It.Is<Currency>(c => c.ShortName == "USD"), _start, _end, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, decimal> { [_start] = 0m, [_start.AddDays(1)] = 1_050m, [_start.AddDays(2)] = 1_100m });
@@ -130,6 +135,36 @@ public class TransactionHoldingsValueServiceTests
         Assert.Empty(result.Series);
     }
 
+    [Theory]
+    [InlineData("EUR")]
+    [InlineData(null)]
+    public async Task ListingClosedDuringTheRangeInAnotherOrUnknownCurrency_BlocksTheChart(string? closedCurrency)
+    {
+        Holding(_usd);
+        HeldInRange(new AssetListing { Id = 1, Ticker = "CSPX", TradingCurrency = "USD" },
+            new AssetListing { Id = 2, Ticker = "EXSA", TradingCurrency = closedCurrency });
+
+        var result = await ReadAsync([]);
+
+        Assert.Equal("USD", Assert.Single(result.Groups).Currency);
+        Assert.Empty(result.Series);
+        _valuation.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task MinorQuoteUnitListing_CountsAsItsMajorCurrency()
+    {
+        var gbp = new AssetAppreciationGroup("GBP", 10m, 12m, 1, 0, 0);
+        Holding(gbp);
+        HeldInRange(new AssetListing { Id = 1, Ticker = "VUSA", TradingCurrency = "GBX" });
+        _valuation.Setup(s => s.GetUserValueSeriesAsync(_owner, It.IsAny<Currency>(), _start, _end, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, decimal> { [_start] = 12m });
+
+        var result = await ReadAsync([]);
+
+        Assert.NotEmpty(result.Series);
+    }
+
     [Fact]
     public async Task CashKind_IsRejected() =>
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => CreateService().GetAsync(_owner, TransactionKind.Cash,
@@ -139,10 +174,21 @@ public class TransactionHoldingsValueServiceTests
         _appreciation.Setup(s => s.GetByCurrencyAsync(_owner, TransactionKind.Investment, _end, It.Is<IReadOnlySet<string>>(set => set.Count == 0), It.IsAny<CancellationToken>()))
             .ReturnsAsync(groups);
 
+    // The listings with an opening position or a trade in the range: the first is held, the rest were traded in the window.
+    private void HeldInRange(params AssetListing[] held)
+    {
+        _trades.Setup(r => r.GetValuationInputsByUser(_owner, DateOnly.FromDateTime(_start), DateOnly.FromDateTime(_end), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IInvestmentTransactionRepository.UserValuationInputs(
+                [new(held[0].Id, 1m)],
+                [.. held.Skip(1).Select(listing => new IInvestmentTransactionRepository.UserValuationTradeInput(listing.Id, DateOnly.FromDateTime(_start), 0m))]));
+        _listings.Setup(r => r.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync(held);
+    }
+
     private Task<TransactionHoldingsValueDto> ReadAsync(string[] currencies) =>
         CreateService().GetAsync(_owner, TransactionKind.Investment,
             new TransactionLogQuery(_start, _end, Kinds: [TransactionKind.Investment], Currencies: currencies), CancellationToken.None);
 
-    private TransactionHoldingsValueService CreateService() => new(_appreciation.Object, [], _valuation.Object, _capital.Object,
+    private TransactionHoldingsValueService CreateService() => new(_appreciation.Object, [], [], Mock.Of<IBondTransactionReader>(),
+        new BondDashboardContext(Mock.Of<IBondDetailsRepository>()), _trades.Object, _valuation.Object, _capital.Object,
         _benchmark.Object, _currencies.Object, _users.Object, _listings.Object);
 }

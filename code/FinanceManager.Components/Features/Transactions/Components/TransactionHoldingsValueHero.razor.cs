@@ -32,9 +32,9 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
 
     private string Title => Kind == TransactionKind.Bond ? "Bonds value" : "Investments value";
     private string Noun => Kind == TransactionKind.Bond ? "bond value" : "investment value";
-    private string Caption => Kind == TransactionKind.Bond
-        ? "Asset appreciation · current valuation minus capital invested"
-        : "Asset appreciation · current valuation minus capital value";
+    private string NoChartReason => Kind == TransactionKind.Bond
+        ? "Chart available when all bonds share one currency"
+        : "Chart available when all investments share one currency";
 
     protected override void OnInitialized() => TransactionSync.TransactionsChanged += OnTransactionsChanged;
 

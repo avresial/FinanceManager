@@ -64,7 +64,7 @@
                                 </MudStack>
                                 @if (single)
                                 {
-                                    <MudText Typo="Typo.caption" Class="fm-muted">@Caption</MudText>
+                                    <MudText Typo="Typo.caption" Class="fm-muted">Asset appreciation</MudText>
                                 }
                             </MudStack>
                         }
@@ -83,7 +83,12 @@
             </MudStack>
             @if (!single && rows.Count > 0)
             {
-                <MudText Typo="Typo.caption" HtmlTag="p" Align="Align.Right" Class="fm-muted mt-1">@Caption</MudText>
+                <MudText Typo="Typo.caption" HtmlTag="p" Align="Align.Right" Class="fm-muted mt-1">Asset appreciation</MudText>
+            }
+            @if (single && _value.Series.Count == 0)
+            {
+                @* The pooled series cannot be split by currency without FX, so one currency among several gets no chart. *@
+                <MudText Typo="Typo.caption" HtmlTag="p" Class="fm-muted mt-1" data-testid="transaction-holdings-value-no-chart">@NoChartReason</MudText>
             }
             @if (_value.Series.Count > 0)
             {

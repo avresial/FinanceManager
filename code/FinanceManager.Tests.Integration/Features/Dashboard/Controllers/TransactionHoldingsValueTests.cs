@@ -126,10 +126,71 @@ public class TransactionHoldingsValueTests(OptionsProvider optionsProvider) : Co
         Assert.Equal(_nowUtc.AddDays(-5).Date, result.Series[0].Date.Date);
     }
 
-    private async Task<TransactionHoldingsValueDto> ReadAsync(int userId, TransactionKind kind, string[] currencies) =>
-        await new TransactionLogHttpClient(Client).GetHoldingsValue(userId, kind, _nowUtc.AddMonths(-1), _nowUtc, currencies);
+    [Fact]
+    public async Task Bonds_AForeignBondClosedInsideTheRange_BlocksTheChart()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var usd = CreateBondDetails(9);
+        usd.Currency = DefaultCurrency.USD;
+        _testDatabase.Context.Bonds.AddRange(CreateBondDetails(8), usd);
+        await _testDatabase.Context.SaveChangesAsync(ct);
+        _testDatabase.Context.BondEntries.AddRange(
+            new BondEntry(1, _nowUtc.AddDays(-20), 1000m, 8) { UserId = -8 },
+            new BondEntry(2, _nowUtc.AddDays(-15), 500m, 9) { UserId = -8 },
+            new BondEntry(3, _nowUtc.AddDays(-5), -500m, 9) { UserId = -8 });
+        await _testDatabase.Context.SaveChangesAsync(ct);
+        Authorize("guest", -8, UserRole.User);
 
-    private static BondDetails CreateBondDetails(int id)
+        var result = await ReadAsync(-8, TransactionKind.Bond, []);
+
+        Assert.Equal("PLN", Assert.Single(result.Groups).Currency);
+        Assert.Empty(result.Series);
+    }
+
+    [Fact]
+    public async Task Investments_AForeignListingClosedInsideTheRange_BlocksTheChart()
+    {
+        await SeedInvestmentAsync(userId: 7);
+        await SeedInvestmentAsync(userId: 7, listingId: 701, currency: "EUR", boughtDaysAgo: 15, soldDaysAgo: 8);
+        Authorize("owner", 7, UserRole.User);
+
+        var result = await ReadAsync(7, TransactionKind.Investment, []);
+
+        Assert.Equal("USD", Assert.Single(result.Groups).Currency);
+        Assert.Empty(result.Series);
+    }
+
+    [Fact]
+    public async Task Bonds_OverTwoYears_ChartDailyPointsDatedOnTheDayTheyHappened()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _testDatabase.Context.Bonds.Add(CreateBondDetails(8, issuedYearsAgo: 3));
+        await _testDatabase.Context.SaveChangesAsync(ct);
+        var firstBuy = _nowUtc.AddDays(-500);
+        var secondBuy = _nowUtc.AddDays(-10);
+        _testDatabase.Context.BondEntries.AddRange(
+            new BondEntry(1, firstBuy, 6000m, 8) { UserId = -8 },
+            new BondEntry(2, secondBuy, 6000m, 8) { UserId = -8 });
+        await _testDatabase.Context.SaveChangesAsync(ct);
+        Authorize("guest", -8, UserRole.User);
+
+        var result = await ReadAsync(-8, TransactionKind.Bond, [], _nowUtc.AddYears(-2));
+
+        var group = Assert.Single(result.Groups);
+        Assert.Equal(firstBuy.Date, result.Series[0].Date.Date);
+        Assert.Equal((_nowUtc.Date - firstBuy.Date).Days + 1, result.Series.Count);
+        var byDay = result.Series.ToDictionary(point => point.Date.Date);
+        Assert.Equal(6000m, byDay[secondBuy.Date.AddDays(-1)].Capital);
+        Assert.Equal(12000m, byDay[secondBuy.Date].Capital);
+        Assert.True(byDay[secondBuy.Date].Value > byDay[secondBuy.Date.AddDays(-1)].Value + 5000m);
+        Assert.Equal(_nowUtc.Date, result.Series[^1].Date.Date);
+        Assert.Equal(group.CurrentValue, result.Series[^1].Value);
+    }
+
+    private async Task<TransactionHoldingsValueDto> ReadAsync(int userId, TransactionKind kind, string[] currencies, DateTime? start = null) =>
+        await new TransactionLogHttpClient(Client).GetHoldingsValue(userId, kind, start ?? _nowUtc.AddMonths(-1), _nowUtc, currencies);
+
+    private static BondDetails CreateBondDetails(int id, int issuedYearsAgo = 1)
     {
         var now = DateTime.UtcNow;
         var calculationMethod = new BondCalculationMethod
@@ -140,34 +201,34 @@ public class TransactionHoldingsValueTests(OptionsProvider optionsProvider) : Co
             Rate = 0.0365m
         };
 
-        return new BondDetails($"Bond {id}", "Test Issuer", DateOnly.FromDateTime(now.AddYears(-1)), DateOnly.FromDateTime(now.AddYears(5)),
+        return new BondDetails($"Bond {id}", "Test Issuer", DateOnly.FromDateTime(now.AddYears(-issuedYearsAgo)), DateOnly.FromDateTime(now.AddYears(5)),
             [calculationMethod], unitValue: 1m)
         { Id = id };
     }
 
-    // Five units bought at 90 USD and quoted at 120 USD.
-    private async Task SeedInvestmentAsync(int userId)
+    // Five units bought at 90 and quoted at 120, in the listing's currency; a sell day closes the position again.
+    private async Task SeedInvestmentAsync(int userId, long listingId = 700, string currency = "USD", int boughtDaysAgo = 5, int? soldDaysAgo = null)
     {
         var context = _testDatabase.Context;
         var ct = TestContext.Current.CancellationToken;
-        context.Assets.Add(new Asset { Id = 700, Name = "Asset 700", Type = AssetType.ETF, TotalExpenseRatio = 0.005m });
+        context.Assets.Add(new Asset { Id = (int)listingId, Name = $"Asset {listingId}", Type = AssetType.ETF, TotalExpenseRatio = 0.005m });
         context.AssetListings.Add(new AssetListing
         {
-            Id = 700,
-            AssetId = 700,
-            Ticker = "CSPX",
+            Id = listingId,
+            AssetId = (int)listingId,
+            Ticker = $"T{listingId}",
             ExchangeMic = "XNAS",
             ExchangeName = "United States",
-            TradingCurrency = "USD",
+            TradingCurrency = currency,
             PriceMultiplier = 1m,
             IsActive = true
         });
         context.PriceQuotes.Add(new PriceQuote
         {
-            AssetListingId = 700,
+            AssetListingId = listingId,
             Provider = MarketDataProvider.AlphaVantage,
             Price = 120m,
-            Currency = "USD",
+            Currency = currency,
             PriceTime = new DateTimeOffset(MarketCalendar.LastMarketDay(_nowUtc), TimeSpan.Zero),
             QuoteType = PriceQuoteType.EndOfDay,
             FetchedAt = DateTimeOffset.UtcNow
@@ -175,13 +236,24 @@ public class TransactionHoldingsValueTests(OptionsProvider optionsProvider) : Co
         context.InvestmentTransactions.Add(new InvestmentTransaction
         {
             UserId = userId,
-            AssetListingId = 700,
+            AssetListingId = listingId,
             Type = InvestmentTransactionType.Buy,
             Quantity = 5m,
             UnitPrice = 90m,
-            Currency = "USD",
-            TradeDate = DateOnly.FromDateTime(_nowUtc.AddDays(-5))
+            Currency = currency,
+            TradeDate = DateOnly.FromDateTime(_nowUtc.AddDays(-boughtDaysAgo))
         });
+        if (soldDaysAgo is int sold)
+            context.InvestmentTransactions.Add(new InvestmentTransaction
+            {
+                UserId = userId,
+                AssetListingId = listingId,
+                Type = InvestmentTransactionType.Sell,
+                Quantity = 5m,
+                UnitPrice = 100m,
+                Currency = currency,
+                TradeDate = DateOnly.FromDateTime(_nowUtc.AddDays(-sold))
+            });
         await context.SaveChangesAsync(ct);
     }
 
