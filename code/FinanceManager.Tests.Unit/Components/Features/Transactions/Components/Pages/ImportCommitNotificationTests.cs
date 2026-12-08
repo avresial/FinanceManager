@@ -16,6 +16,7 @@ using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Imports;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
+using FinanceManager.Domain.Transactions.Cash.Imports;
 using FinanceManager.Domain.Transactions.Import;
 using FinanceManager.Domain.Transactions.Import.Dtos;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
@@ -25,6 +26,7 @@ using Moq;
 using MudBlazor.Services;
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Components.Pages;
 
@@ -143,6 +145,98 @@ public class ImportCommitNotificationTests
         await cut.InvokeAsync(() => cut.FindComponent<ImportCurrencyEntriesComponent>().Instance.OnConflictsResolved(["c1"]));
 
         cut.WaitForAssertion(() => Assert.Equal(1, published()));
+    }
+
+    [Theory]
+    [InlineData("SubmitConflictsAsync")]
+    [InlineData("Clear")]
+    [InlineData("BeginImport")]
+    public async Task CashImport_FailedSubmit_ShowsTheErrorAfterRemountUntilTheNextAction(string action)
+    {
+        var jobId = Guid.NewGuid();
+        var conflict = new ImportJobConflict("c1", new ImportConflict(
+            new CurrencyEntryImport(new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc), 10m), null, "Same day"));
+        var reopened = Status(jobId, AsyncImportJobState.WaitingForResolution, processed: 3, imported: 0, completed: false, conflict);
+        var postStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var postResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newImportRequested = false;
+        var fallback = BondRoutes(imported: 0, conflicts: []);
+        await using var context = CreateContext(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == $"/api/transactions/cash/import/jobs/{jobId}/resolve")
+            {
+                return postStarted.TrySetResult()
+                    ? postResponse.Task
+                    : Task.FromResult(Json(reopened));
+            }
+
+            if (path == "/api/transactions/cash/import")
+            {
+                newImportRequested = true;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }
+
+            return Task.FromResult(path == $"/api/transactions/cash/import/jobs/{jobId}" ? Json(reopened) : fallback(request));
+        });
+        var tracker = context.Services.GetRequiredService<CurrencyImportJobTracker>();
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "cash"));
+        if (action == "BeginImport")
+            await MapImportColumns(cut);
+        var wizard = cut.FindComponent<ImportCurrencyEntriesComponent>().Instance;
+
+        // Put the wizard on its conflict step with an already-started job, without starting a SignalR connection.
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        await cut.InvokeAsync(() =>
+        {
+            typeof(ImportCurrencyEntriesComponent).GetField("_startedImport", fields)!.SetValue(wizard, (jobId, "PLN"));
+            typeof(ImportEntriesComponentBase<ImportCurrencyEntriesComponent>).GetField("_stepIndex", fields)!.SetValue(wizard, 2);
+            tracker.JobId = jobId;
+            tracker.Receive(reopened);
+        });
+        var originalResolver = cut.FindComponent<CurrencyEntryConflictResolver>().Instance;
+        await cut.InvokeAsync(() => originalResolver.PickAll(CurrencyEntryConflictResolver.ResolveChoice.Imported));
+        var submit = cut.InvokeAsync(originalResolver.SubmitAsync);
+
+        try
+        {
+            await postStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+            await cut.InvokeAsync(() => tracker.Receive(reopened with
+            {
+                Status = AsyncImportJobState.Completed,
+                IsCompleted = true,
+                ResolvedConflictCount = 1,
+                Conflicts = [conflict with { IsResolved = true }]
+            }));
+            cut.WaitForAssertion(() => Assert.Empty(cut.FindComponents<CurrencyEntryConflictResolver>()));
+        }
+        finally
+        {
+            postResponse.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            await submit;
+        }
+
+        cut.WaitForAssertion(() =>
+        {
+            var remounted = cut.FindComponent<CurrencyEntryConflictResolver>();
+            Assert.NotSame(originalResolver, remounted.Instance);
+            Assert.Contains("Could not submit conflict decisions. Please try again.", remounted.Markup);
+        });
+
+        if (action == "SubmitConflictsAsync")
+        {
+            var resolver = cut.FindComponent<CurrencyEntryConflictResolver>().Instance;
+            await cut.InvokeAsync(() => resolver.PickAll(CurrencyEntryConflictResolver.ResolveChoice.Imported));
+        }
+
+        var operation = typeof(ImportCurrencyEntriesComponent).GetMethod(action, fields | BindingFlags.Public)!;
+        await cut.InvokeAsync(() => (Task)operation.Invoke(wizard, null)!);
+
+        Assert.Null(typeof(ImportCurrencyEntriesComponent).GetField("_failedJobId", fields)!.GetValue(wizard));
+        if (action == "SubmitConflictsAsync")
+            Assert.True(Assert.Single(tracker.Conflicts).IsResolved);
+        if (action == "BeginImport")
+            Assert.True(newImportRequested);
     }
 
     [Fact]

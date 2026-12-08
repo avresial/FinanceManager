@@ -18,10 +18,10 @@ public partial class CurrencyEntryConflictResolver
     [Parameter] public bool SkipExactMatches { get; set; } = true;
     [Parameter] public EventCallback<IReadOnlyCollection<string>> OnConflictsResolved { get; set; }
     [Parameter] public EventCallback OnResolutionChanged { get; set; }
+    [Parameter] public bool ShowSubmitError { get; set; }
     [Parameter] public EventCallback OnResolveFailed { get; set; }
 
     private bool _isLoading = false;
-    private string? _errorMessage;
     private List<DayGroup> _dayGroups = [];
     private readonly Dictionary<DateTime, ResolveChoice> _dayChoices = new();
 
@@ -84,7 +84,6 @@ public partial class CurrencyEntryConflictResolver
             return;
 
         _isLoading = true;
-        _errorMessage = null;
         var resolvedConflictIds = new List<string>();
         try
         {
@@ -119,7 +118,6 @@ public partial class CurrencyEntryConflictResolver
         }
         catch (Exception ex)
         {
-            _errorMessage = "Could not submit conflict decisions. Please try again.";
             Logger.LogError(ex, "Error submitting conflict resolutions");
             await OnResolveFailed.InvokeAsync();
         }

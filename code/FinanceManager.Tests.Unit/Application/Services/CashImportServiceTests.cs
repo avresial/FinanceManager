@@ -214,6 +214,24 @@ public class CashImportServiceTests
     }
 
     [Fact]
+    public async Task ReplaceOwnerDays_ReadsSavedRowsInsideTheAtomicOperation()
+    {
+        CashEntry[] rows = [new CashEntry(1, _day.AddHours(8), 10m)];
+        _mockAccountEntryRepository.Setup(x => x.GetByOwner(_owner, _currency, _day, _day.AddDays(1).AddTicks(-1), It.IsAny<CancellationToken>()))
+            .Callback(() => Assert.True(_atomicOperation.IsExecuting))
+            .Returns(() => rows.ToAsyncEnumerable().Select(row =>
+            {
+                Assert.True(_atomicOperation.IsExecuting);
+                return row;
+            }));
+
+        var result = await OwnerService().ReplaceOwnerDays(_owner, _currency, [new(_day.AddHours(8), 10m)], TestContext.Current.CancellationToken);
+
+        Assert.True(result);
+        _mockAccountEntryRepository.Verify(x => x.GetByOwner(_owner, _currency, _day, _day.AddDays(1).AddTicks(-1), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ReplaceOwnerDays_WhenTheDayAlreadyMatchesTheFile_WritesNothing()
     {
         SetupDayRows(_day, new CashEntry(1, _day.AddHours(8), 10m));

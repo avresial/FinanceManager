@@ -11,9 +11,9 @@ else if (_dayGroups.Any())
 {
     <MudStack Spacing="3">
 
-        @if (!string.IsNullOrWhiteSpace(_errorMessage))
+        @if (ShowSubmitError)
         {
-            <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@_errorMessage</MudAlert>
+            <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">Could not submit conflict decisions. Please try again.</MudAlert>
         }
 
         <MudStack Spacing="0">
