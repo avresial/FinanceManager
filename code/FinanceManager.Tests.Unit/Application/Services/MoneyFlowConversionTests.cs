@@ -36,6 +36,17 @@ public class MoneyFlowConversionTests
     }
 
     [Fact]
+    public async Task SumByDayAsync_FlowBeforeTheFirstPublishedRate_UsesTheFirstRate()
+    {
+        SetupRates("USD", "PLN", [(_start.AddDays(1), 4m)]);
+
+        var result = await Sum([new(_start, 10m, DefaultCurrency.USD)], DefaultCurrency.PLN);
+
+        Assert.Equal(40m, Assert.Single(result).Value);
+        Assert.Empty(_logger.Warnings);
+    }
+
+    [Fact]
     public async Task SumByDayAsync_MinorSourceUnit_ConvertsThroughItsMajorCurrency()
     {
         SetupRates("GBP", "PLN", [(_start, 5m)]);
