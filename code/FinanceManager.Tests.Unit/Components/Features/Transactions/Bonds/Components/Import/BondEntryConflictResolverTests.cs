@@ -93,7 +93,7 @@ public class BondEntryConflictResolverTests
             .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 0.334m, 1, "first")])
             .Add(x => x.OnSubmitted, () => submitted++)
             .Add(x => x.Conflicts, [Conflict(_dayA, 0.334m, 1)]));
-        await cut.InvokeAsync(() => cut.Instance.PickDay(_dayA, BondEntryConflictResolver.ResolveChoice.Imported));
+        await cut.InvokeAsync(() => cut.Instance.Pick(_dayA, 1, BondEntryConflictResolver.ResolveChoice.Imported));
 
         await cut.InvokeAsync(cut.Instance.SubmitAsync);
 
