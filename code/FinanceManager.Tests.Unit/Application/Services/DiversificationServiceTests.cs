@@ -52,12 +52,12 @@ public class DiversificationServiceTests
     // Bond positions are pooled per bond definition (partition id) across all accounts and unlinked entries.
     private void SetupBondPositions(params (int BondId, decimal Units)[] positions) =>
         _bondReaderMock.Setup(x => x.GetPositions(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. positions.Select(position => new OwnerLedgerPosition(position.BondId, position.Units, _asOfDate))]);
+            .ReturnsAsync([.. positions.Select(position => new OwnerLedgerPosition(position.BondId, position.Units, _asOfDate, _asOfDate))]);
 
     // Cash positions are pooled per currency id (partition id); PLN is currency 0.
     private void SetupCashPositions(params (int CurrencyId, decimal Balance)[] positions) =>
         _cashReaderMock.Setup(x => x.GetPositions(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. positions.Select(position => new OwnerLedgerPosition(position.CurrencyId, position.Balance, _asOfDate))]);
+            .ReturnsAsync([.. positions.Select(position => new OwnerLedgerPosition(position.CurrencyId, position.Balance, _asOfDate, _asOfDate))]);
 
     private void SetupBondNames(params (int BondId, string Name)[] names) =>
         _bondDetailsMock.Setup(x => x.GetNamesByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))

@@ -5,9 +5,11 @@ using FinanceManager.Domain.Transactions.Shared.Dtos;
 namespace FinanceManager.Application.Transactions.Bonds.Valuation;
 
 /// <summary>
-/// What each sale or redemption of a pooled bond position paid out, so returns and cash flows report the same amount. Sold units
-/// are paid at their accrued value that day, priced from the position held when the day opened, so a full redemption pays what
-/// the position was valued at. Units bought that same day have not accrued and pay their unit value.
+/// What each sale or redemption of a pooled bond position paid out, so returns and cash flows report the same amount. Units held
+/// when the day opened are paid the value the position loses that day: its value before the sale minus the value of the units it
+/// keeps, which accrue from the same purchase (see <see cref="PooledBondValuation"/>). So the kept value plus the payout equals the
+/// value before, and a full redemption pays what the position was valued at. Units bought that same day have not accrued and pay
+/// their unit value.
 /// </summary>
 internal static class PooledBondSales
 {
@@ -31,9 +33,7 @@ internal static class PooledBondSales
             bondDetails.TryGetValue(day.Key.PartitionId, out var details);
             var held = walk.PositionAt(day.Key.PartitionId, day.Key.Date.AddTicks(-1));
             var heldUnits = held?.Value ?? 0m;
-            var heldValue = 0m;
-            var isHeldValueKnown = details is not null && held is not null && heldUnits > 0m
-                && valuation.TryValueOn(held, DateOnly.FromDateTime(day.Key.Date), out heldValue) && heldValue > 0m;
+            var date = DateOnly.FromDateTime(day.Key.Date);
 
             var availableUnits = heldUnits;
             var unsoldHeldUnits = Math.Max(heldUnits, 0m);
@@ -49,14 +49,31 @@ internal static class PooledBondSales
                 var isCovered = units <= availableUnits;
                 availableUnits -= units;
                 var fromHeld = Math.Min(units, unsoldHeldUnits);
+                var heldPayout = 0m;
+                var isHeldPayoutKnown = fromHeld == 0m
+                    || TryGetValueLost(held!, unsoldHeldUnits, unsoldHeldUnits - fromHeld, date, valuation, out heldPayout);
                 unsoldHeldUnits -= fromHeld;
 
-                payouts[point.EntryId] = !isCovered || details is null || (fromHeld > 0m && !isHeldValueKnown)
+                payouts[point.EntryId] = !isCovered || details is null || !isHeldPayoutKnown
                     ? null
-                    : (units - fromHeld) * details.UnitValue + (fromHeld == 0m ? 0m : heldValue * fromHeld / heldUnits);
+                    : (units - fromHeld) * details.UnitValue + heldPayout;
             }
         }
 
         return payouts;
+    }
+
+    // The value of the held units before the sale minus that of the units kept, both accruing from the held position's purchase.
+    // Unknown when the units before the sale cannot be priced or price to zero.
+    private static bool TryGetValueLost(
+        OwnerLedgerPosition held, decimal unitsBefore, decimal unitsAfter, DateOnly date, PooledBondValuation valuation, out decimal valueLost)
+    {
+        valueLost = 0m;
+        if (!valuation.TryValueOn(held with { Value = unitsBefore }, date, out var before) || before <= 0m
+            || !valuation.TryValueOn(held with { Value = unitsAfter }, date, out var after))
+            return false;
+
+        valueLost = before - after;
+        return true;
     }
 }

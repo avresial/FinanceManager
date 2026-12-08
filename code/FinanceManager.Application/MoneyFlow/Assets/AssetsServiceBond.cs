@@ -15,7 +15,7 @@ namespace FinanceManager.Application.MoneyFlow.Assets;
 
 /// <summary>
 /// Bond assets are the pooled bond units per definition: all of a user's entries of one bond add up whatever account they belong to,
-/// and interest accrues from the latest pooled entry. Unrealized gain/loss follows the same pooled positions.
+/// and interest accrues from the latest pooled purchase. Unrealized gain/loss follows the same pooled positions.
 /// </summary>
 public class AssetsServiceBond(
     IBondTransactionReader bondTransactionReader,

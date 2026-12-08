@@ -4,7 +4,7 @@ namespace FinanceManager.Domain.Transactions.Shared;
 
 /// <summary>
 /// The single running-balance walk over an <see cref="OwnerLedgerRange"/>. It answers "what was each partition's pooled
-/// balance (and latest posting date) at this instant" for cash and bonds alike, so no service re-implements the opening +
+/// balance (and latest posting and increase dates) at this instant" for cash and bonds alike, so no service re-implements the opening +
 /// delta arithmetic. Balances are computed once per partition as prefix sums, then read by binary search in any order.
 /// </summary>
 public sealed class OwnerLedgerWalk
@@ -67,16 +67,19 @@ public sealed class OwnerLedgerWalk
     {
         private readonly List<DateTime> _postingDates = [];
         private readonly List<decimal> _balances = [];
-        private readonly decimal _openingValue = opening?.Value ?? 0m;
+        private readonly List<DateTime?> _increaseDates = [];
 
         public void Add(IEnumerable<OwnerLedgerPoint> orderedPoints)
         {
-            var balance = _openingValue;
+            var balance = opening?.Value ?? 0m;
+            var lastIncreaseDate = opening?.LastIncreaseDate;
             foreach (var point in orderedPoints)
             {
                 balance += point.ValueChange;
+                if (point.ValueChange > 0m) lastIncreaseDate = point.PostingDate;
                 _postingDates.Add(point.PostingDate);
                 _balances.Add(balance);
+                _increaseDates.Add(lastIncreaseDate);
             }
         }
 
@@ -92,8 +95,8 @@ public sealed class OwnerLedgerWalk
                 else high = middle;
             }
 
-            if (low > 0) return new OwnerLedgerPosition(partitionId, _balances[low - 1], _postingDates[low - 1]);
-            return opening is null ? null : new OwnerLedgerPosition(partitionId, opening.Value, opening.LastPostingDate);
+            if (low > 0) return new OwnerLedgerPosition(partitionId, _balances[low - 1], _postingDates[low - 1], _increaseDates[low - 1]);
+            return opening;
         }
     }
 }

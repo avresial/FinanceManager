@@ -6,7 +6,8 @@ namespace FinanceManager.Application.Transactions.Bonds.Valuation;
 
 /// <summary>
 /// Values owner-pooled bond positions for one operation. A position's units are the pooled balance of a bond definition and
-/// interest accrues from the latest pooled entry's posting date, so a later purchase restarts accrual for every unit.
+/// interest accrues from the latest pooled purchase's posting date (<see cref="AnchorDate"/>), so a later purchase restarts accrual
+/// for every unit while a sale or redemption only lowers the unit count: the units kept keep their accrued value.
 /// Daily prices of one (bond, anchor, units) combination come from a single history computed through the operation's last day,
 /// which keeps a long-held bond from being re-accrued from its anchor on every day of a range. The histories belong to this
 /// instance only; prices are also memoized in the request-scoped <see cref="BondDashboardContext"/> shared by the dashboard's services.
@@ -14,6 +15,13 @@ namespace FinanceManager.Application.Transactions.Bonds.Valuation;
 internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly throughDate)
 {
     private readonly Dictionary<(int BondDetailsId, DateOnly AnchorDate, decimal Units), (Dictionary<DateOnly, decimal> Prices, DateOnly Through)> _histories = [];
+
+    /// <summary>
+    /// The day the position's units accrue from: the latest purchase. A position no purchase built (only sales, so oversold)
+    /// falls back to its latest entry.
+    /// </summary>
+    public static DateOnly AnchorDate(OwnerLedgerPosition position) =>
+        DateOnly.FromDateTime(position.LastIncreaseDate ?? position.LastPostingDate);
 
     /// <summary>Loads the definitions of every bond the given positions hold, so valuation can run synchronously.</summary>
     public static Task LoadDetailsAsync(BondDashboardContext context, IEnumerable<OwnerLedgerPosition> positions, CancellationToken ct = default) =>
@@ -49,7 +57,7 @@ internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly
     {
         if (position.Value == 0m) return 0m;
 
-        var anchorDate = DateOnly.FromDateTime(position.LastPostingDate);
+        var anchorDate = AnchorDate(position);
         return context.GetOrComputePrice(position.PartitionId, anchorDate, position.Value, date, () =>
         {
             if (date < anchorDate) return 0m;
