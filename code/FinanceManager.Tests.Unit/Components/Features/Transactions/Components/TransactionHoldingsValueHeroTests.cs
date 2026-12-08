@@ -75,7 +75,7 @@ public sealed class TransactionHoldingsValueHeroTests
         var cut = context.Render<TransactionHoldingsValueHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Kind, TransactionKind.Bond)
             .Add(x => x.Start, _start).Add(x => x.End, _end).Add(x => x.Currencies, new[] { "PLN" }));
 
-        cut.WaitForAssertion(() => Assert.Equal("Chart available when all bonds share one currency",
+        cut.WaitForAssertion(() => Assert.Equal("Chart available when all bonds held in this range share one currency",
             cut.Find("[data-testid='transaction-holdings-value-no-chart']").TextContent));
         Assert.Empty(cut.FindAll(_chart));
     }
