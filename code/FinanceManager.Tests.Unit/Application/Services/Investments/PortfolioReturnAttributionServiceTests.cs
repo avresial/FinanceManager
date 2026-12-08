@@ -242,7 +242,7 @@ public class PortfolioReturnAttributionServiceTests
     [Fact]
     public async Task GetAsync_PoolsBondEntriesFromAllFormerAccountsIntoOnePosition()
     {
-        // Two entries of one bond (previously two accounts): the pooled 3 units are valued once, accruing from the latest entry.
+        // Two entries of one bond (previously two accounts): the pooled 3 units are valued once, accruing from the latest purchase.
         var bondRange = new OwnerLedgerRange([], [new(5, 1, _start.AddDays(10), 1m), new(5, 2, _start.AddDays(20), 2m)]);
         var fixture = CreateFixture([], new Dictionary<long, decimal>(), new Dictionary<long, decimal>(), bondRange);
         SetupBond(fixture, DefaultCurrency.PLN);
