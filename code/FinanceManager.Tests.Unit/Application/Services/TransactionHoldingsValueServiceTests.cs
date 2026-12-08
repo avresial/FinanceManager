@@ -166,6 +166,21 @@ public class TransactionHoldingsValueServiceTests
     }
 
     [Fact]
+    public async Task FutureRangeEnd_ReadsEverythingUpToNowAndCarriesTheLastPointToTheEnd()
+    {
+        Holding(_usd);
+        using var now = DashboardReadCutoff.Enter(_end);
+
+        var result = await CreateService().GetAsync(_owner, TransactionKind.Investment,
+            new TransactionLogQuery(_start, _end.AddDays(30), Kinds: [TransactionKind.Investment]), CancellationToken.None);
+
+        // The mocks answer only for the cutoff, so a read past it would leave the groups or the series empty.
+        Assert.Single(result.Groups);
+        Assert.Equal(new HoldingsValuePointDto(_end.AddDays(30).Date, 1_100m, 1_000m, 1_010m), result.Series[^1]);
+        _valuation.Verify(s => s.GetUserValueSeriesAsync(_owner, It.IsAny<Currency>(), _start, _end, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
     public async Task CashKind_IsRejected() =>
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => CreateService().GetAsync(_owner, TransactionKind.Cash,
             new TransactionLogQuery(_start, _end), CancellationToken.None));

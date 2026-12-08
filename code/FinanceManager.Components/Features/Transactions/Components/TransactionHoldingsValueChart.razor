@@ -4,7 +4,7 @@
 @using FinanceManager.Contracts.Dashboard
 
 <div class="mt-2" role="img" aria-label="@AriaLabel" data-testid="transaction-holdings-value-chart">
-    <ApexChart @key="_seriesKey" @ref="_chart" TItem="HoldingsValuePointDto" Options="_options" Height="200">
+    <ApexChart @key="_seriesKey" @ref="_chart" TItem="HoldingsValuePointDto" Options="_options" Height="200" OnMounted="ChartMountedAsync">
         <ApexPointSeries TItem="HoldingsValuePointDto" Items="Series" Name="Balance" SeriesType="SeriesType.Area"
                          XValue="@(point => point.Date)" YValue="@(point => point.Value)" />
         @if (HasBenchmark)
@@ -32,9 +32,12 @@
     [CascadingParameter(Name = "IsDarkMode")] public bool IsDarkMode { get; set; }
 
     private ApexChart<HoldingsValuePointDto>? _chart;
-    private (IReadOnlyList<HoldingsValuePointDto> Series, string Currency, string? Benchmark, bool Dark)? _drawn;
+    private (IReadOnlyList<HoldingsValuePointDto> Series, string Currency, string? Benchmark, bool Dark, (bool, bool) Key)? _drawn;
     // The series set is fixed when the chart is created, so a different set recreates it.
     private (bool Benchmark, bool Capital) _seriesKey;
+    // A chart can only be redrawn once its JS side is up; an update before that waits for it.
+    private bool _mounted;
+    private bool _redrawWhenMounted;
     private readonly ApexChartOptions<HoldingsValuePointDto> _options = new()
     {
         Chart = new Chart
@@ -72,7 +75,12 @@
 
     protected override void OnParametersSet()
     {
-        _seriesKey = (HasBenchmark, HasCapital);
+        if (_seriesKey != (HasBenchmark, HasCapital))
+        {
+            _seriesKey = (HasBenchmark, HasCapital);
+            _mounted = false;
+            _redrawWhenMounted = false;
+        }
         _options.Xaxis!.Labels!.Show = Series[0].Date.Date != Series[^1].Date.Date;
         var plotted = Series.Select(point => point.Value)
             .Concat(HasBenchmark ? Series.Select(point => point.Benchmark).OfType<decimal>() : [])
@@ -102,9 +110,25 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_drawn == (Series, Currency, BenchmarkName, IsDarkMode)) return;
-        _drawn = (Series, Currency, BenchmarkName, IsDarkMode);
-        if (!firstRender && _chart is not null)
-            await _chart.RenderAsync();
+        var drawing = (Series, Currency, BenchmarkName, IsDarkMode, _seriesKey);
+        if (_drawn == drawing) return;
+        var previous = _drawn;
+        _drawn = drawing;
+        // A new chart (first render, or a new series set) draws the current data itself.
+        if (previous is null || previous.Value.Key != _seriesKey || _chart is null) return;
+        if (!_mounted)
+        {
+            _redrawWhenMounted = true;
+            return;
+        }
+        await _chart.RenderAsync();
+    }
+
+    private async Task ChartMountedAsync()
+    {
+        _mounted = true;
+        if (!_redrawWhenMounted || _chart is null) return;
+        _redrawWhenMounted = false;
+        await _chart.RenderAsync();
     }
 }

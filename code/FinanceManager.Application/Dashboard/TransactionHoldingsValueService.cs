@@ -43,7 +43,10 @@ public sealed class TransactionHoldingsValueService(
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "Only bonds and investments have a value hero.");
 
         var start = TransactionLogQuery.AsUtc(query.Start);
-        var end = TransactionLogQuery.AsUtc(query.End);
+        var requestedEnd = TransactionLogQuery.AsUtc(query.End);
+        // Every read stops at the same cutoff as the headline, so future-dated trades count nowhere; the chart still runs to
+        // the requested end by carrying its last point.
+        var end = DashboardReadCutoff.Clamp(requestedEnd, DateTime.UtcNow);
         // Read every currency once: the chart needs to know whether positions outside the selection exist.
         var all = await appreciation.GetByCurrencyAsync(userId, kind, end, new HashSet<string>(), ct);
         var selected = (query.Currencies ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -62,8 +65,8 @@ public sealed class TransactionHoldingsValueService(
 
         var currency = await currencies.GetByCode(code, ct) ?? new Currency(0, code, code);
         return kind == TransactionKind.Bond
-            ? new(groups, await GetBondSeriesAsync(userId, currency, start, end), null)
-            : await GetInvestmentAsync(groups, userId, currency, start, end, ct);
+            ? new(groups, await GetBondSeriesAsync(userId, currency, start, end, requestedEnd), null)
+            : await GetInvestmentAsync(groups, userId, currency, start, end, requestedEnd, ct);
     }
 
     // A null entry stands for a position whose denomination is unknown.
@@ -86,16 +89,17 @@ public sealed class TransactionHoldingsValueService(
     }
 
     // Daily series: the time-bucketed balance services date each bucket at its start but give it the bucket's last value.
-    private async Task<List<HoldingsValuePointDto>> GetBondSeriesAsync(int userId, Currency currency, DateTime start, DateTime end)
+    private async Task<List<HoldingsValuePointDto>> GetBondSeriesAsync(int userId, Currency currency, DateTime start, DateTime end,
+        DateTime chartEnd)
     {
         // Both bond services are registered only as members of the typed collections that the aggregate services sum.
         var value = await assets.OfType<AssetsServiceBond>().Single().GetAssetsTimeSeries(userId, currency, start, end);
         var invested = await balances.OfType<BondBalanceService>().Single().GetDailyCapital(userId, currency, start, end);
-        return HoldingsValueTimeline.Build(ToSeries(value), invested, null, end);
+        return HoldingsValueTimeline.Build(ToSeries(value), invested, null, chartEnd);
     }
 
     private async Task<TransactionHoldingsValueDto> GetInvestmentAsync(List<AssetAppreciationGroupDto> groups, int userId, Currency currency,
-        DateTime start, DateTime end, CancellationToken ct)
+        DateTime start, DateTime end, DateTime chartEnd, CancellationToken ct)
     {
         var listingId = (await users.GetUser(userId))?.PreferredBenchmarkListingId;
         var name = listingId is long id ? (await listings.Get(id, ct))?.Ticker : null;
@@ -105,7 +109,7 @@ public sealed class TransactionHoldingsValueService(
         var value = await valuation.GetUserValueSeriesAsync(userId, currency, start, end, ct);
         var invested = await capital.GetCapitalSeriesAsync(userId, currency, start, end, ct);
         var shadow = await benchmark.GetBenchmarkSeriesAsync(listingId, userId, currency, start, end, ct);
-        return new(groups, HoldingsValueTimeline.Build(value, invested, shadow, end), name ?? DefaultBenchmarkName);
+        return new(groups, HoldingsValueTimeline.Build(value, invested, shadow, chartEnd), name ?? DefaultBenchmarkName);
     }
 
     private static string? CurrencyCode(string? code)

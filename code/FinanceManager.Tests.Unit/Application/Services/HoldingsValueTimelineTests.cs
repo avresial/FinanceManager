@@ -14,7 +14,7 @@ public class HoldingsValueTimelineTests
         var points = HoldingsValueTimeline.Build(
             new Dictionary<DateTime, decimal> { [Day(1)] = 100m, [Day(3)] = 130m },
             new Dictionary<DateTime, decimal> { [Day(1)] = 100m, [Day(2)] = 120m },
-            new Dictionary<DateTime, decimal> { [Day(2)] = 121m },
+            new Dictionary<DateTime, decimal> { [Day(2)] = 121m, [Day(3)] = 121m },
             Day(3));
 
         Assert.Equal(
@@ -78,6 +78,20 @@ public class HoldingsValueTimelineTests
         Assert.Equal(15, points.Count);
         Assert.All(points.Where(p => p.Date >= Day(3) && p.Date <= Day(14)), p => Assert.Equal((0m, 0m, (decimal?)null), (p.Value, p.Capital!.Value, p.Benchmark)));
         Assert.Equal(new HoldingsValuePointDto(Day(15), 1_000m, 1_000m, 1_200m), points[^1]);
+    }
+
+    [Fact]
+    public void Build_DropsTheBenchmarkToZeroOnDaysItOmitsWhileStillHolding()
+    {
+        // Bought 10 at 100, then sold 5 at 200 against a flat benchmark: the withdrawal empties the shadow portfolio, so the
+        // benchmark service omits the later days while the position and its capital stay open.
+        var points = HoldingsValueTimeline.Build(
+            new Dictionary<DateTime, decimal> { [Day(1)] = 1_000m, [Day(2)] = 1_000m, [Day(3)] = 1_000m },
+            new Dictionary<DateTime, decimal> { [Day(1)] = 1_000m, [Day(2)] = 500m, [Day(3)] = 500m },
+            new Dictionary<DateTime, decimal> { [Day(1)] = 1_000m },
+            Day(4));
+
+        Assert.Equal([1_000m, 0m, 0m, 0m], points.Select(p => p.Benchmark));
     }
 
     [Fact]
