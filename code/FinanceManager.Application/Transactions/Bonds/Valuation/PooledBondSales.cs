@@ -69,8 +69,8 @@ internal static class PooledBondSales
         OwnerLedgerPosition held, decimal unitsBefore, decimal unitsAfter, DateOnly date, PooledBondValuation valuation, out decimal valueLost)
     {
         valueLost = 0m;
-        if (!valuation.TryValueOn(held with { Value = unitsBefore }, date, out var before) || before <= 0m
-            || !valuation.TryValueOn(held with { Value = unitsAfter }, date, out var after))
+        if (!valuation.TryValueOnDay(held with { Value = unitsBefore }, date, out var before) || before <= 0m
+            || !valuation.TryValueOnDay(held with { Value = unitsAfter }, date, out var after))
             return false;
 
         valueLost = before - after;

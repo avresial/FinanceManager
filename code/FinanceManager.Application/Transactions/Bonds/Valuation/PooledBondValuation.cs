@@ -35,11 +35,21 @@ internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly
     /// Non-throwing counterpart of <see cref="ValueOn"/> for performance calculations that report "unavailable" instead of failing:
     /// false when an active position has no definition or its calculation methods cannot price the date.
     /// </summary>
-    public bool TryValueOn(OwnerLedgerPosition position, DateOnly date, out decimal value)
+    public bool TryValueOn(OwnerLedgerPosition position, DateOnly date, out decimal value) =>
+        TryPrice(position, date, keepHistory: true, out value);
+
+    /// <summary>
+    /// <see cref="TryValueOn"/> for one-off unit counts, such as the units before and after each sale: the day is priced without
+    /// keeping a daily history for that unit count, so many sales of one position don't retain a history each.
+    /// </summary>
+    public bool TryValueOnDay(OwnerLedgerPosition position, DateOnly date, out decimal value) =>
+        TryPrice(position, date, keepHistory: false, out value);
+
+    private bool TryPrice(OwnerLedgerPosition position, DateOnly date, bool keepHistory, out decimal value)
     {
         try
         {
-            value = ValueOn(position, date);
+            value = Price(position, date, keepHistory);
             return true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or FormatException)
@@ -53,7 +63,9 @@ internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly
     /// The value of the position on <paramref name="date"/>. Throws the existing <see cref="InvalidOperationException"/> when an active
     /// (non-zero) position has no definition or no calculation methods.
     /// </summary>
-    public decimal ValueOn(OwnerLedgerPosition position, DateOnly date)
+    public decimal ValueOn(OwnerLedgerPosition position, DateOnly date) => Price(position, date, keepHistory: true);
+
+    private decimal Price(OwnerLedgerPosition position, DateOnly date, bool keepHistory)
     {
         if (position.Value == 0m) return 0m;
 
@@ -64,8 +76,12 @@ internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly
 
             var details = context.GetDetails(position.PartitionId);
             var key = (position.PartitionId, anchorDate, position.Value);
+            var hasHistory = _histories.TryGetValue(key, out var history) && date <= history.Through;
+            if (!hasHistory && !keepHistory)
+                return BondEntry.GetPrice(anchorDate, position.Value, date, details).GetValueOrDefault(date);
+
             // A date beyond the history's last day extends it once; later calls up to that day reuse it.
-            if (!_histories.TryGetValue(key, out var history) || date > history.Through)
+            if (!hasHistory)
             {
                 var through = date > throughDate ? date : throughDate;
                 history = (BondEntry.GetPrice(anchorDate, position.Value, through, details), through);

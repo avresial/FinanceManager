@@ -42,6 +42,23 @@ public class PooledBondValuationTests
         Assert.True(value > 3m * 100m);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(40)]
+    [InlineData(400)]
+    public async Task TryValueOnDay_PricesTheDayAsALongerHistoryDoes(int offset)
+    {
+        var position = Position(3m, _anchor);
+        await PooledBondValuation.LoadDetailsAsync(_context, [position], TestContext.Current.CancellationToken);
+        var date = _anchor.AddDays(offset);
+        var historyEnd = date.AddDays(30);
+
+        var priced = new PooledBondValuation(_context, historyEnd).TryValueOnDay(position, date, out var value);
+
+        Assert.True(priced);
+        Assert.Equal(BondEntry.GetPrice(_anchor, 3m, historyEnd, _details)[date], value);
+    }
+
     [Fact]
     public async Task ValueOn_IsTheUnitValueOnTheAnchorDay_AndZeroBeforeIt()
     {
