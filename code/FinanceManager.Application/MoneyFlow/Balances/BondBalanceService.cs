@@ -20,6 +20,7 @@ internal class BondBalanceService(
     IBondTransactionReader bondTransactionReader,
     BondDashboardContext bondDashboardContext,
     ICurrencyExchangeService currencyExchangeService,
+    MoneyFlowRateCache rateCache,
     ILogger<BondBalanceService> logger) : IBalanceServiceTyped
 {
     public Task<List<TimeSeriesModel>> GetInflow(int userId, Currency currency, DateTime start, DateTime end) =>
@@ -156,7 +157,7 @@ internal class BondBalanceService(
             flows.Add(new MoneyFlowAmount(point.PostingDate.Date, amount, details.Currency));
         }
 
-        var result = await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, currencyExchangeService, logger);
+        var result = await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, rateCache, logger);
         if (result.Count == 0) return [];
 
         return TimeBucketService.Get(result.OrderBy(x => x.Key).Select(x => (x.Key, x.Value)))

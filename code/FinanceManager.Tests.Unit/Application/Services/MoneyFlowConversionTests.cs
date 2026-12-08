@@ -79,8 +79,25 @@ public class MoneyFlowConversionTests
         Assert.Contains("PLN", warning);
     }
 
+    [Fact]
+    public async Task SumByDayAsync_LegsSharingTheRequestCache_LoadEachRateSeriesOnce()
+    {
+        // A cold rate store answers each call for a long range differently, so the second load would give the bond leg other rates.
+        var loads = 0;
+        _exchange.Setup(x => x.GetExchangeRateAsync(
+                It.Is<Currency>(c => c.ShortName == "USD"), It.Is<Currency>(c => c.ShortName == "PLN"), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync(() => [(_start, ++loads == 1 ? 4m : 5m)]);
+        var cache = new MoneyFlowRateCache(_exchange.Object);
+
+        var cash = await MoneyFlowConversion.SumByDayAsync([new(_start, -10m, DefaultCurrency.USD)], DefaultCurrency.PLN, _start, _start.AddDays(2), cache, _logger);
+        var bonds = await MoneyFlowConversion.SumByDayAsync([new(_start, 10m, DefaultCurrency.USD)], DefaultCurrency.PLN, _start, _start.AddDays(2), cache, _logger);
+
+        Assert.Equal(1, loads);
+        Assert.Equal(0m, cash[_start] + bonds[_start]);
+    }
+
     private Task<Dictionary<DateTime, decimal>> Sum(MoneyFlowAmount[] flows, Currency target) =>
-        MoneyFlowConversion.SumByDayAsync(flows, target, _start, _start.AddDays(2), _exchange.Object, _logger);
+        MoneyFlowConversion.SumByDayAsync(flows, target, _start, _start.AddDays(2), new MoneyFlowRateCache(_exchange.Object), _logger);
 
     private void SetupRates(string from, string to, List<(DateTime Date, decimal? Value)> rates) =>
         _exchange.Setup(x => x.GetExchangeRateAsync(

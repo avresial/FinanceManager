@@ -324,7 +324,7 @@ public class PortfolioReturnConsistencyTests
         bondDetailsRepository.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([bond]);
         var balances = new BondBalanceService(ledger, new BondDashboardContext(bondDetailsRepository.Object), Mock.Of<ICurrencyExchangeService>(),
-            NullLogger<BondBalanceService>.Instance);
+            new MoneyFlowRateCache(Mock.Of<ICurrencyExchangeService>()), NullLogger<BondBalanceService>.Instance);
 
         var attribution = await fixture.Attribution.GetAsync(
             _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);

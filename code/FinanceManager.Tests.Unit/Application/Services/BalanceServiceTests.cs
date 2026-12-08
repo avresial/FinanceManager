@@ -24,7 +24,7 @@ public class CurrencyBalanceServiceTests
     public CurrencyBalanceServiceTests()
     {
         _balanceService = new CurrencyBalanceService(_ledger, CreateCurrencyRepository(DefaultCurrency.PLN, DefaultCurrency.USD, _eur),
-            _exchange.Object, NullLogger<CurrencyBalanceService>.Instance);
+            new MoneyFlowRateCache(_exchange.Object), NullLogger<CurrencyBalanceService>.Instance);
     }
 
     internal static ICurrencyRepository CreateCurrencyRepository(params Currency[] currencies)

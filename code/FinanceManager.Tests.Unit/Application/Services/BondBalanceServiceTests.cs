@@ -19,14 +19,17 @@ public class BondBalanceServiceTests
     private readonly InMemoryOwnerLedger _ledger = new();
     private readonly Mock<IBondDetailsRepository> _bondDetailsRepositoryMock = new();
     private readonly Mock<ICurrencyExchangeService> _currencyExchangeServiceMock = new();
+    private readonly MoneyFlowRateCache _rateCache;
     private readonly BondBalanceService _service;
 
     public BondBalanceServiceTests()
     {
+        _rateCache = new MoneyFlowRateCache(_currencyExchangeServiceMock.Object);
         _service = new BondBalanceService(
             _ledger,
             new BondDashboardContext(_bondDetailsRepositoryMock.Object),
             _currencyExchangeServiceMock.Object,
+            _rateCache,
             NullLogger<BondBalanceService>.Instance);
     }
 
@@ -149,7 +152,7 @@ public class BondBalanceServiceTests
 
     private CurrencyBalanceService CreateCashService(InMemoryOwnerLedger cash) =>
         new(cash, CurrencyBalanceServiceTests.CreateCurrencyRepository(DefaultCurrency.PLN, DefaultCurrency.USD),
-            _currencyExchangeServiceMock.Object, NullLogger<CurrencyBalanceService>.Instance);
+            _rateCache, NullLogger<CurrencyBalanceService>.Instance);
 
     private void SetupDetails(params BondDetails[] details) =>
         _bondDetailsRepositoryMock.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(details);

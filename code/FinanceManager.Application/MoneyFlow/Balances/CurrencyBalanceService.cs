@@ -16,7 +16,7 @@ namespace FinanceManager.Application.MoneyFlow.Balances;
 public class CurrencyBalanceService(
     ICashTransactionReader cashTransactionReader,
     ICurrencyRepository currencyRepository,
-    ICurrencyExchangeService currencyExchangeService,
+    MoneyFlowRateCache rateCache,
     ILogger<CurrencyBalanceService> logger) : IBalanceServiceTyped
 {
     private static readonly TimeSpan _oneDay = TimeSpan.FromDays(1);
@@ -75,7 +75,7 @@ public class CurrencyBalanceService(
         if (unknownCurrencyIds.Count > 0)
             logger.LogWarning("Money flow left out the cash entries of unknown currency id(s) {CurrencyIds}.", unknownCurrencyIds);
 
-        foreach (var (day, value) in await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, currencyExchangeService, logger))
+        foreach (var (day, value) in await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, rateCache, logger))
             result[day] += value;
 
         return result;

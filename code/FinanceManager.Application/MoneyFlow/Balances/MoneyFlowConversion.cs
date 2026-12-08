@@ -12,8 +12,8 @@ namespace FinanceManager.Application.MoneyFlow.Balances;
 internal static class MoneyFlowConversion
 {
     /// <summary>
-    /// Sums the converted flows per posting day. Rates come from <see cref="CurrencyRateSeries"/>, which carries the last known
-    /// rate across non-publishing days. A minor quote unit (GBX) converts through its major currency, as source or target.
+    /// Sums the converted flows per posting day. Rates come from <see cref="CurrencyRateSeries"/> through the request's
+    /// <see cref="MoneyFlowRateCache"/>, so every leg uses the same series; it carries the last known rate across non-publishing days. A minor quote unit (GBX) converts through its major currency, as source or target.
     /// A currency with no rate anywhere in the range is left out and logged: a series has no state to flag it.
     /// </summary>
     public static async Task<Dictionary<DateTime, decimal>> SumByDayAsync(
@@ -21,7 +21,7 @@ internal static class MoneyFlowConversion
         Currency target,
         DateTime start,
         DateTime end,
-        ICurrencyExchangeService exchangeService,
+        MoneyFlowRateCache rateCache,
         ILogger logger)
     {
         Dictionary<DateTime, decimal> result = [];
@@ -32,7 +32,7 @@ internal static class MoneyFlowConversion
         foreach (var group in flows.GroupBy(flow => ToMajor(flow.Currency).Major.ShortName.Trim(), StringComparer.OrdinalIgnoreCase))
         {
             var source = ToMajor(group.First().Currency).Major;
-            var rates = await CurrencyRateSeries.LoadAsync(exchangeService, source, targetMajor, start, end);
+            var rates = await rateCache.GetAsync(source, targetMajor, start, end);
 
             var skipped = 0;
             foreach (var flow in group)
