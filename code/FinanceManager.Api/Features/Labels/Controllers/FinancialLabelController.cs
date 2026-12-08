@@ -10,6 +10,7 @@ namespace FinanceManager.Api.Features.Labels.Controllers;
 
 [Route("api/[controller]")]
 [ApiController]
+[Authorize]
 [Tags("Financial Labels")]
 public class FinancialLabelController(
     IFinancialLabelsRepository financialLabelsRepository,
@@ -32,12 +33,14 @@ public class FinancialLabelController(
     public async Task<IActionResult> GetCount(CancellationToken cancellationToken = default) => Ok(await financialLabelsRepository.GetCount(cancellationToken));
 
     [HttpPost("add")]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(int))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Add(AddFinancialLabel addFinancialLabel, CancellationToken cancellationToken = default) =>
     Ok(await financialLabelsRepository.Add(addFinancialLabel.Name, cancellationToken));
 
     [HttpPost("update-name")]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -45,6 +48,7 @@ public class FinancialLabelController(
     Ok(await financialLabelsRepository.UpdateName(id, name, cancellationToken));
 
     [HttpPost("add-classification")]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> AddClassification(AddFinancialLabelClassification classification, CancellationToken cancellationToken = default)
@@ -56,6 +60,7 @@ public class FinancialLabelController(
     }
 
     [HttpDelete("delete")]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete([FromQuery] int id, CancellationToken cancellationToken = default) =>
