@@ -100,6 +100,31 @@ public sealed class TransactionCashBalanceHeroTests
         Assert.DoesNotContain("900.00 PLN", cut.Markup);
     }
 
+    [Fact]
+    public async Task ChangeRecordedWhileSnapshotIsRead_IsNeverPainted()
+    {
+        var backend = new Backend(Fail);
+        var changedAt = DateTime.UtcNow;
+        backend.Snapshots.Stored[_key] = new TransactionCashBalanceSnapshot
+        {
+            UserId = 7,
+            Scope = "2026-09-07:2026-12-07:PLN",
+            Balance = Balance(900, false),
+            FetchedAtUtc = changedAt.AddMinutes(-1),
+        };
+        // Another tab commits a transaction while this tab's snapshot read is pending.
+        backend.Snapshots.OnRead = key =>
+        {
+            if (key == _key)
+                backend.Snapshots.Stored["transactions-changed-at:v1:7"] = new TransactionsChangeMarker { ChangedAtUtc = changedAt };
+        };
+        await using var context = CreateContext(backend);
+        var cut = Render(context);
+
+        cut.WaitForAssertion(() => Assert.Contains("Couldn't load cash balance.", cut.Markup));
+        Assert.DoesNotContain("900.00 PLN", cut.Markup);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

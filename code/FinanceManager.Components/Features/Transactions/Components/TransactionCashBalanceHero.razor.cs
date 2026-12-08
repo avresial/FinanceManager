@@ -56,8 +56,6 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
         var started = DateTime.UtcNow;
         _failed = false;
         StateHasChanged();
-        var changed = await TransactionsSnapshots.GetLastChangeAsync(userId);
-        if (!_gate.IsCurrent(version)) return;
 
         var result = await RefreshCoordinator.RunAsync(new SnapshotRefreshRequest<TransactionCashBalanceSnapshot, TransactionCashBalanceDto>
         {
@@ -70,9 +68,11 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
                 if (_balance is null && snapshot.Balance.Series.Count > 0)
                     _hadSeries = true;
 
-                return snapshot.Scope == scope && !(changed is DateTime lastChange && snapshot.FetchedAtUtc <= lastChange)
-                    ? snapshot.Balance : null;
+                return snapshot.Scope == scope ? snapshot.Balance : null;
             },
+            // Read the change marker after the snapshot, so a change another tab records while the read is pending still rejects it.
+            CanPaintSnapshotAsync = async snapshot => await TransactionsSnapshots.GetLastChangeAsync(userId) is not DateTime changedAt
+                || snapshot.FetchedAtUtc > changedAt,
             OnSnapshotMissing = () =>
             {
                 if (_balance is null && currencies.Count == 0 && _hadSeries)
