@@ -56,6 +56,18 @@ public sealed class TransactionsPageTests
     private static readonly DateTime _oct13 = new(2026, 10, 13, 8, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public async Task BondsOnly_HidesCashBalanceHero()
+    {
+        var handler = new PageHandler((_, _) => Respond(Page([], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<FinanceManager.Components.Features.Transactions.Components.TransactionCashBalanceHero>()));
+        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Bonds").Click();
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindComponents<FinanceManager.Components.Features.Transactions.Components.TransactionCashBalanceHero>()));
+    }
+
+    [Fact]
     public async Task Rows_RenderEachEntryWithItsAccountPageRow()
     {
         using var handler = new PageHandler((_, _) => Respond(Page(
@@ -2247,6 +2259,8 @@ public sealed class TransactionsPageTests
                     ExistsRequests++;
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(ownerHasTransactions) });
                 }
+                if (request.RequestUri.AbsolutePath.Contains("/CashBalance/", StringComparison.Ordinal))
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionCashBalanceDto([], [])) });
                 if (request.RequestUri.AbsolutePath.Contains("/TopMovers/", StringComparison.Ordinal))
                 {
                     _topMoversRequests.Add(request.RequestUri);

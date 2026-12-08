@@ -1,5 +1,6 @@
 using FinanceManager.Api.Features.Dashboard.Extensions;
 using FinanceManager.Api.Features.Dashboard.Models;
+using FinanceManager.Application.Dashboard;
 using FinanceManager.Application.Transactions.Investments;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
@@ -130,6 +131,23 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
 
         var lines = await transactionLogService.GetRangeChange(ownerId, query, cancellationToken);
         return Ok(lines.Select(line => new TransactionRangeChangeDto((TransactionKindDto)line.Kind, line.Currency, line.Net, line.Count, line.UnpricedCount)).ToList());
+    }
+
+    /// <summary>Cash balances per visible currency at the range end, plus one closing balance series for a single currency.</summary>
+    [HttpGet("CashBalance/{userId:int}")]
+    [ProducesResponseType<TransactionCashBalanceDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> CashBalance(int userId, [FromQuery] TransactionLogFilterQuery filter,
+        [FromServices] TransactionCashBalanceService cashBalance, CancellationToken cancellationToken = default)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
+            return Forbid();
+        if (BuildQuery(filter) is not TransactionLogQuery query)
+            return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
+
+        return Ok(await cashBalance.GetAsync(ownerId, query, cancellationToken));
     }
 
     /// <summary>

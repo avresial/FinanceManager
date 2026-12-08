@@ -68,6 +68,26 @@ public class TransactionLogControllerTests(OptionsProvider optionsProvider) : Co
         _serviceMock.Verify(x => x.GetItemsPage(It.IsAny<int>(), It.IsAny<TransactionLogQuery>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(641, "start=2024-03-01&end=2024-03-06&currencies=PLN", HttpStatusCode.OK)]
+    [InlineData(999, "start=2024-03-01&end=2024-03-06&currencies=PLN", HttpStatusCode.Forbidden)]
+    [InlineData(641, "start=2024-03-07&end=2024-03-06", HttpStatusCode.BadRequest)]
+    public async Task CashBalance_ValidatesOwnerAndRange(int userId, string query, HttpStatusCode expected)
+    {
+        Authorize("user", _testUserId, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+
+        var response = await Client.GetAsync($"api/TransactionLog/CashBalance/{userId}?{query}", ct);
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.OK)
+        {
+            var balance = await response.Content.ReadFromJsonAsync<TransactionCashBalanceDto>(ct);
+            Assert.Empty(balance!.Balances);
+            Assert.Empty(balance.Series);
+        }
+    }
+
     [Fact]
     public async Task Get_ForAuthenticatedUser_ReturnsTransactions()
     {
