@@ -11,7 +11,8 @@ namespace FinanceManager.Components.Features.Transactions.Insights.Components;
 public partial class AssetAppreciationCard : ComponentBase, IDisposable
 {
     private readonly RefreshVersionGate _gate = new();
-    private (int UserId, string Scope)? _loaded;
+    // The scope matches snapshots to the day; the exact end also reloads a same-day later end, such as a re-selected preset.
+    private (int UserId, string Scope, DateTime End)? _loaded;
     private List<AssetAppreciationGroupDto>? _groups;
     private bool _failed;
     private bool _disposed;
@@ -29,9 +30,10 @@ public partial class AssetAppreciationCard : ComponentBase, IDisposable
     protected override Task OnParametersSetAsync()
     {
         var scope = RangeChangeModel.ScopeOf(new TransactionLogQuery(End, End, Kinds: [Kind], Currencies: Currencies));
-        if (_loaded == (UserId, scope)) return Task.CompletedTask;
-        _loaded = (UserId, scope);
-        _groups = null;
+        if (_loaded == (UserId, scope, End)) return Task.CompletedTask;
+        // A later end on the same day keeps the painted values while it refreshes; another selection starts from the skeleton.
+        if (_loaded is not (var userId, var loadedScope, _) || userId != UserId || loadedScope != scope) _groups = null;
+        _loaded = (UserId, scope, End);
         return RefreshAsync();
     }
 
@@ -50,7 +52,7 @@ public partial class AssetAppreciationCard : ComponentBase, IDisposable
 
     private async Task RefreshAsync()
     {
-        if (_disposed || _loaded is not (int userId, string scope)) return;
+        if (_disposed || _loaded is not (int userId, string scope, _)) return;
         var kind = Kind;
         var end = End;
         var currencies = Currencies;
@@ -64,8 +66,12 @@ public partial class AssetAppreciationCard : ComponentBase, IDisposable
             ToModel = snapshot => snapshot.UserId == userId && snapshot.Scope == scope ? snapshot.Groups : null,
             FetchAsync = () => AssetsHttpClient.GetAssetAppreciationAsync(userId, kind, end, currencies),
             ToSnapshot = groups => new AssetAppreciationSnapshot { UserId = userId, Scope = scope, Groups = groups },
-            OnSnapshotPainted = Show,
-            OnSnapshotMissing = () => Show(null),
+            // Groups on screen always belong to this user and scope (a scope change cleared them), so a stored snapshot only
+            // paints an empty card: an older entry left by a failed write must not replace newer values while refreshing.
+            OnSnapshotPainted = groups => _groups is null ? Show(groups) : Task.CompletedTask,
+            // Nothing to clear here: OnParametersSetAsync already cleared the groups of another scope, and a same-day later end
+            // keeps its values painted even when the earlier snapshot was never stored.
+            OnSnapshotMissing = () => Task.CompletedTask,
             OnRefreshed = Show,
         });
         if (!_gate.IsCurrent(version)) return;

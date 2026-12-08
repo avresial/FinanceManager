@@ -149,10 +149,10 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         return [.. rows.OrderByDescending(r => r.Summary.Date).ThenByDescending(r => r.Summary.EntryId).ThenBy(r => r.Summary.Kind)];
     }
 
-    private static bool IncludesKind(TransactionLogQuery? query, TransactionKind kind) =>
+    internal static bool IncludesKind(TransactionLogQuery? query, TransactionKind kind) =>
         query?.Kinds is not { Count: > 0 } kinds || kinds.Contains(kind);
 
-    // Shared filter projection so GetItemsPage (Read) and GetRangeChange always forward the exact same filters to every reader.
+    // Shared filter projection so GetItemsPage (Read), GetRangeChange and the Top movers always forward the exact same filters to every reader.
     internal static OwnerHistoryQuery BuildHistoryQuery(TransactionLogQuery? query, int take = 0,
         TransactionKind? kindForCursor = null, bool includeDetails = false)
     {

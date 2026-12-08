@@ -53,7 +53,7 @@ public sealed class TransactionsSnapshotStore(
         // The stored page shows the data as of the request's start, not of its save: a change published while the
         // request was out may be missing from it.
         var startedAtUtc = DateTime.UtcNow;
-        var changedAtUtc = Latest(_lastChangedAtUtc, await ReadLastChangeAsync(userId));
+        var changedAtUtc = await GetLastChangeAsync(userId);
         return await coordinator.RunAsync(new SnapshotRefreshRequest<TransactionsFirstPageSnapshot, TransactionsFirstPageModel>
         {
             Key = BuildKey(userId),
@@ -99,6 +99,12 @@ public sealed class TransactionsSnapshotStore(
             logger.LogWarning(ex, "Failed to record a Transactions change in browser storage.");
         }
     }
+
+    /// <summary>
+    /// When the user's transactions last changed, by this session or by another tab or session; null when no change is recorded.
+    /// Any stored view of the transactions whose request started at or before it may show that change undone.
+    /// </summary>
+    public async Task<DateTime?> GetLastChangeAsync(int userId) => Latest(_lastChangedAtUtc, await ReadLastChangeAsync(userId));
 
     // Written by whichever tab or session published the change; unreadable storage leaves only this session's own time.
     private async Task<DateTime?> ReadLastChangeAsync(int userId)

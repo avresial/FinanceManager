@@ -431,7 +431,7 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
     }
 
     [Fact]
-    public async Task Import_RunsAsAnOwnerJob_AndKeepingImportedReplacesTheDay_LeavingOtherOwnersAndCurrenciesAlone()
+    public async Task Import_RunsAsAnOwnerJob_AndKeepingImportedMakesTheDayMatchTheFile_LeavingOtherOwnersAndCurrenciesAlone()
     {
         Seed();
         await SeedEntry(_owner, _pln, _day.AddHours(8), 10m, description: "statement row");
@@ -454,7 +454,7 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
             new CurrencyImportResolveConflictsRequestDto { JobId = jobId, Decisions = [new("not-a-conflict", true, false)] }, ct);
         Assert.Equal(HttpStatusCode.NotFound, bogus.StatusCode);
 
-        // Keeping imported replaces the day with the file's rows; repeating the decision is a no-op.
+        // Keeping imported makes the day match the file; repeating the decision is a no-op.
         var request = Decide(jobId, conflicts, pickImported: true);
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -464,7 +464,8 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
 
         Db.ChangeTracker.Clear();
         var owned = await OwnedPln(ct);
-        Assert.Equal(["already present", "surplus on the same day", "a clean day"], owned.Select(e => e.Description));
+        // The saved row that matches the file stays as it was, so its own description survives.
+        Assert.Equal(["statement row", "surplus on the same day", "a clean day"], owned.Select(e => e.Description));
         Assert.Equal(17m, owned.Sum(e => e.ValueChange)); // the balance change of the file
         Assert.Equal(["other currency"], await Db.CurrencyEntries.AsNoTracking().Where(e => e.CurrencyId == _usd).Select(e => e.Description).ToListAsync(ct));
         Assert.Equal(["other owner"], await Db.CurrencyEntries.AsNoTracking().Where(e => e.UserId == _other).Select(e => e.Description).ToListAsync(ct));
@@ -567,6 +568,42 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Db.ChangeTracker.Clear();
         Assert.Equal(2, await Db.CurrencyEntries.CountAsync(ct));
         Assert.Equal("surplus", (await Db.CurrencyEntries.AsNoTracking().OrderByDescending(e => e.EntryId).FirstAsync(ct)).Description);
+    }
+
+    [Fact]
+    public async Task ImportDecision_ThatCannotBeSaved_ReopensTheKeptDaysOfTheRequestToo()
+    {
+        Seed();
+        await SeedEntry(_owner, _pln, _day.AddHours(8), 10m);
+        await SeedEntry(_owner, _pln, _day.AddDays(1).AddHours(8), 10m);
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        CurrencyEntryImportRecordDto[] rows =
+        [
+            new(_day.AddHours(8), 10m, null, "present"), new(_day.AddHours(8), 10m, null, "surplus"),
+            new(_day.AddDays(1).AddHours(8), 10m, null, "present next day"), new(_day.AddDays(1).AddHours(8), 10m, null, "surplus next day"),
+        ];
+        using var start = await Client.PostAsJsonAsync($"{_route}/import?currencyId={_pln}", rows, ct);
+        var jobId = (await start.Content.ReadFromJsonAsync<CurrencyImportJobStartResponseDto>(ct))!.JobId;
+        var conflicts = (await WaitForJob(jobId, ct)).Conflicts.Where(c => !c.Conflict.IsExactMatch).OrderBy(c => c.Conflict.DateTime).ToList();
+        Assert.Equal(2, conflicts.Count);
+        // The first day keeps the imported side and the second the existing side; saving the first day fails on the plan limit.
+        var request = new CurrencyImportResolveConflictsRequestDto
+        {
+            JobId = jobId,
+            Decisions = [new(conflicts[0].ConflictId, PickImported: true, PickExisting: false), new(conflicts[1].ConflictId, PickImported: false, PickExisting: true)],
+        };
+        _planVerifier.Setup(x => x.CanAddMoreEntries(It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(false);
+
+        using var refused = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{jobId}/resolve", request, ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        var open = await Client.GetFromJsonAsync<CurrencyImportJobStatusDto>($"api/transactions/cash/import/jobs/{jobId}", ct);
+        Assert.Equal(0, open!.ResolvedConflictCount);
+        Assert.All(open.Conflicts.Where(c => !c.Conflict.IsExactMatch), c => Assert.False(c.IsResolved));
+        Assert.Equal(AsyncImportJobState.CompletedWithConflicts, open.Status);
+        Db.ChangeTracker.Clear();
+        Assert.Equal(2, await Db.CurrencyEntries.CountAsync(ct));
     }
 
     [Fact]

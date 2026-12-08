@@ -289,25 +289,31 @@ public class CashTransactionsController(
         var anyApplied = false;
         try
         {
-            List<DateTime> replacedDays = [];
+            // Every day this request resolves, on either side, so a failure can reopen all of them together.
+            List<DateTime> resolvedDays = [];
             List<CurrencyEntryImport> replacementRows = [];
+            var anyImported = false;
             foreach (var (day, sides) in dayDecisions)
             {
-                if (!jobStore.TryResolveDay(jobId, userId, day, sides[0], out var replacement))
+                if (!jobStore.TryResolveDay(jobId, userId, day, sides[0], out var newlyResolved, out var replacement))
                 {
-                    ReopenDays(jobStore, jobId, userId, replacedDays);
+                    ReopenDays(jobStore, jobId, userId, resolvedDays);
                     return NotFound($"No conflict of {day:yyyy-MM-dd} was found.");
                 }
 
-                // An already resolved day comes back empty and stays a no-op.
-                if (replacement is null)
+                // An already resolved day stays a no-op.
+                if (!newlyResolved)
                     continue;
 
-                replacedDays.Add(day);
-                replacementRows.AddRange(replacement);
+                resolvedDays.Add(day);
+                if (replacement is not null)
+                {
+                    anyImported = true;
+                    replacementRows.AddRange(replacement);
+                }
             }
 
-            if (replacedDays.Count != 0)
+            if (anyImported)
             {
                 bool replaced;
                 try
@@ -316,13 +322,13 @@ public class CashTransactionsController(
                 }
                 catch
                 {
-                    ReopenDays(jobStore, jobId, userId, replacedDays);
+                    ReopenDays(jobStore, jobId, userId, resolvedDays);
                     throw;
                 }
 
                 if (!replaced)
                 {
-                    ReopenDays(jobStore, jobId, userId, replacedDays);
+                    ReopenDays(jobStore, jobId, userId, resolvedDays);
                     return Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Could not save the decision.",
                         detail: "The imported days could not be saved and nothing was changed; check the import status and retry.");
                 }

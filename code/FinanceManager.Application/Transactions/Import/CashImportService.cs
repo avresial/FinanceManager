@@ -1,6 +1,7 @@
 using FinanceManager.Application.Shared.Persistence;
 using FinanceManager.Application.TransactionRules;
 using FinanceManager.Application.TransactionRules.Services;
+using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Imports;
 using FinanceManager.Domain.Transactions.Import;
@@ -51,7 +52,11 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
         var importsByDay = entryList
             .GroupBy(x => x.PostingDate.Date)
             .ToDictionary(g => g.Key, g => g.ToList());
+        // Pairing falls back to position, so both sides are ordered the same way here and in ReplaceOwnerDays: imports by
+        // time in file order (the stable sort above), saved rows by time then id. The resolver submits rows in file order.
         var existingByDay = existingEntries
+            .OrderBy(e => e.PostingDate)
+            .ThenBy(e => e.EntryId)
             .GroupBy(e => e.PostingDate.Date)
             .ToDictionary(g => g.Key, g => g.ToList());
         var transactionRuleApplication = transactionRuleService is null
@@ -64,22 +69,22 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
             if (!importsByDay.TryGetValue(day, out var importsThisDay)) continue;
             var existingThisDay = existingByDay.GetValueOrDefault(day) ?? [];
 
-            var exactMatches = ImportConflictDetector.GetExactMatches(importsThisDay, existingThisDay, ImportKey, ExistingKey).ToList();
-            var importsOnly = ImportConflictDetector.GetImportsMissingFromExisting(importsThisDay, existingThisDay, ImportKey, ExistingKey).ToList();
+            // The same pairing as ResolveConflicts, so the rows flagged here are the rows keeping the imported side changes.
+            var (pairs, unpairedImports, unpairedExisting) = ImportConflictDetector.Pair(
+                importsThisDay, existingThisDay, ImportKey, ExistingKey, ImportDetail, ExistingDetail);
 
             // Only a real overlap needs review; unrelated rows already on the day never block an import.
-            if (exactMatches.Count != 0)
+            if (pairs.Count != 0)
             {
                 var dailyConflicts = new List<ImportConflict>();
-                dailyConflicts.AddRange(exactMatches.Select(x => new ImportConflict(x.Import, x.Existing, "Exact match")));
-                dailyConflicts.AddRange(importsOnly.Select(x => new ImportConflict(
-                    x.Import,
+                dailyConflicts.AddRange(pairs.Select(x => new ImportConflict(x.Import, x.Existing, "Exact match")));
+                dailyConflicts.AddRange(unpairedImports.Select(x => new ImportConflict(
+                    x,
                     null,
                     "Import not found in existing",
-                    ExistingMatchCount: x.ExistingMatchCount)));
+                    ExistingMatchCount: existingThisDay.Count(e => ExistingKey(e) == ImportKey(x)))));
                 // Rows the owner has that the file does not: keeping the imported side removes them.
-                dailyConflicts.AddRange(ImportConflictDetector.GetExistingMissingFromImports(existingThisDay, importsThisDay, ExistingKey, ImportKey)
-                    .Select(x => new ImportConflict(null, x, "Existing not found in import")));
+                dailyConflicts.AddRange(unpairedExisting.Select(x => new ImportConflict(null, x, "Existing not found in import")));
 
                 conflicts.AddRange(dailyConflicts);
 
@@ -180,40 +185,50 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
             return false;
         }
 
-        var days = fileRows.GroupBy(row => row.PostingDate.Date).ToList();
-        var existingCount = 0;
-        foreach (var day in days)
-            existingCount += await currencyAccountEntryRepository
-                .GetByOwner(userId, currencyId, ImportDay.Start(day.Key), ImportDay.End(day.Key), cancellationToken)
-                .CountAsync(cancellationToken);
-
-        // The plan covers what the replacement adds on top of the rows it removes.
-        var increase = fileRows.Count - existingCount;
-        if (increase > 0)
-            await importEntryLimitValidator.EnsureWithinPlanLimit(userId, increase);
-
-        var ruleApplication = transactionRuleService is null
-            ? null
-            : await transactionRuleService.LoadApplicationAsync(userId, cancellationToken);
-        var replacements = days.Select(day => (Day: day.Key, Entries: day.Select(row =>
-        {
-            var entry = NewEntry(userId, currencyId, row);
-            ruleApplication?.ApplyTo(entry);
-            return entry;
-        }).ToList())).ToList();
-
+        bool withinPlan;
         try
         {
-            // Every replaced day commits or rolls back together, so a failure never leaves a day half replaced.
-            return await atomicOperation.ExecuteAsync(async token =>
+            // Reading the saved rows inside the operation keeps the compare and the writes close together, so an
+            // overlapping resolve has less room to change the day in between; the writes commit or roll back together.
+            withinPlan = await atomicOperation.ExecuteAsync(async token =>
             {
-                foreach (var (day, entries) in replacements)
+                // Per day, saved rows that pair with a file row stay untouched (keeping their labels and descriptions);
+                // only saved rows missing from the file are deleted and only the file's unpaired rows are inserted.
+                List<long> toDelete = [];
+                List<CurrencyEntryImport> toAdd = [];
+                foreach (var day in fileRows.GroupBy(row => row.PostingDate.Date))
                 {
-                    await currencyAccountEntryRepository.DeleteByOwner(userId, currencyId, ImportDay.Start(day), ImportDay.End(day), token);
-                    foreach (var batch in entries.Chunk(_persistenceBatchSize))
-                        if (!await currencyAccountEntryRepository.Add(batch, token))
-                            throw new InvalidOperationException($"Could not save the imported entries of {day:yyyy-MM-dd}.");
+                    var existing = await currencyAccountEntryRepository
+                        .GetByOwner(userId, currencyId, UtcDay.StartOf(day.Key), UtcDay.EndOf(day.Key), token)
+                        .ToListAsync(token);
+                    var (_, importsToInsert, existingToDelete) = ImportConflictDetector.Pair(
+                        [.. day.OrderBy(row => row.PostingDate)], [.. existing.OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)], ImportKey, ExistingKey, ImportDetail, ExistingDetail);
+                    toDelete.AddRange(existingToDelete.Select(entry => entry.EntryId));
+                    toAdd.AddRange(importsToInsert);
                 }
+
+                if (toDelete.Count == 0 && toAdd.Count == 0)
+                    return true;
+
+                // The plan covers what the change adds on top of the rows it removes.
+                if (toAdd.Count > toDelete.Count && !await importEntryLimitValidator.IsWithinPlanLimit(userId, toAdd.Count - toDelete.Count))
+                    return false;
+
+                var ruleApplication = transactionRuleService is null || toAdd.Count == 0
+                    ? null
+                    : await transactionRuleService.LoadApplicationAsync(userId, token);
+                var newEntries = toAdd.Select(row =>
+                {
+                    var entry = NewEntry(userId, currencyId, row);
+                    ruleApplication?.ApplyTo(entry);
+                    return entry;
+                }).ToList();
+
+                if (toDelete.Count != 0)
+                    await currencyAccountEntryRepository.DeleteByOwner(userId, toDelete, token);
+                foreach (var batch in newEntries.Chunk(_persistenceBatchSize))
+                    if (!await currencyAccountEntryRepository.Add(batch, token))
+                        throw new InvalidOperationException("Could not save the imported entries.");
 
                 return true;
             }, cancellationToken);
@@ -228,6 +243,11 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
             logger.LogError(ex, "Error replacing imported currency days.");
             return false;
         }
+
+        // Outside the catch above, so the caller can answer a plan-limit breach as a bad request.
+        if (!withinPlan)
+            throw new InvalidOperationException(ImportEntryLimitValidator.LimitExceededMessage);
+        return true;
     }
 
     private static CashEntry NewEntry(int userId, int currencyId, CurrencyEntryImport import) =>
@@ -246,4 +266,11 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
 
     private static (DateTime Date, decimal ValueChange) ExistingKey(CashEntry entry) =>
         (ImportDateNormalizer.ToSecond(entry.PostingDate), entry.ValueChange);
+
+    // Among rows with the same key, the ones with the same description and contractor pair first.
+    private static (string Description, string Contractor) ImportDetail(CurrencyEntryImport import) =>
+        (import.Description ?? string.Empty, import.ContractorDetails ?? string.Empty);
+
+    private static (string Description, string Contractor) ExistingDetail(CashEntry entry) =>
+        (entry.Description ?? string.Empty, entry.ContractorDetails ?? string.Empty);
 }

@@ -237,9 +237,10 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
             return;
 
         var exactMatches = conflicts.Count(x => x.IsExactMatch);
+        // The resolver offers one decision per day and bond, so that is what is left to resolve.
         var conflictDays = conflicts
             .Where(x => !x.IsExactMatch)
-            .DistinctBy(x => x.DateTime.Date)
+            .DistinctBy(x => (x.DateTime.Date, x.ImportEntry?.BondDetailsId ?? x.ExistingEntry!.BondDetailsId))
             .Count();
 
         if (exactMatches > 0)

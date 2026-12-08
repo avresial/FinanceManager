@@ -152,9 +152,10 @@ public class BondTransactionsController(
     }
 
     /// <summary>
-    /// Replaces each (day, bond definition) the caller kept the imported side for after reviewing import conflicts. Submit
-    /// every file row of each accepted day and definition: the caller's entries there are deleted and these rows inserted
-    /// in one atomic operation, so a retry gives the same result.
+    /// Makes each (day, bond definition) the caller kept the imported side for match the file after reviewing import
+    /// conflicts. Submit every file row of each accepted day and definition: the caller's entries there that match a row
+    /// stay untouched, the others are deleted and the unmatched rows inserted in one atomic operation, so a retry gives
+    /// the same result.
     /// </summary>
     [HttpPost("import/resolve")]
     [RequestSizeLimit(RequestBodySizeLimits.ImportEndpointBytes)]

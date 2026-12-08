@@ -18,8 +18,8 @@ public partial class BondEntryConflictResolver
     [Parameter] public bool SkipExactMatches { get; set; } = true;
 
     /// <summary>
-    /// Every row of the import. Accepting a day submits all rows of each of its bonds on that day, and the server
-    /// replaces the owner's entries there with them.
+    /// Every row of the import. Accepting a bond's day submits all of its rows for that bond and day, and the server
+    /// makes the owner's entries there match them.
     /// </summary>
     [Parameter, EditorRequired] public required IReadOnlyList<BondEntryImportRecordDto> ImportRows { get; set; }
 
@@ -29,7 +29,7 @@ public partial class BondEntryConflictResolver
     private bool _isLoading;
     private string? _errorMessage;
     private List<DayGroup> _dayGroups = [];
-    private readonly Dictionary<DateTime, ResolveChoice> _dayChoices = new();
+    private readonly Dictionary<(DateTime Date, int BondDetailsId), ResolveChoice> _dayChoices = new();
     private Dictionary<int, string> _bondNamesById = [];
 
     public int ResolvedCount => _dayChoices.Count;
@@ -59,13 +59,15 @@ public partial class BondEntryConflictResolver
             _dayGroups = Conflicts
                 .Where(c => c.ImportEntry is not null || c.ExistingEntry is not null)
                 .Where(c => !SkipExactMatches || !c.IsExactMatch)
-                .GroupBy(c => (c.ImportEntry?.PostingDate ?? c.ExistingEntry!.PostingDate).Date)
-                .OrderBy(g => g.Key)
-                .Select(g => new DayGroup(g.Key, g.ToList()))
+                // One review group per (day, bond), so each bond's day can be kept or replaced on its own.
+                .GroupBy(c => (Date: (c.ImportEntry?.PostingDate ?? c.ExistingEntry!.PostingDate).Date, BondDetailsId: c.ImportEntry?.BondDetailsId ?? c.ExistingEntry!.BondDetailsId))
+                .OrderBy(g => g.Key.Date)
+                .ThenBy(g => g.Key.BondDetailsId)
+                .Select(g => new DayGroup(g.Key.Date, g.Key.BondDetailsId, g.ToList()))
                 .ToList();
 
 
-            var presentDays = new HashSet<DateTime>(_dayGroups.Select(g => g.Date));
+            var presentDays = new HashSet<(DateTime, int)>(_dayGroups.Select(g => g.Key));
             foreach (var key in _dayChoices.Keys.Where(k => !presentDays.Contains(k)).ToList())
                 _dayChoices.Remove(key);
         }
@@ -76,12 +78,12 @@ public partial class BondEntryConflictResolver
         _isLoading = false;
     }
 
-    public ResolveChoice? GetDayChoice(DateTime date) =>
-        _dayChoices.TryGetValue(date, out var c) ? c : null;
+    public ResolveChoice? GetChoice(DateTime date, int bondDetailsId) =>
+        _dayChoices.TryGetValue((date, bondDetailsId), out var c) ? c : null;
 
-    public async Task PickDay(DateTime date, ResolveChoice choice)
+    public async Task Pick(DateTime date, int bondDetailsId, ResolveChoice choice)
     {
-        _dayChoices[date] = choice;
+        _dayChoices[(date, bondDetailsId)] = choice;
         await OnResolutionChanged.InvokeAsync();
         StateHasChanged();
     }
@@ -89,7 +91,7 @@ public partial class BondEntryConflictResolver
     public async Task PickAll(ResolveChoice choice)
     {
         foreach (var g in _dayGroups)
-            _dayChoices[g.Date] = choice;
+            _dayChoices[g.Key] = choice;
         await OnResolutionChanged.InvokeAsync();
         StateHasChanged();
     }
@@ -105,8 +107,8 @@ public partial class BondEntryConflictResolver
         {
             // "Imported" replaces each accepted (day, bond) with the file's rows; "Existing" sends nothing for its day.
             var acceptedPartitions = _dayGroups
-                .Where(g => _dayChoices.TryGetValue(g.Date, out var choice) && choice == ResolveChoice.Imported)
-                .SelectMany(g => g.Conflicts.Select(c => (g.Date, BondDetailsId: c.ImportEntry?.BondDetailsId ?? c.ExistingEntry!.BondDetailsId)))
+                .Where(g => _dayChoices.TryGetValue(g.Key, out var choice) && choice == ResolveChoice.Imported)
+                .Select(g => g.Key)
                 .ToHashSet();
             var acceptedRows = ImportRows.Where(r => acceptedPartitions.Contains((r.PostingDate.Date, r.BondDetailsId))).ToList();
             if (acceptedRows.Count > 0)
@@ -114,9 +116,13 @@ public partial class BondEntryConflictResolver
                 var result = await BondTransactionsHttpClient.ResolveImportAsync(acceptedRows);
                 if (result.Failed > 0 || result.Errors.Count > 0)
                 {
-                    _errorMessage = result.Errors.Count > 0
-                        ? $"{result.Failed} entries could not be imported: {result.Errors[0]}"
-                        : $"{result.Failed} entries could not be imported.";
+                    // A change that only removes rows can fail without any entry to count.
+                    _errorMessage = (result.Failed, result.Errors.Count) switch
+                    {
+                        (0, _) => $"The changes could not be saved: {result.Errors[0]}",
+                        (_, > 0) => $"{result.Failed} entries could not be imported: {result.Errors[0]}",
+                        _ => $"{result.Failed} entries could not be imported.",
+                    };
                     _isLoading = false;
                     StateHasChanged();
                     return;
@@ -168,6 +174,9 @@ public partial class BondEntryConflictResolver
 
     public enum ResolveChoice { Imported, Existing }
 
-    private sealed record DayGroup(DateTime Date, List<BondImportConflict> Conflicts);
+    private sealed record DayGroup(DateTime Date, int BondDetailsId, List<BondImportConflict> Conflicts)
+    {
+        public (DateTime Date, int BondDetailsId) Key => (Date, BondDetailsId);
+    }
     private sealed record ExistingDisplayRow(DateTime PostingDate, decimal ValueChange, int BondDetailsId, int? MatchCount, bool NotInFile);
 }

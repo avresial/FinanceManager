@@ -103,18 +103,29 @@ internal class AssetsServiceInvestment(
 
         var holdings = await transactionRepository.GetHoldingsByUserAsOf(userId, DateOnly.FromDateTime(asOfDate), ct);
         var open = holdings.Where(h => h.Units > 0m).ToList();
-        return await GetInstrumentsAsync(userId, open, currency, asOfDate, requireTargetCurrency: false, ct);
+        var values = await valuationService.GetHoldingValuesAsync(userId, open, currency, asOfDate, ct);
+        var costs = await capitalSeries.GetListingCapitalSeriesAsync(userId, currency, asOfDate, asOfDate, Quoted(values), ct);
+        return ToInstruments(values, costs, asOfDate);
     }
 
-    internal async Task<List<UnrealizedGainLossInstrumentResult>> GetInstrumentsAsync(int userId, IReadOnlyList<InvestmentHolding> open,
-        Currency currency, DateTime asOfDate, bool requireTargetCurrency, CancellationToken ct)
+    /// <summary>
+    /// Values <paramref name="open"/> strictly in <paramref name="currency"/> (no USD fallback) from capital-flow inputs the caller read
+    /// once, so several currency groups share one read of the capital history.
+    /// </summary>
+    internal async Task<List<UnrealizedGainLossInstrumentResult>> GetInstrumentsInCurrencyAsync(int userId, IReadOnlyList<InvestmentHolding> open,
+        Currency currency, DateTime asOfDate, IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> capitalInputs, CancellationToken ct)
     {
-        var values = requireTargetCurrency
-            ? await valuationService.GetHoldingValuesInTargetCurrencyAsync(userId, open, currency, asOfDate, ct)
-            : await valuationService.GetHoldingValuesAsync(userId, open, currency, asOfDate, ct);
-        var quoted = values.Where(v => v.IsPriced && v.HasValue).Select(v => v.Holding.AssetListingId).ToHashSet();
-        var costs = await capitalSeries.GetListingCapitalSeriesAsync(userId, currency, asOfDate, asOfDate, quoted, ct);
+        var values = await valuationService.GetHoldingValuesInTargetCurrencyAsync(userId, open, currency, asOfDate, capitalInputs, ct);
+        var costs = await capitalSeries.GetListingCapitalSeriesAsync(capitalInputs, currency, asOfDate, asOfDate, Quoted(values), ct);
+        return ToInstruments(values, costs, asOfDate);
+    }
 
+    private static HashSet<long> Quoted(IReadOnlyList<InvestmentHoldingValue> values) =>
+        values.Where(v => v.IsPriced && v.HasValue).Select(v => v.Holding.AssetListingId).ToHashSet();
+
+    private static List<UnrealizedGainLossInstrumentResult> ToInstruments(IReadOnlyList<InvestmentHoldingValue> values,
+        IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>> costs, DateTime asOfDate)
+    {
         List<UnrealizedGainLossInstrumentResult> results = [];
         foreach (var (holding, value, isPriced, hasValue) in values)
         {

@@ -13,6 +13,15 @@ public interface IBondTransactionReader
     /// </summary>
     Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
 
+    /// <summary>
+    /// Top movers candidates: per currency, the <paramref name="take"/> largest inflows and the <paramref name="take"/> largest outflows by
+    /// value among every entry <see cref="GetHistory"/> would list for the same filters, however many pages that is. The boundary, <c>Take</c> and
+    /// <c>IncludeDetails</c> of the query are ignored.
+    /// The amount is in units and the value is units times the bond's unit value in the bond's currency; entries whose bond is missing are skipped.
+    /// The title is the bond name, the detail the first label.
+    /// </summary>
+    Task<IReadOnlyList<OwnerMover>> GetTopMovers(int userId, OwnerHistoryQuery query, int take, CancellationToken ct = default);
+
     /// <summary>One entry of the owner (linked to an account or not) with its bond name, currency and labels; null when it is missing or belongs to someone else.</summary>
     Task<BondLogEntry?> GetById(int userId, long entryId, CancellationToken ct = default);
 

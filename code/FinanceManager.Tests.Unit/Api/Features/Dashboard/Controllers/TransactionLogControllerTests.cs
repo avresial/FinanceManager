@@ -32,7 +32,7 @@ public class TransactionLogControllerTests
     {
         _controller = new TransactionLogController(_transactionLogService.Object, new InvestmentTransactionPriceRecoveryService(
             Mock.Of<IInvestmentTransactionRepository>(), _priceProvider.Object, Mock.Of<ICacheInvalidator>(),
-            NullLogger<InvestmentTransactionPriceRecoveryService>.Instance));
+            NullLogger<InvestmentTransactionPriceRecoveryService>.Instance), Mock.Of<ITransactionTopMoversService>());
 
         var user = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, _testUserId.ToString())], "mock"));
         _controller.ControllerContext = new ControllerContext

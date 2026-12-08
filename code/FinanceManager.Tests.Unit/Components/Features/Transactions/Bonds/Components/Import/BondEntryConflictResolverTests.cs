@@ -21,12 +21,12 @@ public class BondEntryConflictResolverTests
     private static readonly DateTime _dayB = new(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public async Task SendsEveryFileRowOfEachAcceptedDayAndBond_AndNothingOfTheSkippedDays()
+    public async Task SendsEveryFileRowOfEachAcceptedDayAndBond_AndNothingOfTheKeptOnes()
     {
         var handler = RecordingHttpHandler.ForEntryForms(saved: new BondImportResult(1, 0, [], []));
         await using var context = CreateContext(handler);
-        // Day A of bond 1 is replaced, so every bond 1 row of that day goes, including a key that was never offered;
-        // bond 2 has no conflict on day A and day B is kept.
+        // Bond 1 on day A is imported, so every bond 1 row of that day goes, including a key that was never offered.
+        // Bond 2 on the same day and bond 1 on day B are kept, so none of their rows go.
         BondEntryImportRecordDto[] rows =
         [
             new(_dayA, 5m, 1, "first"), new(_dayA, 5m, 1, "second"), new(_dayA.AddHours(9), 9m, 1, "paired"),
@@ -34,10 +34,12 @@ public class BondEntryConflictResolverTests
         ];
         var cut = context.Render<BondEntryConflictResolver>(p => p
             .Add(x => x.ImportRows, rows)
-            .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1), Conflict(_dayB, 5m, 1)]));
+            .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1), Conflict(_dayA, 7m, 2), Conflict(_dayB, 5m, 1)]));
 
-        await cut.InvokeAsync(() => cut.Instance.PickDay(_dayA, BondEntryConflictResolver.ResolveChoice.Imported));
-        await cut.InvokeAsync(() => cut.Instance.PickDay(_dayB, BondEntryConflictResolver.ResolveChoice.Existing));
+        Assert.Contains("3 conflicts", cut.Markup);
+        await cut.InvokeAsync(() => cut.Instance.Pick(_dayA, 1, BondEntryConflictResolver.ResolveChoice.Imported));
+        await cut.InvokeAsync(() => cut.Instance.Pick(_dayA, 2, BondEntryConflictResolver.ResolveChoice.Existing));
+        await cut.InvokeAsync(() => cut.Instance.Pick(_dayB, 1, BondEntryConflictResolver.ResolveChoice.Existing));
         await cut.InvokeAsync(cut.Instance.SubmitAsync);
 
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery == "/api/transactions/bonds/import/resolve");
@@ -54,7 +56,7 @@ public class BondEntryConflictResolverTests
             .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 5m, 1, "first")])
             .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1)]));
 
-        await cut.InvokeAsync(() => cut.Instance.PickDay(_dayA, BondEntryConflictResolver.ResolveChoice.Existing));
+        await cut.InvokeAsync(() => cut.Instance.Pick(_dayA, 1, BondEntryConflictResolver.ResolveChoice.Existing));
         await cut.InvokeAsync(cut.Instance.SubmitAsync);
 
         Assert.DoesNotContain(handler.Requests, r => r.PathAndQuery.Contains("/import/resolve", StringComparison.Ordinal));
@@ -70,7 +72,7 @@ public class BondEntryConflictResolverTests
             .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 5m, 1, "first")])
             .Add(x => x.OnSubmitted, () => submitted++)
             .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1)]));
-        await cut.InvokeAsync(() => cut.Instance.PickDay(_dayA, BondEntryConflictResolver.ResolveChoice.Imported));
+        await cut.InvokeAsync(() => cut.Instance.Pick(_dayA, 1, BondEntryConflictResolver.ResolveChoice.Imported));
 
         await cut.InvokeAsync(cut.Instance.SubmitAsync);
 
@@ -142,7 +144,7 @@ public class BondEntryConflictResolverTests
     }
 
     [Fact]
-    public async Task MultipleDistinctSurplusKeys_UsesMatchingWordAndShowsPerRowMultipliers()
+    public async Task SurplusRowsOfTwoBondsOnOneDay_AreSeparateConflicts_EachWithItsOwnMatchSummary()
     {
         var handler = RecordingHttpHandler.ForEntryForms(bonds:
         [
@@ -160,8 +162,10 @@ public class BondEntryConflictResolverTests
             .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 10m, 1, "bond A"), new BondEntryImportRecordDto(_dayA, 5m, 2, "bond B")])
             .Add(x => x.Conflicts, conflicts));
 
-        Assert.Contains("<b>3 matching entries</b> already recorded", cut.Markup);
-        Assert.DoesNotContain("identical", cut.Markup);
+        Assert.Contains("2 conflicts", cut.Markup);
+        Assert.Contains("<b>2 identical entries</b> already recorded", cut.Markup);
+        Assert.Contains("<b>1 identical entry</b> already recorded", cut.Markup);
+        Assert.DoesNotContain("3 matching entries", cut.Markup);
         Assert.Contains("<b>×2</b>", cut.Markup);
         Assert.Contains("<b>×1</b>", cut.Markup);
         Assert.Contains("EDO0130", cut.Markup);
@@ -199,14 +203,19 @@ public class BondEntryConflictResolverTests
             .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1), missingFromFile]));
 
         Assert.Equal("Not in file", cut.Find("[data-testid=existing-not-in-file]").TextContent.Trim());
-        Assert.Contains("imported replaces that day's entries of the bond with the rows from the file", cut.Markup);
+        Assert.Contains("imported makes that day's entries of the bond match the file", cut.Markup);
 
-        await cut.InvokeAsync(() => cut.Instance.PickDay(_dayA, BondEntryConflictResolver.ResolveChoice.Imported));
+        await cut.InvokeAsync(() => cut.Instance.Pick(_dayA, 1, BondEntryConflictResolver.ResolveChoice.Imported));
 
         var label = cut.Find("[data-testid=existing-not-in-file]");
         Assert.Equal("Will be removed", label.TextContent.Trim());
         Assert.Contains("mud-error-text", label.ClassList);
-        Assert.Contains("imported rows will replace", cut.Markup);
+        Assert.Contains("will match the file", cut.Markup);
+        // The row being removed and its card stay at full contrast; only the rows that stay are dimmed.
+        var existingCard = cut.FindAll(".mud-paper.cursor-pointer")[1];
+        Assert.DoesNotContain("opacity", existingCard.GetAttribute("style") ?? string.Empty);
+        Assert.DoesNotContain("opacity", label.Closest("tr")!.GetAttribute("style") ?? string.Empty);
+        Assert.Contains(existingCard.QuerySelectorAll("tbody tr"), row => (row.GetAttribute("style") ?? string.Empty).Contains("opacity", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -227,6 +236,23 @@ public class BondEntryConflictResolverTests
             Assert.Null(card.Closest(".mud-grid"));
             Assert.Contains("flex-wrap", card.QuerySelector(".mud-chip-container")!.ParentElement!.ClassList);
         });
+    }
+
+    [Fact]
+    public async Task ResolveWithErrorsAndNoFailedEntries_ShowsThatTheChangesCouldNotBeSaved()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms(saved: new BondImportResult(0, 0, ["Delete failed."], []));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<BondEntryConflictResolver>(p => p
+            .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 5m, 1, "incoming")])
+            .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1)])
+            .Add(x => x.OnSubmitted, () => throw new InvalidOperationException("The failed save must not report success.")));
+
+        await cut.InvokeAsync(() => cut.Instance.Pick(_dayA, 1, BondEntryConflictResolver.ResolveChoice.Imported));
+        await cut.InvokeAsync(cut.Instance.SubmitAsync);
+
+        Assert.Contains("The changes could not be saved: Delete failed.", cut.Markup);
+        Assert.DoesNotContain("0 entries could not be imported", cut.Markup);
     }
 
     // An incoming row whose key (day, units, definition) differs from the existing entry of the day, so it is a real conflict.

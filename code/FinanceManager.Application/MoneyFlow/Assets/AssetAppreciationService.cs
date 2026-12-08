@@ -73,19 +73,26 @@ internal sealed class AssetAppreciationService(
         var currenciesByListing = (await listings.GetByIds(held.Select(h => h.AssetListingId).ToArray(), ct))
             .ToDictionary(l => l.Id, l => ListingCurrencyCode(l.TradingCurrency));
         var selected = currencies.Select(ListingCurrencyCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var groups = held.GroupBy(h => currenciesByListing.GetValueOrDefault(h.AssetListingId))
+            .Where(g => g.Key is null || selected.Count == 0 || selected.Contains(g.Key))
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .ToList();
+
+        // Every currency group values against the same capital history, so it is read once here rather than once per group.
+        IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> capitalInputs = groups.Any(g => g.Key is not null)
+            ? await trades.GetCapitalFlowInputsByUser(userId, DateOnly.FromDateTime(asOf), ct)
+            : [];
         List<AssetAppreciationGroup> results = [];
-        foreach (var group in held.GroupBy(h => currenciesByListing.GetValueOrDefault(h.AssetListingId))
-            .OrderBy(g => g.Key, StringComparer.Ordinal))
+        foreach (var group in groups)
         {
             if (group.Key is not string code)
             {
                 results.Add(Unavailable(group.Count()));
                 continue;
             }
-            if (selected.Count > 0 && !selected.Contains(code)) continue;
 
-            var rows = await investments.GetInstrumentsAsync(userId, group.ToList(), new Currency(0, code, code),
-                asOf, requireTargetCurrency: true, ct);
+            var rows = await investments.GetInstrumentsInCurrencyAsync(userId, group.ToList(), new Currency(0, code, code),
+                asOf, capitalInputs, ct);
             results.Add(Summarize(code, rows));
         }
         return results;
