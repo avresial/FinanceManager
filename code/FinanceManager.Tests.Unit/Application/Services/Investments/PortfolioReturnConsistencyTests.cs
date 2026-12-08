@@ -243,6 +243,48 @@ public class PortfolioReturnConsistencyTests
         Assert.Equal(proceeds - 110m, attribution.MarketEffect);
     }
 
+    // Two units worth 110 each; one is redeemed and the other would restart at 100 (#1253), a false market loss of 10.
+    [Theory]
+    [InlineData(-200, -100)] // matured before the range
+    [InlineData(-100, 1000)] // sold before maturity
+    public async Task GetAsync_IsUnavailableWhenAPartialBondSaleLeavesUnitsThatLoseTheirAccrual(int anchorOffset, int maturityOffset)
+    {
+        var ledger = new InMemoryOwnerLedger()
+            .Add(5, _start.AddDays(anchorOffset), 2m)
+            .Add(5, _start.AddDays(2), -1m);
+        var fixture = CreateFixture(
+            [], openingQuantity: 0m, endingQuantity: 0m, prices: [(0, 1m)],
+            bonds: ledger, bondDetails: AccruingBond(_start.AddDays(maturityOffset)));
+
+        var timeWeighted = await fixture.TimeWeighted.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+        var moneyWeighted = await fixture.MoneyWeighted.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+        var attribution = await fixture.Attribution.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(TimeWeightedReturnStatus.Unavailable, timeWeighted.Status);
+        Assert.Equal(MoneyWeightedReturnStatus.Unavailable, moneyWeighted.Status);
+        Assert.Equal(PortfolioReturnAttributionStatus.Unavailable, attribution.Status);
+    }
+
+    [Fact]
+    public async Task GetAsync_PartialBondSaleAtTheUnitValue_StaysAvailable()
+    {
+        // Sold the day it was bought: nothing has accrued, so the kept unit is valued correctly.
+        var ledger = new InMemoryOwnerLedger()
+            .Add(5, _start.AddDays(2).AddHours(9), 2m)
+            .Add(5, _start.AddDays(2).AddHours(16), -1m);
+        var fixture = CreateFixture(
+            [], openingQuantity: 0m, endingQuantity: 0m, prices: [(0, 1m)],
+            bonds: ledger, bondDetails: AccruingBond(_start.AddDays(1000)));
+
+        var timeWeighted = await fixture.TimeWeighted.GetAsync(
+            _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(TimeWeightedReturnStatus.Available, timeWeighted.Status);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)] // a purchase later that day must not cover the earlier sale
