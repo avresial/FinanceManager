@@ -7,6 +7,7 @@ using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
@@ -25,7 +26,8 @@ public class BondBalanceServiceTests
         _service = new BondBalanceService(
             _ledger,
             new BondDashboardContext(_bondDetailsRepositoryMock.Object),
-            _currencyExchangeServiceMock.Object);
+            _currencyExchangeServiceMock.Object,
+            NullLogger<BondBalanceService>.Instance);
     }
 
     // Without an account filter the balances pool the owner's entries per bond definition.
@@ -63,22 +65,52 @@ public class BondBalanceServiceTests
         Assert.Equal(-5000m, Assert.Single(outflow).Value);
     }
 
-    // The cash leg of the series is not converted, so the bond leg must not be either.
+    // Both legs are converted at the posting-date rate, so a USD bond bought from USD cash nets to zero in PLN.
     [Fact]
-    public async Task GetNetCashFlow_BondBoughtFromCashOfTheSameCurrency_NetsToZero()
+    public async Task GetNetCashFlow_ForeignBondBoughtFromCashOfTheSameCurrency_NetsToZeroAfterConversion()
     {
         DateTime start = new(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         _ledger.Add(1, start, 1);
-        var cash = new InMemoryOwnerLedger().Add(2, start, -100);
+        var cash = new InMemoryOwnerLedger().Add(DefaultCurrency.USD.Id, start, -100);
         SetupDetails(CreateDetails(start, start, DefaultCurrency.USD));
         _currencyExchangeServiceMock
             .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
             .ReturnsAsync([(start, 4m)]);
-        var balances = new BalanceService([new CurrencyBalanceService(cash), _service]);
+        var balances = new BalanceService([CreateCashService(cash), _service]);
+
+        var bondLeg = await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start);
+        var result = await balances.GetNetCashFlow(1, DefaultCurrency.PLN, start, start);
+
+        Assert.Equal(400m, Assert.Single(bondLeg).Value);
+        Assert.Equal(0m, Assert.Single(result).Value);
+    }
+
+    [Fact]
+    public async Task GetNetCashFlow_BondBoughtFromCashOfTheSettingsCurrency_NetsToZero()
+    {
+        DateTime start = new(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        _ledger.Add(1, start, 1);
+        var cash = new InMemoryOwnerLedger().Add(DefaultCurrency.PLN.Id, start, -100);
+        SetupDetails(CreateDetails(start, start, DefaultCurrency.PLN));
+        var balances = new BalanceService([CreateCashService(cash), _service]);
 
         var result = await balances.GetNetCashFlow(1, DefaultCurrency.PLN, start, start);
 
         Assert.Equal(0m, Assert.Single(result).Value);
+        _currencyExchangeServiceMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetNetCashFlow_ForeignBondWithoutAnyRate_IsLeftOut()
+    {
+        DateTime start = new(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        _ledger.Add(1, start, 1);
+        SetupDetails(CreateDetails(start, start, DefaultCurrency.USD));
+        _currencyExchangeServiceMock
+            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync([]);
+
+        Assert.Empty(await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start));
     }
 
     [Fact]
@@ -114,6 +146,10 @@ public class BondBalanceServiceTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetClosingBalance(1, DefaultCurrency.PLN, start, start));
         Assert.Equal("Bond valuation requires details for bond id 1.", error.Message);
     }
+
+    private CurrencyBalanceService CreateCashService(InMemoryOwnerLedger cash) =>
+        new(cash, CurrencyBalanceServiceTests.CreateCurrencyRepository(DefaultCurrency.PLN, DefaultCurrency.USD),
+            _currencyExchangeServiceMock.Object, NullLogger<CurrencyBalanceService>.Instance);
 
     private void SetupDetails(params BondDetails[] details) =>
         _bondDetailsRepositoryMock.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>())).ReturnsAsync(details);

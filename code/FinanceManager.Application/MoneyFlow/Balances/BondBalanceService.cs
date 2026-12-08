@@ -11,6 +11,7 @@ using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Shared;
+using Microsoft.Extensions.Logging;
 
 namespace FinanceManager.Application.MoneyFlow.Balances;
 
@@ -18,16 +19,17 @@ namespace FinanceManager.Application.MoneyFlow.Balances;
 internal class BondBalanceService(
     IBondTransactionReader bondTransactionReader,
     BondDashboardContext bondDashboardContext,
-    ICurrencyExchangeService currencyExchangeService) : IBalanceServiceTyped
+    ICurrencyExchangeService currencyExchangeService,
+    ILogger<BondBalanceService> logger) : IBalanceServiceTyped
 {
     public Task<List<TimeSeriesModel>> GetInflow(int userId, Currency currency, DateTime start, DateTime end) =>
-        AggregateByDay(userId, start, end, change => change > 0);
+        AggregateByDay(userId, currency, start, end, change => change > 0);
 
     public Task<List<TimeSeriesModel>> GetOutflow(int userId, Currency currency, DateTime start, DateTime end) =>
-        AggregateByDay(userId, start, end, change => change < 0);
+        AggregateByDay(userId, currency, start, end, change => change < 0);
 
     public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end) =>
-        AggregateByDay(userId, start, end, _ => true);
+        AggregateByDay(userId, currency, start, end, _ => true);
 
     public async Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end)
     {
@@ -120,15 +122,15 @@ internal class BondBalanceService(
                                  .ToList();
     }
 
-    private async Task<List<TimeSeriesModel>> AggregateByDay(int userId, DateTime start, DateTime end, Func<decimal, bool> predicate)
+    private async Task<List<TimeSeriesModel>> AggregateByDay(int userId, Currency currency, DateTime start, DateTime end, Func<decimal, bool> predicate)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
-        return await AggregateOwnerByDay(userId, start, end, predicate);
+        return await AggregateOwnerByDay(userId, currency, start, end, predicate);
     }
 
-    // A purchase costs the unit value and a sale pays out what returns book for it, both in the bond's currency: like the cash
-    // leg this series applies no FX, so a purchase funded from cash in the same currency nets to zero.
-    private async Task<List<TimeSeriesModel>> AggregateOwnerByDay(int userId, DateTime start, DateTime end, Func<decimal, bool> predicate)
+    // A purchase costs the unit value and a sale pays out what returns book for it, both in the bond's currency. Like the cash
+    // leg, each amount is converted at its posting-date rate, so a purchase funded from cash in the same currency nets to zero.
+    private async Task<List<TimeSeriesModel>> AggregateOwnerByDay(int userId, Currency currency, DateTime start, DateTime end, Func<decimal, bool> predicate)
     {
         if (start.Kind == DateTimeKind.Local) start = start.ToUniversalTime();
         // Sale payouts are priced from the position held when their day opened, so the read starts with the first day.
@@ -141,7 +143,7 @@ internal class BondBalanceService(
         var bondDetails = await bondDashboardContext.LoadReferencedDetailsAsync(points.Select(p => p.PartitionId));
         var payouts = PooledBondSales.GetPayouts(range, bondDetails, new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end)));
 
-        Dictionary<DateTime, decimal> result = [];
+        List<MoneyFlowAmount> flows = [];
         foreach (var point in points)
         {
             if (!bondDetails.TryGetValue(point.PartitionId, out var details))
@@ -151,8 +153,11 @@ internal class BondBalanceService(
             var amount = point.ValueChange >= 0
                 ? point.ValueChange * details.UnitValue
                 : -(payouts[point.EntryId] ?? -point.ValueChange * details.UnitValue);
-            result[point.PostingDate.Date] = result.GetValueOrDefault(point.PostingDate.Date) + amount;
+            flows.Add(new MoneyFlowAmount(point.PostingDate.Date, amount, details.Currency));
         }
+
+        var result = await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, currencyExchangeService, logger);
+        if (result.Count == 0) return [];
 
         return TimeBucketService.Get(result.OrderBy(x => x.Key).Select(x => (x.Key, x.Value)))
                                  .Select(bucket => new TimeSeriesModel(bucket.Date, bucket.Objects.Sum()))
