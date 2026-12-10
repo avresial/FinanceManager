@@ -20,4 +20,6 @@ Keep the three entry tables. Each row carries its owner. Cash pools by `(UserId,
 
 The authenticated principal determines ownership, including for guest users. Writes affect the selected row and invalidate owner caches. Net cash in each currency contributes to assets when positive and liabilities when negative. Bond accrual starts at the latest pooled entry. Existing FX and cost-basis policies continue.
 
+Amended by [#1253](https://github.com/avresial/FinanceManager/issues/1253): bond accrual starts at the latest pooled purchase, so a sale or redemption keeps the accrued value of the units left.
+
 `DropFinancialAccounts` (#1144) dropped the `Accounts` table, the historical account links and the stored `Value` columns, without an archive. The pre-contract backup is the only rollback ([runbook](../operations/migrations.md#financial-accounts-contract-1144)). The label join table and columns that still contain `Account` keep their physical names through explicit EF mappings (#1143). See [epic #1126](https://github.com/avresial/FinanceManager/issues/1126).

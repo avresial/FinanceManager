@@ -1,3 +1,4 @@
+using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
@@ -30,7 +31,7 @@ internal class BondUnrealizedGainLossCalculator(ICurrencyExchangeService currenc
         var quantity = position.Value;
         var costBasis = quantity * weightedAverageCostPerUnit;
 
-        var anchorDate = DateOnly.FromDateTime(position.LastPostingDate);
+        var anchorDate = PooledBondValuation.AnchorDate(position);
         var asOf = DateOnly.FromDateTime(asOfDate);
         var currentValueRaw = asOf < anchorDate
             ? 0m

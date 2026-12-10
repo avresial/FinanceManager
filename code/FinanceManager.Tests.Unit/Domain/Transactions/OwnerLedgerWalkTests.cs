@@ -8,7 +8,7 @@ public class OwnerLedgerWalkTests
 {
     private static readonly DateTime _day = new(2024, 1, 10, 0, 0, 0, DateTimeKind.Utc);
 
-    private static OwnerLedgerPosition Opening(int partition, decimal value, DateTime lastPosting) => new(partition, value, lastPosting);
+    private static OwnerLedgerPosition Opening(int partition, decimal value, DateTime lastPosting) => new(partition, value, lastPosting, lastPosting);
 
     private static OwnerLedgerPoint Point(int partition, long entryId, DateTime posting, decimal change) => new(partition, entryId, posting, change);
 
@@ -19,9 +19,9 @@ public class OwnerLedgerWalkTests
             [Opening(1, 100m, _day.AddDays(-3))],
             [Point(1, 1, _day.AddHours(8), 20m), Point(1, 2, _day.AddHours(18), -50m)]));
 
-        Assert.Equal([new OwnerLedgerPosition(1, 100m, _day.AddDays(-3))], walk.At(_day));
-        Assert.Equal([new OwnerLedgerPosition(1, 120m, _day.AddHours(8))], walk.At(_day.AddHours(8)));
-        Assert.Equal([new OwnerLedgerPosition(1, 70m, _day.AddHours(18))], walk.At(_day.AddHours(23)));
+        Assert.Equal([new OwnerLedgerPosition(1, 100m, _day.AddDays(-3), _day.AddDays(-3))], walk.At(_day));
+        Assert.Equal([new OwnerLedgerPosition(1, 120m, _day.AddHours(8), _day.AddHours(8))], walk.At(_day.AddHours(8)));
+        Assert.Equal([new OwnerLedgerPosition(1, 70m, _day.AddHours(18), _day.AddHours(8))], walk.At(_day.AddHours(23)));
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public class OwnerLedgerWalkTests
         var localAfterPosting = _day.AddHours(9).ToLocalTime();
 
         Assert.Empty(walk.At(localBeforePosting));
-        Assert.Equal([new OwnerLedgerPosition(1, 20m, _day.AddHours(8))], walk.At(localAfterPosting));
+        Assert.Equal([new OwnerLedgerPosition(1, 20m, _day.AddHours(8), _day.AddHours(8))], walk.At(localAfterPosting));
     }
 
     [Fact]
@@ -53,10 +53,10 @@ public class OwnerLedgerWalkTests
             [Opening(1, 100m, _day.AddDays(-3))],
             [Point(1, 1, _day.AddHours(8), 20m), Point(2, 2, _day.AddHours(9), 5m)]));
 
-        Assert.Equal(new OwnerLedgerPosition(1, 100m, _day.AddDays(-3)), walk.PositionAt(1, _day));
-        Assert.Equal(new OwnerLedgerPosition(1, 120m, _day.AddHours(8)), walk.PositionAt(1, _day.AddHours(23)));
+        Assert.Equal(new OwnerLedgerPosition(1, 100m, _day.AddDays(-3), _day.AddDays(-3)), walk.PositionAt(1, _day));
+        Assert.Equal(new OwnerLedgerPosition(1, 120m, _day.AddHours(8), _day.AddHours(8)), walk.PositionAt(1, _day.AddHours(23)));
         Assert.Null(walk.PositionAt(2, _day.AddHours(8)));
-        Assert.Equal(new OwnerLedgerPosition(2, 5m, _day.AddHours(9)), walk.PositionAt(2, _day.AddHours(9)));
+        Assert.Equal(new OwnerLedgerPosition(2, 5m, _day.AddHours(9), _day.AddHours(9)), walk.PositionAt(2, _day.AddHours(9)));
         Assert.Null(walk.PositionAt(3, _day.AddDays(1)));
     }
 
@@ -65,7 +65,7 @@ public class OwnerLedgerWalkTests
     {
         var walk = new OwnerLedgerWalk(new([], [Point(1, 1, _day, 10m), Point(1, 2, _day.AddHours(1), -10m)]));
 
-        Assert.Equal([new OwnerLedgerPosition(1, 0m, _day.AddHours(1))], walk.At(_day.AddDays(1)));
+        Assert.Equal([new OwnerLedgerPosition(1, 0m, _day.AddHours(1), _day)], walk.At(_day.AddDays(1)));
     }
 
     [Fact]
@@ -73,7 +73,19 @@ public class OwnerLedgerWalkTests
     {
         var walk = new OwnerLedgerWalk(new([], [Point(1, 7, _day, 5m), Point(1, 3, _day, 2m)]));
 
-        Assert.Equal([new OwnerLedgerPosition(1, 7m, _day)], walk.At(_day));
+        Assert.Equal([new OwnerLedgerPosition(1, 7m, _day, _day)], walk.At(_day));
+    }
+
+    [Fact]
+    public void At_KeepsTheLatestIncreaseDateThroughDecreases_AndCarriesItFromTheOpening()
+    {
+        var walk = new OwnerLedgerWalk(new(
+            [new OwnerLedgerPosition(1, 10m, _day.AddDays(-2), _day.AddDays(-5)), new OwnerLedgerPosition(2, -3m, _day.AddDays(-1), null)],
+            [Point(1, 1, _day.AddHours(8), -4m), Point(1, 2, _day.AddHours(12), 2m), Point(1, 3, _day.AddHours(18), -1m), Point(2, 4, _day.AddHours(9), -1m)]));
+
+        Assert.Equal(_day.AddDays(-5), walk.PositionAt(1, _day.AddHours(9))!.LastIncreaseDate);
+        Assert.Equal(_day.AddHours(12), walk.PositionAt(1, _day.AddHours(23))!.LastIncreaseDate);
+        Assert.Null(walk.PositionAt(2, _day.AddHours(23))!.LastIncreaseDate);
     }
 
     [Fact]

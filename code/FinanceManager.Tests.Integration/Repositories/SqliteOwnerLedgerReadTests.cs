@@ -71,7 +71,7 @@ public sealed class SqliteOwnerLedgerReadTests : IDisposable
 
         var positions = await _cash.GetPositions(_owner, _jan1.AddDays(5), TestContext.Current.CancellationToken);
 
-        Assert.Equal([new OwnerLedgerPosition(0, 70, _jan1.AddDays(1)), new OwnerLedgerPosition(2, -5, _jan1.AddDays(2))], positions.OrderBy(p => p.PartitionId));
+        Assert.Equal([new OwnerLedgerPosition(0, 70, _jan1.AddDays(1), _jan1), new OwnerLedgerPosition(2, -5, _jan1.AddDays(2), null)], positions.OrderBy(p => p.PartitionId));
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class SqliteOwnerLedgerReadTests : IDisposable
 
         var range = await _cash.GetValueRange(_owner, _jan1, _jan1.AddDays(5), TestContext.Current.CancellationToken);
 
-        Assert.Equal([new OwnerLedgerPosition(0, 15, _jan1.AddDays(-1)), new OwnerLedgerPosition(2, 3, _jan1.AddDays(-2))], range.Opening.OrderBy(p => p.PartitionId));
+        Assert.Equal([new OwnerLedgerPosition(0, 15, _jan1.AddDays(-1), _jan1.AddDays(-1)), new OwnerLedgerPosition(2, 3, _jan1.AddDays(-2), _jan1.AddDays(-2))], range.Opening.OrderBy(p => p.PartitionId));
         Assert.Equal([4m, -1m, 7m], range.Points.Select(p => p.ValueChange));
         Assert.Equal(range.Points.OrderBy(p => p.PostingDate).ThenBy(p => p.EntryId), range.Points);
     }
@@ -140,7 +140,7 @@ public sealed class SqliteOwnerLedgerReadTests : IDisposable
     }
 
     [Fact]
-    public async Task Bonds_GetPositions_PoolUnitsPerDefinitionWithTheLatestEntryDate()
+    public async Task Bonds_GetPositions_PoolUnitsPerDefinitionWithTheLatestEntryAndPurchaseDates()
     {
         await AddBond(_owner, 5, _jan1, 10, account: 11);
         await AddBond(_owner, 5, _jan1.AddDays(3), 2);
@@ -151,7 +151,7 @@ public sealed class SqliteOwnerLedgerReadTests : IDisposable
 
         var positions = await _bonds.GetPositions(_owner, _jan1.AddDays(10), TestContext.Current.CancellationToken);
 
-        Assert.Equal([new OwnerLedgerPosition(5, 12, _jan1.AddDays(3)), new OwnerLedgerPosition(6, 0, _jan1.AddDays(2))], positions.OrderBy(p => p.PartitionId));
+        Assert.Equal([new OwnerLedgerPosition(5, 12, _jan1.AddDays(3), _jan1.AddDays(3)), new OwnerLedgerPosition(6, 0, _jan1.AddDays(2), _jan1.AddDays(1))], positions.OrderBy(p => p.PartitionId));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _bonds.GetPositions(0, _jan1, TestContext.Current.CancellationToken));
     }
 
@@ -165,7 +165,7 @@ public sealed class SqliteOwnerLedgerReadTests : IDisposable
 
         var range = await _bonds.GetValueRange(_guest, _jan1, _jan1.AddDays(3), TestContext.Current.CancellationToken);
 
-        Assert.Equal(new OwnerLedgerPosition(5, 6, _jan1.AddDays(-4)), Assert.Single(range.Opening));
+        Assert.Equal(new OwnerLedgerPosition(5, 6, _jan1.AddDays(-4), _jan1.AddDays(-4)), Assert.Single(range.Opening));
         Assert.Equal([(5, 2m), (6, 1m)], range.Points.Select(p => (p.PartitionId, p.ValueChange)));
     }
 

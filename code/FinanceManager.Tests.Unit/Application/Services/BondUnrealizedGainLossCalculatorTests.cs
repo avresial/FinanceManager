@@ -12,6 +12,7 @@ namespace FinanceManager.Tests.Unit.Application.Services;
 public class BondUnrealizedGainLossCalculatorTests
 {
     private static readonly DateTime _asOf = new(2024, 1, 10, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime _purchase = new(2024, 1, 6, 8, 0, 0, DateTimeKind.Utc);
 
     private readonly Mock<ICurrencyExchangeService> _exchange = new();
     private readonly BondUnrealizedGainLossCalculator _calculator;
@@ -19,11 +20,11 @@ public class BondUnrealizedGainLossCalculatorTests
     public BondUnrealizedGainLossCalculatorTests() => _calculator = new(_exchange.Object);
 
     [Fact]
-    public async Task CalculateAsync_PricesThePooledPositionFromItsLatestEntry_WithoutAnAccount()
+    public async Task CalculateAsync_PricesThePooledPositionFromItsLatestPurchase_WithoutAnAccount()
     {
-        // Annual 3.65% (0.01 per day on a unit of 100): 4 days from the anchor of the latest pooled entry.
+        // Annual 3.65% (0.01 per day on a unit of 100): 4 days from the anchor of the latest pooled purchase.
         var details = CreateDetails(DefaultCurrency.PLN, rate: 0.0365m, unitValue: 100m);
-        var position = new OwnerLedgerPosition(5, 10m, new DateTime(2024, 1, 6, 8, 0, 0, DateTimeKind.Utc));
+        var position = new OwnerLedgerPosition(5, 10m, _purchase, _purchase);
 
         var result = await _calculator.CalculateAsync(position, details, DefaultCurrency.PLN, _asOf);
 
@@ -42,7 +43,7 @@ public class BondUnrealizedGainLossCalculatorTests
     {
         // 0.01 per unit-day on 10 units of 100: accrues on 7 and 8 January only, then the bond has matured.
         var details = CreateDetails(DefaultCurrency.PLN, rate: 0.0365m, unitValue: 100m, rateUntil: "2024-01-08");
-        var position = new OwnerLedgerPosition(5, 10m, new DateTime(2024, 1, 6, 8, 0, 0, DateTimeKind.Utc));
+        var position = new OwnerLedgerPosition(5, 10m, _purchase, _purchase);
 
         var result = await _calculator.CalculateAsync(position, details, DefaultCurrency.PLN, _asOf);
 
@@ -52,12 +53,27 @@ public class BondUnrealizedGainLossCalculatorTests
         Assert.False(result.IsExcludedFromTotals);
     }
 
+    [Fact]
+    public async Task CalculateAsync_KeepsAccruingFromThePurchase_AfterAPartialSale()
+    {
+        // 10 units bought on 6 January, 4 sold on 9 January: the 6 kept accrue 0.01 per unit-day from the purchase, not from the sale.
+        var details = CreateDetails(DefaultCurrency.PLN, rate: 0.0365m, unitValue: 100m);
+        var position = new OwnerLedgerPosition(5, 6m, _purchase.AddDays(3), _purchase);
+
+        var result = await _calculator.CalculateAsync(position, details, DefaultCurrency.PLN, _asOf);
+
+        Assert.NotNull(result);
+        Assert.Equal(600m, result.CostBasis);
+        Assert.Equal(600.24m, result.CurrentValue);
+        Assert.Equal(0.24m, result.UnrealizedGainLoss);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-2)]
     public async Task CalculateAsync_ReturnsNull_WhenNothingIsHeld(int units)
     {
-        var position = new OwnerLedgerPosition(5, units, _asOf.AddDays(-3));
+        var position = new OwnerLedgerPosition(5, units, _asOf.AddDays(-3), _asOf.AddDays(-3));
 
         Assert.Null(await _calculator.CalculateAsync(position, CreateDetails(DefaultCurrency.PLN), DefaultCurrency.PLN, _asOf));
     }
@@ -65,7 +81,7 @@ public class BondUnrealizedGainLossCalculatorTests
     [Fact]
     public async Task CalculateAsync_ExcludesThePosition_WhenTheDefinitionIsMissing()
     {
-        var result = await _calculator.CalculateAsync(new OwnerLedgerPosition(5, 3m, _asOf.AddDays(-3)), null, DefaultCurrency.PLN, _asOf);
+        var result = await _calculator.CalculateAsync(new OwnerLedgerPosition(5, 3m, _asOf.AddDays(-3), _asOf.AddDays(-3)), null, DefaultCurrency.PLN, _asOf);
 
         Assert.NotNull(result);
         Assert.True(result.IsExcludedFromTotals);
@@ -80,7 +96,7 @@ public class BondUnrealizedGainLossCalculatorTests
         _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, It.IsAny<DateTime>())).ReturnsAsync((decimal?)null);
 
         var result = await _calculator.CalculateAsync(
-            new OwnerLedgerPosition(5, 3m, _asOf.AddDays(-3)), CreateDetails(DefaultCurrency.USD), DefaultCurrency.PLN, _asOf);
+            new OwnerLedgerPosition(5, 3m, _asOf.AddDays(-3), _asOf.AddDays(-3)), CreateDetails(DefaultCurrency.USD), DefaultCurrency.PLN, _asOf);
 
         Assert.NotNull(result);
         Assert.True(result.IsExcludedFromTotals);
@@ -93,7 +109,7 @@ public class BondUnrealizedGainLossCalculatorTests
         _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, _asOf)).ReturnsAsync(4m);
 
         var result = await _calculator.CalculateAsync(
-            new OwnerLedgerPosition(5, 3m, _asOf.AddDays(-3)), CreateDetails(DefaultCurrency.USD, unitValue: 100m), DefaultCurrency.PLN, _asOf);
+            new OwnerLedgerPosition(5, 3m, _asOf.AddDays(-3), _asOf.AddDays(-3)), CreateDetails(DefaultCurrency.USD, unitValue: 100m), DefaultCurrency.PLN, _asOf);
 
         Assert.NotNull(result);
         Assert.False(result.IsExcludedFromTotals);
