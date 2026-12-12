@@ -1,4 +1,5 @@
 ﻿using FinanceManager.Application.Identity.Users;
+using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Administration.Monitoring;
 using FinanceManager.Domain.Administration.Users;
 using FinanceManager.Domain.Currencies.Entities;
@@ -75,7 +76,7 @@ public class AdministrationUsersService(ICashTransactionReader cashTransactionRe
             {
                 if (!bondDetails.TryGetValue(position.PartitionId, out var details))
                     throw new InvalidOperationException($"Bond valuation requires details for bond id {position.PartitionId}.");
-                var price = BondEntry.GetPrice(DateOnly.FromDateTime(position.LastPostingDate), position.Value, DateOnly.FromDateTime(now), details)
+                var price = BondEntry.GetPrice(PooledBondValuation.AnchorDate(position), position.Value, DateOnly.FromDateTime(now), details)
                     .GetValueOrDefault(DateOnly.FromDateTime(now));
                 total += await ConvertToPln(price, details.Currency);
             }

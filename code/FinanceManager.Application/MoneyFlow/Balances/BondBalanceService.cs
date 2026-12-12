@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FinanceManager.Application.MoneyFlow.Balances;
 
-/// <remarks>Values bond units per owner and definition from the latest pooled entry.</remarks>
+/// <remarks>Values bond units per owner and definition from the latest pooled purchase.</remarks>
 internal class BondBalanceService(
     IBondTransactionReader bondTransactionReader,
     BondDashboardContext bondDashboardContext,

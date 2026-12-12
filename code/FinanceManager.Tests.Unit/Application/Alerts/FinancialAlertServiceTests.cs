@@ -270,7 +270,7 @@ public class FinancialAlertServiceTests
         _alertRepositoryMock.Setup(r => r.GetAlertsByUserId(1, It.IsAny<CancellationToken>()))
             .ReturnsAsync([alert]);
         _cashReaderMock.Setup(r => r.GetPositions(1, _now, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new OwnerLedgerPosition(0, 500m, _now.AddDays(-1))]);
+            .ReturnsAsync([new OwnerLedgerPosition(0, 500m, _now.AddDays(-1), _now.AddDays(-1))]);
 
         AlertEvaluationSnapshot? snapshot = null;
         var outcome = new AlertEvaluationOutcome(

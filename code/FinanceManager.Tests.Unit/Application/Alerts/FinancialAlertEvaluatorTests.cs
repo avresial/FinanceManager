@@ -482,7 +482,7 @@ public class FinancialAlertEvaluatorTests
         bool includeAll = false,
         DateTime? at = null) => new()
         {
-            CashPositions = [.. (balances ?? []).Select(balance => new OwnerLedgerPosition(balance.CurrencyId, balance.Value, _evaluationDate.AddDays(-2)))],
+            CashPositions = [.. (balances ?? []).Select(balance => new OwnerLedgerPosition(balance.CurrencyId, balance.Value, _evaluationDate.AddDays(-2), _evaluationDate.AddDays(-2)))],
             CurrencyCodes = currencyCodes ?? [],
             RecentEntries = [.. entries ?? []],
             Subscriptions = subscriptions ?? [],

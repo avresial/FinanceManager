@@ -244,12 +244,16 @@ public class PortfolioReturnConsistencyTests
         Assert.Equal(proceeds - 110m, attribution.MarketEffect);
     }
 
-    // Two units worth 110 each; one is redeemed and the other would restart at 100 (#1253), a false market loss of 10.
+    // Two units worth 110 each when the range opens; one is redeemed on day 2 and the other keeps its accrued value (#1253).
+    // Before, the kept unit restarted at 100: a false loss of 10 (TWR -4.55%).
     [Theory]
-    [InlineData(-200, -100)] // matured before the range
-    [InlineData(-100, 1000)] // sold before maturity
-    public async Task GetAsync_IsUnavailableWhenAPartialBondSaleLeavesUnitsThatLoseTheirAccrual(int anchorOffset, int maturityOffset)
+    [InlineData(-200, -100, 110, 110)] // matured before the range: flat, so no return
+    [InlineData(-100, 1000, 110.2, 110.4)] // sold before maturity: the kept unit keeps accruing 0.1 a day
+    public async Task GetAsync_APartialBondSaleKeepsTheAccruedValueOfTheUnitsLeftInAllThreeServices(
+        int anchorOffset, int maturityOffset, double payout, double closing)
     {
+        var proceeds = Math.Round((decimal)payout, 4);
+        var closingValue = Math.Round((decimal)closing, 4);
         var ledger = new InMemoryOwnerLedger()
             .Add(5, _start.AddDays(anchorOffset), 2m)
             .Add(5, _start.AddDays(2), -1m);
@@ -264,9 +268,21 @@ public class PortfolioReturnConsistencyTests
         var attribution = await fixture.Attribution.GetAsync(
             _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
 
-        Assert.Equal(TimeWeightedReturnStatus.Unavailable, timeWeighted.Status);
-        Assert.Equal(MoneyWeightedReturnStatus.Unavailable, moneyWeighted.Status);
-        Assert.Equal(PortfolioReturnAttributionStatus.Unavailable, attribution.Status);
+        // The per-unit value is untouched by the sale, so TWR is the kept unit's growth over the range.
+        Assert.Equal(TimeWeightedReturnStatus.Available, timeWeighted.Status);
+        Assert.Equal(closingValue / 110m - 1m, timeWeighted.TotalReturn!.Value, precision: 8);
+        Assert.True(timeWeighted.TotalReturn >= 0m);
+        Assert.Equal(MoneyWeightedReturnStatus.Available, moneyWeighted.Status);
+        Assert.True(moneyWeighted.AnnualizedReturn >= 0m);
+        Assert.InRange(
+            Math.Abs(EvaluateNpv(
+                [(_start, -220m), (_start.AddDays(2), proceeds), (_end, closingValue)], _start, (double)moneyWeighted.AnnualizedReturn!.Value)),
+            0d,
+            0.0001d);
+        Assert.Equal(PortfolioReturnAttributionStatus.Available, attribution.Status);
+        Assert.Equal(closingValue - 220m, attribution.TotalChange);
+        Assert.Equal(-proceeds, attribution.ExternalCashMovement);
+        Assert.Equal(closingValue + proceeds - 220m, attribution.MarketEffect);
     }
 
     [Fact]

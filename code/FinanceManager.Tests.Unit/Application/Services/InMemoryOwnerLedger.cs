@@ -128,5 +128,6 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
 
     private static IReadOnlyList<OwnerLedgerPosition> Positions(IEnumerable<Row> rows) =>
         [.. rows.GroupBy(r => r.PartitionId).OrderBy(g => g.Key)
-            .Select(g => new OwnerLedgerPosition(g.Key, g.Sum(r => r.ValueChange), g.Max(r => r.PostingDate)))];
+            .Select(g => new OwnerLedgerPosition(
+                g.Key, g.Sum(r => r.ValueChange), g.Max(r => r.PostingDate), g.Where(r => r.ValueChange > 0m).Max(r => (DateTime?)r.PostingDate)))];
 }

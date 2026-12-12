@@ -257,7 +257,8 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
     private IQueryable<CashEntry> OwnerEntries(int userId) => context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId);
 
     private static IQueryable<OwnerLedgerPosition> Positions(IQueryable<CashEntry> entries) =>
-        entries.GroupBy(e => e.CurrencyId).Select(g => new OwnerLedgerPosition(g.Key, g.Sum(e => e.ValueChange), g.Max(e => e.PostingDate)));
+        entries.GroupBy(e => e.CurrencyId).Select(g => new OwnerLedgerPosition(
+            g.Key, g.Sum(e => e.ValueChange), g.Max(e => e.PostingDate), g.Max(e => e.ValueChange > 0m ? (DateTime?)e.PostingDate : null)));
 
     private sealed class HistoryRow
     {
