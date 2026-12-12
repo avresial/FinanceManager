@@ -55,7 +55,7 @@ public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, 
 
     /// <summary>
     /// Daily value of <paramref name="units"/> accruing from <paramref name="anchorDate"/> through <paramref name="throughDate"/>.
-    /// Shared by single entries and by the owner-pooled positions, where the anchor is the latest pooled entry's posting date.
+    /// Shared by single entries and by the owner-pooled positions, where the anchor is the latest pooled purchase's posting date.
     /// A day with no active calculation method, such as any day after maturity, accrues nothing and keeps the last accrued value.
     /// A definition whose methods all have an unsupported date operator can never apply, so its later days stay unpriced.
     /// </summary>

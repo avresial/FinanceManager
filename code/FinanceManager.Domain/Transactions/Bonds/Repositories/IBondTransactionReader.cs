@@ -33,7 +33,8 @@ public interface IBondTransactionReader
 
     /// <summary>
     /// The pooled units per bond definition (sum of <c>ValueChange</c>, linked to an account or not) of entries posted on or before <paramref name="asOf"/>,
-    /// with the posting date of the latest entry, which is where interest accrual restarts.
+    /// with the posting date of the latest entry and of the latest purchase (<see cref="OwnerLedgerPosition.LastIncreaseDate"/>), which is where interest accrual restarts;
+    /// a sale only lowers the units.
     /// </summary>
     Task<IReadOnlyList<OwnerLedgerPosition>> GetPositions(int userId, DateTime asOf, CancellationToken ct = default);
 

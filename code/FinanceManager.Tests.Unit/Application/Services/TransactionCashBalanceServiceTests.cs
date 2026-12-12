@@ -74,7 +74,7 @@ public class TransactionCashBalanceServiceTests
         cash.Setup(reader => reader.GetCurrencies(_owner, It.IsAny<CancellationToken>())).ReturnsAsync(cashCodes ?? ["PLN", "USD"]);
         cash.Setup(reader => reader.GetValueRange(_owner, _start, rangeEnd, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new OwnerLedgerRange(
-                [new(DefaultCurrency.PLN.Id, opening, _start.AddDays(-1)), new(DefaultCurrency.USD.Id, -20m, _start.AddDays(-1))],
+                [new(DefaultCurrency.PLN.Id, opening, _start.AddDays(-1), _start.AddDays(-1)), new(DefaultCurrency.USD.Id, -20m, _start.AddDays(-1), null)],
                 new OwnerLedgerPoint[] {new(DefaultCurrency.PLN.Id, 1, _start, -35m), new(DefaultCurrency.USD.Id, 2, _start, 10m),
                  new(DefaultCurrency.PLN.Id, 3, _start.AddDays(2), 10m)}.Where(point => point.PostingDate <= rangeEnd).ToArray()));
         var currencies = new Mock<ICurrencyRepository>();

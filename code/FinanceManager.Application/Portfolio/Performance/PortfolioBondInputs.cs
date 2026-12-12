@@ -48,22 +48,14 @@ internal sealed record PortfolioBondInputs(
     }
 
     /// <summary>
-    /// The <see cref="PooledBondSales"/> payout of each sale or redemption in the period. False when any of them cannot be determined,
-    /// or when a partial sale leaves units whose valuation drops accrual (see <see cref="LeavesAccrualBehind"/>).
+    /// The <see cref="PooledBondSales"/> payout of each sale or redemption in the period. False when any of them cannot be determined.
     /// </summary>
     public bool TryGetWithdrawalProceeds(out IReadOnlyDictionary<long, decimal> proceedsByEntryId)
     {
         var payouts = PooledBondSales.GetPayouts(Range, Details, Valuation);
         proceedsByEntryId = payouts.Where(x => x.Value is not null).ToDictionary(x => x.Key, x => x.Value.GetValueOrDefault());
-        return proceedsByEntryId.Count == payouts.Count && !LeavesAccrualBehind(proceedsByEntryId);
+        return proceedsByEntryId.Count == payouts.Count;
     }
-
-    // The pooled valuation restarts accrual at the unit value after every entry (#1253), so units kept after a sale paid at any
-    // other value lose their accrued interest, which returns would report as a market loss. Such a period stays unavailable.
-    private bool LeavesAccrualBehind(IReadOnlyDictionary<long, decimal> proceedsByEntryId) =>
-        Range.Points.Any(point => point.ValueChange < 0m
-            && proceedsByEntryId[point.EntryId] != -point.ValueChange * Details[point.PartitionId].UnitValue
-            && Walk.PositionAt(point.PartitionId, DateTime.SpecifyKind(point.PostingDate.Date.AddDays(1).AddTicks(-1), DateTimeKind.Utc))?.Value > 0m);
 
     /// <summary>
     /// Total value of the positions on <paramref name="valuationDate"/> in the target currency. False when a held bond has no

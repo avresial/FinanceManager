@@ -69,7 +69,7 @@ Trade-date FX falls back to the valuation date's rate when the trade-date rate i
 | --- | --- | --- | --- |
 | Money-weighted return | `PortfolioPeriodLedger` movements, opening (negative) and ending (positive) valuation | XIRR, annualized | [PortfolioMoneyWeightedReturnService.cs](../../../code/FinanceManager.Application/Portfolio/Performance/PortfolioMoneyWeightedReturnService.cs) |
 | Time-weighted return | `PortfolioDailyValuation` (investment + bond value per day; any unpriced day → `Unavailable`) and the service's own dated external flows | Per day: factor = (end value + bond withdrawals) ÷ (start value + other external flows); bond withdrawals count at the end of their day at the accrued value paid out, so a full redemption stays measurable; factors chain-linked, result = product − 1. Days with zero start, flow and end are skipped (for example before the first contribution); a negative value or non-positive adjusted start → `Unavailable`; no meaningful day → `InsufficientData` | [PortfolioTimeWeightedReturnService.cs](../../../code/FinanceManager.Application/Portfolio/Performance/PortfolioTimeWeightedReturnService.cs), [TimeWeightedReturnCalculator.cs](../../../code/FinanceManager.Domain/MoneyFlow/Services/TimeWeightedReturnCalculator.cs) |
-| Attribution | `PortfolioPeriodLedger` movements (bond purchases at unit value, sales and redemptions at that day's accrued value, also used by MWR and TWR; a partial sale paid at other than the unit value makes all three `Unavailable`, since the kept units restart accrual at the unit value), opening/closing stock and bond value, FX | total change = closing − opening; market effect = total change − external cash − fees − FX (the residual) | [PortfolioReturnAttributionService.cs](../../../code/FinanceManager.Application/Portfolio/Performance/PortfolioReturnAttributionService.cs) |
+| Attribution | `PortfolioPeriodLedger` movements (bond purchases at unit value, sales and redemptions at that day's accrued value, also used by MWR and TWR; the units kept after a partial sale keep accruing from their purchase, so the payout plus the kept value equals the value before the sale), opening/closing stock and bond value, FX | total change = closing − opening; market effect = total change − external cash − fees − FX (the residual) | [PortfolioReturnAttributionService.cs](../../../code/FinanceManager.Application/Portfolio/Performance/PortfolioReturnAttributionService.cs) |
 | Unrealized gain/loss | Valuation, remaining cost from `InvestmentCapitalSeriesService` | Value − remaining cost; neutral chip at zero | [AssetsServiceInvestment.cs](../../../code/FinanceManager.Application/MoneyFlow/Assets/AssetsServiceInvestment.cs) |
 
 Each return service reports `Unavailable` / `InsufficientData` for missing inputs instead of a zero return. The valuation request sequence is in [§6.2](../06-runtime-view.md#62-investment-account-valuation-and-price-retrieval).
@@ -99,7 +99,8 @@ The Transactions [value hero read](../../../code/FinanceManager.Application/Dash
 | No series price for a day after the first quote (for example no FX rate) | That position adds nothing to that day's series value |
 | Historical FX unknown | A USD fallback amount can enter totals ([R4](../11-risks-and-technical-debt.md)) |
 | Zero-price trade | Quantity change recorded; no principal movement |
-| Bond bought again later | Accrual for every pooled unit restarts from the latest entry ([8.1](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)) |
+| Bond bought again later | Accrual for every pooled unit restarts from the latest purchase at the unit value, so interest already accrued is dropped ([8.1](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)) |
+| Part of a bond sold or redeemed | The units kept keep their accrued value and keep accruing from their purchase; the sale pays the value the position loses ([#1253](https://github.com/avresial/FinanceManager/issues/1253)) |
 | Only dividends remain | Assets page stays available; card publishes `AccountChanged` to refresh navigation |
 | Transactions value hero with positions in several currencies during the range, including closed ones | Per-currency rows only, with a note that the chart needs one currency, even when the filter selects one of those currencies |
 
@@ -116,7 +117,7 @@ The Transactions [value hero read](../../../code/FinanceManager.Application/Dash
 ## Tests that prove it
 
 - Performance: `PortfolioPeriodLedgerTests`, `PortfolioMoneyWeightedReturnServiceTests`, `PortfolioTimeWeightedReturnServiceTests`, `PortfolioReturnAttributionServiceTests`, `PortfolioReturnConsistencyTests`, `XirrCalculatorTests`, `TimeWeightedReturnCalculatorTests`.
-- Valuation: `InvestmentValuationServiceTests`, `InvestmentTransactionValuationServiceTests`, `InvestmentValuationControllerTests`, `InvestmentCapitalSeriesRegressionTests`, `PooledBondValuationTests`.
+- Valuation: `InvestmentValuationServiceTests`, `InvestmentTransactionValuationServiceTests`, `InvestmentValuationControllerTests`, `InvestmentCapitalSeriesRegressionTests`, `PooledBondValuationTests`, `PooledBondSalesTests`.
 - Transactions value hero: `TransactionHoldingsValueServiceTests`, `HoldingsValueTimelineTests`, `TransactionHoldingsValueTests`, `TransactionHoldingsValueHeroTests`, `TransactionHoldingsValueChartTests`.
 - Other measures: `FeeDragServiceTests`, `DiversificationServiceTests`, `DividendPaymentServiceTests`, `OwnerDividendsControllerTests`.
 

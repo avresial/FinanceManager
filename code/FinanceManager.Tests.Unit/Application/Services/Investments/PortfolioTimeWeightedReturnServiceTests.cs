@@ -242,7 +242,7 @@ public class PortfolioTimeWeightedReturnServiceTests
     {
         // 2 units held before the range, 1 more on the first day; nothing accrues, so the return stays 0 and flows are neutralised.
         var bondRange = new OwnerLedgerRange(
-            [new OwnerLedgerPosition(5, 2m, _start.AddDays(-30))],
+            [new OwnerLedgerPosition(5, 2m, _start.AddDays(-30), _start.AddDays(-30))],
             [new(5, 3, _start.AddDays(1), 1m)]);
         var fixture = CreateFixture(
             [PriorBuy()],
