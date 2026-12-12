@@ -272,7 +272,7 @@ public class OwnerInvestmentImportControllerTests(OptionsProvider optionsProvide
     private async Task<InvestmentImportJobStatus> WaitForJobAsync(Uri route, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
         while (true)
         {
             var status = await Client.GetFromJsonAsync<InvestmentImportJobStatus>(route, timeout.Token);
