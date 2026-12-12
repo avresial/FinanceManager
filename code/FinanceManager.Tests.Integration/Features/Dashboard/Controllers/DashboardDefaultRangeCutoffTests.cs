@@ -1,5 +1,6 @@
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Labels.Entities;
@@ -9,6 +10,7 @@ using FinanceManager.Tests.Integration.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
 using System.Net.Http.Json;
 using Xunit;
 
@@ -23,6 +25,8 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
     private const int _userId = 1120;
     private const int _currencyId = 1120;
     private const int _loanCurrencyId = 1121;
+    // Net cash flow converts every entry into the requested currency, so the loan's EUR flows count at a fixed test rate.
+    private const decimal _eurToPlnRate = 2m;
     private TestDatabase? _database;
 
     protected override bool ReuseApplicationHost => false;
@@ -32,6 +36,16 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
         services.RemoveAll<DbContextOptions<AppDbContext>>();
         _database = new TestDatabase();
         services.AddSingleton(_database.Context);
+
+        var exchange = new Mock<ICurrencyExchangeService>();
+        exchange.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync((Currency _, Currency _, DateTime from, DateTime _) => [(from.Date, _eurToPlnRate)]);
+        exchange.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Currency _, Currency _, DateTime from, DateTime _, CancellationToken _) => [(from.Date, _eurToPlnRate)]);
+        exchange.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>())).ReturnsAsync(_eurToPlnRate);
+        exchange.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(_eurToPlnRate);
+        services.RemoveAll<ICurrencyExchangeService>();
+        services.AddSingleton(exchange.Object);
     }
 
     [Theory]
@@ -96,7 +110,7 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
         Assert.Equal(today, overview.NetWorthSeries[^1].DateTime.Date);
         Assert.Equal(900m, overview.NetWorthSeries[^1].Value);
         Assert.Equal(900m, overview.ClosingBalanceSeries[^1].Value);
-        Assert.Equal(900m, overview.NetCashFlowSeries.Sum(point => point.Value));
+        Assert.Equal(1250m - 350m * _eurToPlnRate, overview.NetCashFlowSeries.Sum(point => point.Value));
         var liability = Assert.Single(overview.LiabilitiesPerPosition);
         Assert.Equal(("EUR", -350m), (liability.Name, liability.Value));
         Assert.Equal(-50m, Assert.Single(overview.LabelsValue, row => row.Name == label.Name).Value);

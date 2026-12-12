@@ -14,6 +14,7 @@ using FinanceManager.Domain.Transactions.Investments.Dtos;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services.Investments;
@@ -338,7 +339,8 @@ public class PortfolioReturnConsistencyTests
         var bondDetailsRepository = new Mock<IBondDetailsRepository>();
         bondDetailsRepository.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([bond]);
-        var balances = new BondBalanceService(ledger, new BondDashboardContext(bondDetailsRepository.Object), Mock.Of<ICurrencyExchangeService>());
+        var balances = new BondBalanceService(ledger, new BondDashboardContext(bondDetailsRepository.Object), Mock.Of<ICurrencyExchangeService>(),
+            new MoneyFlowRateCache(Mock.Of<ICurrencyExchangeService>()), NullLogger<BondBalanceService>.Instance);
 
         var attribution = await fixture.Attribution.GetAsync(
             _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);

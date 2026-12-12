@@ -66,7 +66,7 @@ flowchart TB
 
 The resolved classification is the most frequent spending-necessity value across the entry's labels; a tie resolves to none, so such an outflow counts as spending ([FinancialLabelClassificationCatalog.cs](../../../code/FinanceManager.Domain/Labels/Entities/FinancialLabelClassificationCatalog.cs)).
 
-The investment rate uses the same Salary label for income, but its outflow side is signed trade amounts: buys add quantity × price + fee, sells subtract quantity × price and add the fee, each at trade-date FX. In the net cash flow, a bond purchase counts its unit value and a sale or redemption the accrued value paid out ([PooledBondSales.cs](../../../code/FinanceManager.Application/Transactions/Bonds/Valuation/PooledBondSales.cs)), in the bond's currency without FX conversion, like the cash leg; where the payout cannot be determined it counts the principal. Bond capital counts principal only. The paycheck estimator values pooled bond positions (in their own currency, no FX) plus pooled investments in the requested currency. Both it and the investment rate sum salary as stored, without FX.
+The investment rate uses the same Salary label for income, but its outflow side is signed trade amounts: buys add quantity × price + fee, sells subtract quantity × price and add the fee, each at trade-date FX. In the net cash flow, a bond purchase counts its unit value and a sale or redemption the accrued value paid out ([PooledBondSales.cs](../../../code/FinanceManager.Application/Transactions/Bonds/Valuation/PooledBondSales.cs)); where the payout cannot be determined it counts the principal. Inflow, outflow and net cash flow convert every cash and bond flow into the requested currency at its posting-date rate ([MoneyFlowConversion.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs), rates carried across non-publishing days, minor quote units through their major currency, each series loaded once per request and shared by the cash and bond legs through [MoneyFlowRateCache.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowRateCache.cs)), so a purchase funded from cash in the same currency nets to zero; a currency with no rate in the range is left out and logged. Bond capital counts principal only. The paycheck estimator values pooled bond positions (in their own currency, no FX) plus pooled investments in the requested currency. Both it and the investment rate sum salary as stored, without FX.
 
 The dashboard's year-to-date figure weights rated months by salary and omits months without salary.
 
@@ -94,6 +94,7 @@ flowchart LR
 | M4 | Reads include entries through the UTC as-of instant; daily chart dates are bucket labels | [CurrencyBalanceService.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/CurrencyBalanceService.cs) |
 | M5 | Both read the owner's pooled cash regardless of former accounts: the forecast seeds from the full balance, recurring detection reads non-zero entries from the last 25 months | [CashFlowForecastService.cs](../../../code/FinanceManager.Application/MoneyFlow/CashFlowForecast/CashFlowForecastService.cs) |
 | M6 | Plan levels cap only the entry count (cash, bond and trades) | `UserPlanVerifier` |
+| M7 | Inflow, outflow and net cash flow convert every cash and bond flow at its posting-date rate into the requested currency, so a same-currency purchase funded from cash nets to zero | [MoneyFlowConversion.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs) |
 
 ## Edge cases
 
@@ -101,6 +102,7 @@ flowchart LR
 | --- | --- |
 | Loan repayments without a recorded disbursement | Cash in that currency can go negative and shows as a liability |
 | Owner holds several cash currencies | Net worth adds them as native numbers; the forecast treats the sum as PLN ([R7](../11-risks-and-technical-debt.md)) |
+| A flow currency has no rate anywhere in the net cash flow range | Its flows are left out of the series and a warning is logged; the card does not flag it yet (#1260) |
 | No PLN → requested-currency rate for the forecast window | Forecast fails with an explicit error instead of a zero forecast |
 | Outgoing transfer to own savings or a broker | Counted as spending unless labelled with an Investment classification |
 | Labels on bonds or trades | Not used by spending analytics, which are cash-only |
@@ -117,7 +119,7 @@ flowchart LR
 
 ## Tests that prove it
 
-- `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
+- `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `MoneyFlowConversionTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
 - `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
 - `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringDetectionRulesTests`.
 
