@@ -27,6 +27,8 @@
 		</PackageReference>
 
 		<PackageReference Include="System.Memory.Data" />
+		<!-- Lifts the vulnerable transitive Microsoft.Bcl.Cryptography; see Directory.Packages.props. -->
+		<PackageReference Include="Microsoft.Bcl.Cryptography" />
 		<PackageReference Include="System.Security.Cryptography.Pkcs" />
 		<PackageReference Include="System.Security.Cryptography.Xml" />
 		<PackageReference Include="System.Security.Permissions" />
