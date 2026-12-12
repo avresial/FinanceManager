@@ -3,6 +3,7 @@ using FinanceManager.Api.Features.Transactions.Shared.Validation;
 using FinanceManager.Api.Shared.Helpers;
 using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Application.Identity.Users;
+using FinanceManager.Application.Transactions.Bonds.Details;
 using FinanceManager.Application.Transactions.Export;
 using FinanceManager.Application.Transactions.Import;
 using FinanceManager.Contracts.Dashboard;
@@ -44,6 +45,17 @@ public class BondTransactionsController(
     ICsvExportService<BondExportDto> csvExportService) : ControllerBase
 {
     private const string _unitPrecisionMessage = "Bond units can have at most 2 decimal places.";
+
+    [HttpGet("matured-holdings")]
+    [ProducesResponseType<IReadOnlyList<MaturedBondHoldingDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMaturedHoldings(
+        [FromServices] MaturedBondHoldingsService holdings,
+        CancellationToken cancellationToken)
+    {
+        if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
+
+        return Ok(await holdings.GetAsync(ownerId, cancellationToken));
+    }
 
     [HttpPost]
     [ProducesResponseType<BondTransactionLogItemDto>(StatusCodes.Status200OK)]

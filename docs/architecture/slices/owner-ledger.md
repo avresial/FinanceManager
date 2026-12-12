@@ -85,6 +85,8 @@ flowchart LR
 
 Two plain no-tracking queries run sequentially on the request's DbContext; there is no position cache.
 
+The Transactions page asks [the bond controller](../../../code/FinanceManager.Api/Features/Transactions/Bonds/Controllers/BondTransactionsController.cs) for the owner's current `matured-holdings`, independent of the visible dates and page. [MaturedBondHoldingsService](../../../code/FinanceManager.Application/Transactions/Bonds/Details/MaturedBondHoldingsService.cs) checks positive balances against the last `UntilDate` in each bond's interest schedule. The end of issuance can precede that date by years. An unknown or incomplete schedule yields no hint. The shortcut fills in a sale for the remaining units on the maturity date. Only saving the form writes a bond entry. Cash is recorded separately.
+
 ### Transaction history
 
 ```mermaid
