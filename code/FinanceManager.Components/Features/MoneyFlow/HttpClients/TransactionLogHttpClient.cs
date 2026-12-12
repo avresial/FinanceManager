@@ -50,6 +50,14 @@ public class TransactionLogHttpClient(HttpClient httpClient)
                 new(start, end, Currencies: currencies)))
         ?? throw new System.Text.Json.JsonException("The cash balance response body was null.");
 
+    /// <summary>The bond or investment value hero for one kind and the selected currencies. Throws on a failed request.</summary>
+    public async Task<TransactionHoldingsValueDto> GetHoldingsValue(int userId, TransactionKind kind, DateTime start, DateTime end,
+        IReadOnlyList<string> currencies) =>
+        await httpClient.GetFromJsonAsync<TransactionHoldingsValueDto>(
+            AppendFilters($"api/TransactionLog/HoldingsValue/{userId}?start={FormatDate(start)}&end={FormatDate(end)}",
+                new(start, end, Kinds: [kind], Currencies: currencies)))
+        ?? throw new System.Text.Json.JsonException("The holdings value response body was null.");
+
     /// <summary>
     /// The five largest inflows and outflows of the whole range for the query's filters (its page size and cursor are ignored), ranked in
     /// the owner's settings currency. Throws on a failed request; null only when the response had no body.

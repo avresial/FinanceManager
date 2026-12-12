@@ -76,6 +76,8 @@ Each return service reports `Unavailable` / `InsufficientData` for missing input
 
 The Transactions [Asset appreciation read](../../../code/FinanceManager.Application/MoneyFlow/Assets/AssetAppreciationService.cs) uses the same pooled positions and remaining cost as unrealized gain/loss. It values each group in its listing currency, or the denomination for bonds. Minor quote units use their major currency. A group sums only positions with both a value and a cost basis. The response counts unavailable positions and positions valued at cost. Holdings are valued as of the selected date, and any trade recorded in a different currency still contributes to its listing's pool. The read loads the owner's capital-flow inputs once and shares them across currency groups through the inputs-taking overloads of `IInvestmentCapitalSeriesService` and `IInvestmentValuationService`.
 
+The Transactions [value hero read](../../../code/FinanceManager.Application/Dashboard/TransactionHoldingsValueService.cs) takes its per-currency rows from that read. It adds a chart only when every position of the kind held at any time in the range, closed ones included, is in one visible currency. The chart reuses the pooled series in that currency, day by day: `AssetsServiceBond` value and `BondBalanceService.GetDailyCapital` for bonds (not the time-bucketed balance series, which date each bucket at its start), and `IInvestmentValuationService`, `IInvestmentCapitalSeriesService` and `IInvestmentBenchmarkService` for investments. [`HoldingsValueTimeline`](../../../code/FinanceManager.Application/Dashboard/HoldingsValueTimeline.cs) aligns the series by day and carries value and capital across missing days. A day with no capital that the value or benchmark series omit counts as sold out: value 0 and no benchmark. While a position is open, a day the benchmark omits is a benchmark worth nothing, because that series reports every day once it starts. It trims the leading days that have neither value nor capital. Every read stops at the same cutoff as the per-currency rows (now, for a range ending in the future), and the last point is carried to the range end.
+
 ## Rules that must hold
 
 | # | Rule | Where |
@@ -100,6 +102,7 @@ The Transactions [Asset appreciation read](../../../code/FinanceManager.Applicat
 | Bond bought again later | Accrual for every pooled unit restarts from the latest purchase at the unit value, so interest already accrued is dropped ([8.1](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)) |
 | Part of a bond sold or redeemed | The units kept keep their accrued value and keep accruing from their purchase; the sale pays the value the position loses ([#1253](https://github.com/avresial/FinanceManager/issues/1253)) |
 | Only dividends remain | Assets page stays available; card publishes `AccountChanged` to refresh navigation |
+| Transactions value hero with positions in several currencies during the range, including closed ones | Per-currency rows only, with a note that the chart needs one currency, even when the filter selects one of those currencies |
 
 ## Code map
 
@@ -115,6 +118,7 @@ The Transactions [Asset appreciation read](../../../code/FinanceManager.Applicat
 
 - Performance: `PortfolioPeriodLedgerTests`, `PortfolioMoneyWeightedReturnServiceTests`, `PortfolioTimeWeightedReturnServiceTests`, `PortfolioReturnAttributionServiceTests`, `PortfolioReturnConsistencyTests`, `XirrCalculatorTests`, `TimeWeightedReturnCalculatorTests`.
 - Valuation: `InvestmentValuationServiceTests`, `InvestmentTransactionValuationServiceTests`, `InvestmentValuationControllerTests`, `InvestmentCapitalSeriesRegressionTests`, `PooledBondValuationTests`, `PooledBondSalesTests`.
+- Transactions value hero: `TransactionHoldingsValueServiceTests`, `HoldingsValueTimelineTests`, `TransactionHoldingsValueTests`, `TransactionHoldingsValueHeroTests`, `TransactionHoldingsValueChartTests`.
 - Other measures: `FeeDragServiceTests`, `DiversificationServiceTests`, `DividendPaymentServiceTests`, `OwnerDividendsControllerTests`.
 
 ## Detailed rules
