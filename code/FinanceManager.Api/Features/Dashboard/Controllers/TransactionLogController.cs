@@ -151,6 +151,28 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     }
 
     /// <summary>
+    /// The value hero for exactly one kind, Bond or Investment: open positions per visible currency natively, plus a value series with
+    /// capital (and the user's benchmark for investments) when every open position is in one visible currency.
+    /// </summary>
+    [HttpGet("HoldingsValue/{userId:int}")]
+    [ProducesResponseType<TransactionHoldingsValueDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> HoldingsValue(int userId, [FromQuery] TransactionLogFilterQuery filter,
+        [FromServices] TransactionHoldingsValueService holdingsValue, CancellationToken cancellationToken = default)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
+            return Forbid();
+        if (filter.Kinds is not [TransactionKind.Bond or TransactionKind.Investment])
+            ModelState.AddModelError("kinds", "Select exactly one kind: Bond or Investment.");
+        if (BuildQuery(filter) is not TransactionLogQuery query)
+            return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
+
+        return Ok(await holdingsValue.GetAsync(ownerId, query.Kinds![0], query, cancellationToken));
+    }
+
+    /// <summary>
     /// The five largest inflows and outflows of the whole range for the same filters as <see cref="ItemsPage"/>, in native amounts (bonds in
     /// units). They are ranked by value in the owner's settings currency at one rate per currency, the latest on or before the range end;
     /// currencies without a rate are listed in <c>unrankedCurrencies</c> and trades without a price counted in <c>unpricedTrades</c>.
