@@ -45,6 +45,8 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
 #pragma warning disable CS0854
         var currencyRepoMock = new Mock<ICurrencyRepository>();
         currencyRepoMock.Setup(x => x.GetCurrencies(It.IsAny<CancellationToken>())).Returns(new[] { DefaultCurrency.PLN, DefaultCurrency.USD }.ToAsyncEnumerable());
+        currencyRepoMock.Setup(x => x.GetCurrency(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int id, CancellationToken _) => new[] { DefaultCurrency.PLN, DefaultCurrency.USD }.FirstOrDefault(c => c.Id == id));
 #pragma warning restore CS0854
 
         services.AddSingleton(currencyRepoMock.Object);
@@ -127,7 +129,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         Authorize("TestUser", 1, UserRole.User);
         int days = 7;
 
-        var result = await new MoneyFlowHttpClient(Client).GetInflow(1, DefaultCurrency.USD, _nowUtc.AddDays(-days), _nowUtc);
+        var result = await new MoneyFlowHttpClient(Client).GetInflow(1, DefaultCurrency.PLN, _nowUtc.AddDays(-days), _nowUtc);
 
         Assert.NotNull(result);
         Assert.All(result, x => Assert.Equal(_valueChange, x.Value));
@@ -139,7 +141,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         await SeedCashEntries();
         Authorize("TestUser", 1, UserRole.User);
 
-        var result = await new MoneyFlowHttpClient(Client).GetOutflow(1, DefaultCurrency.USD, _nowUtc.AddDays(-7), _nowUtc);
+        var result = await new MoneyFlowHttpClient(Client).GetOutflow(1, DefaultCurrency.PLN, _nowUtc.AddDays(-7), _nowUtc);
 
         Assert.NotNull(result);
         Assert.Equal(0, result.Sum(x => x.Value));
@@ -152,7 +154,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         Authorize("TestUser", 1, UserRole.User);
         int days = 7;
 
-        var result = await new MoneyFlowHttpClient(Client).GetNetCashFlow(1, DefaultCurrency.USD, _nowUtc.AddDays(-days), _nowUtc);
+        var result = await new MoneyFlowHttpClient(Client).GetNetCashFlow(1, DefaultCurrency.PLN, _nowUtc.AddDays(-days), _nowUtc);
 
         Assert.NotNull(result);
         Assert.All(result, x => Assert.Equal(_valueChange, x.Value));
@@ -601,7 +603,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
 
         var netWorth = await GetNetWorthRange(day0, day0.AddDays(2));
         var closing = await client.GetClosingBalance(1, DefaultCurrency.USD, day0, day0.AddDays(2));
-        var net = await client.GetNetCashFlow(1, DefaultCurrency.USD, day0, day0.AddDays(2));
+        var net = await client.GetNetCashFlow(1, DefaultCurrency.PLN, day0, day0.AddDays(2));
 
         Assert.Equal([1000m, 1250m, 1250m], netWorth.OrderBy(x => x.Key).Select(x => x.Value));
         Assert.Equal([1000m, 1250m, 1250m], closing.OrderBy(x => x.DateTime).Select(x => x.Value));
@@ -616,9 +618,9 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         Authorize("TestUser", 1, UserRole.User);
 
         var client = new MoneyFlowHttpClient(Client);
-        var netCashFlow = await client.GetNetCashFlow(1, DefaultCurrency.USD, day0, day0.AddDays(2));
-        var inflow = await client.GetInflow(1, DefaultCurrency.USD, day0, day0.AddDays(2));
-        var outflow = await client.GetOutflow(1, DefaultCurrency.USD, day0, day0.AddDays(2));
+        var netCashFlow = await client.GetNetCashFlow(1, DefaultCurrency.PLN, day0, day0.AddDays(2));
+        var inflow = await client.GetInflow(1, DefaultCurrency.PLN, day0, day0.AddDays(2));
+        var outflow = await client.GetOutflow(1, DefaultCurrency.PLN, day0, day0.AddDays(2));
 
         // Only the cash account contributes: +1000 in, −500 out, net +500. The 500 of investment
         // holdings value must NOT surface as an inflow, or money-flow double counts the cash outflow.

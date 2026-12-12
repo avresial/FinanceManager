@@ -1,35 +1,41 @@
 using FinanceManager.Application.Dashboard;
 using FinanceManager.Application.Shared;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Shared;
+using Microsoft.Extensions.Logging;
 
 namespace FinanceManager.Application.MoneyFlow.Balances;
 
 /// <remarks>Balances combine the owner's signed changes per currency.</remarks>
 public class CurrencyBalanceService(
-    ICashTransactionReader cashTransactionReader) : IBalanceServiceTyped
+    ICashTransactionReader cashTransactionReader,
+    ICurrencyRepository currencyRepository,
+    MoneyFlowRateCache rateCache,
+    ILogger<CurrencyBalanceService> logger) : IBalanceServiceTyped
 {
     private static readonly TimeSpan _oneDay = TimeSpan.FromDays(1);
 
     public async Task<List<TimeSeriesModel>> GetInflow(int userId, Currency currency, DateTime start, DateTime end)
     {
-        var result = await AggregateByDay(userId, start, end, change => change > 0);
+        var result = await AggregateByDay(userId, currency, start, end, change => change > 0);
         return BucketToSeries(result);
     }
 
     public async Task<List<TimeSeriesModel>> GetOutflow(int userId, Currency currency, DateTime start, DateTime end)
     {
-        var result = await AggregateByDay(userId, start, end, change => change < 0);
+        var result = await AggregateByDay(userId, currency, start, end, change => change < 0);
         return BucketToSeries(result);
     }
 
     public async Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end)
     {
-        var result = await AggregateByDay(userId, start, end, _ => true);
+        var result = await AggregateByDay(userId, currency, start, end, _ => true);
         return BucketToSeries(result);
     }
 
@@ -44,18 +50,33 @@ public class CurrencyBalanceService(
         return BucketToClosingBalanceSeries(result);
     }
 
-    private async Task<Dictionary<DateTime, decimal>> AggregateByDay(int userId, DateTime start, DateTime end, Func<decimal, bool> predicate)
+    // Each entry is converted at its posting-date rate, as the bond leg is (see MoneyFlowConversion).
+    private async Task<Dictionary<DateTime, decimal>> AggregateByDay(int userId, Currency currency, DateTime start, DateTime end, Func<decimal, bool> predicate)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
 
         var result = InitializeDailyResult(start, end);
-        foreach (var point in (await cashTransactionReader.GetValueRange(userId, start, end)).Points)
-        {
-            var day = point.PostingDate.Date;
-            if (day < start.Date || day > end.Date || !predicate(point.ValueChange)) continue;
+        var points = (await cashTransactionReader.GetValueRange(userId, start, end)).Points
+            .Where(point => point.PostingDate.Date >= start.Date && point.PostingDate.Date <= end.Date && predicate(point.ValueChange))
+            .ToList();
 
-            result[day] += point.ValueChange;
+        Dictionary<int, Currency?> currencies = [];
+        foreach (var currencyId in points.Select(point => point.PartitionId).Distinct())
+            currencies[currencyId] = await currencyRepository.GetCurrency(currencyId);
+
+        List<MoneyFlowAmount> flows = [];
+        foreach (var point in points)
+        {
+            if (currencies[point.PartitionId] is Currency entryCurrency)
+                flows.Add(new MoneyFlowAmount(point.PostingDate.Date, point.ValueChange, entryCurrency));
         }
+
+        var unknownCurrencyIds = currencies.Where(x => x.Value is null).Select(x => x.Key).ToList();
+        if (unknownCurrencyIds.Count > 0)
+            logger.LogWarning("Money flow left out the cash entries of unknown currency id(s) {CurrencyIds}.", unknownCurrencyIds);
+
+        foreach (var (day, value) in await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, rateCache, logger))
+            result[day] += value;
 
         return result;
     }

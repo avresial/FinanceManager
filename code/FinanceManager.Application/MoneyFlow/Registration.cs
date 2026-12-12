@@ -19,7 +19,8 @@ internal static class Registration
 {
     public static IServiceCollection AddMoneyFlowApplication(this IServiceCollection services)
     {
-        services.AddScoped<IBalanceServiceTyped, CurrencyBalanceService>()
+        services.AddScoped<MoneyFlowRateCache>()
+                .AddScoped<IBalanceServiceTyped, CurrencyBalanceService>()
                 .AddScoped<IBalanceServiceTyped, BondBalanceService>()
                 .AddScoped<IBalanceServiceTyped, InvestmentBalanceService>()
                 .AddScoped<IBalanceService, BalanceService>()
