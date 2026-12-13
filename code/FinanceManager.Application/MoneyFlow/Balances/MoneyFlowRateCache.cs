@@ -6,9 +6,8 @@ using System.Collections.Concurrent;
 namespace FinanceManager.Application.MoneyFlow.Balances;
 
 /// <summary>
-/// The exchange-rate series one request has loaded, shared by every money-flow leg (cash, bonds). A cold rate store resolves
-/// only part of a long range per call, so loading a series once per leg could give the legs different rates for the same
-/// date; one shared load keeps a purchase funded from cash in the same currency netting to zero. Registered per request.
+/// Shares a single exchange-rate series per pair and range across the request's cash and bond flows.
+/// Both legs of a cash-funded purchase use the same rates even if a provider publishes an update during the request.
 /// </summary>
 public sealed class MoneyFlowRateCache(ICurrencyExchangeService exchangeService)
 {

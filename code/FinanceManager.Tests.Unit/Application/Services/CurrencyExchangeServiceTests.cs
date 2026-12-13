@@ -1,4 +1,5 @@
 using FinanceManager.Application.Currencies.ExchangeRates;
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
@@ -7,6 +8,7 @@ using FinanceManager.Infrastructure.Features.Currencies.Providers;
 using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Moq.Protected;
 using System.Net;
@@ -596,10 +598,9 @@ public class CurrencyExchangeServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetExchangeRateAsync_RangeWithManyMissingDates_UsesBoundedRangeLookupAndCarriesRatesForward()
+    public async Task GetExchangeRateAsync_ColdRange_ResolvesEveryMissingDateInBoundedWindows()
     {
-        // Arrange: a 100-day range with only the first day stored, so 99 dates are missing —
-        // more than the per-call provider resolution cap of 60.
+        // Only the first day is stored. The other 99 must be priced on this call.
         var fromCurrency = new Currency(1, "USD", "$");
         var toCurrency = new Currency(2, "EUR", "€");
         var dateStart = new DateTime(2024, 3, 2);
@@ -614,22 +615,18 @@ public class CurrencyExchangeServiceTests : IDisposable
         _exchangeRateRepositoryMock
             .Setup(x => x.GetRange("USD", "EUR", It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(storedRates);
-        var provider = new RecordingRangeProvider(_ =>
-            new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.Success, 0.915m));
+        var provider = new RecordingRangeProvider(day =>
+            new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.Success, 0.9m + (day - dateStart).Days / 1000m));
         var service = CreateService([provider]);
 
         // Act
         var result = await service.GetExchangeRateAsync(fromCurrency, toCurrency, dateStart, dateEnd);
 
-        // Assert: every date has a value — the capped tail is forward-filled, not dropped.
         Assert.Equal(100, result.Count);
-        Assert.All(result, x => Assert.NotNull(x.Value));
-        Assert.Equal(0.915m, result[^1].Value);
-
-        // Only the first 60 missing dates reach a provider, through one bounded range call.
-        var rangeCall = Assert.Single(provider.RangeCalls);
-        Assert.Equal(dateStart.AddDays(1), rangeCall.Start);
-        Assert.Equal(dateStart.AddDays(60), rangeCall.End);
+        Assert.Equal(0.92m, result[0].Value);
+        Assert.All(result.Skip(1), point => Assert.Equal(0.9m + (point.Date - dateStart).Days / 1000m, point.Value));
+        Assert.Equal(0.999m, result[^1].Value);
+        Assert.Equal([(dateStart.AddDays(1), dateStart.AddDays(60)), (dateStart.AddDays(61), dateEnd)], provider.RangeCalls);
         Assert.Equal(0, provider.SingleCallCount);
     }
 
@@ -669,7 +666,7 @@ public class CurrencyExchangeServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetExchangeRateAsync_Range_DoesNotForwardFillCurrentUtcDayPastResolutionCap()
+    public async Task GetExchangeRateAsync_Range_PreservesAnUnpublishedDayInALaterWindow()
     {
         var todayUtc = DateTime.UtcNow.Date;
         var dateStart = todayUtc.AddDays(-61);
@@ -684,8 +681,9 @@ public class CurrencyExchangeServiceTests : IDisposable
         _exchangeRateRepositoryMock
             .Setup(x => x.GetRange("USD", "EUR", It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(storedRates);
-        var provider = new RecordingRangeProvider(_ =>
-            new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.Success, 0.915m));
+        var provider = new RecordingRangeProvider(day => day == todayUtc
+            ? new(CurrencyExchangeRateProviderStatus.NotYetPublished)
+            : new(CurrencyExchangeRateProviderStatus.Success, 0.915m));
         var service = CreateService([provider]);
 
         var result = await service.GetExchangeRateAsync(fromCurrency, toCurrency, dateStart, todayUtc);
@@ -693,7 +691,7 @@ public class CurrencyExchangeServiceTests : IDisposable
         Assert.Equal(62, result.Count);
         Assert.Equal(0.915m, result[^2].Value);
         Assert.Null(result[^1].Value);
-        Assert.Equal((dateStart.AddDays(1), todayUtc.AddDays(-1)), Assert.Single(provider.RangeCalls));
+        Assert.Equal([(dateStart.AddDays(1), todayUtc.AddDays(-1)), (todayUtc, todayUtc)], provider.RangeCalls);
         Assert.Equal(0, provider.SingleCallCount);
     }
 
@@ -804,6 +802,69 @@ public class CurrencyExchangeServiceTests : IDisposable
                 It.IsAny<IReadOnlyCollection<(DateTime Date, decimal Rate)>>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task ColdRange_CashFundedBondPurchaseUsesItsLatePostingRateAndNetsToZero()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var posting = start.AddDays(94);
+        var provider = new RecordingRangeProvider(day =>
+            new(CurrencyExchangeRateProviderStatus.Success, day == posting ? 4.25m : 3m));
+        var cache = new MoneyFlowRateCache(new CurrencyExchangeService(new CurrencyExchangeRateProviderSource([provider])));
+
+        Task<Dictionary<DateTime, decimal>> Convert(decimal usd) => MoneyFlowConversion.SumByDayAsync(
+            [new(posting, usd, DefaultCurrency.USD)], DefaultCurrency.PLN, start, posting, cache, NullLogger.Instance);
+        var cash = await Convert(-100m);
+        var bonds = await Convert(100m);
+
+        Assert.Equal(425m, bonds[posting]);
+        Assert.Equal(0m, cash[posting] + bonds[posting]);
+        Assert.Equal(2, provider.RangeCalls.Count);
+    }
+
+    [Fact]
+    public async Task ColdRange_UsesBothUsdLegsAndFallbackBeyondTheSecondWindow()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var last = start.AddDays(120);
+        var unsupported = new RecordingRangeProvider(_ => new(CurrencyExchangeRateProviderStatus.OutOfRange));
+        var fallback = new RecordingRangeProvider((from, to, day) => (from.ShortName, to.ShortName) switch
+        {
+            ("GBP", "USD") => new(CurrencyExchangeRateProviderStatus.Success, day == last ? 1.25m : 1m),
+            ("USD", "PLN") => new(CurrencyExchangeRateProviderStatus.Success, day == last ? 4m : 3m),
+            _ => new(CurrencyExchangeRateProviderStatus.NotFound),
+        });
+        var service = new CurrencyExchangeService(new CurrencyExchangeRateProviderSource([unsupported, fallback]));
+
+        var series = await CurrencyRateSeries.LoadAsync(service, new Currency(2, "GBP", "£"), DefaultCurrency.PLN, start, last,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(121, series.Count);
+        Assert.Equal(3m, series[last.AddDays(-1)]);
+        Assert.Equal(5m, series[last]);
+        Assert.Equal(3, unsupported.RangeCalls.Count);
+        Assert.Equal(9, fallback.RangeCalls.Count);
+        Assert.Equal(0, fallback.SingleCallCount);
+    }
+
+    [Fact]
+    public async Task ColdRange_CancellationBetweenWindowsStopsProviderCalls()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var provider = new RecordingRangeProvider(day =>
+        {
+            if (day == start.AddDays(59)) cancellation.Cancel();
+            return new(CurrencyExchangeRateProviderStatus.Success, 1m);
+        });
+        var source = new CurrencyExchangeRateProviderSource([provider]);
+        var dates = Enumerable.Range(0, 61).Select(index => start.AddDays(index)).ToList();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            source.ResolveAsync(DefaultCurrency.USD, DefaultCurrency.PLN, dates, reuseCachedMisses: false, ct: cancellation.Token));
+
+        Assert.Equal((start, start.AddDays(59)), Assert.Single(provider.RangeCalls));
     }
 
     [Fact]
