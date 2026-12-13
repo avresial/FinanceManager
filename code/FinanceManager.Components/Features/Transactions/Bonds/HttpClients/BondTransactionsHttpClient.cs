@@ -16,6 +16,14 @@ public class BondTransactionsHttpClient(HttpClient httpClient)
 {
     private string Endpoint => $"{httpClient.BaseAddress}api/transactions/bonds";
 
+    public async Task<IReadOnlyList<MaturedBondHoldingDto>> GetMaturedHoldingsAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.GetAsync($"{Endpoint}/matured-holdings", cancellationToken);
+        await OwnerTransactionsHttpResponse.EnsureSuccess(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<List<MaturedBondHoldingDto>>(cancellationToken)
+            ?? throw new InvalidOperationException("The server returned no holdings.");
+    }
+
     public async Task<BondTransactionLogItemDto> CreateAsync(SaveBondEntryRequest request, CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.PostAsJsonAsync(Endpoint, request, cancellationToken);

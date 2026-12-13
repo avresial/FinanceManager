@@ -90,6 +90,25 @@ public class OwnerEntryFormTests
     }
 
     [Fact]
+    public async Task Redemption_SavesTheSelectedBondAndNegativeUnitsOnlyWhenSubmitted()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms([], [_bond], saved: BondItem());
+        await using var context = CreateContext(handler);
+        var holding = new MaturedBondHoldingDto(_bond.Id, _bond.Name, 2.75m, new(2025, 5, 8));
+        var cut = context.Render<AddBondEntry>(p => p.Add(x => x.Redemption, holding));
+        cut.WaitForAssertion(() => Assert.Equal(-2.75m, cut.Instance.ValueChange));
+        Assert.DoesNotContain(handler.Requests, r => r.Method != HttpMethod.Get);
+
+        await cut.InvokeAsync(cut.Instance.Add);
+
+        var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Post);
+        Assert.Equal("/api/transactions/bonds", request.PathAndQuery);
+        var body = JsonSerializer.Deserialize<SaveBondEntryRequest>(request.Body, _web)!;
+        Assert.Equal((_bond.Id, -2.75m), (body.BondDetailsId, body.ValueChange));
+        Assert.Equal(holding.MaturityDate, DateOnly.FromDateTime(body.PostingDate.ToLocalTime()));
+    }
+
+    [Fact]
     public async Task AddCash_PostsTheLocalTimeAsAnInstant_SoTheServerStoresItAsUtc()
     {
         var handler = RecordingHttpHandler.ForEntryForms([_food], saved: CashItem());

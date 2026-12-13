@@ -1,0 +1,15 @@
+@using FinanceManager.Components.Shared.Helpers
+
+@foreach (var holding in _holdings)
+{
+    <MudAlert @key="holding.BondDetailsId" Severity="Severity.Info" Dense Class="mb-3" data-testid="matured-bond">
+        <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+            <span><strong>@holding.Name</strong> · @UnitsFormatter.Format(holding.Units) @(holding.Units == 1m ? "unit" : "units") · @DateFormatter.Format(holding.MaturityDate)</span>
+            <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small"
+                       aria-label="@($"Matured — record the redemption for {holding.Name}")"
+                       OnClick="() => OnRedeem.InvokeAsync(holding)" data-testid="record-redemption">
+                Matured — record the redemption
+            </MudButton>
+        </div>
+    </MudAlert>
+}

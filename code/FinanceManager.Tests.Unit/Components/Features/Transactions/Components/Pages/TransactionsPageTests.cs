@@ -24,6 +24,7 @@ using FinanceManager.Components.Shared.Layout;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Contracts.Portfolio;
+using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Dtos;
@@ -32,6 +33,7 @@ using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Shared.Services;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
@@ -41,6 +43,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using MudBlazor;
+using MudBlazor.Extensions;
 using MudBlazor.Services;
 using System.Globalization;
 using System.Net;
@@ -1687,6 +1690,60 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
+    public async Task MaturedBond_OpensPrefilledSale_CancelLeavesLedgerAndNextAddUntouched()
+    {
+        BondDetails bond = new() { Id = 15, Name = "EDO0525", Type = default, Currency = DefaultCurrency.PLN };
+        MaturedBondHoldingDto holding = new(bond.Id, bond.Name, 2.75m, new(2025, 5, 8));
+        using var ledger = new RecordingHttpHandler(_ => new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { holding }) });
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)));
+        using var forms = RecordingHttpHandler.ForEntryForms(bonds: [bond]);
+        await using var context = CreateContext(handler, formsHandler: forms, bondLedger: ledger);
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Contains("EDO0525", cut.Find("[data-testid='matured-bond']").TextContent));
+        Assert.Contains("2.75 units", cut.Find("[data-testid='matured-bond']").TextContent);
+        Assert.Equal("/api/transactions/bonds/matured-holdings", Assert.Single(ledger.Requests).PathAndQuery);
+        cut.Find("[data-testid='record-redemption']").Click();
+
+        var dialog = cut.FindComponent<AddTransactionDialog>();
+        Assert.True(dialog.Instance.Visible);
+        Assert.Equal(AddTransactionKind.Bond, dialog.Instance.InitialKind);
+        cut.WaitForAssertion(() => Assert.Equal(bond.Id, cut.FindComponent<MudSelect<BondDetails>>().Instance.GetState(x => x.Value)?.Id));
+        Assert.Equal(-holding.Units, cut.FindComponent<MudNumericField<decimal?>>().Instance.GetState(x => x.Value));
+        Assert.Equal(holding.MaturityDate.ToDateTime(TimeOnly.MinValue), cut.FindComponent<MudDatePicker>().Instance.Date);
+        await cut.InvokeAsync(() => dialog.Instance.VisibleChanged.InvokeAsync(false));
+        Assert.False(dialog.Instance.Visible);
+        Assert.Single(cut.FindAll("[data-testid='matured-bond']"));
+
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+        await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(new([TransactionKind.Bond], [])));
+        cut.Find("[data-testid='transactions-add']").Click();
+        Assert.Null(cut.FindComponent<MudNumericField<decimal?>>().Instance.GetState(x => x.Value));
+        Assert.Null(cut.FindComponent<MudSelect<BondDetails>>().Instance.GetState(x => x.Value));
+        Assert.All(ledger.Requests.Concat(forms.Requests), request => Assert.Equal(HttpMethod.Get, request.Method));
+    }
+
+    [Fact]
+    public async Task MaturedBond_DiscardsShortcutAfterLedgerChangeEvenIfReloadFails()
+    {
+        var holding = new MaturedBondHoldingDto(15, "EDO0525", 1m, new(2025, 5, 8));
+        var failed = false;
+        using var ledger = new RecordingHttpHandler(_ => failed
+            ? new(HttpStatusCode.ServiceUnavailable)
+            : new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { holding }) });
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler, bondLedger: ledger);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='record-redemption']")));
+
+        failed = true;
+        await cut.InvokeAsync(context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync);
+        cut.WaitForAssertion(() => Assert.Equal(2, ledger.Requests.Count));
+        Assert.Empty(cut.FindAll("[data-testid='record-redemption']"));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+    }
+
+    [Fact]
     public async Task Add_OpensTheDialogOnCash()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
@@ -2133,7 +2190,7 @@ public sealed class TransactionsPageTests
     private static Task<HttpResponseMessage> Respond(TransactionLogItemsPageDto page) => Task.FromResult(JsonResponse(page));
 
     private static BunitContext CreateContext(HttpMessageHandler handler, HttpMessageHandler? services = null, RecordingHttpHandler? formsHandler = null,
-        JsonSnapshotService? snapshots = null)
+        JsonSnapshotService? snapshots = null, RecordingHttpHandler? bondLedger = null)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -2159,7 +2216,8 @@ public sealed class TransactionsPageTests
         context.Services.AddSingleton(new InstrumentSearchHttpClient(unavailable));
         context.Services.AddSingleton(new InvestmentTradesHttpClient(unavailable));
         context.Services.AddSingleton(new CashTransactionsHttpClient(unavailable));
-        context.Services.AddSingleton(new BondTransactionsHttpClient(unavailable));
+        context.Services.AddSingleton(new BondTransactionsHttpClient(
+            bondLedger?.CreateClient() ?? new HttpClient(new UnavailableHandler()) { BaseAddress = new Uri("http://localhost/") }));
         // What the add dialog's forms load when they open.
         var forms = (formsHandler ?? RecordingHttpHandler.ForEntryForms()).CreateClient();
         context.Services.AddSingleton(new CurrencyHttpClient(forms));
