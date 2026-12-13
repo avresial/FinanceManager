@@ -99,8 +99,8 @@ The Transactions [value hero read](../../../code/FinanceManager.Application/Dash
 | No series price for a day after the first quote (for example no FX rate) | That position adds nothing to that day's series value |
 | Historical FX unknown | A USD fallback amount can enter totals ([R4](../11-risks-and-technical-debt.md)) |
 | Zero-price trade | Quantity change recorded; no principal movement |
-| Bond bought again later | Accrual for every pooled unit restarts from the latest purchase at the unit value, so interest already accrued is dropped ([8.1](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)) |
-| Part of a bond sold or redeemed | The units kept keep their accrued value and keep accruing from their purchase; the sale pays the value the position loses ([#1253](https://github.com/avresial/FinanceManager/issues/1253)) |
+| Bond bought again later | Only the new lot starts at unit value. Earlier lots keep their accrued value, even after maturity ([8.1](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)) |
+| Part of a bond sold or redeemed | The sale consumes the oldest purchases first and pays the value the position loses. Remaining lots continue to accrue from their purchase dates ([#1253](https://github.com/avresial/FinanceManager/issues/1253)) |
 | Only dividends remain | Assets page stays available; card publishes `AccountChanged` to refresh navigation |
 | Transactions value hero with positions in several currencies during the range, including closed ones | Per-currency rows only, with a note that the chart needs one currency, even when the filter selects one of those currencies |
 

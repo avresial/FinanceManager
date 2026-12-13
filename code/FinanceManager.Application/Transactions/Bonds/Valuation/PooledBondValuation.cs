@@ -5,9 +5,8 @@ using FinanceManager.Domain.Transactions.Shared.Dtos;
 namespace FinanceManager.Application.Transactions.Bonds.Valuation;
 
 /// <summary>
-/// Values owner-pooled bond positions for one operation. A position's units are the pooled balance of a bond definition and
-/// interest accrues from the latest pooled purchase's posting date (<see cref="AnchorDate"/>), so a later purchase restarts accrual
-/// for every unit while a sale or redemption only lowers the unit count: the units kept keep their accrued value.
+/// Values owner-pooled bonds one remaining purchase lot at a time. Each lot keeps its own accrual date.
+/// Sales consume the oldest units first. Pricing the kept units with their original anchors preserves their interest.
 /// Daily prices of one (bond, anchor, units) combination come from a single history computed through the operation's last day,
 /// which keeps a long-held bond from being re-accrued from its anchor on every day of a range. The histories belong to this
 /// instance only; prices are also memoized in the request-scoped <see cref="BondDashboardContext"/> shared by the dashboard's services.
@@ -16,12 +15,12 @@ internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly
 {
     private readonly Dictionary<(int BondDetailsId, DateOnly AnchorDate, decimal Units), (Dictionary<DateOnly, decimal> Prices, DateOnly Through)> _histories = [];
 
-    /// <summary>
-    /// The day the position's units accrue from: the latest purchase. A position no purchase built (only sales, so oversold)
-    /// falls back to its latest entry.
-    /// </summary>
-    public static DateOnly AnchorDate(OwnerLedgerPosition position) =>
-        DateOnly.FromDateTime(position.LastIncreaseDate ?? position.LastPostingDate);
+    /// <summary>Values an isolated position when the caller already has its definition.</summary>
+    public static decimal ValueWithDetails(OwnerLedgerPosition position, DateOnly date, BondDetails details) =>
+        position.RemainingLots().Sum(lot => LotValue(lot.Date, lot.Units, date, details));
+
+    private static decimal LotValue(DateOnly anchor, decimal units, DateOnly date, BondDetails details) =>
+        date < anchor ? 0m : BondEntry.GetPrice(anchor, units, date, details).GetValueOrDefault(date);
 
     /// <summary>Loads the definitions of every bond the given positions hold, so valuation can run synchronously.</summary>
     public static Task LoadDetailsAsync(BondDashboardContext context, IEnumerable<OwnerLedgerPosition> positions, CancellationToken ct = default) =>
@@ -65,30 +64,28 @@ internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly
     /// </summary>
     public decimal ValueOn(OwnerLedgerPosition position, DateOnly date) => Price(position, date, keepHistory: true);
 
-    private decimal Price(OwnerLedgerPosition position, DateOnly date, bool keepHistory)
-    {
-        if (position.Value == 0m) return 0m;
+    private decimal Price(OwnerLedgerPosition position, DateOnly date, bool keepHistory) =>
+        position.RemainingLots().Sum(lot => PriceLot(position.PartitionId, lot.Date, lot.Units, date, keepHistory));
 
-        var anchorDate = AnchorDate(position);
-        return context.GetOrComputePrice(position.PartitionId, anchorDate, position.Value, date, () =>
+    private decimal PriceLot(int id, DateOnly anchorDate, decimal units, DateOnly date, bool keepHistory) =>
+        context.GetOrComputePrice(id, anchorDate, units, date, () =>
         {
             if (date < anchorDate) return 0m;
 
-            var details = context.GetDetails(position.PartitionId);
-            var key = (position.PartitionId, anchorDate, position.Value);
+            var details = context.GetDetails(id);
+            var key = (id, anchorDate, units);
             var hasHistory = _histories.TryGetValue(key, out var history) && date <= history.Through;
             if (!hasHistory && !keepHistory)
-                return BondEntry.GetPrice(anchorDate, position.Value, date, details).GetValueOrDefault(date);
+                return LotValue(anchorDate, units, date, details);
 
             // A date beyond the history's last day extends it once; later calls up to that day reuse it.
             if (!hasHistory)
             {
                 var through = date > throughDate ? date : throughDate;
-                history = (BondEntry.GetPrice(anchorDate, position.Value, through, details), through);
+                history = (BondEntry.GetPrice(anchorDate, units, through, details), through);
                 _histories[key] = history;
             }
 
             return history.Prices.GetValueOrDefault(date);
         });
-    }
 }

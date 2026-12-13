@@ -124,7 +124,7 @@ public class NetWorthServiceTests
     }
 
     [Fact]
-    public async Task GetNetWorth_OverRange_RestartsBondAccrualFromTheLatestPooledEntry()
+    public async Task GetNetWorth_OverRange_KeepsTheFirstPurchaseAccruingWhenMoreUnitsAreBought()
     {
         var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var end = start.AddDays(40);
@@ -134,12 +134,13 @@ public class NetWorthServiceTests
 
         var result = await NewService().GetNetWorth(1, DefaultCurrency.PLN, start, end);
 
-        // Before the second purchase the first unit accrues from its own entry; afterwards all two units accrue from the latest one.
-        var beforePurchase = BondEntry.GetPrice(DateOnly.FromDateTime(start.AddDays(-100)), 1m, DateOnly.FromDateTime(start.AddDays(19)), details)[DateOnly.FromDateTime(start.AddDays(19))];
-        var afterPurchase = BondEntry.GetPrice(DateOnly.FromDateTime(start.AddDays(20)), 2m, DateOnly.FromDateTime(end), details)[DateOnly.FromDateTime(end)];
-        Assert.Equal(Math.Round(beforePurchase, 2), result[start.AddDays(19)]);
-        Assert.Equal(Math.Round(afterPurchase, 2), result[end]);
-        Assert.Equal(Math.Round(2m * 100m, 2) * 1, Math.Round(BondEntry.GetPrice(DateOnly.FromDateTime(start.AddDays(20)), 2m, DateOnly.FromDateTime(start.AddDays(20)), details)[DateOnly.FromDateTime(start.AddDays(20))], 2));
+        var lastDay = DateOnly.FromDateTime(end);
+        var topUp = DateOnly.FromDateTime(start.AddDays(20));
+        var first = BondEntry.GetPrice(DateOnly.FromDateTime(start.AddDays(-100)), 1m, lastDay, details);
+        var second = BondEntry.GetPrice(topUp, 1m, lastDay, details);
+        Assert.Equal(Math.Round(first[topUp.AddDays(-1)], 2), result[start.AddDays(19)]);
+        Assert.Equal(Math.Round(first[topUp] + 100m, 2), result[start.AddDays(20)]);
+        Assert.Equal(Math.Round(first[lastDay] + second[lastDay], 2), result[end]);
     }
 
     [Fact]

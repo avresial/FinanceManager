@@ -30,7 +30,7 @@ public class PooledBondValuationTests
         new(bondId, units, anchor.ToDateTime(new TimeOnly(9, 30), DateTimeKind.Utc), anchor.ToDateTime(new TimeOnly(9, 30), DateTimeKind.Utc));
 
     [Fact]
-    public async Task ValueOn_AccruesPooledUnitsFromTheLatestPurchase()
+    public async Task ValueOn_AccruesASingleLotFromItsPurchase()
     {
         var position = Position(3m, _anchor);
         await PooledBondValuation.LoadDetailsAsync(_context, [position], TestContext.Current.CancellationToken);
@@ -109,22 +109,26 @@ public class PooledBondValuationTests
         Assert.True(value > 100m);
     }
 
-    [Fact]
-    public async Task ValueOn_RestartsAccrualWhenAPurchaseMovesTheAnchor()
+    [Theory]
+    [InlineData(200)]
+    [InlineData(2600)]
+    public async Task ValueOn_TopUpPreservesTheExistingLotBeforeAndAfterMaturity(int offset)
     {
-        var late = _anchor.AddDays(200);
+        var late = _anchor.AddDays(offset);
         var original = Position(1m, _anchor);
-        var pooled = Position(2m, late);
+        var posting = late.ToDateTime(new TimeOnly(10, 0), DateTimeKind.Utc);
+        var walk = OwnerLedgerWalk.ForBonds(new([original], [new(1, 1, posting, 0.01m)]));
+        var pooled = Assert.Single(walk.At(posting));
         await PooledBondValuation.LoadDetailsAsync(_context, [original, pooled], TestContext.Current.CancellationToken);
         var valuation = new PooledBondValuation(_context, late.AddDays(10));
-        var date = late.AddDays(10);
-
-        var separately = valuation.ValueOn(original, date) + valuation.ValueOn(Position(1m, late), date);
-        var together = valuation.ValueOn(pooled, date);
-
-        // Pooled units accrue from the latest purchase, so the first unit's earlier interest is not carried.
-        Assert.Equal(BondEntry.GetPrice(late, 2m, date, _details)[date], together);
-        Assert.NotEqual(separately, together);
+        foreach (var date in new[] { late, late.AddDays(10) })
+        {
+            var oldLot = BondEntry.GetPrice(_anchor, 1m, date, _details)[date];
+            var newLot = BondEntry.GetPrice(late, 0.01m, date, _details)[date];
+            Assert.True(oldLot > 100m);
+            Assert.Equal(oldLot + newLot, valuation.ValueOn(pooled, date));
+            Assert.Equal(oldLot, valuation.ValueOn(original, date));
+        }
     }
 
     [Fact]
@@ -209,7 +213,7 @@ public class PooledBondValuationTests
             .Callback((IReadOnlyCollection<int> ids, CancellationToken _) => requested.Add([.. ids.Order()]))
             .ReturnsAsync([_details]);
         var context = new BondDashboardContext(repository.Object);
-        var walk = new OwnerLedgerWalk(new([new(1, 5m, _anchor.ToDateTime(TimeOnly.MinValue), _anchor.ToDateTime(TimeOnly.MinValue))], [new(2, 9, _anchor.ToDateTime(TimeOnly.MinValue), 1m)]));
+        var walk = OwnerLedgerWalk.ForBonds(new([new(1, 5m, _anchor.ToDateTime(TimeOnly.MinValue), _anchor.ToDateTime(TimeOnly.MinValue))], [new(2, 9, _anchor.ToDateTime(TimeOnly.MinValue), 1m)]));
 
         await PooledBondValuation.LoadDetailsAsync(context, walk, TestContext.Current.CancellationToken);
         await PooledBondValuation.LoadDetailsAsync(context, walk, TestContext.Current.CancellationToken);

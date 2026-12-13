@@ -7,7 +7,7 @@ namespace FinanceManager.Application.Transactions.Bonds.Valuation;
 /// <summary>
 /// What each sale or redemption of a pooled bond position paid out, so returns and cash flows report the same amount. Units held
 /// when the day opened are paid the value the position loses that day: its value before the sale minus the value of the units it
-/// keeps, which accrue from the same purchase (see <see cref="PooledBondValuation"/>). So the kept value plus the payout equals the
+/// keeps after selling the oldest lots first (see <see cref="PooledBondValuation"/>). So the kept value plus the payout equals the
 /// value before, and a full redemption pays what the position was valued at. Units bought that same day have not accrued and pay
 /// their unit value.
 /// </summary>
@@ -23,7 +23,7 @@ internal static class PooledBondSales
         IReadOnlyDictionary<int, BondDetails> bondDetails,
         PooledBondValuation valuation)
     {
-        var walk = new OwnerLedgerWalk(range);
+        var walk = OwnerLedgerWalk.ForBonds(range);
         Dictionary<long, decimal?> payouts = [];
 
         foreach (var day in range.Points.GroupBy(point => (point.PartitionId, Date: point.PostingDate.Date)))
@@ -63,7 +63,7 @@ internal static class PooledBondSales
         return payouts;
     }
 
-    // The value of the held units before the sale minus that of the units kept, both accruing from the held position's purchase.
+    // The value of the held units before the sale minus that of the units kept, retaining each lot's accrual date.
     // Unknown when the units before the sale cannot be priced or price to zero.
     private static bool TryGetValueLost(
         OwnerLedgerPosition held, decimal unitsBefore, decimal unitsAfter, DateOnly date, PooledBondValuation valuation, out decimal valueLost)

@@ -11,16 +11,20 @@ public sealed class OwnerLedgerWalk
 {
     private readonly Dictionary<int, PartitionLedger> _partitions = [];
 
-    // A conventional constructor: the per-partition prefix sums are built from the range's grouped points, not just assigned.
-    public OwnerLedgerWalk(OwnerLedgerRange range)
+    public OwnerLedgerWalk(OwnerLedgerRange range) : this(range, trackPurchases: false) { }
+
+    /// <summary>Keeps the dated lots needed to value a bond balance after each posting.</summary>
+    public static OwnerLedgerWalk ForBonds(OwnerLedgerRange range) => new(range, trackPurchases: true);
+
+    private OwnerLedgerWalk(OwnerLedgerRange range, bool trackPurchases)
     {
         foreach (var opening in range.Opening)
-            _partitions[opening.PartitionId] = new PartitionLedger(opening);
+            _partitions[opening.PartitionId] = new PartitionLedger(opening, trackPurchases);
 
         foreach (var group in range.Points.GroupBy(p => p.PartitionId))
         {
             if (!_partitions.TryGetValue(group.Key, out var ledger))
-                _partitions[group.Key] = ledger = new PartitionLedger(null);
+                _partitions[group.Key] = ledger = new PartitionLedger(null, trackPurchases);
             ledger.Add(group.OrderBy(p => p.PostingDate).ThenBy(p => p.EntryId));
         }
     }
@@ -63,20 +67,30 @@ public sealed class OwnerLedgerWalk
             yield return (day, At(day.AddDays(1).AddTicks(-1)));
     }
 
-    private sealed class PartitionLedger(OwnerLedgerPosition? opening)
+    private sealed class PartitionLedger(OwnerLedgerPosition? opening, bool trackPurchases)
     {
         private readonly List<DateTime> _postingDates = [];
         private readonly List<decimal> _balances = [];
         private readonly List<DateTime?> _increaseDates = [];
+        private readonly List<LedgerPurchase?>? _purchases = trackPurchases ? [] : null;
 
         public void Add(IEnumerable<OwnerLedgerPoint> orderedPoints)
         {
             var balance = opening?.Value ?? 0m;
             var lastIncreaseDate = opening?.LastIncreaseDate;
+            var purchases = opening?.Purchases;
             foreach (var point in orderedPoints)
             {
+                if (_purchases is not null && point.ValueChange > 0m && balance > 0m)
+                {
+                    // Share the earlier lots with preceding snapshots. A single lot needs only the last increase date.
+                    purchases ??= new LedgerPurchase(DateOnly.FromDateTime(lastIncreaseDate ?? opening!.LastPostingDate), balance);
+                    purchases = new LedgerPurchase(DateOnly.FromDateTime(point.PostingDate), point.ValueChange, purchases);
+                }
                 balance += point.ValueChange;
                 if (point.ValueChange > 0m) lastIncreaseDate = point.PostingDate;
+                if (balance <= purchases?.Units) purchases = null;
+                _purchases?.Add(purchases);
                 _postingDates.Add(point.PostingDate);
                 _balances.Add(balance);
                 _increaseDates.Add(lastIncreaseDate);
@@ -95,8 +109,11 @@ public sealed class OwnerLedgerWalk
                 else high = middle;
             }
 
-            if (low > 0) return new OwnerLedgerPosition(partitionId, _balances[low - 1], _postingDates[low - 1], _increaseDates[low - 1]);
-            return opening;
+            if (low == 0) return opening;
+            return new OwnerLedgerPosition(partitionId, _balances[low - 1], _postingDates[low - 1], _increaseDates[low - 1])
+            {
+                Purchases = _purchases?[low - 1],
+            };
         }
     }
 }

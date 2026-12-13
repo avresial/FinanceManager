@@ -31,12 +31,7 @@ internal class BondUnrealizedGainLossCalculator(ICurrencyExchangeService currenc
         var quantity = position.Value;
         var costBasis = quantity * weightedAverageCostPerUnit;
 
-        var anchorDate = PooledBondValuation.AnchorDate(position);
-        var asOf = DateOnly.FromDateTime(asOfDate);
-        var currentValueRaw = asOf < anchorDate
-            ? 0m
-            : BondEntry.GetPrice(anchorDate, quantity, asOf, details).GetValueOrDefault(asOf);
-        var currentValue = currentValueRaw * exchangeRate;
+        var currentValue = PooledBondValuation.ValueWithDetails(position, DateOnly.FromDateTime(asOfDate), details) * exchangeRate;
         var gainLoss = new GainLoss(costBasis, currentValue);
 
         return new UnrealizedGainLossInstrumentResult(

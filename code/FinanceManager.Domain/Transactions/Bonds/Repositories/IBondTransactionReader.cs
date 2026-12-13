@@ -33,13 +33,12 @@ public interface IBondTransactionReader
 
     /// <summary>
     /// The pooled units per bond definition (sum of <c>ValueChange</c>, linked to an account or not) of entries posted on or before <paramref name="asOf"/>,
-    /// with the posting date of the latest entry and of the latest purchase (<see cref="OwnerLedgerPosition.LastIncreaseDate"/>), which is where interest accrual restarts;
-    /// a sale only lowers the units.
+    /// with the latest posting and purchase dates and the purchases needed to price the remaining units in FIFO order.
     /// </summary>
     Task<IReadOnlyList<OwnerLedgerPosition>> GetPositions(int userId, DateTime asOf, CancellationToken ct = default);
 
     /// <summary>
-    /// The pooled units per bond definition before <paramref name="start"/> plus every entry in [<paramref name="start"/>, <paramref name="end"/>]
+    /// The opening positions with purchase dates for their remaining lots before <paramref name="start"/> plus every entry in [<paramref name="start"/>, <paramref name="end"/>]
     /// ordered by posting date, then entry id. Returns an empty range when <paramref name="end"/> is before <paramref name="start"/>.
     /// </summary>
     Task<OwnerLedgerRange> GetValueRange(int userId, DateTime start, DateTime end, CancellationToken ct = default);

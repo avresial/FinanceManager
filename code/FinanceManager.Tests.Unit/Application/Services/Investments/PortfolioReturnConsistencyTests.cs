@@ -285,6 +285,38 @@ public class PortfolioReturnConsistencyTests
         Assert.Equal(closingValue + proceeds - 220m, attribution.MarketEffect);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task GetAsync_ToppingUpABondPreservesEarlierAccrualAcrossAllReturns(bool matured, bool sellFirst)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var topUp = _start.AddDays(2);
+        var ledger = new InMemoryOwnerLedger().Add(5, _start.AddDays(matured ? -200 : -100), 2m);
+        if (sellFirst) ledger.Add(5, topUp, -1m);
+        ledger.Add(5, topUp, 1m);
+        var fixture = CreateFixture([], openingQuantity: 0m, endingQuantity: 0m, prices: [(0, 1m)],
+            bonds: ledger, bondDetails: AccruingBond(_start.AddDays(matured ? -100 : 1000)));
+
+        var timeWeighted = await fixture.TimeWeighted.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+        var moneyWeighted = await fixture.MoneyWeighted.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+        var attribution = await fixture.Attribution.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+
+        var proceeds = sellFirst ? (matured ? 110m : 110.2m) : 0m;
+        var closing = (sellFirst ? 1m : 2m) * (matured ? 110m : 110.4m) + (matured ? 100m : 100.2m);
+        Assert.Equal(TimeWeightedReturnStatus.Available, timeWeighted.Status);
+        Assert.True(matured ? timeWeighted.TotalReturn == 0m : timeWeighted.TotalReturn > 0m);
+        Assert.Equal(MoneyWeightedReturnStatus.Available, moneyWeighted.Status);
+        Assert.InRange(Math.Abs(EvaluateNpv([(_start, -220m), (topUp, proceeds - 100m), (_end, closing)],
+            _start, (double)moneyWeighted.AnnualizedReturn!.Value)), 0d, 0.0001d);
+        Assert.Equal(PortfolioReturnAttributionStatus.Available, attribution.Status);
+        Assert.Equal(closing - 220m, attribution.TotalChange);
+        Assert.Equal(100m - proceeds, attribution.ExternalCashMovement);
+        Assert.Equal(closing - 320m + proceeds, attribution.MarketEffect);
+    }
+
     [Fact]
     public async Task GetAsync_PartialBondSaleAtTheUnitValue_StaysAvailable()
     {

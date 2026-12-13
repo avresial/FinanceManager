@@ -42,7 +42,7 @@ internal sealed record PortfolioBondInputs(
         var endInstant = DateTime.SpecifyKind(endDate.Date.AddDays(1).AddTicks(-1), DateTimeKind.Utc);
         var range = await bondTransactionReader.GetValueRange(
             userId, DateTime.SpecifyKind(startDate.Date, DateTimeKind.Utc), endInstant, cancellationToken);
-        var walk = new OwnerLedgerWalk(range);
+        var walk = OwnerLedgerWalk.ForBonds(range);
         var details = await bondDashboardContext.LoadReferencedDetailsAsync(walk.PartitionIds, cancellationToken);
         return new(range, walk, details, new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(endDate)), endInstant);
     }
