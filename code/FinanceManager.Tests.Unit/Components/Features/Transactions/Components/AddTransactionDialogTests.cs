@@ -89,7 +89,57 @@ public class AddTransactionDialogTests
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<DividendPaymentFormBody>()));
 
         Assert.Single(cut.FindAll("[role=dialog]"));
+        var trap = cut.FindComponent<MudFocusTrap>();
+        Assert.False(trap.Instance.Disabled);
+        Assert.Single(trap.FindComponents<DividendPaymentFormBody>());
         Assert.Empty(cut.FindComponent<DividendPaymentFormBody>().FindAll("[role=dialog]"));
+    }
+
+    [Fact]
+    public async Task DividendDialog_TrapsFocusAndHonorsEscapeOnlyOutsideASave()
+    {
+        await using var context = CreateContext();
+        bool? visible = null;
+        var cut = context.Render<DividendPaymentForm>(p => p
+            .Add(x => x.Visible, true)
+            .Add(x => x.DefaultCurrency, "PLN")
+            .Add(x => x.VisibleChanged, value => visible = value));
+        var trap = cut.FindComponent<MudFocusTrap>();
+        Assert.False(trap.Instance.Disabled);
+        var body = trap.FindComponent<DividendPaymentFormBody>();
+        Assert.True(body.Instance.FocusAmountOnOpen);
+        var dialog = cut.Find("[data-testid=dividend-dialog-body]");
+
+        await dialog.KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Tab" });
+        Assert.Null(visible);
+        await cut.InvokeAsync(() => body.Instance.IsSavingChanged.InvokeAsync(true));
+        await dialog.KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        Assert.Null(visible);
+        await cut.InvokeAsync(() => body.Instance.IsSavingChanged.InvokeAsync(false));
+        await dialog.KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        Assert.False(visible);
+    }
+
+    [Fact]
+    public async Task DividendDialog_FocusesTheTrapAndAcceptsEscapeWhenLookupsFail()
+    {
+        using var handler = new RecordingHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        await using var context = CreateContext(handler);
+        bool? visible = null;
+
+        var cut = context.Render<DividendPaymentForm>(p => p
+            .Add(x => x.Visible, true)
+            .Add(x => x.VisibleChanged, value => visible = value));
+
+        cut.WaitForAssertion(() => Assert.Contains("Retry", cut.Markup));
+        Assert.Empty(cut.FindComponents<MudNumericField<decimal?>>());
+        var trap = cut.FindComponent<MudFocusTrap>();
+        Assert.False(trap.Instance.Disabled);
+        Assert.Equal(DefaultFocus.Element, trap.Instance.DefaultFocus);
+        cut.WaitForAssertion(() => context.JSInterop.VerifyFocusAsyncInvoke());
+        await cut.Find("[data-testid=dividend-dialog-body]").KeyDownAsync(
+            new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        Assert.False(visible);
     }
 
     [Fact]

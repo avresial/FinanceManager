@@ -398,10 +398,6 @@ code {
     max-height: calc(100vh - min(8vh, 64px) - 16px);
 }
 
-.fm-entry-dialog-body:focus {
-    outline: none;
-}
-
 /* Save and Cancel stay visible while a tall form scrolls (only where the actions' parent spans the whole form). */
 .fm-entry-dialog .form-actions {
     position: sticky;

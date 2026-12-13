@@ -2,42 +2,46 @@
 @namespace FinanceManager.Components.Features.Transactions.Dividends.Components.TransactionHistory
 
 @* Laid out like the trade row: kind chip, ticker over the holding, and the cash received on the right. *@
-<div class="pa-2 mud-list-item-clickable"
-     style="@(_expanded ? "background: color-mix(in srgb, var(--mud-palette-primary) 6%, transparent);" : "")"
-     role="button" tabindex="0" aria-expanded="@(_expanded ? "true" : "false")"
-     aria-label="@($"Dividend {Payment.Ticker} on {DateFormatter.Format(Payment.PaymentDate)}, {CashReceived}")"
-     @onclick="ToggleExpanded" @onkeydown="OnKeyDown">
-    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="w-100">
+@* Native button: the browser activates on Space and Enter without scrolling the page. *@
+<button type="button"
+        class="w-100 pa-2 mud-list-item-clickable"
+        style="font: inherit; color: inherit; text-align: inherit; @(_expanded ? "background: color-mix(in srgb, var(--mud-palette-primary) 6%, transparent);" : "")"
+        aria-expanded="@(_expanded ? "true" : "false")"
+        aria-label="@($"Dividend {Payment.Ticker} on {DateFormatter.Format(Payment.PaymentDate)}, {CashReceived}")"
+        @onclick="ToggleExpanded">
+    <span class="d-flex flex-row gap-2 align-center w-100">
         <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown"
                  Style="@($"transition: transform 220ms; transform: rotate({(_expanded ? 180 : 0)}deg); flex-shrink: 0; color: {(_expanded ? "var(--mud-palette-primary)" : "var(--mud-palette-text-secondary)")}")"
                  Size="Size.Small" />
 
-        <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined" Style="flex-shrink: 0;">Dividend</MudChip>
+        <span class="mud-chip mud-chip-outlined mud-chip-size-small mud-chip-color-info flex-shrink-0">
+            <span class="mud-chip-content">Dividend</span>
+        </span>
 
-        <MudStack Spacing="0" Class="flex-grow-1" Style="min-width: 0;">
-            <MudText Typo="Typo.body1" Style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">@Payment.Ticker</MudText>
-            <MudText Typo="Typo.caption" Color="Color.Default" Style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+        <span class="d-flex flex-column flex-grow-1" style="min-width: 0;">
+            <MudText HtmlTag="span" Typo="Typo.body1" Style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">@Payment.Ticker</MudText>
+            <MudText HtmlTag="span" Typo="Typo.caption" Color="Color.Default" Style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
                      title="@Payment.HoldingName">@Payment.HoldingName</MudText>
-        </MudStack>
+        </span>
 
-        <MudStack Spacing="0" AlignItems="AlignItems.End" Style="flex-shrink: 0;">
-            <MudText Typo="Typo.overline" Color="Color.Default">Cash received</MudText>
-            <MudText Typo="Typo.body1" Class="fm-tabular" Style="white-space: nowrap;" Color="@AmountSign.ColorFor(Payment.Amount)">
+        <span class="d-flex flex-column align-end flex-shrink-0">
+            <MudText HtmlTag="span" Typo="Typo.overline" Color="Color.Default">Cash received</MudText>
+            <MudText HtmlTag="span" Typo="Typo.body1" Class="fm-tabular" Style="white-space: nowrap;" Color="@AmountSign.ColorFor(Payment.Amount)">
                 @CashReceived
             </MudText>
             @if (!IsMobile)
             {
-                <MudText Typo="Typo.caption" aria-hidden="true">&nbsp;</MudText>
+                <MudText HtmlTag="span" Typo="Typo.caption" aria-hidden="true">&nbsp;</MudText>
             }
-        </MudStack>
+        </span>
 
         @* Desktop: an empty column as wide as the trade row's Gain / loss, so the amount lines up with "Cash impact" and is not read as a balance. *@
         @if (!IsMobile)
         {
-            <div aria-hidden="true" style="flex-shrink: 0; min-width: 130px;"></div>
+            <span aria-hidden="true" class="flex-shrink-0" style="min-width: 130px;"></span>
         }
-    </MudStack>
-</div>
+    </span>
+</button>
 
 <MudCollapse Expanded="_expanded">
     <div class="@(IsMobile ? "px-3 pb-3" : "px-4 pb-3")" style="@(IsMobile ? "" : "padding-left: 60px;")" @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">

@@ -1,7 +1,13 @@
 <MudOverlay Visible="@Visible" DarkBackground="true" ZIndex="1300">
     <MudPaper Class="pa-4 pa-sm-6 fm-entry-dialog" role="dialog" aria-modal="true" aria-label="@Title" data-testid="dividend-payment-form">
-        <MudText Typo="Typo.h6" Class="mb-3">@Title</MudText>
-        <DividendPaymentFormBody @key="Payment?.Id" Payment="Payment" DefaultCurrency="@DefaultCurrency"
-                                 FocusAmountOnOpen="true" OnSaved="OnSaved" OnCancel="CloseAsync" />
+        <div @onkeydown="OnKeyDown" data-testid="dividend-dialog-body">
+            @* Keep Escape and Tab inside the overlay while lookups run or show Retry. Amount takes focus when ready. *@
+            <MudFocusTrap Disabled="@(!Visible)" DefaultFocus="DefaultFocus.Element">
+                <MudText Typo="Typo.h6" Class="mb-3">@Title</MudText>
+                <DividendPaymentFormBody @key="Payment?.Id" Payment="Payment" DefaultCurrency="@DefaultCurrency"
+                                         FocusAmountOnOpen="true" OnSaved="OnSaved" OnCancel="CloseAsync"
+                                         IsSavingChanged="OnSavingChanged" />
+            </MudFocusTrap>
+        </div>
     </MudPaper>
 </MudOverlay>

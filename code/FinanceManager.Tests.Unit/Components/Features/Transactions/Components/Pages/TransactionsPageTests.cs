@@ -1555,14 +1555,21 @@ public sealed class TransactionsPageTests
         Assert.Contains("VWRL", row.Markup);
         Assert.Contains("Vanguard FTSE All-World", row.Markup);
         Assert.Contains("+12.345 USD", row.Markup);
-        Assert.Equal("false", row.Find("[role=button]").GetAttribute("aria-expanded"));
+        // The browser handles Space and Enter on a native button, including suppressing page scroll.
+        var toggle = row.Find("button[aria-expanded]");
+        Assert.Equal("button", toggle.GetAttribute("type"));
+        Assert.Empty(toggle.QuerySelectorAll("div, p, button, [tabindex]"));
+        Assert.Contains("VWRL", toggle.GetAttribute("aria-label"));
+        Assert.Equal("false", toggle.GetAttribute("aria-expanded"));
 
-        row.Find("[role=button]").Click();
+        toggle.Click();
 
-        Assert.Equal("true", row.Find("[role=button]").GetAttribute("aria-expanded"));
+        Assert.Equal("true", row.Find("button[aria-expanded]").GetAttribute("aria-expanded"));
         Assert.Contains("Payment date", row.Markup);
         Assert.Contains("Row 4", row.Markup);
-        Assert.Equal(["Edit", "Delete"], row.FindAll("button").Select(button => button.TextContent.Trim()));
+        Assert.Equal(["Edit", "Delete"], row.FindAll("button:not([aria-expanded])").Select(button => button.TextContent.Trim()));
+        row.Find("button[aria-expanded]").Click();
+        Assert.Equal("false", row.Find("button[aria-expanded]").GetAttribute("aria-expanded"));
     }
 
     [Fact]

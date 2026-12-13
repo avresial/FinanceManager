@@ -1,7 +1,6 @@
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 
 namespace FinanceManager.Components.Features.Transactions.Dividends.Components.TransactionHistory;
 
@@ -18,12 +17,6 @@ public partial class DividendTransactionRow : ComponentBase
     private string CashReceived => AmountSign.PrefixFor(Payment.Amount) + MoneyFormatter.FormatPrecise(Payment.Amount, Payment.Currency);
 
     private void ToggleExpanded() => _expanded = !_expanded;
-
-    private void OnKeyDown(KeyboardEventArgs e)
-    {
-        if (e.Key is "Enter" or " " or "Spacebar")
-            ToggleExpanded();
-    }
 
     private Task OnEditClicked() => OnEdit.InvokeAsync(Payment);
 
