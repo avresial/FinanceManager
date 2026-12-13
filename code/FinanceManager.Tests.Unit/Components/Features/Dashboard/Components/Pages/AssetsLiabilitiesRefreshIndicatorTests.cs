@@ -24,6 +24,8 @@ public class AssetsLiabilitiesRefreshIndicatorTests
     [Fact]
     public async Task AssetsPage_PortfolioCards_ShowIndicatorOnlyForUserRangeChange()
     {
+        var timeout = TimeSpan.FromSeconds(10);
+        var ct = Xunit.TestContext.Current.CancellationToken;
         using var handler = new PortfolioHandler();
         await using var context = OverviewPagesInitialRangeTests.CreateContext(handler);
         context.Services.AddLogging();
@@ -36,38 +38,51 @@ public class AssetsLiabilitiesRefreshIndicatorTests
         context.Services.AddSingleton<ISnapshotRefreshCoordinator>(new SnapshotRefreshCoordinator(
             Mock.Of<ISnapshotService>(), NullLogger<SnapshotRefreshCoordinator>.Instance));
         var cut = context.Render<AssetsPage>();
-        await cut.WaitForAssertionAsync(() => Assert.Equal(3, handler.Requests));
+        // Starting an HTTP request need not cause a render. Wait on the handler for requests and bUnit for markup.
+        await handler.Started.WaitAsync(timeout, ct);
+        Assert.Equal(3, handler.Requests);
         Assert.Empty(cut.FindAll(".fm-refreshing-frame[aria-busy='true']"));
 
         handler.Complete();
-        await cut.WaitForAssertionAsync(() => Assert.Contains("20.00%", cut.Markup));
+        await cut.WaitForAssertionAsync(() =>
+        {
+            Assert.Contains("20.00%", cut.Markup);
+            Assert.Single(cut.FindAll("[data-testid='return-attribution-total']"));
+        }, timeout);
         Assert.Empty(cut.FindAll(".fm-refreshing-frame[aria-busy='true']"));
 
         handler.Block();
         await cut.InvokeAsync(() => cut.Instance.DateChanged((DateTime.UtcNow.Date.AddDays(-90), DateTime.UtcNow)));
-        await cut.WaitForAssertionAsync(() =>
-        {
-            Assert.Equal(6, handler.Requests);
-            Assert.Equal(2, cut.FindAll(".fm-refreshing-frame[aria-busy='true']").Count);
-        });
+        await handler.Started.WaitAsync(timeout, ct);
+        Assert.Equal(6, handler.Requests);
+        await cut.WaitForAssertionAsync(() => Assert.Equal(2, cut.FindAll(".fm-refreshing-frame[aria-busy='true']").Count), timeout);
 
         handler.Complete();
-        await cut.WaitForAssertionAsync(() => Assert.Empty(cut.FindAll(".fm-refreshing-frame[aria-busy='true']")));
+        await cut.WaitForAssertionAsync(() => Assert.Empty(cut.FindAll(".fm-refreshing-frame[aria-busy='true']")), timeout);
         Assert.Equal(6, handler.Requests);
     }
 
     private sealed class PortfolioHandler : HttpMessageHandler
     {
         private TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _requests;
         public int Requests => Volatile.Read(ref _requests);
+        public Task Started => _started.Task;
         public void Complete() => Volatile.Read(ref _release).TrySetResult();
-        public void Block() => Volatile.Write(ref _release, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        public void Block()
+        {
+            Volatile.Write(ref _release, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            Volatile.Write(ref _started, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Interlocked.Increment(ref _requests);
-            await Volatile.Read(ref _release).Task.WaitAsync(cancellationToken);
+            var release = Volatile.Read(ref _release);
+            var started = Volatile.Read(ref _started);
+            var count = Interlocked.Increment(ref _requests);
+            if (count % 3 == 0) started.TrySetResult();
+            await release.Task.WaitAsync(cancellationToken);
             var start = DateTime.UtcNow.Date.AddDays(-30);
             var end = DateTime.UtcNow;
             object model = request.RequestUri!.AbsolutePath.Contains("GetMoneyWeightedReturn", StringComparison.Ordinal)
