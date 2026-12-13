@@ -1724,6 +1724,27 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
+    public async Task MaturedBond_ShowsOnlyDatesTheLocalFormCanAccept()
+    {
+        var localNow = new DateTime(2026, 3, 9, 23, 30, 0, DateTimeKind.Local);
+        MaturedBondHoldingDto[] holdings =
+        [
+            new(11, "Earlier", 1m, new(2026, 3, 8)),
+            new(12, "Today", 1m, new(2026, 3, 9)),
+            new(13, "Tomorrow", 1m, new(2026, 3, 10)),
+        ];
+        using var ledger = new RecordingHttpHandler(_ => new(HttpStatusCode.OK) { Content = JsonContent.Create(holdings) });
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
+        await using var context = CreateContext(handler, bondLedger: ledger);
+        context.Services.AddSingleton<IDateTimeProvider>(new FakeDateTimeProvider(localNow.ToUniversalTime()));
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Equal(["Earlier", "Today"],
+            cut.FindAll("[data-testid='matured-bond'] strong").Select(element => element.TextContent)));
+    }
+
+    [Fact]
     public async Task MaturedBond_DiscardsShortcutAfterLedgerChangeEvenIfReloadFails()
     {
         var holding = new MaturedBondHoldingDto(15, "EDO0525", 1m, new(2025, 5, 8));

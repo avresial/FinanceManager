@@ -1,5 +1,6 @@
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Contracts.Transactions.Bonds;
+using FinanceManager.Domain.Shared.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 
@@ -11,6 +12,7 @@ public partial class MaturedBondHints : ComponentBase, IDisposable
     private IReadOnlyList<MaturedBondHoldingDto> _holdings = [];
 
     [Inject] public required BondTransactionsHttpClient Client { get; set; }
+    [Inject] public required IDateTimeProvider DateTimeProvider { get; set; }
     [Inject] public required ILogger<MaturedBondHints> Logger { get; set; }
     [Parameter, EditorRequired] public EventCallback<MaturedBondHoldingDto> OnRedeem { get; set; }
 
@@ -18,7 +20,10 @@ public partial class MaturedBondHints : ComponentBase, IDisposable
     {
         try
         {
-            _holdings = await Client.GetMaturedHoldingsAsync(_lifetime.Token);
+            var holdings = await Client.GetMaturedHoldingsAsync(_lifetime.Token);
+            // UTC can be a day ahead of the browser. The posting form accepts dates through local today.
+            var today = DateOnly.FromDateTime(DateTimeProvider.UtcNow.ToLocalTime());
+            _holdings = [.. holdings.Where(holding => holding.MaturityDate <= today)];
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex)
