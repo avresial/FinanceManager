@@ -395,6 +395,8 @@ flowchart TB
     USD -->|"a leg fails"| UN["Combined failure result<br/>provenance Unavailable"]
 ```
 
+For a historical range, the [provider source](../../code/FinanceManager.Application/Currencies/ExchangeRates/CurrencyExchangeRateProviderSource.cs) sends each provider the unresolved dates in sequential windows of up to 60 requested dates spanning at most 180 calendar days. It finishes all windows in one load and checks for cancellation between calls. The same rule applies to each USD leg. [CurrencyRateSeries](../../code/FinanceManager.Application/Currencies/ExchangeRates/CurrencyRateSeries.cs) fills gaps such as non-publishing days after resolution.
+
 Evidence: [Currencies registration](../../code/FinanceManager.Application/Currencies/Registration.cs), [CurrencyExchangeService](../../code/FinanceManager.Application/Currencies/ExchangeRates/CurrencyExchangeService.cs), [provider order](../../code/FinanceManager.Infrastructure/ServiceCollectionExtension.cs). Daily FX *series* for price conversion use a separate Alpha Vantage → Twelve Data `FallbackFxDailySource`.
 
 ## 6.10 AI insights and automatic labelling

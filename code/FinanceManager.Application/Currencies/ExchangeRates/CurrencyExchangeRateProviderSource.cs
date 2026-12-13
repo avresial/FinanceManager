@@ -7,7 +7,7 @@ namespace FinanceManager.Application.Currencies.ExchangeRates;
 internal sealed class CurrencyExchangeRateProviderSource(
     IEnumerable<ICurrencyExchangeRateProvider> providers) : ICurrencyExchangeRateSource
 {
-    private const int _maxProviderResolutionsPerCall = 60;
+    private const int _maxDatesPerWindow = 60;
     private const int _maxProviderRangeDays = 180;
 
     public async Task<IReadOnlyDictionary<DateTime, CurrencyExchangeRateResolution>> ResolveAsync(
@@ -30,10 +30,7 @@ internal sealed class CurrencyExchangeRateProviderSource(
         if (orderedDates.Count == 1 && reuseCachedMisses)
             return await ResolvePointAsync(fromCurrency, toCurrency, orderedDates[0], context, ct);
 
-        // A range request may contain thousands of dates. Resolve only one bounded prefix and
-        // leave the tail for the resolver's carry-forward policy on a later request.
-        var toResolve = orderedDates.Take(_maxProviderResolutionsPerCall).ToList();
-        var results = await ResolveProviderRangeAsync(fromCurrency, toCurrency, toResolve, context, ct);
+        var results = await ResolveProviderRangeAsync(fromCurrency, toCurrency, orderedDates, context, ct);
 
         return results.ToDictionary(
             pair => pair.Key,
@@ -104,6 +101,7 @@ internal sealed class CurrencyExchangeRateProviderSource(
                 ct.ThrowIfCancellationRequested();
                 var windowEnd = offset;
                 while (windowEnd + 1 < unresolvedDates.Count &&
+                       windowEnd - offset + 1 < _maxDatesPerWindow &&
                        (unresolvedDates[windowEnd + 1] - unresolvedDates[offset]).Days < _maxProviderRangeDays)
                 {
                     windowEnd++;

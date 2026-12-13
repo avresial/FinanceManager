@@ -82,7 +82,7 @@ public class MoneyFlowConversionTests
     [Fact]
     public async Task SumByDayAsync_LegsSharingTheRequestCache_LoadEachRateSeriesOnce()
     {
-        // A cold rate store answers each call for a long range differently, so the second load would give the bond leg other rates.
+        // Simulate a provider publishing a different rate between loading the two legs.
         var loads = 0;
         _exchange.Setup(x => x.GetExchangeRateAsync(
                 It.Is<Currency>(c => c.ShortName == "USD"), It.Is<Currency>(c => c.ShortName == "PLN"), It.IsAny<DateTime>(), It.IsAny<DateTime>()))

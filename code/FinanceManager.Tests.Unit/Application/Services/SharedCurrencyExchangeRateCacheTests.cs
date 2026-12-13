@@ -125,7 +125,7 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task SparseCacheHits_PreserveSingleProviderBudgetAndCarryForwardFromCachedDates()
+    public async Task SparseCacheHits_FillAllGapsInBoundedWindowsAndReuseEveryExactRate()
     {
         var start = new DateTime(2024, 1, 1);
         var sut = CreateSut();
@@ -137,24 +137,21 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
         var range = await sut.GetExchangeRateAsync(_usd, _eur, start, start.AddDays(124));
 
         Assert.Equal(125, range.Count);
-        Assert.Equal(60, range.Count(rate => rate.Value == 0.94m));
-        foreach (var i in new[] { 121, 123 })
-        {
-            Assert.Equal(0.92m, range[i].Value);
-        }
+        for (var i = 0; i < range.Count; i++)
+            Assert.Equal(i % 2 == 0 ? 0.92m : 0.94m, range[i].Value);
         _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(1), start.AddDays(119)), Times.Once);
+        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(121), start.AddDays(123)), Times.Once);
         _provider.VerifyNoOtherCalls();
         _repository.Verify(x => x.GetRange("USD", "EUR", start.AddDays(1), start.AddDays(123), default), Times.Once);
         _repository.Verify(x => x.AddRange("USD", "EUR",
-            It.Is<IReadOnlyCollection<(DateTime Date, decimal Rate)>>(rates => rates.Count == 60), default), Times.Once);
+            It.Is<IReadOnlyCollection<(DateTime Date, decimal Rate)>>(rates => rates.Count == 62), default), Times.Once);
         _repository.VerifyNoOtherCalls();
 
-        // Placeholders remain misses on the next request, so backfill continues.
+        _repository.Invocations.Clear();
         _provider.Invocations.Clear();
         var refreshed = await sut.GetExchangeRateAsync(_usd, _eur, start, start.AddDays(124));
-        Assert.Equal(0.94m, refreshed[121].Value);
-        Assert.Equal(0.94m, refreshed[123].Value);
-        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(121), start.AddDays(123)), Times.Once);
+        Assert.Equal(range, refreshed);
+        _repository.VerifyNoOtherCalls();
         _provider.VerifyNoOtherCalls();
     }
 

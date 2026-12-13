@@ -74,8 +74,8 @@ internal sealed class CurrencyExchangeService(
         {
             if (!direct.TryGetValue(date, out var resolution))
             {
-                // The provider source omits dates beyond its per-call budget. They are filled from
-                // the nearest earlier known exact or derived value below.
+                // A source can omit an unattempted date. Keep it separate from an explicit
+                // publication miss so only the former is eligible for carry-forward.
                 deferredDates.Add(date);
                 continue;
             }
