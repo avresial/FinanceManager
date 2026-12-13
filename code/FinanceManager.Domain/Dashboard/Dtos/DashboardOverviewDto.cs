@@ -16,6 +16,7 @@ public class DashboardOverviewDto
 
     public List<TimeSeriesModel> NetWorthSeries { get; set; } = [];
     public List<TimeSeriesModel> NetCashFlowSeries { get; set; } = [];
+    public List<string> NetCashFlowSkippedCurrencies { get; set; } = [];
     public List<TimeSeriesModel> ClosingBalanceSeries { get; set; } = [];
 
     public List<NameValueResult> LiabilitiesPerType { get; set; } = [];

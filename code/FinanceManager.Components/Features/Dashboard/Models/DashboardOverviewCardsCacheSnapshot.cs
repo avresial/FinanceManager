@@ -9,6 +9,7 @@ public sealed class DashboardOverviewCardsCacheSnapshot
     public DateTime StartDateTime { get; set; }
     public DateTime EndDateTime { get; set; }
     public List<TimeSeriesModel> NetCashFlowSeries { get; set; } = [];
+    public List<string> NetCashFlowSkippedCurrencies { get; set; } = [];
     public List<TimeSeriesModel> ClosingBalanceSeries { get; set; } = [];
 }
 

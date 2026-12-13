@@ -14,8 +14,8 @@ public class BalanceService(IEnumerable<IBalanceServiceTyped> typedBalanceServic
     public Task<List<TimeSeriesModel>> GetOutflow(int userId, Currency currency, DateTime start, DateTime end) =>
         Aggregate(service => service.GetOutflow(userId, currency, start, end));
 
-    public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end) =>
-        Aggregate(service => service.GetNetCashFlow(userId, currency, start, end));
+    public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null) =>
+        Aggregate(service => service.GetNetCashFlow(userId, currency, start, end, skippedCurrencies));
 
     public Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end) =>
         Aggregate(service => service.GetCapital(userId, currency, start, end));

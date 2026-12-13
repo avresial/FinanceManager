@@ -33,9 +33,9 @@ public class CurrencyBalanceService(
         return BucketToSeries(result);
     }
 
-    public async Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end)
+    public async Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null)
     {
-        var result = await AggregateByDay(userId, currency, start, end, _ => true);
+        var result = await AggregateByDay(userId, currency, start, end, _ => true, skippedCurrencies);
         return BucketToSeries(result);
     }
 
@@ -51,7 +51,8 @@ public class CurrencyBalanceService(
     }
 
     // Each entry is converted at its posting-date rate, as the bond leg is (see MoneyFlowConversion).
-    private async Task<Dictionary<DateTime, decimal>> AggregateByDay(int userId, Currency currency, DateTime start, DateTime end, Func<decimal, bool> predicate)
+    private async Task<Dictionary<DateTime, decimal>> AggregateByDay(int userId, Currency currency, DateTime start, DateTime end,
+        Func<decimal, bool> predicate, ISet<string>? skippedCurrencies = null)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
 
@@ -75,7 +76,7 @@ public class CurrencyBalanceService(
         if (unknownCurrencyIds.Count > 0)
             logger.LogWarning("Money flow left out the cash entries of unknown currency id(s) {CurrencyIds}.", unknownCurrencyIds);
 
-        foreach (var (day, value) in await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, rateCache, logger))
+        foreach (var (day, value) in await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, rateCache, logger, skippedCurrencies))
             result[day] += value;
 
         return result;

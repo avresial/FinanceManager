@@ -29,8 +29,8 @@ internal class BondBalanceService(
     public Task<List<TimeSeriesModel>> GetOutflow(int userId, Currency currency, DateTime start, DateTime end) =>
         AggregateByDay(userId, currency, start, end, change => change < 0);
 
-    public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end) =>
-        AggregateByDay(userId, currency, start, end, _ => true);
+    public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null) =>
+        AggregateByDay(userId, currency, start, end, _ => true, skippedCurrencies);
 
     public async Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end) =>
         TimeBucketService.Get((await GetDailyCapital(userId, currency, start, end)).Select(x => (x.Key, x.Value)))
@@ -127,15 +127,17 @@ internal class BondBalanceService(
                                  .ToList();
     }
 
-    private async Task<List<TimeSeriesModel>> AggregateByDay(int userId, Currency currency, DateTime start, DateTime end, Func<decimal, bool> predicate)
+    private async Task<List<TimeSeriesModel>> AggregateByDay(int userId, Currency currency, DateTime start, DateTime end,
+        Func<decimal, bool> predicate, ISet<string>? skippedCurrencies = null)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
-        return await AggregateOwnerByDay(userId, currency, start, end, predicate);
+        return await AggregateOwnerByDay(userId, currency, start, end, predicate, skippedCurrencies);
     }
 
     // A purchase costs the unit value and a sale pays out what returns book for it, both in the bond's currency. Like the cash
     // leg, each amount is converted at its posting-date rate, so a purchase funded from cash in the same currency nets to zero.
-    private async Task<List<TimeSeriesModel>> AggregateOwnerByDay(int userId, Currency currency, DateTime start, DateTime end, Func<decimal, bool> predicate)
+    private async Task<List<TimeSeriesModel>> AggregateOwnerByDay(int userId, Currency currency, DateTime start, DateTime end,
+        Func<decimal, bool> predicate, ISet<string>? skippedCurrencies)
     {
         if (start.Kind == DateTimeKind.Local) start = start.ToUniversalTime();
         // Sale payouts are priced from the position held when their day opened, so the read starts with the first day.
@@ -161,7 +163,7 @@ internal class BondBalanceService(
             flows.Add(new MoneyFlowAmount(point.PostingDate.Date, amount, details.Currency));
         }
 
-        var result = await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, rateCache, logger);
+        var result = await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, rateCache, logger, skippedCurrencies);
         if (result.Count == 0) return [];
 
         return TimeBucketService.Get(result.OrderBy(x => x.Key).Select(x => (x.Key, x.Value)))

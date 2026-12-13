@@ -1,4 +1,5 @@
 using FinanceManager.Api.Features.MoneyFlow.Controllers;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Identity.Repositories;
@@ -159,14 +160,17 @@ public class MoneyFlowControllerTests
     }
 
     [Fact]
-    public async Task GetNetCashFlow_ReturnsSingleElement()
+    public async Task GetNetCashFlow_KeepsSeriesBodyAndReportsSkippedCurrenciesInHeader()
     {
         DateTime startDate = new(2000, 1, 1);
         DateTime endDate = new(2000, 2, 1);
-        _mockBalanceService.Setup(repo => repo.GetNetCashFlow(_testUserId, DefaultCurrency.PLN, startDate, endDate)).ReturnsAsync([new()]);
+        _mockBalanceService.Setup(repo => repo.GetNetCashFlow(_testUserId, DefaultCurrency.PLN, startDate, endDate, It.IsAny<ISet<string>>()))
+            .Callback<int, Currency, DateTime, DateTime, ISet<string>>((_, _, _, _, codes) => codes.UnionWith(["USD", "EUR", "usd", "X\r\n"]))
+            .ReturnsAsync([new()]);
 
         var result = await _controller.GetNetCashFlow(_testUserId, DefaultCurrency.PLN.Id, startDate, endDate, null, TestContext.Current.CancellationToken);
 
+        Assert.Equal("EUR, USD", _controller.Response.Headers[MoneyFlowHeaders.SkippedCurrencies].ToString());
         var okResult = Assert.IsType<OkObjectResult>(result);
         var returnValue = Assert.IsType<List<TimeSeriesModel>>(okResult.Value);
         Assert.Single(returnValue);

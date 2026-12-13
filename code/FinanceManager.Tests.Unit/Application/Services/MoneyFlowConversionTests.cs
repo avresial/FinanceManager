@@ -80,6 +80,23 @@ public class MoneyFlowConversionTests
     }
 
     [Fact]
+    public async Task SumByDayAsync_ReportsOnlyTheDistinctUnpricedFlowCurrenciesAndUsesTheirActualCodes()
+    {
+        SetupRates("GBP", "PLN", []);
+        SetupRates("USD", "PLN", [(_start, 4m)]);
+        HashSet<string> skipped = new(StringComparer.OrdinalIgnoreCase);
+        var pence = new Currency(3, " gbx ", "p");
+
+        var result = await MoneyFlowConversion.SumByDayAsync(
+            [new(_start, 10m, pence), new(_start, 20m, pence), new(_start, 2m, DefaultCurrency.USD),
+             new(_start, 3m, new Currency(4, "GBP", "£"))],
+            DefaultCurrency.PLN, _start, _start.AddDays(2), new MoneyFlowRateCache(_exchange.Object), _logger, skipped);
+
+        Assert.Equal(8m, Assert.Single(result).Value);
+        Assert.Equal(["GBP", "GBX"], skipped.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task SumByDayAsync_LegsSharingTheRequestCache_LoadEachRateSeriesOnce()
     {
         // A cold rate store answers each call for a long range differently, so the second load would give the bond leg other rates.

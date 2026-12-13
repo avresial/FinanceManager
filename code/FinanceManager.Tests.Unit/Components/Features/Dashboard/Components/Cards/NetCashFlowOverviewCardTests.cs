@@ -5,6 +5,7 @@ using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Shared.Components.Charts;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
@@ -58,6 +59,35 @@ public class NetCashFlowOverviewCardTests
         handler.Complete(0, Points(10));
         await Drain(cut);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<NetCashFlowSnapshot>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SkippedCurrencies_RepaintAndPersistEvenWhenTheNumbersDoNotChange()
+    {
+        Stored(10, "EUR");
+        var handler = new NetCashFlowHandler();
+        using var context = Context(handler);
+        var cut = Render(context);
+        cut.WaitForAssertion(() => Assert.Equal(["EUR"], Skipped(cut)), _timeout);
+        handler.Complete(0, Points(10), "GBP, USD");
+        cut.WaitForAssertion(() => Assert.Equal(["GBP", "USD"], Skipped(cut)), _timeout);
+        cut.WaitForAssertion(() => _snapshots.Verify(x => x.SetAsync(_key, It.Is<NetCashFlowSnapshot>(
+            s => s.SkippedCurrencies.SequenceEqual(new[] { "GBP", "USD" }))), Times.Once), _timeout);
+        await Drain(cut);
+    }
+
+    [Fact]
+    public async Task RefreshWithAllCurrenciesPriced_ClearsTheSnapshotWarning()
+    {
+        Stored(10, "USD");
+        var handler = new NetCashFlowHandler();
+        using var context = Context(handler);
+        var cut = Render(context);
+        cut.WaitForAssertion(() => Assert.Equal(["USD"], Skipped(cut)), _timeout);
+        handler.Complete(0, Points(10));
+        cut.WaitForAssertion(() => Assert.Empty(Skipped(cut)), _timeout);
+        await Drain(cut);
+        _snapshots.Verify(x => x.SetAsync(_key, It.Is<NetCashFlowSnapshot>(s => s.SkippedCurrencies.Count == 0)), Times.Once);
     }
 
     [Fact]
@@ -199,8 +229,9 @@ public class NetCashFlowOverviewCardTests
         using var context = Context(handler);
         var cut = context.Render<NetCashFlowOverviewCard>(p => p
             .Add(x => x.StartDateTime, _start).Add(x => x.EndDateTime, _end)
-            .Add(x => x.Model, new TimeSeriesCardModel(Points(7))));
+            .Add(x => x.Model, new TimeSeriesCardModel(Points(7)) { SkippedCurrencies = ["USD"] }));
         cut.WaitForAssertion(() => Assert.Equal(7, View(cut).Data.Single().Value), _timeout);
+        Assert.Equal(["USD"], Skipped(cut));
         await Drain(cut);
         Assert.Equal(7m, View(cut).Total);
         Assert.Equal(0, handler.Count);
@@ -253,7 +284,10 @@ public class NetCashFlowOverviewCardTests
         Assert.False(View(cut).HasError);
     }
 
-    private void Stored(decimal value) =>
+    private static IReadOnlyList<string> Skipped(IRenderedComponent<NetCashFlowOverviewCard> cut) =>
+        cut.FindComponent<Bunit.TestDoubles.Stub<TimeSeriesValueCard>>().Instance.Parameters.Get(x => x.SkippedCurrencies);
+
+    private void Stored(decimal value, params string[] skipped) =>
         _snapshots.Setup(x => x.GetAsync<NetCashFlowSnapshot>(_key)).ReturnsAsync(new NetCashFlowSnapshot
         {
             UserId = 1,
@@ -261,6 +295,7 @@ public class NetCashFlowOverviewCardTests
             StartDate = _start,
             EndDate = _end.AddMinutes(-1),
             Series = Points(value),
+            SkippedCurrencies = [.. skipped],
             FetchedAtUtc = _start.AddYears(-1),
         });
 
@@ -302,8 +337,12 @@ public class NetCashFlowOverviewCardTests
         private readonly List<TaskCompletionSource<HttpResponseMessage>> _responses = [];
         public int Count => _responses.Count;
 
-        public void Complete(int index, List<TimeSeriesModel>? points) =>
-            _responses[index].SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(points) });
+        public void Complete(int index, List<TimeSeriesModel>? points, string? skipped = null)
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(points) };
+            if (skipped is not null) response.Headers.Add(MoneyFlowHeaders.SkippedCurrencies, skipped);
+            _responses[index].SetResult(response);
+        }
 
         public void Fail(int index) => _responses[index].SetResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
 

@@ -15,6 +15,24 @@ public class TimeSeriesValueCardTests
     private static readonly DateTime _start = new(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public async Task SkippedCurrencies_NamesTheExcludedCurrenciesEvenWhenEveryFlowWasSkipped()
+    {
+        await using var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddLogging();
+        context.Services.AddMudServices();
+
+        var cut = context.Render<TimeSeriesValueCard>(p => p
+            .Add(x => x.Title, "Net cash flow")
+            .Add(x => x.Data, [])
+            .Add(x => x.SkippedCurrencies, ["EUR", "USD"]));
+
+        Assert.Equal("Skipped EUR, USD · No exchange rate", cut.Find("[data-testid=skipped-currencies]").TextContent.Trim());
+        cut.Render(p => p.Add(x => x.Data, Points(100)).Add(x => x.SkippedCurrencies, []));
+        Assert.Empty(cut.FindAll("[data-testid=skipped-currencies]"));
+    }
+
+    [Fact]
     public async Task Caption_NamesTheShownPointByDay()
     {
         await using var context = new BunitContext();
