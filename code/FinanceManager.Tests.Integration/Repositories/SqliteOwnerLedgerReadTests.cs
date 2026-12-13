@@ -2,6 +2,7 @@ using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Domain.Transactions.Shared;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
@@ -151,8 +152,37 @@ public sealed class SqliteOwnerLedgerReadTests : IDisposable
 
         var positions = await _bonds.GetPositions(_owner, _jan1.AddDays(10), TestContext.Current.CancellationToken);
 
-        Assert.Equal([new OwnerLedgerPosition(5, 12, _jan1.AddDays(3), _jan1.AddDays(3)), new OwnerLedgerPosition(6, 0, _jan1.AddDays(2), _jan1.AddDays(1))], positions.OrderBy(p => p.PartitionId));
+        var held = Assert.Single(positions, p => p.PartitionId == 5);
+        Assert.Equal((12m, _jan1.AddDays(3), _jan1.AddDays(3)), (held.Value, held.LastPostingDate, held.LastIncreaseDate));
+        var first = DateOnly.FromDateTime(_jan1);
+        Assert.Equal([(first.AddDays(3), 2m), (first, 10m)], held.RemainingLots());
+        Assert.Equal(new OwnerLedgerPosition(6, 0, _jan1.AddDays(2), _jan1.AddDays(1)), Assert.Single(positions, p => p.PartitionId == 6));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _bonds.GetPositions(0, _jan1, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Bonds_OpeningAndPointInTimeAgreeAfterFifoSalesAcrossAccounts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var first = DateOnly.FromDateTime(_jan1);
+        await AddBond(_guest, 5, _jan1, 4, account: 11);
+        await AddBond(_guest, 5, _jan1.AddDays(1), 3);
+        await AddBond(_guest, 5, _jan1.AddDays(2), -2);
+        await AddBond(_other, 5, _jan1.AddDays(2), 80);
+        await AddBond(_guest, 5, _jan1.AddDays(3), 1);
+        await AddBond(_guest, 5, _jan1.AddDays(3), 2);
+        await AddBond(_guest, 5, _jan1.AddDays(4), -6);
+        await AddBond(_guest, 5, _jan1.AddDays(5), 99);
+
+        var range = await _bonds.GetValueRange(_guest, _jan1.AddDays(3), _jan1.AddDays(4), ct);
+        var walk = OwnerLedgerWalk.ForBonds(range);
+        var closing = Assert.Single(await _bonds.GetPositions(_guest, _jan1.AddDays(4), ct));
+
+        Assert.Equal([(first.AddDays(1), 3m), (first, 2m)], Assert.Single(range.Opening).RemainingLots());
+        Assert.Equal([(first.AddDays(3), 2m)], closing.RemainingLots());
+        Assert.Equal(closing.RemainingLots(), Assert.Single(walk.At(_jan1.AddDays(4))).RemainingLots());
+        Assert.Equal([(first.AddDays(3), 2m), (first.AddDays(3), 1m), (first.AddDays(1), 3m), (first, 2m)],
+            Assert.Single(walk.At(_jan1.AddDays(3))).RemainingLots());
     }
 
     [Fact]

@@ -20,9 +20,9 @@ public class BondUnrealizedGainLossCalculatorTests
     public BondUnrealizedGainLossCalculatorTests() => _calculator = new(_exchange.Object);
 
     [Fact]
-    public async Task CalculateAsync_PricesThePooledPositionFromItsLatestPurchase_WithoutAnAccount()
+    public async Task CalculateAsync_PricesAPositionWithOnePurchase_WithoutAnAccount()
     {
-        // Annual 3.65% (0.01 per day on a unit of 100): 4 days from the anchor of the latest pooled purchase.
+        // Annual 3.65% (0.01 per day on a unit of 100), held for four days.
         var details = CreateDetails(DefaultCurrency.PLN, rate: 0.0365m, unitValue: 100m);
         var position = new OwnerLedgerPosition(5, 10m, _purchase, _purchase);
 
@@ -36,6 +36,24 @@ public class BondUnrealizedGainLossCalculatorTests
         Assert.Equal(1000.4m, result.CurrentValue);
         Assert.Equal(0.4m, result.UnrealizedGainLoss);
         Assert.False(result.IsExcludedFromTotals);
+    }
+
+    [Fact]
+    public async Task CalculateAsync_IncludesAccrualOfEveryRemainingLot()
+    {
+        var details = CreateDetails(DefaultCurrency.PLN, rate: 0.0365m, unitValue: 100m);
+        var topUp = _purchase.AddDays(2);
+        var position = new OwnerLedgerPosition(5, 6m, topUp, topUp)
+        {
+            Purchases = new(DateOnly.FromDateTime(topUp), 2m, new(DateOnly.FromDateTime(_purchase), 5m)),
+        };
+
+        var result = await _calculator.CalculateAsync(position, details, DefaultCurrency.PLN, _asOf);
+
+        Assert.NotNull(result);
+        Assert.Equal(600m, result.CostBasis);
+        Assert.Equal(600.20m, result.CurrentValue); // 4 older units for 4 days and 2 newer units for 2 days.
+        Assert.Equal(0.20m, result.UnrealizedGainLoss);
     }
 
     [Fact]

@@ -10,7 +10,6 @@ using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
 using FinanceManager.Domain.Shared.Charting;
-using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 
@@ -76,8 +75,7 @@ public class AdministrationUsersService(ICashTransactionReader cashTransactionRe
             {
                 if (!bondDetails.TryGetValue(position.PartitionId, out var details))
                     throw new InvalidOperationException($"Bond valuation requires details for bond id {position.PartitionId}.");
-                var price = BondEntry.GetPrice(PooledBondValuation.AnchorDate(position), position.Value, DateOnly.FromDateTime(now), details)
-                    .GetValueOrDefault(DateOnly.FromDateTime(now));
+                var price = PooledBondValuation.ValueWithDetails(position, DateOnly.FromDateTime(now), details);
                 total += await ConvertToPln(price, details.Currency);
             }
 

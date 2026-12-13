@@ -128,6 +128,17 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
 
     private static IReadOnlyList<OwnerLedgerPosition> Positions(IEnumerable<Row> rows) =>
         [.. rows.GroupBy(r => r.PartitionId).OrderBy(g => g.Key)
-            .Select(g => new OwnerLedgerPosition(
-                g.Key, g.Sum(r => r.ValueChange), g.Max(r => r.PostingDate), g.Where(r => r.ValueChange > 0m).Max(r => (DateTime?)r.PostingDate)))];
+            .Select(g =>
+            {
+                var buys = g.Where(r => r.ValueChange > 0m).OrderBy(r => r.PostingDate).ThenBy(r => r.EntryId).ToList();
+                var units = g.Sum(r => r.ValueChange);
+                LedgerPurchase? purchases = null;
+                if (units > 0m && buys.Count > 1)
+                    foreach (var buy in buys)
+                        purchases = new LedgerPurchase(DateOnly.FromDateTime(buy.PostingDate), buy.ValueChange, purchases);
+                return new OwnerLedgerPosition(g.Key, units, g.Max(r => r.PostingDate), buys.LastOrDefault()?.PostingDate)
+                {
+                    Purchases = purchases,
+                };
+            })];
 }

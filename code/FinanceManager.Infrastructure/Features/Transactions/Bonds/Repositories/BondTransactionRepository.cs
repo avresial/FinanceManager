@@ -143,7 +143,7 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         var asOfUtc = OwnerLedgerTimestamps.ToUtc(asOf);
-        return await Positions(OwnerEntries(userId).Where(e => e.PostingDate <= asOfUtc)).ToListAsync(ct);
+        return await Positions(OwnerEntries(userId).Where(e => e.PostingDate <= asOfUtc), ct);
     }
 
     public async Task<OwnerLedgerRange> GetValueRange(int userId, DateTime start, DateTime end, CancellationToken ct = default)
@@ -153,8 +153,7 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         var endUtc = OwnerLedgerTimestamps.ToUtc(end);
         if (endUtc < startUtc) return OwnerLedgerRange.Empty;
 
-        // Two plain sequential reads: the grouped balance before the range, then the range's deltas.
-        var opening = await Positions(OwnerEntries(userId).Where(e => e.PostingDate < startUtc)).ToListAsync(ct);
+        var opening = await Positions(OwnerEntries(userId).Where(e => e.PostingDate < startUtc), ct);
         var points = await OwnerEntries(userId).Where(e => e.PostingDate >= startUtc && e.PostingDate <= endUtc)
             .OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)
             .Select(e => new OwnerLedgerPoint(e.BondDetailsId, e.EntryId, e.PostingDate, e.ValueChange)).ToListAsync(ct);
@@ -181,9 +180,36 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
 
     private IQueryable<BondEntry> OwnerEntries(int userId) => context.BondEntries.AsNoTracking().Where(e => e.UserId == userId);
 
-    private static IQueryable<OwnerLedgerPosition> Positions(IQueryable<BondEntry> entries) =>
-        entries.GroupBy(e => e.BondDetailsId).Select(g => new OwnerLedgerPosition(
-            g.Key, g.Sum(e => e.ValueChange), g.Max(e => e.PostingDate), g.Max(e => e.ValueChange > 0m ? (DateTime?)e.PostingDate : null)));
+    private static async Task<List<OwnerLedgerPosition>> Positions(IQueryable<BondEntry> entries, CancellationToken ct)
+    {
+        var balances = await entries.GroupBy(e => e.BondDetailsId).Select(g => new
+        {
+            Id = g.Key,
+            Units = g.Sum(e => e.ValueChange),
+            LastPosting = g.Max(e => e.PostingDate),
+            LastPurchase = g.Max(e => e.ValueChange > 0m ? (DateTime?)e.PostingDate : null),
+            PurchaseCount = g.Count(e => e.ValueChange > 0m),
+        }).ToListAsync(ct);
+
+        // The grouped dates suffice for a single purchase. Read the other open positions' purchases
+        // in one batch, with exactly the same owner and cutoff as the balances. FIFO needs no sale history.
+        var multiple = balances.Where(b => b.Units > 0m && b.PurchaseCount > 1).Select(b => b.Id).ToArray();
+        Dictionary<int, LedgerPurchase> purchases = [];
+        if (multiple.Length > 0)
+        {
+            var buys = await entries.Where(e => multiple.Contains(e.BondDetailsId) && e.ValueChange > 0m)
+                .OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)
+                .Select(e => new { e.BondDetailsId, e.PostingDate, e.ValueChange }).ToListAsync(ct);
+            foreach (var buy in buys)
+                purchases[buy.BondDetailsId] = new LedgerPurchase(DateOnly.FromDateTime(buy.PostingDate),
+                    buy.ValueChange, purchases.GetValueOrDefault(buy.BondDetailsId));
+        }
+
+        return [.. balances.Select(b => new OwnerLedgerPosition(b.Id, b.Units, b.LastPosting, b.LastPurchase)
+        {
+            Purchases = purchases.GetValueOrDefault(b.Id),
+        })];
+    }
 
     private sealed class HistoryRow
     {

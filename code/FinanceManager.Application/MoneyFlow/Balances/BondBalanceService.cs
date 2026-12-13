@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FinanceManager.Application.MoneyFlow.Balances;
 
-/// <remarks>Values bond units per owner and definition from the latest pooled purchase.</remarks>
+/// <remarks>Values each remaining purchase lot per owner and bond definition.</remarks>
 internal class BondBalanceService(
     IBondTransactionReader bondTransactionReader,
     BondDashboardContext bondDashboardContext,
@@ -112,7 +112,7 @@ internal class BondBalanceService(
 
     private async Task<List<TimeSeriesModel>> GetOwnerClosingBalance(int userId, DateTime start, DateTime end)
     {
-        var walk = new OwnerLedgerWalk(await bondTransactionReader.GetValueRange(userId, start, end));
+        var walk = OwnerLedgerWalk.ForBonds(await bondTransactionReader.GetValueRange(userId, start, end));
         if (walk.IsEmpty) return [];
 
         await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, walk);
