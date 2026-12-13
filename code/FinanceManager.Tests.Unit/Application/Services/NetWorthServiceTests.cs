@@ -1,11 +1,14 @@
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.MoneyFlow.NetWorth;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
@@ -14,6 +17,8 @@ namespace FinanceManager.Tests.Unit.Application.Services;
 [Trait("Category", "Unit")]
 public class NetWorthServiceTests
 {
+    private static readonly Currency _eur = new(2, "EUR", "€");
+    private readonly Mock<ICurrencyExchangeService> _exchange = new();
     private readonly InMemoryOwnerLedger _cash = new();
     private readonly InMemoryOwnerLedger _bonds = new();
     private readonly Mock<IBondDetailsRepository> _bondDetailsRepositoryMock = new();
@@ -23,10 +28,7 @@ public class NetWorthServiceTests
     {
         SetBondDetails();
         _investmentValuationServiceMock
-            .Setup(x => x.GetUserValueByListingAsync(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<long, decimal>());
-        _investmentValuationServiceMock
-            .Setup(x => x.GetUserValuationSeriesAsync(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetUserBalanceSeriesAsync(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel>());
     }
 
@@ -37,12 +39,15 @@ public class NetWorthServiceTests
     }
 
     [Fact]
-    public async Task GetNetWorth_PoolsCashAcrossEntriesAndCurrencies_WithoutConvertingFx()
+    public async Task GetNetWorth_ConvertsForeignLiabilitiesAtTheValuationDate()
     {
         var date = DateTime.UtcNow;
         _cash.Add(0, date.AddDays(-3), 100m).Add(0, date.AddDays(-1), 40m).Add(2, date.AddDays(-1), -30m).Add(0, date.AddDays(1), 999m);
 
-        Assert.Equal(110m, await NewService().GetNetWorth(1, DefaultCurrency.PLN, date));
+        _exchange.Setup(x => x.GetExchangeRateAsync(_eur, DefaultCurrency.PLN, date.Date, date.Date))
+            .ReturnsAsync([(date.Date, 4m)]);
+
+        Assert.Equal(20m, await NewService().GetNetWorth(1, DefaultCurrency.PLN, date));
     }
 
     [Fact]
@@ -58,8 +63,9 @@ public class NetWorthServiceTests
     {
         var date = DateTime.UtcNow;
         _investmentValuationServiceMock
-            .Setup(x => x.GetUserValueByListingAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<long, decimal> { [5] = 200m, [6] = 50m });
+            .Setup(x => x.GetUserBalanceSeriesAsync(1, It.IsAny<Currency>(), date.Date, date.Date,
+                It.IsAny<ISet<string>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel> { [date.Date] = new(date.Date, 250m) });
         _cash.Add(0, date.AddDays(-1), 10m);
 
         Assert.Equal(260m, await NewService().GetNetWorth(1, DefaultCurrency.PLN, date));
@@ -81,7 +87,7 @@ public class NetWorthServiceTests
         var end = DateTime.UtcNow.Date;
         var start = end.AddDays(-2);
         _investmentValuationServiceMock
-            .Setup(x => x.GetUserValuationSeriesAsync(1, It.IsAny<Currency>(), start, end, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetUserBalanceSeriesAsync(1, It.IsAny<Currency>(), start, end, It.IsAny<ISet<string>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel> { [start] = new(start, 10m), [start.AddDays(1)] = new(start.AddDays(1), 20m), [end] = new(end, 30m) });
 
         var result = await NewService().GetNetWorth(1, DefaultCurrency.PLN, start, end);
@@ -90,7 +96,7 @@ public class NetWorthServiceTests
         Assert.Equal(20m, result[start.AddDays(1)]);
         Assert.Equal(30m, result[end]);
         _investmentValuationServiceMock.Verify(
-            x => x.GetUserValuationSeriesAsync(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            x => x.GetUserBalanceSeriesAsync(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>?>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -112,6 +118,8 @@ public class NetWorthServiceTests
     {
         var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var end = start.AddDays(2);
+        _exchange.Setup(x => x.GetExchangeRateAsync(_eur, DefaultCurrency.PLN, start, end))
+            .ReturnsAsync([(start, 4m), (end, 5m)]);
         _cash.Add(0, start.AddDays(-5), 100m).Add(2, start.AddDays(1), -10m);
         _bonds.Add(1, start.AddDays(-30), 2m).Add(1, start.AddDays(2), 3m);
         SetBondDetails(CreateBond(1, 100m));
@@ -119,8 +127,8 @@ public class NetWorthServiceTests
         var result = await NewService().GetNetWorth(1, DefaultCurrency.PLN, start, end);
 
         Assert.Equal(300m, result[start]);
-        Assert.Equal(290m, result[start.AddDays(1)]);
-        Assert.Equal(590m, result[end]);
+        Assert.Equal(260m, result[start.AddDays(1)]);
+        Assert.Equal(550m, result[end]);
     }
 
     [Fact]
@@ -245,7 +253,10 @@ public class NetWorthServiceTests
         _cash,
         _bonds,
         new BondDashboardContext(_bondDetailsRepositoryMock.Object),
-        _investmentValuationServiceMock.Object);
+        _investmentValuationServiceMock.Object,
+        CurrencyBalanceServiceTests.CreateCurrencyRepository(DefaultCurrency.PLN, DefaultCurrency.USD, _eur, new Currency(3, "GBX", "p")),
+        new MoneyFlowRateCache(_exchange.Object),
+        NullLogger<NetWorthService>.Instance);
 
     private static BondDetails CreateBond(int id, decimal unitValue, decimal rate = 0m) =>
         new(

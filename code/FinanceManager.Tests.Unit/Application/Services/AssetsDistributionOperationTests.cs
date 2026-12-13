@@ -44,7 +44,7 @@ public class AssetsDistributionOperationTests
         currencies.Setup(x => x.GetCurrency(DefaultCurrency.USD.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultCurrency.USD);
         var netWorth = new Mock<INetWorthService>();
-        netWorth.Setup(x => x.GetNetWorthSeries(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+        netWorth.Setup(x => x.GetNetWorthSeries(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>>()))
             .ReturnsAsync([]);
         var liabilities = new Mock<ILiabilitiesService>();
         liabilities.Setup(x => x.GetEndLiabilitiesPerType(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))

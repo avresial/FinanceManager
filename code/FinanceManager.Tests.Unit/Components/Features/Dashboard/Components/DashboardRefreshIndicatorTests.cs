@@ -198,12 +198,14 @@ public class DashboardRefreshIndicatorTests
     }
 
     [Fact]
-    public async Task NetCashFlow_RefreshesSkippedCurrenciesEvenWhenAmountsAreUnchanged()
+    public async Task Overview_RefreshesEachCardsSkippedCurrenciesEvenWhenAmountsAreUnchanged()
     {
         var handler = new OverviewHandler();
         using var context = CreateContext(handler);
         var stored = Overview(DateTime.UtcNow.Date.AddDays(-7), DateTime.UtcNow);
         stored.NetCashFlowSkippedCurrencies = ["USD"];
+        stored.NetWorthSkippedCurrencies = ["EUR"];
+        stored.ClosingBalanceSkippedCurrencies = ["GBP"];
         var snapshots = Mock.Get(context.Services.GetRequiredService<ISnapshotService>());
         snapshots.Setup(x => x.GetAsync<DashboardOverviewSnapshot>(It.IsAny<string>()))
             .ReturnsAsync(DashboardOverviewSnapshot.FromDto(stored));
@@ -211,15 +213,26 @@ public class DashboardRefreshIndicatorTests
         var cut = context.Render<DashboardComponent>();
         IReadOnlyList<string> Skipped() => cut.FindComponent<Stub<NetCashFlowOverviewCard>>()
             .Instance.Parameters.Get(x => x.Model)!.SkippedCurrencies;
+        IReadOnlyList<string> ClosingSkipped() => cut.FindComponent<Stub<ClosingBalanceOverviewCard>>()
+            .Instance.Parameters.Get(x => x.Model)!.SkippedCurrencies;
         cut.WaitForAssertion(() => Assert.Equal(["USD"], Skipped()), _timeout);
+        Assert.Equal(["EUR"], NetWorthModel(cut)!.SkippedCurrencies);
+        Assert.Equal(["GBP"], ClosingSkipped());
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Count), _timeout);
 
         var fresh = Overview(cut.Instance.StartDate, cut.Instance.EndDate);
         fresh.NetCashFlowSeries = stored.NetCashFlowSeries;
+        fresh.NetWorthSeries = stored.NetWorthSeries;
+        fresh.ClosingBalanceSeries = stored.ClosingBalanceSeries;
+        fresh.ClosingBalanceSkippedCurrencies = ["GBX"];
         handler.Complete(0, fresh);
         cut.WaitForAssertion(() => Assert.Empty(Skipped()), _timeout);
+        Assert.Empty(NetWorthModel(cut)!.SkippedCurrencies);
+        Assert.Equal(["GBX"], ClosingSkipped());
         cut.WaitForAssertion(() => snapshots.Verify(x => x.SetAsync(It.IsAny<string>(),
-            It.Is<DashboardOverviewSnapshot>(snapshot => snapshot.NetCashFlowSkippedCurrencies.Count == 0)), Times.Once), _timeout);
+            It.Is<DashboardOverviewSnapshot>(snapshot => snapshot.NetCashFlowSkippedCurrencies.Count == 0
+                && snapshot.NetWorthSkippedCurrencies.Count == 0
+                && snapshot.ClosingBalanceSkippedCurrencies.SequenceEqual(new[] { "GBX" }))), Times.Once), _timeout);
     }
 
     [Theory]
@@ -257,7 +270,7 @@ public class DashboardRefreshIndicatorTests
             handler.Complete(0, fresh);
             cut.WaitForAssertion(() => Assert.Equal(420m, DisplayedStock()), _timeout);
             Assert.Same(heldNetWorth, NetWorthModel(cut));
-            cut.WaitForAssertion(() => snapshots.Verify(x => x.SetAsync("dashboard-overview:v3:1:0",
+            cut.WaitForAssertion(() => snapshots.Verify(x => x.SetAsync("dashboard-overview:v4:1:0",
                 It.Is<DashboardOverviewSnapshot>(snapshot => snapshot.AssetsPerType.Single().Value == 420m)), Times.Once), _timeout);
         }
         Assert.Equal(1, handler.Count);

@@ -1,5 +1,6 @@
 using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
 using Moq;
 
@@ -26,8 +27,8 @@ public class InvestmentBalanceServiceTests
         DateTime end = new(2024, 1, 3);
 
         // The pooled series omits the middle day (valued to zero); the closing balance still reports that day.
-        _valuationService.Setup(x => x.GetUserValueSeriesAsync(_userId, DefaultCurrency.PLN, start.Date, end.Date, It.IsAny<CancellationToken>()))
-                         .ReturnsAsync(new Dictionary<DateTime, decimal> { [start] = 105, [end] = 127 });
+        _valuationService.Setup(x => x.GetUserBalanceSeriesAsync(_userId, DefaultCurrency.PLN, start.Date, end.Date, It.IsAny<ISet<string>?>(), It.IsAny<CancellationToken>()))
+                         .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel> { [start] = new(start, 105), [end] = new(end, 127) });
 
         var result = await _service.GetClosingBalance(_userId, DefaultCurrency.PLN, start, end);
 
@@ -55,8 +56,8 @@ public class InvestmentBalanceServiceTests
     public async Task GetCapital_AndClosingBalance_ForAGuestUserWithNegativeId_ReadThePooledSeries()
     {
         DateTime start = new(2024, 1, 1);
-        _valuationService.Setup(x => x.GetUserValueSeriesAsync(-7, DefaultCurrency.PLN, start, start, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<DateTime, decimal> { [start] = 10 });
+        _valuationService.Setup(x => x.GetUserBalanceSeriesAsync(-7, DefaultCurrency.PLN, start, start, It.IsAny<ISet<string>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel> { [start] = new(start, 10) });
         _capitalSeriesService.Setup(x => x.GetCapitalSeriesAsync(-7, DefaultCurrency.PLN, start, start, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, decimal> { [start] = 8 });
 
@@ -71,8 +72,8 @@ public class InvestmentBalanceServiceTests
     {
         DateTime start = new(2024, 1, 1);
         DateTime end = new(2024, 1, 2);
-        _valuationService.Setup(x => x.GetUserValueSeriesAsync(_userId, DefaultCurrency.PLN, start.Date, end.Date, It.IsAny<CancellationToken>()))
-                         .ReturnsAsync(new Dictionary<DateTime, decimal>());
+        _valuationService.Setup(x => x.GetUserBalanceSeriesAsync(_userId, DefaultCurrency.PLN, start.Date, end.Date, It.IsAny<ISet<string>?>(), It.IsAny<CancellationToken>()))
+                         .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel>());
 
         Assert.Empty(await _service.GetClosingBalance(_userId, DefaultCurrency.PLN, start, end));
     }

@@ -14,5 +14,5 @@ public interface IBalanceService
 
     Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end);
 
-    Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end);
+    Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null);
 }

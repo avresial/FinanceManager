@@ -51,6 +51,10 @@ public class DashboardOwnerTransactionInvalidationTests(OptionsProvider optionsP
         prices.Setup(x => x.GetPricePerUnitSeriesAsync(_listing, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long _, Currency _, DateTime start, DateTime end, CancellationToken _) =>
                 Enumerable.Range(0, (end.Date - start.Date).Days + 1).ToDictionary(i => start.Date.AddDays(i), _ => 10m));
+        prices.Setup(x => x.GetNativePriceSeriesAsync(_listing, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long id, DateTime start, DateTime end, CancellationToken _) =>
+                Enumerable.Range(0, (end.Date - start.Date).Days + 1).ToDictionary(i => start.Date.AddDays(i),
+                    _ => new PriceQuote { AssetListingId = id, Currency = "PLN", Price = 10m }));
         services.RemoveAll<IInvestmentPriceProvider>();
         services.AddSingleton(prices.Object);
     }

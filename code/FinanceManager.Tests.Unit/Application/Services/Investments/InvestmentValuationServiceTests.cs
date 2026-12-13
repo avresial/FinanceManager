@@ -1,7 +1,9 @@
 using FinanceManager.Application.MoneyFlow.Assets;
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.MoneyFlow.NetWorth;
 using FinanceManager.Application.Portfolio.Valuation;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
+using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Entities;
@@ -11,6 +13,7 @@ using FinanceManager.Domain.Portfolio.Dividends.Repositories;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services.Investments;
@@ -32,7 +35,8 @@ public class InvestmentValuationServiceTests
         var quotes = new Mock<IPriceQuoteRepository>();
         quotes.Setup(q => q.GetFirstQuoteTimes(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<long, DateTimeOffset>());
-        return new(_transactionRepository.Object, _priceProvider.Object, CreateCapitalSut(), quotes.Object);
+        return new(_transactionRepository.Object, _priceProvider.Object, CreateCapitalSut(), quotes.Object,
+            new MoneyFlowRateCache(_currencyExchangeService.Object), NullLogger<InvestmentValuationService>.Instance);
     }
 
     private InvestmentCapitalSeriesService CreateCapitalSut() =>
@@ -127,6 +131,45 @@ public class InvestmentValuationServiceTests
     }
 
     [Fact]
+    public async Task BalanceSeries_ConvertsOnlyOpenPositions_AndSkipsMissingRatesInsteadOfUsingUsdAmounts()
+    {
+        var day = new DateOnly(2024, 6, 12);
+        var start = day.ToDateTime(TimeOnly.MinValue);
+        var end = start.AddDays(1);
+        SetupTransactions(Tx(10, InvestmentTransactionType.Buy, 2m, day.AddDays(-1)),
+            Tx(20, InvestmentTransactionType.Buy, 3m, day.AddDays(-1)),
+            Tx(20, InvestmentTransactionType.Sell, 3m, day.AddDays(1)));
+        _priceProvider.Setup(x => x.GetNativePriceSeriesAsync(10, start, end, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, PriceQuote>
+            {
+                [start] = new() { Currency = "USD", Price = 50m },
+                [end] = new() { Currency = "GBP", Price = 30m }
+            });
+        _priceProvider.Setup(x => x.GetNativePriceSeriesAsync(20, start, end, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, PriceQuote>
+            {
+                [start] = new() { Currency = "EUR", Price = 12m },
+                [end] = new() { Currency = "CHF", Price = 13m }
+            });
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), DefaultCurrency.PLN, start, end))
+            .ReturnsAsync([]);
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "GBP"), DefaultCurrency.PLN, start, end))
+            .ReturnsAsync([(start, 5m)]);
+        HashSet<string> skipped = [];
+
+        var series = await CreateSut().GetUserBalanceSeriesAsync(_userId, DefaultCurrency.PLN, start, end,
+            skipped, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0m, series.GetValueOrDefault(start)?.Value ?? 0m);
+        Assert.Equal(300m, series[end].Value);
+        Assert.Equal(["EUR", "USD"], skipped.Order());
+        _currencyExchangeService.Verify(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "CHF"),
+            It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()), Times.Never);
+        _priceProvider.Verify(x => x.GetPricePerUnitSeriesAsync(It.IsAny<long>(), It.IsAny<Currency>(),
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task UnquotedHolding_CountsRemainingCostInNetWorthAndDistribution()
     {
         var date = new DateTime(2024, 6, 30);
@@ -142,12 +185,18 @@ public class InvestmentValuationServiceTests
             .ReturnsAsync([Holding(10, 2m)]);
         var valuation = CreateSut();
         var netWorth = new NetWorthService(new InMemoryOwnerLedger(), new InMemoryOwnerLedger(),
-            new BondDashboardContext(Mock.Of<IBondDetailsRepository>()), valuation);
+            new BondDashboardContext(Mock.Of<IBondDetailsRepository>()), valuation,
+            CurrencyBalanceServiceTests.CreateCurrencyRepository(_usd), new MoneyFlowRateCache(Mock.Of<ICurrencyExchangeService>()),
+            NullLogger<NetWorthService>.Instance);
         var assets = new AssetsServiceInvestment(valuation, _transactionRepository.Object,
             CreateCapitalSut(), Mock.Of<IDividendPaymentRepository>());
 
         var quotedDay = date.AddDays(1);
         SetupPrices(10, new() { [quotedDay] = 75m });
+        _priceProvider.Setup(x => x.GetNativePriceSeriesAsync(10, date, quotedDay, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, PriceQuote> { [quotedDay] = new() { Currency = "USD", Price = 75m } });
+        _priceProvider.Setup(x => x.GetNativePriceSeriesAsync(10, date, date, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, PriceQuote>());
         var history = await new AssetsService([assets]).GetAssetsTimeSeries(_userId, _usd, date, quotedDay);
         var netHistory = await netWorth.GetNetWorthSeries(_userId, _usd, date, quotedDay);
         foreach (var series in new[] { history, netHistory })

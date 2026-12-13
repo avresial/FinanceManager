@@ -104,24 +104,26 @@ internal class BondBalanceService(
         return cumulative;
     }
 
-    public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end)
+    public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
-        return await GetOwnerClosingBalance(userId, start, end);
-    }
-
-    private async Task<List<TimeSeriesModel>> GetOwnerClosingBalance(int userId, DateTime start, DateTime end)
-    {
         var walk = OwnerLedgerWalk.ForBonds(await bondTransactionReader.GetValueRange(userId, start, end));
         if (walk.IsEmpty) return [];
 
         await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, walk);
         var valuation = new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end));
 
-        // Every day carries an explicit value so a bond sold to zero does not keep yesterday's balance.
-        var prices = walk.EachDayEnd(start, end).Select(day =>
-            (day.Day, Value: day.Positions.Sum(p => valuation.ValueOn(p, DateOnly.FromDateTime(day.Day)))));
+        List<MoneyFlowAmount> balances = [];
+        List<DateTime> days = [];
+        foreach (var (day, positions) in walk.EachDayEnd(start, end))
+        {
+            days.Add(day);
+            HeldBalanceAmounts.AddBonds(balances, day, positions, bondDashboardContext, valuation);
+        }
 
+        // Include explicit zero days so a fully redeemed holding cannot carry into the next bucket.
+        var converted = await MoneyFlowConversion.SumByDayAsync(balances, currency, start, end, rateCache, logger, skippedCurrencies);
+        var prices = days.Select(day => (day, converted.GetValueOrDefault(day)));
         return TimeBucketService.Get(prices)
                                  .Select(bucket => new TimeSeriesModel(bucket.Date, bucket.Objects.Last()))
                                  .ToList();

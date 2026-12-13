@@ -1,4 +1,5 @@
 using FinanceManager.Application.MoneyFlow.Assets;
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.Portfolio.Valuation;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Assets.Entities;
@@ -14,6 +15,7 @@ using FinanceManager.Domain.Transactions.Bonds.Services;
 using FinanceManager.Domain.Transactions.Investments.Dtos;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
@@ -106,8 +108,10 @@ public class AssetAppreciationServiceTests
     private static AssetAppreciationService CreateService(Mock<IInvestmentTransactionRepository> trades, Mock<IAssetListingRepository> listings,
         Mock<IInvestmentPriceProvider> prices, Mock<IPriceQuoteRepository> quotes, ICurrencyExchangeService? exchange = null)
     {
-        var capital = new InvestmentCapitalSeriesService(trades.Object, exchange ?? Mock.Of<ICurrencyExchangeService>());
-        var valuation = new InvestmentValuationService(trades.Object, prices.Object, capital, quotes.Object);
+        exchange ??= Mock.Of<ICurrencyExchangeService>();
+        var capital = new InvestmentCapitalSeriesService(trades.Object, exchange);
+        var valuation = new InvestmentValuationService(trades.Object, prices.Object, capital, quotes.Object,
+            new MoneyFlowRateCache(exchange), NullLogger<InvestmentValuationService>.Instance);
         var investments = new AssetsServiceInvestment(valuation, trades.Object, capital, Mock.Of<IDividendPaymentRepository>());
         return new AssetAppreciationService(Mock.Of<IBondTransactionReader>(), new BondDashboardContext(Mock.Of<IBondDetailsRepository>()),
             Mock.Of<IBondUnrealizedGainLossCalculator>(), trades.Object, listings.Object, investments);

@@ -89,18 +89,17 @@ public class InvestmentPriceProvider(
         return result;
     }
 
-    public async Task<IReadOnlyDictionary<DateTime, decimal>> GetPricePerUnitSeriesAsync(
+    public async Task<IReadOnlyDictionary<DateTime, PriceQuote>> GetNativePriceSeriesAsync(
         long assetListingId,
-        Currency targetCurrency,
         DateTime start,
         DateTime end,
         CancellationToken ct = default)
     {
         if (assetListingId <= 0 || start == default || end == default || end < start)
-            return new Dictionary<DateTime, decimal>();
+            return new Dictionary<DateTime, PriceQuote>();
 
         var listing = await listingRepository.Get(assetListingId, ct);
-        if (listing is null) return new Dictionary<DateTime, decimal>();
+        if (listing is null) return new Dictionary<DateTime, PriceQuote>();
 
         var startDate = start.Date;
         var endDate = end.Date;
@@ -116,14 +115,36 @@ public class InvestmentPriceProvider(
             .GroupBy(x => x.PriceTime.Date)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.PriceTime).First());
 
-        var seed = await priceQuoteRepository.GetLatestOnOrBefore(assetListingId, DayStart(startDate), cancellationToken: ct);
+        var latestKnown = await priceQuoteRepository.GetLatestOnOrBefore(assetListingId, DayStart(startDate), cancellationToken: ct);
+
+        var series = new Dictionary<DateTime, PriceQuote>();
+        for (var date = startDate; date <= endDate; date = date.AddDays(1))
+        {
+            if (latestByDate.TryGetValue(date, out var todayQuote))
+                latestKnown = todayQuote;
+            if (latestKnown is not null) series[date] = latestKnown;
+        }
+        return series;
+    }
+
+    public async Task<IReadOnlyDictionary<DateTime, decimal>> GetPricePerUnitSeriesAsync(
+        long assetListingId,
+        Currency targetCurrency,
+        DateTime start,
+        DateTime end,
+        CancellationToken ct = default)
+    {
+        var quotes = await GetNativePriceSeriesAsync(assetListingId, start, end, ct);
+        if (quotes.Count == 0) return new Dictionary<DateTime, decimal>();
+
+        var startDate = start.Date;
+        var endDate = end.Date;
 
         // Prefetch FX rates once per distinct source currency over the whole range instead of
         // issuing one (uncached) conversion per day inside the loop.
         var ratesByCurrency = new Dictionary<string, Dictionary<DateTime, decimal>>(StringComparer.OrdinalIgnoreCase);
-        var sourceCurrencyNames = latestByDate.Values
+        var sourceCurrencyNames = quotes.Values
             .Select(q => q.Currency)
-            .Concat(seed is not null ? [seed.Currency] : [])
             .Where(name => !string.Equals(name, targetCurrency.ShortName, StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -157,15 +178,8 @@ public class InvestmentPriceProvider(
         }
 
         var series = new Dictionary<DateTime, decimal>((endDate - startDate).Days + 1);
-        var latestKnown = seed;
-
-        for (var date = startDate; date <= endDate; date = date.AddDays(1))
+        foreach (var (date, latestKnown) in quotes)
         {
-            if (latestByDate.TryGetValue(date, out var todayQuote))
-                latestKnown = todayQuote;
-
-            if (latestKnown is null) continue;
-
             // Days whose rate is still unknown after prefetch + gap filling are skipped rather
             // than resolved individually: a per-day fallback multiplies the full provider chain
             // by the range length and is what pushed chart requests past the client timeout.
@@ -181,8 +195,7 @@ public class InvestmentPriceProvider(
 
         // The closing value must use the same quote, cache scope and exact FX resolution as
         // point valuation. A range may have carried FX after its provider budget was exhausted.
-        if (latestKnown is not null)
-            series[endDate] = await GetPricePerUnitAsync(assetListingId, targetCurrency, end, ct);
+        series[endDate] = await GetPricePerUnitAsync(assetListingId, targetCurrency, end, ct);
 
         return series;
     }

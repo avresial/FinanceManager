@@ -6,13 +6,12 @@ using Microsoft.Extensions.Logging;
 namespace FinanceManager.Application.MoneyFlow.Balances;
 
 /// <summary>
-/// Converts money-flow amounts into the requested currency at each flow's posting-date rate. Every leg of a flow series
-/// (cash, bonds) uses this one rule, so a purchase funded from cash in the same currency nets to zero.
+/// Converts flows at posting-date rates and held balances at valuation-date rates in the same request.
 /// </summary>
 internal static class MoneyFlowConversion
 {
     /// <summary>
-    /// Sums the converted flows per posting day. Rates come from <see cref="CurrencyRateSeries"/> through the request's
+    /// Sums the converted amounts per calendar day. Rates come from <see cref="CurrencyRateSeries"/> through the request's
     /// <see cref="MoneyFlowRateCache"/>, so every leg uses the same series; it carries the last known rate across non-publishing days. A minor quote unit (GBX) converts through its major currency, as source or target.
     /// A flow with no rate for its day is left out and logged. When <paramref name="skippedCurrencies"/> is supplied, the
     /// currency of every skipped flow is added to it, so callers can flag currencies whose rates are missing.
@@ -52,7 +51,7 @@ internal static class MoneyFlowConversion
 
             if (skipped > 0)
                 logger.LogWarning(
-                    "Money flow left out {Count} {Currency} flow(s) between {Start:yyyy-MM-dd} and {End:yyyy-MM-dd}: no exchange rate to {Target}.",
+                    "Money flow left out {Count} {Currency} amount(s) between {Start:yyyy-MM-dd} and {End:yyyy-MM-dd}: no exchange rate to {Target}.",
                     skipped, source.ShortName, start, end, targetMajor.ShortName);
         }
 

@@ -48,6 +48,10 @@ public interface IInvestmentValuationService
     /// </summary>
     Task<IReadOnlyList<InvestmentHoldingValue>> GetUserHoldingValuesAsync(int userId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
 
+    /// <summary>Daily holdings for balance cards. Convert at the valuation date and report missing rates instead of using a USD fallback.</summary>
+    Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserBalanceSeriesAsync(int userId, Currency targetCurrency,
+        DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken ct = default);
+
     /// <summary>Daily market values or remaining cost before the first quote, including whether each daily total uses an estimate.</summary>
     Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserValuationSeriesAsync(int userId, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default);
 

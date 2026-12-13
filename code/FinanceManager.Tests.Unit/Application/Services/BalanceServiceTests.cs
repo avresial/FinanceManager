@@ -35,9 +35,8 @@ public class CurrencyBalanceServiceTests
         return repository.Object;
     }
 
-    // Without an account filter the balances pool the owner's cash entries by currency; the tests below it keep the account-filtered path covered.
     [Fact]
-    public async Task GetClosingBalance_Unfiltered_PoolsEveryCurrencyAndCarriesBalancesAcrossEmptyDays()
+    public async Task GetClosingBalance_ConvertsHeldCashAgainWhenTheRateChangesWithoutAFlow()
     {
         var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         _ledger.Add(0, start.AddDays(-1), 100m)
@@ -45,9 +44,13 @@ public class CurrencyBalanceServiceTests
             .Add(2, start.AddDays(1).AddHours(9), 30m)
             .Add(0, start.AddDays(2).AddHours(10), -20m);
 
+        _exchange.Setup(x => x.GetExchangeRateAsync(_eur, DefaultCurrency.PLN, start, start.AddDays(3)))
+            .ReturnsAsync([(start, 4m), (start.AddDays(3), 5m)]);
+
         var result = await _balanceService.GetClosingBalance(1, DefaultCurrency.PLN, start, start.AddDays(3));
 
-        Assert.Equal([100m, 130m, 160m, 160m], result.Select(x => x.Value));
+        Assert.Equal([100m, 220m, 250m, 280m], result.Select(x => x.Value));
+        _exchange.Verify(x => x.GetExchangeRateAsync(_eur, DefaultCurrency.PLN, start, start.AddDays(3)), Times.Once);
     }
 
     [Fact]

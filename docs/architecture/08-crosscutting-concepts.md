@@ -83,10 +83,12 @@ flowchart LR
     USDQ -->|yes| USDF["USD fallback amount<br/>⚠ not requested currency (R4)"]
     USDQ -->|no| OM
     CB & MV & USDF --> AST
-    AST & LIA --> NW["Net worth = Σ cash + Σ bonds (native amounts)<br/>+ investments (requested currency, or USD fallback)"]
+    C1 & C2 & B1 --> FX["Valuation-date FX"]
+    I1 -->|native quote × units| FX
+    FX & CB --> NW["Net worth and closing balance<br/>in settings currency"]
 ```
 
-Each partition is the sum of signed `ValueChange` (or signed trade quantity); nothing stores a running balance. Cash and bond values are summed without FX conversion; only the investment path converts into the requested currency, and an unknown historical rate can leave a USD amount in that sum. Example values are illustrative.
+Each partition is the sum of signed `ValueChange` (or signed trade quantity); nothing stores a running balance. Net worth and Closing balance convert cash, bonds and quoted holdings at each day's rates. They omit amounts without a rate and identify the skipped currencies on each card. The historical USD fallback shown for other portfolio totals does not feed these balances. See [money flow](slices/money-flow.md#net-worth-composition). Example values are illustrative.
 
 [NetWorthService](../../code/FinanceManager.Application/MoneyFlow/NetWorth/NetWorthService.cs), the assets and liabilities services and the balance services read the owner readers `GetPositions` (pooled balance per partition up to an instant, with the latest posting date) and `GetValueRange` (pooled balance before the range plus the ordered entries inside it). Two plain no-tracking queries run sequentially on the scoped context; there is no transaction, position cache or concurrent database work. [OwnerLedgerWalk](../../code/FinanceManager.Domain/Transactions/Shared/OwnerLedgerWalk.cs) is the single running-balance walk over such a range, used for every daily series. Net worth values each day at the walk-back instant (the time of day of the range end), while the balance and asset series value the end of each calendar day.
 

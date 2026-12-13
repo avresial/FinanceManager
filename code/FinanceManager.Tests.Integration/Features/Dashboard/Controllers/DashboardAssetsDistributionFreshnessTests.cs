@@ -46,7 +46,7 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         prices.Setup(x => x.GetPricePerUnitAsync(_listingId, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _price);
         services.AddSingleton(prices.Object);
-        _netWorth.Setup(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+        _netWorth.Setup(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>?>()))
             .ReturnsAsync([]);
         services.AddSingleton(_netWorth.Object);
         services.AddSingleton(Mock.Of<IBalanceService>());
@@ -89,7 +89,7 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         Assert.Equal(value, accounts.Sum(x => x.Value));
         Assert.Equal(value, refreshed!.AssetsPerType.Sum(x => x.Value));
         Assert.Equal(value, refreshed.AssetsPerPosition.Sum(x => x.Value));
-        _netWorth.Verify(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), _start, _end), Times.Once);
+        _netWorth.Verify(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), _start, _end, It.IsAny<ISet<string>?>()), Times.Once);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         Assert.Equal("RENAMED", refreshedRow.Name);
         Assert.Equal(300m, Assert.Single(initial!.AssetsPerType).Value);
         Assert.Equal("TEST", Assert.Single(initial.AssetsPerPosition).Name);
-        _netWorth.Verify(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), _start, _end), Times.Once);
+        _netWorth.Verify(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), _start, _end, It.IsAny<ISet<string>?>()), Times.Once);
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public class DashboardAssetsDistributionFreshnessTests(OptionsProvider optionsPr
         var result = await dashboard.GetOverview(_userId, _currencyId, _start, nextEnd);
 
         Assert.Equal(nextEnd, result!.EndDate);
-        _netWorth.Verify(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), _start, nextEnd), Times.Once);
+        _netWorth.Verify(x => x.GetNetWorthSeries(_userId, It.IsAny<Currency>(), _start, nextEnd, It.IsAny<ISet<string>?>()), Times.Once);
     }
 
     private async Task Seed()

@@ -8,12 +8,14 @@ namespace FinanceManager.Components.Features.MoneyFlow.HttpClients;
 
 public class MoneyFlowHttpClient(HttpClient httpClient)
 {
-    public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end)
-    {
-        string endpoint = $"{httpClient.BaseAddress}api/MoneyFlow/GetClosingBalance/{userId}/{currency.Id}/{start:O}/{end:O}";
-        var result = await httpClient.GetFromJsonAsync<List<TimeSeriesModel>>(endpoint);
-        return result ?? throw new JsonException("The closing-balance response body was null.");
-    }
+    public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end) =>
+        (await GetClosingBalanceSummary(userId, currency, start, end)).Series;
+
+    public Task<(List<TimeSeriesModel> Series, List<string> SkippedCurrencies)> GetClosingBalanceSummary(
+        int userId, Currency currency, DateTime start, DateTime end) =>
+        GetTimeSeriesSummary(
+            $"{httpClient.BaseAddress}api/MoneyFlow/GetClosingBalance/{userId}/{currency.Id}/{start:O}/{end:O}",
+            "The closing-balance response body was null.");
 
     public async Task<List<TimeSeriesModel>> GetInflow(int userId, Currency currency, DateTime start, DateTime end)
     {
@@ -25,19 +27,11 @@ public class MoneyFlowHttpClient(HttpClient httpClient)
     public async Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end) =>
         (await GetNetCashFlowSummary(userId, currency, start, end)).Series;
 
-    public async Task<(List<TimeSeriesModel> Series, List<string> SkippedCurrencies)> GetNetCashFlowSummary(
-        int userId, Currency currency, DateTime start, DateTime end)
-    {
-        string endpoint = $"{httpClient.BaseAddress}api/MoneyFlow/GetNetCashFlow/{userId}/{currency.Id}/{start:O}/{end:O}";
-        using var response = await httpClient.GetAsync(endpoint);
-        response.EnsureSuccessStatusCode();
-        var series = await response.Content.ReadFromJsonAsync<List<TimeSeriesModel>>()
-            ?? throw new JsonException("The net-cash-flow response body was null.");
-        var skipped = response.Headers.TryGetValues(MoneyFlowHeaders.SkippedCurrencies, out var values)
-            ? values.SelectMany(value => value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList()
-            : [];
-        return (series, skipped);
-    }
+    public Task<(List<TimeSeriesModel> Series, List<string> SkippedCurrencies)> GetNetCashFlowSummary(
+        int userId, Currency currency, DateTime start, DateTime end) =>
+        GetTimeSeriesSummary(
+            $"{httpClient.BaseAddress}api/MoneyFlow/GetNetCashFlow/{userId}/{currency.Id}/{start:O}/{end:O}",
+            "The net-cash-flow response body was null.");
 
     public async Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end)
     {
@@ -46,11 +40,13 @@ public class MoneyFlowHttpClient(HttpClient httpClient)
         return result ?? [];
     }
 
-    public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end)
-    {
-        var result = await httpClient.GetFromJsonAsync<List<TimeSeriesModel>>($"{httpClient.BaseAddress}api/MoneyFlow/GetNetWorthSeries/{userId}/{currency.Id}/{start:O}/{end:O}");
-        return result ?? [];
-    }
+    public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end) =>
+        (await GetNetWorthSummary(userId, currency, start, end)).Series;
+
+    public Task<(List<TimeSeriesModel> Series, List<string> SkippedCurrencies)> GetNetWorthSummary(
+        int userId, Currency currency, DateTime start, DateTime end) =>
+        GetTimeSeriesSummary(
+            $"{httpClient.BaseAddress}api/MoneyFlow/GetNetWorthSeries/{userId}/{currency.Id}/{start:O}/{end:O}");
 
     public async Task<List<TimeSeriesModel>> GetOutflow(int userId, Currency currency, DateTime start, DateTime end)
     {
@@ -85,5 +81,18 @@ public class MoneyFlowHttpClient(HttpClient httpClient)
         var results = await httpClient.GetFromJsonAsync<List<SavingsRate>>($"{httpClient.BaseAddress}api/MoneyFlow/GetSavingsRate?userId={userId}&currencyId={currency.Id}&start={start:O}&end={end:O}");
         if (results is null) throw new JsonException("The savings-rate response body was null.");
         foreach (var rate in results) yield return rate;
+    }
+
+    private async Task<(List<TimeSeriesModel> Series, List<string> SkippedCurrencies)> GetTimeSeriesSummary(
+        string endpoint, string? nullBodyMessage = null)
+    {
+        using var response = await httpClient.GetAsync(endpoint);
+        response.EnsureSuccessStatusCode();
+        var series = await response.Content.ReadFromJsonAsync<List<TimeSeriesModel>>();
+        if (series is null && nullBodyMessage is not null) throw new JsonException(nullBodyMessage);
+        var skipped = response.Headers.TryGetValues(MoneyFlowHeaders.SkippedCurrencies, out var values)
+            ? values.SelectMany(value => value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList()
+            : [];
+        return (series ?? [], skipped);
     }
 }
