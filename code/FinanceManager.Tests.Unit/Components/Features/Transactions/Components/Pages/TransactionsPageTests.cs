@@ -1558,6 +1558,7 @@ public sealed class TransactionsPageTests
         // The browser handles Space and Enter on a native button, including suppressing page scroll.
         var toggle = row.Find("button[aria-expanded]");
         Assert.Equal("button", toggle.GetAttribute("type"));
+        Assert.Empty(toggle.QuerySelectorAll("div, p, button, [tabindex]"));
         Assert.Contains("VWRL", toggle.GetAttribute("aria-label"));
         Assert.Equal("false", toggle.GetAttribute("aria-expanded"));
 

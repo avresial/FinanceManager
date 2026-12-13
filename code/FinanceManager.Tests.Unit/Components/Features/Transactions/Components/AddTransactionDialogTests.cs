@@ -121,6 +121,28 @@ public class AddTransactionDialogTests
     }
 
     [Fact]
+    public async Task DividendDialog_FocusesTheTrapAndAcceptsEscapeWhenLookupsFail()
+    {
+        using var handler = new RecordingHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        await using var context = CreateContext(handler);
+        bool? visible = null;
+
+        var cut = context.Render<DividendPaymentForm>(p => p
+            .Add(x => x.Visible, true)
+            .Add(x => x.VisibleChanged, value => visible = value));
+
+        cut.WaitForAssertion(() => Assert.Contains("Retry", cut.Markup));
+        Assert.Empty(cut.FindComponents<MudNumericField<decimal?>>());
+        var trap = cut.FindComponent<MudFocusTrap>();
+        Assert.False(trap.Instance.Disabled);
+        Assert.Equal(DefaultFocus.Element, trap.Instance.DefaultFocus);
+        cut.WaitForAssertion(() => context.JSInterop.VerifyFocusAsyncInvoke());
+        await cut.Find("[data-testid=dividend-dialog-body]").KeyDownAsync(
+            new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        Assert.False(visible);
+    }
+
+    [Fact]
     public async Task CancelClosesTheDialog()
     {
         await using var context = CreateContext();
