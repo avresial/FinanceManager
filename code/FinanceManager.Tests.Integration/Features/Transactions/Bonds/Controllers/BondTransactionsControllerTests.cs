@@ -101,6 +101,9 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
             await Client.PostAsJsonAsync(_route + "/import", rows, ct),
             await Client.PostAsJsonAsync(_route + "/import/resolve", rows, ct),
             await Client.GetAsync(_route + "/matured-holdings", ct),
+            await Client.GetAsync(_route + "/redemption-candidates", ct),
+            await Client.PostAsJsonAsync(_route + "/1/confirm-full-redemption",
+                new ConfirmBondRedemptionRequest(_bondA, _day, 0.67m, 0.01m, true), ct),
             await Client.GetAsync(_route + "/export?bondDetailsId=11&startDate=2024-01-01&endDate=2024-12-31", ct),
             await Client.GetAsync(_route + "/export/range?bondDetailsId=11", ct),
         };
@@ -138,6 +141,79 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
             new SaveBondEntryRequest(holding.BondDetailsId, holding.MaturityDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), -holding.Units, null), ct);
         response.EnsureSuccessStatusCode();
         Assert.Empty((await Client.GetFromJsonAsync<List<MaturedBondHoldingDto>>(_route + "/matured-holdings", ct))!);
+    }
+
+    [Theory]
+    [InlineData(34, 1, 68)]
+    [InlineData(33, -1, 66)]
+    public async Task RedemptionReview_RequiresConfirmationAndOnlyCorrectsTheOwnersFinalSale(
+        int hundredthsPurchased, int residual, int corrected)
+    {
+        Seed();
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        var units = hundredthsPurchased / 100m;
+        await SeedEntry(_owner, _bondA, _day, units);
+        await SeedEntry(_owner, _bondA, _day, units);
+        var sale = await SeedEntry(_owner, _bondA, _day, -0.67m, "Original sale");
+        var entry = await Db.BondEntries.SingleAsync(e => e.EntryId == sale, ct);
+        entry.Labels.Add(new FinancialLabel { Name = "Keep this label" });
+        await Db.SaveChangesAsync(ct);
+        await SeedEntry(_other, _bondA, _day, 1m);
+        var otherSale = await SeedEntry(_other, _bondA, _day, -0.99m);
+        await SeedEntry(_owner, _bondB, _day, 2m);
+        await SeedEntry(_owner, _bondB, _day, -1m);
+        var report = _route + "/redemption-candidates";
+        var confirm = $"{_route}/{sale}/confirm-full-redemption";
+
+        var proposal = Assert.Single((await Client.GetFromJsonAsync<List<BondRedemptionCandidateDto>>(report, ct))!);
+        Assert.Equal(new BondRedemptionCandidateDto(_bondA, "Bond 11", sale, _day, 0.67m,
+            residual / 100m, corrected / 100m), proposal);
+        var request = new ConfirmBondRedemptionRequest(_bondA, _day, 0.67m, proposal.ResidualUnits, false);
+        using var unconfirmed = await Client.PostAsJsonAsync(confirm, request, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, unconfirmed.StatusCode);
+        request = request with { ConfirmFullRedemption = true };
+        using var mismatch = await Client.PostAsJsonAsync(confirm, request with { SaleUnits = 1m }, ct);
+        Assert.Equal(HttpStatusCode.Conflict, mismatch.StatusCode);
+        using var crossOwner = await Client.PostAsJsonAsync($"{_route}/{otherSale}/confirm-full-redemption",
+            new ConfirmBondRedemptionRequest(_bondA, _day, 0.99m, 0.01m, true), ct);
+        Assert.Equal(HttpStatusCode.Conflict, crossOwner.StatusCode);
+        Assert.Equal(-0.67m, (await Db.BondEntries.AsNoTracking().SingleAsync(e => e.EntryId == sale, ct)).ValueChange);
+
+        using var saved = await Client.PostAsJsonAsync(confirm, request, ct);
+        Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+        using var duplicate = await Client.PostAsJsonAsync(confirm, request, ct);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Empty((await Client.GetFromJsonAsync<List<BondRedemptionCandidateDto>>(report, ct))!);
+        var rows = await Db.BondEntries.AsNoTracking().Include(e => e.Labels).OrderBy(e => e.EntryId).ToListAsync(ct);
+        Assert.Equal([units, units, -corrected / 100m, 1m, -0.99m, 2m, -1m], rows.Select(e => e.ValueChange));
+        Assert.Equal(sale, rows[2].EntryId);
+        Assert.Equal(_day, rows[2].PostingDate);
+        Assert.Equal("Original sale", rows[2].Description);
+        Assert.Equal("Keep this label", Assert.Single(rows[2].Labels).Name);
+    }
+
+    [Fact]
+    public async Task RedemptionReview_DoesNotCorrectAfterAnEarlierPurchaseChangesOrAnotherEntryAppears()
+    {
+        Seed();
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        var purchase = await SeedEntry(_owner, _bondA, _day.AddDays(-1), 0.68m);
+        var sale = await SeedEntry(_owner, _bondA, _day, -0.67m);
+        var confirm = $"{_route}/{sale}/confirm-full-redemption";
+        var request = new ConfirmBondRedemptionRequest(_bondA, _day, 0.67m, 0.01m, true);
+        var first = await Db.BondEntries.SingleAsync(e => e.EntryId == purchase, ct);
+        first.ValueChange = 0.66m;
+        await Db.SaveChangesAsync(ct);
+
+        using var changed = await Client.PostAsJsonAsync(confirm, request, ct);
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+        first.ValueChange = 0.68m;
+        await SeedEntry(_owner, _bondA, _day.AddDays(1), 1m);
+        using var reopened = await Client.PostAsJsonAsync(confirm, request, ct);
+        Assert.Equal(HttpStatusCode.Conflict, reopened.StatusCode);
+        Assert.Equal(-0.67m, (await Db.BondEntries.AsNoTracking().SingleAsync(e => e.EntryId == sale, ct)).ValueChange);
     }
 
     [Fact]

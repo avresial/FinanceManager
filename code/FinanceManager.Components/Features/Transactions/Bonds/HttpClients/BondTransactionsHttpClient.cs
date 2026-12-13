@@ -16,6 +16,25 @@ public class BondTransactionsHttpClient(HttpClient httpClient)
 {
     private string Endpoint => $"{httpClient.BaseAddress}api/transactions/bonds";
 
+    public async Task<IReadOnlyList<BondRedemptionCandidateDto>> GetRedemptionCandidatesAsync(CancellationToken cancellationToken)
+    {
+        using var response = await httpClient.GetAsync($"{Endpoint}/redemption-candidates", cancellationToken);
+        await OwnerTransactionsHttpResponse.EnsureSuccess(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<List<BondRedemptionCandidateDto>>(cancellationToken)
+            ?? throw new InvalidOperationException("The server returned no redemption report.");
+    }
+
+    public async Task<bool> ConfirmFullRedemptionAsync(BondRedemptionCandidateDto sale, CancellationToken cancellationToken)
+    {
+        var request = new ConfirmBondRedemptionRequest(sale.BondDetailsId, sale.PostingDate, sale.SaleUnits,
+            sale.ResidualUnits, ConfirmFullRedemption: true);
+        using var response = await httpClient.PostAsJsonAsync(
+            $"{Endpoint}/{sale.SaleEntryId}/confirm-full-redemption", request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Conflict) return false;
+        await OwnerTransactionsHttpResponse.EnsureSuccess(response, cancellationToken);
+        return true;
+    }
+
     public async Task<IReadOnlyList<MaturedBondHoldingDto>> GetMaturedHoldingsAsync(CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.GetAsync($"{Endpoint}/matured-holdings", cancellationToken);

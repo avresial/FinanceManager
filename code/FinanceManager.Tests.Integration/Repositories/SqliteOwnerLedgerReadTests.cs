@@ -141,6 +141,30 @@ public sealed class SqliteOwnerLedgerReadTests : IDisposable
     }
 
     [Fact]
+    public async Task RedemptionReview_RechecksTheGuestPositionAndClosesOnlyTheReviewedSale()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var redemptions = new BondRedemptionRepository(_context);
+        await AddBond(_guest, 5, _jan1, 0.34m);
+        await AddBond(_guest, 5, _jan1, 0.34m);
+        await AddBond(_guest, 5, _jan1, -0.67m);
+        await AddBond(_owner, 5, _jan1, 1m);
+        await AddBond(_owner, 5, _jan1, -0.99m);
+        _context.ChangeTracker.Clear();
+
+        var current = Assert.Single(await redemptions.GetCandidatesAsync(_guest, ct));
+        Assert.Equal(0.68m, current.CorrectedSaleUnits);
+        Assert.False(await redemptions.TryCorrectAsync(_owner, current, ct));
+        Assert.False(await redemptions.TryCorrectAsync(_guest, current with { ResidualUnits = -0.01m }, ct));
+        Assert.True(await redemptions.TryCorrectAsync(_guest, current, ct));
+        Assert.False(await redemptions.TryCorrectAsync(_guest, current, ct));
+        Assert.Empty(await redemptions.GetCandidatesAsync(_guest, ct));
+        Assert.Equal(0.99m, Assert.Single(await redemptions.GetCandidatesAsync(_owner, ct)).SaleUnits);
+        Assert.Equal(-0.68m, (await _context.BondEntries.AsNoTracking()
+            .SingleAsync(e => e.EntryId == current.SaleEntryId, ct)).ValueChange);
+    }
+
+    [Fact]
     public async Task Bonds_GetPositions_PoolUnitsPerDefinitionWithTheLatestEntryAndPurchaseDates()
     {
         await AddBond(_owner, 5, _jan1, 10, account: 11);

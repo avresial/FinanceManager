@@ -120,6 +120,7 @@ public static class ServiceCollectionExtension
                 .AddScoped<IMarketDataSymbolRepository, MarketDataSymbolRepository>()
                 .AddScoped<ICashTransactionReader, CashTransactionRepository>()
                 .AddScoped<IBondTransactionReader, BondTransactionRepository>()
+                .AddScoped<IBondRedemptionRepository, BondRedemptionRepository>()
                 .AddScoped<IInvestmentTransactionRepository, InvestmentTransactionRepository>()
                 .AddScoped<IDividendPaymentRepository, DividendPaymentRepository>()
                 .AddScoped<IAtomicOperation, EfAtomicOperation>()
