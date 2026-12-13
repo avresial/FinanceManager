@@ -1,6 +1,7 @@
 @page "/Transactions"
 @using FinanceManager.Components.Shared.Helpers
 @using FinanceManager.Components.Features.Portfolio.Components
+@using FinanceManager.Components.Features.Transactions.Bonds.Components
 @using FinanceManager.Components.Features.Transactions.Components
 @using FinanceManager.Components.Features.Transactions.Insights.Components
 @using FinanceManager.Domain.Dashboard.Dtos
@@ -22,6 +23,11 @@
                            CustomDateRange="@_customRange" CustomDateRangeChanged="OnCustomRangeChanged"
                            SearchText="@_search" SearchTextChanged="OnSearchChanged"
                            Currencies="_currencies" Labels="_labels" Filter="_filter" FilterChanged="OnFilterChanged" />
+
+    @if (_userId.HasValue && (_filter.Kinds.Count == 0 || _filter.Kinds.Contains(TransactionKind.Bond)))
+    {
+        <MaturedBondHints @key="_holdingsVersion" OnRedeem="OpenRedemption" />
+    }
 
     @if (_userId is int userId && (_filter.Kinds.Count == 0 || _filter.Kinds.Contains(TransactionKind.Cash)))
     {
@@ -176,7 +182,8 @@
             aria-label="Scroll to top" data-testid="transactions-scroll-to-top" />
 </MudScrollToTop>
 
-<AddTransactionDialog Visible="_addVisible" VisibleChanged="OnAddVisibleChanged" InitialKind="_addKind" OnSaved="OnEntrySavedAsync" />
+<AddTransactionDialog Visible="_addVisible" VisibleChanged="OnAddVisibleChanged" InitialKind="_addKind"
+                      Redemption="_redemption" OnSaved="OnEntrySavedAsync" />
 
 @if (_editingInvestment is not null)
 {

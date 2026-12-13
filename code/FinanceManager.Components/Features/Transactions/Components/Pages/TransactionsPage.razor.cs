@@ -13,6 +13,7 @@ using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Portfolio;
+using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
@@ -99,6 +100,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool _insightsOpen;
 
     private bool _addVisible;
+    private int _holdingsVersion;
+    private MaturedBondHoldingDto? _redemption;
     private AddTransactionKind _addKind = AddTransactionKind.Cash;
 
     /// <summary><c>?search=</c> pre-fills the text search, so a filtered view can be linked to directly.</summary>
@@ -223,7 +226,14 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private void OnTransactionsChanged() => _ = InvokeAsync(ReloadAsync);
 
     // A save or delete can add the first or remove the last transaction of a currency or label, so the filter options reload with the list.
-    private Task ReloadAsync() => _disposed ? Task.CompletedTask : Task.WhenAll(LoadAsync(reset: true), LoadCurrenciesAsync(_userId), LoadLabelsAsync(_userId));
+    private Task ReloadAsync()
+    {
+        if (_disposed) return Task.CompletedTask;
+        // A saved entry may have changed the outstanding units. Discard any old redemption shortcuts immediately.
+        _holdingsVersion++;
+        StateHasChanged();
+        return Task.WhenAll(LoadAsync(reset: true), LoadCurrenciesAsync(_userId), LoadLabelsAsync(_userId));
+    }
 
     private Task OnRangeChanged(string range)
     {
@@ -636,7 +646,15 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     // Opens on the single kind the list is filtered to, else on cash.
     private void OpenAdd()
     {
+        _redemption = null;
         _addKind = _filter.Kinds is [var only] ? ToAddKind(only) : AddTransactionKind.Cash;
+        _addVisible = true;
+    }
+
+    private void OpenRedemption(MaturedBondHoldingDto holding)
+    {
+        _redemption = holding;
+        _addKind = AddTransactionKind.Bond;
         _addVisible = true;
     }
 
@@ -651,6 +669,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private void OnAddVisibleChanged(bool visible)
     {
         _addVisible = visible;
+        if (!visible) _redemption = null;
         if (visible || (Dialog is null && Kind is null)) return;
         // ?dialog=add-entry&kind=… only opens the dialog on arrival; once it closes the link must not reopen it on reload or share.
         var cleaned = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["dialog"] = null, ["kind"] = null });

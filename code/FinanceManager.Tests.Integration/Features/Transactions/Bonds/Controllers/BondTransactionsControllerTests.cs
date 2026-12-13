@@ -100,10 +100,44 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
             await Client.DeleteAsync(_route + "/1", ct),
             await Client.PostAsJsonAsync(_route + "/import", rows, ct),
             await Client.PostAsJsonAsync(_route + "/import/resolve", rows, ct),
+            await Client.GetAsync(_route + "/matured-holdings", ct),
             await Client.GetAsync(_route + "/export?bondDetailsId=11&startDate=2024-01-01&endDate=2024-12-31", ct),
             await Client.GetAsync(_route + "/export/range?bondDetailsId=11", ct),
         };
         Assert.All(responses, x => Assert.Equal(HttpStatusCode.Unauthorized, x.StatusCode));
+    }
+
+    [Fact]
+    public async Task MaturedHoldings_OnlyOffersTheOwnersRemainingUnits_UntilRedemptionIsSaved()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var maturity = new DateOnly(2024, 9, 30);
+        var held = Bond(_bondA);
+        held.EndEmissionDate = new DateOnly(2023, 5, 1);
+        held.CalculationMethods =
+        [
+            new() { Id = 1, DateValue = "2024-09-30", Rate = 0.05m },
+            new() { Id = 2, DateValue = "2024-06-30", Rate = 0.04m },
+        ];
+        var accruing = Bond(_bondB, new Currency(1, "USD", "$"));
+        accruing.EndEmissionDate = held.EndEmissionDate;
+        accruing.CalculationMethods = [new() { Id = 3, DateValue = "9999-12-31", Rate = 0.06m }];
+        Db.Bonds.AddRange(held, accruing);
+        await SeedEntry(_owner, _bondA, _day, 3m);
+        await SeedEntry(_owner, _bondA, _day.AddDays(1), -0.75m);
+        await SeedEntry(_other, _bondA, _day, 9m);
+        await SeedEntry(_owner, _bondB, _day, 1m);
+        Authorize("owner", _owner, UserRole.User);
+
+        var holdings = await Client.GetFromJsonAsync<List<MaturedBondHoldingDto>>(_route + "/matured-holdings", ct);
+
+        var holding = Assert.Single(Assert.IsType<List<MaturedBondHoldingDto>>(holdings));
+        Assert.Equal(new MaturedBondHoldingDto(_bondA, held.Name, 2.25m, maturity), holding);
+        Assert.Equal(4, await Db.BondEntries.CountAsync(ct));
+        using var response = await Client.PostAsJsonAsync(_route,
+            new SaveBondEntryRequest(holding.BondDetailsId, holding.MaturityDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), -holding.Units, null), ct);
+        response.EnsureSuccessStatusCode();
+        Assert.Empty((await Client.GetFromJsonAsync<List<MaturedBondHoldingDto>>(_route + "/matured-holdings", ct))!);
     }
 
     [Fact]

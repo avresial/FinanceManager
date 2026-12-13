@@ -19,7 +19,7 @@
         @switch (_kind)
         {
             case AddTransactionKind.Bond:
-                <AddBondEntry @key="_kind" ActionCompleted="CloseAsync" />
+                <AddBondEntry @key="_kind" Redemption="Redemption" ActionCompleted="CloseAsync" />
                 break;
             case AddTransactionKind.Investment:
                 <InvestmentTransactionFormBody @key="_kind" OnAdded="OnInvestmentAddedAsync" OnSaved="OnEntrySavedAsync" OnCancel="CloseAsync" />

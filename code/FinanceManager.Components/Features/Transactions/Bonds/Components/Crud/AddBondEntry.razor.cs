@@ -38,6 +38,7 @@ public partial class AddBondEntry : ComponentBase
     private List<FinancialLabel> _possibleLabels = [];
     [Parameter] public RenderFragment? CustomButton { get; set; }
     [Parameter] public EventCallback ActionCompleted { get; set; }
+    [Parameter] public MaturedBondHoldingDto? Redemption { get; set; }
 
     [Inject] public required BondTransactionsHttpClient BondTransactionsHttpClient { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
@@ -51,10 +52,18 @@ public partial class AddBondEntry : ComponentBase
     protected override async Task OnInitializedAsync()
     {
         (_postingDate, _time) = PostingTimestamp.LocalNow(DateTimeProvider.UtcNow);
+        // Apply the suggestion once, so a parent render cannot overwrite the user's edits.
+        if (Redemption is MaturedBondHoldingDto holding)
+        {
+            _postingDate = holding.MaturityDate.ToDateTime(TimeOnly.MinValue);
+            ValueChange = -holding.Units;
+        }
         var allLabelsCount = await FinancialLabelHttpClient.GetCount();
         _possibleLabels = (await FinancialLabelHttpClient.Get(0, allLabelsCount)).ToList();
 
         _possibleBonds = await BondDetailsHttpClient.GetAll();
+        if (Redemption is not null)
+            _selectedBond = _possibleBonds.FirstOrDefault(bond => bond.Id == Redemption.BondDetailsId);
     }
     protected override void OnParametersSet()
     {

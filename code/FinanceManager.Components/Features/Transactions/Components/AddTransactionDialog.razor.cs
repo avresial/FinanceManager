@@ -1,5 +1,6 @@
 using FinanceManager.Components.Features.Transactions.Cash.Models;
 using FinanceManager.Components.Features.Transactions.Investments.Services;
+using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
@@ -30,6 +31,7 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
 
     /// <summary>The kind the dialog opens on.</summary>
     [Parameter] public AddTransactionKind InitialKind { get; set; } = AddTransactionKind.Cash;
+    [Parameter] public MaturedBondHoldingDto? Redemption { get; set; }
 
     /// <summary>
     /// Raised after an investment trade or dividend payment is saved. Cash and bond forms announce their saves through
