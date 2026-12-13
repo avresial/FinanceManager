@@ -1,3 +1,5 @@
+using FinanceManager.Application.MoneyFlow.Balances;
+using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Entities;
@@ -7,6 +9,7 @@ using FinanceManager.Domain.Portfolio.Valuation.Services;
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Investments.Dtos;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
+using Microsoft.Extensions.Logging;
 
 namespace FinanceManager.Application.Portfolio.Valuation;
 
@@ -19,7 +22,10 @@ namespace FinanceManager.Application.Portfolio.Valuation;
 internal class InvestmentValuationService(
     IInvestmentTransactionRepository transactionRepository,
     IInvestmentPriceProvider priceProvider,
-    IInvestmentCapitalSeriesService capitalSeries, IPriceQuoteRepository quotes) : IInvestmentValuationService
+    IInvestmentCapitalSeriesService capitalSeries,
+    IPriceQuoteRepository quotes,
+    MoneyFlowRateCache rateCache,
+    ILogger<InvestmentValuationService> logger) : IInvestmentValuationService
 {
     public async Task<IReadOnlyDictionary<long, decimal>> GetUserValueByListingAsync(
         int userId,
@@ -112,8 +118,16 @@ internal class InvestmentValuationService(
         CancellationToken ct = default)
         => (await GetUserValuationSeriesAsync(userId, targetCurrency, start, end, ct)).ToDictionary(p => p.Key, p => p.Value.Value);
 
-    public async Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserValuationSeriesAsync(
-        int userId, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default)
+    public Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserValuationSeriesAsync(
+        int userId, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default) =>
+        GetSeriesAsync(userId, targetCurrency, start, end, useBalanceRates: false, null, ct);
+
+    public Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserBalanceSeriesAsync(
+        int userId, Currency targetCurrency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken ct = default) =>
+        GetSeriesAsync(userId, targetCurrency, start, end, useBalanceRates: true, skippedCurrencies, ct);
+
+    private async Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetSeriesAsync(
+        int userId, Currency targetCurrency, DateTime start, DateTime end, bool useBalanceRates, ISet<string>? skippedCurrencies, CancellationToken ct)
     {
         if (start == default || end == default || end < start) return new Dictionary<DateTime, TimeSeriesModel>();
 
@@ -121,76 +135,76 @@ internal class InvestmentValuationService(
         var endDate = end.Date;
         var inputs = await transactionRepository.GetValuationInputsByUser(
             userId, DateOnly.FromDateTime(startDate), DateOnly.FromDateTime(endDate), ct);
-
-        var opening = inputs.OpeningPositions.ToDictionary(p => p.AssetListingId, p => p.Quantity);
-        var tradesByListing = inputs.InWindowTrades
-            .GroupBy(t => t.AssetListingId)
-            .ToDictionary(g => g.Key, g => g.Select(t => (t.TradeDate, t.SignedQuantity)).ToList());
-
-        // Exclude positions fully closed before the window so they never trigger unneeded price-series fetches.
-        var listingIds = opening.Keys.Union(tradesByListing.Keys)
-            .Where(id => opening.GetValueOrDefault(id) != 0m || tradesByListing.ContainsKey(id))
-            .ToList();
-        if (listingIds.Count == 0) return new Dictionary<DateTime, TimeSeriesModel>();
-
-        var priceSeries = new Dictionary<long, IReadOnlyDictionary<DateTime, decimal>>();
-        foreach (var listingId in listingIds)
-            priceSeries[listingId] = await priceProvider.GetPricePerUnitSeriesAsync(listingId, targetCurrency, start, end, ct);
+        var holdings = inputs.OpeningPositions.Where(p => p.Quantity != 0m).ToDictionary(p => p.AssetListingId, p => p.Quantity);
+        var dailyDeltas = inputs.InWindowTrades.GroupBy(t => (t.AssetListingId, Date: t.TradeDate.ToDateTime(TimeOnly.MinValue)))
+            .ToDictionary(g => g.Key, g => g.Sum(t => t.SignedQuantity));
+        var listings = holdings.Keys.Union(inputs.InWindowTrades.Select(t => t.AssetListingId)).ToList();
+        if (listings.Count == 0) return new Dictionary<DateTime, TimeSeriesModel>();
 
         var days = (endDate - startDate).Days + 1;
-        var missing = priceSeries.Where(p => p.Value.Count < days || p.Value.Values.Any(v => v <= 0m)).Select(p => p.Key).ToHashSet();
-        var (costs, firstQuotes) = await GetFallbackCostsAsync(userId, targetCurrency, start, end, missing, capitalInputs: null, ct);
-        return BuildSeries(listingIds, opening, tradesByListing, startDate, endDate, priceSeries, costs, firstQuotes);
-    }
-
-    // Carry each listing's holding forward across days without a trade and value it at that day's price.
-    private static Dictionary<DateTime, TimeSeriesModel> BuildSeries(
-        IReadOnlyList<long> listings,
-        IReadOnlyDictionary<long, decimal> openingByListing,
-        IReadOnlyDictionary<long, List<(DateOnly TradeDate, decimal SignedQuantity)>> tradesByListing,
-        DateTime startDate,
-        DateTime endDate,
-        IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>> priceSeries,
-        IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>> costs,
-        IReadOnlyDictionary<long, DateTimeOffset> firstQuotes)
-    {
-        var result = new Dictionary<DateTime, TimeSeriesModel>();
-
-        var holdings = new Dictionary<long, decimal>();
-        var dailyDeltas = new Dictionary<long, Dictionary<DateTime, decimal>>();
-
-        foreach (var listingId in listings)
+        HashSet<long> missing = [];
+        Dictionary<long, IReadOnlyDictionary<DateTime, PriceQuote>> nativeQuotes = [];
+        Dictionary<long, IReadOnlyDictionary<DateTime, decimal>> prices = [];
+        foreach (var id in listings)
         {
-            holdings[listingId] = openingByListing.GetValueOrDefault(listingId, 0m);
-            dailyDeltas[listingId] = tradesByListing.TryGetValue(listingId, out var trades)
-                ? trades
-                    .GroupBy(t => t.TradeDate.ToDateTime(TimeOnly.MinValue))
-                    .ToDictionary(g => g.Key, g => g.Sum(t => t.SignedQuantity))
-                : [];
+            if (useBalanceRates)
+            {
+                // Portfolio prices may include a USD fallback. Balances need the actual quote currency.
+                var series = await priceProvider.GetNativePriceSeriesAsync(id, start, end, ct);
+                nativeQuotes[id] = series;
+                if (series.Count < days || series.Values.Any(q => q.Price <= 0m)) missing.Add(id);
+            }
+            else
+            {
+                var series = await priceProvider.GetPricePerUnitSeriesAsync(id, targetCurrency, start, end, ct);
+                prices[id] = series;
+                if (series.Count < days || series.Values.Any(v => v <= 0m)) missing.Add(id);
+            }
         }
 
+        var (costs, firstQuotes) = await GetFallbackCostsAsync(userId, targetCurrency, start, end, missing, capitalInputs: null, ct);
+        Dictionary<DateTime, TimeSeriesModel> result = [];
+        List<MoneyFlowAmount> amounts = [];
+        Dictionary<string, Currency> currencies = new(StringComparer.OrdinalIgnoreCase);
         for (var date = startDate; date <= endDate; date = date.AddDays(1))
         {
             decimal dayValue = 0m;
             var isPriced = true;
-            foreach (var listingId in listings)
+            foreach (var id in listings)
             {
-                if (dailyDeltas[listingId].TryGetValue(date, out var delta))
-                    holdings[listingId] += delta;
+                var units = holdings.GetValueOrDefault(id) + dailyDeltas.GetValueOrDefault((id, date));
+                holdings[id] = units;
+                if (units == 0m) continue;
 
-                var holding = holdings[listingId];
-                if (holding == 0m) continue;
+                if (useBalanceRates && nativeQuotes[id].GetValueOrDefault(date) is { Price: > 0m } quote)
+                {
+                    if (!currencies.TryGetValue(quote.Currency, out var source))
+                        currencies[quote.Currency] = source = new Currency(0, quote.Currency, quote.Currency);
+                    amounts.Add(new MoneyFlowAmount(date, units * quote.Price, source));
+                    continue;
+                }
 
-                var price = priceSeries[listingId].GetValueOrDefault(date);
-                if (price > 0m || !HasQuote(firstQuotes, listingId, date))
+                // Cost before the first quote is already in the target currency.
+                var price = useBalanceRates ? 0m : prices[id].GetValueOrDefault(date);
+                if (price > 0m || !HasQuote(firstQuotes, id, date))
                 {
                     isPriced &= price > 0m;
-                    dayValue += Value(holding, price, costs, listingId, date) ?? 0m;
+                    dayValue += Value(units, price, costs, id, date) ?? 0m;
                 }
             }
 
             if (dayValue != 0m || !isPriced || date == endDate)
                 result[date] = new TimeSeriesModel(date, dayValue) { IsPriced = isPriced };
+        }
+
+        if (amounts.Count > 0)
+        {
+            var converted = await MoneyFlowConversion.SumByDayAsync(amounts, targetCurrency, start, end, rateCache, logger, skippedCurrencies);
+            foreach (var (date, value) in converted)
+            {
+                if (result.TryGetValue(date, out var point)) point.Value += value;
+                else result[date] = new TimeSeriesModel(date, value);
+            }
         }
 
         return result;

@@ -16,6 +16,7 @@ public partial class NetWorthTimeSeriesCard
     private bool _hasError;
     private string _currency = "PLN";
     private List<TimeSeriesModel> _series = [];
+    private IReadOnlyList<string> _skippedCurrencies = [];
 
     // The supplied model _series was last built from. The dashboard re-renders for reasons that do
     // not change the data (refresh indicator, other cards); the same instance means nothing to redo.
@@ -47,6 +48,7 @@ public partial class NetWorthTimeSeriesCard
             var supplied = await SettingsService.GetCurrencyAsync();
             if (!_gate.IsCurrent(version)) return;
             _currency = supplied.ShortName;
+            _skippedCurrencies = model.SkippedCurrencies;
             if (ReferenceEquals(model, _appliedModel)) return;
             _series = [.. model.Series.OrderBy(x => x.DateTime)];
             _hasError = false;
@@ -77,17 +79,17 @@ public partial class NetWorthTimeSeriesCard
             _hasError = false;
             var result = await Coordinator.RunAsync(new SnapshotRefreshRequest<NetWorthTimeSeriesSnapshot, TimeSeriesCardModel>
             {
-                Key = $"networth-timeseries:{user.UserId}:{currency.Id}",
+                Key = $"networth-timeseries:v2:{user.UserId}:{currency.Id}",
                 Gate = _gate,
                 ClaimedVersion = version,
                 // The range is metadata: never show old amounts under a different range.
                 ToModel = snapshot => snapshot.UserId == user.UserId && snapshot.CurrencyId == currency.Id
                     && snapshot.StartDate == start && snapshot.EndDate.Date == end.Date
-                    ? new TimeSeriesCardModel(snapshot.Series) : null,
+                    ? new TimeSeriesCardModel(snapshot.Series) { SkippedCurrencies = snapshot.SkippedCurrencies } : null,
                 FetchAsync = async () =>
                 {
-                    var netWorth = await MoneyFlowHttpClient.GetNetWorthSeries(user.UserId, currency, start, end);
-                    return new TimeSeriesCardModel([.. netWorth.OrderBy(x => x.DateTime)]);
+                    var (netWorth, skipped) = await MoneyFlowHttpClient.GetNetWorthSummary(user.UserId, currency, start, end);
+                    return new TimeSeriesCardModel([.. netWorth.OrderBy(x => x.DateTime)]) { SkippedCurrencies = skipped };
                 },
                 ToSnapshot = model => new NetWorthTimeSeriesSnapshot
                 {
@@ -96,11 +98,13 @@ public partial class NetWorthTimeSeriesCard
                     StartDate = start,
                     EndDate = end,
                     Series = [.. model.Series],
+                    SkippedCurrencies = [.. model.SkippedCurrencies],
                 },
                 OnSnapshotPainted = ShowData,
                 OnSnapshotMissing = () =>
                 {
                     _series = [];
+                    _skippedCurrencies = [];
                     _isLoading = true;
                     StateHasChanged();
                     return Task.CompletedTask;
@@ -123,6 +127,7 @@ public partial class NetWorthTimeSeriesCard
 
     private Task ShowData(TimeSeriesCardModel model)
     {
+        _skippedCurrencies = model.SkippedCurrencies;
         _series = [.. model.Series];
         _isLoading = false;
         StateHasChanged();

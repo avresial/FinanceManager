@@ -14,6 +14,7 @@ public partial class ClosingBalanceOverviewCard
     private readonly RefreshVersionGate _gate = new();
     private string _currency = "PLN";
     private List<TimeSeriesModel> _series = [];
+    private IReadOnlyList<string> _skippedCurrencies = [];
     private bool _isLoading = true;
     private bool _hasError;
 
@@ -43,6 +44,7 @@ public partial class ClosingBalanceOverviewCard
             var supplied = await SettingsService.GetCurrencyAsync();
             if (!_gate.IsCurrent(version)) return;
             _currency = supplied.ShortName;
+            _skippedCurrencies = model.SkippedCurrencies;
             _series = ToRenderedSeries(model.Series);
             _hasError = false;
             _isLoading = false;
@@ -76,17 +78,20 @@ public partial class ClosingBalanceOverviewCard
             };
             var result = await Coordinator.RunAsync(new SnapshotRefreshRequest<ClosingBalanceSnapshot, TimeSeriesCardModel>
             {
-                Key = $"closing-balance:{user.UserId}:{currency.Id}",
+                Key = $"closing-balance:v2:{user.UserId}:{currency.Id}",
                 Gate = _gate,
                 ClaimedVersion = version,
                 // The range is metadata: never show old amounts under a different range.
                 ToModel = snapshot => snapshot.UserId == user.UserId && snapshot.CurrencyId == currency.Id
                     && snapshot.StartDate == start && snapshot.EndDate.Date == end.Date
-                    ? new TimeSeriesCardModel(snapshot.Series) : null,
+                    ? new TimeSeriesCardModel(snapshot.Series) { SkippedCurrencies = snapshot.SkippedCurrencies } : null,
                 FetchAsync = async () =>
                 {
                     var fresh = await DashboardOverviewCardsCacheService.GetFreshAsync(context);
-                    return new TimeSeriesCardModel(ToRenderedSeries(fresh.ClosingBalanceSeries));
+                    return new TimeSeriesCardModel(ToRenderedSeries(fresh.ClosingBalanceSeries))
+                    {
+                        SkippedCurrencies = fresh.ClosingBalanceSkippedCurrencies,
+                    };
                 },
                 ToSnapshot = model => new ClosingBalanceSnapshot
                 {
@@ -95,11 +100,13 @@ public partial class ClosingBalanceOverviewCard
                     StartDate = start,
                     EndDate = end,
                     Series = [.. model.Series],
+                    SkippedCurrencies = [.. model.SkippedCurrencies],
                 },
                 OnSnapshotPainted = ShowData,
                 OnSnapshotMissing = () =>
                 {
                     _series = [];
+                    _skippedCurrencies = [];
                     _isLoading = true;
                     StateHasChanged();
                     return Task.CompletedTask;
@@ -122,6 +129,7 @@ public partial class ClosingBalanceOverviewCard
 
     private Task ShowData(TimeSeriesCardModel model)
     {
+        _skippedCurrencies = model.SkippedCurrencies;
         _series = ToRenderedSeries(model.Series);
         _isLoading = false;
         StateHasChanged();

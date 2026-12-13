@@ -1,30 +1,38 @@
 using FinanceManager.Application.Dashboard;
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Shared;
+using Microsoft.Extensions.Logging;
 
 namespace FinanceManager.Application.MoneyFlow.NetWorth;
 
 /// <summary>
-/// Net worth of the owner's pooled transactions: cash per currency (native sum, as before), bonds per definition and
+/// Net worth of the owner's pooled transactions: cash and bonds converted at each valuation date and
 /// investments per listing, whether or not an entry is linked to an account.
 /// </summary>
 public class NetWorthService(
     ICashTransactionReader cashTransactionReader,
     IBondTransactionReader bondTransactionReader,
     BondDashboardContext bondDashboardContext,
-    IInvestmentValuationService investmentValuationService) : INetWorthService
+    IInvestmentValuationService investmentValuationService,
+    ICurrencyRepository currencyRepository,
+    MoneyFlowRateCache rateCache,
+    ILogger<NetWorthService> logger) : INetWorthService
 {
     public async Task<decimal?> GetNetWorth(int userId, Currency currency, DateTime date)
     {
         date = DashboardReadCutoff.Clamp(date, DateTime.UtcNow);
 
-        var cash = (await cashTransactionReader.GetPositions(userId, date)).Sum(p => p.Value);
+        var cash = await cashTransactionReader.GetPositions(userId, date);
+        var currencies = await HeldBalanceAmounts.ResolveCurrenciesAsync(
+            cash.Where(p => p.Value != 0m).Select(p => p.PartitionId), currencyRepository, logger);
 
         // Only the definitions the held bonds actually reference are loaded (detached, no-tracking),
         // and prices memoize in the request-scoped context so the dashboard's other bond paths reuse them.
@@ -32,17 +40,20 @@ public class NetWorthService(
         await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, bondPositions);
         var priceDate = DateOnly.FromDateTime(date);
         var bondValuation = new PooledBondValuation(bondDashboardContext, priceDate);
-        var bonds = bondPositions.Sum(p => bondValuation.ValueOn(p, priceDate));
+        List<MoneyFlowAmount> amounts = [];
+        HeldBalanceAmounts.AddCash(amounts, date, cash, currencies);
+        HeldBalanceAmounts.AddBonds(amounts, date, bondPositions, bondDashboardContext, bondValuation);
+        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, date, date, rateCache, logger);
 
-        var investments = (await investmentValuationService.GetUserValueByListingAsync(userId, currency, date)).Values.Sum();
+        var investments = await investmentValuationService.GetUserBalanceSeriesAsync(userId, currency, date.Date, date.Date);
 
-        return Math.Round(cash + bonds + investments, 2);
+        return Math.Round(converted.GetValueOrDefault(date.Date) + (investments.GetValueOrDefault(date.Date)?.Value ?? 0m), 2);
     }
 
     public async Task<Dictionary<DateTime, decimal>> GetNetWorth(int userId, Currency currency, DateTime start, DateTime end) =>
         (await GetNetWorthSeries(userId, currency, start, end)).ToDictionary(p => p.DateTime, p => p.Value);
 
-    public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end)
+    public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null)
     {
         if (start == new DateTime()) return [];
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
@@ -53,23 +64,29 @@ public class NetWorthService(
 
         // One batched call prices each distinct listing once across all of the owner's trades,
         // rather than a per-day round-trip on the shared AppDbContext (which EF Core cannot service concurrently anyway).
-        var investmentValues = await investmentValuationService.GetUserValuationSeriesAsync(userId, currency, start.Date, end.Date);
+        var investmentValues = await investmentValuationService.GetUserBalanceSeriesAsync(userId, currency, start.Date, end.Date, skippedCurrencies);
 
         // Each distinct bond (anchor, units) combination is accrued once through the range end and read per day.
         var bondValuation = new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end));
 
-        List<TimeSeriesModel> result = [];
+        var currencies = await HeldBalanceAmounts.ResolveCurrenciesAsync(cashWalk.PartitionIds, currencyRepository, logger);
+        List<MoneyFlowAmount> amounts = [];
+        List<DateTime> days = [];
+        // Keep the walk-back instant for the ledger cutoff. Exchange rates and chart keys use calendar days.
         for (var instant = end; instant >= start; instant = instant.AddDays(-1))
         {
-            var priceDate = DateOnly.FromDateTime(instant);
-            var investments = investmentValues.GetValueOrDefault(instant.Date);
-            var dailyTotal = cashWalk.At(instant).Sum(p => p.Value)
-                + bondWalk.At(instant).Sum(p => bondValuation.ValueOn(p, priceDate))
-                + (investments?.Value ?? 0m);
+            days.Add(instant.Date);
+            HeldBalanceAmounts.AddCash(amounts, instant, cashWalk.At(instant), currencies);
+            HeldBalanceAmounts.AddBonds(amounts, instant, bondWalk.At(instant), bondDashboardContext, bondValuation);
+        }
 
-            // Valued at the walk-back instant (so today includes today's entries) but keyed by
-            // calendar day, so the series shares the day grid of the other dashboard series.
-            result.Add(new TimeSeriesModel(instant.Date, Math.Round(dailyTotal, 2)) { IsPriced = investments?.IsPriced ?? true });
+        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, start, end, rateCache, logger, skippedCurrencies);
+        List<TimeSeriesModel> result = [];
+        foreach (var day in days)
+        {
+            var investments = investmentValues.GetValueOrDefault(day);
+            var total = converted.GetValueOrDefault(day) + (investments?.Value ?? 0m);
+            result.Add(new TimeSeriesModel(day, Math.Round(total, 2)) { IsPriced = investments?.IsPriced ?? true });
         }
         return result;
     }

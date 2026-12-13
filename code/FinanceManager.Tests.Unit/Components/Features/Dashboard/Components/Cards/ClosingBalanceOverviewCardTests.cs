@@ -5,6 +5,7 @@ using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Shared.Components.Charts;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
@@ -23,7 +24,7 @@ public class ClosingBalanceOverviewCardTests
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
     private static readonly DateTime _start = new(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime _end = _start.AddDays(30).AddHours(12);
-    private static readonly string _key = $"closing-balance:1:{DefaultCurrency.PLN.Id}";
+    private static readonly string _key = $"closing-balance:v2:1:{DefaultCurrency.PLN.Id}";
     private readonly Mock<ISnapshotService> _snapshots = new();
 
     [Fact]
@@ -57,6 +58,35 @@ public class ClosingBalanceOverviewCardTests
         handler.Complete(0, Points(10));
         await Drain(cut);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<ClosingBalanceSnapshot>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SkippedCurrencies_RepaintAndPersistEvenWhenTheNumbersDoNotChange()
+    {
+        Stored(10, "EUR");
+        var handler = new ClosingBalanceHandler();
+        using var context = Context(handler);
+        var cut = Render(context);
+        cut.WaitForAssertion(() => Assert.Equal(["EUR"], Skipped(cut)), _timeout);
+        handler.Complete(0, Points(10), "GBP, USD");
+        cut.WaitForAssertion(() => Assert.Equal(["GBP", "USD"], Skipped(cut)), _timeout);
+        cut.WaitForAssertion(() => _snapshots.Verify(x => x.SetAsync(_key, It.Is<ClosingBalanceSnapshot>(
+            s => s.SkippedCurrencies.SequenceEqual(new[] { "GBP", "USD" }))), Times.Once), _timeout);
+        await Drain(cut);
+    }
+
+    [Fact]
+    public async Task RefreshWithAllCurrenciesPriced_ClearsTheSnapshotWarning()
+    {
+        Stored(10, "USD");
+        var handler = new ClosingBalanceHandler();
+        using var context = Context(handler);
+        var cut = Render(context);
+        cut.WaitForAssertion(() => Assert.Equal(["USD"], Skipped(cut)), _timeout);
+        handler.Complete(0, Points(10));
+        cut.WaitForAssertion(() => Assert.Empty(Skipped(cut)), _timeout);
+        await Drain(cut);
+        _snapshots.Verify(x => x.SetAsync(_key, It.Is<ClosingBalanceSnapshot>(s => s.SkippedCurrencies.Count == 0)), Times.Once);
     }
 
     [Fact]
@@ -186,7 +216,8 @@ public class ClosingBalanceOverviewCardTests
         using var context = Context(handler);
         var cut = context.Render<ClosingBalanceOverviewCard>(p => p
             .Add(x => x.StartDateTime, _start).Add(x => x.EndDateTime, _end)
-            .Add(x => x.Model, new TimeSeriesCardModel(Points(7))));
+            .Add(x => x.Model, new TimeSeriesCardModel(Points(7)) { SkippedCurrencies = ["USD"] }));
+        Assert.Equal(["USD"], Skipped(cut));
         cut.WaitForAssertion(() => Assert.Equal(7, View(cut).Data.Single().Value), _timeout);
         await Drain(cut);
         Assert.Equal(0, handler.Count);
@@ -245,12 +276,15 @@ public class ClosingBalanceOverviewCardTests
         using var context = Context(handler);
         var cut = Render(context);
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Count), _timeout);
-        _snapshots.Verify(x => x.GetAsync<ClosingBalanceSnapshot>($"closing-balance:1:{DefaultCurrency.PLN.Id}"), Times.Once);
+        _snapshots.Verify(x => x.GetAsync<ClosingBalanceSnapshot>($"closing-balance:v2:1:{DefaultCurrency.PLN.Id}"), Times.Once);
         handler.Complete(0, Points(1));
         await Drain(cut);
     }
 
-    private void Stored(decimal value) =>
+    private static IReadOnlyList<string> Skipped(IRenderedComponent<ClosingBalanceOverviewCard> cut) =>
+        cut.FindComponent<Bunit.TestDoubles.Stub<TimeSeriesValueCard>>().Instance.Parameters.Get(x => x.SkippedCurrencies);
+
+    private void Stored(decimal value, params string[] skipped) =>
         _snapshots.Setup(x => x.GetAsync<ClosingBalanceSnapshot>(_key)).ReturnsAsync(new ClosingBalanceSnapshot
         {
             UserId = 1,
@@ -258,6 +292,7 @@ public class ClosingBalanceOverviewCardTests
             StartDate = _start,
             EndDate = _end.AddMinutes(-1),
             Series = Points(value),
+            SkippedCurrencies = [.. skipped],
             FetchedAtUtc = _start.AddYears(-1),
         });
 
@@ -299,8 +334,12 @@ public class ClosingBalanceOverviewCardTests
         private readonly List<TaskCompletionSource<HttpResponseMessage>> _responses = [];
         public int Count => _responses.Count;
 
-        public void Complete(int index, List<TimeSeriesModel>? points) =>
-            _responses[index].SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(points) });
+        public void Complete(int index, List<TimeSeriesModel>? points, string? skipped = null)
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(points) };
+            if (skipped is not null) response.Headers.Add(MoneyFlowHeaders.SkippedCurrencies, skipped);
+            _responses[index].SetResult(response);
+        }
 
         public void Fail(int index) => _responses[index].SetResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
 

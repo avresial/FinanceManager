@@ -143,10 +143,10 @@ public class DashboardLongHeldBondParityTests(OptionsProvider optionsProvider) :
             return (await GetNetWorthSeries(userId, currency, start, end)).ToDictionary(p => p.DateTime, p => p.Value);
         }
 
-        public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end)
+        public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null)
         {
             owner._rangeCalls++;
-            if (!owner._pointPricing) return await inner.GetNetWorthSeries(userId, currency, start, end);
+            if (!owner._pointPricing) return await inner.GetNetWorthSeries(userId, currency, start, end, skippedCurrencies);
             var result = new List<TimeSeriesModel>();
             for (var date = end; date >= start; date = date.AddDays(-1))
                 result.Add(new(date.Date, (await inner.GetNetWorth(userId, currency, date))!.Value)); // Keyed by day like the range path.

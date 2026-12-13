@@ -11,6 +11,7 @@ public sealed class DashboardOverviewCardsCacheSnapshot
     public List<TimeSeriesModel> NetCashFlowSeries { get; set; } = [];
     public List<string> NetCashFlowSkippedCurrencies { get; set; } = [];
     public List<TimeSeriesModel> ClosingBalanceSeries { get; set; } = [];
+    public List<string> ClosingBalanceSkippedCurrencies { get; set; } = [];
 }
 
 public sealed class DashboardOverviewCardsRefreshContext

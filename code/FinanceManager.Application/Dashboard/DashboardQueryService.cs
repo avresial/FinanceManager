@@ -40,9 +40,11 @@ public class DashboardQueryService(
             StartDate = overview.StartDate,
             EndDate = overview.EndDate,
             NetWorthSeries = overview.NetWorthSeries,
+            NetWorthSkippedCurrencies = overview.NetWorthSkippedCurrencies,
             NetCashFlowSeries = overview.NetCashFlowSeries,
             NetCashFlowSkippedCurrencies = overview.NetCashFlowSkippedCurrencies,
             ClosingBalanceSeries = overview.ClosingBalanceSeries,
+            ClosingBalanceSkippedCurrencies = overview.ClosingBalanceSkippedCurrencies,
             LiabilitiesPerType = overview.LiabilitiesPerType,
             LiabilitiesPerPosition = overview.LiabilitiesPerPosition,
             LabelsValue = overview.LabelsValue,
@@ -58,10 +60,12 @@ public class DashboardQueryService(
         var currency = await currencyRepository.GetCurrency(currencyId, cancellationToken);
         if (currency is null) return null;
 
-        var netWorth = await netWorthService.GetNetWorthSeries(userId, currency, start, end);
+        HashSet<string> skippedNetWorth = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> skippedClosingBalance = new(StringComparer.OrdinalIgnoreCase);
+        var netWorth = await netWorthService.GetNetWorthSeries(userId, currency, start, end, skippedNetWorth);
         HashSet<string> skippedCurrencies = new(StringComparer.OrdinalIgnoreCase);
         var netCashFlow = await balanceService.GetNetCashFlow(userId, currency, start, end, skippedCurrencies);
-        var closingBalance = await balanceService.GetClosingBalance(userId, currency, start, end);
+        var closingBalance = await balanceService.GetClosingBalance(userId, currency, start, end, skippedClosingBalance);
         var liabilitiesPerType = await liabilitiesService.GetEndLiabilitiesPerType(userId, start, end).ToListAsync(cancellationToken);
         var liabilitiesPerPosition = await liabilitiesService.GetEndLiabilitiesPerPosition(userId, start, end).ToListAsync(cancellationToken);
         var labelsValue = await labelsValueService.GetLabelsValue(userId, start, end);
@@ -75,9 +79,11 @@ public class DashboardQueryService(
             StartDate = start,
             EndDate = end,
             NetWorthSeries = [.. netWorth.OrderBy(x => x.DateTime)],
+            NetWorthSkippedCurrencies = [.. skippedNetWorth.Order(StringComparer.OrdinalIgnoreCase)],
             NetCashFlowSeries = netCashFlow,
             NetCashFlowSkippedCurrencies = [.. skippedCurrencies.Order(StringComparer.OrdinalIgnoreCase)],
             ClosingBalanceSeries = closingBalance,
+            ClosingBalanceSkippedCurrencies = [.. skippedClosingBalance.Order(StringComparer.OrdinalIgnoreCase)],
             LiabilitiesPerType = liabilitiesPerType,
             LiabilitiesPerPosition = liabilitiesPerPosition,
             LabelsValue = labelsValue,

@@ -43,10 +43,11 @@ public class DashboardOverviewCardsCacheService(MoneyFlowHttpClient moneyFlowHtt
         // Only the id crosses the wire, so the requested currency can be rebuilt from the context.
         var currency = new Currency { Id = refreshContext.CurrencyId };
         var netCashFlowTask = moneyFlowHttpClient.GetNetCashFlowSummary(refreshContext.UserId, currency, startDate, endDate);
-        var closingBalanceTask = moneyFlowHttpClient.GetClosingBalance(refreshContext.UserId, currency, startDate, endDate);
+        var closingBalanceTask = moneyFlowHttpClient.GetClosingBalanceSummary(refreshContext.UserId, currency, startDate, endDate);
 
         await Task.WhenAll(netCashFlowTask, closingBalanceTask);
         var (netCashFlow, skippedCurrencies) = await netCashFlowTask;
+        var (closingBalance, skippedBalances) = await closingBalanceTask;
 
         var snapshot = new DashboardOverviewCardsCacheSnapshot
         {
@@ -56,7 +57,8 @@ public class DashboardOverviewCardsCacheService(MoneyFlowHttpClient moneyFlowHtt
             EndDateTime = endDate,
             NetCashFlowSeries = netCashFlow,
             NetCashFlowSkippedCurrencies = skippedCurrencies,
-            ClosingBalanceSeries = [.. (await closingBalanceTask)],
+            ClosingBalanceSeries = closingBalance,
+            ClosingBalanceSkippedCurrencies = skippedBalances,
         };
 
         return snapshot;

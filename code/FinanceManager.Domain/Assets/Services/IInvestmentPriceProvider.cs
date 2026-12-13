@@ -1,3 +1,4 @@
+using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
 
 namespace FinanceManager.Domain.Assets.Services;
@@ -46,6 +47,10 @@ public interface IInvestmentPriceProvider
         DateTime start,
         DateTime end,
         CancellationToken ct = default);
+
+    /// <summary>Latest available quote for each day, carried forward in its stored currency without FX fallback.</summary>
+    Task<IReadOnlyDictionary<DateTime, PriceQuote>> GetNativePriceSeriesAsync(
+        long assetListingId, DateTime start, DateTime end, CancellationToken ct = default);
 
     /// <summary>
     /// Ensure stored end-of-day quotes exist for <paramref name="assetListingId"/> over

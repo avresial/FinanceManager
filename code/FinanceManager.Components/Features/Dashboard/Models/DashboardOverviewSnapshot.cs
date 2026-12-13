@@ -16,9 +16,11 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
     public DateTime EndDate { get; set; }
 
     public List<TimeSeriesModel> NetWorthSeries { get; set; } = [];
+    public List<string> NetWorthSkippedCurrencies { get; set; } = [];
     public List<TimeSeriesModel> NetCashFlowSeries { get; set; } = [];
     public List<string> NetCashFlowSkippedCurrencies { get; set; } = [];
     public List<TimeSeriesModel> ClosingBalanceSeries { get; set; } = [];
+    public List<string> ClosingBalanceSkippedCurrencies { get; set; } = [];
     public List<NameValueResult> LiabilitiesPerType { get; set; } = [];
     public List<NameValueResult> LiabilitiesPerPosition { get; set; } = [];
     public List<NameValueResult> LabelsValue { get; set; } = [];
@@ -34,9 +36,11 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
         StartDate = dto.StartDate,
         EndDate = dto.EndDate,
         NetWorthSeries = dto.NetWorthSeries,
+        NetWorthSkippedCurrencies = dto.NetWorthSkippedCurrencies,
         NetCashFlowSeries = dto.NetCashFlowSeries,
         NetCashFlowSkippedCurrencies = dto.NetCashFlowSkippedCurrencies,
         ClosingBalanceSeries = dto.ClosingBalanceSeries,
+        ClosingBalanceSkippedCurrencies = dto.ClosingBalanceSkippedCurrencies,
         LiabilitiesPerType = dto.LiabilitiesPerType,
         LiabilitiesPerPosition = dto.LiabilitiesPerPosition,
         LabelsValue = dto.LabelsValue,
@@ -52,9 +56,11 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
         StartDate = StartDate,
         EndDate = EndDate,
         NetWorthSeries = NetWorthSeries,
+        NetWorthSkippedCurrencies = NetWorthSkippedCurrencies,
         NetCashFlowSeries = NetCashFlowSeries,
         NetCashFlowSkippedCurrencies = NetCashFlowSkippedCurrencies,
         ClosingBalanceSeries = ClosingBalanceSeries,
+        ClosingBalanceSkippedCurrencies = ClosingBalanceSkippedCurrencies,
         LiabilitiesPerType = LiabilitiesPerType,
         LiabilitiesPerPosition = LiabilitiesPerPosition,
         LabelsValue = LabelsValue,

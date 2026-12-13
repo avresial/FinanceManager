@@ -93,13 +93,13 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
         var second = await Read(dateOnlyFirst ? intraday : dateOnly);
         var overview = dateOnlyFirst ? first : second;
         var exact = dateOnlyFirst ? second : first;
-        Assert.Equal(700m, exact.NetWorthSeries[^1].Value);
-        Assert.Equal(900m, (await Read(dateOnly)).NetWorthSeries[^1].Value);
+        Assert.Equal(1000m - 300m * _eurToPlnRate, exact.NetWorthSeries[^1].Value);
+        Assert.Equal(1250m - 350m * _eurToPlnRate, (await Read(dateOnly)).NetWorthSeries[^1].Value);
 
         // An ISO timestamp at the day's last tick (in any offset) means the same range as the bare date.
         var endOfDayInOffset = new DateTimeOffset(end).ToOffset(TimeSpan.FromHours(2)).ToString("O");
         var endOfDay = await Read((start.ToString("O"), endOfDayInOffset));
-        Assert.Equal(900m, endOfDay.NetWorthSeries[^1].Value);
+        Assert.Equal(1250m - 350m * _eurToPlnRate, endOfDay.NetWorthSeries[^1].Value);
         Assert.Equal(-50m, Assert.Single(endOfDay.LabelsValue, row => row.Name == label.Name).Value);
 
         // The date-only response is labelled with the UTC midnight start and the inclusive last-tick end.
@@ -108,8 +108,8 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
 
         // Today's point holds the later-today entries (1250 cash, -350 loan); tomorrow's 8000 is excluded.
         Assert.Equal(today, overview.NetWorthSeries[^1].DateTime.Date);
-        Assert.Equal(900m, overview.NetWorthSeries[^1].Value);
-        Assert.Equal(900m, overview.ClosingBalanceSeries[^1].Value);
+        Assert.Equal(1250m - 350m * _eurToPlnRate, overview.NetWorthSeries[^1].Value);
+        Assert.Equal(1250m - 350m * _eurToPlnRate, overview.ClosingBalanceSeries[^1].Value);
         Assert.Equal(1250m - 350m * _eurToPlnRate, overview.NetCashFlowSeries.Sum(point => point.Value));
         var liability = Assert.Single(overview.LiabilitiesPerPosition);
         Assert.Equal(("EUR", -350m), (liability.Name, liability.Value));

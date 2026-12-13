@@ -2,6 +2,8 @@ using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Currencies.Services;
+using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Labels.Entities;
@@ -23,6 +25,7 @@ namespace FinanceManager.Tests.Integration.Features.MoneyFlow.Controllers;
 [Trait("Category", "Integration")]
 public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : ControllerTests(optionsProvider), IDisposable
 {
+    private readonly Mock<ICurrencyExchangeService> _exchange = new();
     private TestDatabase _testDatabase = null!;
     private DateTime _nowUtc;
     private int _valueChange = 10;
@@ -50,6 +53,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
 #pragma warning restore CS0854
 
         services.AddSingleton(currencyRepoMock.Object);
+        services.AddSingleton(_exchange.Object);
     }
 
     private static BondDetails CreateBondDetails(int id, DateTime nowUtc, decimal unitValue = 1m)
@@ -96,7 +100,56 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
 
     private async Task<Dictionary<DateTime, decimal>> GetNetWorthRange(DateTime start, DateTime end) =>
         (await Client.GetFromJsonAsync<Dictionary<DateTime, decimal>>(
-            $"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.USD.Id}/{start:O}/{end:O}", TestContext.Current.CancellationToken))!;
+            $"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{start:O}/{end:O}", TestContext.Current.CancellationToken))!;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DashboardAndStandaloneCards_RevalueOpeningCashAndAccruedBonds_AndReportOnlySkippedHoldings(bool hasRate)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var start = new DateTime(2024, 6, 3, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        var opening = start.AddDays(-1);
+        var bond = CreateBondDetails(7, start, unitValue: 100m);
+        bond.Currency = DefaultCurrency.USD;
+        _testDatabase.Context.Bonds.Add(bond);
+        _testDatabase.Context.CurrencyEntries.AddRange(
+            new CashEntry(1, opening, 100m) { UserId = 1, CurrencyId = DefaultCurrency.PLN.Id },
+            new CashEntry(2, opening, 10m) { UserId = 1, CurrencyId = DefaultCurrency.USD.Id },
+            new CashEntry(3, opening, 999m) { UserId = 2, CurrencyId = DefaultCurrency.USD.Id });
+        _testDatabase.Context.BondEntries.Add(new BondEntry(1, opening, 1m, bond.Id) { UserId = 1 });
+        await _testDatabase.Context.SaveChangesAsync(ct);
+        Authorize("TestUser", 1, UserRole.User);
+        List<(DateTime Date, decimal? Value)> rates = hasRate ? [(start, 4m), (end, 5m)] : [];
+        _exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "USD"),
+            It.Is<Currency>(c => c.ShortName == "PLN"), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync((Currency _, Currency _, DateTime from, DateTime to) =>
+                rates.Where(r => r.Date >= from && r.Date <= to).ToList());
+
+        var overview = await Client.GetFromJsonAsync<DashboardOverviewDto>(
+            $"api/Dashboard/overview?userId=1&currencyId={DefaultCurrency.PLN.Id}&start={start:O}&end={end:O}", ct);
+        // No flows in the window. The bond accrues one cent each day and the rate moves from 4 to 5.
+        decimal[] expected = hasRate ? [540.04m, 650.10m] : [100m, 100m];
+        string[] skipped = hasRate ? [] : ["USD"];
+        Assert.NotNull(overview);
+        Assert.Equal(expected, overview.NetWorthSeries.Select(p => p.Value));
+        Assert.Equal(expected, overview.ClosingBalanceSeries.Select(p => p.Value));
+        Assert.Equal(skipped, overview.NetWorthSkippedCurrencies);
+        Assert.Equal(skipped, overview.ClosingBalanceSkippedCurrencies);
+        Assert.Empty(overview.NetCashFlowSkippedCurrencies);
+        Assert.All(overview.NetCashFlowSeries, p => Assert.Equal(0m, p.Value));
+
+        var client = new MoneyFlowHttpClient(Client);
+        var worth = await client.GetNetWorthSummary(1, DefaultCurrency.PLN, start, end);
+        var closing = await client.GetClosingBalanceSummary(1, DefaultCurrency.PLN, start, end);
+        Assert.Equal(expected, worth.Series.OrderBy(p => p.DateTime).Select(p => p.Value));
+        Assert.Equal(expected, closing.Series.OrderBy(p => p.DateTime).Select(p => p.Value));
+        Assert.Equal(skipped, worth.SkippedCurrencies);
+        Assert.Equal(skipped, closing.SkippedCurrencies);
+        var point = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{end:O}", ct);
+        Assert.Equal(expected[1], point);
+    }
 
     [Fact]
     public async Task GetNetWorth_SingleDate_ReturnsValue()
@@ -104,7 +157,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         await SeedCashEntries();
         Authorize("TestUser", 1, UserRole.User);
 
-        var result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.USD.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
+        var result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal(_value, result);
@@ -168,7 +221,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         Authorize("TestUser", 1, UserRole.User);
         int days = 7;
 
-        var result = await new MoneyFlowHttpClient(Client).GetClosingBalance(1, DefaultCurrency.USD, _nowUtc.AddDays(-days), _nowUtc);
+        var result = await new MoneyFlowHttpClient(Client).GetClosingBalance(1, DefaultCurrency.PLN, _nowUtc.AddDays(-days), _nowUtc);
 
         Assert.NotNull(result);
         Assert.Equal(days + 1, result.Count);
@@ -264,7 +317,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         Authorize("TestUser", 1, UserRole.User);
 
         // Act
-        var result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.USD.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
+        var result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
 
         // Assert - Should aggregate all account types
         Assert.NotNull(result);
@@ -291,11 +344,11 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         // The first request through the test host pays for pipeline and EF query-plan JIT, which on a
         // cold CI runner alone can approach the budget below. Warm it up so the measurement reflects
         // the cost of the query over 500 entries, which is what this test is guarding.
-        await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.USD.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
+        await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
 
         // Act - Measure performance
         var startTime = DateTime.UtcNow;
-        var result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.USD.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
+        var result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
         var duration = DateTime.UtcNow - startTime;
 
         // Assert
@@ -371,15 +424,15 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
 
         // Act - Test at earliest entry date
         var firstDate = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        var resultAtFirst = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.USD.Id}/{firstDate:O}", TestContext.Current.CancellationToken);
+        var resultAtFirst = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{firstDate:O}", TestContext.Current.CancellationToken);
 
         // Act - Test date between entries
         var middleDate = firstDate.AddMonths(6);
-        var resultAtMiddle = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.USD.Id}/{middleDate:O}", TestContext.Current.CancellationToken);
+        var resultAtMiddle = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{middleDate:O}", TestContext.Current.CancellationToken);
 
         // Act - Test at latest entry date
         var lastDate = firstDate.AddYears(1);
-        var resultAtLast = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.USD.Id}/{lastDate:O}", TestContext.Current.CancellationToken);
+        var resultAtLast = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{lastDate:O}", TestContext.Current.CancellationToken);
 
         // Assert
         Assert.NotNull(resultAtFirst);
@@ -415,7 +468,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
 
         var expected = new Dictionary<DateTime, decimal?>();
         for (DateTime date = rangeEnd; date >= rangeStart; date = date.AddDays(-1))
-            expected[date] = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.USD.Id}/{date:O}", TestContext.Current.CancellationToken);
+            expected[date] = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{date:O}", TestContext.Current.CancellationToken);
 
         // Assert - same days, same values
         Assert.NotNull(rangeResult);
@@ -468,11 +521,11 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
 
         // Act - User 1 gets their net worth
         Authorize("User1", 1, UserRole.User);
-        var user1Result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.USD.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
+        var user1Result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
 
         // Act - User 2 gets their net worth
         Authorize("User2", 2, UserRole.User);
-        var user2Result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/2/{DefaultCurrency.USD.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
+        var user2Result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/2/{DefaultCurrency.PLN.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
 
         // Assert - Each user should only see their own data
         Assert.NotNull(user1Result);
@@ -580,12 +633,13 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         await SeedCashAndInvestments(day0);
         Authorize("TestUser", 1, UserRole.User);
 
+        _exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "PLN"),
+            It.Is<Currency>(c => c.ShortName == "USD"), day0, day0.AddDays(2))).ReturnsAsync([(day0, 0.25m)]);
+
         var result = await new MoneyFlowHttpClient(Client).GetClosingBalance(1, DefaultCurrency.USD, day0, day0.AddDays(2));
 
-        // day0: cash 1000, no holdings yet → 1000. day0+1: cash drops to 500 but holdings add 500 → 1000.
-        Assert.Equal(1000m, result.Single(x => x.DateTime == day0).Value);
-        Assert.Equal(1000m, result.Single(x => x.DateTime == day0.AddDays(1)).Value);
-        Assert.Equal(1000m, result.Single(x => x.DateTime == day0.AddDays(2)).Value);
+        // 1,000 PLN becomes 250 USD. The next day 500 PLN remains alongside 500 USD of holdings.
+        Assert.Equal([250m, 625m, 625m], result.OrderBy(p => p.DateTime).Select(p => p.Value));
     }
 
     [Fact]
@@ -602,12 +656,59 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         var client = new MoneyFlowHttpClient(Client);
 
         var netWorth = await GetNetWorthRange(day0, day0.AddDays(2));
-        var closing = await client.GetClosingBalance(1, DefaultCurrency.USD, day0, day0.AddDays(2));
+        var closing = await client.GetClosingBalance(1, DefaultCurrency.PLN, day0, day0.AddDays(2));
         var net = await client.GetNetCashFlow(1, DefaultCurrency.PLN, day0, day0.AddDays(2));
 
         Assert.Equal([1000m, 1250m, 1250m], netWorth.OrderBy(x => x.Key).Select(x => x.Value));
         Assert.Equal([1000m, 1250m, 1250m], closing.OrderBy(x => x.DateTime).Select(x => x.Value));
         Assert.Equal(1250m, net.Sum(x => x.Value));
+    }
+
+    // #1265: net worth and closing balance must value foreign-currency holdings at the exchange
+    // rate, and report the currency as skipped when no rate is available instead of silently dropping it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Summaries_ConvertForeignHoldings_OrSkipUnpricedCurrency(bool exchangeRateAvailable)
+    {
+        var day0 = new DateTime(2024, 6, 3, 0, 0, 0, DateTimeKind.Utc);
+        await SeedCashAndInvestments(day0);
+        Authorize("TestUser", 1, UserRole.User);
+
+        List<(DateTime Date, decimal? Value)> rates = exchangeRateAvailable ? [(day0, 4m)] : [];
+        _exchange.Setup(x => x.GetExchangeRateAsync(
+            It.Is<Currency>(c => c.ShortName == "USD"),
+            It.Is<Currency>(c => c.ShortName == "PLN"),
+            It.IsAny<DateTime>(),
+            It.IsAny<DateTime>())).ReturnsAsync(rates);
+
+        var client = new MoneyFlowHttpClient(Client);
+        var netWorth = await client.GetNetWorthSummary(1, DefaultCurrency.PLN, day0, day0.AddDays(2));
+        var closing = await client.GetClosingBalanceSummary(1, DefaultCurrency.PLN, day0, day0.AddDays(2));
+
+        // day0: cash 1000 PLN only. day0+1: cash drops to 500 PLN, 500 USD of holdings appear.
+        if (exchangeRateAvailable)
+        {
+            // 500 USD * 4 PLN/USD = 2000, lifting the total to 2500 from day0+1.
+            Assert.Equal([1000m, 2500m, 2500m], netWorth.Series.OrderBy(x => x.DateTime).Select(x => x.Value));
+            Assert.Equal([1000m, 2500m, 2500m], closing.Series.OrderBy(x => x.DateTime).Select(x => x.Value));
+            Assert.Empty(netWorth.SkippedCurrencies);
+            Assert.Empty(closing.SkippedCurrencies);
+        }
+        else
+        {
+            // Without a USD rate the holdings cannot be valued: they drop out and USD is reported skipped.
+            Assert.Equal([1000m, 500m, 500m], netWorth.Series.OrderBy(x => x.DateTime).Select(x => x.Value));
+            Assert.Equal([1000m, 500m, 500m], closing.Series.OrderBy(x => x.DateTime).Select(x => x.Value));
+            Assert.Equal(["USD"], netWorth.SkippedCurrencies);
+            Assert.Equal(["USD"], closing.SkippedCurrencies);
+        }
+
+        // day0 precedes the buy on day0+1, so a 1-day request needs no conversion and never reports USD.
+        var netWorthDay0 = await client.GetNetWorthSummary(1, DefaultCurrency.PLN, day0, day0);
+        var closingDay0 = await client.GetClosingBalanceSummary(1, DefaultCurrency.PLN, day0, day0);
+        Assert.DoesNotContain("USD", netWorthDay0.SkippedCurrencies);
+        Assert.DoesNotContain("USD", closingDay0.SkippedCurrencies);
     }
 
     [Fact]

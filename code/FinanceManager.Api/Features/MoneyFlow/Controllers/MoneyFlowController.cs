@@ -33,7 +33,10 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
     {
         if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
         var currency = await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken);
-        return Ok(await netWorthService.GetNetWorthSeries(userId, currency, start, end));
+        HashSet<string> skipped = new(StringComparer.OrdinalIgnoreCase);
+        var series = await netWorthService.GetNetWorthSeries(userId, currency, start, end, skipped);
+        WriteSkippedCurrencies(skipped);
+        return Ok(series);
     }
 
     [HttpGet("GetInflow/{userId:int}/{currencyId:int}/{start:DateTime}/{end:DateTime}/{step:long?}")]
@@ -65,11 +68,16 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
         var currency = await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken);
         HashSet<string> skippedCurrencies = new(StringComparer.OrdinalIgnoreCase);
         var series = await balanceService.GetNetCashFlow(userId, currency, start, end, skippedCurrencies);
+        WriteSkippedCurrencies(skippedCurrencies);
+        return Ok(series);
+    }
+
+    private void WriteSkippedCurrencies(IEnumerable<string> skippedCurrencies)
+    {
         var codes = skippedCurrencies.Where(code => code.Length > 0 && code.All(c => char.IsAsciiLetterOrDigit(c) || c == '.'))
             .Order(StringComparer.OrdinalIgnoreCase);
         var header = string.Join(", ", codes);
         if (header.Length > 0) Response.Headers[MoneyFlowHeaders.SkippedCurrencies] = header;
-        return Ok(series);
     }
 
     [HttpGet("GetCapital/{userId:int}/{currencyId:int}/{start:DateTime}/{end:DateTime}/{step:long?}")]
@@ -89,7 +97,10 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
         if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
 
         var currency = await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken);
-        return Ok(await balanceService.GetClosingBalance(userId, currency, start, end));
+        HashSet<string> skipped = new(StringComparer.OrdinalIgnoreCase);
+        var series = await balanceService.GetClosingBalance(userId, currency, start, end, skipped);
+        WriteSkippedCurrencies(skipped);
+        return Ok(series);
     }
 
     [HttpGet("GetLabelsValue")]

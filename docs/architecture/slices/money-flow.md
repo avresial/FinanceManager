@@ -35,13 +35,17 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    C["Σ cash per currency<br/>(native amounts)"] --> SUM(("+"))
-    B["Σ bond units × accrued price<br/>(native amounts)"] --> SUM
-    I["Investments valued in the<br/>requested currency (or USD fallback)"] --> SUM
+    C["Cash per currency"] --> FX["Valuation-date FX"]
+    B["Accrued bond lots"] --> FX
+    I["Open shares × native quote"] --> FX
+    FX --> SUM(("+"))
+    P["Before first quote: remaining cost<br/>in requested currency"] --> SUM
     SUM --> NW["Net worth, rounded to 2 dp"]
 ```
 
-Cash and bond sums are added without FX conversion; only the investment part is converted. The per-day series walks the owner ledger once ([OwnerLedgerWalk](owner-ledger.md#read-path-positions-and-daily-series)) and prepares each bond's accrual history once per request.
+Net worth and Closing balance value the owner's cash, accrued bond lots and quoted holdings in the settings currency on each valuation date. The [ledger walk](owner-ledger.md#read-path-positions-and-daily-series) carries balances across days without transactions. [MoneyFlowConversion](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs) shares the request's daily rate series with Net cash flow. Minor units such as GBX convert via their major currency. A holding uses its latest native quote, so a USD fallback from another portfolio view cannot enter a total labelled PLN. Until the first quote, the existing remaining-cost estimate is already in the requested currency.
+
+**Why the change in Closing balance can differ from Net cash flow.** Holding 10 USD at 4 PLN per USD adds 40 PLN to the balance. If the rate moves to 5, the same holding is worth 50 PLN. Closing balance rises by 10 PLN with zero cash flow. Interest and market price movements can also change the balance.
 
 ### Savings rate for one month
 
@@ -101,8 +105,8 @@ flowchart LR
 | Situation | Behaviour |
 | --- | --- |
 | Loan repayments without a recorded disbursement | Cash in that currency can go negative and shows as a liability |
-| Owner holds several cash currencies | Net worth adds them as native numbers; the forecast treats the sum as PLN ([R7](../11-risks-and-technical-debt.md)) |
-| A flow currency has no rate anywhere in the net cash flow range | The calculation omits the affected flows and logs a warning. The dashboard overview returns distinct codes in `NetCashFlowSkippedCurrencies`. The standalone endpoint keeps its JSON array and names omitted currencies in the optional `X-Skipped-Currencies` header. Both card paths snapshot the codes alongside the series and clear the note when rates return. |
+| Owner holds several cash currencies | Net worth and Closing balance convert each balance at the valuation date. The separate forecast still treats the sum as PLN ([R7](../11-risks-and-technical-debt.md)) |
+| A currency has no rate in the selected range | Omit and log affected amounts. The overview identifies the currencies separately in `NetWorthSkippedCurrencies`, `ClosingBalanceSkippedCurrencies` and `NetCashFlowSkippedCurrencies`. A held currency may affect the first two without any flow. Standalone series keep their JSON arrays and carry codes in the optional `X-Skipped-Currencies` header. The cards cache these codes with each series and clear the note when rates return. |
 | No PLN → requested-currency rate for the forecast window | Forecast fails with an explicit error instead of a zero forecast |
 | Outgoing transfer to own savings or a broker | Counted as spending unless labelled with an Investment classification |
 | Labels on bonds or trades | Not used by spending analytics, which are cash-only |

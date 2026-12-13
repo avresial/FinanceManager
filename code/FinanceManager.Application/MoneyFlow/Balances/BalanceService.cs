@@ -20,8 +20,8 @@ public class BalanceService(IEnumerable<IBalanceServiceTyped> typedBalanceServic
     public Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end) =>
         Aggregate(service => service.GetCapital(userId, currency, start, end));
 
-    public Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end) =>
-        Aggregate(service => service.GetClosingBalance(userId, currency, start, end));
+    public Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null) =>
+        Aggregate(service => service.GetClosingBalance(userId, currency, start, end, skippedCurrencies));
 
     private async Task<List<TimeSeriesModel>> Aggregate(Func<IBalanceServiceTyped, Task<List<TimeSeriesModel>>> getter)
     {

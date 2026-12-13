@@ -236,14 +236,17 @@ public partial class Dashboard : ComponentBase
             NetWorthModel = null;
         else if (_overview is null || _overview.UserId != overview.UserId || _overview.CurrencyId != overview.CurrencyId
             || !SameNetWorthSeries(_overview, overview))
-            NetWorthModel = new(overview.NetWorthSeries);
+            NetWorthModel = new(overview.NetWorthSeries) { SkippedCurrencies = overview.NetWorthSkippedCurrencies };
 
         _overview = overview;
         NetCashFlowModel = overview is null ? null : new(overview.NetCashFlowSeries)
         {
             SkippedCurrencies = overview.NetCashFlowSkippedCurrencies,
         };
-        ClosingBalanceModel = overview is null ? null : new(overview.ClosingBalanceSeries);
+        ClosingBalanceModel = overview is null ? null : new(overview.ClosingBalanceSeries)
+        {
+            SkippedCurrencies = overview.ClosingBalanceSkippedCurrencies,
+        };
         LiabilitiesModel = overview is null ? null : new(overview.LiabilitiesPerType, overview.LiabilitiesPerPosition);
         LabelsModel = overview is null ? null : new(overview.LabelsValue);
         AssetsModel = overview is null ? null : new(overview.AssetsPerType, overview.AssetsPerPosition);
@@ -252,6 +255,7 @@ public partial class Dashboard : ComponentBase
 
     private static bool SameNetWorthSeries(DashboardOverviewDto previous, DashboardOverviewDto current)
     {
+        if (!previous.NetWorthSkippedCurrencies.SequenceEqual(current.NetWorthSkippedCurrencies)) return false;
         var left = previous.NetWorthSeries;
         var right = current.NetWorthSeries;
         if (left.Count != right.Count) return false;
@@ -266,6 +270,6 @@ public partial class Dashboard : ComponentBase
     // Per-user key with no date component, so a single snapshot per user is overwritten each save.
     // The key is currency-scoped so a snapshot saved before a preferred-currency change is never
     // painted with the new currency's labels.
-    private static string BuildSnapshotKey(int userId, int currencyId) => $"dashboard-overview:v3:{userId}:{currencyId}";
+    private static string BuildSnapshotKey(int userId, int currencyId) => $"dashboard-overview:v4:{userId}:{currencyId}";
 
 }
