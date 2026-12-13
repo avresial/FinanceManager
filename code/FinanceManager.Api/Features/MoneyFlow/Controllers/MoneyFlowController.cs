@@ -1,4 +1,5 @@
 using FinanceManager.Api.Shared.Helpers;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
@@ -62,7 +63,13 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
         if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
 
         var currency = await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken);
-        return Ok(await balanceService.GetNetCashFlow(userId, currency, start, end));
+        HashSet<string> skippedCurrencies = new(StringComparer.OrdinalIgnoreCase);
+        var series = await balanceService.GetNetCashFlow(userId, currency, start, end, skippedCurrencies);
+        var codes = skippedCurrencies.Where(code => code.Length > 0 && code.All(c => char.IsAsciiLetterOrDigit(c) || c == '.'))
+            .Order(StringComparer.OrdinalIgnoreCase);
+        var header = string.Join(", ", codes);
+        if (header.Length > 0) Response.Headers[MoneyFlowHeaders.SkippedCurrencies] = header;
+        return Ok(series);
     }
 
     [HttpGet("GetCapital/{userId:int}/{currencyId:int}/{start:DateTime}/{end:DateTime}/{step:long?}")]

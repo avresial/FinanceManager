@@ -17,6 +17,7 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
 
     public List<TimeSeriesModel> NetWorthSeries { get; set; } = [];
     public List<TimeSeriesModel> NetCashFlowSeries { get; set; } = [];
+    public List<string> NetCashFlowSkippedCurrencies { get; set; } = [];
     public List<TimeSeriesModel> ClosingBalanceSeries { get; set; } = [];
     public List<NameValueResult> LiabilitiesPerType { get; set; } = [];
     public List<NameValueResult> LiabilitiesPerPosition { get; set; } = [];
@@ -34,6 +35,7 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
         EndDate = dto.EndDate,
         NetWorthSeries = dto.NetWorthSeries,
         NetCashFlowSeries = dto.NetCashFlowSeries,
+        NetCashFlowSkippedCurrencies = dto.NetCashFlowSkippedCurrencies,
         ClosingBalanceSeries = dto.ClosingBalanceSeries,
         LiabilitiesPerType = dto.LiabilitiesPerType,
         LiabilitiesPerPosition = dto.LiabilitiesPerPosition,
@@ -51,6 +53,7 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
         EndDate = EndDate,
         NetWorthSeries = NetWorthSeries,
         NetCashFlowSeries = NetCashFlowSeries,
+        NetCashFlowSkippedCurrencies = NetCashFlowSkippedCurrencies,
         ClosingBalanceSeries = ClosingBalanceSeries,
         LiabilitiesPerType = LiabilitiesPerType,
         LiabilitiesPerPosition = LiabilitiesPerPosition,

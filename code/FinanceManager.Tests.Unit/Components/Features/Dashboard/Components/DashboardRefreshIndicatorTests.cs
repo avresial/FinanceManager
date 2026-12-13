@@ -197,6 +197,31 @@ public class DashboardRefreshIndicatorTests
         Assert.Empty(cut.FindAll(".mud-alert"));
     }
 
+    [Fact]
+    public async Task NetCashFlow_RefreshesSkippedCurrenciesEvenWhenAmountsAreUnchanged()
+    {
+        var handler = new OverviewHandler();
+        using var context = CreateContext(handler);
+        var stored = Overview(DateTime.UtcNow.Date.AddDays(-7), DateTime.UtcNow);
+        stored.NetCashFlowSkippedCurrencies = ["USD"];
+        var snapshots = Mock.Get(context.Services.GetRequiredService<ISnapshotService>());
+        snapshots.Setup(x => x.GetAsync<DashboardOverviewSnapshot>(It.IsAny<string>()))
+            .ReturnsAsync(DashboardOverviewSnapshot.FromDto(stored));
+
+        var cut = context.Render<DashboardComponent>();
+        IReadOnlyList<string> Skipped() => cut.FindComponent<Stub<NetCashFlowOverviewCard>>()
+            .Instance.Parameters.Get(x => x.Model)!.SkippedCurrencies;
+        cut.WaitForAssertion(() => Assert.Equal(["USD"], Skipped()), _timeout);
+        cut.WaitForAssertion(() => Assert.Equal(1, handler.Count), _timeout);
+
+        var fresh = Overview(cut.Instance.StartDate, cut.Instance.EndDate);
+        fresh.NetCashFlowSeries = stored.NetCashFlowSeries;
+        handler.Complete(0, fresh);
+        cut.WaitForAssertion(() => Assert.Empty(Skipped()), _timeout);
+        cut.WaitForAssertion(() => snapshots.Verify(x => x.SetAsync(It.IsAny<string>(),
+            It.Is<DashboardOverviewSnapshot>(snapshot => snapshot.NetCashFlowSkippedCurrencies.Count == 0)), Times.Once), _timeout);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

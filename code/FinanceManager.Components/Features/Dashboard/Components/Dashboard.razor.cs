@@ -239,7 +239,10 @@ public partial class Dashboard : ComponentBase
             NetWorthModel = new(overview.NetWorthSeries);
 
         _overview = overview;
-        NetCashFlowModel = overview is null ? null : new(overview.NetCashFlowSeries);
+        NetCashFlowModel = overview is null ? null : new(overview.NetCashFlowSeries)
+        {
+            SkippedCurrencies = overview.NetCashFlowSkippedCurrencies,
+        };
         ClosingBalanceModel = overview is null ? null : new(overview.ClosingBalanceSeries);
         LiabilitiesModel = overview is null ? null : new(overview.LiabilitiesPerType, overview.LiabilitiesPerPosition);
         LabelsModel = overview is null ? null : new(overview.LabelsValue);

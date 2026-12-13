@@ -41,6 +41,7 @@ public class DashboardQueryService(
             EndDate = overview.EndDate,
             NetWorthSeries = overview.NetWorthSeries,
             NetCashFlowSeries = overview.NetCashFlowSeries,
+            NetCashFlowSkippedCurrencies = overview.NetCashFlowSkippedCurrencies,
             ClosingBalanceSeries = overview.ClosingBalanceSeries,
             LiabilitiesPerType = overview.LiabilitiesPerType,
             LiabilitiesPerPosition = overview.LiabilitiesPerPosition,
@@ -58,7 +59,8 @@ public class DashboardQueryService(
         if (currency is null) return null;
 
         var netWorth = await netWorthService.GetNetWorthSeries(userId, currency, start, end);
-        var netCashFlow = await balanceService.GetNetCashFlow(userId, currency, start, end);
+        HashSet<string> skippedCurrencies = new(StringComparer.OrdinalIgnoreCase);
+        var netCashFlow = await balanceService.GetNetCashFlow(userId, currency, start, end, skippedCurrencies);
         var closingBalance = await balanceService.GetClosingBalance(userId, currency, start, end);
         var liabilitiesPerType = await liabilitiesService.GetEndLiabilitiesPerType(userId, start, end).ToListAsync(cancellationToken);
         var liabilitiesPerPosition = await liabilitiesService.GetEndLiabilitiesPerPosition(userId, start, end).ToListAsync(cancellationToken);
@@ -74,6 +76,7 @@ public class DashboardQueryService(
             EndDate = end,
             NetWorthSeries = [.. netWorth.OrderBy(x => x.DateTime)],
             NetCashFlowSeries = netCashFlow,
+            NetCashFlowSkippedCurrencies = [.. skippedCurrencies.Order(StringComparer.OrdinalIgnoreCase)],
             ClosingBalanceSeries = closingBalance,
             LiabilitiesPerType = liabilitiesPerType,
             LiabilitiesPerPosition = liabilitiesPerPosition,

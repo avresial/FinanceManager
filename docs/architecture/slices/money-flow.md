@@ -102,7 +102,7 @@ flowchart LR
 | --- | --- |
 | Loan repayments without a recorded disbursement | Cash in that currency can go negative and shows as a liability |
 | Owner holds several cash currencies | Net worth adds them as native numbers; the forecast treats the sum as PLN ([R7](../11-risks-and-technical-debt.md)) |
-| A flow currency has no rate anywhere in the net cash flow range | Its flows are left out of the series and a warning is logged; the card does not flag it yet (#1260) |
+| A flow currency has no rate anywhere in the net cash flow range | The calculation omits the affected flows and logs a warning. The dashboard overview returns distinct codes in `NetCashFlowSkippedCurrencies`. The standalone endpoint keeps its JSON array and names omitted currencies in the optional `X-Skipped-Currencies` header. Both card paths snapshot the codes alongside the series and clear the note when rates return. |
 | No PLN → requested-currency rate for the forecast window | Forecast fails with an explicit error instead of a zero forecast |
 | Outgoing transfer to own savings or a broker | Counted as spending unless labelled with an Investment classification |
 | Labels on bonds or trades | Not used by spending analytics, which are cash-only |

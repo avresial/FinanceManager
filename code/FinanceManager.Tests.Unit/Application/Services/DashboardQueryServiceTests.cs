@@ -53,7 +53,9 @@ public class DashboardQueryServiceTests
             new(_start, 100),
         };
         _netWorthService.Setup(s => s.GetNetWorthSeries(_userId, currency, _start, _end)).ReturnsAsync(netWorth);
-        _balanceService.Setup(s => s.GetNetCashFlow(_userId, currency, _start, _end)).ReturnsAsync([new(_start, 50)]);
+        _balanceService.Setup(s => s.GetNetCashFlow(_userId, currency, _start, _end, It.IsAny<ISet<string>>()))
+            .Callback<int, Currency, DateTime, DateTime, ISet<string>>((_, _, _, _, codes) => codes.UnionWith(["USD", "EUR", "USD"]))
+            .ReturnsAsync([new(_start, 50)]);
         _balanceService.Setup(s => s.GetClosingBalance(_userId, currency, _start, _end)).ReturnsAsync([new(_start, 75)]);
         _liabilitiesService.Setup(s => s.GetEndLiabilitiesPerType(_userId, _start, _end)).Returns(new[] { new NameValueResult("Mortgage", -1000) }.ToAsyncEnumerable());
         _liabilitiesService.Setup(s => s.GetEndLiabilitiesPerPosition(_userId, _start, _end)).Returns(new[] { new NameValueResult("Bank A", -1000) }.ToAsyncEnumerable());
@@ -77,6 +79,7 @@ public class DashboardQueryServiceTests
         Assert.Equal([100, 200], result.NetWorthSeries.Select(x => x.Value));
 
         Assert.Single(result.NetCashFlowSeries);
+        Assert.Equal(["EUR", "USD"], result.NetCashFlowSkippedCurrencies);
         Assert.Single(result.ClosingBalanceSeries);
         Assert.Single(result.LiabilitiesPerType);
         Assert.Single(result.LiabilitiesPerPosition);
@@ -96,6 +99,9 @@ public class DashboardQueryServiceTests
         var fail = false;
         _currencyRepository.Setup(r => r.GetCurrency(currency.Id, It.IsAny<CancellationToken>())).ReturnsAsync(currency);
         _netWorthService.Setup(x => x.GetNetWorthSeries(_userId, currency, _start, _end)).ReturnsAsync([]);
+        _balanceService.Setup(x => x.GetNetCashFlow(_userId, currency, _start, _end, It.IsAny<ISet<string>>()))
+            .Callback<int, Currency, DateTime, DateTime, ISet<string>>((_, _, _, _, codes) => codes.Add("CHF"))
+            .ReturnsAsync([]);
         _liabilitiesService.Setup(x => x.GetEndLiabilitiesPerType(_userId, _start, _end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
         _liabilitiesService.Setup(x => x.GetEndLiabilitiesPerPosition(_userId, _start, _end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
         _assetsService.Setup(x => x.GetEndAssetsDistribution(_userId, currency, _end, It.IsAny<CancellationToken>()))
@@ -113,6 +119,7 @@ public class DashboardQueryServiceTests
         var refreshed = await cached.GetOverview(_userId, currency.Id, _start, _end, ct);
         Assert.Equal(300m, Assert.Single(initial!.AssetsPerType).Value);
         Assert.Equal(420m, Assert.Single(refreshed!.AssetsPerType).Value);
+        Assert.Equal(["CHF"], refreshed.NetCashFlowSkippedCurrencies);
         Assert.Equal(420m, Assert.Single(refreshed.AssetsPerPosition).Value);
         _assetsService.Verify(x => x.GetEndAssetsDistribution(_userId, currency, _end, It.IsAny<CancellationToken>()), Times.Exactly(2));
         _assetsService.Verify(x => x.GetEndAssetsPerType(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>()), Times.Never);

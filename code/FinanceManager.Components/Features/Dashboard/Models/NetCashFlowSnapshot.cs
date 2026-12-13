@@ -10,4 +10,5 @@ public sealed class NetCashFlowSnapshot : SnapshotBase
     public DateTime StartDate { get; set; }
     public DateTime EndDate { get; set; }
     public List<TimeSeriesModel> Series { get; set; } = [];
+    public List<string> SkippedCurrencies { get; set; } = [];
 }

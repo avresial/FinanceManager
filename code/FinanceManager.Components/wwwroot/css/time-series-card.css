@@ -140,6 +140,11 @@
     margin-top: 2px;
 }
 
+.fm-tsvc-skipped {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .fm-tsvc-note .fm-unconverted-chip {
     margin-left: 0;
 }

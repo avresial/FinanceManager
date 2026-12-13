@@ -1,3 +1,4 @@
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using System.Net.Http.Json;
@@ -21,11 +22,21 @@ public class MoneyFlowHttpClient(HttpClient httpClient)
         return result ?? [];
     }
 
-    public async Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end)
+    public async Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end) =>
+        (await GetNetCashFlowSummary(userId, currency, start, end)).Series;
+
+    public async Task<(List<TimeSeriesModel> Series, List<string> SkippedCurrencies)> GetNetCashFlowSummary(
+        int userId, Currency currency, DateTime start, DateTime end)
     {
         string endpoint = $"{httpClient.BaseAddress}api/MoneyFlow/GetNetCashFlow/{userId}/{currency.Id}/{start:O}/{end:O}";
-        var result = await httpClient.GetFromJsonAsync<List<TimeSeriesModel>>(endpoint);
-        return result ?? throw new JsonException("The net-cash-flow response body was null.");
+        using var response = await httpClient.GetAsync(endpoint);
+        response.EnsureSuccessStatusCode();
+        var series = await response.Content.ReadFromJsonAsync<List<TimeSeriesModel>>()
+            ?? throw new JsonException("The net-cash-flow response body was null.");
+        var skipped = response.Headers.TryGetValues(MoneyFlowHeaders.SkippedCurrencies, out var values)
+            ? values.SelectMany(value => value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList()
+            : [];
+        return (series, skipped);
     }
 
     public async Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end)

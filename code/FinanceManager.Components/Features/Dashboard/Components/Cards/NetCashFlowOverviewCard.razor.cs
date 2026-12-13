@@ -16,6 +16,7 @@ public partial class NetCashFlowOverviewCard
     private string _currency = "PLN";
     private decimal? _totalNetCashFlow;
     private List<TimeSeriesModel> _series = [];
+    private IReadOnlyList<string> _skippedCurrencies = [];
     private bool _isLoading = true;
     private bool _hasError;
 
@@ -50,7 +51,7 @@ public partial class NetCashFlowOverviewCard
             var supplied = await SettingsService.GetCurrencyAsync();
             if (!_gate.IsCurrent(version)) return;
             _currency = supplied.ShortName;
-            SetSeries(model.Series);
+            SetSeries(model.Series, model.SkippedCurrencies);
             _hasError = false;
             _isLoading = false;
             return;
@@ -90,11 +91,14 @@ public partial class NetCashFlowOverviewCard
                 // The range is metadata: never show old amounts under a different range.
                 ToModel = snapshot => snapshot.UserId == user.UserId && snapshot.CurrencyId == currency.Id
                     && snapshot.StartDate == start && snapshot.EndDate.Date == end.Date
-                    ? new TimeSeriesCardModel(snapshot.Series) : null,
+                    ? new TimeSeriesCardModel(snapshot.Series) { SkippedCurrencies = snapshot.SkippedCurrencies } : null,
                 FetchAsync = async () =>
                 {
                     var fresh = await DashboardOverviewCardsCacheService.GetFreshAsync(context);
-                    return new TimeSeriesCardModel(ToRenderedSeries(fresh.NetCashFlowSeries));
+                    return new TimeSeriesCardModel(ToRenderedSeries(fresh.NetCashFlowSeries))
+                    {
+                        SkippedCurrencies = fresh.NetCashFlowSkippedCurrencies,
+                    };
                 },
                 ToSnapshot = model => new NetCashFlowSnapshot
                 {
@@ -103,6 +107,7 @@ public partial class NetCashFlowOverviewCard
                     StartDate = start,
                     EndDate = end,
                     Series = [.. model.Series],
+                    SkippedCurrencies = [.. model.SkippedCurrencies],
                 },
                 OnSnapshotPainted = ShowData,
                 OnSnapshotMissing = () =>
@@ -132,16 +137,17 @@ public partial class NetCashFlowOverviewCard
 
     private Task ShowData(TimeSeriesCardModel model)
     {
-        SetSeries(model.Series);
+        SetSeries(model.Series, model.SkippedCurrencies);
         _isLoading = false;
         StateHasChanged();
         return Task.CompletedTask;
     }
 
     // The total is derived from the rendered series so painting a snapshot or a refresh keeps both in step.
-    private void SetSeries(IEnumerable<TimeSeriesModel> series)
+    private void SetSeries(IEnumerable<TimeSeriesModel> series, IReadOnlyList<string>? skippedCurrencies = null)
     {
         _series = ToRenderedSeries(series);
+        _skippedCurrencies = skippedCurrencies ?? [];
         _totalNetCashFlow = Math.Round(_series.Sum(x => x.Value), 2);
     }
 

@@ -95,6 +95,8 @@ public partial class TimeSeriesValueCard
 
     [Parameter] public int UnpricedCount { get; set; }
 
+    [Parameter] public IReadOnlyList<string> SkippedCurrencies { get; set; } = [];
+
     /// <summary>Caption shown beside <see cref="SummaryValue"/>.</summary>
     [Parameter] public string? SummaryCaption { get; set; }
 
