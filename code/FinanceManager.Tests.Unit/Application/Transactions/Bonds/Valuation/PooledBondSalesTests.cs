@@ -48,6 +48,24 @@ public class PooledBondSalesTests
     }
 
     [Fact]
+    public async Task GetPayouts_SaleAcrossTwoLotsUsesFifoAndKeepsTheNewerAccrual()
+    {
+        var second = _purchase.AddDays(130);
+        var sale = _purchase.AddDays(280);
+        var range = new OwnerLedgerRange([Opening(2m)],
+            [new(1, 1, second, 3m), new(1, 2, sale, -2.5m), new(1, 3, sale.AddHours(1), 1m)]);
+        var (valuation, walk) = await CreateAsync(range, sale);
+        var day = DateOnly.FromDateTime(sale);
+        decimal Price(DateTime bought, decimal units) => BondEntry.GetPrice(DateOnly.FromDateTime(bought), units, day, _details)[day];
+
+        var payouts = PooledBondSales.GetPayouts(range, Details, valuation);
+
+        Assert.Equal(Price(_purchase, 2m) + Price(second, 3m) - Price(second, 2.5m), payouts[2]);
+        Assert.Equal(Price(second, 2.5m), valuation.ValueOn(walk.PositionAt(1, sale)!, day));
+        Assert.Equal(Price(second, 2.5m) + 100m, valuation.ValueOn(walk.PositionAt(1, sale.AddHours(2))!, day));
+    }
+
+    [Fact]
     public async Task GetPayouts_FullRedemptionInTwoSales_PaysTheWholePosition()
     {
         var saleDay = _purchase.Date.AddDays(700);
@@ -87,7 +105,7 @@ public class PooledBondSalesTests
         repository.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([_details]);
         var context = new BondDashboardContext(repository.Object);
-        var walk = new OwnerLedgerWalk(range);
+        var walk = OwnerLedgerWalk.ForBonds(range);
         await PooledBondValuation.LoadDetailsAsync(context, walk, TestContext.Current.CancellationToken);
         return (new PooledBondValuation(context, DateOnly.FromDateTime(through)), walk);
     }

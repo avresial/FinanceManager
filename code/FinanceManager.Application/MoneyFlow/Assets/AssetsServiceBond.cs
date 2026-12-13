@@ -15,7 +15,7 @@ namespace FinanceManager.Application.MoneyFlow.Assets;
 
 /// <summary>
 /// Bond assets are the pooled bond units per definition: all of a user's entries of one bond add up whatever account they belong to,
-/// and interest accrues from the latest pooled purchase. Unrealized gain/loss follows the same pooled positions.
+/// and each remaining lot accrues from its purchase date. Unrealized gain/loss follows the same pooled positions.
 /// </summary>
 public class AssetsServiceBond(
     IBondTransactionReader bondTransactionReader,
@@ -30,7 +30,7 @@ public class AssetsServiceBond(
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
         if (start == new DateTime()) return [];
 
-        var walk = new OwnerLedgerWalk(await bondTransactionReader.GetValueRange(userId, start, end));
+        var walk = OwnerLedgerWalk.ForBonds(await bondTransactionReader.GetValueRange(userId, start, end));
         if (walk.IsEmpty) return [];
 
         await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, walk);

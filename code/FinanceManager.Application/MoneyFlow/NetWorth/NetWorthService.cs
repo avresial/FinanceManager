@@ -48,7 +48,7 @@ public class NetWorthService(
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
 
         var cashWalk = new OwnerLedgerWalk(await cashTransactionReader.GetValueRange(userId, start, end));
-        var bondWalk = new OwnerLedgerWalk(await bondTransactionReader.GetValueRange(userId, start, end));
+        var bondWalk = OwnerLedgerWalk.ForBonds(await bondTransactionReader.GetValueRange(userId, start, end));
         await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, bondWalk);
 
         // One batched call prices each distinct listing once across all of the owner's trades,

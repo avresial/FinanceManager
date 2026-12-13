@@ -13,6 +13,25 @@ public class OwnerLedgerWalkTests
     private static OwnerLedgerPoint Point(int partition, long entryId, DateTime posting, decimal change) => new(partition, entryId, posting, change);
 
     [Fact]
+    public void ForBonds_KeepsTheRightLotsWhenQueriedOutOfOrderAndAfterReopening()
+    {
+        var first = DateOnly.FromDateTime(_day);
+        var range = new OwnerLedgerRange([], [
+            Point(1, 2, _day, 1.25m), Point(1, 1, _day, 3m),
+            Point(1, 3, _day.AddDays(1), -0.5m), Point(1, 4, _day.AddDays(2), 1m),
+            Point(1, 5, _day.AddDays(3), -4.75m), Point(1, 6, _day.AddDays(4), 2m),
+        ]);
+        var bonds = OwnerLedgerWalk.ForBonds(range);
+
+        Assert.Equal([(first.AddDays(4), 2m)], bonds.PositionAt(1, _day.AddDays(4))!.RemainingLots());
+        Assert.Empty(bonds.PositionAt(1, _day.AddDays(3))!.RemainingLots());
+        Assert.Equal([(first.AddDays(2), 1m), (first, 1.25m), (first, 2.5m)],
+            bonds.PositionAt(1, _day.AddDays(2))!.RemainingLots());
+        Assert.Equal([(first, 1.25m), (first, 3m)], bonds.PositionAt(1, _day)!.RemainingLots());
+        Assert.Null(new OwnerLedgerWalk(range).PositionAt(1, _day)!.Purchases);
+    }
+
+    [Fact]
     public void At_StartsFromTheOpeningBalanceAndAddsEntriesPostedOnOrBeforeTheInstant()
     {
         var walk = new OwnerLedgerWalk(new(
