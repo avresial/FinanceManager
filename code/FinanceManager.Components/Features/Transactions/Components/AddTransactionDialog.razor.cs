@@ -5,7 +5,6 @@ using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
-using Microsoft.JSInterop;
 using MudBlazor;
 
 namespace FinanceManager.Components.Features.Transactions.Components;
@@ -14,9 +13,7 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
 {
     private AddTransactionKind _kind = AddTransactionKind.Cash;
     private bool _wasVisible;
-    private bool _focusPending;
     private bool _isSaving;
-    private ElementReference _dialogBody;
     private CashEntryPrefill? _cashPrefill;
     private bool _openWithPrefill;
     private int _formVersion;
@@ -53,24 +50,8 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
                 _kind = InitialKind;
             }
             _isSaving = false;
-            _focusPending = true;
         }
         _wasVisible = Visible;
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!_focusPending || !Visible) return;
-        _focusPending = false;
-        // The key handler only hears Escape while focus is inside the dialog, so move it there on open.
-        try
-        {
-            await _dialogBody.FocusAsync();
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or JSException or TaskCanceledException)
-        {
-            // Focus is a convenience; the dialog works without it.
-        }
     }
 
     private Task OnKeyDown(KeyboardEventArgs args) => args.Key == "Escape" && !_isSaving ? CloseAsync() : Task.CompletedTask;
