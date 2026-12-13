@@ -29,6 +29,11 @@
         <MaturedBondHints @key="_holdingsVersion" OnRedeem="OpenRedemption" />
     }
 
+    @if (_userId.HasValue && _filter.Kinds is [TransactionKind.Bond])
+    {
+        <BondRedemptionReview @key="(TransactionKind.Bond, _holdingsVersion)" OnSaved="OnEntrySavedAsync" />
+    }
+
     @if (_userId is int userId && (_filter.Kinds.Count == 0 || _filter.Kinds.Contains(TransactionKind.Cash)))
     {
         <TransactionCashBalanceHero UserId="userId" Start="_rangeStart" End="_rangeEnd"

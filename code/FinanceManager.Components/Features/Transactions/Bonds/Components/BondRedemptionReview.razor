@@ -1,0 +1,65 @@
+@using FinanceManager.Components.Shared.Helpers
+
+<div class="mb-3" data-testid="bond-balance-review">
+    <MudButton Color="Color.Primary" Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.FactCheck"
+               aria-expanded="@(_open ? "true" : "false")" Disabled="_busy" OnClick="ToggleAsync" data-testid="review-bond-balances">
+        @(_open ? "Hide balance review" : "Review bond balances")
+    </MudButton>
+
+    @if (_open)
+    {
+        <MudPaper Outlined Class="pa-4 mt-2" aria-busy="@(_busy ? "true" : "false")">
+            <MudText Typo="Typo.subtitle2">Possible rounding differences</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                This review checks the last sale of each bond across all dates. Small balances can be genuine.
+                If you still own any units, leave the sale unchanged.
+            </MudText>
+            @if (_error is not null)
+            {
+                <MudAlert Severity="Severity.Warning" Dense Class="mt-3">
+                    @_error
+                    <MudButton Size="Size.Small" Color="Color.Inherit" OnClick="LoadAsync" Disabled="_busy">Reload</MudButton>
+                </MudAlert>
+            }
+            else if (_candidates.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mt-3" role="status">@(_busy ? "Checking balances…" : "No rounding differences to review.")</MudText>
+            }
+            @foreach (var sale in _candidates)
+            {
+                <div @key="sale.SaleEntryId" class="mt-3" data-testid="redemption-candidate">
+                    <MudDivider Class="mb-3" />
+                    <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                        <div>
+                            <MudText Typo="Typo.subtitle2">@sale.Name · @DateFormatter.Format(sale.PostingDate)</MudText>
+                            <MudText Typo="Typo.body2">
+                                Sold @UnitsFormatter.Format(sale.SaleUnits) units ·
+                                @(sale.ResidualUnits > 0 ? "Remaining" : "Shortfall") @UnitsFormatter.Format(Math.Abs(sale.ResidualUnits)) units
+                            </MudText>
+                        </div>
+                        @if (_selected != sale)
+                        {
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" Disabled="_busy"
+                                       OnClick="() => _selected = sale" aria-label="@($"Review sale of {sale.Name}")" data-testid="review-sale">
+                                Review sale
+                            </MudButton>
+                        }
+                    </div>
+                    @if (_selected == sale)
+                    {
+                        <MudText Class="mt-2" Typo="Typo.body2">
+                            Did you redeem every unit? Confirming changes this sale from @UnitsFormatter.Format(sale.SaleUnits)
+                            to <strong>@UnitsFormatter.Format(sale.CorrectedSaleUnits) units</strong> and leaves a zero balance.
+                            Your cash entries stay unchanged.
+                        </MudText>
+                        <div class="d-flex align-center flex-wrap gap-2 mt-2">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="ConfirmAsync"
+                                       data-testid="confirm-redemption">Confirm full redemption</MudButton>
+                            <MudButton Disabled="_busy" OnClick="() => _selected = null" data-testid="cancel-redemption">Cancel</MudButton>
+                        </div>
+                    }
+                </div>
+            }
+        </MudPaper>
+    }
+</div>

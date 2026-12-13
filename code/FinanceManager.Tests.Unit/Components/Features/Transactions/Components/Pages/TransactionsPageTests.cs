@@ -48,6 +48,7 @@ using MudBlazor.Services;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Components.Pages;
 
@@ -1694,6 +1695,85 @@ public sealed class TransactionsPageTests
         Assert.Equal(400, scrollToTop.Instance.TopOffset);
         Assert.Equal(ScrollBehavior.Smooth, scrollToTop.Instance.ScrollBehavior);
         Assert.Equal("Scroll to top", cut.Find("[data-testid='transactions-scroll-to-top']").GetAttribute("aria-label"));
+    }
+
+    [Fact]
+    public async Task BondBalanceReview_RunsOnDemandAndOnlyConfirmsAfterTheOwnerReviewsTheSale()
+    {
+        BondRedemptionCandidateDto sale = new(15, "EDO0525", 72, _oct15, 0.67m, 0.01m, 0.68m);
+        using var ledger = new RecordingHttpHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/api/transactions/bonds/redemption-candidates" => new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { sale }) },
+            "/api/transactions/bonds/72/confirm-full-redemption" => new(HttpStatusCode.NoContent),
+            _ => new(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<MaturedBondHoldingDto>()) }
+        });
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)));
+        await using var context = CreateContext(handler, bondLedger: ledger);
+        var saved = 0;
+        context.Services.GetRequiredService<TransactionDataSynchronizationService>().TransactionsChanged += () => saved++;
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("button"), b => b.TextContent.Trim() == "Bonds"));
+        Assert.Empty(cut.FindAll("[data-testid='review-bond-balances']"));
+        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Bonds").Click();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='review-bond-balances']")));
+        Assert.DoesNotContain(ledger.Requests, r => r.PathAndQuery.EndsWith("/redemption-candidates", StringComparison.Ordinal));
+        cut.Find("[data-testid='review-bond-balances']").Click();
+        cut.WaitForAssertion(() => Assert.Contains("EDO0525", cut.Find("[data-testid='redemption-candidate']").TextContent));
+        Assert.Contains("Remaining 0.01 units", cut.Find("[data-testid='redemption-candidate']").TextContent);
+        Assert.Empty(cut.FindAll("[data-testid='confirm-redemption']"));
+        cut.Find("[data-testid='review-sale']").Click();
+        Assert.Contains("0.68 units", cut.Find("[data-testid='redemption-candidate']").TextContent);
+        cut.Find("[data-testid='cancel-redemption']").Click();
+        Assert.Empty(cut.FindAll("[data-testid='confirm-redemption']"));
+        Assert.All(ledger.Requests, r => Assert.Equal(HttpMethod.Get, r.Method));
+        Assert.Equal(0, saved);
+
+        cut.Find("[data-testid='review-sale']").Click();
+        cut.Find("[data-testid='confirm-redemption']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(1, saved));
+        var request = Assert.Single(ledger.Requests, r => r.Method == HttpMethod.Post);
+        Assert.Equal("/api/transactions/bonds/72/confirm-full-redemption", request.PathAndQuery);
+        Assert.Equal(new ConfirmBondRedemptionRequest(15, _oct15, 0.67m, 0.01m, true),
+            JsonSerializer.Deserialize<ConfirmBondRedemptionRequest>(request.Body, JsonSerializerOptions.Web));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='redemption-candidate']")));
+    }
+
+    [Fact]
+    public async Task BondBalanceReview_StaleSaleRequiresReloadAndDoesNotPublishASave()
+    {
+        BondRedemptionCandidateDto sale = new(15, "EDO0525", 72, _oct15, 0.67m, -0.01m, 0.66m);
+        var loads = 0;
+        using var ledger = new RecordingHttpHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/api/transactions/bonds/redemption-candidates" => new(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(++loads == 1 ? new[] { sale } : Array.Empty<BondRedemptionCandidateDto>())
+            },
+            "/api/transactions/bonds/72/confirm-full-redemption" => new(HttpStatusCode.Conflict),
+            _ => new(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<MaturedBondHoldingDto>()) }
+        });
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)));
+        await using var context = CreateContext(handler, bondLedger: ledger);
+        var saved = 0;
+        context.Services.GetRequiredService<TransactionDataSynchronizationService>().TransactionsChanged += () => saved++;
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("button"), b => b.TextContent.Trim() == "Bonds"));
+        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Bonds").Click();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='review-bond-balances']")));
+        cut.Find("[data-testid='review-bond-balances']").Click();
+        cut.WaitForAssertion(() => Assert.Contains("Shortfall 0.01 units", cut.Find("[data-testid='redemption-candidate']").TextContent));
+        cut.Find("[data-testid='review-sale']").Click();
+        Assert.Contains("0.66 units", cut.Find("[data-testid='redemption-candidate']").TextContent);
+        cut.Find("[data-testid='confirm-redemption']").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("The position has changed", cut.Markup));
+        Assert.Empty(cut.FindAll("[data-testid='confirm-redemption']"));
+        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Reload").Click();
+        cut.WaitForAssertion(() => Assert.Contains("No rounding differences to review", cut.Markup));
+        Assert.Equal(2, loads);
+        Assert.Equal(0, saved);
+        Assert.Single(ledger.Requests, r => r.Method == HttpMethod.Post);
     }
 
     [Fact]

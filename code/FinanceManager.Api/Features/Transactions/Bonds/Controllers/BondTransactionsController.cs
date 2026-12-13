@@ -57,6 +57,31 @@ public class BondTransactionsController(
         return Ok(await holdings.GetAsync(ownerId, cancellationToken));
     }
 
+    [HttpGet("redemption-candidates")]
+    [ProducesResponseType<IReadOnlyList<BondRedemptionCandidateDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetRedemptionCandidates(
+        [FromServices] BondRedemptionReviewService review, CancellationToken cancellationToken)
+    {
+        if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
+        return Ok(await review.GetAsync(ownerId, cancellationToken));
+    }
+
+    [HttpPost("{entryId:long}/confirm-full-redemption")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ConfirmFullRedemption(long entryId, ConfirmBondRedemptionRequest request,
+        [FromServices] BondRedemptionReviewService review, CancellationToken cancellationToken)
+    {
+        if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
+        if (!request.ConfirmFullRedemption) return BadRequest("Confirm that you redeemed all units of this bond.");
+        if (!await review.ConfirmAsync(ownerId, entryId, request, cancellationToken))
+            return Conflict("The position no longer matches this correction. Reload the report and review the current sale.");
+
+        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        return NoContent();
+    }
+
     [HttpPost]
     [ProducesResponseType<BondTransactionLogItemDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
