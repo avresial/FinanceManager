@@ -1,0 +1,60 @@
+.fm-cash-total {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 2px 8px;
+    margin-top: 4px;
+    font-variant-numeric: tabular-nums;
+}
+
+.fm-cash-total strong {
+    font-size: clamp(1.35rem, 3vw, 1.65rem);
+    font-weight: 700;
+}
+
+.fm-cash-change {
+    color: var(--mud-palette-text-secondary);
+    font-size: .8125rem;
+    font-weight: 600;
+}
+
+.fm-cash-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: 16px;
+    overflow: auto;
+    border-bottom: 1px solid var(--mud-palette-divider);
+}
+
+.fm-cash-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 6px 1px;
+    border-bottom: 3px solid transparent;
+    color: var(--mud-palette-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.fm-cash-tab strong {
+    font-size: 1.0625rem;
+    font-weight: 700;
+}
+
+.fm-cash-tab[aria-selected="true"] {
+    border-color: var(--mud-palette-primary);
+    color: var(--mud-palette-text-primary);
+}
+
+.fm-cash-tab[aria-selected="false"] .fm-cash-change {
+    color: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-cash-tab {
+        transition: border-color 350ms var(--fm-tx-ease), color 350ms var(--fm-tx-ease);
+    }
+}

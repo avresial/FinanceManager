@@ -1,73 +1,92 @@
 @using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Contracts.Dashboard
 @using System.Globalization
 
-@if (_balance?.Balances.Count != 0 || _failed)
-{
-    <MudPaper Outlined Class="pa-4 mb-4" Style="background-color: transparent;" data-testid="transaction-cash-balance">
-        <MudText Typo="Typo.subtitle1" HtmlTag="h2">Cash balance</MudText>
-
-        @if (_failed)
-        {
-            <MudAlert Severity="Severity.Warning" Dense Class="mt-2">
-                <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-                    <span>@(_balance is null ? "Couldn't load cash balance." : "Couldn't refresh cash balance.")</span>
-                    <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" OnClick="RefreshAsync">Retry</MudButton>
-                </MudStack>
-            </MudAlert>
-        }
-        else if (_balance is null)
-        {
-            <div aria-busy="true" aria-label="Loading cash balance" class="mt-2">
-                <MudSkeleton SkeletonType="SkeletonType.Text" Width="140px" Height="36px" />
-                <MudSkeleton SkeletonType="SkeletonType.Text" Width="190px" />
-                @if (Currencies.Count == 1 || (Currencies.Count == 0 && _hadSeries))
-                {
-                    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="200px" Class="mt-2 rounded" />
-                }
-            </div>
-        }
-
-        @if (_balance is not null && _balance.Balances.Count > 0)
-        {
-            var single = _balance.Balances.Count == 1;
-            <MudStack Spacing="1" Class="mt-2">
-                @foreach (var row in _balance.Balances)
-                {
-                    <MudStack @key="row.Currency" Row="@(!single || !IsMobile)" Wrap="Wrap.Wrap"
-                              Justify="Justify.SpaceBetween" AlignItems="@(single && IsMobile ? AlignItems.Start : AlignItems.Center)" Spacing="1">
-                        <MudText Typo="@(single ? IsMobile ? Typo.h4 : Typo.h3 : Typo.subtitle1)" Class="fm-tabular">
-                            @MoneyFormatter.Format(row.Balance, row.Currency)
-                        </MudText>
-                        <MudStack Spacing="0" AlignItems="@(IsMobile && single ? AlignItems.Start : AlignItems.End)">
-                            <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
-                                @if (row.Change != 0)
-                                {
-                                    <MudIcon Icon="@(row.Change > 0 ? Icons.Material.Filled.TrendingUp : Icons.Material.Filled.TrendingDown)"
-                                             Color="@(row.Change > 0 ? Color.Success : Color.Error)" Size="Size.Small" />
-                                }
-                                <MudText Typo="Typo.body2" Class="fm-tabular"
-                                         Color="@(row.Change > 0 ? Color.Success : row.Change < 0 ? Color.Error : Color.Default)">
-                                    @MoneyFormatter.FormatSigned(row.Change, row.Currency)@(row.ChangePercent is decimal percent
-                                        ? $" · {percent.ToString("+0.0;-0.0;0.0", CultureInfo.CurrentCulture)}%"
-                                        : null)
-                                </MudText>
-                            </MudStack>
-                            @if (single)
-                            {
-                                <MudText Typo="Typo.caption" Class="fm-muted">Change · @DateFormatter.FormatRange(Start, End)</MudText>
-                            }
-                        </MudStack>
-                    </MudStack>
-                }
+<div class="fm-cash" data-testid="transaction-cash-balance">
+    @if (_failed)
+    {
+        <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Text">
+            <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                <span>@(_balance is null ? "Couldn't load cash balance." : "Couldn't refresh cash balance.")</span>
+                <MudButton Color="Color.Inherit" OnClick="RefreshAsync">Retry</MudButton>
             </MudStack>
-            @if (!single)
+        </MudAlert>
+    }
+    else if (_balance is null)
+    {
+        <div aria-busy="true" aria-label="Loading cash balance">
+            <MudSkeleton SkeletonType="SkeletonType.Text" Width="140px" Height="36px" />
+            @if (Currencies.Count == 1 || _hadSeries)
             {
-                <MudText Typo="Typo.caption" HtmlTag="p" Align="Align.Right" Class="fm-muted mt-1">Change · @DateFormatter.FormatRange(Start, End)</MudText>
+                <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="@(IsMobile ? "160px" : "200px")" />
             }
-            @if (_balance.Series.Count > 0)
-            {
-                <TransactionCashBalanceChart Series="_balance.Series" Currency="@_balance.Balances[0].Currency" />
-            }
+        </div>
+    }
+
+    @if (_balance?.Balances is [var single])
+    {
+        <div class="fm-cash-total">
+            <strong>@MoneyFormatter.Format(single.Balance, single.Currency)</strong>
+            <span class="@ChangeClass(single.Change)">@ChangeText(single, includeCurrency: true)</span>
+        </div>
+        @if (_balance.Series.Count > 0)
+        {
+            <TransactionCashBalanceChart Series="_balance.Series" Currency="@single.Currency" IsMobile="IsMobile" />
         }
-    </MudPaper>
+    }
+    else if (_balance is not null && _selectedCurrency is string currency)
+    {
+        <div class="fm-cash-tabs" role="tablist" aria-label="Cash balance by currency">
+            @foreach (var row in _balance.Balances)
+            {
+                var selected = row.Currency == currency;
+                <button @key="row.Currency" @ref="_tabs[row.Currency]" type="button" class="fm-cash-tab" role="tab"
+                        id="@TabId(row.Currency)" aria-controls="@_chartId" aria-selected="@(selected ? "true" : "false")"
+                        tabindex="@(selected ? 0 : -1)" @onclick="() => SelectCurrencyAsync(row.Currency)" @onkeydown="OnTabKeyDownAsync">
+                    <strong>@MoneyFormatter.Format(row.Balance, row.Currency)</strong>
+                    <span class="@ChangeClass(row.Change)">@ChangeText(row, includeCurrency: false)</span>
+                </button>
+            }
+        </div>
+        <div role="tabpanel" id="@_chartId" aria-labelledby="@TabId(currency)" tabindex="0">
+            @if (_seriesFailed)
+            {
+                <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Text">
+                    <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <span>Couldn't load the @currency balance chart.</span>
+                        <MudButton Color="Color.Inherit" OnClick="RetrySeriesAsync">Retry</MudButton>
+                    </MudStack>
+                </MudAlert>
+            }
+            @if (_series.Count > 0)
+            {
+                <TransactionCashBalanceChart Series="_series" Currency="@currency" IsMobile="IsMobile" />
+            }
+            else if (!_seriesFailed && _seriesRequest is (_, { IsCompleted: false }))
+            {
+                <div aria-busy="true" aria-label="@($"Loading {currency} balance chart")">
+                    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="@(IsMobile ? "160px" : "200px")" />
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private string TabId(string currency) => $"{_chartId}-{currency}";
+
+    private static string ChangeClass(decimal change) => change switch
+    {
+        > 0 => "fm-cash-change mud-success-text",
+        < 0 => "fm-cash-change mud-error-text",
+        _ => "fm-cash-change"
+    };
+
+    private static string ChangeText(CashBalanceSummaryDto row, bool includeCurrency)
+    {
+        var change = MoneyFormatter.FormatSigned(row.Change, includeCurrency ? row.Currency : null);
+        return row.ChangePercent is decimal percent
+            ? $"{change} · {percent.ToString("+0.0;-0.0;0.0", CultureInfo.CurrentCulture)}%"
+            : change;
+    }
 }

@@ -77,6 +77,34 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private DateTime? _latestOlderEntryDate;
 
     private bool HasActiveFilters => _filter.IsActive || !string.IsNullOrWhiteSpace(_search);
+    private int? MatchCount;
+    private void OnMatchCountChanged(int? count) => MatchCount = count;
+
+    private string? EntriesCaption => MatchCount is int count
+        ? HasActiveFilters ? $"{count:N0} matching {(count == 1 ? "entry" : "entries")}"
+            : $"All transactions · {count:N0} {(count == 1 ? "entry" : "entries")}"
+        : HasActiveFilters ? null : "All transactions";
+
+    private bool ShowsCashBalance => _filter.Kinds.Count == 0 || _filter.Kinds.Contains(TransactionKind.Cash);
+
+    private string BalanceCaption
+    {
+        get
+        {
+            var caption = ShowsCashBalance ? "cash balance" : _filter.Kinds switch
+            {
+                [TransactionKind.Bond] => "bonds value",
+                [TransactionKind.Investment] => "investments value",
+                _ => null
+            };
+
+            if (caption is null) return "Selected period";
+            return _filter.Direction is not null || _filter.Labels.Count != 0 || !string.IsNullOrWhiteSpace(_search)
+                ? $"Full {caption}"
+                : char.ToUpperInvariant(caption[0]) + caption[1..];
+        }
+    }
+
     // An unknown ?range= or malformed ?from= falls back to the default window, so it counts as default too.
     private bool UsesDefaultRange => !_rangeWasSelected;
 

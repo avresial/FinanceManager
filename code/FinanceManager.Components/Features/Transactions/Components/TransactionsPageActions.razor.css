@@ -1,0 +1,17 @@
+.fm-tx-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.fm-tx-actions ::deep button {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 8px;
+    text-transform: none;
+    box-shadow: none;
+}
+
+.fm-tx-actions ::deep .fm-tx-action-muted {
+    background: var(--mud-palette-action-default-hover);
+}

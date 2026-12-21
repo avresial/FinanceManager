@@ -1,0 +1,15 @@
+@media (prefers-reduced-motion: no-preference) {
+    .fm-balance-chart ::deep .apexcharts-series {
+        animation: fm-balance-draw 650ms var(--fm-tx-ease, cubic-bezier(.32,.72,0,1));
+    }
+}
+
+@keyframes fm-balance-draw {
+    from {
+        clip-path: inset(-4px 100% -4px 0);
+    }
+
+    to {
+        clip-path: inset(-4px -4px -4px 0);
+    }
+}

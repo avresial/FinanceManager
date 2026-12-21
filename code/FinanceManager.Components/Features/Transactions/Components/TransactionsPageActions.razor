@@ -1,55 +1,68 @@
-@* The Transactions page's write actions: one Add button and an Import / Export menu, plus the Insights drawer's button on mobile. *@
-@if (IsMobile)
-{
-    @if (OnInsights.HasDelegate)
+<div class="fm-tx-actions">
+    @if (IsMobile)
     {
-        <MudIconButton @ref="_insightsButton" Icon="@Icons.Material.Filled.Insights" Variant="Variant.Outlined" Color="Color.Default"
-                       OnClick="OnInsights" aria-label="Insights" title="Insights" aria-haspopup="dialog"
-                       aria-expanded="@(InsightsOpen ? "true" : "false")" data-testid="transactions-insights-button" />
+        <MudIconButton Icon="@Icons.Material.Filled.Add" Color="Color.Primary" Variant="Variant.Filled" OnClick="OnAdd"
+                       title="Add transaction" aria-label="Add transaction" data-testid="transactions-add" />
+        <MudMenu @ref="_menu" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true"
+                 data-testid="transactions-import-export">
+            <ActivatorContent>
+                <MudIconButton @ref="_moreButton" Icon="@Icons.Material.Filled.MoreHoriz" Variant="Variant.Text" Class="fm-tx-action-muted"
+                               OnClick="ToggleMenuAsync" title="More actions" aria-label="More transaction actions" aria-haspopup="menu" />
+            </ActivatorContent>
+            <ChildContent>
+                <MudMenuItem OnClick="OnInsights" Icon="@Icons.Material.Filled.Insights" data-testid="transactions-insights-button">
+                    Insights
+                </MudMenuItem>
+                <MudDivider />
+                @ImportItems
+                <MudDivider />
+                <MudMenuItem OnClick="OnExport" Icon="@Icons.Material.Filled.Download">Export CSV…</MudMenuItem>
+            </ChildContent>
+        </MudMenu>
     }
-    <MudMenu Icon="@Icons.Material.Filled.ImportExport" Variant="Variant.Outlined" Color="Color.Default"
-             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true"
-             aria-label="Import or export" title="Import / Export" data-testid="transactions-import-export">
-        @Items
-    </MudMenu>
-}
-else
-{
-    <MudMenu Label="Import / Export" StartIcon="@Icons.Material.Filled.ImportExport" EndIcon="@Icons.Material.Filled.KeyboardArrowDown"
-             Variant="Variant.Outlined" Color="Color.Default"
-             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" data-testid="transactions-import-export">
-        @Items
-    </MudMenu>
-}
-<MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OnAdd"
-           data-testid="transactions-add">Add</MudButton>
+    else
+    {
+        <MudMenu @ref="_menu" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true"
+                 data-testid="transactions-import-export">
+            <ActivatorContent>
+                <MudIconButton Icon="@Icons.Material.Filled.Upload" Variant="Variant.Text" Class="fm-tx-action-muted"
+                               OnClick="ToggleMenuAsync" title="Import" aria-label="Import transactions" aria-haspopup="menu" />
+            </ActivatorContent>
+            <ChildContent>
+                @ImportItems
+            </ChildContent>
+        </MudMenu>
+        <MudIconButton Icon="@Icons.Material.Filled.Download" Variant="Variant.Text" Class="fm-tx-action-muted"
+                       OnClick="OnExport" title="Export" aria-label="Export transactions" data-testid="transactions-export" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OnAdd"
+                   data-testid="transactions-add">Add</MudButton>
+    }
+</div>
 
 @code {
-    private RenderFragment Items => @<text>
+    private RenderFragment ImportItems => @<text>
         <MudMenuItem Href="/Transactions/Import/cash" Icon="@Icons.Material.Filled.Upload">Import cash CSV…</MudMenuItem>
         <MudMenuItem Href="/Transactions/Import/bond" Icon="@Icons.Material.Filled.Upload">Import bond CSV…</MudMenuItem>
         <MudMenuItem Href="/Transactions/Import/investment" Icon="@Icons.Material.Filled.Upload">Import investment CSV…</MudMenuItem>
-        <MudDivider />
-        <MudMenuItem OnClick="OnExport" Icon="@Icons.Material.Filled.Download">Export CSV…</MudMenuItem>
     </text>;
 
     [Parameter] public bool IsMobile { get; set; }
     [Parameter] public EventCallback OnAdd { get; set; }
     [Parameter] public EventCallback OnExport { get; set; }
-
-    /// <summary>Whether the Insights drawer is open; focus comes back to its button when it closes.</summary>
     [Parameter] public bool InsightsOpen { get; set; }
     [Parameter] public EventCallback OnInsights { get; set; }
 
-    private MudIconButton? _insightsButton;
+    private MudMenu? _menu;
+    private MudIconButton? _moreButton;
     private bool _wasInsightsOpen;
+
+    private Task ToggleMenuAsync(MouseEventArgs args) => _menu?.ToggleMenuAsync(args) ?? Task.CompletedTask;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         var closed = _wasInsightsOpen && !InsightsOpen;
         _wasInsightsOpen = InsightsOpen;
-        // On the way to desktop the drawer closes and the button is gone, so there is nothing to return focus to.
-        if (closed && IsMobile && _insightsButton is not null)
-            await _insightsButton.FocusAsync();
+        if (closed && IsMobile && _moreButton is not null)
+            await _moreButton.FocusAsync();
     }
 }

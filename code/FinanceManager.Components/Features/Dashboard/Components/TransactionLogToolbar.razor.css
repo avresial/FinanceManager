@@ -1,131 +1,45 @@
-/* Same compact look as the account details toolbar (AccountHistoryToolbar.razor.css), reduced to the
-   date-range control. */
 .fm-tx-toolbar {
-    --fm-toolbar-control-height: 32px;
-}
-
-.fm-tx-toolbar ::deep .mud-button-root.mud-button-outlined-default {
-    border-color: var(--mud-palette-lines-inputs) !important;
-    color: var(--mud-palette-text-secondary) !important;
-}
-
-.fm-tx-toolbar ::deep .fm-range-button {
-    height: var(--fm-toolbar-control-height);
-    box-sizing: border-box;
-    text-transform: none;
-    white-space: nowrap;
-    font-size: 0.75rem;
-    padding: 4px 0 4px 8px;
-    min-width: 0;
-}
-
-.fm-tx-toolbar ::deep .fm-range-button .mud-button-icon-end {
-    margin-left: 0;
-}
-
-.fm-tx-toolbar ::deep .fm-range-button .mud-icon-root {
-    font-size: 1.125rem;
-}
-
-/* The custom date-range picker is driven entirely by the date-range menu and opened
-   programmatically as a dialog; hide only its inline input so the menu item is the trigger. */
-.fm-custom-range-picker ::deep .mud-picker > .mud-input-control {
-    display: none;
-}
-
-/* The All / In / Out toggle uses the shared low-emphasis look (.fm-view-toggle in app.css) at the row's 32px height. */
-.fm-tx-toolbar ::deep .fm-txlog-direction {
-    margin-top: 0;
-}
-
-.fm-tx-toolbar ::deep .fm-txlog-direction .mud-toggle-group {
-    border-color: var(--mud-palette-lines-inputs);
-}
-
-/* 30px items inside the 1px border make the 32px row height, also on touch screens. */
-.fm-tx-toolbar ::deep .fm-txlog-direction .mud-toggle-item {
-    height: calc(var(--fm-toolbar-control-height) - 2px);
-    min-height: 0;
-}
-
-/* A phone keeps search, range, direction and kinds on one row by tightening the toggle's items. */
-@media (max-width: 599.98px) {
-    .fm-tx-toolbar ::deep .fm-txlog-direction .mud-toggle-item {
-        padding: 2px 7px !important;
-    }
-}
-
-/* Kind chips and the currency select join the date-range control on the same row. They keep
-   their natural width (the row scrolls on a phone) and match the 32px height of the range button. */
-.fm-tx-toolbar ::deep .fm-txlog-type-chips {
+    position: sticky;
+    top: calc(var(--mud-appbar-height, 64px) - var(--mud-appbar-height, 64px) / 4);
+    z-index: 4;
     display: flex;
-    flex-wrap: nowrap;
-    flex-shrink: 0;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
+    padding: 6px 0;
+    background: var(--mud-palette-background);
 }
 
-.fm-tx-toolbar ::deep .fm-txlog-type-chip {
+.fm-tx-toolbar ::deep .fm-tx-search {
+    min-width: 0;
     margin: 0;
-    height: var(--fm-toolbar-control-height);
-    font-size: 0.75rem;
 }
 
-.fm-tx-toolbar ::deep .fm-txlog-currency-select {
-    flex: 0 0 168px;
-    width: 168px;
-    margin-top: 0;
-    /* MudBlazor's dense margin adds 4px below the box, which lifted it 2px above the centred controls. */
-    margin-bottom: 0;
+.fm-tx-toolbar ::deep .fm-tx-search .mud-input {
+    margin: 0;
+    background: var(--fm-tx-fill);
+    border-radius: 8px;
 }
 
-/* "All currencies" is the current value, not a hint, so it reads like the other controls' labels instead of a
-   faded placeholder that made the select look disabled. */
-.fm-tx-toolbar ::deep .fm-txlog-currency-select .mud-input-slot::placeholder {
-    color: var(--mud-palette-text-primary);
-    opacity: 1;
+.fm-tx-toolbar ::deep .fm-tx-search fieldset {
+    border-color: transparent;
 }
 
-/* A placeholder instead of a floating label lets the outlined select shrink to the 32px row height,
-   so its box and text line up with the chips and the range button. */
-.fm-tx-toolbar ::deep .fm-txlog-currency-select .mud-input.mud-input-outlined {
-    height: var(--fm-toolbar-control-height);
+.fm-tx-toolbar ::deep .fm-tx-search .mud-input:focus-within fieldset {
+    border-color: var(--mud-palette-primary);
 }
 
-.fm-tx-toolbar ::deep .fm-txlog-currency-select .mud-input-slot {
-    padding-top: 0;
-    padding-bottom: 0;
-}
-
-/* On a phone the select gets its own full-width row: scrolled off the right edge it looked cut off. */
-@media (max-width: 599.98px) {
-    .fm-tx-toolbar ::deep .fm-txlog-currency-select {
-        flex: 1 1 100%;
-        width: 100%;
-    }
-}
-
-.fm-tx-toolbar ::deep .fm-txlog-currency-select .mud-input-slot,
-.fm-tx-toolbar ::deep .fm-txlog-currency-select .mud-select-input,
-.fm-tx-toolbar ::deep .fm-txlog-currency-select .mud-input-label {
-    font-size: 0.75rem;
-}
-
-.fm-tx-toolbar ::deep .fm-toolbar-search-button {
-    width: var(--fm-toolbar-control-height);
-    height: var(--fm-toolbar-control-height);
-    border: 1px solid var(--mud-palette-lines-inputs);
-    border-radius: var(--mud-default-borderradius);
+.fm-tx-toolbar ::deep .fm-tx-search input.mud-input-root.mud-input-root-outlined {
     box-sizing: border-box;
+    height: 44px;
+    min-height: 44px;
+    min-width: 0;
+    font-size: 1rem;
+    padding-block: 0;
 }
 
-.fm-tx-toolbar .fm-txlog-label-filter {
-    flex-shrink: 0;
-}
-
-/* A long label catalog scrolls inside the menu, so Clear all and Done stay in reach. Six and a half 44px rows
-   leave the next label half visible, which shows that the list scrolls. */
-.fm-txlog-label-options {
-    max-height: 286px;
-    overflow-y: auto;
+.fm-tx-toolbar ::deep .fm-tx-filter-button {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    background: var(--fm-tx-fill);
 }
