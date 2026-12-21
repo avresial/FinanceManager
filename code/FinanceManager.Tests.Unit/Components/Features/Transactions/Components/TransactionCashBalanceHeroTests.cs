@@ -39,10 +39,19 @@ public sealed class TransactionCashBalanceHeroTests
     }
 
     [Fact]
-    public async Task OneCurrencyChangingToSeveral_RemovesChart()
+    public async Task OneCurrencyChangingToSeveral_LoadsOneChartAndKeepsTheChosenTabOnRefresh()
     {
         var calls = 0;
-        var backend = new Backend(() => Ok(200, ++calls > 1));
+        var backend = new Backend(() => ++calls switch
+        {
+            2 or 5 => Ok(200, several: true),
+            4 or 6 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new TransactionCashBalanceDto([new("USD", 20, 0, 0)],
+                    [new(_start, 10), new(_end, 20)]))
+            }),
+            _ => Ok(200)
+        });
         await using var context = CreateContext(backend);
         var cut = Render(context);
 
@@ -50,8 +59,29 @@ public sealed class TransactionCashBalanceHeroTests
         cut.Render(parameters => parameters.Add(p => p.Currencies, new[] { "PLN", "USD" }));
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("20.00 USD", cut.Markup);
-            Assert.Empty(cut.FindAll(_chart));
+            Assert.Equal(2, cut.FindAll("[role=tab]").Count);
+            Assert.Contains("PLN", cut.Find("[role=tab][aria-selected=true]").TextContent);
+            Assert.Contains("in PLN", cut.Find(_chart).GetAttribute("aria-label"));
+            Assert.Contains("currencies=PLN", backend.Requests[2]);
+            Assert.DoesNotContain("USD", backend.Requests[2]);
+        });
+
+        cut.Find("[role=tab][aria-selected=true]").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowRight" });
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("20.00 USD", cut.Find("[role=tab][aria-selected=true]").TextContent);
+            Assert.Equal("-1", cut.Find("[role=tab][aria-selected=false]").GetAttribute("tabindex"));
+            Assert.Contains("in USD", cut.Find(_chart).GetAttribute("aria-label"));
+            Assert.Contains("currencies=USD", backend.Requests[3]);
+            Assert.DoesNotContain("PLN", backend.Requests[3]);
+        });
+
+        await cut.InvokeAsync(context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync);
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(6, backend.Requests.Count);
+            Assert.Contains("currencies=USD", backend.Requests[5]);
+            Assert.Contains("in USD", cut.Find(_chart).GetAttribute("aria-label"));
         });
     }
 
@@ -196,6 +226,12 @@ public sealed class TransactionCashBalanceHeroTests
     {
         public TransactionsInsightsTests.SnapshotStore Snapshots { get; } = new();
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => respond();
+        public List<string> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request.RequestUri!.Query);
+            return respond();
+        }
     }
 }

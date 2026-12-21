@@ -3,19 +3,19 @@
 @using FinanceManager.Components.Shared.Helpers
 @using FinanceManager.Contracts.Dashboard
 
-<div class="mt-2" role="img" aria-label="@AriaLabel" data-testid="transaction-holdings-value-chart">
-    <ApexChart @key="_seriesKey" @ref="_chart" TItem="HoldingsValuePointDto" Options="_options" Height="200" OnMounted="ChartMountedAsync">
-        <ApexPointSeries TItem="HoldingsValuePointDto" Items="Series" Name="Balance" SeriesType="SeriesType.Area"
+<div class="fm-balance-chart mt-2" role="img" aria-label="@AriaLabel" data-testid="transaction-holdings-value-chart">
+    <ApexChart @key="_seriesKey" @ref="_chart" TItem="HoldingsValuePointDto" Options="_options" Height="@(IsMobile ? 160 : 200)" OnMounted="ChartMountedAsync">
+        <ApexPointSeries TItem="HoldingsValuePointDto" Items="Series" Name="Value" SeriesType="SeriesType.Area"
                          XValue="@(point => point.Date)" YValue="@(point => point.Value)" />
-        @if (HasBenchmark)
-        {
-            <ApexPointSeries TItem="HoldingsValuePointDto" Items="Series" Name="@BenchmarkName" SeriesType="SeriesType.Line"
-                             XValue="@(point => point.Date)" YValue="@(point => point.Benchmark)" />
-        }
         @if (HasCapital)
         {
             <ApexPointSeries TItem="HoldingsValuePointDto" Items="Series" Name="Capital" SeriesType="SeriesType.Line"
                              XValue="@(point => point.Date)" YValue="@(point => point.Capital)" />
+        }
+        @if (HasBenchmark)
+        {
+            <ApexPointSeries TItem="HoldingsValuePointDto" Items="Series" Name="@BenchmarkName" SeriesType="SeriesType.Line"
+                             XValue="@(point => point.Date)" YValue="@(point => point.Benchmark)" />
         }
     </ApexChart>
 </div>
@@ -29,6 +29,7 @@
     [Parameter, EditorRequired] public string Currency { get; set; } = string.Empty;
     /// <summary>Null for bonds, which have no benchmark line.</summary>
     [Parameter] public string? BenchmarkName { get; set; }
+    [Parameter] public bool IsMobile { get; set; }
     [CascadingParameter(Name = "IsDarkMode")] public bool IsDarkMode { get; set; }
 
     private ApexChart<HoldingsValuePointDto>? _chart;
@@ -49,9 +50,9 @@
             Animations = new Animations { Enabled = false },
         },
         DataLabels = new DataLabels { Enabled = false },
-        Stroke = new Stroke { Curve = Curve.Straight, Width = 2 },
-        Legend = new Legend { Position = LegendPosition.Top, HorizontalAlign = ApexCharts.Align.Left },
-        Grid = new Grid { BorderColor = "rgba(128,128,128,0.22)" },
+        Stroke = new Stroke { Curve = Curve.Stepline, Width = 2 },
+        Legend = new Legend { Position = LegendPosition.Bottom, HorizontalAlign = ApexCharts.Align.Center },
+        Grid = new Grid { BorderColor = "var(--mud-palette-divider)" },
         Xaxis = new XAxis
         {
             Type = XAxisType.Datetime,
@@ -61,7 +62,7 @@
             Labels = new XAxisLabels
             {
                 DatetimeUTC = true,
-                DatetimeFormatter = new DatetimeFormatter { Year = "yyyy", Month = "MMM 'yy", Day = "dd MMM" },
+                DatetimeFormatter = new DatetimeFormatter { Year = "yyyy", Month = "MMM", Day = "dd MMM" },
             },
         },
         Yaxis = [new YAxis { ForceNiceScale = false, Labels = new YAxisLabels() }],
@@ -99,19 +100,22 @@
         _options.Markers = new Markers { Size = Series.Count == 1 ? 5 : 0 };
         // The legend names the lines only when there is more than one.
         _options.Legend!.Show = HasBenchmark || HasCapital;
-        List<string> lineColors = [.. HasBenchmark ? [CardChartColors.Benchmark] : Array.Empty<string>(), .. HasCapital ? [CardChartColors.Capital] : Array.Empty<string>()];
+        List<string> lineColors = [.. HasCapital ? [CardChartColors.Capital] : Array.Empty<string>(), .. HasBenchmark ? [CardChartColors.Benchmark] : Array.Empty<string>()];
+        _options.Stroke!.DashArray = [0, .. HasCapital ? new[] { 0d } : [], .. HasBenchmark ? new[] { 4d } : []];
         _options.Colors = [BalanceChartColors.Accent(IsDarkMode), .. lineColors];
         _options.Fill = new Fill
         {
             Type = [FillType.Gradient, .. lineColors.Select(_ => FillType.Solid)],
-            Gradient = new FillGradient { OpacityFrom = 0.45, OpacityTo = 0, Stops = [0, 100] },
+            Gradient = new FillGradient { OpacityFrom = 0.10, OpacityTo = 0.10, Stops = [0, 100] },
         };
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         var drawing = (Series, Currency, BenchmarkName, IsDarkMode, _seriesKey);
-        if (_drawn == drawing) return;
+        if (_drawn is (var series, var currency, var benchmark, var dark, var key)
+            && currency == Currency && benchmark == BenchmarkName && dark == IsDarkMode && key == _seriesKey
+            && series.SequenceEqual(Series)) return;
         var previous = _drawn;
         _drawn = drawing;
         // A new chart (first render, or a new series set) draws the current data itself.

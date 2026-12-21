@@ -1,0 +1,4 @@
+.fm-holdings ::deep .fm-holdings-total {
+    font-size: clamp(1.35rem, 3vw, 1.65rem);
+    font-weight: 700;
+}

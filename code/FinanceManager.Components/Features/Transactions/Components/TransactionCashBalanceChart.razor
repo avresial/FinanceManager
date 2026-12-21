@@ -2,8 +2,8 @@
 @using FinanceManager.Components.Shared.Helpers
 @using FinanceManager.Contracts.Dashboard
 
-<div class="mt-2" role="img" aria-label="Cash closing balance over time in @Currency" data-testid="transaction-cash-balance-chart">
-    <ApexChart @ref="_chart" TItem="CashBalancePointDto" Options="_options" Height="200">
+<div class="fm-balance-chart mt-2" role="img" aria-label="Cash closing balance over time in @Currency" data-testid="transaction-cash-balance-chart">
+    <ApexChart @ref="_chart" TItem="CashBalancePointDto" Options="_options" Height="@(IsMobile ? 160 : 200)">
         <ApexPointSeries TItem="CashBalancePointDto" Items="Series" Name="Cash balance" SeriesType="SeriesType.Area"
                          XValue="@(point => point.Date)" YValue="@(point => point.Balance)" />
     </ApexChart>
@@ -12,6 +12,7 @@
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<CashBalancePointDto> Series { get; set; } = [];
     [Parameter, EditorRequired] public string Currency { get; set; } = string.Empty;
+    [Parameter] public bool IsMobile { get; set; }
     [CascadingParameter(Name = "IsDarkMode")] public bool IsDarkMode { get; set; }
 
     private ApexChart<CashBalancePointDto>? _chart;
@@ -31,9 +32,9 @@
         Fill = new Fill
         {
             Type = [FillType.Gradient],
-            Gradient = new FillGradient { OpacityFrom = 0.45, OpacityTo = 0, Stops = [0, 100] },
+            Gradient = new FillGradient { OpacityFrom = 0.12, OpacityTo = 0.12, Stops = [0, 100] },
         },
-        Grid = new Grid { BorderColor = "rgba(128,128,128,0.22)" },
+        Grid = new Grid { BorderColor = "var(--mud-palette-divider)" },
         Xaxis = new XAxis
         {
             Type = XAxisType.Datetime,
@@ -43,7 +44,7 @@
             Labels = new XAxisLabels
             {
                 DatetimeUTC = true,
-                DatetimeFormatter = new DatetimeFormatter { Year = "yyyy", Month = "MMM 'yy", Day = "dd MMM" },
+                DatetimeFormatter = new DatetimeFormatter { Year = "yyyy", Month = "MMM", Day = "dd MMM" },
             },
         },
         Yaxis = [new YAxis { ForceNiceScale = false, Labels = new YAxisLabels() }],
@@ -63,12 +64,26 @@
         _options.Tooltip!.Y = new TooltipY { Formatter = ChartHelper.GetCurrencyFormatter(Currency) };
         _options.Tooltip.Theme = IsDarkMode ? Mode.Dark : Mode.Light;
         _options.Chart.ForeColor = IsDarkMode ? "#bdbdbd" : "#616161";
-        _options.Colors = [BalanceChartColors.Accent(IsDarkMode)];
+        var accent = BalanceChartColors.Accent(IsDarkMode);
+        _options.Colors = [accent];
+        _options.Markers = new Markers
+        {
+            Size = 0,
+            Discrete = [new MarkersDiscrete
+            {
+                SeriesIndex = 0,
+                DataPointIndex = Series.Count - 1,
+                Size = 3,
+                FillColor = accent,
+                StrokeColor = "var(--mud-palette-background)"
+            }]
+        };
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_drawn == (Series, Currency, IsDarkMode)) return;
+        if (_drawn is (var series, var currency, var dark) && currency == Currency && dark == IsDarkMode
+            && series.SequenceEqual(Series)) return;
         _drawn = (Series, Currency, IsDarkMode);
         if (!firstRender && _chart is not null)
             await _chart.RenderAsync();

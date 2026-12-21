@@ -15,5 +15,7 @@ public sealed record TransactionLogFilter(IReadOnlyList<TransactionKind> Kinds, 
 
     public IReadOnlyList<string> Labels { get; init; } = [];
 
-    public bool IsActive => Kinds.Count != 0 || Currencies.Count != 0 || Direction is not null || Labels.Count != 0;
+    public int ActiveCount => Kinds.Count + Currencies.Count + Labels.Count + (Direction is null ? 0 : 1);
+
+    public bool IsActive => ActiveCount != 0;
 }

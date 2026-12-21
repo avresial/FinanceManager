@@ -22,8 +22,8 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
     [Parameter] public TransactionKind Kind { get; set; }
     [Parameter] public DateTime Start { get; set; }
     [Parameter] public DateTime End { get; set; }
-    [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
     [Parameter] public bool IsMobile { get; set; }
+    [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
 
     [Inject] public required TransactionLogHttpClient TransactionLog { get; set; }
     [Inject] public required ISnapshotRefreshCoordinator RefreshCoordinator { get; set; }
