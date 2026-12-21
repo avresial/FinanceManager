@@ -1,0 +1,38 @@
+<div class="feed-trend">
+    <small>@Title</small>
+    <svg role="img" aria-label="@Description" viewBox="0 0 240 42">
+        <title>@Description</title>
+        <defs>
+            <linearGradient id="@(_id)line" gradientUnits="userSpaceOnUse" x2="240">
+                <stop offset="0" stop-color="currentColor" stop-opacity="0" />
+                <stop offset="@Plot.Start" stop-color="currentColor" />
+                <stop offset="@Plot.Stop" stop-color="currentColor" />
+                <stop offset="@Plot.Stop" stop-color="currentColor" stop-opacity=".42" />
+                <stop offset="@Plot.End" stop-color="currentColor" stop-opacity=".42" />
+                <stop offset="1" stop-color="currentColor" stop-opacity=".05" />
+            </linearGradient>
+            <linearGradient id="@(_id)area" x2="0" y2="1">
+                <stop offset="0" stop-color="currentColor" stop-opacity=".5" />
+                <stop offset="1" stop-color="currentColor" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="@(_id)fade">
+                <stop offset="0" stop-color="white" stop-opacity="0" />
+                <stop offset=".22" stop-color="white" />
+                <stop offset="@Plot.Stop" stop-color="white" />
+                <stop offset="1" stop-color="white" stop-opacity="0" />
+            </linearGradient>
+            <mask id="@(_id)mask"><rect width="240" height="42" fill="url(#@(_id)fade)" /></mask>
+        </defs>
+        <path d="@(Plot.Path)V42H5Z" fill="url(#@(_id)area)" mask="url(#@(_id)mask)" />
+        <path d="@Plot.Path" pathLength="1" stroke="url(#@(_id)line)" stroke-width="2" fill="none" />
+        <circle cx="@Plot.X" cy="@Plot.Y" r="4.4" fill="currentColor" stroke="var(--mud-palette-background)" stroke-width="2" />
+    </svg>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public TransactionTrendPlot Plot { get; set; } = default!;
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Description { get; set; } = "";
+
+    private readonly string _id = $"trend{Guid.NewGuid():N}";
+}

@@ -1,14 +1,19 @@
 using Bunit;
+using FinanceManager.Components.Features.Dashboard.Components;
+using FinanceManager.Components.Features.Dashboard.Models;
+using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.Components.TransactionHistory;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MudBlazor.Services;
+using System.Net.Http.Json;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Cash.Components;
 
@@ -45,12 +50,16 @@ public class TransactionRowTests
     }
 
     [Fact]
-    public async Task ExpandedRow_DoesNotRepeatADescriptionTheTitleShowsInFull()
+    public async Task ExpandedRow_KeepsDescriptionHiddenUntilMoreDetails()
     {
         await using var context = CreateContext();
         var cut = RenderRow(context, initiallyExpanded: true);
 
-        Assert.DoesNotContain("Description", cut.Markup);
+        Assert.True(cut.Find(".feed-extra").HasAttribute("hidden"));
+        cut.Find(".feed-more").Click();
+        Assert.Equal("true", cut.Find(".feed-more").GetAttribute("aria-expanded"));
+        Assert.False(cut.Find(".feed-extra").HasAttribute("hidden"));
+        Assert.Contains("Groceries", cut.Find(".feed-extra").TextContent);
     }
 
     [Fact]
@@ -115,6 +124,68 @@ public class TransactionRowTests
 
         Assert.Empty(cut.FindAll("[data-testid=cash-row-balance]"));
         Assert.DoesNotContain("Running balance", cut.Markup);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CashTrend_RequestsOnlyOnFirstExpandAndOmitsFailedSeries(bool success)
+    {
+        var day = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        using var handler = new RecordingHttpHandler(_ => success
+            ? new() { Content = JsonContent.Create(new TransactionCashBalanceDto([], [new(day.AddDays(-3), 100), new(day, 80)])) }
+            : new(System.Net.HttpStatusCode.ServiceUnavailable));
+        await using var context = CreateContext(handler);
+        context.Services.AddSingleton(new TransactionLogHttpClient(handler.CreateClient()));
+        context.Services.AddSingleton(NullLogger<TransactionTrendScope>.Instance);
+        var cut = context.Render<TransactionTrendScope>(p => p.AddChildContent<TransactionRow>(row => row
+            .Add(x => x.Entry, new CashEntry(1, day, -20)).Add(x => x.Currency, "PLN").Add(x => x.UserId, 7)));
+
+        Assert.Empty(handler.Requests);
+        cut.Find(".feed-summary").Click();
+        cut.WaitForAssertion(() => Assert.Equal(success ? 1 : 0, cut.FindAll(".feed-trend circle").Count));
+        cut.Find(".feed-summary").Click();
+        cut.Find(".feed-summary").Click();
+        var request = Assert.Single(handler.Requests);
+        Assert.StartsWith("/api/TransactionLog/CashBalance/7?", request.PathAndQuery);
+        Assert.Contains("PLN", request.PathAndQuery);
+    }
+
+    [Theory]
+    [InlineData(-20, 80, "Share of balance", "20.0%")]
+    [InlineData(-20, 0, "Share of balance", "100.0%")]
+    [InlineData(-20, -1, "Balance after", "-1.00 PLN")]
+    [InlineData(20, 20, "Balance after", "20.00 PLN")]
+    public async Task ShareUsesPositiveOpeningBalanceOnly(int amount, int after, string title, string figure)
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<TransactionRow>(p => p
+            .Add(x => x.Entry, new CashEntry(1, DateTime.UtcNow, amount)).Add(x => x.Currency, "PLN")
+            .Add(x => x.BalanceAfter, after).Add(x => x.InitiallyExpanded, true));
+
+        var metrics = cut.Find(".feed-figures").TextContent;
+        Assert.Contains(title, metrics);
+        Assert.Contains(figure, metrics);
+    }
+
+    [Theory]
+    [InlineData(30, "+10.00 PLN", "2 entries")]
+    [InlineData(-30, "-50.00 PLN", "2 payments")]
+    public async Task LoadedLabelNet_RespectsCurrencyAndRefunds(int other, string net, string count)
+    {
+        await using var context = CreateContext();
+        static CashEntry Entry(int id, int value) => new(id, DateTime.UtcNow, value) { Labels = [new() { Name = "Dining" }] };
+        var first = Entry(1, -20);
+        var cut = context.Render<TransactionRow>(p => p
+            .Add(x => x.Entry, first).Add(x => x.Currency, "PLN").Add(x => x.InitiallyExpanded, true)
+            .Add(x => x.LoadedItems, [new CurrencyTransactionHistoryItem("PLN", first),
+                new CurrencyTransactionHistoryItem("PLN", Entry(2, other)), new CurrencyTransactionHistoryItem("USD", Entry(3, 100))]));
+
+        var metrics = cut.Find(".feed-figures").TextContent;
+        Assert.Contains("Dining in this list", metrics);
+        Assert.Contains(net, metrics);
+        Assert.Contains(count, metrics);
+        Assert.DoesNotContain("Balance before", metrics);
     }
 
     private static IRenderedComponent<TransactionRow> RenderRow(BunitContext context, bool initiallyExpanded, string description = "Groceries")

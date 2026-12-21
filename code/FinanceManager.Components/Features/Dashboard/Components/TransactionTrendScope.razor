@@ -1,0 +1,17 @@
+@using FinanceManager.Components.Features.MoneyFlow.HttpClients
+@using FinanceManager.Components.Features.Transactions.Shared.Services
+@using Microsoft.Extensions.Logging
+@implements IDisposable
+
+<CascadingValue Value="_cache" IsFixed="true">@ChildContent</CascadingValue>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Inject] public TransactionLogHttpClient Client { get; set; } = default!;
+    [Inject] public TransactionDataSynchronizationService Changes { get; set; } = default!;
+    [Inject] public ILogger<TransactionTrendScope> Logger { get; set; } = default!;
+
+    private TransactionTrendCache? _cache;
+    protected override void OnInitialized() => _cache = new(Client, Changes, Logger);
+    public void Dispose() => _cache?.Dispose();
+}

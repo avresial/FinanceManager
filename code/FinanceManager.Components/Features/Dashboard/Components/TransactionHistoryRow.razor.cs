@@ -10,6 +10,8 @@ namespace FinanceManager.Components.Features.Dashboard.Components;
 public partial class TransactionHistoryRow : ComponentBase
 {
     [Parameter, EditorRequired] public required TransactionHistoryItem Item { get; set; }
+    [Parameter] public IReadOnlyList<TransactionHistoryItem>? LoadedItems { get; set; }
+    [Parameter] public int? UserId { get; set; }
     [Parameter] public bool IsMobile { get; set; }
 
     /// <summary>Cash rows: true when the other cash rows of the day share this time, so it is not repeated.</summary>
