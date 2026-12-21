@@ -11,13 +11,13 @@ public static class RangeChangePresentation
     public static string Title(string rangeLabel) =>
         string.IsNullOrWhiteSpace(rangeLabel) || rangeLabel == DateRangeHelper.CustomRangeKey ? "Range change" : $"Range change · {rangeLabel}";
 
-    /// <summary>"Cash · PLN", "Bonds", "Trades · USD" or "Dividends · USD".</summary>
+    /// <summary>"PLN cash", "Bonds", "Trades · USD" or "Dividends · USD".</summary>
     public static string Label(RangeChangeLine line) => line.Kind switch
     {
         TransactionKind.Bond => "Bonds",
         TransactionKind.Investment => WithCurrency("Trades", line.Currency),
         TransactionKind.Dividend => WithCurrency("Dividends", line.Currency),
-        _ => WithCurrency("Cash", line.Currency),
+        _ => string.IsNullOrWhiteSpace(line.Currency) ? "Cash" : $"{line.Currency} cash",
     };
 
     /// <summary>A signed amount in the line's currency, or signed units for bonds, e.g. "+1,250.00 PLN", "-3 units".</summary>

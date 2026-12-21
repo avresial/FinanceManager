@@ -6,29 +6,21 @@
 
 .fm-range-change-line {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
-    gap: 12px;
-    padding: 6px 0;
+    gap: 8px;
+    padding-block: 3px;
+    font-size: 12px;
 }
 
-.fm-range-change-line + .fm-range-change-line {
-    border-top: 1px solid var(--mud-palette-lines-default);
-}
-
-::deep .fm-range-change-amount {
+.fm-range-change-line ::deep .fm-range-change-amount {
+    font-size: inherit;
+    font-weight: 600;
     white-space: nowrap;
     text-align: right;
 }
 
-.fm-range-change-sub {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
-
 ::deep .fm-range-change-unpriced {
-    opacity: 0.8;
-    font-size: 1rem;
+    font-size: 16px;
     vertical-align: middle;
 }
