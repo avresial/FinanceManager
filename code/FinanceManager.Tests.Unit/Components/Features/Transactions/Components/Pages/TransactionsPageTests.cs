@@ -141,6 +141,11 @@ public sealed class TransactionsPageTests
         Assert.Equal(1, cut.FindComponent<TransactionLogToolbar>().Instance.MatchCount);
         // The chart ignores the direction, so its caption says it still shows the whole balance.
         Assert.Equal("Full cash balance", cut.Find(".fm-balance-header h2").TextContent);
+
+        // Clearing the last filter is announced too.
+        handler.RangeChange = [new(TransactionKindDto.Cash, "PLN", 5m, 214)];
+        await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(TransactionLogFilter.None));
+        cut.WaitForAssertion(() => Assert.Equal("214 entries", cut.Find("[data-testid=transactions-match-status]").TextContent));
     }
 
     [Fact]
