@@ -2,29 +2,35 @@ using MudBlazor;
 
 namespace FinanceManager.Components.Shared.Helpers;
 
-/// <summary>Presentation rules shared by transaction list rows: when to show a time and which icon stands in for a category.</summary>
+/// <summary>Picks the icon that stands in for a transaction label.</summary>
 public static class TransactionRowPresentation
 {
     // Ordered: first matching keyword wins. Labels are free text, so a keyword matches the start of a
-    // word ("grocer" matches "Groceries", but "fee" does not match "Coffee"); anything unknown falls
-    // back to the direction of the money flow.
+    // word ("grocer" matches "Groceries", but "fee" does not match "Coffee"); anything unknown gets a
+    // neutral receipt.
     private static readonly (string[] Keywords, string Icon)[] _labelIcons =
     [
-        (["salary", "wage", "payroll", "paycheck", "income"], Icons.Material.Filled.Payments),
-        (["grocer", "food", "supermarket", "restaurant", "cafe", "coffee", "dining"], Icons.Material.Filled.ShoppingCart),
-        (["rent", "mortgage", "housing", "home"], Icons.Material.Filled.Home),
-        (["invest", "stock", "bond", "etf", "broker", "saving"], Icons.Material.Filled.TrendingUp),
-        (["transport", "fuel", "car", "taxi", "travel", "train"], Icons.Material.Filled.DirectionsCar),
-        (["utilit", "electric", "water", "gas", "internet", "phone"], Icons.Material.Filled.Bolt),
-        (["subscription", "netflix", "spotify", "streaming"], Icons.Material.Filled.Subscriptions),
-        (["health", "pharmacy", "doctor", "medical"], Icons.Material.Filled.LocalHospital),
-        (["transfer"], Icons.Material.Filled.SwapHoriz),
-        (["tax", "insurance", "fee"], Icons.Material.Filled.Receipt)
+        (["salary", "wage", "payroll", "paycheck", "income"], Icons.Material.Outlined.Payments),
+        (["restaurant", "cafe", "coffee", "dining"], Icons.Material.Outlined.Restaurant),
+        (["grocer", "food", "supermarket"], Icons.Material.Outlined.ShoppingCart),
+        (["loan", "credit"], Icons.Material.Outlined.AccountBalance),
+        (["rent", "mortgage", "housing", "home"], Icons.Material.Outlined.Home),
+        (["invest", "stock", "bond", "etf", "broker", "saving"], Icons.Material.Outlined.TrendingUp),
+        (["travel", "flight", "holiday", "hotel"], Icons.Material.Outlined.Flight),
+        (["fuel", "car", "taxi"], Icons.Material.Outlined.DirectionsCar),
+        (["transport", "train", "tram"], Icons.Material.Outlined.Train),
+        (["utilit", "electric", "water", "gas", "internet", "phone"], Icons.Material.Outlined.Bolt),
+        (["subscription", "netflix", "spotify", "streaming"], Icons.Material.Outlined.Subscriptions),
+        (["health", "pharmacy", "doctor", "medical"], Icons.Material.Outlined.LocalHospital),
+        (["education", "school", "course"], Icons.Material.Outlined.School),
+        (["entertain", "cinema", "concert"], Icons.Material.Outlined.LocalActivity),
+        (["transfer"], Icons.Material.Outlined.SwapHoriz),
+        (["tax", "insurance", "fee"], Icons.Material.Outlined.Receipt)
     ];
 
     private static readonly char[] _wordSeparators = [' ', '-', '_', '/', '&', ',', '.', '(', ')'];
 
-    public static string IconFor(string? labelName, decimal valueChange)
+    public static string IconFor(string? labelName)
     {
         if (!string.IsNullOrWhiteSpace(labelName))
         {
@@ -36,20 +42,6 @@ public static class TransactionRowPresentation
             }
         }
 
-        return valueChange >= 0 ? Icons.Material.Filled.ArrowDownward : Icons.Material.Filled.ArrowUpward;
-    }
-
-    /// <summary>
-    /// A time carries information only when it is not midnight (a date-only placeholder) and
-    /// the rows it is shown beside do not all share the same stamp (a seeded or imported default).
-    /// </summary>
-    public static bool ShouldShowTime(DateTime localPostingDate, bool siblingsShareSameTime) =>
-        localPostingDate.TimeOfDay != TimeSpan.Zero && !siblingsShareSameTime;
-
-    /// <summary>True when more than one row exists and all of them have the identical time of day.</summary>
-    public static bool AllShareSameTime(IEnumerable<DateTime> localPostingDates)
-    {
-        var times = localPostingDates.Select(date => date.TimeOfDay).ToList();
-        return times.Count > 1 && times.Distinct().Count() == 1;
+        return Icons.Material.Outlined.ReceiptLong;
     }
 }

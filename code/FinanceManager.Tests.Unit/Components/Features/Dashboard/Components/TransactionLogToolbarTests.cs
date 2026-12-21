@@ -23,9 +23,9 @@ public sealed class TransactionLogToolbarTests
 
         var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { });
 
-        var chips = cut.FindAll(".fm-txlog-type-chip");
+        var chips = cut.FindAll("[data-testid=transactions-type-filter] button");
         Assert.Equal(["Cash", "Bonds", "Investments", "Dividends"], chips.Select(chip => chip.TextContent.Trim()));
-        Assert.All(chips, chip => Assert.DoesNotContain("mud-chip-selected", chip.ClassList));
+        Assert.All(chips, chip => Assert.Equal("false", chip.GetAttribute("aria-pressed")));
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class TransactionLogToolbarTests
 
         var cut = RenderToolbar(context, new([TransactionKind.Bond], []), _ => { });
 
-        var selected = cut.FindAll(".fm-txlog-type-chip.mud-chip-selected").Select(chip => chip.TextContent.Trim());
+        var selected = cut.FindAll("[data-testid=transactions-type-filter] button[aria-pressed=true]").Select(chip => chip.TextContent.Trim());
         Assert.Equal(["Bonds"], selected);
     }
 
@@ -46,7 +46,7 @@ public sealed class TransactionLogToolbarTests
         TransactionLogFilter? raised = null;
         var cut = RenderToolbar(context, TransactionLogFilter.None, filter => raised = filter);
 
-        cut.FindAll(".fm-txlog-type-chip")[2].Click();
+        cut.FindAll("[data-testid=transactions-type-filter] button")[2].Click();
 
         Assert.NotNull(raised);
         Assert.Equal([TransactionKind.Investment], raised.Kinds);
@@ -60,7 +60,7 @@ public sealed class TransactionLogToolbarTests
         TransactionLogFilter? raised = null;
         var cut = RenderToolbar(context, new([TransactionKind.Cash], []), filter => raised = filter);
 
-        cut.FindAll(".fm-txlog-type-chip")[1].Click();
+        cut.FindAll("[data-testid=transactions-type-filter] button")[1].Click();
 
         Assert.NotNull(raised);
         Assert.Equal([TransactionKind.Cash, TransactionKind.Bond], raised.Kinds);
@@ -73,7 +73,7 @@ public sealed class TransactionLogToolbarTests
         TransactionLogFilter? raised = null;
         var cut = RenderToolbar(context, new([TransactionKind.Cash, TransactionKind.Bond], ["EUR", "USD"]), filter => raised = filter);
 
-        cut.FindAll(".fm-txlog-type-chip")[1].Click();
+        cut.FindAll("[data-testid=transactions-type-filter] button")[1].Click();
 
         Assert.NotNull(raised);
         Assert.Equal([TransactionKind.Cash], raised.Kinds);
@@ -87,7 +87,7 @@ public sealed class TransactionLogToolbarTests
         TransactionLogFilter? raised = null;
         var cut = RenderToolbar(context, new([TransactionKind.Bond], ["USD"]), filter => raised = filter);
 
-        cut.FindAll(".fm-txlog-type-chip")[1].Click();
+        cut.FindAll("[data-testid=transactions-type-filter] button")[1].Click();
 
         Assert.NotNull(raised);
         Assert.Empty(raised.Kinds);
@@ -101,7 +101,7 @@ public sealed class TransactionLogToolbarTests
 
         var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { });
 
-        var items = cut.FindAll("[data-testid='transactions-direction-filter'] .mud-toggle-item");
+        var items = cut.FindAll("[data-testid='transactions-direction-filter'] button");
         Assert.Equal(["All", "In", "Out"], items.Select(item => item.TextContent.Trim()));
         Assert.Equal(["All"], SelectedDirections(cut));
     }
@@ -146,7 +146,7 @@ public sealed class TransactionLogToolbarTests
         var cut = RenderToolbar(context, new TransactionLogFilter([TransactionKind.Cash], ["PLN"]) { Labels = ["Rent"] },
             filter => raised = filter, labels: ["Rent"]);
 
-        cut.FindAll("[data-testid='transactions-direction-filter'] .mud-toggle-item").Single(item => item.TextContent.Trim() == "Out").Click();
+        cut.FindAll("[data-testid='transactions-direction-filter'] button").Single(item => item.TextContent.Trim() == "Out").Click();
 
         Assert.NotNull(raised);
         Assert.Equal(TransactionFlow.Out, raised.Direction);
@@ -162,7 +162,7 @@ public sealed class TransactionLogToolbarTests
         TransactionLogFilter? raised = null;
         var cut = RenderToolbar(context, new([], [], TransactionFlow.In), filter => raised = filter);
 
-        cut.FindAll("[data-testid='transactions-direction-filter'] .mud-toggle-item").Single(item => item.TextContent.Trim() == "All").Click();
+        cut.FindAll("[data-testid='transactions-direction-filter'] button").Single(item => item.TextContent.Trim() == "All").Click();
 
         Assert.NotNull(raised);
         Assert.Null(raised.Direction);
@@ -170,23 +170,21 @@ public sealed class TransactionLogToolbarTests
     }
 
     [Fact]
-    public async Task CurrencySelect_OffersAllCurrencies_WhenNoKindIsSelected()
+    public async Task CurrencyChips_OffersAllCurrencies_WhenNoKindIsSelected()
     {
         await using var context = CreateContext();
         var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { });
 
-        OpenCurrencySelect(cut);
 
         Assert.Equal(_currencies, CurrencyOptionTexts(cut));
     }
 
     [Fact]
-    public async Task CurrencySelect_OffersCurrenciesRegardlessOfKind()
+    public async Task CurrencyChips_OffersCurrenciesRegardlessOfKind()
     {
         await using var context = CreateContext();
         var cut = RenderToolbar(context, new([TransactionKind.Cash, TransactionKind.Bond], []), _ => { });
 
-        OpenCurrencySelect(cut);
 
         Assert.Equal(_currencies, CurrencyOptionTexts(cut));
     }
@@ -197,9 +195,8 @@ public sealed class TransactionLogToolbarTests
         await using var context = CreateContext();
         TransactionLogFilter? raised = null;
         var cut = RenderToolbar(context, new([TransactionKind.Cash], []), filter => raised = filter);
-        OpenCurrencySelect(cut);
 
-        cut.FindAll(".mud-list-item").Single(item => item.TextContent.Contains("PLN")).Click();
+        cut.FindAll("[data-testid=transactions-currency-filter] button").Single(item => item.TextContent.Trim() == "PLN").Click();
 
         Assert.NotNull(raised);
         Assert.Equal([TransactionKind.Cash], raised.Kinds);
@@ -207,17 +204,17 @@ public sealed class TransactionLogToolbarTests
     }
 
     [Fact]
-    public async Task CurrencySelect_ShowsTheSelectedCurrency()
+    public async Task CurrencyChips_ShowsTheSelectedCurrency()
     {
         await using var context = CreateContext();
 
         var cut = RenderToolbar(context, new([], ["USD"]), _ => { });
 
-        Assert.Equal("USD", cut.Find("input[data-testid='transactions-currency-filter']").GetAttribute("value"));
+        Assert.Equal("USD", cut.Find("[data-testid=transactions-currency-filter] button[aria-pressed=true]").TextContent.Trim());
     }
 
     [Fact]
-    public async Task CurrencySelect_IsHidden_WhenTheUserHasOneCurrencyOrNone()
+    public async Task CurrencyChips_IsHidden_WhenTheUserHasOneCurrencyOrNone()
     {
         await using var noneContext = CreateContext();
         await using var oneContext = CreateContext();
@@ -225,45 +222,56 @@ public sealed class TransactionLogToolbarTests
         var none = RenderToolbar(noneContext, TransactionLogFilter.None, _ => { }, currencies: []);
         var one = RenderToolbar(oneContext, TransactionLogFilter.None, _ => { }, currencies: ["PLN"]);
 
-        Assert.Empty(none.FindAll("input[data-testid='transactions-currency-filter']"));
-        Assert.Empty(one.FindAll("input[data-testid='transactions-currency-filter']"));
+        Assert.Empty(none.FindAll("[data-testid='transactions-currency-filter']"));
+        Assert.Empty(one.FindAll("[data-testid='transactions-currency-filter']"));
     }
 
     [Fact]
-    public async Task CurrencySelect_StaysVisible_WhileACurrencyIsSelected()
+    public async Task CurrencyChips_StaysVisible_WhileACurrencyIsSelected()
     {
         await using var context = CreateContext();
 
         var cut = RenderToolbar(context, new([], ["PLN"]), _ => { }, currencies: ["PLN"]);
 
-        Assert.NotEmpty(cut.FindAll("input[data-testid='transactions-currency-filter']"));
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-currency-filter']"));
     }
 
     [Fact]
-    public async Task SearchPanelExpandsDebouncesAndHidesWithEscape()
+    public async Task SearchIsAlwaysVisibleDebouncedAndClearable()
     {
         await using var context = CreateContext();
         string? search = null;
         var cut = context.Render<TransactionLogToolbar>(p => p
+            .Add(x => x.SearchText, "existing")
             .Add(x => x.SearchTextChanged, value => search = value));
-        Assert.False(cut.FindComponent<MudCollapse>().Instance.Expanded);
-        cut.Find("button[aria-label='Search transactions']").Click();
-        Assert.True(cut.FindComponent<MudCollapse>().Instance.Expanded);
-        var field = cut.FindComponents<MudTextField<string>>().Single(x => x.Instance.DebounceInterval == 150);
+
+        Assert.Equal("existing", cut.Find("input[aria-label='Search transactions']").GetAttribute("value"));
+        var field = cut.FindComponent<MudTextField<string>>();
         Assert.Equal(150, field.Instance.DebounceInterval);
+        Assert.True(field.Instance.Clearable);
         await cut.InvokeAsync(() => field.Instance.ValueChanged.InvokeAsync("mixed"));
         Assert.Equal("mixed", search);
-        await cut.InvokeAsync(() => field.Instance.OnKeyDown.InvokeAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" }));
-        Assert.False(cut.FindComponent<MudCollapse>().Instance.Expanded);
-        Assert.Equal("false", cut.Find("button[aria-label='Search transactions']").GetAttribute("aria-expanded"));
+        await cut.InvokeAsync(() => field.Instance.ValueChanged.InvokeAsync(null));
+        Assert.Null(search);
     }
 
     [Fact]
-    public async Task ExistingSearchIsExpandedOnFirstRender()
+    public async Task FilterButton_OpensThePanelWithTheKnownMatchCount_AndEscapeClosesIt()
     {
         await using var context = CreateContext();
-        var cut = context.Render<TransactionLogToolbar>(p => p.Add(x => x.SearchText, "mixed"));
-        Assert.True(cut.FindComponent<MudCollapse>().Instance.Expanded);
+        var cut = context.Render<TransactionLogToolbar>(p => p.Add(x => x.MatchCount, 1));
+        var button = cut.Find("[data-testid=transactions-filter-button]");
+        Assert.Equal("false", button.GetAttribute("aria-expanded"));
+
+        button.Click();
+
+        Assert.Equal("true", button.GetAttribute("aria-expanded"));
+        Assert.Equal(cut.Find("dialog").Id, button.GetAttribute("aria-controls"));
+        Assert.Equal("1 entry matches", cut.Find("dialog [role=status]").TextContent.Trim());
+
+        var panel = cut.FindComponent<TransactionFilterPanel>();
+        await cut.InvokeAsync(panel.Instance.CloseFromBrowserAsync);
+        Assert.Equal("false", button.GetAttribute("aria-expanded"));
     }
 
     [Fact]
@@ -281,12 +289,9 @@ public sealed class TransactionLogToolbarTests
     {
         await using var context = CreateContext();
         var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { }, labels: ["rent", "Groceries", "groceries", " Fuel "]);
-        var button = cut.Find("[data-testid='transactions-label-filter'] button");
-        Assert.Equal("Filter by label", button.GetAttribute("aria-label"));
-
-        button.Click();
-
-        Assert.Contains("Filter by label", cut.Markup);
+        var button = cut.Find("[data-testid=transactions-filter-button]");
+        Assert.Equal("Filters, 0 active", button.GetAttribute("aria-label"));
+        Assert.Equal("Labels · Any", cut.Find("[data-testid=transactions-label-filter] legend").TextContent.Trim());
         Assert.Equal(["Fuel", "Groceries", "rent"], LabelOptionTexts(cut));
         Assert.True(cut.Find("[data-testid='transactions-label-clear']").HasAttribute("disabled"));
         Assert.NotEmpty(cut.FindAll("[data-testid='transactions-label-done']"));
@@ -300,7 +305,7 @@ public sealed class TransactionLogToolbarTests
         TransactionLogFilter? raised = null;
         var cut = RenderToolbar(context, new TransactionLogFilter([TransactionKind.Cash], ["PLN"], TransactionFlow.In) { Labels = ["Rent"] },
             filter => raised = filter, labels: ["Groceries", "Rent"]);
-        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
 
         cut.FindAll("[data-testid='transactions-label-option']").Single(item => item.TextContent.Contains("Groceries")).Click();
 
@@ -309,7 +314,7 @@ public sealed class TransactionLogToolbarTests
         Assert.Equal([TransactionKind.Cash], raised.Kinds);
         Assert.Equal(["PLN"], raised.Currencies);
         Assert.Equal(TransactionFlow.In, raised.Direction);
-        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-label-option']"));
+        Assert.Equal("true", cut.Find("[data-testid=transactions-filter-button]").GetAttribute("aria-expanded"));
     }
 
     [Fact]
@@ -319,7 +324,7 @@ public sealed class TransactionLogToolbarTests
         TransactionLogFilter? raised = null;
         var cut = RenderToolbar(context, TransactionLogFilter.None with { Labels = ["groceries", "Rent"] },
             filter => raised = filter, labels: ["Groceries", "Rent"]);
-        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
 
         var groceries = cut.FindAll("[data-testid='transactions-label-option']").Single(item => item.TextContent.Contains("Groceries"));
         groceries.Click();
@@ -329,32 +334,35 @@ public sealed class TransactionLogToolbarTests
     }
 
     [Theory]
-    [InlineData(new[] { "Groceries" }, "Label: Groceries", "1")]
-    [InlineData(new[] { "Groceries", "Rent" }, "2 labels", "2")]
+    [InlineData(new[] { "Groceries" }, "Filters, 1 active", "1")]
+    [InlineData(new[] { "Groceries", "Rent" }, "Filters, 2 active", "2")]
     public async Task SelectedLabels_ShowInTheBadgeAndTheButtonText(string[] selected, string text, string badge)
     {
         await using var context = CreateContext();
 
         var cut = RenderToolbar(context, TransactionLogFilter.None with { Labels = selected }, _ => { }, labels: ["Groceries", "Rent"]);
 
-        var button = cut.Find("[data-testid='transactions-label-filter'] button");
+        var button = cut.Find("[data-testid=transactions-filter-button]");
         Assert.Equal(text, button.GetAttribute("aria-label"));
-        Assert.Equal(text, button.GetAttribute("title"));
+        Assert.Equal("Filters", button.GetAttribute("title"));
         var badgeComponent = cut.FindComponent<MudBadge>();
         Assert.True(badgeComponent.Instance.Visible);
         Assert.Equal(badge, cut.Find(".mud-badge").TextContent.Trim());
     }
 
     [Fact]
-    public async Task ClickingTheCheckboxItself_ReachesTheMenuItem()
+    public async Task LabelSearch_FiltersTheOptionsWithoutChangingTheFeedFilter()
     {
         await using var context = CreateContext();
-        var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { }, labels: ["Groceries"]);
+        TransactionLogFilter? raised = null;
+        var cut = RenderToolbar(context, TransactionLogFilter.None, filter => raised = filter, labels: ["Groceries", "Rent"]);
 
-        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+        cut.Find("input[aria-label='Find a label']").Input("roc");
 
-        // A checkbox that stops click propagation swallows clicks on its square, so the label would not toggle.
-        Assert.All(cut.FindComponents<MudCheckBox<bool>>(), box => Assert.False(box.Instance.StopClickPropagation));
+        Assert.Equal(["Groceries"], LabelOptionTexts(cut));
+        Assert.Null(raised);
+        cut.Find("input[aria-label='Find a label']").Input("nothing");
+        Assert.Contains("No label matches.", cut.Markup);
     }
 
     [Fact]
@@ -365,11 +373,11 @@ public sealed class TransactionLogToolbarTests
         string[] selected = [.. Enumerable.Range(0, TransactionLogQuery.MaxLabels).Select(i => $"L{i:000}")];
         var cut = RenderToolbar(context, TransactionLogFilter.None with { Labels = selected }, filter => raised = filter,
             labels: [.. selected, "Zz extra"]);
-        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
 
         Assert.Contains("Up to 100 labels", cut.Find("[data-testid='transactions-label-limit']").TextContent);
         var extra = cut.FindAll("[data-testid='transactions-label-option']").Single(item => item.TextContent.Contains("Zz extra"));
-        Assert.Equal("true", extra.GetAttribute("aria-disabled"));
+        Assert.True(extra.HasAttribute("disabled"));
         extra.Click();
         Assert.Null(raised);
 
@@ -384,10 +392,10 @@ public sealed class TransactionLogToolbarTests
         await using var context = CreateContext();
         var cut = RenderToolbar(context, TransactionLogFilter.None with { Labels = ["Rent"] }, _ => { }, labels: ["Groceries", "Rent"]);
 
-        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
 
         Assert.Empty(cut.FindAll("[data-testid='transactions-label-limit']"));
-        Assert.All(cut.FindAll("[data-testid='transactions-label-option']"), item => Assert.NotEqual("true", item.GetAttribute("aria-disabled")));
+        Assert.All(cut.FindAll("[data-testid='transactions-label-option']"), item => Assert.False(item.HasAttribute("disabled")));
     }
 
     [Fact]
@@ -400,7 +408,7 @@ public sealed class TransactionLogToolbarTests
             await using var context = CreateContext();
             var cut = RenderToolbar(context, TransactionLogFilter.None, _ => { }, labels: ["Zakupy", "Śniadanie", "Rachunki", "Tankowanie"]);
 
-            cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
 
             Assert.Equal(["Rachunki", "Śniadanie", "Tankowanie", "Zakupy"], LabelOptionTexts(cut));
         }
@@ -416,29 +424,32 @@ public sealed class TransactionLogToolbarTests
         await using var context = CreateContext();
 
         var cut = RenderToolbar(context, TransactionLogFilter.None with { Labels = ["Holiday"] }, _ => { });
-        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
 
         Assert.Equal(["Holiday"], LabelOptionTexts(cut));
     }
 
     [Fact]
-    public async Task ClearAll_EmptiesOnlyTheLabels_AndDoneClosesTheMenu()
+    public async Task ClearAll_ResetsAllFilters_AndDoneClosesThePanel()
     {
         await using var context = CreateContext();
+        var module = context.JSInterop.SetupModule();
+        var close = module.SetupVoid("close", _ => true);
+        close.SetVoidResult();
         TransactionLogFilter? raised = null;
         var cut = RenderToolbar(context, new TransactionLogFilter([TransactionKind.Bond], [], TransactionFlow.Out) { Labels = ["Rent"] },
             filter => raised = filter, labels: ["Groceries", "Rent"]);
-        cut.Find("[data-testid='transactions-label-filter'] button").Click();
+
 
         cut.Find("[data-testid='transactions-label-clear']").Click();
 
         Assert.NotNull(raised);
         Assert.Empty(raised.Labels);
-        Assert.Equal([TransactionKind.Bond], raised.Kinds);
-        Assert.Equal(TransactionFlow.Out, raised.Direction);
+        Assert.Equal(TransactionLogFilter.None, raised);
 
         cut.Find("[data-testid='transactions-label-done']").Click();
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='transactions-label-option']")));
+        Assert.Equal("false", cut.Find("[data-testid=transactions-filter-button]").GetAttribute("aria-expanded"));
+        Assert.Equal(cut.Find("dialog").Id, Assert.Single(Assert.Single(close.Invocations).Arguments));
     }
 
     [Fact]
@@ -455,32 +466,26 @@ public sealed class TransactionLogToolbarTests
         [.. cut.FindAll("[data-testid='transactions-label-option']").Select(item => item.TextContent.Trim())];
 
     private static string[] SelectedDirections(IRenderedComponent<IComponent> cut) =>
-        [.. cut.FindAll("[data-testid='transactions-direction-filter'] .mud-toggle-item-selected").Select(item => item.TextContent.Trim())];
-
-    private static void OpenCurrencySelect(IRenderedComponent<IComponent> cut) =>
-        cut.Find(".fm-txlog-currency-select").MouseDown();
+        [.. cut.FindAll("[data-testid='transactions-direction-filter'] button[aria-pressed=true]").Select(item => item.TextContent.Trim())];
 
     private static string[] CurrencyOptionTexts(IRenderedComponent<IComponent> cut) =>
-        [.. cut.FindAll(".mud-list-item").Select(item => item.TextContent.Trim())];
+        [.. cut.FindAll("[data-testid=transactions-currency-filter] button").Select(item => item.TextContent.Trim())];
 
-    private static IRenderedComponent<IComponent> RenderToolbar(
+    private static IRenderedComponent<TransactionLogToolbar> RenderToolbar(
         BunitContext context,
         TransactionLogFilter filter,
         Action<TransactionLogFilter> onChanged,
         IReadOnlyList<string>? currencies = null,
-        IReadOnlyList<string>? labels = null) =>
-        context.Render(builder =>
-        {
-            builder.OpenComponent<MudPopoverProvider>(0);
-            builder.CloseComponent();
-            builder.OpenComponent<TransactionLogToolbar>(1);
-            builder.AddComponentParameter(2, nameof(TransactionLogToolbar.Currencies), currencies ?? _currencies);
-            builder.AddComponentParameter(3, nameof(TransactionLogToolbar.Filter), filter);
-            builder.AddComponentParameter(4, nameof(TransactionLogToolbar.FilterChanged),
-                EventCallback.Factory.Create<TransactionLogFilter>(new object(), onChanged));
-            builder.AddComponentParameter(5, nameof(TransactionLogToolbar.Labels), labels ?? []);
-            builder.CloseComponent();
-        });
+        IReadOnlyList<string>? labels = null)
+    {
+        var cut = context.Render<TransactionLogToolbar>(p => p
+            .Add(x => x.Currencies, currencies ?? _currencies)
+            .Add(x => x.Filter, filter)
+            .Add(x => x.FilterChanged, onChanged)
+            .Add(x => x.Labels, labels ?? []));
+        cut.Find("[data-testid=transactions-filter-button]").Click();
+        return cut;
+    }
 
     private static BunitContext CreateContext()
     {

@@ -1,0 +1,34 @@
+.fm-insights-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+}
+
+.fm-insights-heading h2 {
+    margin: 0;
+    line-height: 1;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -.02em;
+}
+
+.fm-insights-heading ::deep .fm-card-info-trigger {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    color: var(--mud-palette-text-secondary);
+}
+
+.fm-insights-heading ::deep .fm-insights-info-icon {
+    font-size: 17px;
+}
+
+@media (pointer: coarse) {
+    .fm-insights-heading ::deep .fm-card-info-trigger {
+        width: 44px;
+        height: 44px;
+    }
+}

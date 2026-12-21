@@ -1,0 +1,59 @@
+@using FinanceManager.Components.Features.Dashboard.Components
+@using FinanceManager.Components.Shared.Helpers
+
+<div class="fm-balance-header">
+    <div>
+        <h2>@Caption</h2>
+        <p>@(IsMobile && !IsCustomRange ? DateFormatter.FormatCompactRange(Start, End) : DateFormatter.FormatRange(Start, End))</p>
+    </div>
+    <div class="fm-balance-ranges" role="group" aria-label="Date range">
+        @foreach (var range in TransactionLogToolbar.Ranges)
+        {
+            <MudButton Class="fm-balance-range" title="@RangeHint(range)" aria-label="@RangeHint(range)"
+                       aria-pressed="@(SelectedRange == range ? "true" : "false")"
+                       OnClick="@(() => SelectedRangeChanged.InvokeAsync(range))">@range</MudButton>
+        }
+        <MudIconButton Class="fm-balance-range" Icon="@Icons.Material.Outlined.CalendarToday" Size="Size.Small"
+                       title="Custom dates" aria-label="Custom dates" aria-haspopup="dialog"
+                       aria-pressed="@(IsCustomRange ? "true" : "false")" OnClick="OpenPickerAsync" />
+    </div>
+</div>
+
+<div class="fm-custom-range-picker">
+    <MudDateRangePicker Variant="Variant.Outlined" @ref="_picker" DateRange="CustomDateRange"
+                        DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture"
+                        DateRangeChanged="OnCustomDateRangeChanged" PickerVariant="PickerVariant.Dialog" />
+</div>
+
+@code {
+    [Parameter] public string Caption { get; set; } = string.Empty;
+    [Parameter] public DateTime Start { get; set; }
+    [Parameter] public DateTime End { get; set; }
+    [Parameter] public bool IsMobile { get; set; }
+    [Parameter] public string SelectedRange { get; set; } = "3M";
+    [Parameter] public EventCallback<string> SelectedRangeChanged { get; set; }
+    [Parameter] public DateRange? CustomDateRange { get; set; }
+    [Parameter] public EventCallback<DateRange?> CustomDateRangeChanged { get; set; }
+
+    private MudDateRangePicker? _picker;
+    private bool IsCustomRange => SelectedRange == DateRangeHelper.CustomRangeKey;
+
+    private static string RangeHint(string range) => range switch
+    {
+        "Month" => "This calendar month",
+        "1M" => "Past month",
+        "3M" => "Past 3 months",
+        "6M" => "Past 6 months",
+        "YTD" => "This year so far",
+        _ => range
+    };
+
+    private Task OpenPickerAsync() => _picker?.OpenAsync() ?? Task.CompletedTask;
+
+    private async Task OnCustomDateRangeChanged(DateRange? value)
+    {
+        if (value is { Start: DateTime, End: DateTime } && _picker is not null)
+            await _picker.CloseAsync(submit: true);
+        await CustomDateRangeChanged.InvokeAsync(value);
+    }
+}

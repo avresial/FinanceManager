@@ -22,7 +22,7 @@ public sealed class TransactionHistoryDayGroupCardTests
     ];
 
     [Fact]
-    public async Task Desktop_ShowsEveryPart_ColouredBySign()
+    public async Task Desktop_ShowsEveryPart_OnlyPositiveMoneyIsGreen()
     {
         await using var context = CreateContext();
 
@@ -31,8 +31,8 @@ public sealed class TransactionHistoryDayGroupCardTests
 
         var net = cut.Find("[data-testid='transactions-day-net']");
         Assert.Equal("-300.00 PLN · +107.18 USD · +3 units", Figures(net));
-        Assert.Single(net.QuerySelectorAll(".mud-error-text"));
-        Assert.Equal(2, net.QuerySelectorAll(".mud-success-text").Length);
+        Assert.Empty(net.QuerySelectorAll(".mud-error-text"));
+        Assert.Equal("+107.18 USD", Assert.Single(net.QuerySelectorAll(".mud-success-text")).TextContent);
         Assert.Contains("3 entries", cut.Find(".mud-card-header").TextContent);
     }
 
@@ -89,41 +89,23 @@ public sealed class TransactionHistoryDayGroupCardTests
         var net = cut.Find("[data-testid='transactions-day-net']");
         Assert.Equal("true", net.GetAttribute("data-partial"));
         Assert.EndsWith("so far", Figures(net));
+        Assert.Contains("3 loaded · more below", cut.Find("header").TextContent);
         Assert.Empty(net.QuerySelectorAll(".mud-error-text, .mud-success-text"));
         Assert.Contains("More entries for this day may not be loaded yet", net.QuerySelector(".visually-hidden")!.TextContent);
         Assert.Equal("-300.00 PLN · +107.18 USD · +3 units so far. More entries for this day may not be loaded yet.", cut.FindComponent<MudTooltip>().Instance.Text);
     }
 
     [Fact]
-    public async Task Desktop_DayWithCashBalances_ShowsBalanceCaptionAfterTheNet()
+    public async Task Phone_ShowsYearForOlderDatesAndLoadedCountForPartialDays()
     {
         await using var context = CreateContext();
-        IReadOnlyList<TransactionHistoryItem> items = [new CurrencyTransactionHistoryItem("PLN", new CashEntry(1, _day, -300m), 1200m), .. _mixedDay.Skip(1)];
+        var cut = context.Render<TransactionHistoryDayGroupCard>(p => p
+            .Add(x => x.Day, new DateTime(2020, 12, 19)).Add(x => x.Items, _mixedDay)
+            .Add(x => x.IsMobile, true).Add(x => x.IsPartial, true));
 
-        var cut = context.Render<TransactionHistoryDayGroupCard>(parameters => parameters
-            .Add(x => x.Day, _day.Date).Add(x => x.Items, items));
-
-        var caption = cut.Find("[data-testid='transactions-day-balance-caption']");
-        Assert.Equal("Balance", caption.TextContent.Trim());
-        Assert.Contains("min-width: 110px", caption.GetAttribute("style"));
-        // The caption is the header's last column, so the net keeps its place over the amounts.
-        Assert.Equal(caption, cut.Find(".mud-card-header .w-100").LastElementChild);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task BalanceCaption_IsHiddenOnTheMobileLayout_OrWithoutCashBalances(bool isMobile)
-    {
-        await using var context = CreateContext();
-        IReadOnlyList<TransactionHistoryItem> items = isMobile
-            ? [new CurrencyTransactionHistoryItem("PLN", new CashEntry(1, _day, -300m), 1200m)]
-            : _mixedDay;
-
-        var cut = context.Render<TransactionHistoryDayGroupCard>(parameters => parameters
-            .Add(x => x.Day, _day.Date).Add(x => x.Items, items).Add(x => x.IsMobile, isMobile));
-
-        Assert.Empty(cut.FindAll("[data-testid='transactions-day-balance-caption']"));
+        Assert.Contains("Sat 19 Dec 2020 · 3 loaded", cut.Find("header").TextContent);
+        Assert.EndsWith("so far", Figures(cut.Find("[data-testid=transactions-day-net]")));
+        Assert.Empty(cut.FindAll(".mud-card"));
     }
 
     private static string Figures(AngleSharp.Dom.IElement net) =>

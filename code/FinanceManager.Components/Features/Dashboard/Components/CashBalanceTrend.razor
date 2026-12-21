@@ -1,0 +1,38 @@
+@using FinanceManager.Components.Shared.Helpers
+
+@if (_plot is not null)
+{
+    <TransactionTrend Plot="_plot" Title="@($"Balance trend · {DateFormatter.FormatCompactRange(_start, _start.AddDays(13))}")"
+                      Description="@($"Smoothed {Currency} daily balances. The dot marks {DateFormatter.Format(Day)}.")" />
+}
+
+@code {
+    [CascadingParameter] public TransactionTrendCache? Cache { get; set; }
+    [Parameter] public int UserId { get; set; }
+    [Parameter] public string Currency { get; set; } = "";
+    [Parameter] public DateTime Day { get; set; }
+    [Parameter] public bool Expanded { get; set; }
+
+    private TransactionTrendPlot? _plot;
+    private DateTime _start;
+    private Task<double[]?>? _request;
+    private bool _wasExpanded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var opened = Expanded && !_wasExpanded;
+        _wasExpanded = Expanded;
+        // A closing row keeps its trend until the fold is shut.
+        if (Cache is null || !Expanded) return;
+        var today = DateTime.UtcNow.Date;
+        var end = Day.Date.AddDays(10);
+        if (end > today && Day.Date <= today) end = today;
+        _start = end.AddDays(-13);
+        var request = Cache.GetAsync(UserId, Currency, _start, retryFailed: opened);
+        _request = request;
+        _plot = null;
+        var values = await request;
+        if (_request == request && values is not null)
+            _plot = TransactionTrendPlot.Create(values, (Day.Date - _start).Days);
+    }
+}

@@ -1,0 +1,16 @@
+@for (var index = 0; index < Rows; index++)
+{
+    <div class="fm-insights-skeleton-line" aria-hidden="true">
+        @if (HasDate)
+        {
+            <MudSkeleton Animation="Animation.False" SkeletonType="SkeletonType.Text" Width="32px" />
+        }
+        <MudSkeleton Animation="Animation.False" SkeletonType="SkeletonType.Text" Width="90px" />
+        <MudSkeleton Animation="Animation.False" SkeletonType="SkeletonType.Text" Width="70px" Class="ml-auto" />
+    </div>
+}
+
+@code {
+    [Parameter] public int Rows { get; set; } = 3;
+    [Parameter] public bool HasDate { get; set; }
+}

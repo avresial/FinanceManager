@@ -6,8 +6,7 @@ namespace FinanceManager.Tests.Unit.Components;
 /// Guards the information-affordance convention: every eligible <c>MudCard</c> surface hosts
 /// exactly one <c>CardInfoTooltip</c>. The Razor sources are parsed by tag order, so every tooltip
 /// is matched to its containing card and an orphan affordance or a card without its information
-/// affordance fails the build. Date-group cards are explicitly exempt because their redundant
-/// explanatory date tooltips are intentionally absent.
+/// affordance fails the build.
 /// </summary>
 [Trait("Category", "Unit")]
 public class CardInfoAffordanceCoverageTests
@@ -104,11 +103,13 @@ public class CardInfoAffordanceCoverageTests
             cardTotal += coverage.Cards.Count;
             tooltipTotal += coverage.TooltipCount;
 
-            if (_dateGroupTooltipExemptions.Contains(relative, StringComparer.Ordinal))
+            // The Transactions register has no MudCards. Its section heading owns one info affordance,
+            // and TransactionsInsightsTests checks that each rendered section has one.
+            if (relative == "Features/Transactions/Insights/Components/InsightsSectionHeading.razor")
             {
-                if (coverage.Cards.Count != 1 || coverage.TooltipCount != 0)
+                if (coverage.Cards.Count != 0 || coverage.TooltipCount != 1)
                 {
-                    mismatches.Add($"{relative}: expected exactly one MudCard with no CardInfoTooltip");
+                    mismatches.Add($"{relative}: expected one section info affordance");
                 }
 
                 continue;
@@ -234,11 +235,6 @@ public class CardInfoAffordanceCoverageTests
     private static readonly Regex _commentPattern = new(
         @"@\*[\s\S]*?\*@|<!--[\s\S]*?-->",
         RegexOptions.Compiled);
-
-    private static readonly string[] _dateGroupTooltipExemptions =
-    [
-        "Features/Dashboard/Components/TransactionHistoryDayGroupCard.razor"
-    ];
 
     private sealed class CardSurface(int lineNumber)
     {

@@ -1,0 +1,93 @@
+@using FinanceManager.Domain.Dashboard.Dtos
+
+<dialog @ref="_dialog" id="@Id" class="fm-filter-panel @(IsMobile ? "fm-filter-sheet" : "fm-filter-beside")"
+        aria-labelledby="@(Id + "-heading")" aria-modal="@(IsMobile && Open ? "true" : null)">
+    <div class="fm-filter-content">
+        <header class="fm-filter-heading">
+            <h2 tabindex="-1" id="@(Id + "-heading")">Filters</h2>
+            <span class="fm-filter-count" role="status">@MatchCaption</span>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="OnClose" aria-label="Close filters" />
+        </header>
+
+        <div class="fm-filter-body">
+            <fieldset data-testid="transactions-direction-filter">
+                <legend>Direction <span>@SelectionCaption(Filter.Direction is null ? 0 : 1)</span></legend>
+                <div class="fm-filter-directions" style="@($"--direction-index: {DirectionIndex}")">
+                    @foreach (var (direction, label, icon, hint) in _directions)
+                    {
+                        <MudButton Class="fm-filter-choice" OnClick="@(() => SetDirection(direction))" StartIcon="@icon"
+                                   aria-pressed="@Pressed(Filter.Direction == direction)" title="@hint">@label</MudButton>
+                    }
+                </div>
+                @if (DirectionHint is string hintText)
+                {
+                    <p class="fm-filter-hint" data-testid="transactions-direction-hint">@hintText</p>
+                }
+            </fieldset>
+
+            <fieldset data-testid="transactions-type-filter">
+                <legend>Kind <span>@SelectionCaption(Filter.Kinds.Count)</span></legend>
+                <div class="fm-filter-kinds">
+                    @foreach (var (kind, label, icon) in _kinds)
+                    {
+                        <MudButton Class="fm-filter-choice" OnClick="@(() => ToggleKind(kind))"
+                                   aria-pressed="@Pressed(Filter.Kinds.Contains(kind))">
+                            <MudIcon Size="Size.Small" Icon="@icon" />
+                            @label
+                        </MudButton>
+                    }
+                </div>
+            </fieldset>
+
+            @if (_currencyOptions.Count > 1 || Filter.Currencies.Count > 0)
+            {
+                <fieldset data-testid="transactions-currency-filter">
+                    <legend>Currency <span>@SelectionCaption(Filter.Currencies.Count)</span></legend>
+                    <div class="fm-filter-chips">
+                        @foreach (var currency in _currencyOptions)
+                        {
+                            <MudButton @key="currency" Class="fm-filter-choice" OnClick="@(() => ToggleCurrency(currency))"
+                                       aria-pressed="@Pressed(HasCurrency(currency))">@currency</MudButton>
+                        }
+                    </div>
+                </fieldset>
+            }
+
+            @if (_labelOptions.Count > 0)
+            {
+                <fieldset data-testid="transactions-label-filter">
+                    <legend>Labels <span>@SelectionCaption(Filter.Labels.Count)</span></legend>
+                    <label class="fm-filter-find">
+                        <MudIcon Icon="@Icons.Material.Filled.Search" Size="Size.Small" />
+                        <input type="search" placeholder="Find a label" aria-label="Find a label" @bind="_labelSearch" @bind:event="oninput" />
+                    </label>
+                    @if (IsAtLabelLimit)
+                    {
+                        <p class="fm-filter-hint" data-testid="transactions-label-limit">
+                            Up to @TransactionLogQuery.MaxLabels labels at once
+                        </p>
+                    }
+                    <div class="fm-filter-chips">
+                        @foreach (var label in VisibleLabels)
+                        {
+                            var selected = HasLabel(label);
+                            <MudButton @key="label" Class="fm-filter-choice" OnClick="@(() => ToggleLabel(label))"
+                                       aria-pressed="@Pressed(selected)" Disabled="@(IsAtLabelLimit && !selected)"
+                                       data-testid="transactions-label-option">@label</MudButton>
+                        }
+                    </div>
+                    @if (!VisibleLabels.Any())
+                    {
+                        <p class="fm-filter-hint" role="status">No label matches.</p>
+                    }
+                </fieldset>
+            }
+        </div>
+
+        <footer class="fm-filter-footer">
+            <MudButton OnClick="ClearAllAsync" Disabled="@(!Filter.IsActive)" data-testid="transactions-label-clear">Clear all</MudButton>
+            <MudButton Class="fm-filter-done" Variant="Variant.Filled" Color="Color.Primary"
+                       OnClick="OnClose" data-testid="transactions-label-done">Done</MudButton>
+        </footer>
+    </div>
+</dialog>

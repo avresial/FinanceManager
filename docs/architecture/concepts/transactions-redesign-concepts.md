@@ -2,7 +2,7 @@
 
 [Architecture index](../README.md) · [Owning arc42 section](../08-crosscutting-concepts.md)
 
-**Status: design proposal, nothing implemented** ([#993](https://github.com/avresial/FinanceManager/issues/993)). Three concepts for the `/Transactions` page added in #975, each split into components with stable IDs (A1 to C5) so the owner can pick and combine them. A follow-up implementation issue will be filed from the chosen mix.
+**Status: superseded.** The page was redesigned as a daily feed in [#1278](https://github.com/avresial/FinanceManager/issues/1278); this study is kept as background ([#993](https://github.com/avresial/FinanceManager/issues/993)). Three concepts for the `/Transactions` page added in #975, each split into components with stable IDs (A1 to C5) so the owner can pick and combine them. No concept was built as drawn.
 
 Baseline: `develop` at `dd933e70` (2026-10-22), guest demo data. The issue asked for `docs/mockups/`. The mockups live in [`concepts/mockups/`](mockups/) instead, next to the existing transaction automation mockup, because the arc42 migration moved them there ([migration inventory](../migration.md)).
 

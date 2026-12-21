@@ -8,8 +8,8 @@ namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Insights;
 public class RangeChangePresentationTests
 {
     [Theory]
-    [InlineData(TransactionKind.Cash, "PLN", 1250.5, "Cash · PLN", "+1,250.50 PLN")]
-    [InlineData(TransactionKind.Cash, "USD", -85, "Cash · USD", "-85.00 USD")]
+    [InlineData(TransactionKind.Cash, "PLN", 1250.5, "PLN cash", "+1,250.50 PLN")]
+    [InlineData(TransactionKind.Cash, "USD", -85, "USD cash", "-85.00 USD")]
     [InlineData(TransactionKind.Cash, null, 0, "Cash", "0.00")]
     [InlineData(TransactionKind.Bond, null, 9, "Bonds", "+9 units")]
     [InlineData(TransactionKind.Bond, null, -2.5, "Bonds", "-2.5 units")]

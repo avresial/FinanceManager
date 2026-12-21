@@ -5,12 +5,20 @@ using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace FinanceManager.Components.Features.Transactions.Components;
 
 public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposable
 {
     private readonly RefreshVersionGate _gate = new();
+    private readonly RefreshVersionGate _seriesGate = new();
+    private readonly Dictionary<string, ElementReference> _tabs = new(StringComparer.Ordinal);
+    private readonly string _chartId = $"fm-cash-series-{Guid.NewGuid():N}";
+    private string? _selectedCurrency;
+    private (string Currency, Task Pending)? _seriesRequest;
+    private IReadOnlyList<CashBalancePointDto> _series = [];
+    private bool _seriesFailed;
     private (int UserId, string Scope, DateTime Start, DateTime End)? _selection;
     private TransactionCashBalanceDto? _balance;
     private bool _failed;
@@ -19,8 +27,8 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
     [Parameter] public int UserId { get; set; }
     [Parameter] public DateTime Start { get; set; }
     [Parameter] public DateTime End { get; set; }
-    [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
     [Parameter] public bool IsMobile { get; set; }
+    [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
 
     [Inject] public required TransactionLogHttpClient TransactionLog { get; set; }
     [Inject] public required ISnapshotRefreshCoordinator RefreshCoordinator { get; set; }
@@ -35,9 +43,16 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
         var selection = (UserId, scope, Start, End);
         if (_selection == selection) return Task.CompletedTask;
         if (_selection is not (var owner, var previousScope, _, _) || owner != UserId || previousScope != scope)
+        {
             _balance = null;
+            _series = [];
+        }
 
-        if (_selection is (var previousOwner, _, _, _) && previousOwner != UserId) _hadSeries = false;
+        if (_selection is (var previousOwner, _, _, _) && previousOwner != UserId)
+        {
+            _hadSeries = false;
+            _selectedCurrency = null;
+        }
         _selection = selection;
         return RefreshAsync();
     }
@@ -52,6 +67,9 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
     {
         if (_selection is not (var userId, var scope, var start, var end)) return;
         var version = _gate.Claim();
+        _seriesGate.Claim();
+        _seriesRequest = null;
+        _seriesFailed = false;
         var currencies = Currencies;
         var started = DateTime.UtcNow;
         _failed = false;
@@ -81,8 +99,8 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
             },
             FetchAsync = async () => await TransactionLog.GetCashBalance(userId, start, end, currencies),
             ToSnapshot = balance => new() { UserId = userId, Scope = scope, Balance = balance, FetchedAtUtc = started },
-            OnSnapshotPainted = balance => _balance is null ? Show(balance) : Task.CompletedTask,
-            OnRefreshed = Show,
+            OnSnapshotPainted = balance => _balance is null ? PaintBalance(balance) : Task.CompletedTask,
+            OnRefreshed = PaintBalance,
         });
         if (!_gate.IsCurrent(version)) return;
 
@@ -90,11 +108,13 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
         if (!_failed && result.Model is TransactionCashBalanceDto fresh)
             SetBalance(fresh);
         StateHasChanged();
+        await EnsureSeriesAsync();
     }
 
-    private Task Show(TransactionCashBalanceDto balance)
+    private Task PaintBalance(TransactionCashBalanceDto balance)
     {
         SetBalance(balance);
+        _ = EnsureSeriesAsync();
         StateHasChanged();
         return Task.CompletedTask;
     }
@@ -102,13 +122,105 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
     private void SetBalance(TransactionCashBalanceDto balance)
     {
         _balance = balance;
-        _hadSeries = balance.Series.Count > 0;
+        _hadSeries = balance.Balances.Count > 0;
+        var currency = balance.Balances.Any(row => row.Currency == _selectedCurrency)
+            ? _selectedCurrency
+            : balance.Balances.FirstOrDefault()?.Currency;
+        if (_selectedCurrency != currency || balance.Balances.Count < 2)
+        {
+            _seriesGate.Claim();
+            _seriesRequest = null;
+            _series = [];
+            _seriesFailed = false;
+        }
+        _selectedCurrency = currency;
+    }
+
+    private Task EnsureSeriesAsync()
+    {
+        if (_balance?.Balances.Count is not > 1 || _selectedCurrency is not string currency)
+            return Task.CompletedTask;
+
+        if (_seriesRequest is (var requestedCurrency, var pending) && requestedCurrency == currency)
+            return pending;
+
+        var request = RefreshSeriesAsync(currency);
+        _seriesRequest = (currency, request);
+        return request;
+    }
+
+    private async Task RefreshSeriesAsync(string currency)
+    {
+        if (_selection is not (var userId, _, var start, var end)) return;
+        var version = _seriesGate.Claim();
+        var scope = FormattableString.Invariant($"{start:yyyy-MM-dd}:{end:yyyy-MM-dd}:{currency}");
+        var started = DateTime.UtcNow;
+        _seriesFailed = false;
+
+        var result = await RefreshCoordinator.RunAsync(new SnapshotRefreshRequest<TransactionCashBalanceSnapshot, TransactionCashBalanceDto>
+        {
+            Key = $"transactions-cash-balance-series:v1:{userId}:{currency}",
+            Gate = _seriesGate,
+            ClaimedVersion = version,
+            ToModel = snapshot => snapshot.UserId == userId && snapshot.Scope == scope ? snapshot.Balance : null,
+            CanPaintSnapshotAsync = async snapshot => await TransactionsSnapshots.GetLastChangeAsync(userId) is not DateTime changedAt
+                || snapshot.FetchedAtUtc > changedAt,
+            FetchAsync = async () => await TransactionLog.GetCashBalance(userId, start, end, [currency]),
+            ToSnapshot = balance => new() { UserId = userId, Scope = scope, Balance = balance, FetchedAtUtc = started },
+            OnSnapshotPainted = value => _series.Count == 0 ? PaintSeries(value) : Task.CompletedTask,
+            OnRefreshed = PaintSeries
+        });
+
+        if (!_seriesGate.IsCurrent(version)) return;
+        _seriesFailed = result.Outcome is SnapshotRefreshOutcome.Failed or SnapshotRefreshOutcome.Empty;
+        // The totals above are fresh by now, so an older chart must not stay beside them.
+        IReadOnlyList<CashBalancePointDto> current = _seriesFailed ? [] : result.Model?.Series ?? _series;
+        if (!_series.SequenceEqual(current)) _series = current;
+        StateHasChanged();
+    }
+
+    private Task PaintSeries(TransactionCashBalanceDto balance)
+    {
+        if (!_series.SequenceEqual(balance.Series))
+        {
+            _series = balance.Series;
+            StateHasChanged();
+        }
+        return Task.CompletedTask;
+    }
+
+    private Task SelectCurrencyAsync(string currency)
+    {
+        if (_selectedCurrency == currency) return Task.CompletedTask;
+
+        _selectedCurrency = currency;
+        _series = [];
+        _seriesFailed = false;
+        return EnsureSeriesAsync();
+    }
+
+    private Task RetrySeriesAsync()
+    {
+        _seriesRequest = null;
+        return EnsureSeriesAsync();
+    }
+
+    private async Task OnTabKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (_balance is null || args.Key is not ("ArrowLeft" or "ArrowRight")) return;
+        var rows = _balance.Balances;
+        var index = rows.FindIndex(row => row.Currency == _selectedCurrency);
+        var step = args.Key == "ArrowLeft" ? -1 : 1;
+        var currency = rows[(index + rows.Count + step) % rows.Count].Currency;
+        if (_tabs.TryGetValue(currency, out var tab)) await tab.FocusAsync();
+        await SelectCurrencyAsync(currency);
     }
 
     public ValueTask DisposeAsync()
     {
         _selection = null;
         _gate.Claim();
+        _seriesGate.Claim();
         TransactionSync.TransactionsChanged -= OnTransactionsChanged;
         return ValueTask.CompletedTask;
     }

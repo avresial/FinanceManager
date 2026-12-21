@@ -19,6 +19,10 @@ public static class TopMoversPresentation
     /// <summary>"5 Dec · Groceries" for cash and bonds (or "Uncategorised"), "5 Dec · Buy" for trades, "5 Dec · Dividend" for dividends.</summary>
     public static string Subtitle(TransactionMoverDto mover) => $"{DateFormatter.FormatDayMonth(mover.Date)} · {Detail(mover)}";
 
+    public static string RegisterTitle(TransactionMoverDto mover) => mover.Kind == TransactionKindDto.Investment
+        ? $"{Title(mover)} · {Detail(mover)}"
+        : Title(mover);
+
     /// <summary>A signed amount in the entry's currency, or signed units for bonds, e.g. "+1,250.00 PLN", "-3 units".</summary>
     public static string Amount(TransactionMoverDto mover) => mover.Kind == TransactionKindDto.Bond
         ? $"{AmountSign.PrefixFor(mover.Amount)}{UnitsFormatter.Format(mover.Amount)} units"

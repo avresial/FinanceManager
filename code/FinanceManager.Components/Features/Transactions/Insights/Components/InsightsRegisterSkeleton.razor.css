@@ -1,0 +1,6 @@
+.fm-insights-skeleton-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 23px;
+}

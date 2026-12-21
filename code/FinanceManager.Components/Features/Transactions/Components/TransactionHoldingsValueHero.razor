@@ -4,12 +4,11 @@
 
 @if (_value?.Groups.Count != 0 || _failed)
 {
-    <MudPaper Outlined Class="pa-4 mb-4" Style="background-color: transparent;" data-testid="transaction-holdings-value">
-        <MudText Typo="Typo.subtitle1" HtmlTag="h2">@Title</MudText>
+    <div class="fm-holdings" aria-label="@Title" data-testid="transaction-holdings-value">
 
         @if (_failed)
         {
-            <MudAlert Severity="Severity.Warning" Dense Class="mt-2">
+            <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Text">
                 <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
                     <span>@(_value is null ? $"Couldn't load {Noun}." : $"Couldn't refresh {Noun}.")</span>
                     <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" OnClick="RefreshAsync">Retry</MudButton>
@@ -23,7 +22,7 @@
                 <MudSkeleton SkeletonType="SkeletonType.Text" Width="190px" />
                 @if (_hadSeries)
                 {
-                    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="200px" Class="mt-2 rounded" />
+                    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="@(IsMobile ? "160px" : "200px")" Class="mt-2 rounded" />
                 }
             </div>
         }
@@ -37,8 +36,8 @@
                 {
                     var currency = row.Currency!;
                     var gain = row.CurrentValue - row.CapitalValue;
-                    <MudStack @key="currency" Row="@(!single || !IsMobile)" Wrap="Wrap.Wrap" data-testid="transaction-holdings-value-row"
-                              Justify="Justify.SpaceBetween" AlignItems="@(single && IsMobile ? AlignItems.Start : AlignItems.Center)" Spacing="1">
+                    <MudStack @key="currency" Row Wrap="Wrap.Wrap" data-testid="transaction-holdings-value-row"
+                              Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Spacing="1">
                         @if (row.ValuedPositions == 0)
                         {
                             <MudText Typo="Typo.subtitle1">@currency</MudText>
@@ -46,16 +45,11 @@
                         }
                         else
                         {
-                            <MudText Typo="@(single ? IsMobile ? Typo.h4 : Typo.h3 : Typo.subtitle1)" Class="fm-tabular">
+                            <MudText Typo="Typo.subtitle1" Class="@(single ? "fm-holdings-total fm-tabular" : "fm-tabular")">
                                 @MoneyFormatter.Format(row.CurrentValue, currency)
                             </MudText>
-                            <MudStack Spacing="0" AlignItems="@(IsMobile && single ? AlignItems.Start : AlignItems.End)">
+                            <MudStack Spacing="0" AlignItems="AlignItems.End">
                                 <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
-                                    @if (gain != 0)
-                                    {
-                                        <MudIcon Icon="@(gain > 0 ? Icons.Material.Filled.TrendingUp : Icons.Material.Filled.TrendingDown)"
-                                                 Color="@AmountSign.ColorFor(gain)" Size="Size.Small" />
-                                    }
                                     <MudText Typo="Typo.body2" Class="fm-tabular" Color="@AmountSign.ColorFor(gain)" data-testid="transaction-holdings-value-gain">
                                         @MoneyFormatter.FormatSigned(gain, currency)@(Percentage.Of(gain, row.CapitalValue) is decimal percent
                                             ? $" · {percent.ToString("+0.0;-0.0;0.0", CultureInfo.CurrentCulture)}%"
@@ -64,7 +58,7 @@
                                 </MudStack>
                                 @if (single)
                                 {
-                                    <MudText Typo="Typo.caption" Class="fm-muted">Asset appreciation</MudText>
+                                    <MudText Typo="Typo.caption" Class="fm-muted">Gain/loss vs. capital</MudText>
                                 }
                             </MudStack>
                         }
@@ -83,7 +77,7 @@
             </MudStack>
             @if (!single && rows.Count > 0)
             {
-                <MudText Typo="Typo.caption" HtmlTag="p" Align="Align.Right" Class="fm-muted mt-1">Asset appreciation</MudText>
+                <MudText Typo="Typo.caption" HtmlTag="p" Align="Align.Right" Class="fm-muted mt-1">Gain/loss vs. capital</MudText>
             }
             @if (single && _value.Series.Count == 0)
             {
@@ -92,8 +86,8 @@
             }
             @if (_value.Series.Count > 0)
             {
-                <TransactionHoldingsValueChart Series="_value.Series" Currency="@(rows[0].Currency!)" BenchmarkName="@_value.BenchmarkName" />
+                <TransactionHoldingsValueChart Series="_value.Series" Currency="@(rows[0].Currency!)" BenchmarkName="@_value.BenchmarkName" IsMobile="IsMobile" />
             }
         }
-    </MudPaper>
+    </div>
 }

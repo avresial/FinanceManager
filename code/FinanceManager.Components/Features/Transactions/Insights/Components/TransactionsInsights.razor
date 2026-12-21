@@ -7,14 +7,15 @@
     <div class="fm-tx-insights-drawer @(Open ? "fm-tx-insights-drawer--open" : null)" data-testid="transactions-insights-drawer"
          role="@(Open ? "dialog" : null)" aria-modal="@(Open ? "true" : null)" aria-labelledby="@(Open ? _titleId : null)"
          aria-hidden="@(Open ? null : "true")" inert="@(!Open)" @onkeydown="OnDrawerKeyDown">
-        <MudFocusTrap Disabled="@(!Open)" DefaultFocus="DefaultFocus.FirstChild">
-            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="pa-3">
+        @* Focus the panel, not Close: opened with Enter, the rest of that key press would click Close and shut the drawer again. *@
+        <MudFocusTrap Disabled="@(!Open)" DefaultFocus="DefaultFocus.Element">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="fm-insights-drawer-header">
                 <MudText Typo="Typo.h6" HtmlTag="h2" id="@_titleId">Insights</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="CloseAsync" aria-label="Close insights"
                                data-testid="transactions-insights-close" />
             </MudStack>
             <MudDivider />
-            <div class="pa-4">
+            <div class="fm-insights-drawer-body">
                 @Cards
             </div>
         </MudFocusTrap>
@@ -28,13 +29,13 @@ else
 }
 
 @code {
-    private RenderFragment Cards => @<MudStack Spacing="4">
+    private RenderFragment Cards => @<div class="fm-insights-register">
         <RangeChangeCard Model="_rangeChange" HasError="_rangeChangeFailed" OnRetry="RefreshRangeChangeAsync"
                          RangeLabel="@RangeLabel" Start="@(Query?.Start ?? default)" End="@(Query?.End ?? default)" />
         @if (UserId is int userId && Query?.Kinds is [TransactionKind.Bond or TransactionKind.Investment])
         {
             <AssetAppreciationCard UserId="userId" Kind="Query.Kinds[0]" End="Query.End" Currencies="Query.Currencies" />
         }
-        <TopMoversCard Model="_topMovers" HasError="_topMoversFailed" OnRetry="RefreshTopMoversAsync" />
-    </MudStack>;
+        <TopMoversCard @bind-Mode="_moversMode" Model="_topMovers" HasError="_topMoversFailed" OnRetry="RefreshTopMoversAsync" />
+    </div>;
 }

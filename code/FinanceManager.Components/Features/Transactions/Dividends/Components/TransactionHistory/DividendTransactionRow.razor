@@ -1,51 +1,24 @@
 @using FinanceManager.Components.Shared.Helpers
-@namespace FinanceManager.Components.Features.Transactions.Dividends.Components.TransactionHistory
 
-@* Laid out like the trade row: kind chip, ticker over the holding, and the cash received on the right. *@
-@* Native button: the browser activates on Space and Enter without scrolling the page. *@
-<button type="button"
-        class="w-100 pa-2 mud-list-item-clickable"
-        style="font: inherit; color: inherit; text-align: inherit; @(_expanded ? "background: color-mix(in srgb, var(--mud-palette-primary) 6%, transparent);" : "")"
-        aria-expanded="@(_expanded ? "true" : "false")"
-        aria-label="@($"Dividend {Payment.Ticker} on {DateFormatter.Format(Payment.PaymentDate)}, {CashReceived}")"
-        @onclick="ToggleExpanded">
-    <span class="d-flex flex-row gap-2 align-center w-100">
-        <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown"
-                 Style="@($"transition: transform 220ms; transform: rotate({(_expanded ? 180 : 0)}deg); flex-shrink: 0; color: {(_expanded ? "var(--mud-palette-primary)" : "var(--mud-palette-text-secondary)")}")"
-                 Size="Size.Small" />
-
-        <span class="mud-chip mud-chip-outlined mud-chip-size-small mud-chip-color-info flex-shrink-0">
-            <span class="mud-chip-content">Dividend</span>
-        </span>
-
-        <span class="d-flex flex-column flex-grow-1" style="min-width: 0;">
-            <MudText HtmlTag="span" Typo="Typo.body1" Style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">@Payment.Ticker</MudText>
-            <MudText HtmlTag="span" Typo="Typo.caption" Color="Color.Default" Style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
-                     title="@Payment.HoldingName">@Payment.HoldingName</MudText>
-        </span>
-
-        <span class="d-flex flex-column align-end flex-shrink-0">
-            <MudText HtmlTag="span" Typo="Typo.overline" Color="Color.Default">Cash received</MudText>
-            <MudText HtmlTag="span" Typo="Typo.body1" Class="fm-tabular" Style="white-space: nowrap;" Color="@AmountSign.ColorFor(Payment.Amount)">
-                @CashReceived
-            </MudText>
-            @if (!IsMobile)
-            {
-                <MudText HtmlTag="span" Typo="Typo.caption" aria-hidden="true">&nbsp;</MudText>
-            }
-        </span>
-
-        @* Desktop: an empty column as wide as the trade row's Gain / loss, so the amount lines up with "Cash impact" and is not read as a balance. *@
-        @if (!IsMobile)
+<TransactionFeedRow Expanded="_expanded" Toggle="ToggleExpanded" Edit="@(OnEdit.HasDelegate ? EventCallback.Factory.Create(this, OnEditClicked) : default)"
+                    Delete="@(OnDelete.HasDelegate ? EventCallback.Factory.Create(this, OnDeleteClicked) : default)"
+                    Icon="@Icons.Material.Outlined.Percent" Title="@Payment.Ticker"
+                    ActionName="@($"dividend {Payment.Ticker} on {DateFormatter.Format(Payment.PaymentDate)}")"
+                    AccessibleName="@($"Dividend {Payment.Ticker} on {DateFormatter.Format(Payment.PaymentDate)}, {CashReceived}")">
+    <Subtitle>@Payment.HoldingName</Subtitle>
+    <Amount>
+        <strong class="@(Payment.Amount > 0 ? "mud-success-text" : null)">@CashReceived</strong>
+        <small>Dividend</small>
+    </Amount>
+    <Figures>
+        <div><small>Holding</small><strong>@Payment.HoldingName</strong></div>
+        <div><small>Payment date</small><strong>@DateFormatter.Format(Payment.PaymentDate)</strong></div>
+        @if (!string.IsNullOrWhiteSpace(Payment.Notes))
         {
-            <span aria-hidden="true" class="flex-shrink-0" style="min-width: 130px;"></span>
+            <div><small>Note</small><strong class="feed-note">@Payment.Notes</strong></div>
         }
-    </span>
-</button>
-
-<MudCollapse Expanded="_expanded">
-    <div class="@(IsMobile ? "px-3 pb-3" : "px-4 pb-3")" style="@(IsMobile ? "" : "padding-left: 60px;")" @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">
-        <MudDivider Class="mb-2" Style="border-style: dashed;" />
+    </Figures>
+    <Details>
         <MudGrid Spacing="2">
             <MudItem xs="6" sm="6">
                 <MudText Typo="Typo.overline" Color="Color.Default">Payment date</MudText>
@@ -77,17 +50,6 @@
             <MudItem xs="12">
                 <MudText Typo="Typo.caption" Color="Color.Default">Recorded dividends do not change balances or investment returns.</MudText>
             </MudItem>
-            @if (OnEdit.HasDelegate || OnDelete.HasDelegate)
-            {
-                <MudItem xs="12">
-                    <MudStack Row="true" Spacing="2">
-                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Edit" OnClick="OnEditClicked"
-                                   aria-label="@($"Edit dividend {Payment.Ticker} on {DateFormatter.Format(Payment.PaymentDate)}")">Edit</MudButton>
-                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Delete" OnClick="OnDeleteClicked"
-                                   aria-label="@($"Delete dividend {Payment.Ticker} on {DateFormatter.Format(Payment.PaymentDate)}")">Delete</MudButton>
-                    </MudStack>
-                </MudItem>
-            }
         </MudGrid>
-    </div>
-</MudCollapse>
+    </Details>
+</TransactionFeedRow>

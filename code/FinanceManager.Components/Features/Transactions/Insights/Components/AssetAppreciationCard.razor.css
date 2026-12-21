@@ -1,0 +1,37 @@
+.fm-appreciation-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding-block: 3px;
+    font-size: 12px;
+}
+
+dl,
+.fm-appreciation-row dd {
+    margin: 0;
+}
+
+.fm-appreciation-row dt {
+    font-weight: inherit;
+}
+
+.fm-appreciation-row dd {
+    font-weight: 600;
+    text-align: right;
+}
+
+.fm-appreciation-net {
+    margin-bottom: 6px;
+}
+
+.fm-appreciation-net strong {
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: -.025em;
+}
+
+.fm-appreciation-note {
+    color: var(--mud-palette-text-secondary);
+    font-size: 12px;
+}

@@ -1,72 +1,60 @@
 @using FinanceManager.Components.Features.Transactions.Insights.Models
 @using FinanceManager.Contracts.Dashboard
+@using FinanceManager.Components.Shared.Helpers
 @* The largest inflows and outflows of the filtered range, after the old account pages' Top movers card: ranked across currencies by
    value in the settings currency, listed in native amounts (bonds in units). *@
-<MudCard Outlined="true" Style="background-color: transparent;" data-testid="top-movers-card">
-    <CardHeader Title="Top movers" InfoText="@InfoText" InfoAriaLabel="About Top movers card" StackedAside="true">
-        <Actions>
-            <div class="fm-view-toggle fm-view-toggle--compact">
-                <MudToggleGroup T="TopMoversMode" Value="_mode" ValueChanged="OnModeChanged" SelectionMode="SelectionMode.SingleSelection"
-                                Dense="true" Size="Size.Small" Color="Color.Default" aria-label="Top movers mode" data-testid="top-movers-mode">
-                    <MudToggleItem Value="@TopMoversMode.All" Text="All" />
-                    <MudToggleItem Value="@TopMoversMode.Top" Text="Top" />
-                    <MudToggleItem Value="@TopMoversMode.Bottom" Text="Bottom" />
-                </MudToggleGroup>
-            </div>
-        </Actions>
-    </CardHeader>
-    <MudCardContent Class="pt-0">
-        @if (Model is null && HasError)
+<section class="fm-insights-section" data-testid="top-movers-card">
+    <InsightsSectionHeading Title="Top movers" InfoText="@InfoText" InfoAriaLabel="About Top movers card" />
+    <div class="fm-mover-tabs fm-mover-tabs--@_mode.ToString().ToLowerInvariant()">
+        <MudToggleGroup T="TopMoversMode" Value="_mode" ValueChanged="OnModeChanged" SelectionMode="SelectionMode.SingleSelection"
+                        Dense="true" Outlined="false" Delimiters="false" Ripple="false" Size="Size.Small" Color="Color.Default" aria-label="Top movers mode" data-testid="top-movers-mode">
+            <MudToggleItem Value="@TopMoversMode.All" Text="All" />
+            <MudToggleItem Value="@TopMoversMode.Top" Text="In" />
+            <MudToggleItem Value="@TopMoversMode.Bottom" Text="Out" />
+        </MudToggleGroup>
+    </div>
+    @if (Model is null && HasError)
+    {
+        <div data-testid="top-movers-error">
+            <MudText Typo="Typo.body2" Class="fm-muted">Couldn't load the top movers.</MudText>
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
+                       Class="mt-1" OnClick="OnRetry">Try again</MudButton>
+        </div>
+    }
+    else if (Model is null)
+    {
+        <div aria-busy="true" aria-label="Loading top movers" data-testid="top-movers-loading">
+            <InsightsRegisterSkeleton HasDate="true" />
+        </div>
+    }
+    else
+    {
+        @if (_mode is TopMoversMode.All or TopMoversMode.Top)
         {
-            <div data-testid="top-movers-error">
-                <MudText Typo="Typo.body2" Class="fm-muted">Couldn't load the top movers.</MudText>
-                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
-                           Class="mt-1" OnClick="OnRetry">Try again</MudButton>
-            </div>
+            @if (_mode == TopMoversMode.All)
+            {
+                <h3 class="fm-mover-direction">Inflows</h3>
+            }
+            @RenderList(Model.Inflows, Color.Success, "top-movers-inflows")
         }
-        else if (Model is null)
+        @if (_mode is TopMoversMode.All or TopMoversMode.Bottom)
         {
-            <div aria-busy="true" aria-label="Loading top movers" data-testid="top-movers-loading">
-                <MudSkeleton SkeletonType="SkeletonType.Text" Width="80%" />
-                <MudSkeleton SkeletonType="SkeletonType.Text" Width="70%" />
-                <MudSkeleton SkeletonType="SkeletonType.Text" Width="80%" />
-            </div>
+            @if (_mode == TopMoversMode.All)
+            {
+                <h3 class="fm-mover-direction">Outflows</h3>
+            }
+            @RenderList(Model.Outflows, Color.Default, "top-movers-outflows")
         }
-        else
+        @if (TopMoversPresentation.UnrankedNote(Model.UnrankedCurrencies) is string note)
         {
-            @if (_mode is TopMoversMode.All or TopMoversMode.Top)
-            {
-                @if (_mode == TopMoversMode.All)
-                {
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
-                        <MudIcon Size="Size.Small" Icon="@Icons.Material.Filled.ArrowUpward" Color="Color.Success" />
-                        <MudText Typo="Typo.caption">Top 5 inflows</MudText>
-                    </MudStack>
-                }
-                @RenderList(Model.Inflows, Color.Success, "top-movers-inflows")
-            }
-            @if (_mode is TopMoversMode.All or TopMoversMode.Bottom)
-            {
-                @if (_mode == TopMoversMode.All)
-                {
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2 mt-4">
-                        <MudIcon Size="Size.Small" Icon="@Icons.Material.Filled.ArrowDownward" Color="Color.Error" />
-                        <MudText Typo="Typo.caption">Bottom 5 outflows</MudText>
-                    </MudStack>
-                }
-                @RenderList(Model.Outflows, Color.Error, "top-movers-outflows")
-            }
-            @if (TopMoversPresentation.UnrankedNote(Model.UnrankedCurrencies) is string note)
-            {
-                <MudText Typo="Typo.caption" Class="fm-muted mt-3 d-block" data-testid="top-movers-unranked">@note</MudText>
-            }
-            @if (TopMoversPresentation.UnpricedNote(Model.UnpricedTrades) is string unpricedNote)
-            {
-                <MudText Typo="Typo.caption" Class="fm-muted mt-3 d-block" data-testid="top-movers-unpriced">@unpricedNote</MudText>
-            }
+            <MudText Typo="Typo.caption" Class="fm-muted mt-3 d-block" data-testid="top-movers-unranked">@note</MudText>
         }
-    </MudCardContent>
-</MudCard>
+        @if (TopMoversPresentation.UnpricedNote(Model.UnpricedTrades) is string unpricedNote)
+        {
+            <MudText Typo="Typo.caption" Class="fm-muted mt-3 d-block" data-testid="top-movers-unpriced">@unpricedNote</MudText>
+        }
+    }
+</section>
 
 @code {
     private string InfoText =>
@@ -87,18 +75,14 @@
         }
 
         <ol class="fm-top-movers-list" data-testid="@testId">
-            @for (var index = 0; index < movers.Count; index++)
+            @foreach (var mover in movers)
             {
-                var mover = movers[index];
-                // A local copy: the child content below renders after the loop has moved on.
-                var rank = (index + 1).ToString("00");
+                var title = TopMoversPresentation.Title(mover);
+                var detail = TopMoversPresentation.Subtitle(mover);
                 <li @key="(mover.Kind, mover.EntryId)" class="fm-top-movers-item">
-                    <MudText Typo="Typo.caption" Class="fm-tabular fm-muted">@rank</MudText>
-                    <div class="fm-top-movers-text">
-                        <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@TopMoversPresentation.Title(mover)</MudText>
-                        <MudText Typo="Typo.caption" Class="fm-muted text-truncate d-block">@TopMoversPresentation.Subtitle(mover)</MudText>
-                    </div>
-                    <MudText Typo="Typo.body2" Class="fm-tabular fm-top-movers-amount" Color="@accent">@TopMoversPresentation.Amount(mover)</MudText>
+                    <time datetime="@mover.Date.ToString("yyyy-MM-dd")" class="fm-tabular fm-top-movers-date">@DateFormatter.FormatDayMonth(mover.Date)</time>
+                    <span class="fm-top-movers-text" title="@($"{title} · {detail}")">@TopMoversPresentation.RegisterTitle(mover)</span>
+                    <MudText Typo="Typo.body2" Class="fm-tabular fm-top-movers-amount" Color="@(mover.Kind == TransactionKindDto.Bond ? Color.Default : accent)">@TopMoversPresentation.Amount(mover)</MudText>
                 </li>
             }
         </ol>

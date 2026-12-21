@@ -49,14 +49,17 @@ public class BondTransactionRowTests
     }
 
     [Theory]
-    [InlineData("Enter", false)]
-    [InlineData(" ", true)]
-    public async Task KeyboardActivation_ExpandsBondDetails(string key, bool isMobile)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeButton_ProvidesKeyboardActivation(bool isMobile)
     {
         await using var context = CreateContext();
         var cut = RenderRow(context, isMobile);
 
-        cut.Find("[role='button']").KeyDown(key);
+        var button = cut.Find("button.feed-summary");
+        Assert.Equal("button", button.GetAttribute("type"));
+        Assert.False(button.HasAttribute("disabled"));
+        button.Click();
 
         Assert.Equal("true", cut.Find("[role='button']").GetAttribute("aria-expanded"));
         Assert.Contains("Issuer name", cut.Markup);
@@ -86,7 +89,7 @@ public class BondTransactionRowTests
             .Add(x => x.Entry, new BondEntry(7, new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), 2m, 1)));
         cut.Find("[role='button']").Click();
 
-        var change = cut.FindAll(".mud-collapse-container .mud-typography.fm-tabular").Single(element => element.TextContent.Contains("+2"));
+        var change = cut.FindAll(".feed-extra .mud-typography.fm-tabular").Single(element => element.TextContent.Contains("+2"));
 
         Assert.Contains("mud-typography-body2", change.ClassName);
     }
@@ -108,7 +111,7 @@ public class BondTransactionRowTests
 
         cut.Find("[role='button']").Click();
         Assert.Equal("18", cut.Find("[data-testid=bond-row-units]").TextContent.Trim());
-        Assert.Contains(cut.FindAll(".mud-collapse-container .mud-typography.fm-tabular"), element => element.TextContent.Trim() == "(+3)");
+        Assert.Contains(cut.FindAll(".feed-extra .mud-typography.fm-tabular"), element => element.TextContent.Trim() == "(+3)");
     }
 
     [Fact]
@@ -182,8 +185,10 @@ public class BondTransactionRowTests
 
         cut.Find("[role='button']").Click();
 
+        Assert.Single(cut.FindAll(".feed-trend circle"));
+        Assert.Contains("1 Jan 2027", cut.Markup);
         Assert.All(_valuationLabels, label => Assert.Contains(label, cut.Markup));
-        var gainLoss = cut.FindAll(".mud-collapse-container .mud-typography.fm-tabular").Last();
+        var gainLoss = cut.FindAll(".feed-extra .mud-typography.fm-tabular").Last();
         Assert.Contains("mud-success-text", gainLoss.ClassName);
         Assert.Contains("%", gainLoss.TextContent);
     }
@@ -268,7 +273,7 @@ public class BondTransactionRowTests
     }
 
     private static string ValueNowText(IRenderedComponent<BondTransactionRow> cut) =>
-        cut.FindAll(".mud-collapse-container .mud-grid-item")
+        cut.FindAll(".feed-extra .mud-grid-item")
             .Single(item => item.TextContent.Trim().StartsWith("Value now", StringComparison.Ordinal))
             .TextContent.Trim();
 
