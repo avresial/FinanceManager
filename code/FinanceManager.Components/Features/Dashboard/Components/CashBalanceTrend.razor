@@ -1,8 +1,8 @@
 @using FinanceManager.Components.Shared.Helpers
 
-@if (_plot is not null)
+@if (_request is not null)
 {
-    <TransactionTrend Plot="_plot" Title="@($"Balance trend · {DateFormatter.FormatCompactRange(_start, _start.AddDays(13))}")"
+    <TransactionTrend Plot="_plot" Loading="_loading" Title="@($"Balance trend · {DateFormatter.FormatCompactRange(_start, _start.AddDays(13))}")"
                       Description="@($"Smoothed {Currency} daily balances. The dot marks {DateFormatter.Format(Day)}.")" />
 }
 
@@ -14,6 +14,7 @@
     [Parameter] public bool Expanded { get; set; }
 
     private TransactionTrendPlot? _plot;
+    private bool _loading;
     private DateTime _start;
     private Task<double[]?>? _request;
     private bool _wasExpanded;
@@ -31,8 +32,11 @@
         var request = Cache.GetAsync(UserId, Currency, _start, retryFailed: opened);
         _request = request;
         _plot = null;
+        _loading = true;
         var values = await request;
-        if (_request == request && values is not null)
+        if (_request != request) return;
+        _loading = false;
+        if (values is not null)
             _plot = TransactionTrendPlot.Create(values, (Day.Date - _start).Days);
     }
 }

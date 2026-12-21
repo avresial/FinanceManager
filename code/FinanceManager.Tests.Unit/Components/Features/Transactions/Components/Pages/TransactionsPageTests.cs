@@ -130,14 +130,14 @@ public sealed class TransactionsPageTests
         };
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionsPage>();
-        cut.WaitForAssertion(() => Assert.Equal($"All transactions · {217:N0} entries", cut.Find(".fm-tx-subtitle").TextContent));
+        cut.WaitForAssertion(() => Assert.Equal(217, cut.FindComponent<TransactionLogToolbar>().Instance.MatchCount));
         Assert.Equal("Cash balance", cut.Find(".fm-balance-header h2").TextContent);
 
         handler.RangeChange = [new(TransactionKindDto.Cash, "PLN", -5m, 1)];
         var toolbar = cut.FindComponent<TransactionLogToolbar>();
         await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(TransactionLogFilter.None with { Direction = TransactionFlow.Out }));
 
-        cut.WaitForAssertion(() => Assert.Equal("1 matching entry", cut.Find(".fm-tx-subtitle").TextContent));
+        cut.WaitForAssertion(() => Assert.Equal("1 matching entry", cut.Find("[data-testid=transactions-match-status]").TextContent));
         Assert.Equal(1, cut.FindComponent<TransactionLogToolbar>().Instance.MatchCount);
         // The chart ignores the direction, so its caption says it still shows the whole balance.
         Assert.Equal("Full cash balance", cut.Find(".fm-balance-header h2").TextContent);

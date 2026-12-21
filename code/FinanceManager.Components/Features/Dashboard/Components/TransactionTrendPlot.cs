@@ -3,7 +3,7 @@ using System.Text;
 
 namespace FinanceManager.Components.Features.Dashboard.Components;
 
-public sealed record TransactionTrendPlot(string Path, string X, string Y, string Stop, string Start, string End)
+public sealed record TransactionTrendPlot(string Path, string X, string Y, string Stop, string Start, string End, string Peak)
 {
     // Daily balances are step values. Blend nearby closes with a Gaussian of width 1.5 days.
     public static double[] Smooth(IReadOnlyList<decimal> values)
@@ -52,7 +52,10 @@ public sealed record TransactionTrendPlot(string Path, string X, string Y, strin
             path.Append($"C{Number(XAt(i - 1) + step / 3)} {Number(y[i - 1] + Tangent(i - 1) / 3)} ");
             path.Append($"{Number(XAt(i) - step / 3)} {Number(y[i] - Tangent(i) / 3)} {Number(XAt(i))} {Number(y[i])}");
         }
-        var stop = XAt(marker) / 240;
-        return new(path.ToString(), Number(XAt(marker)), Number(y[marker]), Number(stop), Number(Math.Min(.14, stop)), Number(Math.Max(.86, stop)));
+        // Gradient offsets along the curve. The line fades in and out over its outer thirds, unless the dot sits there:
+        // the line always reaches the dot. The area is strongest near the dot and always fades to nothing at both ends.
+        var stop = (double)marker / (values.Count - 1);
+        return new(path.ToString(), Number(XAt(marker)), Number(y[marker]), Number(stop),
+            Number(Math.Min(.35, stop)), Number(Math.Max(.65, stop)), Number(Math.Clamp(stop, .35, .65)));
     }
 }

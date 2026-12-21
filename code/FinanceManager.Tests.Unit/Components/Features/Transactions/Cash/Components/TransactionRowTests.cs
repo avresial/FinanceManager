@@ -143,13 +143,43 @@ public class TransactionRowTests
 
         Assert.Empty(handler.Requests);
         cut.Find(".feed-summary").Click();
-        cut.WaitForAssertion(() => Assert.Equal(success ? 1 : 0, cut.FindAll(".feed-trend circle").Count));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(success ? 1 : 0, cut.FindAll(".feed-trend > svg circle").Count);
+            // A failed request keeps the chart's space, so the row does not change height.
+            Assert.Equal(success ? 0 : 1, cut.FindAll(".feed-trend-placeholder").Count);
+            Assert.Empty(cut.FindAll(".feed-trend [role=progressbar]"));
+        });
         cut.Find(".feed-summary").Click();
         cut.Find(".feed-summary").Click();
         cut.WaitForAssertion(() => Assert.Equal(success ? 1 : 2, handler.Requests.Count));
         var request = handler.Requests[0];
         Assert.StartsWith("/api/TransactionLog/CashBalance/7?", request.PathAndQuery);
         Assert.Contains("PLN", request.PathAndQuery);
+    }
+
+    [Fact]
+    public async Task CashTrend_ShowsASpinnerInTheChartSpaceUntilTheBalanceArrives()
+    {
+        var day = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PendingHttpHandler(response.Task);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        await using var context = CreateContext();
+        context.Services.AddSingleton(new TransactionLogHttpClient(client));
+        context.Services.AddSingleton(NullLogger<TransactionTrendScope>.Instance);
+        var cut = context.Render<TransactionTrendScope>(p => p.AddChildContent<TransactionRow>(row => row
+            .Add(x => x.Entry, new CashEntry(1, day, -20)).Add(x => x.Currency, "PLN").Add(x => x.UserId, 7)));
+
+        cut.Find(".feed-summary").Click();
+        Assert.Single(cut.FindAll(".feed-trend-placeholder [role=progressbar]"));
+
+        response.SetResult(new() { Content = JsonContent.Create(new TransactionCashBalanceDto([], [new(day, 80)])) });
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Single(cut.FindAll(".feed-trend > svg circle"));
+            Assert.Empty(cut.FindAll(".feed-trend-placeholder"));
+        });
     }
 
     [Theory]
@@ -212,5 +242,10 @@ public class TransactionRowTests
         context.Services.AddSingleton(NullLogger<TransactionRow>.Instance);
         context.Services.AddSingleton(new CashTransactionsHttpClient((handler ?? new RecordingHttpHandler()).CreateClient()));
         return context;
+    }
+
+    private sealed class PendingHttpHandler(Task<HttpResponseMessage> response) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => response;
     }
 }

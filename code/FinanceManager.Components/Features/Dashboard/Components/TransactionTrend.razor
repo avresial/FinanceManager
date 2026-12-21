@@ -1,36 +1,54 @@
 <div class="feed-trend">
     <small>@Title</small>
-    <svg role="img" aria-label="@Description" viewBox="0 0 240 42">
-        <title>@Description</title>
-        <defs>
-            <linearGradient id="@(_id)line" gradientUnits="userSpaceOnUse" x2="240">
-                <stop offset="0" stop-color="currentColor" stop-opacity="0" />
-                <stop offset="@Plot.Start" stop-color="currentColor" />
-                <stop offset="@Plot.Stop" stop-color="currentColor" />
-                <stop offset="@Plot.Stop" stop-color="currentColor" stop-opacity=".42" />
-                <stop offset="@Plot.End" stop-color="currentColor" stop-opacity=".42" />
-                <stop offset="1" stop-color="currentColor" stop-opacity=".05" />
-            </linearGradient>
-            <linearGradient id="@(_id)area" x2="0" y2="1">
-                <stop offset="0" stop-color="currentColor" stop-opacity=".5" />
-                <stop offset="1" stop-color="currentColor" stop-opacity="0" />
-            </linearGradient>
-            <linearGradient id="@(_id)fade">
-                <stop offset="0" stop-color="white" stop-opacity="0" />
-                <stop offset=".22" stop-color="white" />
-                <stop offset="@Plot.Stop" stop-color="white" />
-                <stop offset="1" stop-color="white" stop-opacity="0" />
-            </linearGradient>
-            <mask id="@(_id)mask"><rect width="240" height="42" fill="url(#@(_id)fade)" /></mask>
-        </defs>
-        <path d="@(Plot.Path)V42H5Z" fill="url(#@(_id)area)" mask="url(#@(_id)mask)" />
-        <path d="@Plot.Path" pathLength="1" stroke="url(#@(_id)line)" stroke-width="2" fill="none" />
-        <circle cx="@Plot.X" cy="@Plot.Y" r="4.4" fill="currentColor" stroke="var(--mud-palette-background)" stroke-width="2" />
-    </svg>
+    @if (Plot is TransactionTrendPlot plot)
+    {
+        <svg role="img" aria-label="@Description" viewBox="0 0 240 42">
+            <title>@Description</title>
+            <defs>
+                <linearGradient id="@(_id)line" gradientUnits="userSpaceOnUse" x1="5" x2="235">
+                    <stop offset="0" stop-color="currentColor" stop-opacity="0" />
+                    <stop offset="@plot.Start" stop-color="currentColor" />
+                    <stop offset="@plot.Stop" stop-color="currentColor" />
+                    <stop offset="@plot.Stop" stop-color="currentColor" stop-opacity=".42" />
+                    <stop offset="@plot.End" stop-color="currentColor" stop-opacity=".42" />
+                    <stop offset="1" stop-color="currentColor" stop-opacity="0" />
+                </linearGradient>
+                <linearGradient id="@(_id)area" x2="0" y2="1">
+                    <stop offset="0" stop-color="currentColor" stop-opacity=".5" />
+                    <stop offset="1" stop-color="currentColor" stop-opacity="0" />
+                </linearGradient>
+                <linearGradient id="@(_id)fade" gradientUnits="userSpaceOnUse" x1="5" x2="235">
+                    <stop offset="0" stop-color="white" stop-opacity="0" />
+                    <stop offset="@plot.Peak" stop-color="white" />
+                    <stop offset="1" stop-color="white" stop-opacity="0" />
+                </linearGradient>
+                <mask id="@(_id)mask"><rect width="240" height="42" fill="url(#@(_id)fade)" /></mask>
+            </defs>
+            <path d="@(plot.Path)V42H5Z" fill="url(#@(_id)area)" mask="url(#@(_id)mask)" />
+            <path d="@plot.Path" stroke="url(#@(_id)line)" stroke-width="2" fill="none" />
+            <circle cx="@plot.X" cy="@plot.Y" r="4.4" fill="currentColor" stroke="var(--mud-palette-background)" stroke-width="2" />
+        </svg>
+    }
+    else
+    {
+        @* Takes the same space as the chart, so the row keeps its height when the chart arrives. *@
+        <div class="feed-trend-placeholder">
+            @if (Loading)
+            {
+                <MudProgressCircular Indeterminate Size="Size.Small" aria-label="@($"Loading {Title}")" />
+            }
+            else
+            {
+                <small>Not available</small>
+            }
+        </div>
+    }
 </div>
 
 @code {
-    [Parameter, EditorRequired] public TransactionTrendPlot Plot { get; set; } = default!;
+    /// <summary>The chart to draw; without one, its space shows a spinner or says the trend is not available.</summary>
+    [Parameter, EditorRequired] public TransactionTrendPlot? Plot { get; set; }
+    [Parameter] public bool Loading { get; set; }
     [Parameter] public string Title { get; set; } = "";
     [Parameter] public string Description { get; set; } = "";
 
