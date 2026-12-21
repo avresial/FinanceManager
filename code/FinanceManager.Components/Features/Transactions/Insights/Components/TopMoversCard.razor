@@ -1,16 +1,17 @@
 @using FinanceManager.Components.Features.Transactions.Insights.Models
 @using FinanceManager.Contracts.Dashboard
+@using FinanceManager.Components.Shared.Helpers
 @* The largest inflows and outflows of the filtered range, after the old account pages' Top movers card: ranked across currencies by
    value in the settings currency, listed in native amounts (bonds in units). *@
 <MudCard Outlined="true" Style="background-color: transparent;" data-testid="top-movers-card">
     <CardHeader Title="Top movers" InfoText="@InfoText" InfoAriaLabel="About Top movers card" StackedAside="true">
         <Actions>
-            <div class="fm-view-toggle fm-view-toggle--compact">
+            <div class="fm-mover-tabs fm-mover-tabs--@_mode.ToString().ToLowerInvariant()">
                 <MudToggleGroup T="TopMoversMode" Value="_mode" ValueChanged="OnModeChanged" SelectionMode="SelectionMode.SingleSelection"
                                 Dense="true" Size="Size.Small" Color="Color.Default" aria-label="Top movers mode" data-testid="top-movers-mode">
                     <MudToggleItem Value="@TopMoversMode.All" Text="All" />
-                    <MudToggleItem Value="@TopMoversMode.Top" Text="Top" />
-                    <MudToggleItem Value="@TopMoversMode.Bottom" Text="Bottom" />
+                    <MudToggleItem Value="@TopMoversMode.Top" Text="In" />
+                    <MudToggleItem Value="@TopMoversMode.Bottom" Text="Out" />
                 </MudToggleGroup>
             </div>
         </Actions>
@@ -39,8 +40,8 @@
                 @if (_mode == TopMoversMode.All)
                 {
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
-                        <MudIcon Size="Size.Small" Icon="@Icons.Material.Filled.ArrowUpward" Color="Color.Success" />
-                        <MudText Typo="Typo.caption">Top 5 inflows</MudText>
+
+                        <MudText Typo="Typo.caption">Inflows</MudText>
                     </MudStack>
                 }
                 @RenderList(Model.Inflows, Color.Success, "top-movers-inflows")
@@ -50,11 +51,11 @@
                 @if (_mode == TopMoversMode.All)
                 {
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2 mt-4">
-                        <MudIcon Size="Size.Small" Icon="@Icons.Material.Filled.ArrowDownward" Color="Color.Error" />
-                        <MudText Typo="Typo.caption">Bottom 5 outflows</MudText>
+
+                        <MudText Typo="Typo.caption">Outflows</MudText>
                     </MudStack>
                 }
-                @RenderList(Model.Outflows, Color.Error, "top-movers-outflows")
+                @RenderList(Model.Outflows, Color.Default, "top-movers-outflows")
             }
             @if (TopMoversPresentation.UnrankedNote(Model.UnrankedCurrencies) is string note)
             {
@@ -90,14 +91,9 @@
             @for (var index = 0; index < movers.Count; index++)
             {
                 var mover = movers[index];
-                // A local copy: the child content below renders after the loop has moved on.
-                var rank = (index + 1).ToString("00");
                 <li @key="(mover.Kind, mover.EntryId)" class="fm-top-movers-item">
-                    <MudText Typo="Typo.caption" Class="fm-tabular fm-muted">@rank</MudText>
-                    <div class="fm-top-movers-text">
-                        <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@TopMoversPresentation.Title(mover)</MudText>
-                        <MudText Typo="Typo.caption" Class="fm-muted text-truncate d-block">@TopMoversPresentation.Subtitle(mover)</MudText>
-                    </div>
+                    <MudText Typo="Typo.caption" Class="fm-tabular fm-muted fm-top-movers-date">@DateFormatter.FormatDayMonth(mover.Date)</MudText>
+                    <span class="fm-top-movers-text" title="@TopMoversPresentation.Title(mover)">@TopMoversPresentation.Title(mover)</span>
                     <MudText Typo="Typo.body2" Class="fm-tabular fm-top-movers-amount" Color="@accent">@TopMoversPresentation.Amount(mover)</MudText>
                 </li>
             }

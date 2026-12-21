@@ -24,6 +24,8 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
     private readonly RefreshVersionGate _topMoversGate = new();
     private int? _loadedUserId;
     private string? _loadedScope;
+    private (int UserId, string Scope, DateTime Start, DateTime End)? _loadedRange;
+    private TopMoversMode _moversMode = TopMoversMode.All;
     private RangeChangeModel? _rangeChange;
     private bool _rangeChangeFailed;
     private (int UserId, string Scope, DateTime Start, DateTime End)? _loadedTopMovers;
@@ -45,6 +47,8 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
     [Parameter] public TransactionLogQuery? Query { get; set; }
 
     /// <summary>The selected range preset (e.g. "3M") or <c>Custom</c>, for the card titles.</summary>
+    [Parameter] public EventCallback<int?> MatchCountChanged { get; set; }
+
     [Parameter] public string RangeLabel { get; set; } = string.Empty;
 
     [Inject] public required TransactionLogHttpClient TransactionLogHttpClient { get; set; }
@@ -61,13 +65,29 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
         if (!IsMobile && Open)
             await OpenChanged.InvokeAsync(false);
 
-        if (UserId is not int userId || Query is not TransactionLogQuery query) return;
+        if (UserId is not int userId || Query is not TransactionLogQuery query)
+        {
+            if (_loadedRange is not null)
+            {
+                _loadedRange = null;
+                _rangeChangeGate.Claim();
+                _rangeChange = null;
+                await MatchCountChanged.InvokeAsync(null);
+            }
+            return;
+        }
         var scope = RangeChangeModel.ScopeOf(query);
         var refreshes = new List<Task>(2);
-        if (userId != _loadedUserId || scope != _loadedScope)
+        var range = (userId, scope, query.Start, query.End);
+        if (_loadedRange != range)
         {
+            _loadedRange = range;
+            _rangeChangeGate.Claim();
+            _rangeChange = null;
             _loadedUserId = userId;
-            _loadedScope = scope;
+            _loadedScope = $"{scope}:{query.Start.Ticks}:{query.End.Ticks}";
+            await MatchCountChanged.InvokeAsync(null);
+            if (_loadedRange != range) return;
             refreshes.Add(RefreshRangeChangeAsync());
         }
         // Stored snapshots match by day so a preset ending at "now" can paint on a later visit.
@@ -122,6 +142,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
 
         // With nothing painted, a failed or bodiless response leaves the card with nothing to show but Retry.
         _rangeChangeFailed = result.Model is null;
+        if (_rangeChangeFailed) await MatchCountChanged.InvokeAsync(null);
         if (_rangeChangeFailed) Logger.LogWarning("The Transactions range change could not be loaded ({Outcome}).", result.Outcome);
         StateHasChanged();
     }
@@ -166,10 +187,10 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
         return Task.CompletedTask;
     }
 
-    private Task ShowRangeChange(RangeChangeModel? model)
+    private async Task ShowRangeChange(RangeChangeModel? model)
     {
         _rangeChange = model;
+        await MatchCountChanged.InvokeAsync(model?.Lines.Sum(line => line.Count));
         StateHasChanged();
-        return Task.CompletedTask;
     }
 }

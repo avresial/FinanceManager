@@ -10,12 +10,21 @@ namespace FinanceManager.Components.Features.Transactions.Insights.Components;
 /// </summary>
 public partial class TopMoversCard : ComponentBase
 {
-    private TopMoversMode _mode = TopMoversMode.All;
+    private TopMoversMode _mode;
+
+    [Parameter] public TopMoversMode Mode { get; set; } = TopMoversMode.All;
+    [Parameter] public EventCallback<TopMoversMode> ModeChanged { get; set; }
 
     /// <summary>The movers to show; null while nothing is painted yet (loading) or after a failed first load.</summary>
     [Parameter] public TransactionTopMoversDto? Model { get; set; }
     [Parameter] public bool HasError { get; set; }
     [Parameter] public EventCallback OnRetry { get; set; }
 
-    private void OnModeChanged(TopMoversMode mode) => _mode = mode;
+    protected override void OnParametersSet() => _mode = Mode;
+
+    private async Task OnModeChanged(TopMoversMode mode)
+    {
+        _mode = mode;
+        await ModeChanged.InvokeAsync(mode);
+    }
 }
