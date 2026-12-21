@@ -104,6 +104,18 @@ public class CardInfoAffordanceCoverageTests
             cardTotal += coverage.Cards.Count;
             tooltipTotal += coverage.TooltipCount;
 
+            // The Transactions register has no MudCards. Its section heading owns one info affordance,
+            // and TransactionsInsightsTests checks that each rendered section has one.
+            if (relative == "Features/Transactions/Insights/Components/InsightsSectionHeading.razor")
+            {
+                if (coverage.Cards.Count != 0 || coverage.TooltipCount != 1)
+                {
+                    mismatches.Add($"{relative}: expected one section info affordance");
+                }
+
+                continue;
+            }
+
             if (_dateGroupTooltipExemptions.Contains(relative, StringComparer.Ordinal))
             {
                 if (coverage.Cards.Count != 1 || coverage.TooltipCount != 0)

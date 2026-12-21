@@ -8,7 +8,7 @@
     overflow-y: auto;
 }
 
-/* Mobile: the old account pages' slide-in drawer, min(360px, 90vw) wide, sliding over 225 ms. */
+/* Keep the closing drawer visible until its slide completes. */
 .fm-tx-insights-drawer {
     position: fixed;
     top: 0;
@@ -20,14 +20,12 @@
     z-index: 1301;
     visibility: hidden;
     transform: translateX(100%);
-
 }
 
 .fm-tx-insights-drawer--open {
     visibility: visible;
     transform: translateX(0);
-    box-shadow: -4px 0 16px rgba(0, 0, 0, 0.4);
-
+    box-shadow: -4px 0 16px var(--mud-elevation-8);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -40,14 +38,16 @@
     }
 }
 
-::deep .mud-card {
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-}
-
-::deep .mud-card + .mud-card {
+.fm-insights-register ::deep .fm-insights-section + .fm-insights-section {
+    margin-top: 10px;
+    padding-top: 8px;
     border-top: 1px solid var(--mud-palette-lines-default);
 }
 
-::deep .mud-card-content { padding: 0 0 16px; }
+.fm-tx-insights-drawer ::deep .fm-insights-drawer-header {
+    padding: 8px 12px 8px 16px;
+}
+
+.fm-insights-drawer-body {
+    padding: 12px 16px 16px;
+}

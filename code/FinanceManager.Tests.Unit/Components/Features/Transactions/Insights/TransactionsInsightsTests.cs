@@ -30,7 +30,7 @@ public sealed class TransactionsInsightsTests
     private static readonly TransactionLogQuery _defaultQuery = new(_start, _end);
 
     [Fact]
-    public async Task Desktop_ShowsTheColumn_WithOneLargeAmountForASingleLine()
+    public async Task Desktop_ShowsTheColumn_WithTheSameRegisterForASingleLine()
     {
         var backend = new Backend(_ => Ok([new(TransactionKindDto.Cash, "PLN", -477m, 195)]));
         await using var context = CreateContext(backend);
@@ -42,7 +42,9 @@ public sealed class TransactionsInsightsTests
         Assert.Empty(cut.FindAll("[data-testid='transactions-insights-drawer']"));
         Assert.Empty(cut.FindAll("[data-testid='range-change-unpriced']"));
         Assert.Contains("Range change · 3M", cut.Markup);
-        Assert.Contains("Cash · PLN · 195 transactions", cut.Find("[data-testid='range-change-card']").TextContent);
+        Assert.Single(cut.FindAll("[data-testid='range-change-card'] [aria-label='About Range change card'][tabindex='0']"));
+        Assert.Single(cut.FindAll("[data-testid='top-movers-card'] [aria-label='About Top movers card'][tabindex='0']"));
+        Assert.Contains("PLN cash · 195", cut.Find("[data-testid='range-change-card']").TextContent);
     }
 
     [Fact]
@@ -61,8 +63,8 @@ public sealed class TransactionsInsightsTests
 
         cut.WaitForAssertion(() => Assert.Equal(4, cut.FindAll("[data-testid='range-change-lines'] li").Count));
         Assert.Equal(["-477.00 PLN", "-85.00 USD", "+9 units", "-1,383.13 USD"],
-            cut.FindAll(".fm-range-change-amount").Select(amount => amount.TextContent.Trim()));
-        Assert.Empty(cut.FindAll("[data-testid='range-change-amount']"));
+            cut.FindAll("[data-testid='range-change-amount']").Select(amount => amount.TextContent.Trim()));
+        Assert.Equal(4, cut.FindAll("[data-testid='range-change-lines'] [data-testid='range-change-amount']").Count);
         Assert.Empty(cut.FindAll("[data-testid='range-change-unpriced']"));
     }
 
@@ -158,11 +160,14 @@ public sealed class TransactionsInsightsTests
             SchemaVersion = SnapshotBase.CurrentSchemaVersion,
         };
 
-        var cut = Render(context, isMobile: false);
+        var counts = new List<int?>();
+        var cut = Render(context, isMobile: false, matchCountChanged: counts.Add);
 
         cut.WaitForAssertion(() => Assert.Equal("+4.00 PLN", cut.Find("[data-testid='range-change-amount']").TextContent.Trim()));
+        Assert.Equal(new int?[] { null }, counts);
         release.SetResult();
         cut.WaitForAssertion(() => Assert.Equal("+10.00 PLN", cut.Find("[data-testid='range-change-amount']").TextContent.Trim()));
+        Assert.Equal(new int?[] { null, 1 }, counts);
         cut.WaitForAssertion(() =>
         {
             var stored = Assert.IsType<RangeChangeSnapshot>(backend.Snapshots.Stored["transactions-range-change:v2:7"]);
@@ -257,6 +262,7 @@ public sealed class TransactionsInsightsTests
         cut.WaitForAssertion(() =>
         {
             var drawer = cut.Find("[data-testid='transactions-insights-drawer']");
+            Assert.Single(drawer.QuerySelectorAll("[data-testid='asset-appreciation-card'] [aria-label='About Asset appreciation card'][tabindex='0']"));
             var gains = drawer.QuerySelectorAll("[data-testid='asset-appreciation-gain']");
             Assert.Equal(["+20.00 EUR", "-20.00 USD"], gains.Select(g => g.TextContent.Trim()));
             Assert.Contains("+20.0%", drawer.TextContent);
@@ -352,19 +358,19 @@ public sealed class TransactionsInsightsTests
 
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("[data-testid='top-movers-inflows'] li").Count));
         var card = cut.Find("[data-testid='top-movers-card']");
-        Assert.Equal(["01 | EDO1235 | 6 Dec · Uncategorised | +3 units", "02 | iShares Core S&P 500 | 5 Dec · Dividend | +10.00 USD"],
+        Assert.Equal(["6 Dec | EDO1235 | +3 units", "5 Dec | iShares Core S&P 500 | +10.00 USD"],
             cut.FindAll("[data-testid='top-movers-inflows'] li").Select(Row));
-        Assert.Equal(["01 | CSPX | 3 Dec · Buy | -500.01 USD"], cut.FindAll("[data-testid='top-movers-outflows'] li").Select(Row));
-        Assert.Contains("Top 5 inflows", card.TextContent);
-        Assert.Contains("Bottom 5 outflows", card.TextContent);
+        Assert.Equal(["3 Dec | CSPX · Buy | -500.01 USD"], cut.FindAll("[data-testid='top-movers-outflows'] li").Select(Row));
+        Assert.Contains("Inflows", card.TextContent);
+        Assert.Contains("Outflows", card.TextContent);
         Assert.Equal("EUR entries not ranked: no exchange rate.", cut.Find("[data-testid='top-movers-unranked']").TextContent.Trim());
 
-        cut.FindAll("[data-testid='top-movers-card'] .mud-toggle-item").Single(item => item.TextContent.Trim() == "Top").Click();
+        cut.FindAll("[data-testid='top-movers-card'] .mud-toggle-item").Single(item => item.TextContent.Trim() == "In").Click();
         Assert.Single(cut.FindAll("[data-testid='top-movers-inflows']"));
         Assert.Empty(cut.FindAll("[data-testid='top-movers-outflows']"));
-        Assert.DoesNotContain("Top 5 inflows", cut.Find("[data-testid='top-movers-card']").TextContent);
+        Assert.DoesNotContain("Inflows", cut.Find("[data-testid='top-movers-card']").TextContent);
 
-        cut.FindAll("[data-testid='top-movers-card'] .mud-toggle-item").Single(item => item.TextContent.Trim() == "Bottom").Click();
+        cut.FindAll("[data-testid='top-movers-card'] .mud-toggle-item").Single(item => item.TextContent.Trim() == "Out").Click();
         Assert.Empty(cut.FindAll("[data-testid='top-movers-inflows']"));
         Assert.Single(cut.FindAll("[data-testid='top-movers-outflows']"));
     }
@@ -395,7 +401,7 @@ public sealed class TransactionsInsightsTests
         Assert.Empty(cut.FindAll("[data-testid='top-movers-unranked']"));
 
         await cut.InvokeAsync(() => context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync());
-        cut.WaitForAssertion(() => Assert.Equal("01 | Salary | 6 Dec · Core | +100.00 PLN", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        cut.WaitForAssertion(() => Assert.Equal("6 Dec | Salary | +100.00 PLN", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
     }
 
     [Fact]
@@ -424,9 +430,9 @@ public sealed class TransactionsInsightsTests
         await using var context = CreateContext(backend);
 
         var cut = Render(context, isMobile: false);
-        cut.WaitForAssertion(() => Assert.StartsWith("01 | Stored |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        cut.WaitForAssertion(() => Assert.StartsWith("6 Dec | Stored |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
         releaseFirst.SetResult(await Movers(new("PLN", [new(TransactionKindDto.Cash, 2, _end, "Fresh", null, 20m, "PLN")], [], [])));
-        cut.WaitForAssertion(() => Assert.StartsWith("01 | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        cut.WaitForAssertion(() => Assert.StartsWith("6 Dec | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
 
         // An edit refreshes while the card shows the fresh movers: the older stored entry must not replace them in the meantime.
         backend.Snapshots.Stored["transactions-top-movers:v2:7"] = new TopMoversSnapshot
@@ -438,13 +444,13 @@ public sealed class TransactionsInsightsTests
         };
         await cut.InvokeAsync(() => context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync());
         cut.WaitForAssertion(() => Assert.Equal(2, requests.Count));
-        Assert.StartsWith("01 | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li")));
+        Assert.StartsWith("6 Dec | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li")));
         releaseEdit.SetResult(await Movers(new("PLN", [new(TransactionKindDto.Cash, 2, _end, "Fresh", null, 20m, "PLN")], [], [])));
 
         // A later end on the same day keeps the day-normalised scope but is a different range, so it reloads.
         var laterEnd = _end.AddHours(2);
         cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { End = laterEnd }));
-        cut.WaitForAssertion(() => Assert.StartsWith("01 | Later |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        cut.WaitForAssertion(() => Assert.StartsWith("6 Dec | Later |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
         Assert.Equal(laterEnd.ToString("O"), QueryHelpers.ParseQuery(requests[^1].Query)["end"].ToString());
     }
 
@@ -472,7 +478,7 @@ public sealed class TransactionsInsightsTests
         Assert.Empty(cut.FindAll("[data-testid='top-movers-inflows'] li"));
         var written = backend.Snapshots.NextWrite("transactions-top-movers:v2:7");
         pending.SetResult(await Movers(new("PLN", [new(TransactionKindDto.Cash, 2, _end, "Fresh", null, 20m, "PLN")], [], [])));
-        cut.WaitForAssertion(() => Assert.StartsWith("01 | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        cut.WaitForAssertion(() => Assert.StartsWith("6 Dec | Fresh |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
         await written;
         Assert.True(((TopMoversSnapshot)backend.Snapshots.Stored["transactions-top-movers:v2:7"]).FetchedAtUtc > changedAt);
     }
@@ -520,7 +526,7 @@ public sealed class TransactionsInsightsTests
 
         // The first selection paints its movers, then pauses in the coordinator's snapshot write.
         var cut = Render(context, isMobile: false);
-        cut.WaitForAssertion(() => Assert.StartsWith("01 | First |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
+        cut.WaitForAssertion(() => Assert.StartsWith("6 Dec | First |", Row(cut.Find("[data-testid='top-movers-inflows'] li"))));
 
         // Another selection fails with nothing stored, so the card offers Retry.
         cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Start = _start.AddDays(-1) }));
@@ -574,14 +580,14 @@ public sealed class TransactionsInsightsTests
 
         cut.Render(parameters => parameters.Add(p => p.IsMobile, true).Add(p => p.Open, true));
 
-        Assert.Equal("01 | Salary | 6 Dec · Uncategorised | +100.00 PLN",
+        Assert.Equal("6 Dec | Salary | +100.00 PLN",
             Row(cut.Find("[data-testid='transactions-insights-drawer'] [data-testid='top-movers-inflows'] li")));
         Assert.Equal(1, requests);
     }
 
-    // "01 | EDO1235 | 6 Dec · Uncategorised | +3 units": the rank, title, date line and amount of one mover row.
+    // The register presents the date, title and native amount in reading order.
     private static string Row(AngleSharp.Dom.IElement item) =>
-        string.Join(" | ", item.QuerySelectorAll(".mud-typography").Select(text => text.TextContent.Trim()));
+        string.Join(" | ", item.Children.Select(text => text.TextContent.Trim()));
 
     [Theory]
     [InlineData(true)]
@@ -647,11 +653,87 @@ public sealed class TransactionsInsightsTests
         cut.WaitForAssertion(() => Assert.Equal("+12.00 PLN", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
     }
 
-    private static IRenderedComponent<TransactionsInsights> Render(BunitContext context, bool isMobile, bool open = false, Action<bool>? openChanged = null) =>
+    [Fact]
+    public async Task MatchCount_UsesExactSnapshotThenClearsOnFailedRefresh()
+    {
+        var release = new TaskCompletionSource<HttpResponseMessage>();
+        var requests = 0;
+        var backend = new Backend(_ => ++requests == 1 ? release.Task : Ok([]));
+        await using var context = CreateContext(backend);
+        backend.Snapshots.Stored["transactions-range-change:v2:7"] = new RangeChangeSnapshot
+        {
+            UserId = _userId,
+            Scope = RangeChangeModel.ScopeOf(_defaultQuery),
+            Start = _start,
+            End = _end,
+            Lines = [new(TransactionKind.Cash, "PLN", 4m, 2), new(TransactionKind.Bond, null, 3m, 5)],
+            SchemaVersion = SnapshotBase.CurrentSchemaVersion,
+        };
+        var counts = new List<int?>();
+        var cut = Render(context, isMobile: false, matchCountChanged: counts.Add);
+
+        cut.WaitForAssertion(() => Assert.Equal(new int?[] { null, 7 }, counts));
+        release.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        cut.WaitForAssertion(() => Assert.Equal(new int?[] { null, 7, null }, counts));
+        Assert.Equal(2, cut.FindAll("[data-testid='range-change-amount']").Count);
+
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Search = "rent" }));
+        cut.WaitForAssertion(() => Assert.Equal(0, counts.Last()));
+    }
+
+    [Fact]
+    public async Task MatchCount_IgnoresAnOlderResponseAfterTheQueryChanges()
+    {
+        var older = new TaskCompletionSource<HttpResponseMessage>();
+        var backend = new Backend(request => request.RequestUri!.Query.Contains("search=rent", StringComparison.Ordinal)
+            ? Ok([new(TransactionKindDto.Cash, "PLN", 4m, 2), new(TransactionKindDto.Bond, null, 3m, 5)])
+            : older.Task);
+        await using var context = CreateContext(backend);
+        var counts = new List<int?>();
+        var cut = Render(context, isMobile: false, matchCountChanged: counts.Add);
+
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Search = "rent" }));
+        cut.WaitForAssertion(() => Assert.Equal(new int?[] { null, null, 7 }, counts));
+
+        older.SetResult(await Ok([new(TransactionKindDto.Cash, "PLN", 15m, 99)]));
+        await cut.InvokeAsync(() => { });
+        Assert.Equal(new int?[] { null, null, 7 }, counts);
+        Assert.DoesNotContain("+15.00 PLN", cut.Markup);
+    }
+
+    [Fact]
+    public async Task TopMovers_KeepsOutSelectedAcrossFiltersDrawerAndDesktop()
+    {
+        var backend = new Backend(_ => Ok([]), movers: _ => Movers(new("PLN",
+            [new(TransactionKindDto.Cash, 1, _end, "Salary", null, 100m, "PLN")],
+            [new(TransactionKindDto.Cash, 2, _end, "Rent", null, -40m, "PLN")], [])));
+        await using var context = CreateContext(backend);
+        var cut = Render(context, isMobile: true, open: true);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='top-movers-outflows'] li")));
+        cut.FindAll("[data-testid='top-movers-mode'] button").Single(button => button.TextContent.Trim() == "Out").Click();
+
+        void AssertOutSelected()
+        {
+            Assert.Equal("Out", cut.Find("[data-testid='top-movers-mode'] [aria-checked='true']").TextContent.Trim());
+            Assert.Empty(cut.FindAll("[data-testid='top-movers-inflows']"));
+            Assert.Single(cut.FindAll("[data-testid='top-movers-outflows'] li"));
+        }
+
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Search = "rent" }));
+        cut.WaitForAssertion(AssertOutSelected);
+        cut.Render(parameters => parameters.Add(p => p.Open, false));
+        cut.Render(parameters => parameters.Add(p => p.Open, true));
+        AssertOutSelected();
+        cut.Render(parameters => parameters.Add(p => p.IsMobile, false));
+        AssertOutSelected();
+    }
+
+    private static IRenderedComponent<TransactionsInsights> Render(BunitContext context, bool isMobile, bool open = false, Action<bool>? openChanged = null, Action<int?>? matchCountChanged = null) =>
         context.Render<TransactionsInsights>(parameters => parameters
             .Add(p => p.IsMobile, isMobile)
             .Add(p => p.Open, open)
             .Add(p => p.OpenChanged, EventCallback.Factory.Create<bool>(new object(), value => openChanged?.Invoke(value)))
+            .Add(p => p.MatchCountChanged, EventCallback.Factory.Create<int?>(new object(), value => matchCountChanged?.Invoke(value)))
             .Add(p => p.UserId, _userId)
             .Add(p => p.Query, _defaultQuery)
             .Add(p => p.RangeLabel, "3M"));

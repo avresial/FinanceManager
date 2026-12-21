@@ -1,0 +1,12 @@
+<header class="fm-insights-heading" data-testid="card-header">
+    <h2>@Title</h2>
+    <CardInfoTooltip Text="@InfoText" Heading="@Title" AriaLabel="@InfoAriaLabel">
+        <MudIcon Icon="@Icons.Material.Outlined.Info" Class="fm-insights-info-icon" />
+    </CardInfoTooltip>
+</header>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string InfoText { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string InfoAriaLabel { get; set; } = string.Empty;
+}
