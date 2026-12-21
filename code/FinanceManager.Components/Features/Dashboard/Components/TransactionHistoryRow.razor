@@ -6,7 +6,7 @@
     {
         case CurrencyTransactionHistoryItem currency:
             <TransactionRow @key="Item.Key" Entry="currency.Entry" LoadedItems="LoadedItems" UserId="UserId" Currency="@currency.Currency" BalanceAfter="currency.BalanceAfter"
-                            IsMobile="@IsMobile" SiblingsShareSameTime="@SiblingsShareSameTime" />
+                            IsMobile="@IsMobile" />
             break;
         case BondTransactionHistoryItem bond:
             <BondTransactionRow @key="Item.Key" BondName="@bond.BondName" Entry="bond.Entry" PositionAfter="bond.PositionAfter" BondDetails="@BondDetails" IsMobile="@IsMobile" />

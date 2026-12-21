@@ -32,9 +32,10 @@
         Fill = new Fill
         {
             Type = [FillType.Gradient],
-            Gradient = new FillGradient { OpacityFrom = 0.12, OpacityTo = 0.12, Stops = [0, 100] },
+            // ApexCharts applies the opacity twice, so this draws at about 0.12.
+            Gradient = new FillGradient { Type = GradientType.Vertical, ShadeIntensity = 0, OpacityFrom = 0.35, OpacityTo = 0.35, Stops = [0, 100] },
         },
-        Grid = new Grid { BorderColor = "var(--mud-palette-divider)" },
+        Grid = new Grid { BorderColor = "var(--mud-palette-divider)", Padding = new Padding { Top = -16 } },
         Xaxis = new XAxis
         {
             Type = XAxisType.Datetime,

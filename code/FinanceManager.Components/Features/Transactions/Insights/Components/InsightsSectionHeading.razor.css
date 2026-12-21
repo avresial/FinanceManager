@@ -7,6 +7,8 @@
 }
 
 .fm-insights-heading h2 {
+    margin: 0;
+    line-height: 1;
     font-size: 16px;
     font-weight: 600;
     letter-spacing: -.02em;

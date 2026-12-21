@@ -1,7 +1,7 @@
 @using FinanceManager.Components.Shared.Helpers
 
 <TransactionFeedRow Expanded="_expanded" Toggle="ToggleExpanded" Edit="ShowEditOverlay" Delete="ShowRemoveOverlay"
-                    Icon="@GetAvatarIcon()" Title="@GetTitle()" ActionName="@GetTitle()" AccessibleName="@AccessibleName">
+                    Icon="@TransactionRowPresentation.IconFor(FirstLabel)" Title="@GetTitle()" ActionName="@GetTitle()" AccessibleName="@AccessibleName">
     <Subtitle>@FirstLabel</Subtitle>
     <Amount>
         <strong class="@(Entry.ValueChange > 0 ? "mud-success-text" : null)">@MoneyFormatter.FormatSigned(Entry.ValueChange, Currency)</strong>

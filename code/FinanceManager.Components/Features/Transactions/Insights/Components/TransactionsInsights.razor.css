@@ -17,7 +17,8 @@
     width: min(360px, 90vw);
     background: var(--mud-palette-surface);
     overflow-y: auto;
-    z-index: 1301;
+    /* MudBlazor raises the backdrop above its 1300 when a menu item opens the drawer. */
+    z-index: 1400;
     visibility: hidden;
     transform: translateX(100%);
 }

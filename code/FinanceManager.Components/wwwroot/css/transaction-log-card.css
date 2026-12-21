@@ -104,33 +104,6 @@
     padding-inline: 8px;
 }
 
-/* Day header on the Transactions page; sticks under the app bar while its day scrolls. */
-.fm-txlog-scope .fm-txlog-day-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 12px;
-    padding: 6px 16px;
-    position: sticky;
-    top: var(--mud-appbar-height, 64px);
-    z-index: 1;
-    /* The day cards are transparent, so the page background keeps the header flat in both themes (the surface
-       colour drew a grey band in dark mode only) while still masking rows that scroll under it. */
-    background-color: var(--mud-palette-background);
-    border-bottom: 1px solid var(--mud-palette-lines-default);
-}
-
-.fm-txlog-scope .fm-txlog-day-rows {
-    padding: 4px 8px;
-}
-
-/* The toolbar row scrolls itself instead of pushing a phone-width page into horizontal overflow. */
-.fm-txlog-scope .fm-txlog-toolbar-row {
-    min-height: 40px;
-    flex-wrap: wrap;
-    row-gap: 8px;
-}
-
 /* Only the daily feed uses these classes. The dashboard keeps its own log layout. */
 .feed-day, .feed-entry {
     border-bottom: 1px solid var(--mud-palette-lines-default);

@@ -52,7 +52,7 @@
         DataLabels = new DataLabels { Enabled = false },
         Stroke = new Stroke { Curve = Curve.Stepline, Width = 2 },
         Legend = new Legend { Position = LegendPosition.Bottom, HorizontalAlign = ApexCharts.Align.Center },
-        Grid = new Grid { BorderColor = "var(--mud-palette-divider)" },
+        Grid = new Grid { BorderColor = "var(--mud-palette-divider)", Padding = new Padding { Top = -16 } },
         Xaxis = new XAxis
         {
             Type = XAxisType.Datetime,
@@ -106,7 +106,8 @@
         _options.Fill = new Fill
         {
             Type = [FillType.Gradient, .. lineColors.Select(_ => FillType.Solid)],
-            Gradient = new FillGradient { OpacityFrom = 0.10, OpacityTo = 0.10, Stops = [0, 100] },
+            // ApexCharts applies the opacity twice, so this draws at about 0.1.
+            Gradient = new FillGradient { Type = GradientType.Vertical, ShadeIntensity = 0, OpacityFrom = 0.32, OpacityTo = 0.32, Stops = [0, 100] },
         };
     }
 

@@ -5,8 +5,9 @@
 }
 
 .fm-tx-actions ::deep button {
+    height: 44px;
     min-width: 44px;
-    min-height: 44px;
+    padding-block: 0;
     border-radius: 8px;
     text-transform: none;
     box-shadow: none;

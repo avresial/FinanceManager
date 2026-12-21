@@ -8,34 +8,14 @@
 
 <PageTitle>Transactions</PageTitle>
 
-<SectionContent SectionName="page-title">
-    @if (_isMobile)
-    {
-        <MudText Typo="Typo.h6" HtmlTag="h1" Class="fm-page-title" tabindex="-1">Transactions</MudText>
-    }
+<PageHeader Title="Transactions" />
+<SectionContent SectionName="page-actions">
+    <TransactionsPageActions IsMobile="_isMobile" OnAdd="OpenAdd" OnExport="OpenExportAsync"
+                             InsightsOpen="@_insightsOpen" OnInsights="OpenInsights" />
 </SectionContent>
-@if (_isMobile)
-{
-    <SectionContent SectionName="page-actions">
-        <TransactionsPageActions IsMobile OnAdd="OpenAdd" OnExport="OpenExportAsync"
-                                 InsightsOpen="@_insightsOpen" OnInsights="OpenInsights" />
-    </SectionContent>
-}
 
 <div class="fm-txlog-scope">
-    <header class="fm-tx-page-header">
-        <div>
-            @if (!_isMobile)
-            {
-                <h1 tabindex="-1">Transactions</h1>
-            }
-            <p class="fm-tx-subtitle" aria-live="polite">@EntriesCaption</p>
-        </div>
-        @if (!_isMobile)
-        {
-            <TransactionsPageActions OnAdd="OpenAdd" OnExport="OpenExportAsync" />
-        }
-    </header>
+    <p class="fm-tx-subtitle" aria-live="polite">@EntriesCaption</p>
 
     @if (_userId is int userId)
     {
@@ -69,7 +49,7 @@
         <div class="fm-tx-main">
             <TransactionLogToolbar SearchText="@_search" SearchTextChanged="OnSearchChanged"
                                    Currencies="_currencies" Labels="_labels" Filter="_filter" FilterChanged="OnFilterChanged"
-                                   IsMobile="_isMobile" MatchCount="MatchCount" />
+                                   IsMobile="_isMobile" MatchCount="_matchCount" />
 
             @if (_refreshFailed)
             {
@@ -87,29 +67,7 @@
                 <div data-testid="transactions-loading" aria-busy="true" aria-label="Loading transactions">
                     @if (_showSkeleton)
                     {
-                        @for (var day = 0; day < 2; day++)
-                        {
-                            <MudPaper Outlined Class="mb-3" Style="background-color: transparent;">
-                                <div class="fm-txlog-day-header" style="position: static;">
-                                    <MudSkeleton SkeletonType="SkeletonType.Text" Width="25%" />
-                                </div>
-                                <div class="fm-txlog-day-rows">
-                                    @for (var i = 0; i < 4; i++)
-                                    {
-                                        <div class="d-flex align-center fm-row py-1 px-2">
-                                            <MudSkeleton SkeletonType="SkeletonType.Rectangle" Width="40px" Height="40px" Class="rounded" Style="flex-shrink:0;" />
-                                            <div class="flex-grow-1" style="min-width:0;">
-                                                <div class="d-flex justify-space-between align-center gap-2">
-                                                    <MudSkeleton SkeletonType="SkeletonType.Text" Width="45%" />
-                                                    <MudSkeleton SkeletonType="SkeletonType.Text" Width="20%" />
-                                                </div>
-                                                <MudSkeleton SkeletonType="SkeletonType.Text" Width="30%" />
-                                            </div>
-                                        </div>
-                                    }
-                                </div>
-                            </MudPaper>
-                        }
+                        <TransactionListSkeleton IsMobile="_isMobile" />
                     }
                 </div>
             }
@@ -167,14 +125,16 @@
             }
             else
             {
-                @foreach (var group in _dayGroups)
-                {
-                    <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsMobile="@_isMobile" CompactNet="@_isCompact"
-                                                    CashSiblingsShareSameTime="@group.CashSiblingsShareSameTime" IsPartial="@group.IsPartial"
-                                                    BondDetails="_bondDetails" Valuations="_valuations"
-                                                    OnEditInvestment="ShowInvestmentEdit" OnDeleteInvestment="DeleteInvestmentAsync"
-                                                    OnEditDividend="ShowDividendEdit" OnDeleteDividend="DeleteDividendAsync" />
-                }
+                <TransactionTrendScope>
+                    @foreach (var group in _dayGroups)
+                    {
+                        <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsMobile="@_isMobile" CompactNet="@_isCompact"
+                                                        IsPartial="@group.IsPartial" LoadedItems="_entries" UserId="_userId"
+                                                        BondDetails="_bondDetails" Valuations="_valuations"
+                                                        OnEditInvestment="ShowInvestmentEdit" OnDeleteInvestment="DeleteInvestmentAsync"
+                                                        OnEditDividend="ShowDividendEdit" OnDeleteDividend="DeleteDividendAsync" />
+                    }
+                </TransactionTrendScope>
 
                 <div class="fm-tx-list-footer">
                     @if (_loadMoreFailed)
@@ -202,7 +162,7 @@
             }
         </div>
         <TransactionsInsights IsMobile="@_isMobile" @bind-Open="_insightsOpen" UserId="_userId"
-                              Query="BuildQuery()" RangeLabel="@_selectedRange" />
+                              Query="BuildQuery()" RangeLabel="@_selectedRange" MatchCountChanged="@(count => _matchCount = count)" />
     </div>
 </div>
 

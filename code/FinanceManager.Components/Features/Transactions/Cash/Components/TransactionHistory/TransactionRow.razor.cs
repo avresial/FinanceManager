@@ -31,9 +31,6 @@ public partial class TransactionRow
 
     [Parameter] public bool InitiallyExpanded { get; set; }
 
-    /// <summary>True when the surrounding rows all carry the identical time, so showing it on each row says nothing.</summary>
-    [Parameter] public bool SiblingsShareSameTime { get; set; }
-
     [Inject] public required ISnackbar Snackbar { get; set; }
     [Inject] public required CashTransactionsHttpClient CashTransactionsHttpClient { get; set; }
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
@@ -79,21 +76,6 @@ public partial class TransactionRow
             .Select(item => item.Entry.ValueChange).ToArray();
         return (amounts.Length, amounts.Sum(), amounts.All(x => x > 0) || amounts.All(x => x < 0) ? "payments" : "entries");
     }
-
-    private string GetAvatarIcon() => FirstLabel?.ToLowerInvariant().Split(' ')[0] switch
-    {
-        "groceries" or "food" or "supermarket" => Icons.Material.Outlined.ShoppingCart,
-        "dining" or "restaurant" or "coffee" => Icons.Material.Outlined.Restaurant,
-        "transport" or "transportation" or "train" => Icons.Material.Outlined.Train,
-        "travel" or "flight" => Icons.Material.Outlined.Flight,
-        "health" or "healthcare" or "pharmacy" => Icons.Material.Outlined.LocalHospital,
-        "housing" or "rent" or "mortgage" => Icons.Material.Outlined.Home,
-        "subscription" or "subscriptions" => Icons.Material.Outlined.Subscriptions,
-        "salary" or "income" or "wages" => Icons.Material.Outlined.Payments,
-        "loan" or "loans" => Icons.Material.Outlined.AccountBalance,
-        "education" or "school" => Icons.Material.Outlined.School,
-        _ => Icons.Material.Outlined.ReceiptLong
-    };
 
     private static string Truncate(string value, int max) =>
         value.Length <= max ? value : value[..max] + "...";

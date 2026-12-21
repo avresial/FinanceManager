@@ -27,7 +27,6 @@
     @foreach (var item in Items)
     {
         <TransactionHistoryRow @key="item.Key" Item="item" IsMobile="@IsMobile" LoadedItems="LoadedItems" UserId="UserId"
-                               SiblingsShareSameTime="@CashSiblingsShareSameTime"
                                BondDetails="@GetBondDetails(item)" Valuation="@GetValuation(item)"
                                OnEditInvestment="OnEditInvestment" OnDeleteInvestment="OnDeleteInvestment"
                                OnEditDividend="OnEditDividend" OnDeleteDividend="OnDeleteDividend" />
@@ -44,7 +43,6 @@
     [Parameter, EditorRequired] public DateTime Day { get; set; }
     [Parameter, EditorRequired] public required IReadOnlyList<TransactionHistoryItem> Items { get; set; }
     [Parameter] public bool IsMobile { get; set; }
-    [Parameter] public bool CashSiblingsShareSameTime { get; set; }
 
     /// <summary>Phone widths (narrower than the rows' <see cref="IsMobile"/> layout): the net shows two parts and "+n".</summary>
     [Parameter] public bool CompactNet { get; set; }
