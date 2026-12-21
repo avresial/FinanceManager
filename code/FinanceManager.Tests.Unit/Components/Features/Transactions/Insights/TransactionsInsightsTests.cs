@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using MudBlazor;
 using MudBlazor.Services;
 using System.Collections.Concurrent;
 using System.Net;
@@ -118,6 +119,8 @@ public sealed class TransactionsInsightsTests
         Assert.Equal("dialog", drawer.GetAttribute("role"));
         Assert.Equal("true", drawer.GetAttribute("aria-modal"));
         Assert.Equal("Insights", cut.Find($"#{drawer.GetAttribute("aria-labelledby")}").TextContent);
+        // Focusing Close instead would let the Enter that opened the drawer click it and shut the drawer again.
+        Assert.Equal(DefaultFocus.Element, cut.FindComponent<MudFocusTrap>().Instance.DefaultFocus);
 
         drawer.KeyDown("Escape");
         cut.Find("[data-testid='transactions-insights-close']").Click();
@@ -654,31 +657,36 @@ public sealed class TransactionsInsightsTests
     }
 
     [Fact]
-    public async Task MatchCount_UsesExactSnapshotThenClearsOnFailedRefresh()
+    public async Task MatchCount_IgnoresSnapshotsAndClearsOnFailedRefresh()
     {
         var release = new TaskCompletionSource<HttpResponseMessage>();
         var requests = 0;
-        var backend = new Backend(_ => ++requests == 1 ? release.Task : Ok([]));
+        var backend = new Backend(_ => ++requests switch
+        {
+            1 => release.Task,
+            2 => Ok([new(TransactionKindDto.Cash, "PLN", 4m, 2)]),
+            _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
+        });
         await using var context = CreateContext(backend);
         backend.Snapshots.Stored["transactions-range-change:v2:7"] = new RangeChangeSnapshot
         {
             UserId = _userId,
             Scope = RangeChangeModel.ScopeOf(_defaultQuery),
-            Start = _start,
-            End = _end,
             Lines = [new(TransactionKind.Cash, "PLN", 4m, 2), new(TransactionKind.Bond, null, 3m, 5)],
             SchemaVersion = SnapshotBase.CurrentSchemaVersion,
         };
         var counts = new ConcurrentQueue<int?>();
         var cut = Render(context, isMobile: false, matchCountChanged: counts.Enqueue);
 
-        cut.WaitForAssertion(() => Assert.Equal(new int?[] { null, 7 }, counts));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("[data-testid='range-change-amount']").Count));
         release.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-        cut.WaitForAssertion(() => Assert.Equal(new int?[] { null, 7, null }, counts));
-        Assert.Equal(2, cut.FindAll("[data-testid='range-change-amount']").Count);
+        await cut.InvokeAsync(() => { });
+        Assert.Equal(new int?[] { null }, counts);
 
         cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Search = "rent" }));
-        cut.WaitForAssertion(() => Assert.Equal(0, counts.Last()));
+        cut.WaitForAssertion(() => Assert.Equal(new int?[] { null, null, 2 }, counts));
+        await cut.InvokeAsync(() => context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync());
+        cut.WaitForAssertion(() => Assert.Equal(new int?[] { null, null, 2, null }, counts));
     }
 
     [Fact]

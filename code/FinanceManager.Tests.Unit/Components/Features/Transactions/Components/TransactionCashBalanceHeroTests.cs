@@ -44,7 +44,8 @@ public sealed class TransactionCashBalanceHeroTests
         var calls = 0;
         var backend = new Backend(() => ++calls switch
         {
-            2 or 5 => Ok(200, several: true),
+            2 or 5 or 7 => Ok(200, several: true),
+            8 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
             4 or 6 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new TransactionCashBalanceDto([new("USD", 20, 0, 0)],
@@ -82,6 +83,15 @@ public sealed class TransactionCashBalanceHeroTests
             Assert.Equal(6, backend.Requests.Count);
             Assert.Contains("currencies=USD", backend.Requests[5]);
             Assert.Contains("in USD", cut.Find(_chart).GetAttribute("aria-label"));
+        });
+
+        // Fresh totals must not stand beside the chart from before the change.
+        await cut.InvokeAsync(context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync);
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(8, backend.Requests.Count);
+            Assert.Contains("Couldn't load the USD balance chart.", cut.Markup);
+            Assert.Empty(cut.FindAll(_chart));
         });
     }
 

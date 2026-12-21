@@ -107,7 +107,6 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
         var version = _rangeChangeGate.Claim();
         _rangeChangeFailed = false;
 
-        var snapshotMatchesExactRange = false;
         var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<RangeChangeSnapshot, RangeChangeModel>
         {
             // v2 retires v1 snapshots saved before RangeChangeLine carried UnpricedCount and before ScopeOf used the query JSON shape.
@@ -115,21 +114,23 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             Gate = _rangeChangeGate,
             ClaimedVersion = version,
             // One stored entry per owner; a snapshot of another selection would show the wrong totals, so it is not painted.
-            ToModel = snapshot =>
-            {
-                if (_rangeChange is not null || snapshot.UserId != userId || snapshot.Scope != scope) return null;
-                snapshotMatchesExactRange = snapshot.Start == start && snapshot.End == end;
-                return new RangeChangeModel(snapshot.Scope, snapshot.Lines);
-            },
+            ToModel = snapshot => _rangeChange is null && snapshot.UserId == userId && snapshot.Scope == scope
+                ? new RangeChangeModel(snapshot.Scope, snapshot.Lines)
+                : null,
             FetchAsync = async () =>
             {
                 var lines = await TransactionLogHttpClient.GetRangeChange(userId, query)
                     ?? throw new System.Text.Json.JsonException("The range change response body was null.");
                 return new RangeChangeModel(scope, [.. lines.Select(line => new RangeChangeLine((TransactionKind)line.Kind, line.Currency, line.Net, line.Count, line.UnpricedCount))]);
             },
-            ToSnapshot = model => new RangeChangeSnapshot { UserId = userId, Scope = model.Scope, Start = start, End = end, Lines = [.. model.Lines] },
-            OnSnapshotPainted = model => ShowRangeChange(model, snapshotMatchesExactRange),
-            OnRefreshed = model => ShowRangeChange(model, publishCount: true),
+            ToSnapshot = model => new RangeChangeSnapshot { UserId = userId, Scope = model.Scope, Lines = [.. model.Lines] },
+            // A snapshot can predate the latest change, so only fresh lines give the page its match count.
+            OnSnapshotPainted = ShowRangeChange,
+            OnRefreshed = async model =>
+            {
+                await ShowRangeChange(model);
+                await PublishMatchCountAsync(model.Lines.Sum(line => line.Count));
+            },
         });
         if (_disposed || !_rangeChangeGate.IsCurrent(version)) return;
 
@@ -178,11 +179,11 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
         return Task.CompletedTask;
     }
 
-    private Task ShowRangeChange(RangeChangeModel model, bool publishCount)
+    private Task ShowRangeChange(RangeChangeModel model)
     {
         _rangeChange = model;
         StateHasChanged();
-        return publishCount ? PublishMatchCountAsync(model.Lines.Sum(line => line.Count)) : Task.CompletedTask;
+        return Task.CompletedTask;
     }
 
     private Task PublishMatchCountAsync(int? count)

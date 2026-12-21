@@ -23,10 +23,11 @@ public sealed class TransactionTrendCache : IDisposable
 
     public void Dispose() => _changes.TransactionsChanged -= _windows.Clear;
 
-    public Task<double[]?> GetAsync(int user, string currency, DateTime start)
+    /// <param name="retryFailed">Ask again when the stored request ended without a series, for example when a row is reopened.</param>
+    public Task<double[]?> GetAsync(int user, string currency, DateTime start, bool retryFailed = false)
     {
         var key = (user, currency, start);
-        if (!_windows.TryGetValue(key, out var request))
+        if (!_windows.TryGetValue(key, out var request) || (retryFailed && request is { IsCompletedSuccessfully: true, Result: null }))
             _windows[key] = request = FetchAsync(user, currency, start);
         return request;
     }

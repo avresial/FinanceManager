@@ -129,7 +129,7 @@ public class TransactionRowTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task CashTrend_RequestsOnlyOnFirstExpandAndOmitsFailedSeries(bool success)
+    public async Task CashTrend_RequestsOnFirstExpand_AndRetriesAFailureOnReopen(bool success)
     {
         var day = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
         using var handler = new RecordingHttpHandler(_ => success
@@ -146,7 +146,8 @@ public class TransactionRowTests
         cut.WaitForAssertion(() => Assert.Equal(success ? 1 : 0, cut.FindAll(".feed-trend circle").Count));
         cut.Find(".feed-summary").Click();
         cut.Find(".feed-summary").Click();
-        var request = Assert.Single(handler.Requests);
+        cut.WaitForAssertion(() => Assert.Equal(success ? 1 : 2, handler.Requests.Count));
+        var request = handler.Requests[0];
         Assert.StartsWith("/api/TransactionLog/CashBalance/7?", request.PathAndQuery);
         Assert.Contains("PLN", request.PathAndQuery);
     }
@@ -174,7 +175,7 @@ public class TransactionRowTests
     public async Task LoadedLabelNet_RespectsCurrencyAndRefunds(int other, string net, string count)
     {
         await using var context = CreateContext();
-        static CashEntry Entry(int id, int value) => new(id, DateTime.UtcNow, value) { Labels = [new() { Name = "Dining" }] };
+        static CashEntry Entry(int id, int value) => new(id, DateTime.UtcNow, value) { Labels = id == 1 ? [new() { Name = "Dining" }] : [new() { Name = "Travel" }, new() { Name = "Dining" }] };
         var first = Entry(1, -20);
         var cut = context.Render<TransactionRow>(p => p
             .Add(x => x.Entry, first).Add(x => x.Currency, "PLN").Add(x => x.InitiallyExpanded, true)

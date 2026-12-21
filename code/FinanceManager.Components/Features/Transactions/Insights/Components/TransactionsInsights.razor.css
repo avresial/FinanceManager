@@ -26,7 +26,7 @@
 .fm-tx-insights-drawer--open {
     visibility: visible;
     transform: translateX(0);
-    box-shadow: -4px 0 16px var(--mud-elevation-8);
+    box-shadow: var(--mud-elevation-8);
 }
 
 @media (prefers-reduced-motion: no-preference) {

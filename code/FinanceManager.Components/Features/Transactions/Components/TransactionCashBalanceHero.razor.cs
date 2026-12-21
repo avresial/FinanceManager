@@ -173,8 +173,9 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
 
         if (!_seriesGate.IsCurrent(version)) return;
         _seriesFailed = result.Outcome is SnapshotRefreshOutcome.Failed or SnapshotRefreshOutcome.Empty;
-        if (result.Model is TransactionCashBalanceDto model && !_series.SequenceEqual(model.Series))
-            _series = model.Series;
+        // The totals above are fresh by now, so an older chart must not stay beside them.
+        IReadOnlyList<CashBalancePointDto> current = _seriesFailed ? [] : result.Model?.Series ?? _series;
+        if (!_series.SequenceEqual(current)) _series = current;
         StateHasChanged();
     }
 

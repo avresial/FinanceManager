@@ -17,7 +17,7 @@
         }
         @if (UserId is int user)
         {
-            <CashBalanceTrend UserId="user" Currency="@Currency" Day="Entry.PostingDate" />
+            <CashBalanceTrend UserId="user" Currency="@Currency" Day="Entry.PostingDate" Expanded="_expanded" />
         }
         @if (LabelTotal() is var (count, total, noun) && count > 1)
         {

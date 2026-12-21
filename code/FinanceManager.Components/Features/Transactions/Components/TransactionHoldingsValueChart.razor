@@ -33,7 +33,7 @@
     [CascadingParameter(Name = "IsDarkMode")] public bool IsDarkMode { get; set; }
 
     private ApexChart<HoldingsValuePointDto>? _chart;
-    private (IReadOnlyList<HoldingsValuePointDto> Series, string Currency, string? Benchmark, bool Dark, (bool, bool) Key)? _drawn;
+    private (IReadOnlyList<HoldingsValuePointDto> Series, string Currency, string? Benchmark, bool Dark, bool Mobile, (bool, bool) Key)? _drawn;
     // The series set is fixed when the chart is created, so a different set recreates it.
     private (bool Benchmark, bool Capital) _seriesKey;
     // A chart can only be redrawn once its JS side is up; an update before that waits for it.
@@ -113,9 +113,9 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var drawing = (Series, Currency, BenchmarkName, IsDarkMode, _seriesKey);
-        if (_drawn is (var series, var currency, var benchmark, var dark, var key)
-            && currency == Currency && benchmark == BenchmarkName && dark == IsDarkMode && key == _seriesKey
+        var drawing = (Series, Currency, BenchmarkName, IsDarkMode, IsMobile, _seriesKey);
+        if (_drawn is (var series, var currency, var benchmark, var dark, var mobile, var key)
+            && currency == Currency && benchmark == BenchmarkName && dark == IsDarkMode && mobile == IsMobile && key == _seriesKey
             && series.SequenceEqual(Series)) return;
         var previous = _drawn;
         _drawn = drawing;

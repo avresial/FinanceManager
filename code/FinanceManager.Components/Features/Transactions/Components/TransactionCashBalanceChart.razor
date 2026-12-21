@@ -16,7 +16,7 @@
     [CascadingParameter(Name = "IsDarkMode")] public bool IsDarkMode { get; set; }
 
     private ApexChart<CashBalancePointDto>? _chart;
-    private (IReadOnlyList<CashBalancePointDto> Series, string Currency, bool Dark)? _drawn;
+    private (IReadOnlyList<CashBalancePointDto> Series, string Currency, bool Dark, bool Mobile)? _drawn;
     private readonly ApexChartOptions<CashBalancePointDto> _options = new()
     {
         Chart = new Chart
@@ -83,9 +83,9 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_drawn is (var series, var currency, var dark) && currency == Currency && dark == IsDarkMode
+        if (_drawn is (var series, var currency, var dark, var mobile) && currency == Currency && dark == IsDarkMode && mobile == IsMobile
             && series.SequenceEqual(Series)) return;
-        _drawn = (Series, Currency, IsDarkMode);
+        _drawn = (Series, Currency, IsDarkMode, IsMobile);
         if (!firstRender && _chart is not null)
             await _chart.RenderAsync();
     }
