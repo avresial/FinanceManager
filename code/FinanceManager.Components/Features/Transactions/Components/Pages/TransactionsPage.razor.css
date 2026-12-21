@@ -3,17 +3,11 @@
     --fm-tx-accent-tint: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
     --fm-tx-accent-text: color-mix(in srgb, var(--mud-palette-primary) 43%, var(--mud-palette-text-primary));
     --fm-tx-ease: cubic-bezier(.32,.72,0,1);
+    /* Same cap as MaxWidth.Large on the other pages, so amounts stay close to their titles on wide screens. */
+    box-sizing: border-box;
+    max-width: 1280px;
+    margin-inline: auto;
     padding: 8px 18px 24px;
-}
-
-.fm-tx-subtitle {
-    color: var(--mud-palette-text-secondary);
-    font-size: .8125rem;
-    margin: 0 0 12px;
-}
-
-.fm-tx-subtitle:empty {
-    display: none;
 }
 
 .fm-tx-balance {
@@ -66,10 +60,6 @@
 @media (max-width: 599px) {
     .fm-txlog-scope {
         padding: 6px 13px 20px;
-    }
-
-    .fm-tx-subtitle {
-        margin-bottom: 4px;
     }
 
     .fm-tx-balance {

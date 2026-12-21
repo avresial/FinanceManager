@@ -79,10 +79,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool HasActiveFilters => _filter.IsActive || !string.IsNullOrWhiteSpace(_search);
     private int? _matchCount;
 
-    private string? EntriesCaption => _matchCount is int count
-        ? HasActiveFilters ? $"{count:N0} matching {(count == 1 ? "entry" : "entries")}"
-            : $"All transactions · {count:N0} {(count == 1 ? "entry" : "entries")}"
-        : HasActiveFilters ? null : "All transactions";
+    private string? MatchStatus => _matchCount is int count
+        ? $"{count:N0} {(HasActiveFilters ? "matching " : "")}{(count == 1 ? "entry" : "entries")}"
+        : null;
 
     private bool ShowsCashBalance => _filter.Kinds.Count == 0 || _filter.Kinds.Contains(TransactionKind.Cash);
 

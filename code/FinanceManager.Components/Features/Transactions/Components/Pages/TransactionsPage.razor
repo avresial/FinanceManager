@@ -15,7 +15,8 @@
 </SectionContent>
 
 <div class="fm-txlog-scope">
-    <p class="fm-tx-subtitle" aria-live="polite">@EntriesCaption</p>
+    @* Screen readers only: says how many entries match after a search or filter change. *@
+    <span class="visually-hidden" aria-live="polite" data-testid="transactions-match-status">@MatchStatus</span>
 
     @if (_userId is int userId)
     {

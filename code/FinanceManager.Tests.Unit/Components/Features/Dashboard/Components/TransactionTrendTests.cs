@@ -70,6 +70,16 @@ public class TransactionTrendTests
         }
     }
 
+    [Theory]
+    [InlineData(0, "0", "0", "0.65", "0.35")]
+    [InlineData(2, "0.5", "0.35", "0.65", "0.5")]
+    [InlineData(4, "1", "0.35", "1", "0.65")]
+    public void Fades_KeepTheLineUpToTheDot_AndTheAreaAwayFromBothEnds(int marker, string stop, string start, string end, string peak)
+    {
+        var plot = TransactionTrendPlot.Create([1, 2, 3, 4, 5], marker);
+        Assert.Equal((stop, start, end, peak), (plot.Stop, plot.Start, plot.End, plot.Peak));
+    }
+
     [Fact]
     public async Task CashWindows_CarryForwardSparseBalances_ShareByCurrencyAndInvalidateOnSave()
     {

@@ -190,8 +190,10 @@
 .feed-figures { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.9fr) minmax(0,1.2fr) auto; gap: 20px; }
 .feed-figures > div { min-width: 0; }
 .feed-figures strong { line-height: 21px; margin: 2px 0; font-variant-numeric: tabular-nums; }
-.feed-trend svg { display: block; width: 100%; margin-top: 2px; color: var(--feed-amber); }
-.feed-trend circle { color: var(--feed-ink); }
+.feed-trend > svg { display: block; width: 100%; margin-top: 2px; color: var(--feed-amber); }
+.feed-trend > svg circle { color: var(--feed-ink); }
+/* Same box as the chart: its 240 x 42 viewBox at full width. */
+.feed-trend-placeholder { display: grid; place-items: center; aspect-ratio: 240 / 42; min-height: 0; margin-top: 2px; }
 .feed-actions { grid-column: -2; display: flex; align-self: center; justify-self: end; gap: 8px; }
 .feed-actions button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
 .feed-entry .feed-more { color: var(--mud-palette-text-secondary); font-size: 12px; padding: 7px 0; }
@@ -218,17 +220,14 @@
 
 @media (prefers-reduced-motion: no-preference) {
     @keyframes feed-appear { from { opacity: 0; } to { opacity: 1; } }
-    @keyframes feed-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
     .feed-entry { animation: feed-appear 220ms var(--feed-ease); }
     .feed-fold { transition: grid-template-rows 300ms var(--feed-ease); }
     .feed-summary[aria-expanded=true] + .feed-fold { transition-duration: 380ms; }
     .feed-chevron { transition: transform 300ms var(--feed-ease); }
     .feed-disc { transition: background-color 300ms var(--feed-ease), color 300ms var(--feed-ease); }
-    .feed-fold:not([inert]) .feed-trend path[stroke] {
-        stroke-dasharray: 1;
-        animation: feed-draw 360ms var(--feed-ease);
-    }
-    .feed-fold:not([inert]) .feed-trend :is(path[mask], circle) { animation: feed-appear 240ms var(--feed-ease) 120ms both; }
+    .feed-fold:not([inert]) .feed-trend > svg { animation: feed-appear 500ms ease-out; }
+    /* A quick answer shows no spinner. */
+    .feed-trend-placeholder { animation: feed-appear 240ms var(--feed-ease) 200ms both; }
 }
 
 /* Only the amounts truncate. Keep the overflow count and partial-day warning visible. */
