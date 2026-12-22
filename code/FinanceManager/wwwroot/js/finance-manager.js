@@ -57,8 +57,8 @@ window.financeManager.unobserveScrollFade = function (element) {
     }
 };
 
-// Tells a LazyMount component once its placeholder comes within the preload margin of the viewport, then stops
-// watching.
+// Tells a LazyMount or InfiniteScrollSentinel component once its element comes within the preload margin of the
+// viewport, then stops watching.
 window.financeManager.observeLazyMount = function (element, dotNetRef, preloadMargin) {
     if (!element) {
         return;

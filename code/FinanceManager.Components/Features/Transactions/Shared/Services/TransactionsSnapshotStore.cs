@@ -17,7 +17,7 @@ namespace FinanceManager.Components.Features.Transactions.Shared.Services;
 /// </summary>
 /// <remarks>
 /// <para>The workflow itself lives in <see cref="ISnapshotRefreshCoordinator"/> — see docs/architecture/concepts/ui-snapshots.md.
-/// Only the first page is stored; pages added with Load more are never painted from storage.</para>
+/// Only the first page is stored; pages added while scrolling are never painted from storage.</para>
 /// <para>A page whose request started before the user's own latest change can show that change undone, so it is never
 /// painted. When the session publishes a change, the store deletes the stored page and records the change time in
 /// browser storage. Every tab and every later session reads that time and refuses older pages, including one that a

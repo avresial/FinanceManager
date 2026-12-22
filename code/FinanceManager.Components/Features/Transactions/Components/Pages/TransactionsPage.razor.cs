@@ -525,7 +525,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private async Task LoadNextPageAsync()
     {
-        // Until a refresh lands, the cursor on screen may still be a painted snapshot's, so Load more waits for the fresh one.
+        // Until a refresh lands, the cursor on screen may still be a painted snapshot's, so the next page waits for the fresh one.
         if (_disposed || _isLoadingMore || _isRefreshing || _refreshFailed || _nextCursor is not TransactionLogCursor cursor || _userId is not int userId) return;
         var (cts, version) = BeginLoad();
 
