@@ -155,6 +155,7 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Equal(217, cut.FindComponent<TransactionLogToolbar>().Instance.MatchCount));
         Assert.Equal("Cash balance", cut.Find(".fm-balance-header h2").TextContent);
+        Assert.Empty(cut.FindAll("[data-testid='balance-all-transactions']"));
 
         handler.RangeChange = [new(TransactionKindDto.Cash, "PLN", -5m, 1)];
         var toolbar = cut.FindComponent<TransactionLogToolbar>();
@@ -162,8 +163,8 @@ public sealed class TransactionsPageTests
 
         cut.WaitForAssertion(() => Assert.Equal("1 matching entry", cut.Find("[data-testid=transactions-match-status]").TextContent));
         Assert.Equal(1, cut.FindComponent<TransactionLogToolbar>().Instance.MatchCount);
-        // The chart ignores the direction, so its caption says it still shows the whole balance.
-        Assert.Equal("Full cash balance", cut.Find(".fm-balance-header h2").TextContent);
+        // The chart ignores the direction, so a note says it still shows all transactions.
+        Assert.Contains("all transactions", cut.Find(".fm-balance-header [data-testid='balance-all-transactions']").TextContent);
 
         // Clearing the last filter is announced too.
         handler.RangeChange = [new(TransactionKindDto.Cash, "PLN", 5m, 214)];
@@ -974,7 +975,7 @@ public sealed class TransactionsPageTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("No transactions found", cut.Find("[data-testid='transactions-empty']").TextContent);
+            Assert.Contains("No transactions in this range", cut.Find("[data-testid='transactions-empty']").TextContent);
             Assert.Empty(cut.FindAll("[data-testid='transactions-day']"));
             Assert.False(CanLoadMore(cut));
         });
@@ -1145,8 +1146,7 @@ public sealed class TransactionsPageTests
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
         Assert.Equal("3M", cut.FindComponent<TransactionBalanceRange>().Instance.SelectedRange);
-        var add = cut.FindAll("button").Single(button => button.TextContent.Contains("Add transaction"));
-        Assert.Contains("mud-button-outlined", add.ClassName);
+        Assert.Single(cut.FindAll("[data-testid='transactions-empty'] button"));
     }
 
     [Theory]
@@ -1174,6 +1174,28 @@ public sealed class TransactionsPageTests
         Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
     }
 
+    [Theory]
+    [InlineData("Month", "Show past 3 months", "3M")]
+    [InlineData("1M", "Show past 3 months", "3M")]
+    [InlineData("3M", "Show past 6 months", "6M")]
+    [InlineData("6M", null, null)]
+    [InlineData("YTD", null, null)]
+    public async Task EmptyPickedRange_OffersTheNextLongerOne(string picked, string? label, string? longer)
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/Transactions?range={picked}");
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
+        Assert.Equal(label, cut.FindAll("[data-testid='transactions-empty'] button").SingleOrDefault()?.TextContent.Trim());
+        if (longer is null) return;
+
+        cut.Find("[data-testid='transactions-longer-range']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        Assert.Equal(longer, cut.FindComponent<TransactionBalanceRange>().Instance.SelectedRange);
+    }
+
     [Fact]
     public async Task FailedOlderEntriesLookup_KeepsTheEmptyState()
     {
@@ -1183,7 +1205,7 @@ public sealed class TransactionsPageTests
 
         var cut = context.Render<TransactionsPage>();
 
-        cut.WaitForAssertion(() => Assert.Contains("Pick a longer date range", cut.Find("[data-testid='transactions-empty']").TextContent));
+        cut.WaitForAssertion(() => Assert.Contains("Nothing recorded ", cut.Find("[data-testid='transactions-empty']").TextContent));
         Assert.Single(handler.OlderRequests);
         Assert.Equal(1, handler.ExistsRequests);
         Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
@@ -1222,8 +1244,7 @@ public sealed class TransactionsPageTests
             cut.Find("[data-testid='transactions-show-older']").TextContent.Trim()));
         Assert.Single(handler.OlderRequests);
         Assert.Equal(0, handler.ExistsRequests);
-        var add = cut.FindAll("button").Single(button => button.TextContent.Contains("Add transaction"));
-        Assert.Contains("mud-button-outlined", add.ClassName);
+        Assert.Single(cut.FindAll("[data-testid='transactions-empty'] button"));
         Assert.Equal(1, snapshots.WritesFor("transactions-first-page:v1:7"));
     }
 
@@ -1506,14 +1527,38 @@ public sealed class TransactionsPageTests
         using var handler = new PageHandler((_, _) => Respond(Page([], null)));
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("No transactions between", cut.Find("[data-testid='transactions-empty']").TextContent));
+        cut.WaitForAssertion(() => Assert.Contains("No transactions in this range", cut.Find("[data-testid='transactions-empty']").TextContent));
         Assert.DoesNotContain("filters", cut.Find("[data-testid='transactions-empty']").TextContent);
 
         var toolbar = cut.FindComponent<TransactionLogToolbar>();
         await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(new([], ["PLN"])));
 
-        cut.WaitForAssertion(() => Assert.Contains("No transactions match the selected filters",
+        cut.WaitForAssertion(() => Assert.Contains("No matching transactions",
             cut.Find("[data-testid='transactions-empty']").TextContent));
+    }
+
+    // An empty list below a chart that is not empty needs a reason, and the right one.
+    [Theory]
+    [InlineData("?range=3M", "Any balance above is carried over from before.", false)]
+    [InlineData("?range=3M&currency=PLN", "Any balance above is carried over from before.", false)]
+    [InlineData("?range=3M&search=rent", "The chart still shows all transactions.", true)]
+    [InlineData("?range=3M&label=Rent", "The chart still shows all transactions.", true)]
+    public async Task EmptyResult_SaysWhatTheChartAboveStillShows(string query, string reason, bool chartHasNote)
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/Transactions{query}");
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.EndsWith(reason, cut.Find("[data-testid='transactions-empty'] p").TextContent));
+        var range = cut.FindComponent<TransactionBalanceRange>().Instance;
+        Assert.Contains(DateFormatter.FormatRange(range.Start, range.End), cut.Find("[data-testid='transactions-empty'] p").TextContent);
+        Assert.Equal(chartHasNote ? 1 : 0, cut.FindAll("[data-testid='balance-all-transactions']").Count);
+
+        if (chartHasNote) return;
+        await cut.InvokeAsync(() => cut.FindComponent<TransactionLogToolbar>().Instance.FilterChanged.InvokeAsync(new([TransactionKind.Bond], [])));
+        cut.WaitForAssertion(() => Assert.EndsWith("Any value above is from what you already hold.", cut.Find("[data-testid='transactions-empty'] p").TextContent));
     }
 
     [Fact]
@@ -2145,8 +2190,8 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Contains("No transactions yet", cut.Find("[data-testid='transactions-empty']").TextContent));
         var empty = cut.Find("[data-testid='transactions-empty']").TextContent;
         Assert.DoesNotContain("date range", empty);
-        Assert.Contains("Import cash CSV", empty);
-        Assert.Contains("Import bond CSV", empty);
+        Assert.Equal(["/Transactions/Import/cash", "/Transactions/Import/bond", "/Transactions/Import/investment"],
+            cut.FindAll("[data-testid='transactions-empty'] a").Select(link => link.GetAttribute("href")));
         Assert.Contains("Add transaction", empty);
         Assert.Empty(cut.FindAll("[data-testid='transactions-show-older']"));
     }
@@ -2159,7 +2204,7 @@ public sealed class TransactionsPageTests
 
         var cut = context.Render<TransactionsPage>();
 
-        cut.WaitForAssertion(() => Assert.Contains("Pick a longer date range", cut.Find("[data-testid='transactions-empty']").TextContent));
+        cut.WaitForAssertion(() => Assert.Contains("Nothing recorded ", cut.Find("[data-testid='transactions-empty']").TextContent));
         Assert.DoesNotContain("No transactions yet", cut.Markup);
     }
 
@@ -2211,21 +2256,20 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task EmptyList_OffersImportAndAdd_AndClearFiltersOnlyWhenFiltered()
+    public async Task EmptyList_OffersOneWayOn_ALongerRangeOrClearFilters()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([], null)));
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
-        Assert.Contains(cut.FindAll("[data-testid='transactions-empty'] a"), link => link.GetAttribute("href") == "/Transactions/Import/cash");
-        Assert.Contains(cut.FindAll("[data-testid='transactions-empty'] a"), link => link.GetAttribute("href") == "/Transactions/Import/bond");
-        Assert.Contains(cut.FindAll("[data-testid='transactions-empty'] button"), button => button.TextContent.Contains("Add transaction"));
+        // The header already offers Import and Add, so the list only shows the way to other transactions.
+        Assert.Empty(cut.FindAll("[data-testid='transactions-empty'] a"));
+        Assert.Equal("Show past 6 months", Assert.Single(cut.FindAll("[data-testid='transactions-empty'] button")).TextContent.Trim());
         Assert.Empty(cut.FindAll("[data-testid='transactions-clear-filters']"));
 
         var toolbar = cut.FindComponent<TransactionLogToolbar>();
         await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(new([TransactionKind.Cash], [])));
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-clear-filters']")));
-        // The header already offers Import and Add, so a filtered view shows only the way out of the filters.
         Assert.Empty(cut.FindAll("[data-testid='transactions-empty'] a"));
         Assert.Single(cut.FindAll("[data-testid='transactions-empty'] button"));
         cut.Find("[data-testid='transactions-clear-filters']").Click();
@@ -2321,7 +2365,7 @@ public sealed class TransactionsPageTests
         await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(TransactionLogFilter.None with { Labels = ["Groceries"] }));
 
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-clear-filters']")));
-        Assert.Contains("No transactions match the selected filters", cut.Find("[data-testid='transactions-empty']").TextContent);
+        Assert.Contains("No matching transactions", cut.Find("[data-testid='transactions-empty']").TextContent);
         Assert.Equal(["Groceries"], QueryHelpers.ParseQuery(handler.Requests[1].Query)["labels"].ToArray());
         cut.WaitForAssertion(() => Assert.Equal(2, handler.RangeChangeRequests.Count));
         Assert.Equal(["Groceries"], QueryHelpers.ParseQuery(handler.RangeChangeRequests[1].Query)["labels"].ToArray());

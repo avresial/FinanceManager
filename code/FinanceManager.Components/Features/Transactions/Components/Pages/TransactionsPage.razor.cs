@@ -96,17 +96,12 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private TransactionKind HoldingsKind => HoldingsKinds.Contains(_holdingsKind) ? _holdingsKind : HoldingsKinds[0];
 
-    private string BalanceCaption
-    {
-        get
-        {
-            var caption = ShowsCashBalance ? "cash balance"
-                : HoldingsKind == TransactionKind.Bond ? "bonds value" : "investments value";
-            return _filter.Direction is not null || _filter.Labels.Count != 0 || !string.IsNullOrWhiteSpace(_search)
-                ? $"Full {caption}"
-                : char.ToUpperInvariant(caption[0]) + caption[1..];
-        }
-    }
+    private string BalanceCaption => ShowsCashBalance ? "Cash balance"
+        : HoldingsKind == TransactionKind.Bond ? "Bonds value" : "Investments value";
+
+    // The chart follows the kinds and currencies only: a balance of some of the transactions would not be a balance.
+    private bool ChartIgnoresFilters =>
+        _filter.Direction is not null || _filter.Labels.Count != 0 || !string.IsNullOrWhiteSpace(_search);
 
     // An unknown ?range= or malformed ?from= falls back to the default window, so it counts as default too.
     private bool UsesDefaultRange => !_rangeWasSelected;
@@ -825,20 +820,4 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     internal sealed record DayGroup(DateTime Day, IReadOnlyList<TransactionHistoryItem> Items, bool IsPartial);
 
     private sealed record FreshFirstPage(TransactionsFirstPageModel Model, DateTime? LatestOlderEntryDate);
-
-    private string EmptyMessage
-    {
-        get
-        {
-            if (_ownerHasNoTransactions)
-                return "Add your first transaction or import a CSV statement to get started.";
-
-            var period = $"between {DateFormatter.Format(_rangeStart)} and {DateFormatter.Format(_rangeEnd)}";
-            if (HasActiveFilters)
-                return $"No transactions match the selected filters {period}. Adjust the filters or pick a longer date range.";
-            if (UsesDefaultRange && _latestOlderEntryDate.HasValue)
-                return $"No transactions {period}. Earlier transactions are available.";
-            return $"No transactions {period}. Pick a longer date range to look further back.";
-        }
-    }
 }
