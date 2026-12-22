@@ -1,0 +1,13 @@
+<div class="fm-hero-fill" aria-busy="true" aria-label="@Label">
+    @if (WithTotal)
+    {
+        <div class="fm-hero-loading-total"><MudSkeleton SkeletonType="SkeletonType.Text" Width="140px" Height="36px" /></div>
+    }
+    <div class="fm-hero-fill fm-hero-chart-space"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="100%" /></div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    /// <summary>False when the totals are already on screen and only the chart is loading.</summary>
+    [Parameter] public bool WithTotal { get; set; } = true;
+}

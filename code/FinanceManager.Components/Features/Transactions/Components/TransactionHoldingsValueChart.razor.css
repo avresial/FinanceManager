@@ -1,3 +1,11 @@
+.fm-balance-chart {
+    flex: 1 1 0;
+    min-height: 0;
+    /* As the loading block, so both draw in the same rectangle. */
+    padding: 8px 0 15px;
+    overflow: hidden;
+}
+
 @media (prefers-reduced-motion: no-preference) {
     .fm-balance-chart ::deep .apexcharts-series {
         animation: fm-balance-draw 650ms var(--fm-tx-ease, cubic-bezier(.32,.72,0,1));

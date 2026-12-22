@@ -20,7 +20,6 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
     private (int UserId, string Scope, DateTime Start, DateTime End)? _selection;
     private TransactionCashBalanceDto? _balance;
     private bool _failed;
-    private bool _hadSeries;
     // What is on screen belongs to the previous range or currencies; it stays, dimmed, until the new values arrive.
     private bool _isStale;
     private bool _seriesStale;
@@ -29,8 +28,6 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
     [Parameter] public DateTime Start { get; set; }
     [Parameter] public DateTime End { get; set; }
     [Parameter] public bool IsMobile { get; set; }
-    /// <summary>Keep room for the chart while the first values load, so opening this section on a filter change does not make the page jump.</summary>
-    [Parameter] public bool ReserveChart { get; set; }
     [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
 
     [Inject] public required TransactionLogHttpClient TransactionLog { get; set; }
@@ -55,7 +52,7 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
         {
             _balance = null;
             _series = [];
-            _isStale = _seriesStale = _hadSeries = false;
+            _isStale = _seriesStale = false;
             _selectedCurrency = null;
         }
         _selection = selection;
@@ -85,23 +82,10 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
             Key = $"transactions-cash-balance:v1:{userId}",
             Gate = _gate,
             ClaimedVersion = version,
-            ToModel = snapshot =>
-            {
-                if (snapshot.UserId != userId) return null;
-                if (_balance is null && snapshot.Balance.Series.Count > 0)
-                    _hadSeries = true;
-
-                return snapshot.Scope == scope ? snapshot.Balance : null;
-            },
+            ToModel = snapshot => snapshot.UserId == userId && snapshot.Scope == scope ? snapshot.Balance : null,
             // Read the change marker after the snapshot, so a change another tab records while the read is pending still rejects it.
             CanPaintSnapshotAsync = async snapshot => await TransactionsSnapshots.GetLastChangeAsync(userId) is not DateTime changedAt
                 || snapshot.FetchedAtUtc > changedAt,
-            OnSnapshotMissing = () =>
-            {
-                if (_balance is null && currencies.Count == 0 && _hadSeries)
-                    StateHasChanged();
-                return Task.CompletedTask;
-            },
             FetchAsync = async () => await TransactionLog.GetCashBalance(userId, start, end, currencies),
             ToSnapshot = balance => new() { UserId = userId, Scope = scope, Balance = balance, FetchedAtUtc = started },
             OnSnapshotPainted = balance => _balance is null || _isStale ? PaintBalance(balance) : Task.CompletedTask,
@@ -134,7 +118,6 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
     {
         _balance = balance;
         _isStale = false;
-        _hadSeries = balance.Balances.Count > 0;
         var currency = balance.Balances.Any(row => row.Currency == _selectedCurrency)
             ? _selectedCurrency
             : balance.Balances.FirstOrDefault()?.Currency;

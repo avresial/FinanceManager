@@ -1,0 +1,32 @@
+/* Total or currency tabs (59px) plus the chart (223px, or 183px on phones). */
+.fm-hero-frame {
+    display: flex;
+    flex-direction: column;
+    height: 282px;
+}
+
+.fm-hero-frame--mobile {
+    height: 242px;
+}
+
+/* The lines keep their height; only the parts marked as fill give way. */
+.fm-hero-frame ::deep > * {
+    flex-shrink: 0;
+}
+
+.fm-hero-frame ::deep .fm-hero-fill {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.fm-hero-frame ::deep .fm-hero-chart-space {
+    padding: 8px 0 15px;
+}
+
+.fm-hero-frame ::deep .fm-hero-message {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}

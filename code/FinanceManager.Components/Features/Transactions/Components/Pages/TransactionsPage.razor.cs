@@ -65,7 +65,6 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool _isLoading = true;
     // The rows on screen belong to the previous selection; they stay, dimmed and inert, until the new page arrives.
     private bool _isStale;
-    private bool _hasFiltered;
     private TransactionKind _holdingsKind = TransactionKind.Bond;
     private bool _showSkeleton;
     // The first page's fresh request is still running; until it lands the cursor may be a painted snapshot's.
@@ -295,7 +294,6 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private Task OnFilterChanged(TransactionLogFilter filter)
     {
         _filter = filter;
-        _hasFiltered = true;
         return LoadSelectionAsync();
     }
 

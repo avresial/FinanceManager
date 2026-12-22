@@ -3,74 +3,78 @@
 @using System.Globalization
 
 <div class="fm-cash" data-testid="transaction-cash-balance">
-    @if (_failed)
+    @if (!IsBlank)
     {
-        <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Text">
-            <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-                <span>@(_balance is null ? "Couldn't load cash balance." : "Couldn't refresh cash balance.")</span>
-                <MudButton Color="Color.Inherit" OnClick="RefreshAsync">Retry</MudButton>
-            </MudStack>
-        </MudAlert>
-    }
-    else if (_balance is null)
-    {
-        <div aria-busy="true" aria-label="Loading cash balance">
-            <div class="fm-cash-total"><MudSkeleton SkeletonType="SkeletonType.Text" Width="140px" Height="36px" /></div>
-            @if (Currencies.Count == 1 || _hadSeries || ReserveChart)
+        <BalanceHeroFrame IsMobile="IsMobile" IsStale="_isStale">
+            @if (_balance is null)
             {
-                <div class="fm-cash-chart-space"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="@(IsMobile ? "160px" : "200px")" /></div>
+                @if (_failed)
+                {
+                    <BalanceHeroError Message="Couldn't load cash balance." OnRetry="RefreshAsync" />
+                }
+                else
+                {
+                    <BalanceHeroLoading Label="Loading cash balance" />
+                }
             }
-        </div>
-    }
-
-    <div class="@(_isStale ? "fm-stale" : null)" aria-busy="@(_isStale ? "true" : null)" inert="@_isStale">
-        @if (_balance is { Balances.Count: 0 } && Currencies.Count > 0)
-        {
-            <MudText Typo="Typo.body2" Class="fm-muted mt-2" data-testid="transaction-cash-balance-empty">No cash held in @string.Join(" or ", Currencies).</MudText>
-        }
-        @if (_balance?.Balances is [var single])
-        {
-            <div class="fm-cash-total">
-                <strong>@MoneyFormatter.Format(single.Balance, single.Currency)</strong>
-                <span class="@ChangeClass(single.Change)">@ChangeText(single, includeCurrency: true)</span>
-            </div>
-            @if (_balance.Series.Count > 0)
+            else
             {
-                <TransactionCashBalanceChart Series="_balance.Series" Currency="@single.Currency" IsMobile="IsMobile" />
-            }
-        }
-        else if (_balance is not null && _selectedCurrency is string currency)
-        {
-            <CurrencyTabs Label="Cash balance by currency" PanelId="@_chartId" Selected="@currency" SelectedChanged="SelectCurrencyAsync"
-                          Tabs="@([.. _balance.Balances.Select(row => new CurrencyTab(row.Currency, MoneyFormatter.Format(row.Balance, row.Currency), ChangeText(row, includeCurrency: false), row.Change))])" />
-            <div role="tabpanel" id="@_chartId" aria-labelledby="@CurrencyTabs.TabId(_chartId, currency)" tabindex="0">
-                @if (_seriesFailed)
+                @if (_failed)
                 {
                     <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Text">
                         <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-                            <span>Couldn't load the @currency balance chart.</span>
-                            <MudButton Color="Color.Inherit" OnClick="RetrySeriesAsync">Retry</MudButton>
+                            <span>Couldn't refresh cash balance.</span>
+                            <MudButton Color="Color.Inherit" Size="Size.Small" OnClick="RefreshAsync">Retry</MudButton>
                         </MudStack>
                     </MudAlert>
                 }
-                @if (_series.Count > 0)
+                @if (_balance.Balances is [])
                 {
-                    <div class="@(_seriesStale && !_isStale ? "fm-stale" : null)">
-                        <TransactionCashBalanceChart Series="_series" Currency="@currency" IsMobile="IsMobile" />
+                    <div class="fm-hero-fill fm-hero-message">
+                        <MudText Typo="Typo.body2" Class="fm-muted" data-testid="transaction-cash-balance-empty">No cash held in @string.Join(" or ", Currencies).</MudText>
                     </div>
                 }
-                else if (!_seriesFailed && _seriesRequest is (_, { IsCompleted: false }))
+                else if (_balance.Balances is [var single])
                 {
-                    <div aria-busy="true" aria-label="@($"Loading {currency} balance chart")">
-                        <div class="fm-cash-chart-space"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="@(IsMobile ? "160px" : "200px")" /></div>
+                    <div class="fm-cash-total">
+                        <strong>@MoneyFormatter.Format(single.Balance, single.Currency)</strong>
+                        <span class="@ChangeClass(single.Change)">@ChangeText(single, includeCurrency: true)</span>
+                    </div>
+                    @if (_balance.Series.Count > 0)
+                    {
+                        <TransactionCashBalanceChart Series="_balance.Series" Currency="@single.Currency" />
+                    }
+                }
+                else if (_selectedCurrency is string currency)
+                {
+                    <CurrencyTabs Label="Cash balance by currency" PanelId="@_chartId" Selected="@currency" SelectedChanged="SelectCurrencyAsync"
+                                  Tabs="@([.. _balance.Balances.Select(row => new CurrencyTab(row.Currency, MoneyFormatter.Format(row.Balance, row.Currency), ChangeText(row, includeCurrency: false), row.Change))])" />
+                    <div class="fm-hero-fill" role="tabpanel" id="@_chartId" aria-labelledby="@CurrencyTabs.TabId(_chartId, currency)" tabindex="0">
+                        @if (_seriesFailed)
+                        {
+                            <BalanceHeroError Message="@($"Couldn't load the {currency} balance chart.")" OnRetry="RetrySeriesAsync" />
+                        }
+                        else if (_series.Count > 0)
+                        {
+                            <div class="fm-hero-fill @(_seriesStale && !_isStale ? "fm-stale" : null)">
+                                <TransactionCashBalanceChart Series="_series" Currency="@currency" />
+                            </div>
+                        }
+                        else if (_seriesRequest is (_, { IsCompleted: false }))
+                        {
+                            <BalanceHeroLoading Label="@($"Loading {currency} balance chart")" WithTotal="false" />
+                        }
                     </div>
                 }
-            </div>
-        }
-    </div>
+            }
+        </BalanceHeroFrame>
+    }
 </div>
 
 @code {
+    // Someone who has never held cash has nothing to show and nothing to wait for.
+    private bool IsBlank => _balance is { Balances.Count: 0 } && Currencies.Count == 0 && !_failed;
+
     private static string ChangeClass(decimal change) => change switch
     {
         > 0 => "fm-cash-change mud-success-text",
