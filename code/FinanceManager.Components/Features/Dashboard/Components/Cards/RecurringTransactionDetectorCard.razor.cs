@@ -16,7 +16,6 @@ namespace FinanceManager.Components.Features.Dashboard.Components.Cards;
 public partial class RecurringTransactionDetectorCard : IDisposable
 {
     private bool _isLoading;
-    private bool _disposed;
     private bool _hasError;
     private Currency _currency = DefaultCurrency.PLN;
     private List<RecurringTransactionResult> _subscriptions = [];
@@ -46,7 +45,7 @@ public partial class RecurringTransactionDetectorCard : IDisposable
         var version = _refreshGate.Claim();
         _hasError = false;
         var user = await LoginService.GetLoggedUser();
-        if (_disposed || !_refreshGate.IsCurrent(version)) return;
+        if (!_refreshGate.IsCurrent(version)) return;
         if (user is null)
         {
             _subscriptions = [];
@@ -56,7 +55,7 @@ public partial class RecurringTransactionDetectorCard : IDisposable
         }
 
         _currency = await SettingsService.GetCurrencyAsync();
-        if (_disposed || !_refreshGate.IsCurrent(version)) return;
+        if (!_refreshGate.IsCurrent(version)) return;
 
         var result = await SnapshotStore.RefreshRecurringTransactionsAsync(
             user.UserId,
@@ -67,7 +66,7 @@ public partial class RecurringTransactionDetectorCard : IDisposable
             onSnapshotPainted: ShowData,
             onSnapshotMissing: ShowLoading,
             onRefreshed: ShowData);
-        if (_disposed || !_refreshGate.IsCurrent(version)) return;
+        if (!_refreshGate.IsCurrent(version)) return;
 
         _isLoading = false;
         _hasError = result.IsBlockingFailure;
@@ -80,16 +79,17 @@ public partial class RecurringTransactionDetectorCard : IDisposable
     }
 
     /// <summary>
-    /// Keeps what the card shows. The month's total needs this month's charges; older ones and the entry ids would only
-    /// grow the snapshot kept in the browser.
+    /// Keeps what the card shows. The month's total needs the charges from the start of this month; older ones and the
+    /// entry ids would only grow the snapshot kept in the browser. There is no upper limit: the server reads up to the
+    /// UTC day, which may already be in the next month, and a snapshot painted after midnight needs that charge.
     /// </summary>
     private List<RecurringTransactionResult> ActiveSubscriptions(IEnumerable<RecurringTransactionResult> recurring)
     {
-        var month = CalendarMonth.Of(Today);
+        var monthStart = CalendarMonth.Of(Today).FirstDay;
         var active = recurring.Where(x => !x.IsIncome && !x.IsMuted && !x.IsCancelled).ToList();
         foreach (var subscription in active)
         {
-            subscription.Charges = subscription.Charges.Where(charge => CalendarMonth.Of(charge.Date) == month).ToList();
+            subscription.Charges = subscription.Charges.Where(charge => DateOnly.FromDateTime(charge.Date) >= monthStart).ToList();
             subscription.Entries = [];
         }
 
@@ -98,8 +98,6 @@ public partial class RecurringTransactionDetectorCard : IDisposable
 
     private Task ShowData(List<RecurringTransactionResult> subscriptions)
     {
-        if (_disposed) return Task.CompletedTask;
-
         _subscriptions = subscriptions;
         _isLoading = false;
         return InvokeAsync(StateHasChanged);
@@ -107,11 +105,10 @@ public partial class RecurringTransactionDetectorCard : IDisposable
 
     private Task ShowLoading()
     {
-        if (_disposed) return Task.CompletedTask;
-
         _isLoading = true;
         return InvokeAsync(StateHasChanged);
     }
 
-    public void Dispose() => _disposed = true;
+    // Supersedes a request still in flight, so it neither renders nor overwrites the snapshot of a later visit.
+    public void Dispose() => _refreshGate.Claim();
 }

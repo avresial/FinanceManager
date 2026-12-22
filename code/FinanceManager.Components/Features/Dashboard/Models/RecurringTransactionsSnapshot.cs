@@ -12,6 +12,6 @@ public sealed class RecurringTransactionsSnapshot : SnapshotBase
     /// <summary>Currency short name the amounts were rendered with; a snapshot for another currency is rejected.</summary>
     public string Currency { get; set; } = string.Empty;
 
-    /// <summary>The active subscriptions, each with the charges of the month they were loaded in and without its entries.</summary>
+    /// <summary>The active subscriptions, each with its charges from the start of the month they were loaded in and without its entries.</summary>
     public List<RecurringTransactionResult> Data { get; set; } = [];
 }

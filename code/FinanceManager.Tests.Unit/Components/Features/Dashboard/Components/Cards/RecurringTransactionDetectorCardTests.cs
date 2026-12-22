@@ -27,6 +27,7 @@ public class RecurringTransactionDetectorCardTests
 
     private readonly Mock<ISnapshotService> _snapshots = new();
     private readonly SubscriptionsHandler _handler = new();
+    private readonly FakeDateTimeProvider _time = new(new DateTime(2026, 7, 15, 12, 0, 0));
 
     [Fact]
     public async Task MutedCancelledAndIncome_AreLeftOutOfTheRowsAndTheTotal()
@@ -47,7 +48,7 @@ public class RecurringTransactionDetectorCardTests
     }
 
     [Fact]
-    public async Task TheStoredSnapshot_KeepsOnlyThisMonthsCharges()
+    public async Task TheStoredSnapshot_DropsChargesFromBeforeThisMonth()
     {
         var pattern = Pattern("Veg box");
         pattern.Charges = [new(new DateTime(2026, 6, 30), 40m), new(new DateTime(2026, 7, 1), 41m), new(new DateTime(2026, 7, 8), 42m)];
@@ -65,6 +66,49 @@ public class RecurringTransactionDetectorCardTests
         var item = Assert.Single(stored!.Data);
         Assert.Equal([41m, 42m], item.Charges.Select(x => x.Amount));
         Assert.Empty(item.Entries);
+    }
+
+    [Fact]
+    public async Task AChargeAlreadyDatedNextMonth_IsInTheTotalPaintedAfterTheMonthTurns()
+    {
+        // The server is a day ahead of a browser behind UTC, so it can return a charge from the browser's tomorrow.
+        _time.SetUtcNow(new DateTime(2026, 7, 31, 12, 0, 0));
+        var pattern = Pattern("Rent");
+        pattern.LastChargeDate = new DateTime(2026, 8, 1);
+        pattern.Charges = [new(new DateTime(2026, 7, 1), 49m), new(new DateTime(2026, 8, 1), 49m)];
+        _handler.Subscriptions = [pattern];
+        RecurringTransactionsSnapshot? stored = null;
+        _snapshots.Setup(x => x.SetAsync(_snapshotKey, It.IsAny<RecurringTransactionsSnapshot>()))
+            .Callback((string _, RecurringTransactionsSnapshot snapshot) => stored = snapshot)
+            .Returns(Task.CompletedTask);
+        _snapshots.Setup(x => x.GetAsync<RecurringTransactionsSnapshot>(_snapshotKey)).ReturnsAsync(() => stored);
+        await using (var firstVisit = CreateContext())
+        {
+            firstVisit.Render<RecurringTransactionDetectorCard>().WaitForAssertion(() => Assert.NotNull(stored));
+        }
+
+        _time.SetUtcNow(new DateTime(2026, 8, 1, 12, 0, 0));
+        _handler.Fails = true;
+        await using var context = CreateContext();
+        var cut = context.Render<RecurringTransactionDetectorCard>();
+
+        cut.WaitForAssertion(() => Assert.Equal("still to pay in August, out of 49.00 USD", cut.Find(".fm-subtotal-caption").TextContent.Trim()));
+    }
+
+    [Fact]
+    public async Task ADisposedCard_DoesNotWriteItsLateAnswerToTheSnapshot()
+    {
+        _handler.Subscriptions = [Pattern("Netflix")];
+        _handler.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var context = CreateContext();
+        var cut = context.Render<RecurringTransactionDetectorCard>();
+        cut.WaitForAssertion(() => Assert.Equal(1, _handler.Requests));
+
+        await context.DisposeComponentsAsync();
+        _handler.Gate.SetResult();
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+
+        _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<RecurringTransactionsSnapshot>()), Times.Never);
     }
 
     [Fact]
@@ -122,7 +166,7 @@ public class RecurringTransactionDetectorCardTests
         var settings = new Mock<ISettingsService>();
         settings.Setup(x => x.GetCurrencyAsync()).ReturnsAsync(DefaultCurrency.USD);
         context.Services.AddSingleton(settings.Object);
-        context.Services.AddSingleton<IDateTimeProvider>(new FakeDateTimeProvider(new DateTime(2026, 7, 15, 12, 0, 0)));
+        context.Services.AddSingleton<IDateTimeProvider>(_time);
         context.Services.AddSingleton<ISnapshotRefreshCoordinator>(new SnapshotRefreshCoordinator(_snapshots.Object, NullLogger<SnapshotRefreshCoordinator>.Instance));
         context.Services.AddSingleton<DashboardCardsSnapshotStore>();
         context.Services.AddSingleton(new RecurringTransactionDetectorHttpClient(
@@ -134,10 +178,12 @@ public class RecurringTransactionDetectorCardTests
     {
         public List<RecurringTransactionResult> Subscriptions { get; set; } = [];
         public bool Fails { get; set; }
+        public int Requests { get; private set; }
         public TaskCompletionSource? Gate { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Requests++;
             if (Gate is not null) await Gate.Task;
             return Fails
                 ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
