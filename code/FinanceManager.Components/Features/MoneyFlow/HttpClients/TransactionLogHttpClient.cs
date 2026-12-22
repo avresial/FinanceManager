@@ -54,7 +54,7 @@ public class TransactionLogHttpClient(HttpClient httpClient)
     public async Task<TransactionHoldingsValueDto> GetHoldingsValue(int userId, TransactionKind kind, DateTime start, DateTime end,
         IReadOnlyList<string> currencies) =>
         await httpClient.GetFromJsonAsync<TransactionHoldingsValueDto>(
-            AppendFilters($"api/TransactionLog/HoldingsValue/{userId}?start={FormatDate(start)}&end={FormatDate(end)}",
+            AppendFilters($"api/TransactionLog/HoldingsValueByCurrency/{userId}?start={FormatDate(start)}&end={FormatDate(end)}",
                 new(start, end, Kinds: [kind], Currencies: currencies)))
         ?? throw new System.Text.Json.JsonException("The holdings value response body was null.");
 
