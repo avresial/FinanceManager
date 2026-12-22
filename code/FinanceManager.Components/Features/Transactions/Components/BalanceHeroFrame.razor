@@ -1,0 +1,13 @@
+@* The one box every state of a balance section is drawn in. Its height never depends on what is inside, so a load, an error or an
+   empty result cannot move the page; the chart takes whatever room the lines around it leave. *@
+<div class="fm-hero-frame @(IsMobile ? "fm-hero-frame--mobile" : null) @(IsStale ? "fm-stale" : null)" data-testid="balance-hero-frame"
+     aria-busy="@(IsStale ? "true" : null)" inert="@IsStale">
+    @ChildContent
+</div>
+
+@code {
+    [Parameter] public bool IsMobile { get; set; }
+    /// <summary>What is inside belongs to the previous selection: dimmed and not interactive until the new values arrive.</summary>
+    [Parameter] public bool IsStale { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+}

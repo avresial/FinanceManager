@@ -3,9 +3,9 @@
 @using FinanceManager.Components.Shared.Helpers
 @using FinanceManager.Contracts.Dashboard
 
-@* The chart has no height until its script draws it; its final height, reserved here, keeps the page from jumping. *@
-<div class="fm-balance-chart mt-2" style="min-height: @(IsMobile ? 175 : 215)px" role="img" aria-label="@AriaLabel" data-testid="transaction-holdings-value-chart">
-    <ApexChart @key="_seriesKey" @ref="_chart" TItem="HoldingsValuePointDto" Options="_options" Height="@(IsMobile ? 160 : 200)" OnMounted="ChartMountedAsync">
+@* Fills the room its section leaves, which is there before the chart script draws, so the page does not jump. *@
+<div class="fm-balance-chart" role="img" aria-label="@AriaLabel" data-testid="transaction-holdings-value-chart">
+    <ApexChart @key="_seriesKey" @ref="_chart" TItem="HoldingsValuePointDto" Options="_options" Height="@("100%")" OnMounted="ChartMountedAsync">
         <ApexPointSeries TItem="HoldingsValuePointDto" Items="Series" Name="Value" SeriesType="SeriesType.Area"
                          XValue="@(point => point.Date)" YValue="@(point => point.Value)" />
         @if (HasCapital)
@@ -30,11 +30,10 @@
     [Parameter, EditorRequired] public string Currency { get; set; } = string.Empty;
     /// <summary>Null for bonds, which have no benchmark line.</summary>
     [Parameter] public string? BenchmarkName { get; set; }
-    [Parameter] public bool IsMobile { get; set; }
     [CascadingParameter(Name = "IsDarkMode")] public bool IsDarkMode { get; set; }
 
     private ApexChart<HoldingsValuePointDto>? _chart;
-    private (IReadOnlyList<HoldingsValuePointDto> Series, string Currency, string? Benchmark, bool Dark, bool Mobile, (bool, bool) Key)? _drawn;
+    private (IReadOnlyList<HoldingsValuePointDto> Series, string Currency, string? Benchmark, bool Dark, (bool, bool) Key)? _drawn;
     // The series set is fixed when the chart is created, so a different set recreates it.
     private (bool Benchmark, bool Capital) _seriesKey;
     // A chart can only be redrawn once its JS side is up; an update before that waits for it.
@@ -114,9 +113,9 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var drawing = (Series, Currency, BenchmarkName, IsDarkMode, IsMobile, _seriesKey);
-        if (_drawn is (var series, var currency, var benchmark, var dark, var mobile, var key)
-            && currency == Currency && benchmark == BenchmarkName && dark == IsDarkMode && mobile == IsMobile && key == _seriesKey
+        var drawing = (Series, Currency, BenchmarkName, IsDarkMode, _seriesKey);
+        if (_drawn is (var series, var currency, var benchmark, var dark, var key)
+            && currency == Currency && benchmark == BenchmarkName && dark == IsDarkMode && key == _seriesKey
             && series.SequenceEqual(Series)) return;
         var previous = _drawn;
         _drawn = drawing;

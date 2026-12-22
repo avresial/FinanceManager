@@ -95,6 +95,41 @@ public sealed class TransactionCashBalanceHeroTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LoadingAndFailure_FillTheSameFrameAsTheChart(bool isMobile)
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>();
+        var calls = 0;
+        var backend = new Backend(() => ++calls == 1 ? pending.Task : Ok(200));
+        await using var context = CreateContext(backend);
+        var cut = context.Render<TransactionCashBalanceHero>(p => p.Add(x => x.UserId, 7).Add(x => x.IsMobile, isMobile)
+            .Add(x => x.Start, _start).Add(x => x.End, _end));
+        // Nothing is known about this owner yet, and the chart still has its room.
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='balance-hero-frame'] .fm-hero-chart-space .mud-skeleton")));
+        var frame = cut.Find("[data-testid='balance-hero-frame']").ClassList.ToList();
+        Assert.Equal(isMobile, frame.Contains("fm-hero-frame--mobile"));
+
+        pending.SetResult(await Fail());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='balance-hero-frame'] [data-testid='balance-hero-error']")));
+        Assert.Equal(frame, cut.Find("[data-testid='balance-hero-frame']").ClassList);
+
+        cut.Find("button").Click();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll($"[data-testid='balance-hero-frame'] {_chart}")));
+        Assert.Equal(frame, cut.Find("[data-testid='balance-hero-frame']").ClassList);
+    }
+
+    [Fact]
+    public async Task NothingEverHeld_TakesNoSpace()
+    {
+        var backend = new Backend(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionCashBalanceDto([], [])) }));
+        await using var context = CreateContext(backend);
+        var cut = context.Render<TransactionCashBalanceHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Start, _start).Add(x => x.End, _end));
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='balance-hero-frame']")));
+    }
+
     [Fact]
     public async Task DifferentRangeSnapshot_ReservesChartSpaceWithoutPaintingItsBalance()
     {
@@ -110,7 +145,7 @@ public sealed class TransactionCashBalanceHeroTests
         var cut = context.Render<TransactionCashBalanceHero>(p => p.Add(x => x.UserId, 7)
             .Add(x => x.Start, _start).Add(x => x.End, _end));
 
-        cut.WaitForAssertion(() => Assert.Contains("200px", cut.Find("[aria-busy='true']").InnerHtml));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='balance-hero-frame'] .fm-hero-chart-space .mud-skeleton")));
         Assert.DoesNotContain("900.00 PLN", cut.Markup);
         Assert.Empty(cut.FindAll(_chart));
         pending.SetResult(await Ok(200));

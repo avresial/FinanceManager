@@ -1,0 +1,10 @@
+<div class="fm-hero-fill fm-hero-message" role="alert" data-testid="balance-hero-error">
+    <MudIcon Icon="@Icons.Material.Outlined.WarningAmber" Color="Color.Warning" />
+    <MudText Typo="Typo.body2">@Message</MudText>
+    <MudButton Variant="Variant.Text" Color="Color.Warning" OnClick="OnRetry">Retry</MudButton>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Message { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public EventCallback OnRetry { get; set; }
+}

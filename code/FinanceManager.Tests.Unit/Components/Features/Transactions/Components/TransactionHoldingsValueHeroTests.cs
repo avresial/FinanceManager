@@ -40,6 +40,31 @@ public sealed class TransactionHoldingsValueHeroTests
     }
 
     [Fact]
+    public async Task LoadingFailureAndEmpty_FillTheSameFrameAsTheChart()
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>();
+        var calls = 0;
+        var backend = new Backend(() => ++calls switch
+        {
+            1 => pending.Task,
+            2 => Respond(new TransactionHoldingsValueDto([], [], null)),
+            _ => Ok(200),
+        });
+        await using var context = CreateContext(backend);
+        var cut = Render(context);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='balance-hero-frame'] .fm-hero-chart-space .mud-skeleton")));
+
+        pending.SetResult(await Fail());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='balance-hero-frame'] [data-testid='balance-hero-error']")));
+
+        cut.Find("button").Click();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='balance-hero-frame'] [data-testid='transaction-holdings-value-empty']")));
+
+        await cut.InvokeAsync(context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll($"[data-testid='balance-hero-frame'] {_chart}")));
+    }
+
+    [Fact]
     public async Task OneCurrency_ShowsValueAppreciationAndChartForTheSelectedKind()
     {
         var backend = new Backend(() => Ok(1_100));
