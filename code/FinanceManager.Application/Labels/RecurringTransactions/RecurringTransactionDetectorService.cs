@@ -29,7 +29,7 @@ public class RecurringTransactionDetectorService(
             candidates,
             persistSubscriptions: true,
             cancellationToken);
-        var incomes = DetectPatterns(asOfDate, candidates, isIncome: true);
+        var incomes = DetectCandidates(asOfDate, candidates, isIncome: true);
 
         return expenses
             .Concat(incomes.Select(x => x.Result))
@@ -46,7 +46,8 @@ public class RecurringTransactionDetectorService(
         bool persistSubscriptions,
         CancellationToken cancellationToken)
     {
-        var detected = DetectPatterns(asOfDate, candidates, isIncome: false);
+        var series = DetectCandidates(asOfDate, candidates, isIncome: false);
+        var detected = series.Where(x => x.HasEnoughEvidence).ToList();
 
         var subscriptions = await subscriptionRepository.GetAll(userId, cancellationToken);
         var added = new List<RecurringSubscription>();
@@ -60,7 +61,9 @@ public class RecurringTransactionDetectorService(
                 .Where(x => x.Similarity >= MerchantSimilarity.Threshold)
                 .Where(x => x.Subscription.ReferenceAmount is decimal referenceAmount
                     ? RecurringAmounts.AreSimilar(referenceAmount, pattern.ReferenceAmount)
-                    : detected.Count(candidate =>
+                    // Saved without an amount: belongs to this pattern only when the merchant has no other
+                    // series, reported or not, that it could have been saved for.
+                    : series.Count(candidate =>
                         MerchantSimilarity.IsSameMerchant(x.Subscription.MerchantKey, candidate.MerchantKey)) == 1)
                 .OrderByDescending(x => x.Similarity)
                 .ThenBy(x => x.Subscription.ReferenceAmount is decimal referenceAmount
@@ -125,7 +128,7 @@ public class RecurringTransactionDetectorService(
             candidates,
             persistSubscriptions: false,
             cancellationToken);
-        var incomes = DetectPatterns(asOfDate, candidates, isIncome: true);
+        var incomes = DetectCandidates(asOfDate, candidates, isIncome: true);
 
         return expenses
             .Select(expense => new RecurringCashFlow
@@ -164,7 +167,7 @@ public class RecurringTransactionDetectorService(
     private Task<IReadOnlyList<RecurringCashCandidate>> LoadCandidates(int userId, DateTime today, CancellationToken cancellationToken) =>
         cashTransactionReader.GetRecurringCandidates(userId, today.AddMonths(-25), today.AddDays(1), cancellationToken);
 
-    private static List<RecurringPattern> DetectPatterns(DateTime today, IReadOnlyList<RecurringCashCandidate> candidates, bool isIncome)
+    private static List<RecurringPattern> DetectCandidates(DateTime today, IReadOnlyList<RecurringCashCandidate> candidates, bool isIncome)
     {
         var rawEntries = new List<RecurringEntry>();
         foreach (var candidate in candidates)
@@ -184,7 +187,7 @@ public class RecurringTransactionDetectorService(
                 candidate.EntryId));
         }
 
-        return RecurringPatternDetector.Detect(rawEntries, today, isIncome);
+        return RecurringPatternDetector.DetectCandidates(rawEntries, today, isIncome);
     }
 
     private static Guid CreatePatternId(int userId, string merchantKey, decimal referenceAmount)

@@ -108,6 +108,7 @@ flowchart LR
 | Owner holds several cash currencies | Net worth and Closing balance convert each balance at the valuation date. The separate forecast still treats the sum as PLN ([R7](../11-risks-and-technical-debt.md)) |
 | A currency has no rate in the selected range | Omit and log affected amounts. The overview identifies the currencies separately in `NetWorthSkippedCurrencies`, `ClosingBalanceSkippedCurrencies` and `NetCashFlowSkippedCurrencies`. A held currency may affect the first two without any flow. Standalone series keep their JSON arrays and carry codes in the optional `X-Skipped-Currencies` header. The cards cache these codes with each series and clear the note when rates return. |
 | No PLN → requested-currency rate for the forecast window | Forecast fails with an explicit error instead of a zero forecast |
+| Irregular purchases at one merchant that happen to have similar amounts | Not recurring. A steady amount (at least half of consecutive charges identical) on schedule (at least 70% of dates within 5 days of the expected date, for weekly 2 days, or 1 when the amount varies) is enough alone. A steady amount off schedule also needs a merchant whose purchases are at least 75% regular; a varying amount must keep the schedule and needs either such a merchant or twice the minimum occurrences. Income skips these checks ([RecurringPatternDetector.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringPatternDetector.cs)) |
 | Subscriptions calendar, a past day without an imported charge | Stays empty even when the cadence expected a payment: past days show recorded charges only, and expected ones start today ([SubscriptionMonth.cs](../../../code/FinanceManager.Components/Features/Labels/Models/SubscriptionMonth.cs)) |
 | Outgoing transfer to own savings or a broker | Counted as spending unless labelled with an Investment classification |
 | Labels on bonds or trades | Not used by spending analytics, which are cash-only |
@@ -126,7 +127,7 @@ flowchart LR
 
 - `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `MoneyFlowConversionTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
 - `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
-- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringDetectionRulesTests`.
+- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`.
 
 ## Detailed rules
 

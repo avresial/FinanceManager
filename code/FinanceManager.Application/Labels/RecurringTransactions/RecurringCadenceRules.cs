@@ -8,6 +8,20 @@ namespace FinanceManager.Application.Labels.RecurringTransactions;
 /// </summary>
 internal static class RecurringCadenceRules
 {
+    // A charge moved by a weekend or a holiday, or tied to the last working day of a month, lands up to
+    // 5 days from the date the previous charge points to (26 February to 31 March).
+    private const int _monthBasedToleranceDays = 5;
+
+    // Two days cover a weekend shift. That is most of the 5-10 day weekly range, so amounts that vary get one.
+    private const int _weeklyToleranceDays = 2;
+    private const int _weeklyVaryingAmountToleranceDays = 1;
+
+    /// <summary>The cadence of the gaps between distinct, ascending dates; null when there is none.</summary>
+    public static RecurringCadence? DetectFromDates(IReadOnlyList<DateTime> dates) =>
+        dates.Count < 2
+            ? null
+            : Detect(dates.Zip(dates.Skip(1), (previous, current) => (current - previous).TotalDays).ToList());
+
     /// <summary>
     /// The cadence whose gap range contains the median gap, provided at least 70% of all gaps fall
     /// inside that range; otherwise null.
@@ -38,8 +52,31 @@ internal static class RecurringCadenceRules
         return regularGaps * 10 >= gaps.Count * 7 ? cadence : null;
     }
 
+    /// <summary>
+    /// True when at least 70% of the dates land close to where the cadence puts them, counted from the
+    /// previous date. Stricter than <see cref="Detect"/>, which accepts any gap of roughly the right length.
+    /// </summary>
+    public static bool IsOnSchedule(IReadOnlyList<DateTime> dates, RecurringCadence cadence, bool hasSteadyAmount)
+    {
+        var tolerance = cadence is not RecurringCadence.Weekly
+            ? _monthBasedToleranceDays
+            : hasSteadyAmount ? _weeklyToleranceDays : _weeklyVaryingAmountToleranceDays;
+        var onSchedule = dates
+            .Zip(dates.Skip(1), (previous, current) => Math.Abs((current - cadence.Advance(previous)).TotalDays))
+            .Count(deviation => deviation <= tolerance);
+
+        return onSchedule * 10 >= (dates.Count - 1) * 7;
+    }
+
     public static int MinimumOccurrences(RecurringCadence cadence) =>
         cadence is RecurringCadence.Weekly ? 4 : cadence is RecurringCadence.Monthly ? 3 : 2;
+
+    /// <summary>
+    /// Two similar but different amounts a quarter apart are too weak. Annual keeps two, because the
+    /// analysed history rarely holds a third yearly charge.
+    /// </summary>
+    public static int MinimumOccurrencesForVaryingAmounts(RecurringCadence cadence) =>
+        cadence is RecurringCadence.Quarterly ? 3 : MinimumOccurrences(cadence);
 
     /// <summary>How long after the last occurrence a pattern still counts as active.</summary>
     public static TimeSpan MaximumAge(RecurringCadence cadence) =>
