@@ -54,7 +54,7 @@ public class TransactionHoldingsValueTests(OptionsProvider optionsProvider) : Co
     {
         Authorize("owner", 5, UserRole.User);
 
-        var response = await Client.GetAsync($"api/TransactionLog/HoldingsValue/{userId}?start=2026-01-01&end=2026-02-01{kinds}",
+        var response = await Client.GetAsync($"api/TransactionLog/HoldingsValueByCurrency/{userId}?start=2026-01-01&end=2026-02-01{kinds}",
             TestContext.Current.CancellationToken);
 
         Assert.Equal(expected, response.StatusCode);
