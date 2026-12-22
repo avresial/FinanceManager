@@ -15,61 +15,65 @@
     else if (_balance is null)
     {
         <div aria-busy="true" aria-label="Loading cash balance">
-            <MudSkeleton SkeletonType="SkeletonType.Text" Width="140px" Height="36px" />
-            @if (Currencies.Count == 1 || _hadSeries)
+            <div class="fm-cash-total"><MudSkeleton SkeletonType="SkeletonType.Text" Width="140px" Height="36px" /></div>
+            @if (Currencies.Count == 1 || _hadSeries || ReserveChart)
             {
-                <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="@(IsMobile ? "160px" : "200px")" />
+                <div class="fm-cash-chart-space"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="@(IsMobile ? "160px" : "200px")" /></div>
             }
         </div>
     }
 
-    @if (_balance?.Balances is [var single])
-    {
-        <div class="fm-cash-total">
-            <strong>@MoneyFormatter.Format(single.Balance, single.Currency)</strong>
-            <span class="@ChangeClass(single.Change)">@ChangeText(single, includeCurrency: true)</span>
-        </div>
-        @if (_balance.Series.Count > 0)
+    <div class="@(_isStale ? "fm-stale" : null)" aria-busy="@(_isStale ? "true" : null)" inert="@_isStale">
+        @if (_balance?.Balances is [var single])
         {
-            <TransactionCashBalanceChart Series="_balance.Series" Currency="@single.Currency" IsMobile="IsMobile" />
+            <div class="fm-cash-total">
+                <strong>@MoneyFormatter.Format(single.Balance, single.Currency)</strong>
+                <span class="@ChangeClass(single.Change)">@ChangeText(single, includeCurrency: true)</span>
+            </div>
+            @if (_balance.Series.Count > 0)
+            {
+                <TransactionCashBalanceChart Series="_balance.Series" Currency="@single.Currency" IsMobile="IsMobile" />
+            }
         }
-    }
-    else if (_balance is not null && _selectedCurrency is string currency)
-    {
-        <div class="fm-cash-tabs" role="tablist" aria-label="Cash balance by currency">
-            @foreach (var row in _balance.Balances)
-            {
-                var selected = row.Currency == currency;
-                <button @key="row.Currency" @ref="_tabs[row.Currency]" type="button" class="fm-cash-tab" role="tab"
-                        id="@TabId(row.Currency)" aria-controls="@_chartId" aria-selected="@(selected ? "true" : "false")"
-                        tabindex="@(selected ? 0 : -1)" @onclick="() => SelectCurrencyAsync(row.Currency)" @onkeydown="OnTabKeyDownAsync">
-                    <strong>@MoneyFormatter.Format(row.Balance, row.Currency)</strong>
-                    <span class="@ChangeClass(row.Change)">@ChangeText(row, includeCurrency: false)</span>
-                </button>
-            }
-        </div>
-        <div role="tabpanel" id="@_chartId" aria-labelledby="@TabId(currency)" tabindex="0">
-            @if (_seriesFailed)
-            {
-                <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Text">
-                    <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-                        <span>Couldn't load the @currency balance chart.</span>
-                        <MudButton Color="Color.Inherit" OnClick="RetrySeriesAsync">Retry</MudButton>
-                    </MudStack>
-                </MudAlert>
-            }
-            @if (_series.Count > 0)
-            {
-                <TransactionCashBalanceChart Series="_series" Currency="@currency" IsMobile="IsMobile" />
-            }
-            else if (!_seriesFailed && _seriesRequest is (_, { IsCompleted: false }))
-            {
-                <div aria-busy="true" aria-label="@($"Loading {currency} balance chart")">
-                    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="@(IsMobile ? "160px" : "200px")" />
-                </div>
-            }
-        </div>
-    }
+        else if (_balance is not null && _selectedCurrency is string currency)
+        {
+            <div class="fm-cash-tabs" role="tablist" aria-label="Cash balance by currency">
+                @foreach (var row in _balance.Balances)
+                {
+                    var selected = row.Currency == currency;
+                    <button @key="row.Currency" @ref="_tabs[row.Currency]" type="button" class="fm-cash-tab" role="tab"
+                            id="@TabId(row.Currency)" aria-controls="@_chartId" aria-selected="@(selected ? "true" : "false")"
+                            tabindex="@(selected ? 0 : -1)" @onclick="() => SelectCurrencyAsync(row.Currency)" @onkeydown="OnTabKeyDownAsync">
+                        <strong>@MoneyFormatter.Format(row.Balance, row.Currency)</strong>
+                        <span class="@ChangeClass(row.Change)">@ChangeText(row, includeCurrency: false)</span>
+                    </button>
+                }
+            </div>
+            <div role="tabpanel" id="@_chartId" aria-labelledby="@TabId(currency)" tabindex="0">
+                @if (_seriesFailed)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Text">
+                        <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                            <span>Couldn't load the @currency balance chart.</span>
+                            <MudButton Color="Color.Inherit" OnClick="RetrySeriesAsync">Retry</MudButton>
+                        </MudStack>
+                    </MudAlert>
+                }
+                @if (_series.Count > 0)
+                {
+                    <div class="@(_seriesStale && !_isStale ? "fm-stale" : null)">
+                        <TransactionCashBalanceChart Series="_series" Currency="@currency" IsMobile="IsMobile" />
+                    </div>
+                }
+                else if (!_seriesFailed && _seriesRequest is (_, { IsCompleted: false }))
+                {
+                    <div aria-busy="true" aria-label="@($"Loading {currency} balance chart")">
+                        <div class="fm-cash-chart-space"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="@(IsMobile ? "160px" : "200px")" /></div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
 </div>
 
 @code {

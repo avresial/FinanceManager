@@ -236,6 +236,9 @@
     .feed-trend-placeholder { animation: feed-appear 240ms var(--feed-ease) 200ms both; }
 }
 
+/* The previous selection's content while the new one loads: it keeps the page's height. The delay spares fast loads a flash. */
+.fm-stale { opacity: .5; transition: opacity 200ms ease-out 150ms; }
+
 /* Only the amounts truncate. Keep the overflow count and partial-day warning visible. */
 .feed-net { display: flex; justify-content: flex-end; white-space: pre; }
 .feed-net-parts { overflow: hidden; text-overflow: ellipsis; }

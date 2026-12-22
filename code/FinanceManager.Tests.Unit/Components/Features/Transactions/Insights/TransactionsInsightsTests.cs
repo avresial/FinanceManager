@@ -331,12 +331,12 @@ public sealed class TransactionsInsightsTests
 
         var end = _end.AddDays(-1);
         cut.Render(parameters => parameters.Add(p => p.Query, selection with { Currencies = ["USD"], End = end }));
-        // The stored snapshot belongs to the PLN selection, so the changed selection shows the skeleton, not that snapshot.
-        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='asset-appreciation-loading']")));
-        Assert.DoesNotContain("+10.00 PLN", cut.Find("[data-testid='asset-appreciation-card']").TextContent);
+        // The PLN values keep the card's height, marked as stale, until the USD ones arrive.
+        cut.WaitForAssertion(() => Assert.Contains("+10.00 PLN", cut.Find("[data-testid='asset-appreciation-card'] .fm-stale[aria-busy=true]").TextContent));
 
         releaseChanged.SetResult(await Appreciation([new("USD", 100m, 105m, 1, 0, 0)]));
         cut.WaitForAssertion(() => Assert.Equal("+5.00 USD", cut.Find("[data-testid='asset-appreciation-gain']").TextContent.Trim()));
+        Assert.Empty(cut.FindAll("[data-testid='asset-appreciation-card'] .fm-stale"));
         var query = QueryHelpers.ParseQuery(requests[1].Query);
         Assert.Equal("USD", query["currencies"]);
         Assert.Equal("Investment", query["kind"]);
@@ -541,6 +541,46 @@ public sealed class TransactionsInsightsTests
         await written;
         await cut.InvokeAsync(() => { });
         Assert.NotNull(cut.Find("[data-testid='top-movers-error']"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherSelection_KeepsThePreviousValuesAsStale_UntilTheNewOnesArriveOrFail(bool succeeds)
+    {
+        var lines = new TaskCompletionSource<HttpResponseMessage>();
+        var movers = new TaskCompletionSource<HttpResponseMessage>();
+        var (lineCalls, moverCalls) = (0, 0);
+        var backend = new Backend(
+            _ => ++lineCalls == 1 ? Ok([new(TransactionKindDto.Cash, "PLN", -1m, 1)]) : lines.Task,
+            movers: _ => ++moverCalls == 1 ? Movers(new("PLN", [new(TransactionKindDto.Cash, 1, _end, "Old", null, 10m, "PLN")], [], [])) : movers.Task);
+        await using var context = CreateContext(backend);
+        var cut = Render(context, isMobile: false);
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Single(cut.FindAll("[data-testid='range-change-amount']"));
+            Assert.Single(cut.FindAll("[data-testid='top-movers-inflows'] li"));
+        });
+        Assert.Empty(cut.FindAll(".fm-stale"));
+
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Direction = TransactionFlow.In }));
+
+        cut.WaitForAssertion(() => Assert.Equal((2, 2), (lineCalls, moverCalls)));
+        Assert.Single(cut.FindAll(".fm-stale[aria-busy=true] [data-testid='range-change-amount']"));
+        Assert.Single(cut.FindAll(".fm-stale[aria-busy=true] [data-testid='top-movers-inflows'] li"));
+
+        lines.SetResult(succeeds ? await Ok([new(TransactionKindDto.Cash, "PLN", 5m, 1)]) : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        movers.SetResult(succeeds
+            ? await Movers(new("PLN", [new(TransactionKindDto.Cash, 2, _end, "New", null, 20m, "PLN")], [], []))
+            : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Empty(cut.FindAll(".fm-stale"));
+            Assert.DoesNotContain("Old", cut.Markup);
+            Assert.Equal(succeeds ? 0 : 1, cut.FindAll("[data-testid='range-change-error']").Count);
+            Assert.Equal(succeeds ? 0 : 1, cut.FindAll("[data-testid='top-movers-error']").Count);
+        });
     }
 
     [Fact]

@@ -13,47 +13,49 @@
             <MudToggleItem Value="@TopMoversMode.Bottom" Text="Out" />
         </MudToggleGroup>
     </div>
-    @if (Model is null && HasError)
-    {
-        <div data-testid="top-movers-error">
-            <MudText Typo="Typo.body2" Class="fm-muted">Couldn't load the top movers.</MudText>
-            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
-                       Class="mt-1" OnClick="OnRetry">Try again</MudButton>
-        </div>
-    }
-    else if (Model is null)
-    {
-        <div aria-busy="true" aria-label="Loading top movers" data-testid="top-movers-loading">
-            <InsightsRegisterSkeleton HasDate="true" />
-        </div>
-    }
-    else
-    {
-        @if (_mode is TopMoversMode.All or TopMoversMode.Top)
+    <div class="@(IsStale ? "fm-stale" : null)" aria-busy="@(IsStale ? "true" : null)" inert="@IsStale">
+        @if (Model is null && HasError)
         {
-            @if (_mode == TopMoversMode.All)
+            <div data-testid="top-movers-error">
+                <MudText Typo="Typo.body2" Class="fm-muted">Couldn't load the top movers.</MudText>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
+                           Class="mt-1" OnClick="OnRetry">Try again</MudButton>
+            </div>
+        }
+        else if (Model is null)
+        {
+            <div aria-busy="true" aria-label="Loading top movers" data-testid="top-movers-loading">
+                <InsightsRegisterSkeleton HasDate="true" />
+            </div>
+        }
+        else
+        {
+            @if (_mode is TopMoversMode.All or TopMoversMode.Top)
             {
-                <h3 class="fm-mover-direction">Inflows</h3>
+                @if (_mode == TopMoversMode.All)
+                {
+                    <h3 class="fm-mover-direction">Inflows</h3>
+                }
+                @RenderList(Model.Inflows, Color.Success, "top-movers-inflows")
             }
-            @RenderList(Model.Inflows, Color.Success, "top-movers-inflows")
-        }
-        @if (_mode is TopMoversMode.All or TopMoversMode.Bottom)
-        {
-            @if (_mode == TopMoversMode.All)
+            @if (_mode is TopMoversMode.All or TopMoversMode.Bottom)
             {
-                <h3 class="fm-mover-direction">Outflows</h3>
+                @if (_mode == TopMoversMode.All)
+                {
+                    <h3 class="fm-mover-direction">Outflows</h3>
+                }
+                @RenderList(Model.Outflows, Color.Default, "top-movers-outflows")
             }
-            @RenderList(Model.Outflows, Color.Default, "top-movers-outflows")
+            @if (TopMoversPresentation.UnrankedNote(Model.UnrankedCurrencies) is string note)
+            {
+                <MudText Typo="Typo.caption" Class="fm-muted mt-3 d-block" data-testid="top-movers-unranked">@note</MudText>
+            }
+            @if (TopMoversPresentation.UnpricedNote(Model.UnpricedTrades) is string unpricedNote)
+            {
+                <MudText Typo="Typo.caption" Class="fm-muted mt-3 d-block" data-testid="top-movers-unpriced">@unpricedNote</MudText>
+            }
         }
-        @if (TopMoversPresentation.UnrankedNote(Model.UnrankedCurrencies) is string note)
-        {
-            <MudText Typo="Typo.caption" Class="fm-muted mt-3 d-block" data-testid="top-movers-unranked">@note</MudText>
-        }
-        @if (TopMoversPresentation.UnpricedNote(Model.UnpricedTrades) is string unpricedNote)
-        {
-            <MudText Typo="Typo.caption" Class="fm-muted mt-3 d-block" data-testid="top-movers-unpriced">@unpricedNote</MudText>
-        }
-    }
+    </div>
 </section>
 
 @code {

@@ -30,12 +30,12 @@ else
 
 @code {
     private RenderFragment Cards => @<div class="fm-insights-register">
-        <RangeChangeCard Model="_rangeChange" HasError="_rangeChangeFailed" OnRetry="RefreshRangeChangeAsync"
+        <RangeChangeCard Model="_rangeChange" IsStale="_rangeChangeStale" HasError="_rangeChangeFailed" OnRetry="RefreshRangeChangeAsync"
                          RangeLabel="@RangeLabel" Start="@(Query?.Start ?? default)" End="@(Query?.End ?? default)" />
         @if (UserId is int userId && Query?.Kinds is [TransactionKind.Bond or TransactionKind.Investment])
         {
             <AssetAppreciationCard UserId="userId" Kind="Query.Kinds[0]" End="Query.End" Currencies="Query.Currencies" />
         }
-        <TopMoversCard @bind-Mode="_moversMode" Model="_topMovers" HasError="_topMoversFailed" OnRetry="RefreshTopMoversAsync" />
+        <TopMoversCard @bind-Mode="_moversMode" Model="_topMovers" IsStale="_topMoversStale" HasError="_topMoversFailed" OnRetry="RefreshTopMoversAsync" />
     </div>;
 }

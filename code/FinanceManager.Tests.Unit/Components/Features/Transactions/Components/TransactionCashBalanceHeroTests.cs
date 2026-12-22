@@ -204,6 +204,31 @@ public sealed class TransactionCashBalanceHeroTests
         Assert.DoesNotContain("900.00 PLN", cut.Markup);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherRange_KeepsThePreviousValuesAsStale_UntilTheNewOnesArriveOrFail(bool succeeds)
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>();
+        var calls = 0;
+        var backend = new Backend(() => ++calls == 1 ? Ok(200) : pending.Task);
+        await using var context = CreateContext(backend);
+        var cut = Render(context);
+        cut.WaitForAssertion(() => Assert.Contains("200.00 PLN", cut.Markup));
+        Assert.Empty(cut.FindAll(".fm-stale"));
+
+        cut.Render(parameters => parameters.Add(p => p.Start, _start.AddDays(-1)));
+
+        cut.WaitForAssertion(() => Assert.Contains("200.00 PLN", cut.Find(".fm-stale[aria-busy=true]").TextContent));
+        pending.SetResult(await (succeeds ? Ok(300) : Fail()));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Empty(cut.FindAll(".fm-stale"));
+            Assert.DoesNotContain("200.00 PLN", cut.Markup);
+            Assert.Contains(succeeds ? "300.00 PLN" : "Couldn't load", cut.Markup);
+        });
+    }
+
     private static IRenderedComponent<TransactionCashBalanceHero> Render(BunitContext context) =>
         context.Render<TransactionCashBalanceHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Start, _start)
             .Add(x => x.End, _end).Add(x => x.Currencies, new[] { "PLN" }));

@@ -29,6 +29,11 @@
     min-width: 0;
 }
 
+/* As tall as the "No transactions found" state, so leaving an empty result does not shrink the page first. */
+.fm-tx-loading {
+    min-height: 240px;
+}
+
 .fm-tx-list-footer {
     display: grid;
     justify-items: center;

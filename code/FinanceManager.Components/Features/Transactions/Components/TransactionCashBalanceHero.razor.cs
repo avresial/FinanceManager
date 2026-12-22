@@ -23,11 +23,16 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
     private TransactionCashBalanceDto? _balance;
     private bool _failed;
     private bool _hadSeries;
+    // What is on screen belongs to the previous range or currencies; it stays, dimmed, until the new values arrive.
+    private bool _isStale;
+    private bool _seriesStale;
 
     [Parameter] public int UserId { get; set; }
     [Parameter] public DateTime Start { get; set; }
     [Parameter] public DateTime End { get; set; }
     [Parameter] public bool IsMobile { get; set; }
+    /// <summary>Keep room for the chart while the first values load, so opening this section on a filter change does not make the page jump.</summary>
+    [Parameter] public bool ReserveChart { get; set; }
     [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
 
     [Inject] public required TransactionLogHttpClient TransactionLog { get; set; }
@@ -42,15 +47,17 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
         var scope = FormattableString.Invariant($"{Start:yyyy-MM-dd}:{End:yyyy-MM-dd}:{string.Join(',', Currencies.Order(StringComparer.Ordinal))}");
         var selection = (UserId, scope, Start, End);
         if (_selection == selection) return Task.CompletedTask;
-        if (_selection is not (var owner, var previousScope, _, _) || owner != UserId || previousScope != scope)
+        if (_selection is (_, var previousScope, _, _) && previousScope != scope)
         {
-            _balance = null;
-            _series = [];
+            _isStale = _balance is not null;
+            _seriesStale = _series.Count > 0;
         }
 
         if (_selection is (var previousOwner, _, _, _) && previousOwner != UserId)
         {
-            _hadSeries = false;
+            _balance = null;
+            _series = [];
+            _isStale = _seriesStale = _hadSeries = false;
             _selectedCurrency = null;
         }
         _selection = selection;
@@ -99,7 +106,7 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
             },
             FetchAsync = async () => await TransactionLog.GetCashBalance(userId, start, end, currencies),
             ToSnapshot = balance => new() { UserId = userId, Scope = scope, Balance = balance, FetchedAtUtc = started },
-            OnSnapshotPainted = balance => _balance is null ? PaintBalance(balance) : Task.CompletedTask,
+            OnSnapshotPainted = balance => _balance is null || _isStale ? PaintBalance(balance) : Task.CompletedTask,
             OnRefreshed = PaintBalance,
         });
         if (!_gate.IsCurrent(version)) return;
@@ -107,6 +114,12 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
         _failed = result.Outcome is SnapshotRefreshOutcome.Failed or SnapshotRefreshOutcome.Empty;
         if (!_failed && result.Model is TransactionCashBalanceDto fresh)
             SetBalance(fresh);
+        if (_isStale)
+        {
+            _balance = null;
+            _series = [];
+            _isStale = _seriesStale = false;
+        }
         StateHasChanged();
         await EnsureSeriesAsync();
     }
@@ -122,6 +135,7 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
     private void SetBalance(TransactionCashBalanceDto balance)
     {
         _balance = balance;
+        _isStale = false;
         _hadSeries = balance.Balances.Count > 0;
         var currency = balance.Balances.Any(row => row.Currency == _selectedCurrency)
             ? _selectedCurrency
@@ -131,7 +145,7 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
             _seriesGate.Claim();
             _seriesRequest = null;
             _series = [];
-            _seriesFailed = false;
+            _seriesFailed = _seriesStale = false;
         }
         _selectedCurrency = currency;
     }
@@ -167,7 +181,7 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
                 || snapshot.FetchedAtUtc > changedAt,
             FetchAsync = async () => await TransactionLog.GetCashBalance(userId, start, end, [currency]),
             ToSnapshot = balance => new() { UserId = userId, Scope = scope, Balance = balance, FetchedAtUtc = started },
-            OnSnapshotPainted = value => _series.Count == 0 ? PaintSeries(value) : Task.CompletedTask,
+            OnSnapshotPainted = value => _series.Count == 0 || _seriesStale ? PaintSeries(value) : Task.CompletedTask,
             OnRefreshed = PaintSeries
         });
 
@@ -176,14 +190,16 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
         // The totals above are fresh by now, so an older chart must not stay beside them.
         IReadOnlyList<CashBalancePointDto> current = _seriesFailed ? [] : result.Model?.Series ?? _series;
         if (!_series.SequenceEqual(current)) _series = current;
+        _seriesStale = false;
         StateHasChanged();
     }
 
     private Task PaintSeries(TransactionCashBalanceDto balance)
     {
-        if (!_series.SequenceEqual(balance.Series))
+        if (_seriesStale || !_series.SequenceEqual(balance.Series))
         {
             _series = balance.Series;
+            _seriesStale = false;
             StateHasChanged();
         }
         return Task.CompletedTask;
@@ -195,7 +211,7 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
 
         _selectedCurrency = currency;
         _series = [];
-        _seriesFailed = false;
+        _seriesFailed = _seriesStale = false;
         return EnsureSeriesAsync();
     }
 

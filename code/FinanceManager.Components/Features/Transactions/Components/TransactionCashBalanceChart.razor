@@ -2,7 +2,8 @@
 @using FinanceManager.Components.Shared.Helpers
 @using FinanceManager.Contracts.Dashboard
 
-<div class="fm-balance-chart mt-2" role="img" aria-label="Cash closing balance over time in @Currency" data-testid="transaction-cash-balance-chart">
+@* The chart has no height until its script draws it; its final height, reserved here, keeps the page from jumping. *@
+<div class="fm-balance-chart mt-2" style="min-height: @(IsMobile ? 175 : 215)px" role="img" aria-label="Cash closing balance over time in @Currency" data-testid="transaction-cash-balance-chart">
     <ApexChart @ref="_chart" TItem="CashBalancePointDto" Options="_options" Height="@(IsMobile ? 160 : 200)">
         <ApexPointSeries TItem="CashBalancePointDto" Items="Series" Name="Cash balance" SeriesType="SeriesType.Area"
                          XValue="@(point => point.Date)" YValue="@(point => point.Balance)" />

@@ -17,6 +17,8 @@ public partial class TopMoversCard : ComponentBase
 
     /// <summary>The movers to show; null while nothing is painted yet (loading) or after a failed first load.</summary>
     [Parameter] public TransactionTopMoversDto? Model { get; set; }
+    /// <summary>The model is the previous selection's: show it dimmed until the new one arrives.</summary>
+    [Parameter] public bool IsStale { get; set; }
     [Parameter] public bool HasError { get; set; }
     [Parameter] public EventCallback OnRetry { get; set; }
 
