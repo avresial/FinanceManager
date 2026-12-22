@@ -66,6 +66,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     // The rows on screen belong to the previous selection; they stay, dimmed and inert, until the new page arrives.
     private bool _isStale;
     private bool _hasFiltered;
+    private TransactionKind _holdingsKind = TransactionKind.Bond;
     private bool _showSkeleton;
     // The first page's fresh request is still running; until it lands the cursor may be a painted snapshot's.
     private bool _isRefreshing;
@@ -88,18 +89,20 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private bool ShowsCashBalance => _filter.Kinds.Count == 0 || _filter.Kinds.Contains(TransactionKind.Cash);
 
+    // Without cash the section shows the value of what is filtered to. Dividends come from investments, so they show those.
+    private IReadOnlyList<TransactionKind> HoldingsKinds =>
+    [
+        .. _filter.Kinds.Select(kind => kind == TransactionKind.Bond ? TransactionKind.Bond : TransactionKind.Investment).Distinct().Order()
+    ];
+
+    private TransactionKind HoldingsKind => HoldingsKinds.Contains(_holdingsKind) ? _holdingsKind : HoldingsKinds[0];
+
     private string BalanceCaption
     {
         get
         {
-            var caption = ShowsCashBalance ? "cash balance" : _filter.Kinds switch
-            {
-                [TransactionKind.Bond] => "bonds value",
-                [TransactionKind.Investment] => "investments value",
-                _ => null
-            };
-
-            if (caption is null) return "Selected period";
+            var caption = ShowsCashBalance ? "cash balance"
+                : HoldingsKind == TransactionKind.Bond ? "bonds value" : "investments value";
             return _filter.Direction is not null || _filter.Labels.Count != 0 || !string.IsNullOrWhiteSpace(_search)
                 ? $"Full {caption}"
                 : char.ToUpperInvariant(caption[0]) + caption[1..];

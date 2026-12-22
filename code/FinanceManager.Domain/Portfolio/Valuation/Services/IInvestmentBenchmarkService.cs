@@ -26,4 +26,8 @@ public interface IInvestmentBenchmarkService
         DateTime start,
         DateTime end,
         CancellationToken ct = default);
+
+    /// <summary>Same as the overload above, matching only the contributions of the trades in the given listings.</summary>
+    Task<IReadOnlyDictionary<DateTime, decimal>> GetBenchmarkSeriesAsync(long? assetListingId, int userId, Currency targetCurrency,
+        DateTime start, DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct);
 }

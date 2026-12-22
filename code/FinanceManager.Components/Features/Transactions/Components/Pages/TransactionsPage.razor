@@ -28,9 +28,19 @@
             {
                 <TransactionCashBalanceHero UserId="userId" Start="_rangeStart" End="_rangeEnd" Currencies="_filter.Currencies" IsMobile="_isMobile" ReserveChart="_hasFiltered" />
             }
-            else if (_filter.Kinds is [TransactionKind.Bond or TransactionKind.Investment])
+            else
             {
-                <TransactionHoldingsValueHero UserId="userId" Kind="_filter.Kinds[0]" Start="_rangeStart" End="_rangeEnd"
+                @if (HoldingsKinds.Count > 1)
+                {
+                    <div class="fm-tx-holdings-kinds" role="group" aria-label="Value shown">
+                        @foreach (var kind in HoldingsKinds)
+                        {
+                            <MudButton Class="fm-tx-holdings-kind" aria-pressed="@(kind == HoldingsKind ? "true" : "false")"
+                                       OnClick="@(() => _holdingsKind = kind)">@(kind == TransactionKind.Bond ? "Bonds" : "Investments")</MudButton>
+                        }
+                    </div>
+                }
+                <TransactionHoldingsValueHero UserId="userId" Kind="HoldingsKind" Start="_rangeStart" End="_rangeEnd"
                                               Currencies="_filter.Currencies" IsMobile="_isMobile" ReserveChart="_hasFiltered" />
             }
         </section>

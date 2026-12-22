@@ -5,7 +5,6 @@ using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 
 namespace FinanceManager.Components.Features.Transactions.Components;
 
@@ -13,7 +12,6 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
 {
     private readonly RefreshVersionGate _gate = new();
     private readonly RefreshVersionGate _seriesGate = new();
-    private readonly Dictionary<string, ElementReference> _tabs = new(StringComparer.Ordinal);
     private readonly string _chartId = $"fm-cash-series-{Guid.NewGuid():N}";
     private string? _selectedCurrency;
     private (string Currency, Task Pending)? _seriesRequest;
@@ -219,17 +217,6 @@ public partial class TransactionCashBalanceHero : ComponentBase, IAsyncDisposabl
     {
         _seriesRequest = null;
         return EnsureSeriesAsync();
-    }
-
-    private async Task OnTabKeyDownAsync(KeyboardEventArgs args)
-    {
-        if (_balance is null || args.Key is not ("ArrowLeft" or "ArrowRight")) return;
-        var rows = _balance.Balances;
-        var index = rows.FindIndex(row => row.Currency == _selectedCurrency);
-        var step = args.Key == "ArrowLeft" ? -1 : 1;
-        var currency = rows[(index + rows.Count + step) % rows.Count].Currency;
-        if (_tabs.TryGetValue(currency, out var tab)) await tab.FocusAsync();
-        await SelectCurrencyAsync(currency);
     }
 
     public ValueTask DisposeAsync()

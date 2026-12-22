@@ -9,12 +9,14 @@ using Microsoft.AspNetCore.Components;
 
 namespace FinanceManager.Components.Features.Transactions.Components;
 
-/// <summary>Value, Asset appreciation and the value/capital/benchmark chart of the bonds or investments the Transactions page filters to.</summary>
+/// <summary>Value, Asset appreciation and the value/capital/benchmark chart, one currency at a time, of the bonds or investments the Transactions page filters to.</summary>
 public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposable
 {
     private readonly RefreshVersionGate _gate = new();
     private (int UserId, TransactionKind Kind, string Scope, DateTime Start, DateTime End)? _selection;
     private TransactionHoldingsValueDto? _value;
+    private readonly string _panelId = $"fm-holdings-series-{Guid.NewGuid():N}";
+    private string? _selectedCurrency;
     private bool _failed;
     private bool _hadSeries;
     // What is on screen belongs to the previous range or currencies; it stays, dimmed, until the new values arrive.
@@ -36,9 +38,7 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
 
     private string Title => Kind == TransactionKind.Bond ? "Bonds value" : "Investments value";
     private string Noun => Kind == TransactionKind.Bond ? "bond value" : "investment value";
-    private string NoChartReason => Kind == TransactionKind.Bond
-        ? "Chart available when all bonds held in this range share one currency"
-        : "Chart available when all investments held in this range share one currency";
+    private string EmptyMessage => $"No {(Kind == TransactionKind.Bond ? "bonds" : "investments")} held in {(Currencies.Count > 0 ? string.Join(" or ", Currencies) + " in " : null)}this range.";
 
     protected override void OnInitialized() => TransactionSync.TransactionsChanged += OnTransactionsChanged;
 
@@ -54,6 +54,7 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
         {
             _value = null;
             _isStale = _hadSeries = false;
+            _selectedCurrency = null;
         }
         _selection = selection;
         return RefreshAsync();
@@ -76,7 +77,7 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
 
         var result = await RefreshCoordinator.RunAsync(new SnapshotRefreshRequest<TransactionHoldingsValueSnapshot, TransactionHoldingsValueDto>
         {
-            Key = $"transactions-holdings-value:v1:{userId}:{kind}",
+            Key = $"transactions-holdings-value:v2:{userId}:{kind}",
             Gate = _gate,
             ClaimedVersion = version,
             ToModel = snapshot =>
@@ -126,6 +127,10 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
         _value = value;
         _isStale = false;
         _hadSeries = value.Series.Count > 0;
+        var rows = value.Groups.Where(group => group.Currency is not null).ToList();
+        // A currency sold out during the range is worth nothing now, so start on one that is still held.
+        if (rows.All(row => row.Currency != _selectedCurrency))
+            _selectedCurrency = (rows.Find(row => row.ValuedPositions > 0) ?? rows.FirstOrDefault())?.Currency;
     }
 
     private static string PositionCount(int count) => count == 1 ? "1 position" : $"{count} positions";

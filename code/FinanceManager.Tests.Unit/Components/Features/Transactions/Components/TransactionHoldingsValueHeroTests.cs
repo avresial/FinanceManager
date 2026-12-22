@@ -18,7 +18,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Components;
 
 public sealed class TransactionHoldingsValueHeroTests
 {
-    private const string _key = "transactions-holdings-value:v1:7:Investment";
+    private const string _key = "transactions-holdings-value:v2:7:Investment";
     private const string _chart = "[data-testid='transaction-holdings-value-chart']";
     private static readonly DateTime _start = new(2026, 9, 7, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime _end = _start.AddMonths(3);
@@ -56,26 +56,48 @@ public sealed class TransactionHoldingsValueHeroTests
     }
 
     [Fact]
-    public async Task SeveralCurrencies_ListEachWithoutAChart()
+    public async Task SeveralCurrencies_SwitchTheChartWithATabPerCurrency()
     {
         var backend = new Backend(() => Ok(1_100, several: true));
         await using var context = CreateContext(backend);
         var cut = Render(context);
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("[data-testid='transaction-holdings-value-row']").Count));
-        Assert.Contains("50.00 EUR", cut.Markup);
-        Assert.Empty(cut.FindAll(_chart));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("[role=tab]").Count));
+        Assert.Contains("50.00 EUR", cut.Find("[role=tab][aria-selected=true]").TextContent);
+        Assert.Contains("+10.00 · +25.0%", cut.Find("[role=tab][aria-selected=true]").TextContent);
+        Assert.Equal("EUR", cut.FindComponent<TransactionHoldingsValueChart>().Instance.Currency);
+
+        cut.FindAll("[role=tab]")[1].Click();
+
+        Assert.Contains("1,100.00 USD", cut.Find("[role=tab][aria-selected=true]").TextContent);
+        Assert.Equal("USD", cut.FindComponent<TransactionHoldingsValueChart>().Instance.Currency);
+        Assert.Single(backend.Requests);
     }
 
     [Fact]
-    public async Task OneRowWithoutASeries_SaysWhyThereIsNoChart()
+    public async Task CurrencySoldOutDuringTheRange_HasATabButIsNotSelectedFirst()
     {
-        var backend = new Backend(() => Respond(new TransactionHoldingsValueDto([new("PLN", 1_000, 1_000, 1, 0, 0)], [], null)));
+        var backend = new Backend(() => Respond(new TransactionHoldingsValueDto([new("EUR", 0, 0, 0, 0, 0), new("USD", 1_000, 1_100, 1, 0, 0)],
+            [new("EUR", [new(_start, 50, 40, null), new(_end, 0, 0, null)]), new("USD", [new(_start, 1_000, 1_000, null)])], null)));
         await using var context = CreateContext(backend);
-        var cut = context.Render<TransactionHoldingsValueHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Kind, TransactionKind.Bond)
-            .Add(x => x.Start, _start).Add(x => x.End, _end).Add(x => x.Currencies, new[] { "PLN" }));
+        var cut = Render(context);
 
-        cut.WaitForAssertion(() => Assert.Equal("Chart available when all bonds held in this range share one currency",
+        cut.WaitForAssertion(() => Assert.Contains("USD", cut.Find("[role=tab][aria-selected=true]").TextContent));
+        Assert.Contains("Nothing held now", cut.Find("[role=tab][aria-selected=false]").TextContent);
+
+        cut.Find("[role=tab][aria-selected=false]").Click();
+
+        Assert.Equal("EUR", cut.FindComponent<TransactionHoldingsValueChart>().Instance.Currency);
+    }
+
+    [Fact]
+    public async Task PositionsWithoutPrices_SayWhyThereIsNoChart()
+    {
+        var backend = new Backend(() => Respond(new TransactionHoldingsValueDto([new("PLN", 0, 0, 0, 1, 0)], [], null)));
+        await using var context = CreateContext(backend);
+        var cut = Render(context);
+
+        cut.WaitForAssertion(() => Assert.Equal("No prices to chart in PLN yet.",
             cut.Find("[data-testid='transaction-holdings-value-no-chart']").TextContent));
         Assert.Empty(cut.FindAll(_chart));
     }
@@ -84,7 +106,7 @@ public sealed class TransactionHoldingsValueHeroTests
     public async Task BenchmarkWithoutPoints_SaysItIsUnavailable()
     {
         var backend = new Backend(() => Respond(new TransactionHoldingsValueDto([new("USD", 1_000, 1_100, 1, 0, 0)],
-            [new(_start, 1_000, 1_000, null), new(_end, 1_100, 1_000, null)], "Capital + inflation")));
+            [new("USD", [new(_start, 1_000, 1_000, null), new(_end, 1_100, 1_000, null)])], "Capital + inflation")));
         await using var context = CreateContext(backend);
         var cut = Render(context);
 
@@ -94,7 +116,7 @@ public sealed class TransactionHoldingsValueHeroTests
     }
 
     [Fact]
-    public async Task NoOpenPositions_RendersNothing()
+    public async Task NothingHeld_SaysSo()
     {
         var backend = new Backend(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
@@ -103,8 +125,8 @@ public sealed class TransactionHoldingsValueHeroTests
         await using var context = CreateContext(backend);
         var cut = Render(context);
 
-        cut.WaitForAssertion(() => Assert.Single(backend.Requests));
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='transaction-holdings-value']")));
+        cut.WaitForAssertion(() => Assert.Equal("No investments held in this range.",
+            cut.Find("[data-testid='transaction-holdings-value-empty']").TextContent));
     }
 
     [Theory]
@@ -226,9 +248,14 @@ public sealed class TransactionHoldingsValueHeroTests
     private static Task<HttpResponseMessage> Ok(decimal value, bool several = false) =>
         Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Value(value, several)) });
 
-    private static TransactionHoldingsValueDto Value(decimal value, bool several = false) => several
-        ? new([new("USD", 1_000, value, 1, 0, 0), new("EUR", 40, 50, 1, 0, 0)], [], null)
-        : new([new("USD", 1_000, value, 1, 0, 0)], [new(_start, 1_000, 1_000, 1_000), new(_end, value, 1_000, 1_050)], "Capital + inflation");
+    private static TransactionHoldingsValueDto Value(decimal value, bool several = false)
+    {
+        AssetAppreciationGroupDto usd = new("USD", 1_000, value, 1, 0, 0);
+        HoldingsValueSeriesDto usdSeries = new("USD", [new(_start, 1_000, 1_000, 1_000), new(_end, value, 1_000, 1_050)]);
+        return several
+            ? new([new("EUR", 40, 50, 1, 0, 0), usd], [new("EUR", [new(_start, 40, 40, 40), new(_end, 50, 40, 42)]), usdSeries], "Capital + inflation")
+            : new([usd], [usdSeries], "Capital + inflation");
+    }
 
     private sealed class Backend(Func<Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {

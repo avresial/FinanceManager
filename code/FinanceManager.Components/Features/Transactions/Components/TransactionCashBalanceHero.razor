@@ -24,6 +24,10 @@
     }
 
     <div class="@(_isStale ? "fm-stale" : null)" aria-busy="@(_isStale ? "true" : null)" inert="@_isStale">
+        @if (_balance is { Balances.Count: 0 } && Currencies.Count > 0)
+        {
+            <MudText Typo="Typo.body2" Class="fm-muted mt-2" data-testid="transaction-cash-balance-empty">No cash held in @string.Join(" or ", Currencies).</MudText>
+        }
         @if (_balance?.Balances is [var single])
         {
             <div class="fm-cash-total">
@@ -37,19 +41,9 @@
         }
         else if (_balance is not null && _selectedCurrency is string currency)
         {
-            <div class="fm-cash-tabs" role="tablist" aria-label="Cash balance by currency">
-                @foreach (var row in _balance.Balances)
-                {
-                    var selected = row.Currency == currency;
-                    <button @key="row.Currency" @ref="_tabs[row.Currency]" type="button" class="fm-cash-tab" role="tab"
-                            id="@TabId(row.Currency)" aria-controls="@_chartId" aria-selected="@(selected ? "true" : "false")"
-                            tabindex="@(selected ? 0 : -1)" @onclick="() => SelectCurrencyAsync(row.Currency)" @onkeydown="OnTabKeyDownAsync">
-                        <strong>@MoneyFormatter.Format(row.Balance, row.Currency)</strong>
-                        <span class="@ChangeClass(row.Change)">@ChangeText(row, includeCurrency: false)</span>
-                    </button>
-                }
-            </div>
-            <div role="tabpanel" id="@_chartId" aria-labelledby="@TabId(currency)" tabindex="0">
+            <CurrencyTabs Label="Cash balance by currency" PanelId="@_chartId" Selected="@currency" SelectedChanged="SelectCurrencyAsync"
+                          Tabs="@([.. _balance.Balances.Select(row => new CurrencyTab(row.Currency, MoneyFormatter.Format(row.Balance, row.Currency), ChangeText(row, includeCurrency: false), row.Change))])" />
+            <div role="tabpanel" id="@_chartId" aria-labelledby="@CurrencyTabs.TabId(_chartId, currency)" tabindex="0">
                 @if (_seriesFailed)
                 {
                     <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Text">
@@ -77,8 +71,6 @@
 </div>
 
 @code {
-    private string TabId(string currency) => $"{_chartId}-{currency}";
-
     private static string ChangeClass(decimal change) => change switch
     {
         > 0 => "fm-cash-change mud-success-text",

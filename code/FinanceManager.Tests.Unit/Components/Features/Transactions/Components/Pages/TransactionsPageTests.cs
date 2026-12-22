@@ -61,6 +61,28 @@ public sealed class TransactionsPageTests
     private static readonly DateTime _oct14 = new(2026, 10, 14, 18, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime _oct13 = new(2026, 10, 13, 8, 0, 0, DateTimeKind.Utc);
 
+    [Theory]
+    [InlineData(new[] { TransactionKind.Dividend }, TransactionKind.Investment)]
+    [InlineData(new[] { TransactionKind.Investment, TransactionKind.Dividend }, TransactionKind.Investment)]
+    [InlineData(new[] { TransactionKind.Bond, TransactionKind.Dividend }, TransactionKind.Bond)]
+    [InlineData(new[] { TransactionKind.Investment, TransactionKind.Bond }, TransactionKind.Bond)]
+    public async Task KindsWithoutCash_AlwaysShowAValueHero(TransactionKind[] kinds, TransactionKind expected)
+    {
+        var handler = new PageHandler((_, _) => Respond(Page([], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+
+        await cut.InvokeAsync(() => cut.FindComponent<TransactionLogToolbar>().Instance.FilterChanged.InvokeAsync(new(kinds, [])));
+
+        cut.WaitForAssertion(() => Assert.Equal(expected, cut.FindComponent<TransactionHoldingsValueHero>().Instance.Kind));
+        var toggles = cut.FindAll("[aria-label='Value shown'] button");
+        Assert.Equal(expected == TransactionKind.Bond ? 2 : 0, toggles.Count);
+        if (toggles.Count == 0) return;
+
+        toggles[1].Click();
+        Assert.Equal(TransactionKind.Investment, cut.FindComponent<TransactionHoldingsValueHero>().Instance.Kind);
+    }
+
     [Fact]
     public async Task BondsOnly_SwapsTheCashBalanceHeroForTheBondValueHero()
     {

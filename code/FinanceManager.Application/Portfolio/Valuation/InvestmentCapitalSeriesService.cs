@@ -15,12 +15,20 @@ internal class InvestmentCapitalSeriesService(
     IInvestmentTransactionRepository transactionRepository,
     ICurrencyExchangeService currencyExchangeService) : IInvestmentCapitalSeriesService
 {
-    public async Task<IReadOnlyDictionary<DateTime, decimal>> GetCapitalSeriesAsync(
+    public Task<IReadOnlyDictionary<DateTime, decimal>> GetCapitalSeriesAsync(
         int userId,
         Currency targetCurrency,
         DateTime start,
         DateTime end,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        BuildUserCapitalSeriesAsync(userId, targetCurrency, start, end, listingIds: null, ct);
+
+    public Task<IReadOnlyDictionary<DateTime, decimal>> GetCapitalSeriesAsync(
+        int userId, Currency targetCurrency, DateTime start, DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct) =>
+        BuildUserCapitalSeriesAsync(userId, targetCurrency, start, end, listingIds, ct);
+
+    private async Task<IReadOnlyDictionary<DateTime, decimal>> BuildUserCapitalSeriesAsync(
+        int userId, Currency targetCurrency, DateTime start, DateTime end, IReadOnlySet<long>? listingIds, CancellationToken ct)
     {
         if (userId == 0 || start == default || end == default || end < start)
             return new Dictionary<DateTime, decimal>();
@@ -30,6 +38,7 @@ internal class InvestmentCapitalSeriesService(
 
         var capitalFlowInputs = await transactionRepository.GetCapitalFlowInputsByUser(userId, endDateOnly, ct);
         var capitalFlows = capitalFlowInputs
+            .Where(input => listingIds is null || listingIds.Contains(input.AssetListingId))
             .Select(ToCapitalFlow)
             .ToList();
         if (!capitalFlows.Any(flow => flow.Type == InvestmentTransactionType.Buy))

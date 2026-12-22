@@ -15,13 +15,21 @@ internal class InvestmentBenchmarkService(
     IInvestmentPriceProvider priceProvider,
     IInflationIndexProvider inflationIndexProvider) : IInvestmentBenchmarkService
 {
-    public async Task<IReadOnlyDictionary<DateTime, decimal>> GetBenchmarkSeriesAsync(
+    public Task<IReadOnlyDictionary<DateTime, decimal>> GetBenchmarkSeriesAsync(
         long? assetListingId,
         int userId,
         Currency targetCurrency,
         DateTime start,
         DateTime end,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        BuildSeriesAsync(assetListingId, userId, targetCurrency, start, end, contributingListingIds: null, ct);
+
+    public Task<IReadOnlyDictionary<DateTime, decimal>> GetBenchmarkSeriesAsync(long? assetListingId, int userId, Currency targetCurrency,
+        DateTime start, DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct) =>
+        BuildSeriesAsync(assetListingId, userId, targetCurrency, start, end, listingIds, ct);
+
+    private async Task<IReadOnlyDictionary<DateTime, decimal>> BuildSeriesAsync(long? assetListingId, int userId, Currency targetCurrency,
+        DateTime start, DateTime end, IReadOnlySet<long>? contributingListingIds, CancellationToken ct)
     {
         if (userId == 0 || start == default || end == default || end < start)
             return new Dictionary<DateTime, decimal>();
@@ -32,6 +40,7 @@ internal class InvestmentBenchmarkService(
         var endDateOnly = DateOnly.FromDateTime(endDate);
 
         var inputs = await transactionRepository.GetValuationInputsByUser(userId, startDateOnly, endDateOnly, ct);
+        if (contributingListingIds is not null) inputs = inputs.For(contributingListingIds);
         if (inputs.OpeningPositions.Count == 0 && inputs.InWindowTrades.Count == 0)
             return new Dictionary<DateTime, decimal>();
 

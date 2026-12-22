@@ -61,4 +61,8 @@ public interface IInvestmentValuationService
     /// Empty when the owner has no holding or trade in the window.
     /// </summary>
     Task<IReadOnlyDictionary<DateTime, decimal>> GetUserValueSeriesAsync(int userId, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default);
+
+    /// <summary>Same as the overload above, for the given listings only.</summary>
+    Task<IReadOnlyDictionary<DateTime, decimal>> GetUserValueSeriesAsync(int userId, Currency targetCurrency, DateTime start, DateTime end,
+        IReadOnlySet<long> listingIds, CancellationToken ct);
 }

@@ -2,3 +2,13 @@
     font-size: clamp(1.35rem, 3vw, 1.65rem);
     font-weight: 700;
 }
+
+/* The heights of the cash balance section, so switching between the two does not move the page. */
+.fm-holdings ::deep .fm-holdings-total-row {
+    min-height: 55px;
+    margin-top: 4px;
+}
+
+.fm-holdings-chart-space {
+    padding: 8px 0 15px;
+}
