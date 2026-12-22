@@ -14,6 +14,11 @@
     margin-bottom: 12px;
 }
 
+/* The Bonds/Investments switch takes its row from the chart, so the section stays as tall as without it. */
+.fm-tx-balance--with-kinds {
+    --fm-hero-taken: 44px;
+}
+
 .fm-tx-holdings-kinds {
     display: flex;
     margin-left: -6px;
@@ -37,6 +42,8 @@
 .fm-tx-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    /* Fills the screen below the stuck search bar, so a short result never pulls back the scroll position and moves the bar. */
+    min-height: calc(100vh - var(--mud-appbar-height, 64px) * .75);
 }
 
 .fm-tx-layout--with-insights {
@@ -45,13 +52,10 @@
     align-items: start;
 }
 
+/* As tall as the row, so the search bar sticks the whole way down, also beside insights longer than the list. */
 .fm-tx-main {
+    align-self: stretch;
     min-width: 0;
-}
-
-/* As tall as the "No transactions found" state, so leaving an empty result does not shrink the page first. */
-.fm-tx-loading {
-    min-height: 240px;
 }
 
 .fm-tx-list-footer {

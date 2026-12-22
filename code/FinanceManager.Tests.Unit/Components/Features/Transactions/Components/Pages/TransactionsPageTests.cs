@@ -77,6 +77,8 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Equal(expected, cut.FindComponent<TransactionHoldingsValueHero>().Instance.Kind));
         var toggles = cut.FindAll("[aria-label='Value shown'] button");
         Assert.Equal(expected == TransactionKind.Bond ? 2 : 0, toggles.Count);
+        // The chart gives the switch its room, so the section is as tall as without it.
+        Assert.Equal(toggles.Count > 0, cut.Find(".fm-tx-balance").ClassList.Contains("fm-tx-balance--with-kinds"));
         if (toggles.Count == 0) return;
 
         toggles[1].Click();
@@ -1968,6 +1970,33 @@ public sealed class TransactionsPageTests
 
         cut.WaitForAssertion(() => Assert.Equal(["Earlier", "Today"],
             cut.FindAll("[data-testid='matured-bond'] strong").Select(element => element.TextContent)));
+    }
+
+    [Fact]
+    public async Task BondNotices_SitBelowTheSearchBar_AndChangeTogetherWithTheRows()
+    {
+        var holding = new MaturedBondHoldingDto(15, "EDO0525", 1m, new(2025, 5, 8));
+        using var ledger = new RecordingHttpHandler(_ => new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { holding }) });
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((count, _) => count == 1 ? Respond(Page([Entry(1, _oct15)], null)) : pending.Task);
+        await using var context = CreateContext(handler, bondLedger: ledger);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".fm-tx-toolbar ~ [data-testid='matured-bond']")));
+
+        var toolbar = cut.FindComponent<TransactionLogToolbar>();
+        await cut.InvokeAsync(() => { _ = toolbar.Instance.FilterChanged.InvokeAsync(new([TransactionKind.Bond], [])); });
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        // The previous rows are still on screen, so nothing appears above them yet.
+        Assert.Empty(cut.FindAll("[data-testid='bond-balance-review']"));
+
+        pending.SetResult(JsonResponse(Page([Entry(2, _oct13)], null)));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".fm-tx-toolbar ~ [data-testid='bond-balance-review']")));
+
+        await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(new([TransactionKind.Cash], [])));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='matured-bond'], [data-testid='bond-balance-review']")));
+        await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(TransactionLogFilter.None));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='matured-bond']")));
+        Assert.Single(ledger.Requests);
     }
 
     [Fact]
