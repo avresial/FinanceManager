@@ -19,9 +19,12 @@ const base = "/";
 const baseUrl = new URL(base, self.origin);
 const manifestUrlList = self.assetsManifest.assets.map(asset => new URL(asset.url, baseUrl).href);
 
-// Update strategy (decided on #554): no skipWaiting/clients.claim — a newly deployed
-// service worker waits until every tab running the old version is closed, then takes
-// over silently on the next page load.
+// Update strategy (#1294): a newly deployed service worker waits until every tab running the old version is
+// closed, or until the user accepts the "New version available" prompt in one of them (js/app-update.js).
+// It never calls skipWaiting on install, so no tab changes version without being asked.
+self.addEventListener('message', event => {
+    if (event.data === 'activate-update') self.skipWaiting();
+});
 
 async function onInstall(event) {
     console.info('Service worker: Install');

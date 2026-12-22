@@ -272,6 +272,7 @@
     </script>
 
     <script src="js/finance-manager.js"></script>
+    <script src="js/app-update.js"></script>
     <script src="js/chart-axis-labels.js"></script>
 
     <div id="app">
@@ -302,13 +303,7 @@
 
     <script src="_content/MudBlazor/MudBlazor.min.js"></script>
 
-    <script>
-        if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' })
-                .then(registration => registration.update())
-                .catch(error => console.warn('Service worker registration failed:', error));
-        }
-    </script>
+    <script>window.financeManager.startAppUpdates();</script>
 </body>
 
 </html>
