@@ -1,6 +1,6 @@
 @* Add a cash, bond, investment or dividend entry: a transaction belongs to its owner, so there is no target to pick. *@
-@* Top-aligned, so the kind toggle stays put when the form below it changes height. Escape closes it, and focus moves into it on open. *@
-<MudOverlay Visible="@Visible" DarkBackground="true" ZIndex="1300" Class="fm-entry-overlay--top">
+@* Escape closes it, and focus moves into it on open. *@
+<MudOverlay Visible="@Visible" DarkBackground="true" ZIndex="1300">
     <MudPaper Class="pa-4 pa-sm-6 fm-entry-dialog" role="dialog" aria-modal="true" aria-label="Add transaction">
         <div data-testid="add-transaction-dialog" @onkeydown="OnKeyDown">
             <MudFocusTrap Disabled="@(!Visible)" DefaultFocus="DefaultFocus.Element">

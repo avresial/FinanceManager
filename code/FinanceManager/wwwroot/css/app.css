@@ -388,16 +388,6 @@ code {
     overflow-y: auto;
 }
 
-/* The Add dialog hosts forms of different heights; anchoring it to the top keeps the kind toggle from jumping. */
-.fm-entry-overlay--top {
-    align-items: flex-start !important;
-}
-
-.fm-entry-overlay--top .fm-entry-dialog {
-    margin-top: min(8vh, 64px);
-    max-height: calc(100vh - min(8vh, 64px) - 16px);
-}
-
 /* Save and Cancel stay visible while a tall form scrolls (only where the actions' parent spans the whole form). */
 .fm-entry-dialog .form-actions {
     position: sticky;
