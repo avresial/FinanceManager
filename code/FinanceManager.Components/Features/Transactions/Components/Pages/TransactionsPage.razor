@@ -20,7 +20,7 @@
 
     @if (_userId is int userId)
     {
-        <section class="fm-tx-balance" aria-label="Balance and date range">
+        <section class="fm-tx-balance @(!ShowsCashBalance && HoldingsKinds.Count > 1 ? "fm-tx-balance--with-kinds" : null)" aria-label="Balance and date range">
             <TransactionBalanceRange Caption="@BalanceCaption" Start="_rangeStart" End="_rangeEnd" IsMobile="_isMobile"
                                      ShowsAllTransactions="ChartIgnoresFilters" SelectedRange="@_selectedRange" SelectedRangeChanged="OnRangeChanged"
                                      CustomDateRange="@_customRange" CustomDateRangeChanged="OnCustomRangeChanged" />
@@ -46,21 +46,23 @@
         </section>
     }
 
-    @if (_userId.HasValue && (_filter.Kinds.Count == 0 || _filter.Kinds.Contains(TransactionKind.Bond)))
-    {
-        <MaturedBondHints @key="_holdingsVersion" OnRedeem="OpenRedemption" />
-    }
-
-    @if (_userId.HasValue && _filter.Kinds is [TransactionKind.Bond])
-    {
-        <BondRedemptionReview @key="(TransactionKind.Bond, _holdingsVersion)" OnSaved="OnEntrySavedAsync" />
-    }
-
     <div class="fm-tx-layout @(_isMobile ? null : "fm-tx-layout--with-insights")">
         <div class="fm-tx-main">
             <TransactionLogToolbar SearchText="@_search" SearchTextChanged="OnSearchChanged"
                                    Currencies="_currencies" Labels="_labels" Filter="_filter" FilterChanged="OnFilterChanged"
                                    IsMobile="_isMobile" MatchCount="_matchCount" />
+
+            @* Below the search bar, and following the rows on screen rather than the filter just picked, so a filter change neither
+               moves the search bar nor shifts the previous rows while the new ones load. *@
+            @if (_userId.HasValue)
+            {
+                <MaturedBondHints @key="_holdingsVersion" OnRedeem="OpenRedemption"
+                                  Visible="@(_listedKinds is not null && (_listedKinds.Count == 0 || _listedKinds.Contains(TransactionKind.Bond)))" />
+                @if (_listedKinds is [TransactionKind.Bond])
+                {
+                    <BondRedemptionReview @key="(TransactionKind.Bond, _holdingsVersion)" OnSaved="OnEntrySavedAsync" />
+                }
+            }
 
             @if (_refreshFailed)
             {
@@ -75,7 +77,7 @@
             @if (_isLoading)
             {
                 @* Blank at first: the skeleton appears only when a load with nothing painted is still running after a moment. *@
-                <div class="fm-tx-loading" data-testid="transactions-loading" aria-busy="true" aria-label="Loading transactions">
+                <div data-testid="transactions-loading" aria-busy="true" aria-label="Loading transactions">
                     @if (_showSkeleton)
                     {
                         <TransactionListSkeleton IsMobile="_isMobile" />

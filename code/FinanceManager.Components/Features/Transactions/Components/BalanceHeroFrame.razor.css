@@ -1,12 +1,12 @@
-/* Total or currency tabs (59px) plus the chart (223px, or 183px on phones). */
+/* Total or currency tabs (59px) plus the chart (223px, or 183px on phones), less what the page puts above the frame. */
 .fm-hero-frame {
     display: flex;
     flex-direction: column;
-    height: 282px;
+    height: calc(282px - var(--fm-hero-taken, 0px));
 }
 
 .fm-hero-frame--mobile {
-    height: 242px;
+    height: calc(242px - var(--fm-hero-taken, 0px));
 }
 
 /* The lines keep their height; only the parts marked as fill give way. */

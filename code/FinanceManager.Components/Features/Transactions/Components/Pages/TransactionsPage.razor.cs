@@ -65,6 +65,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool _isLoading = true;
     // The rows on screen belong to the previous selection; they stay, dimmed and inert, until the new page arrives.
     private bool _isStale;
+    // The kinds filter the rows (or empty state) on screen were loaded with; null until the first page has landed.
+    private IReadOnlyList<TransactionKind>? _listedKinds;
     private TransactionKind _holdingsKind = TransactionKind.Bond;
     private bool _showSkeleton;
     // The first page's fresh request is still running; until it lands the cursor may be a painted snapshot's.
@@ -443,6 +445,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
         // Nothing replaced the previous selection's rows, so they must not pass for the new one's.
         if (_isStale) ClearRows();
+        _listedKinds = _filter.Kinds;
         _isLoading = false;
         _showSkeleton = false;
         _isRefreshing = false;
@@ -511,6 +514,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
         _ownerHasNoTransactions = model.OwnerHasNoTransactions;
         _latestOlderEntryDate = latestOlderEntryDate;
+        _listedKinds = _filter.Kinds;
         _isStale = false;
         _isLoading = false;
         _showSkeleton = false;
