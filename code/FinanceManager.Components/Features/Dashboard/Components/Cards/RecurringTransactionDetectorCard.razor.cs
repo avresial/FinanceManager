@@ -66,6 +66,8 @@ public partial class RecurringTransactionDetectorCard : IDisposable
                 var data = (await RecurringTransactionDetectorHttpClient.GetRecurringTransactions(user.UserId))
                     .Where(x => !x.IsMuted && !x.IsCancelled)
                     .ToList();
+                // The card shows no charge history, so it does not belong in the snapshot kept in the browser.
+                data.ForEach(x => x.Charges = []);
                 return new(data, Math.Round(data.Where(x => !x.IsIncome).Sum(x => x.Value), 2));
             },
             onSnapshotPainted: ShowData,

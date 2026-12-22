@@ -1,5 +1,6 @@
 using Bunit;
 using FinanceManager.Components.Features.Dashboard.Components.Cards;
+using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
@@ -100,6 +101,27 @@ public class RecurringTransactionDetectorCardTests
         handler.Entries.Add(Entry(1, new DateTime(2026, 7, 5), -49m));
         await cut.FindAll("button").Single(button => button.TextContent.Contains("Retry", StringComparison.Ordinal)).ClickAsync();
         cut.WaitForAssertion(() => Assert.Contains("-49.00 EUR", cut.Markup));
+    }
+
+    [Fact]
+    public async Task TheStoredSnapshot_LeavesOutTheChargeHistoryTheCardNeverShows()
+    {
+        var pattern = Pattern("Netflix", 1);
+        pattern.Charges = [new(new DateTime(2026, 7, 5), 49m)];
+        await using var context = CreateContext(new DrillDownHandler(pattern, []));
+        RecurringTransactionsSnapshot? stored = null;
+        var snapshots = new Mock<ISnapshotService>();
+        snapshots.Setup(x => x.SetAsync(It.IsAny<string>(), It.IsAny<RecurringTransactionsSnapshot>()))
+            .Callback((string _, RecurringTransactionsSnapshot snapshot) => stored = snapshot)
+            .Returns(Task.CompletedTask);
+        context.Services.AddSingleton<ISnapshotRefreshCoordinator>(new SnapshotRefreshCoordinator(snapshots.Object, NullLogger<SnapshotRefreshCoordinator>.Instance));
+
+        var cut = context.Render<RecurringTransactionDetectorCard>();
+
+        cut.WaitForAssertion(() => Assert.NotNull(stored));
+        var item = Assert.Single(stored!.Data);
+        Assert.Empty(item.Charges);
+        Assert.Single(item.Entries);
     }
 
     private static RecurringTransactionResult Pattern(string name, params int[] entryIds) => new(name, -49m)

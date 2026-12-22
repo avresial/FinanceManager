@@ -13,9 +13,10 @@
     </SectionContent>
 
     @{
+        var today = Today;
         var visible = SubscriptionListFilter.Apply(_subscriptions, _showInactive, _cadence);
-        var month = SubscriptionMonth.Build(visible, _month, _today);
-        var currentMonth = CalendarMonth.Of(_today);
+        var month = SubscriptionMonth.Build(visible, _month, today);
+        var currentMonth = CalendarMonth.Of(today);
         // A refresh or a mute can empty the selected day; the list then falls back to the whole month.
         var selectedDay = _selectedDay is DateOnly day && month.On(day).Count > 0 ? _selectedDay : null;
     }
@@ -28,7 +29,7 @@
         {
             <SubscriptionsCalendar Model="month" Currency="@_currency.ShortName"
                                    SelectedDay="selectedDay" SelectedDayChanged="SelectDay"
-                                   CanGoBack="@(_month.FirstDay > SubscriptionMonth.Earliest(visible, _today).FirstDay)"
+                                   CanGoBack="@(_month.FirstDay > SubscriptionMonth.Earliest(visible, today).FirstDay)"
                                    CanGoForward="@(_month.FirstDay < currentMonth.AddMonths(_monthsAhead).FirstDay)"
                                    OnMove="offset => ShowMonth(_month.AddMonths(offset))"
                                    OnToday="() => ShowMonth(currentMonth)" />

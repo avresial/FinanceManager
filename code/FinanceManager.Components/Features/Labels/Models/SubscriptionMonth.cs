@@ -56,25 +56,20 @@ public sealed record SubscriptionMonth(CalendarMonth Month, DateOnly Today, IRea
 
     private static IEnumerable<DateOnly> ExpectedDates(RecurringTransactionResult subscription, CalendarMonth month, DateOnly today)
     {
-        var next = subscription.NextExpectedChargeDate;
-        if (subscription.IsCancelled || next == default) yield break;
+        var last = subscription.LastChargeDate;
+        if (subscription.IsCancelled || last == default) yield break;
         // A cadence this build does not know never moves forward; without this the loop below would not end.
-        if (subscription.Cadence.Advance(next) <= next) yield break;
+        if (subscription.Cadence.Advance(last) <= last) yield break;
 
-        // The server's next charge is always after today, so a payment due today sits one period earlier.
-        var dueToday = subscription.Cadence.Advance(next, -1);
-        if (DateOnly.FromDateTime(dueToday) == today
-            && dueToday.Date > subscription.LastChargeDate.Date
-            && month == CalendarMonth.Of(today))
-            yield return today;
-
-        // Every date is counted from the same start, so a charge on the 31st returns to the 31st after a shorter month.
+        // Counted from the last charge, not from the server's next date: that one is always after today, so it skips a payment
+        // due today, and it may already be cut to a shorter month (31 Jan, 28 Feb, 31 Mar).
+        var start = month.FirstDay > today ? month.FirstDay : today;
         var end = month.AddMonths(1).FirstDay;
-        for (var period = 0; ; period++)
+        for (var period = 1; ; period++)
         {
-            var date = DateOnly.FromDateTime(subscription.Cadence.Advance(next, period));
+            var date = DateOnly.FromDateTime(subscription.Cadence.Advance(last, period));
             if (date >= end) yield break;
-            if (date >= month.FirstDay && date >= today) yield return date;
+            if (date >= start) yield return date;
         }
     }
 }

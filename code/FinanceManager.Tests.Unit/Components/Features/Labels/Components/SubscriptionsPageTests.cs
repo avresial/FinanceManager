@@ -11,9 +11,11 @@ using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Tests.Unit.Shared.Time;
+using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using MudBlazor;
 using MudBlazor.Services;
 using System.Net;
 using System.Net.Http.Json;
@@ -23,6 +25,8 @@ namespace FinanceManager.Tests.Unit.Components.Features.Labels.Components;
 [Trait("Category", "Unit")]
 public class SubscriptionsPageTests
 {
+    private readonly FakeDateTimeProvider _time = new(new DateTime(2026, 7, 15, 12, 0, 0));
+
     [Fact]
     public async Task CurrentMonth_ShowsWhatIsLeftToPayAndFoldsWhatIsCharged()
     {
@@ -65,7 +69,7 @@ public class SubscriptionsPageTests
         await MonthButton(cut, "Previous month").ClickAsync(new());
 
         Assert.Contains("charged in June", cut.Markup);
-        // Netflix was still 60 in June and was charged a day late.
+        // Netflix was still 60 in June.
         Assert.Contains("29 Jun: Netflix. 60.00 PLN, charged", CurrentSheet(cut).InnerHtml);
         Assert.True(MonthButton(cut, "Previous month").HasAttribute("disabled"));
 
@@ -73,7 +77,7 @@ public class SubscriptionsPageTests
         await MonthButton(cut, "Next month").ClickAsync(new());
 
         Assert.Contains("due in August", cut.Markup);
-        Assert.Contains("28 Aug: Netflix. 67.00 PLN, expected", CurrentSheet(cut).InnerHtml);
+        Assert.Contains("29 Aug: Netflix. 67.00 PLN, expected", CurrentSheet(cut).InnerHtml);
     }
 
     [Fact]
@@ -95,7 +99,7 @@ public class SubscriptionsPageTests
     {
         await using var context = CreateContext(Netflix(), Rent());
         var cut = RenderLoaded(context);
-        await Day(cut, 28).ClickAsync(new());
+        await Day(cut, 29).ClickAsync(new());
         await cut.Find(".fm-subpay-row").ClickAsync(new());
         Assert.Contains("Annual cost", cut.Markup);
 
@@ -111,6 +115,57 @@ public class SubscriptionsPageTests
     }
 
     [Fact]
+    public async Task DayWithChargedExpectedAndMutedPayments_FadesOnlyTheChargedOnesAndLeavesTheMutedOneOutOfItsTotal()
+    {
+        var today = new DateTime(2026, 7, 15);
+        var charged = new RecurringTransactionResult("Charged", 10m) { PatternId = Guid.NewGuid(), LastChargeDate = today, LastAmount = 10m, Charges = [new(today, 10m)] };
+        var expected = new RecurringTransactionResult("Expected", 5m) { PatternId = Guid.NewGuid(), LastChargeDate = today.AddMonths(-1), LastAmount = 5m };
+        var muted = new RecurringTransactionResult("Muted", 20m) { PatternId = Guid.NewGuid(), LastChargeDate = today.AddMonths(-1), LastAmount = 20m, IsMuted = true };
+        await using var context = CreateContext(charged, expected, muted);
+        var appBar = context.Render<SectionOutlet>(parameters => parameters.Add(x => x.SectionName, "page-actions"));
+        var cut = RenderLoaded(context);
+
+        await cut.InvokeAsync(() => appBar.FindComponent<SubscriptionsFilterMenu>().Instance.ShowInactiveChanged.InvokeAsync(true));
+
+        var day = Day(cut, 15);
+        Assert.Equal("15 Jul: Muted, Charged, Expected. 15.00 PLN, partly charged", day.GetAttribute("aria-label"));
+        Assert.Equal("C", Text(Assert.Single(day.QuerySelectorAll(".fm-subcal-logo--charged"))));
+    }
+
+    [Fact]
+    public async Task PageLeftOpenPastMidnight_MovesOnToTheNewDay()
+    {
+        await using var context = CreateContext(Netflix());
+        var cut = RenderLoaded(context);
+        _time.SetUtcNow(new DateTime(2026, 7, 30, 12, 0, 0));
+
+        await MonthButton(cut, "Next month").ClickAsync(new());
+        await Button(cut, "Today").ClickAsync(new());
+
+        Assert.Equal("30", Text(CurrentSheet(cut).QuerySelector("[aria-current=date]")!));
+        // The payment expected on the 29th was never charged, and past days hold recorded charges only.
+        Assert.Empty(CurrentSheet(cut).QuerySelectorAll("button.fm-subcal-day"));
+    }
+
+    [Fact]
+    public async Task FilterMenu_TellsAssistiveTechnologyWhatIsSelected()
+    {
+        await using var context = CreateContext();
+        var popovers = context.Render<MudPopoverProvider>();
+        var menu = context.Render<SubscriptionsFilterMenu>(parameters => parameters
+            .Add(x => x.Cadences, [RecurringCadence.Weekly, RecurringCadence.Monthly])
+            .Add(x => x.Cadence, RecurringCadence.Monthly));
+
+        await menu.Find("button").ClickAsync(new());
+
+        popovers.WaitForAssertion(() =>
+        {
+            Assert.Equal("Monthly", Text(Assert.Single(popovers.FindAll("[role=menuitemradio][aria-checked=true]"))));
+            Assert.Equal("false", popovers.Find("[role=menuitemcheckbox]").GetAttribute("aria-checked"));
+        });
+    }
+
+    [Fact]
     public async Task NoSubscriptions_ExplainsHowToGetSome()
     {
         await using var context = CreateContext();
@@ -122,7 +177,7 @@ public class SubscriptionsPageTests
     {
         PatternId = Guid.NewGuid(),
         LastChargeDate = new DateTime(2026, 6, 29),
-        NextExpectedChargeDate = new DateTime(2026, 7, 28),
+        NextExpectedChargeDate = new DateTime(2026, 7, 29),
         LastAmount = 67m,
         MonthlyCost = 67m,
         AnnualCost = 804m,
@@ -163,7 +218,7 @@ public class SubscriptionsPageTests
 
     private static string Text(IElement element) => element.TextContent.Trim();
 
-    private static BunitContext CreateContext(params RecurringTransactionResult[] subscriptions)
+    private BunitContext CreateContext(params RecurringTransactionResult[] subscriptions)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -183,7 +238,7 @@ public class SubscriptionsPageTests
         var settings = new Mock<ISettingsService>();
         settings.Setup(service => service.GetCurrencyAsync()).ReturnsAsync(DefaultCurrency.PLN);
         context.Services.AddSingleton(settings.Object);
-        context.Services.AddSingleton<IDateTimeProvider>(new FakeDateTimeProvider(new DateTime(2026, 7, 15, 12, 0, 0)));
+        context.Services.AddSingleton<IDateTimeProvider>(_time);
         context.Services.AddSingleton(new SubscriptionsSnapshotStore(new SnapshotRefreshCoordinator(
             new Mock<ISnapshotService>().Object, NullLogger<SnapshotRefreshCoordinator>.Instance)));
         context.Services.AddSingleton(new RecurringTransactionDetectorHttpClient(

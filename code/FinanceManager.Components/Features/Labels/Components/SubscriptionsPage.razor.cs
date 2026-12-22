@@ -36,7 +36,6 @@ public partial class SubscriptionsPage : ComponentBase
     private bool _isListLoading = true;
     private bool _showInactive;
     private RecurringCadence? _cadence;
-    private DateOnly _today;
     private CalendarMonth _month;
     private DateOnly? _selectedDay;
     private int? _userId;
@@ -57,10 +56,12 @@ public partial class SubscriptionsPage : ComponentBase
     [Inject] public required ISnackbar Snackbar { get; set; }
     [Inject] public required ILogger<SubscriptionsPage> Logger { get; set; }
 
+    // Read on every render, so a page left open past midnight moves on to the new day.
+    private DateOnly Today => DateOnly.FromDateTime(DateTimeProvider.UtcNow.ToLocalTime());
+
     protected override Task OnInitializedAsync()
     {
-        _today = DateOnly.FromDateTime(DateTimeProvider.UtcNow.ToLocalTime());
-        _month = CalendarMonth.Of(_today);
+        _month = CalendarMonth.Of(Today);
         return LoadData();
     }
 

@@ -26,7 +26,7 @@
             if (day.Payments.Count > 0)
             {
                 var date = day.Date;
-                <button type="button" @key="date" class="fm-subcal-day @(day.Payments.All(x => x.IsCharged) ? "fm-subcal-day--charged" : null)"
+                <button type="button" @key="date" class="fm-subcal-day"
                         aria-label="@Describe(day)" title="@Describe(day)" aria-pressed="@(SelectedDay == date ? "true" : "false")"
                         aria-current="@(date == Model.Today ? "date" : null)"
                         @onclick="() => SelectedDayChanged.InvokeAsync(SelectedDay == date ? null : date)">
@@ -35,7 +35,9 @@
                             @* Drawn back to front: the largest payment ends up on top. *@
                             @foreach (var payment in day.Payments.Take(_maxLogos).Reverse())
                             {
-                                <MerchantLogo @key="payment.Key" Name="@payment.Subscription.Name" />
+                                <span @key="payment.Key" class="@(payment.IsCharged ? "fm-subcal-logo--charged" : null)">
+                                    <MerchantLogo Name="@payment.Subscription.Name" />
+                                </span>
                             }
                         </span>
                         <span class="fm-subcal-badge @(date == Model.Today ? "fm-subcal-badge--today" : null)">@date.Day</span>
@@ -92,8 +94,8 @@
     private string Describe(Day day)
     {
         var names = string.Join(", ", day.Payments.Select(x => x.Subscription.Name));
-        var state = day.Payments.All(x => x.IsCharged) ? "charged" : "expected";
-        return $"{DateFormatter.FormatDayMonth(day.Date)}: {names}. {MoneyFormatter.Format(day.Payments.Sum(x => x.Amount), Currency)}, {state}";
+        var state = day.Payments.All(x => x.IsCharged) ? "charged" : day.Payments.Any(x => x.IsCharged) ? "partly charged" : "expected";
+        return $"{DateFormatter.FormatDayMonth(day.Date)}: {names}. {MoneyFormatter.Format(SubscriptionMonth.Sum(day.Payments), Currency)}, {state}";
     }
 
     private sealed record Day(DateOnly Date, bool IsInMonth, IReadOnlyList<SubscriptionPayment> Payments);

@@ -9,15 +9,18 @@
         @if (Cadences.Count > 1 || Cadence is not null)
         {
             <MudText Typo="Typo.overline" Class="px-4 pt-2 pb-1" Style="display:block">Cadence</MudText>
-            <MudMenuItem Icon="@CheckIcon(null)" OnClick="() => CadenceChanged.InvokeAsync(null)">All</MudMenuItem>
+            <MudMenuItem Icon="@CheckIcon(null)" OnClick="() => CadenceChanged.InvokeAsync(null)"
+                         role="menuitemradio" aria-checked="@Checked(Cadence is null)">All</MudMenuItem>
             @foreach (var cadence in Cadences)
             {
-                <MudMenuItem @key="cadence" Icon="@CheckIcon(cadence)" OnClick="() => CadenceChanged.InvokeAsync(cadence)">@cadence</MudMenuItem>
+                <MudMenuItem @key="cadence" Icon="@CheckIcon(cadence)" OnClick="() => CadenceChanged.InvokeAsync(cadence)"
+                             role="menuitemradio" aria-checked="@Checked(Cadence == cadence)">@cadence</MudMenuItem>
             }
             <MudDivider />
         }
         <MudMenuItem Icon="@(ShowInactive ? Icons.Material.Filled.CheckBox : Icons.Material.Filled.CheckBoxOutlineBlank)"
-                     OnClick="() => ShowInactiveChanged.InvokeAsync(!ShowInactive)">Show muted and cancelled</MudMenuItem>
+                     OnClick="() => ShowInactiveChanged.InvokeAsync(!ShowInactive)"
+                     role="menuitemcheckbox" aria-checked="@Checked(ShowInactive)">Show muted and cancelled</MudMenuItem>
     </MudMenu>
 </MudBadge>
 
@@ -36,6 +39,8 @@
     [Parameter] public EventCallback<bool> ShowInactiveChanged { get; set; }
 
     private bool IsActive => Cadence is not null || ShowInactive;
+
+    private static string Checked(bool isChecked) => isChecked ? "true" : "false";
 
     private string CheckIcon(RecurringCadence? cadence) =>
         Cadence == cadence ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked;
