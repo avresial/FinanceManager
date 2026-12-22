@@ -12,7 +12,3 @@
     text-transform: none;
     box-shadow: none;
 }
-
-.fm-tx-actions ::deep .fm-tx-action-muted {
-    background: var(--mud-palette-action-default-hover);
-}

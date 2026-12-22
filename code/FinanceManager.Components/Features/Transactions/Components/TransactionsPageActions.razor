@@ -6,7 +6,7 @@
         <MudMenu @ref="_menu" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true"
                  data-testid="transactions-import-export">
             <ActivatorContent>
-                <MudIconButton @ref="_moreButton" Icon="@Icons.Material.Filled.MoreHoriz" Variant="Variant.Text" Class="fm-tx-action-muted"
+                <MudIconButton @ref="_moreButton" Icon="@Icons.Material.Filled.MoreHoriz" Variant="Variant.Text"
                                OnClick="ToggleMenuAsync" title="More actions" aria-label="More transaction actions" aria-haspopup="menu" />
             </ActivatorContent>
             <ChildContent>
@@ -25,14 +25,14 @@
         <MudMenu @ref="_menu" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true"
                  data-testid="transactions-import-export">
             <ActivatorContent>
-                <MudIconButton Icon="@Icons.Material.Filled.Upload" Variant="Variant.Text" Class="fm-tx-action-muted"
+                <MudIconButton Icon="@Icons.Material.Filled.Upload" Variant="Variant.Text"
                                OnClick="ToggleMenuAsync" title="Import" aria-label="Import transactions" aria-haspopup="menu" />
             </ActivatorContent>
             <ChildContent>
                 @ImportItems
             </ChildContent>
         </MudMenu>
-        <MudIconButton Icon="@Icons.Material.Filled.Download" Variant="Variant.Text" Class="fm-tx-action-muted"
+        <MudIconButton Icon="@Icons.Material.Filled.Download" Variant="Variant.Text"
                        OnClick="OnExport" title="Export" aria-label="Export transactions" data-testid="transactions-export" />
         <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OnAdd"
                    data-testid="transactions-add">Add</MudButton>
