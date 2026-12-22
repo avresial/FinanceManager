@@ -253,6 +253,41 @@ public class RecurringTransactionDetectorServiceTests
     }
 
     [Fact]
+    public async Task GetRecurringTransactions_KeepsSavedState_WhenMerchantAlsoHasOneOffPurchases()
+    {
+        var savedId = Guid.NewGuid();
+        var account = Account(
+            Entry(1, new DateTime(2026, 5, 4), -19.99m, "Example App Store"),
+            Entry(2, new DateTime(2026, 5, 20), -74.90m, "Example App Store"),
+            Entry(3, new DateTime(2026, 6, 4), -19.99m, "Example App Store"),
+            Entry(4, new DateTime(2026, 6, 13), -8.49m, "Example App Store"),
+            Entry(5, new DateTime(2026, 7, 4), -19.99m, "Example App Store"));
+        Setup(account,
+        [
+            new RecurringSubscription
+            {
+                Id = savedId,
+                UserId = 7,
+                MerchantKey = "exampleappstore",
+                Name = "Example App Store",
+                ReferenceAmount = 19.99m,
+                IsMuted = true,
+                IsCancelled = true,
+                IsFlaggedForReview = true
+            }
+        ]);
+
+        var result = Assert.Single(await CreateService().GetRecurringTransactions(
+            7,
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal(savedId, result.PatternId);
+        Assert.True(result.IsMuted);
+        Assert.True(result.IsCancelled);
+        Assert.True(result.IsFlaggedForReview);
+    }
+
+    [Fact]
     public async Task GetRecurringTransactions_DoesNotTransferLegacyStateWhenMerchantSplits()
     {
         var legacyPatternId = Guid.NewGuid();
