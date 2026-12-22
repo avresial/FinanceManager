@@ -1,0 +1,85 @@
+@if (OwnerHasNoTransactions)
+{
+    <TransactionsState Icon="@Icons.Material.Outlined.ReceiptLong" Title="No transactions yet"
+                       Text="Add your first one, or bring in your history from a CSV file." data-testid="transactions-empty">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OnAdd">Add transaction</MudButton>
+        <div class="fm-tx-import" role="group" aria-labelledby="@_importLabelId">
+            <span id="@_importLabelId">Import a CSV file</span>
+            <div>
+                @foreach (var (kind, label, icon) in _imports)
+                {
+                    <MudButton Href="@($"/Transactions/Import/{kind}")" StartIcon="@icon" aria-label="@($"Import {label.ToLowerInvariant()} CSV")">@label</MudButton>
+                }
+            </div>
+        </div>
+    </TransactionsState>
+}
+else if (IsFiltered)
+{
+    <TransactionsState Icon="@Icons.Material.Outlined.SearchOff" Title="No matching transactions"
+                       Text="@($"Nothing from {Range} matches your {(ChartIgnoresFilters ? "search or filters. The chart still shows all transactions." : $"filters. {ChartNote}")}")" data-testid="transactions-empty">
+        <MudButton OnClick="OnClearFilters" data-testid="transactions-clear-filters">Clear filters</MudButton>
+    </TransactionsState>
+}
+else if (OlderEntryDate is DateTime olderEntryDate)
+{
+    <TransactionsState Icon="@Icons.Material.Outlined.EventBusy" Title="No transactions in this range"
+                       Text="@NothingRecorded" data-testid="transactions-empty">
+        <MudButton OnClick="OnShowOlder" data-testid="transactions-show-older">Show from @DateFormatter.Format(olderEntryDate)</MudButton>
+    </TransactionsState>
+}
+else if (LongerRange is (string longerRange, string longerLabel))
+{
+    <TransactionsState Icon="@Icons.Material.Outlined.EventBusy" Title="No transactions in this range"
+                       Text="@NothingRecorded" data-testid="transactions-empty">
+        <MudButton OnClick="@(() => OnRangeSelected.InvokeAsync(longerRange))" data-testid="transactions-longer-range">Show @longerLabel</MudButton>
+    </TransactionsState>
+}
+else
+{
+    <TransactionsState Icon="@Icons.Material.Outlined.EventBusy" Title="No transactions in this range"
+                       Text="@NothingRecorded" data-testid="transactions-empty" />
+}
+
+@code {
+    private static readonly (string Kind, string Label, string Icon)[] _imports =
+    [
+        ("cash", "Cash", Icons.Material.Outlined.Payments),
+        ("bond", "Bonds", Icons.Material.Outlined.AccountBalance),
+        ("investment", "Investments", Icons.Material.Filled.TrendingUp),
+    ];
+    private readonly string _importLabelId = $"fm-tx-import-{Guid.NewGuid():N}";
+
+    [Parameter] public bool OwnerHasNoTransactions { get; set; }
+    [Parameter] public bool IsFiltered { get; set; }
+    /// <summary>The day of the latest transaction before the range, when known.</summary>
+    [Parameter] public DateTime? OlderEntryDate { get; set; }
+    [Parameter] public DateTime Start { get; set; }
+    [Parameter] public DateTime End { get; set; }
+    /// <summary>Whether the chart above the list is the cash balance rather than the value of bonds or investments.</summary>
+    [Parameter] public bool ShowsCashBalance { get; set; } = true;
+    /// <summary>Whether the search or some filter narrows the list but not the chart.</summary>
+    [Parameter] public bool ChartIgnoresFilters { get; set; }
+    [Parameter] public string SelectedRange { get; set; } = string.Empty;
+    [Parameter] public EventCallback OnAdd { get; set; }
+    [Parameter] public EventCallback OnClearFilters { get; set; }
+    [Parameter] public EventCallback OnShowOlder { get; set; }
+    [Parameter] public EventCallback<string> OnRangeSelected { get; set; }
+
+    private string Range => DateFormatter.FormatRange(Start, End);
+
+    // Says why the chart is not empty too. "Any", because there may be nothing in it.
+    private string ChartNote => ShowsCashBalance
+        ? "Any balance above is carried over from before."
+        : "Any value above is from what you already hold.";
+
+    private string NothingRecorded => $"Nothing recorded {Range}. {ChartNote}";
+
+    // Only where the next preset certainly reaches further back; the year so far and custom dates may already do.
+    private (string Range, string Label)? LongerRange => SelectedRange switch
+    {
+        "Month" or "1M" => ("3M", "past 3 months"),
+        "3M" => ("6M", "past 6 months"),
+        _ => null
+    };
+}

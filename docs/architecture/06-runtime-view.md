@@ -324,7 +324,7 @@ sequenceDiagram
     HC-->>P: append to day groups
 ```
 
-When the unfiltered default range is empty, the page looks up the newest older transaction and offers **Show from** if one exists. Selecting it widens the date range for the feed and Insights together.
+When the unfiltered default range is empty, the page looks up the newest older transaction and offers **Show from** if one exists. Selecting it widens the date range for the feed and Insights together. An empty range the user picked offers the next longer preset instead, without another request. The text also says why the chart above is not empty. The charts follow the selected kinds and currencies but not the search, labels or direction; when one of those is active, **all transactions** beside the dates says so.
 
 The page reads top to bottom as a daily feed: the balance section with its date range, a sticky search and filter bar, then the list. [Direction, kind, currency and label filters](../../code/FinanceManager.Components/Features/Dashboard/Components/TransactionFilterPanel.razor.cs) sit in one panel and apply on tap: a modal bottom sheet below the desktop breakpoint, a non-modal panel beside the list from there on. The filter panel shows how many entries match, and screen readers hear it after a search or filter change; the number is the sum of the Range change line counts, so it needs no request of its own and stays hidden while that request runs or after it fails.
 

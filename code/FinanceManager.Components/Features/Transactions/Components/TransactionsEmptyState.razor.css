@@ -1,0 +1,20 @@
+.fm-tx-import {
+    margin-top: 22px;
+    color: var(--mud-palette-text-secondary);
+    font-size: .8125rem;
+}
+
+.fm-tx-import > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+/* Quieter than the main action: the neutral fill of the filter choices. The padding lets all three share a row on phones. */
+.fm-tx-import > div ::deep .mud-button-text {
+    padding-inline: 12px;
+    background: var(--fm-tx-fill);
+    color: var(--mud-palette-text-primary);
+}
