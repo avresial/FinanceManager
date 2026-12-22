@@ -1,0 +1,39 @@
+@using FinanceManager.Components.Features.Dashboard.Models
+
+@* The cards that are not on the page while it is being arranged. Dropping a tile anywhere in here hides
+   its card. Cards without data for the period are listed too, but they return by themselves. *@
+<section class="hidden-cards" data-arrange-hidden aria-label="Hidden cards">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Hidden</MudText>
+    <div class="hidden-cards-list">
+        @foreach (var card in Hidden)
+        {
+            <div class="hidden-card" data-card-id="@card.Id" @key="card.Id">
+                <span class="hidden-card-name" data-arrange-grip>@card.Title</span>
+                <button type="button" class="hidden-card-show" data-arrange-action title="Show card"
+                        aria-label="@($"Show {card.Title}")" @onclick="() => OnShow.InvokeAsync(card.Id)">
+                    <MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />
+                </button>
+            </div>
+        }
+        @foreach (var card in Empty)
+        {
+            <div class="hidden-card hidden-card-empty" @key="card.Id">
+                <span>@card.Title · no data in this period</span>
+            </div>
+        }
+        @if (Hidden.Count == 0)
+        {
+            <div class="hidden-cards-hint">Drop a card here to hide it</div>
+        }
+    </div>
+</section>
+
+@code {
+    /// <summary>Cards the user has hidden.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<DashboardGridCard> Hidden { get; set; } = [];
+
+    /// <summary>Cards the page leaves out because they have nothing to show.</summary>
+    [Parameter] public IReadOnlyList<DashboardGridCard> Empty { get; set; } = [];
+
+    [Parameter] public EventCallback<string> OnShow { get; set; }
+}

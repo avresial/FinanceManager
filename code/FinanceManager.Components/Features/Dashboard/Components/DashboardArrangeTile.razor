@@ -1,0 +1,21 @@
+@using FinanceManager.Components.Features.Dashboard.Models
+
+@* A card reduced to a short tile while the page is being arranged. DashboardCardGrid.razor.js drags it
+   by data-card-id and handles the arrow keys on the grip. *@
+<div class="arrange-tile" data-card-id="@Card.Id">
+    <button type="button" class="arrange-tile-grip" data-arrange-grip
+            aria-label="@($"Move {Card.Title}. Use the arrow keys.")">
+        <MudIcon Icon="@Icons.Material.Filled.DragIndicator" Size="Size.Small" />
+    </button>
+    <span class="arrange-tile-name">@Card.Title</span>
+    <DashboardCardPreviewImage Preview="@Card.Preview" />
+    <button type="button" class="arrange-tile-hide" data-arrange-action title="Hide card"
+            aria-label="@($"Hide {Card.Title}")" @onclick="OnHide">
+        <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
+    </button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public DashboardGridCard Card { get; set; } = default!;
+    [Parameter] public EventCallback OnHide { get; set; }
+}
