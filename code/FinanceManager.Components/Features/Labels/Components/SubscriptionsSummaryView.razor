@@ -2,46 +2,24 @@
 
 @if (IsLoading)
 {
-    <MudGrid Spacing="2" Class="mb-4">
-        @for (var i = 0; i < 3; i++)
-        {
-            <MudItem xs="12" sm="4">
-                <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="110px" />
-            </MudItem>
-        }
-    </MudGrid>
+    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="132px" Class="mt-4" />
 }
 else
 {
-    <MudGrid Spacing="2" Class="mb-4">
-        <MudItem xs="12" sm="4">
-            <MudPaper Outlined Class="pa-4 h-100">
-                <MudText Typo="Typo.overline">Fixed monthly cost</MudText>
-                <MudText Typo="Typo.h4">
-                    @MoneyFormatter.Format(Model.MonthlyCost, Currency)
-                </MudText>
-                <MudText Class="mud-text-secondary" Typo="Typo.body2">
-                    across @Model.ActiveCount active subscriptions
-                </MudText>
-            </MudPaper>
-        </MudItem>
-        <MudItem xs="12" sm="4">
-            <MudPaper Outlined Class="pa-4 h-100">
-                <MudText Typo="Typo.overline">Annual equivalent</MudText>
-                <MudText Typo="Typo.h4">@MoneyFormatter.Format(Model.AnnualCost, Currency)</MudText>
-                <MudText Class="mud-text-secondary" Typo="Typo.body2">based on detected cadence</MudText>
-            </MudPaper>
-        </MudItem>
-        <MudItem xs="12" sm="4">
-            <MudPaper Outlined Class="pa-4 h-100">
-                <MudText Typo="Typo.overline">Price increases</MudText>
-                <MudText Typo="Typo.h4" Color="@(Model.IncreaseCount > 0 ? Color.Warning : Color.Default)">
-                    @Model.IncreaseCount
-                </MudText>
-                <MudText Class="mud-text-secondary" Typo="Typo.body2">since the previous charge</MudText>
-            </MudPaper>
-        </MudItem>
-    </MudGrid>
+    <dl class="fm-subsummary">
+        <div>
+            <dt>Monthly average</dt>
+            <dd class="fm-tabular">@MoneyFormatter.Format(Model.MonthlyCost, Currency)</dd>
+        </div>
+        <div>
+            <dt>Per year</dt>
+            <dd class="fm-tabular">@MoneyFormatter.Format(Model.AnnualCost, Currency)</dd>
+        </div>
+        <div>
+            <dt>Price increases</dt>
+            <dd class="@(Model.IncreaseCount > 0 ? "fm-subsummary-warning" : null)">@Model.IncreaseCount</dd>
+        </div>
+    </dl>
 }
 
 @code {

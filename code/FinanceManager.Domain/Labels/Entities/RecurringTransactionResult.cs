@@ -19,6 +19,9 @@ public class RecurringTransactionResult(string name, decimal value)
     public bool IsFlaggedForReview { get; set; }
     public List<RecurringTransactionEntryReference> Entries { get; set; } = [];
 
+    /// <summary>Every recorded charge of the series inside the detection window, oldest first.</summary>
+    public List<RecurringCharge> Charges { get; set; } = [];
+
     // Required for JSON deserialization.
     public RecurringTransactionResult() : this(string.Empty, 0m) { }
 }

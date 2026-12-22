@@ -1,0 +1,20 @@
+/* The place that shows the logo sets its size through --fm-logo-size. */
+.fm-merchant-logo {
+    width: var(--fm-logo-size, 36px);
+    height: var(--fm-logo-size, 36px);
+    border-radius: 26%;
+    display: grid;
+    place-items: center;
+    flex: none;
+    font-size: calc(var(--fm-logo-size, 36px) * 0.46);
+    font-weight: 700;
+    line-height: 1;
+}
+
+/* Fixed pairs of a light tile and a dark letter: they read the same on light and dark surfaces. */
+.fm-merchant-logo--tone0 { background: #bbdefb; color: #0d47a1; }
+.fm-merchant-logo--tone1 { background: #ffe0b2; color: #8a3b00; }
+.fm-merchant-logo--tone2 { background: #c8e6c9; color: #1b5e20; }
+.fm-merchant-logo--tone3 { background: #d1c4e9; color: #4527a0; }
+.fm-merchant-logo--tone4 { background: #cfd8dc; color: #263238; }
+.fm-merchant-logo--tone5 { background: #f8bbd0; color: #880e4f; }

@@ -1,0 +1,19 @@
+@using FinanceManager.Components.Features.Labels.Models
+
+@* Decorative: the merchant's name is always next to it or in the label of the control around it. *@
+@if (_logo is not null)
+{
+    <img class="fm-merchant-logo" src="@_logo" alt="" />
+}
+else
+{
+    <span class="fm-merchant-logo fm-merchant-logo--tone@(MerchantLogoCatalog.Tone(Name))" aria-hidden="true">@MerchantLogoCatalog.Initial(Name)</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = string.Empty;
+
+    private string? _logo;
+
+    protected override void OnParametersSet() => _logo = MerchantLogoCatalog.FindLogo(Name);
+}

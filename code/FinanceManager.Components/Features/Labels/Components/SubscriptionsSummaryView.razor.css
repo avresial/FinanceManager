@@ -1,0 +1,27 @@
+.fm-subsummary {
+    margin: 14px 0 0;
+    border-top: 1px solid var(--mud-palette-lines-default);
+    font-size: 0.875rem;
+}
+
+.fm-subsummary div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.fm-subsummary dt {
+    color: var(--mud-palette-text-secondary);
+    font-weight: 400;
+}
+
+.fm-subsummary dd {
+    margin: 0;
+    font-weight: 500;
+}
+
+.fm-subsummary .fm-subsummary-warning {
+    color: var(--mud-palette-warning);
+}

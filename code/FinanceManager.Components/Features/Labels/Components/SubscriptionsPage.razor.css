@@ -1,0 +1,29 @@
+.fm-subscriptions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+}
+
+.fm-subscriptions ::deep .fm-subscriptions-calendar-skeleton {
+    height: 560px;
+    border-radius: 18px;
+}
+
+/* From here the navigation drawer is docked and the content still has room for two columns. */
+@media (min-width: 960px) {
+    .fm-subscriptions {
+        grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+        gap: 32px;
+        align-items: start;
+    }
+}
+
+@media (min-width: 1280px) {
+    .fm-subscriptions {
+        gap: 48px;
+    }
+
+    .fm-subscriptions ::deep .fm-subscriptions-calendar-skeleton {
+        height: 632px;
+    }
+}

@@ -50,6 +50,29 @@ public class RecurringTransactionDetectorServiceTests
     }
 
     [Fact]
+    public async Task GetRecurringTransactions_ReturnsEveryChargeWithItsDateAndDayTotal()
+    {
+        var account = Account(
+            Entry(1, new DateTime(2026, 4, 15), -40m, "Netflix"),
+            Entry(2, new DateTime(2026, 5, 17), -41m, "Netflix"),
+            Entry(3, new DateTime(2026, 6, 15, 9, 0, 0), -40m, "Netflix"),
+            Entry(4, new DateTime(2026, 6, 15, 18, 30, 0), -42m, "Netflix"));
+        Setup(account, []);
+
+        var result = Assert.Single(await CreateService().GetRecurringTransactions(
+            7,
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal(
+            [
+                new RecurringCharge(new DateTime(2026, 4, 15), 40m),
+                new RecurringCharge(new DateTime(2026, 5, 17), 41m),
+                new RecurringCharge(new DateTime(2026, 6, 15), 82m)
+            ],
+            result.Charges);
+    }
+
+    [Fact]
     public async Task GetRecurringTransactions_DetectsAnnualCadenceAndPersistsStablePattern()
     {
         var account = Account(

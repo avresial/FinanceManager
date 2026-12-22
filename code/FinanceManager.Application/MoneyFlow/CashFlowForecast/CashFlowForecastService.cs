@@ -125,7 +125,7 @@ public sealed class CashFlowForecastService(
                     PatternId = flow.PatternId
                 });
 
-                var followingDate = AddCadence(nextDate, flow.Cadence);
+                var followingDate = flow.Cadence.Advance(nextDate);
                 if (followingDate <= nextDate)
                     break;
                 nextDate = followingDate;
@@ -164,14 +164,4 @@ public sealed class CashFlowForecastService(
 
         return result;
     }
-
-    private static DateTime AddCadence(DateTime date, RecurringCadence cadence) =>
-        cadence switch
-        {
-            RecurringCadence.Weekly => date.AddDays(7),
-            RecurringCadence.Monthly => date.AddMonths(1),
-            RecurringCadence.Quarterly => date.AddMonths(3),
-            RecurringCadence.Annual => date.AddYears(1),
-            _ => date
-        };
 }

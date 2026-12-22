@@ -1,0 +1,42 @@
+@using FinanceManager.Components.Features.Labels.Models
+@using FinanceManager.Domain.Labels.Entities
+
+<MudBadge Visible="IsActive" Dot="true" Color="Color.Primary" Overlap="true">
+    <MudMenu Icon="@Icons.Material.Filled.FilterList" AriaLabel="@(IsActive ? "Filter subscriptions, filter on" : "Filter subscriptions")"
+             title="Filter subscriptions" Variant="Variant.Text" Color="Color.Default" Dense="true"
+             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" data-testid="subscriptions-filter">
+        @* An active cadence filter keeps the section, so it can always be cleared. *@
+        @if (Cadences.Count > 1 || Cadence is not null)
+        {
+            <MudText Typo="Typo.overline" Class="px-4 pt-2 pb-1" Style="display:block">Cadence</MudText>
+            <MudMenuItem Icon="@CheckIcon(null)" OnClick="() => CadenceChanged.InvokeAsync(null)">All</MudMenuItem>
+            @foreach (var cadence in Cadences)
+            {
+                <MudMenuItem @key="cadence" Icon="@CheckIcon(cadence)" OnClick="() => CadenceChanged.InvokeAsync(cadence)">@cadence</MudMenuItem>
+            }
+            <MudDivider />
+        }
+        <MudMenuItem Icon="@(ShowInactive ? Icons.Material.Filled.CheckBox : Icons.Material.Filled.CheckBoxOutlineBlank)"
+                     OnClick="() => ShowInactiveChanged.InvokeAsync(!ShowInactive)">Show muted and cancelled</MudMenuItem>
+    </MudMenu>
+</MudBadge>
+
+@code {
+    /// <summary>Cadences offered by the filter.</summary>
+    [Parameter] public IReadOnlyList<RecurringCadence> Cadences { get; set; } = [];
+
+    /// <summary>The selected cadence; null shows every cadence.</summary>
+    [Parameter] public RecurringCadence? Cadence { get; set; }
+
+    [Parameter] public EventCallback<RecurringCadence?> CadenceChanged { get; set; }
+
+    /// <summary>Includes muted and cancelled subscriptions. Purely a view filter: it never changes what is stored.</summary>
+    [Parameter] public bool ShowInactive { get; set; }
+
+    [Parameter] public EventCallback<bool> ShowInactiveChanged { get; set; }
+
+    private bool IsActive => Cadence is not null || ShowInactive;
+
+    private string CheckIcon(RecurringCadence? cadence) =>
+        Cadence == cadence ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked;
+}

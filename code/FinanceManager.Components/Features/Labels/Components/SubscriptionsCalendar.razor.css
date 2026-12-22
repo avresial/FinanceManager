@@ -1,0 +1,129 @@
+.fm-subcal-hero {
+    text-align: center;
+    padding: 8px 0 30px;
+}
+
+.fm-subcal-hero p {
+    margin: 0;
+}
+
+.fm-subcal-hero .fm-subcal-hero-amount {
+    font-size: 2.625rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+}
+
+.fm-subcal-hero-amount small {
+    font-size: 0.48em;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+
+.fm-subcal-hero .fm-subcal-hero-caption {
+    color: var(--mud-palette-text-secondary);
+    margin-top: 6px;
+}
+
+.fm-subcal-pad {
+    position: relative;
+    margin-bottom: 12px;
+    perspective: 2600px;
+}
+
+/* The pages left on the pad. */
+.fm-subcal-pad::before,
+.fm-subcal-pad::after {
+    content: "";
+    position: absolute;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 18px;
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 8%, var(--mud-palette-background));
+}
+
+.fm-subcal-pad::before {
+    inset: 20px 14px -11px;
+}
+
+.fm-subcal-pad::after {
+    inset: 20px 7px -6px;
+}
+
+.fm-subcal-rings {
+    position: absolute;
+    z-index: 3;
+    top: -11px;
+    left: 36px;
+    right: 36px;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+}
+
+.fm-subcal-rings i {
+    width: 8px;
+    height: 24px;
+    border-radius: 5px;
+    background: linear-gradient(90deg, #7d7d7d, #f2f2f2 45%, #7d7d7d);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.fm-subcal-page {
+    position: relative;
+    z-index: 1;
+    transform-origin: 50% 0;
+    backface-visibility: hidden;
+}
+
+.fm-subcal-page--previous {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    visibility: hidden;
+}
+
+.fm-subcal-page--lift {
+    z-index: 2;
+    animation: fm-subcal-lift 420ms cubic-bezier(0.5, 0, 0.7, 0.6);
+}
+
+.fm-subcal-page--covered {
+    z-index: 0;
+    animation: fm-subcal-covered 420ms;
+}
+
+.fm-subcal-page--drop0 {
+    animation: fm-subcal-drop0 420ms cubic-bezier(0.2, 0.6, 0.4, 1);
+}
+
+.fm-subcal-page--drop1 {
+    animation: fm-subcal-drop1 420ms cubic-bezier(0.2, 0.6, 0.4, 1);
+}
+
+@keyframes fm-subcal-lift {
+    0% { transform: rotateX(0); opacity: 1; visibility: visible; }
+    75% { transform: rotateX(70deg); opacity: 1; visibility: visible; }
+    100% { transform: rotateX(96deg); opacity: 0; visibility: visible; }
+}
+
+@keyframes fm-subcal-covered {
+    from, to { visibility: visible; }
+}
+
+@keyframes fm-subcal-drop0 {
+    0% { transform: rotateX(96deg); opacity: 0; }
+    25% { transform: rotateX(70deg); opacity: 1; }
+    100% { transform: rotateX(0); opacity: 1; }
+}
+
+@keyframes fm-subcal-drop1 {
+    0% { transform: rotateX(96deg); opacity: 0; }
+    25% { transform: rotateX(70deg); opacity: 1; }
+    100% { transform: rotateX(0); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fm-subcal-page {
+        animation: none;
+    }
+}

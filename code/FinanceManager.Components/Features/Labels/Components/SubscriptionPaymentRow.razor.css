@@ -1,0 +1,105 @@
+/* The hover surface reaches past the text on both sides, so the text itself lines up with the heading. */
+.fm-subpay-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    width: calc(100% + 12px);
+    min-height: 56px;
+    margin-inline: -6px;
+    padding: 8px 6px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.fm-subpay-row:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.fm-subpay-row:focus-visible {
+    outline: 2px solid var(--mud-palette-text-primary);
+    outline-offset: -2px;
+}
+
+.fm-subpay-text,
+.fm-subpay-amounts {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.fm-subpay-name {
+    overflow: hidden;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fm-subpay-name ::deep .mud-icon-root {
+    font-size: 1rem;
+    vertical-align: -2px;
+}
+
+.fm-subpay-when {
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.8125rem;
+}
+
+.fm-subpay-amounts {
+    align-items: flex-end;
+    white-space: nowrap;
+}
+
+.fm-subpay-amount {
+    font-size: 0.9375rem;
+    font-weight: 500;
+}
+
+.fm-subpay-increase {
+    color: var(--mud-palette-warning);
+    font-size: 0.8125rem;
+    font-weight: 500;
+}
+
+.fm-subpay-logo--charged {
+    opacity: 0.55;
+}
+
+.fm-subpay--inactive .fm-subpay-row {
+    opacity: 0.7;
+}
+
+.fm-subpay-details {
+    padding: 4px 0 14px 48px;
+}
+
+.fm-subpay-details dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    margin: 0 0 12px;
+}
+
+.fm-subpay-details dt {
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.8125rem;
+    font-weight: 400;
+}
+
+.fm-subpay-details dd {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
+.fm-subpay-details ::deep .mud-button-outlined {
+    border-color: var(--mud-palette-lines-inputs);
+    text-transform: none;
+}

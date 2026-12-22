@@ -41,16 +41,6 @@ internal static class RecurringCadenceRules
     public static int MinimumOccurrences(RecurringCadence cadence) =>
         cadence is RecurringCadence.Weekly ? 4 : cadence is RecurringCadence.Monthly ? 3 : 2;
 
-    public static DateTime Add(DateTime date, RecurringCadence cadence) =>
-        cadence switch
-        {
-            RecurringCadence.Weekly => date.AddDays(7),
-            RecurringCadence.Monthly => date.AddMonths(1),
-            RecurringCadence.Quarterly => date.AddMonths(3),
-            RecurringCadence.Annual => date.AddYears(1),
-            _ => date
-        };
-
     /// <summary>How long after the last occurrence a pattern still counts as active.</summary>
     public static TimeSpan MaximumAge(RecurringCadence cadence) =>
         cadence switch
