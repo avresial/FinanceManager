@@ -816,6 +816,28 @@ public class InvestmentValuationServiceTests
     }
 
     [Fact]
+    public async Task GetBenchmarkSeries_WithoutAFullYearOfInflation_KeepsTheLastPublishedLevel()
+    {
+        var start = new DateTime(2026, 11, 1);
+        var end = new DateTime(2026, 12, 31);
+        SetupTransactions(Tx(1, InvestmentTransactionType.Buy, 10m, new DateOnly(2026, 6, 1)));
+        SetupPrices(1, new Dictionary<DateTime, decimal> { [start] = 100m });
+        // One month's change says nothing about the pace of a year.
+        _inflationIndexProvider
+            .Setup(x => x.GetIndexSeriesAsync(start, end, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, decimal>
+            {
+                [new DateTime(2026, 10, 1)] = 100m,
+                [start] = 102m
+            });
+
+        var series = await CreateBenchmarkSut().GetBenchmarkSeriesAsync(
+            null, _userId, _usd, start, end, TestContext.Current.CancellationToken);
+
+        Assert.All(series.Values, value => Assert.Equal(1_000m, value, 6));
+    }
+
+    [Fact]
     public async Task GetBenchmarkSeries_InterpolatesInflationFromPublishedMonthsOutsideTheRange()
     {
         var start = new DateTime(2024, 4, 11);

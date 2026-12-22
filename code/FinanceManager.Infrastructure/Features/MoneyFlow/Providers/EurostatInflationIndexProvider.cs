@@ -23,9 +23,12 @@ public class EurostatInflationIndexProvider(
         if (start == default || end == default || end < start)
             return new Dictionary<DateTime, decimal>();
 
-        // The month after the range closes the interpolation of the range's last month.
+        // The month after the range closes the interpolation of the range's last month. Dates come from the
+        // caller, so the wider period must stay inside the calendar.
+        var since = start < DateTime.MinValue.AddMonths(_historyMonths) ? DateTime.MinValue : start.AddMonths(-_historyMonths);
+        var until = end > DateTime.MaxValue.AddMonths(-1) ? DateTime.MaxValue : end.AddMonths(1);
         var path = "prc_hicp_minr?freq=M&unit=I25&coicop18=TOTAL&geo=PL"
-            + $"&sinceTimePeriod={start.AddMonths(-_historyMonths):yyyy-MM}&untilTimePeriod={end.AddMonths(1):yyyy-MM}";
+            + $"&sinceTimePeriod={since:yyyy-MM}&untilTimePeriod={until:yyyy-MM}";
 
         try
         {

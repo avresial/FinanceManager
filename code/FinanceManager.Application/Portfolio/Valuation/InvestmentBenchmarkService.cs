@@ -117,7 +117,8 @@ internal class InvestmentBenchmarkService(
 
     // Inflation is published weeks after its month ends, and prices do not stand still until then. The
     // average pace of the last twelve months estimates the missing days; a full year evens out the
-    // seasonal swings of single months. The estimate gives way to the real level once it is published.
+    // seasonal swings of single months, so without one the last level stands. The estimate gives way to
+    // the real level once it is published.
     private static IReadOnlyDictionary<DateTime, decimal> ContinueAtYearlyPace(
         IReadOnlyDictionary<DateTime, decimal> published,
         DateTime endDate)
@@ -125,11 +126,11 @@ internal class InvestmentBenchmarkService(
         if (published.Count == 0) return published;
 
         var last = published.MaxBy(x => x.Key);
-        var yearEarlier = published.Where(x => x.Key >= last.Key.AddYears(-1)).MinBy(x => x.Key);
-        if (last.Key >= endDate || yearEarlier.Key == last.Key) return published;
+        var yearEarlier = last.Key.AddYears(-1);
+        if (last.Key >= endDate || !published.TryGetValue(yearEarlier, out var levelYearEarlier)) return published;
 
         var estimate = last.Value
-            + (last.Value - yearEarlier.Value) * (endDate - last.Key).Days / (last.Key - yearEarlier.Key).Days;
+            + (last.Value - levelYearEarlier) * (endDate - last.Key).Days / (last.Key - yearEarlier).Days;
         return new Dictionary<DateTime, decimal>(published) { [endDate] = estimate };
     }
 
