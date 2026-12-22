@@ -109,27 +109,29 @@ button.fm-subcal-day:focus-visible {
     inset: 0;
 }
 
-/* Fades the whole stack at once, so logos behind do not show through the one in front. */
-.fm-subcal-day--charged .fm-subcal-logos {
-    opacity: 0.5;
-}
-
-.fm-subcal-logos ::deep .fm-merchant-logo {
+/* Opaque, so a faded logo does not let the ones behind it show through. */
+.fm-subcal-logos > span {
     position: absolute;
     inset: 0;
+    border-radius: 26%;
+    background: var(--mud-palette-surface);
     box-shadow: 0 0 0 1.5px var(--mud-palette-surface), 0 2px 5px rgba(0, 0, 0, 0.25);
 }
 
-.fm-subcal-logos ::deep .fm-merchant-logo:nth-last-child(1) {
+.fm-subcal-logos > span:nth-last-child(1) {
     transform: rotate(-5deg);
 }
 
-.fm-subcal-logos ::deep .fm-merchant-logo:nth-last-child(2) {
+.fm-subcal-logos > span:nth-last-child(2) {
     transform: translate(4px, -4px) rotate(8deg);
 }
 
-.fm-subcal-logos ::deep .fm-merchant-logo:nth-last-child(3) {
+.fm-subcal-logos > span:nth-last-child(3) {
     transform: translate(-3px, -5px) rotate(-14deg);
+}
+
+.fm-subcal-logo--charged ::deep .fm-merchant-logo {
+    opacity: 0.5;
 }
 
 .fm-subcal-badge {

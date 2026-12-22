@@ -12,7 +12,7 @@ public class SubscriptionMonthTests
     [Fact]
     public void Build_PastMonth_ShowsRecordedDatesAndAmountsOnly()
     {
-        var netflix = Subscription("Netflix", RecurringCadence.Monthly, next: new(2026, 7, 28), lastAmount: 67m,
+        var netflix = Subscription("Netflix", RecurringCadence.Monthly, lastAmount: 67m,
             charges: [new(new(2026, 5, 29), 60m), new(new(2026, 6, 28), 67m)]);
 
         var month = SubscriptionMonth.Build([netflix], new CalendarMonth(2026, 5), _today);
@@ -27,8 +27,8 @@ public class SubscriptionMonthTests
     [Fact]
     public void Build_CurrentMonth_SplitsChargedAndUpcoming()
     {
-        var rent = Subscription("Rent", RecurringCadence.Monthly, next: new(2026, 8, 4), lastAmount: 1_000m, charges: [new(new(2026, 7, 4), 1_000m)]);
-        var netflix = Subscription("Netflix", RecurringCadence.Monthly, next: new(2026, 7, 28), lastAmount: 67m, charges: [new(new(2026, 6, 28), 67m)]);
+        var rent = Subscription("Rent", RecurringCadence.Monthly, lastAmount: 1_000m, charges: [new(new(2026, 7, 4), 1_000m)]);
+        var netflix = Subscription("Netflix", RecurringCadence.Monthly, lastAmount: 67m, charges: [new(new(2026, 6, 28), 67m)]);
 
         var month = SubscriptionMonth.Build([netflix, rent], CalendarMonth.Of(_today), _today);
 
@@ -45,7 +45,7 @@ public class SubscriptionMonthTests
     [InlineData(2027, 2, "28")]
     public void Build_MonthlyPaymentOnThe31st_KeepsItsDayAfterShorterMonths(int year, int monthNumber, string expectedDays)
     {
-        var subscription = Subscription("Hosting", RecurringCadence.Monthly, next: new(2026, 7, 31));
+        var subscription = Subscription("Hosting", RecurringCadence.Monthly, last: new(2026, 5, 31));
 
         Assert.Equal(expectedDays, Days(SubscriptionMonth.Build([subscription], new CalendarMonth(year, monthNumber), _today)));
     }
@@ -57,7 +57,7 @@ public class SubscriptionMonthTests
     [InlineData(RecurringCadence.Annual, 10, "")]
     public void Build_FutureMonth_FollowsTheCadence(RecurringCadence cadence, int monthNumber, string expectedDays)
     {
-        var subscription = Subscription("Pass", cadence, next: new(2026, 7, 17));
+        var subscription = Subscription("Pass", cadence, last: cadence.Advance(new(2026, 7, 17), -1));
 
         Assert.Equal(expectedDays, Days(SubscriptionMonth.Build([subscription], new CalendarMonth(2026, monthNumber), _today)));
     }
@@ -65,7 +65,7 @@ public class SubscriptionMonthTests
     [Fact]
     public void Build_AnnualPayment_ReturnsAYearLater()
     {
-        var subscription = Subscription("Insurance", RecurringCadence.Annual, next: new(2026, 7, 17));
+        var subscription = Subscription("Insurance", RecurringCadence.Annual, last: new(2025, 7, 17));
 
         Assert.Equal("17", Days(SubscriptionMonth.Build([subscription], new CalendarMonth(2027, 7), _today)));
     }
@@ -73,8 +73,7 @@ public class SubscriptionMonthTests
     [Fact]
     public void Build_DueTodayAndNotChargedYet_ShowsItAsExpectedToday()
     {
-        // The server already points at next month, because its next date is always after today.
-        var subscription = Subscription("iCloud", RecurringCadence.Monthly, next: new(2026, 8, 15), charges: [new(new(2026, 6, 15), 15m)]);
+        var subscription = Subscription("iCloud", RecurringCadence.Monthly, charges: [new(new(2026, 6, 15), 15m)]);
 
         var payment = Assert.Single(SubscriptionMonth.Build([subscription], CalendarMonth.Of(_today), _today).Payments);
 
@@ -82,19 +81,31 @@ public class SubscriptionMonthTests
         Assert.False(payment.IsCharged);
     }
 
+    [Theory]
+    [InlineData(1, "31")]
+    [InlineData(2, "28")]
+    [InlineData(3, "31")]
+    public void Build_DueTodayOnTheLastDayOfAMonth_IsShownAndKeepsItsDay(int monthNumber, string expectedDays)
+    {
+        // The server's next date is 28 Feb here, which no longer says that the payment is due on the 31st.
+        var subscription = Subscription("Hosting", RecurringCadence.Monthly, charges: [new(new(2026, 12, 31), 15m)]);
+        subscription.NextExpectedChargeDate = new(2027, 2, 28);
+
+        Assert.Equal(expectedDays, Days(SubscriptionMonth.Build([subscription], new CalendarMonth(2027, monthNumber), new(2027, 1, 31))));
+    }
+
     [Fact]
     public void Build_ChargedToday_IsNotExpectedAgainToday()
     {
-        var subscription = Subscription("iCloud", RecurringCadence.Monthly, next: new(2026, 8, 15), charges: [new(new(2026, 7, 15), 15m)]);
+        var subscription = Subscription("iCloud", RecurringCadence.Monthly, charges: [new(new(2026, 7, 15), 15m)]);
 
         Assert.True(Assert.Single(SubscriptionMonth.Build([subscription], CalendarMonth.Of(_today), _today).Payments).IsCharged);
     }
 
     [Fact]
-    public void Build_OutdatedNextDate_IsNotShownInThePast()
+    public void Build_MissedPayment_IsNotShownInThePast()
     {
-        // A stored snapshot can be older than the next charge it carries.
-        var subscription = Subscription("Pass", RecurringCadence.Weekly, next: new(2026, 7, 3));
+        var subscription = Subscription("Pass", RecurringCadence.Weekly, last: new(2026, 6, 26));
 
         Assert.Equal("17,24,31", Days(SubscriptionMonth.Build([subscription], CalendarMonth.Of(_today), _today)));
     }
@@ -102,7 +113,7 @@ public class SubscriptionMonthTests
     [Fact]
     public void Build_CancelledSubscription_KeepsItsHistoryButExpectsNothing()
     {
-        var subscription = Subscription("Gym", RecurringCadence.Monthly, next: new(2026, 7, 20), charges: [new(new(2026, 6, 20), 129m)]);
+        var subscription = Subscription("Gym", RecurringCadence.Monthly, charges: [new(new(2026, 6, 20), 129m)]);
         subscription.IsCancelled = true;
 
         Assert.Empty(SubscriptionMonth.Build([subscription], CalendarMonth.Of(_today), _today).Payments);
@@ -112,8 +123,8 @@ public class SubscriptionMonthTests
     [Fact]
     public void Totals_LeaveOutMutedAndCancelled()
     {
-        var active = Subscription("Netflix", RecurringCadence.Monthly, next: new(2026, 7, 28), lastAmount: 67m);
-        var muted = Subscription("Gym", RecurringCadence.Monthly, next: new(2026, 7, 20), lastAmount: 129m);
+        var active = Subscription("Netflix", RecurringCadence.Monthly, last: new(2026, 6, 28), lastAmount: 67m);
+        var muted = Subscription("Gym", RecurringCadence.Monthly, last: new(2026, 6, 20), lastAmount: 129m);
         muted.IsMuted = true;
 
         var month = SubscriptionMonth.Build([active, muted], CalendarMonth.Of(_today), _today);
@@ -125,8 +136,8 @@ public class SubscriptionMonthTests
     [Fact]
     public void Build_UnknownCadenceOrMissingDate_ExpectsNothing()
     {
-        var unknown = Subscription("Unknown", (RecurringCadence)99, next: new(2026, 7, 20));
-        var undated = Subscription("Undated", RecurringCadence.Monthly, next: default);
+        var unknown = Subscription("Unknown", (RecurringCadence)99, last: new(2026, 6, 20));
+        var undated = Subscription("Undated", RecurringCadence.Monthly);
 
         Assert.Empty(SubscriptionMonth.Build([unknown, undated], CalendarMonth.Of(_today), _today).Payments);
     }
@@ -134,7 +145,7 @@ public class SubscriptionMonthTests
     [Fact]
     public void Earliest_IsTheMonthOfTheOldestCharge()
     {
-        var subscription = Subscription("Netflix", RecurringCadence.Monthly, next: new(2026, 7, 28), charges: [new(new(2025, 11, 28), 60m), new(new(2026, 6, 28), 67m)]);
+        var subscription = Subscription("Netflix", RecurringCadence.Monthly, charges: [new(new(2025, 11, 28), 60m), new(new(2026, 6, 28), 67m)]);
 
         Assert.Equal(new CalendarMonth(2025, 11), SubscriptionMonth.Earliest([subscription], _today));
         Assert.Equal(CalendarMonth.Of(_today), SubscriptionMonth.Earliest([], _today));
@@ -145,15 +156,14 @@ public class SubscriptionMonthTests
     private static RecurringTransactionResult Subscription(
         string name,
         RecurringCadence cadence,
-        DateTime next,
+        DateTime last = default,
         decimal lastAmount = 15m,
         List<RecurringCharge>? charges = null) =>
         new(name, lastAmount)
         {
             PatternId = Guid.NewGuid(),
             Cadence = cadence,
-            NextExpectedChargeDate = next,
-            LastChargeDate = charges?.Max(x => x.Date) ?? new DateTime(2026, 6, 1),
+            LastChargeDate = charges?.Max(x => x.Date) ?? last,
             LastAmount = lastAmount,
             Charges = charges ?? []
         };
