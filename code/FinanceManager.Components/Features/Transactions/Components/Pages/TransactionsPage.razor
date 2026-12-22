@@ -26,7 +26,7 @@
                                      CustomDateRange="@_customRange" CustomDateRangeChanged="OnCustomRangeChanged" />
             @if (ShowsCashBalance)
             {
-                <TransactionCashBalanceHero UserId="userId" Start="_rangeStart" End="_rangeEnd" Currencies="_filter.Currencies" IsMobile="_isMobile" ReserveChart="_hasFiltered" />
+                <TransactionCashBalanceHero UserId="userId" Start="_rangeStart" End="_rangeEnd" Currencies="_filter.Currencies" IsMobile="_isMobile" />
             }
             else
             {
@@ -41,7 +41,7 @@
                     </div>
                 }
                 <TransactionHoldingsValueHero UserId="userId" Kind="HoldingsKind" Start="_rangeStart" End="_rangeEnd"
-                                              Currencies="_filter.Currencies" IsMobile="_isMobile" ReserveChart="_hasFiltered" />
+                                              Currencies="_filter.Currencies" IsMobile="_isMobile" />
             }
         </section>
     }

@@ -1,0 +1,8 @@
+/* As tall as the currency tabs. */
+.fm-hero-loading-total {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    height: 55px;
+    margin-top: 4px;
+}

@@ -16,11 +16,6 @@
     font-weight: 700;
 }
 
-/* With the skeleton, the same box as the chart, so nothing below moves when the chart arrives. */
-.fm-cash-chart-space {
-    padding: 8px 0 15px;
-}
-
 .fm-cash-change {
     color: var(--mud-palette-text-secondary);
     font-size: .8125rem;

@@ -18,7 +18,6 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
     private readonly string _panelId = $"fm-holdings-series-{Guid.NewGuid():N}";
     private string? _selectedCurrency;
     private bool _failed;
-    private bool _hadSeries;
     // What is on screen belongs to the previous range or currencies; it stays, dimmed, until the new values arrive.
     private bool _isStale;
 
@@ -27,8 +26,6 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
     [Parameter] public DateTime Start { get; set; }
     [Parameter] public DateTime End { get; set; }
     [Parameter] public bool IsMobile { get; set; }
-    /// <summary>Keep room for the chart while the first values load, so opening this section on a filter change does not make the page jump.</summary>
-    [Parameter] public bool ReserveChart { get; set; }
     [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
 
     [Inject] public required TransactionLogHttpClient TransactionLog { get; set; }
@@ -53,7 +50,7 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
         if (_selection is (var previousOwner, var previousKind, _, _, _) && (previousOwner != UserId || previousKind != Kind))
         {
             _value = null;
-            _isStale = _hadSeries = false;
+            _isStale = false;
             _selectedCurrency = null;
         }
         _selection = selection;
@@ -80,23 +77,10 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
             Key = $"transactions-holdings-value:v2:{userId}:{kind}",
             Gate = _gate,
             ClaimedVersion = version,
-            ToModel = snapshot =>
-            {
-                if (snapshot.UserId != userId) return null;
-                if (_value is null && snapshot.Value.Series.Count > 0)
-                    _hadSeries = true;
-
-                return snapshot.Scope == scope ? snapshot.Value : null;
-            },
+            ToModel = snapshot => snapshot.UserId == userId && snapshot.Scope == scope ? snapshot.Value : null,
             // Read the change marker after the snapshot, so a change another tab records while the read is pending still rejects it.
             CanPaintSnapshotAsync = async snapshot => await TransactionsSnapshots.GetLastChangeAsync(userId) is not DateTime changedAt
                 || snapshot.FetchedAtUtc > changedAt,
-            OnSnapshotMissing = () =>
-            {
-                if (_value is null && _hadSeries)
-                    StateHasChanged();
-                return Task.CompletedTask;
-            },
             FetchAsync = async () => await TransactionLog.GetHoldingsValue(userId, kind, start, end, currencies),
             ToSnapshot = value => new() { UserId = userId, Scope = scope, Value = value, FetchedAtUtc = started },
             OnSnapshotPainted = value => _value is null || _isStale ? Show(value) : Task.CompletedTask,
@@ -126,7 +110,6 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
     {
         _value = value;
         _isStale = false;
-        _hadSeries = value.Series.Count > 0;
         var rows = value.Groups.Where(group => group.Currency is not null).ToList();
         // A currency sold out during the range is worth nothing now, so start on one that is still held.
         if (rows.All(row => row.Currency != _selectedCurrency))

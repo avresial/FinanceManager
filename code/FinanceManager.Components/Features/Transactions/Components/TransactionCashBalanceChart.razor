@@ -2,9 +2,9 @@
 @using FinanceManager.Components.Shared.Helpers
 @using FinanceManager.Contracts.Dashboard
 
-@* The chart has no height until its script draws it; its final height, reserved here, keeps the page from jumping. *@
-<div class="fm-balance-chart mt-2" style="min-height: @(IsMobile ? 175 : 215)px" role="img" aria-label="Cash closing balance over time in @Currency" data-testid="transaction-cash-balance-chart">
-    <ApexChart @ref="_chart" TItem="CashBalancePointDto" Options="_options" Height="@(IsMobile ? 160 : 200)">
+@* Fills the room its section leaves, which is there before the chart script draws, so the page does not jump. *@
+<div class="fm-balance-chart" role="img" aria-label="Cash closing balance over time in @Currency" data-testid="transaction-cash-balance-chart">
+    <ApexChart @ref="_chart" TItem="CashBalancePointDto" Options="_options" Height="@("100%")">
         <ApexPointSeries TItem="CashBalancePointDto" Items="Series" Name="Cash balance" SeriesType="SeriesType.Area"
                          XValue="@(point => point.Date)" YValue="@(point => point.Balance)" />
     </ApexChart>
@@ -13,11 +13,10 @@
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<CashBalancePointDto> Series { get; set; } = [];
     [Parameter, EditorRequired] public string Currency { get; set; } = string.Empty;
-    [Parameter] public bool IsMobile { get; set; }
     [CascadingParameter(Name = "IsDarkMode")] public bool IsDarkMode { get; set; }
 
     private ApexChart<CashBalancePointDto>? _chart;
-    private (IReadOnlyList<CashBalancePointDto> Series, string Currency, bool Dark, bool Mobile)? _drawn;
+    private (IReadOnlyList<CashBalancePointDto> Series, string Currency, bool Dark)? _drawn;
     private readonly ApexChartOptions<CashBalancePointDto> _options = new()
     {
         Chart = new Chart
@@ -84,9 +83,9 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_drawn is (var series, var currency, var dark, var mobile) && currency == Currency && dark == IsDarkMode && mobile == IsMobile
+        if (_drawn is (var series, var currency, var dark) && currency == Currency && dark == IsDarkMode
             && series.SequenceEqual(Series)) return;
-        _drawn = (Series, Currency, IsDarkMode, IsMobile);
+        _drawn = (Series, Currency, IsDarkMode);
         if (!firstRender && _chart is not null)
             await _chart.RenderAsync();
     }

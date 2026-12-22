@@ -4,41 +4,42 @@
 @using System.Globalization
 
 <div class="fm-holdings" aria-label="@Title" data-testid="transaction-holdings-value">
-
-    @if (_failed)
-    {
-        <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Text">
-            <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-                <span>@(_value is null ? $"Couldn't load {Noun}." : $"Couldn't refresh {Noun}.")</span>
-                <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" OnClick="RefreshAsync">Retry</MudButton>
-            </MudStack>
-        </MudAlert>
-    }
-    else if (_value is null)
-    {
-        <div aria-busy="true" aria-label="@($"Loading {Noun}")">
-            <MudStack Row Class="fm-holdings-total-row" AlignItems="AlignItems.Center"><MudSkeleton SkeletonType="SkeletonType.Text" Width="140px" Height="36px" /></MudStack>
-            @if (_hadSeries || ReserveChart)
+    <BalanceHeroFrame IsMobile="IsMobile" IsStale="_isStale">
+        @if (_value is null)
+        {
+            @if (_failed)
             {
-                <div class="fm-holdings-chart-space"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="@(IsMobile ? "160px" : "200px")" /></div>
+                <BalanceHeroError Message="@($"Couldn't load {Noun}.")" OnRetry="RefreshAsync" />
             }
-        </div>
-    }
-
-    @if (_value is { Groups.Count: 0 })
-    {
-        <MudText Typo="Typo.body2" Class="fm-muted mt-2" data-testid="transaction-holdings-value-empty">@EmptyMessage</MudText>
-    }
-    else if (_value is not null)
-    {
-        var rows = _value.Groups.Where(group => group.Currency is not null).ToList();
-        var current = rows.FirstOrDefault(row => row.Currency == _selectedCurrency);
-        <div class="@(_isStale ? "fm-stale" : null)" aria-busy="@(_isStale ? "true" : null)" inert="@_isStale">
-            @if (rows.Count > 1 && current is not null)
+            else
+            {
+                <BalanceHeroLoading Label="@($"Loading {Noun}")" />
+            }
+        }
+        else
+        {
+            var rows = _value.Groups.Where(group => group.Currency is not null).ToList();
+            var current = rows.FirstOrDefault(row => row.Currency == _selectedCurrency);
+            @if (_failed)
+            {
+                <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Text">
+                    <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <span>Couldn't refresh @Noun.</span>
+                        <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" OnClick="RefreshAsync">Retry</MudButton>
+                    </MudStack>
+                </MudAlert>
+            }
+            @if (_value.Groups.Count == 0)
+            {
+                <div class="fm-hero-fill fm-hero-message">
+                    <MudText Typo="Typo.body2" Class="fm-muted" data-testid="transaction-holdings-value-empty">@EmptyMessage</MudText>
+                </div>
+            }
+            else if (rows.Count > 1 && current is not null)
             {
                 <CurrencyTabs Label="@($"{Title} by currency")" Caption="Gain/loss vs. capital" PanelId="@_panelId" Selected="@(current.Currency!)" SelectedChanged="@(currency => _selectedCurrency = currency)"
                               Tabs="@([.. rows.Select(row => new CurrencyTab(row.Currency!, AmountText(row), GainText(row, includeCurrency: false), row.CurrentValue - row.CapitalValue))])" />
-                <div role="tabpanel" id="@_panelId" aria-labelledby="@CurrencyTabs.TabId(_panelId, current.Currency!)" tabindex="0">
+                <div class="fm-hero-fill" role="tabpanel" id="@_panelId" aria-labelledby="@CurrencyTabs.TabId(_panelId, current.Currency!)" tabindex="0">
                     @Details(current)
                 </div>
             }
@@ -63,8 +64,8 @@
             {
                 <MudText Typo="Typo.caption" HtmlTag="p" Class="fm-muted">@PositionCount(unknown.UnavailablePositions) unavailable because the currency is unknown.</MudText>
             }
-        </div>
-    }
+        }
+    </BalanceHeroFrame>
 </div>
 
 @code {
@@ -78,11 +79,13 @@
             }
             @if (_value?.Series.FirstOrDefault(series => series.Currency == row.Currency) is HoldingsValueSeriesDto series)
             {
-                <TransactionHoldingsValueChart @key="series.Currency" Series="series.Points" Currency="@series.Currency" BenchmarkName="@_value.BenchmarkName" IsMobile="IsMobile" />
+                <TransactionHoldingsValueChart @key="series.Currency" Series="series.Points" Currency="@series.Currency" BenchmarkName="@_value.BenchmarkName" />
             }
             else
             {
-                <MudText Typo="Typo.caption" HtmlTag="p" Class="fm-muted mt-1" data-testid="transaction-holdings-value-no-chart">No prices to chart in @row.Currency yet.</MudText>
+                <div class="fm-hero-fill fm-hero-message">
+                    <MudText Typo="Typo.body2" Class="fm-muted" data-testid="transaction-holdings-value-no-chart">No prices to chart in @row.Currency yet.</MudText>
+                </div>
             }
         </text>;
 
