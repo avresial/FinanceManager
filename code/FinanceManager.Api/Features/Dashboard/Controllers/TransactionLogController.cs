@@ -153,13 +153,14 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     /// <summary>
     /// The value hero for exactly one kind, Bond or Investment: the positions held in the range per visible currency natively,
     /// each currency with its own value series with capital (and the user's benchmark for investments).
+    /// It replaced <c>HoldingsValue</c>, whose response had one flat series, so an installed app from before the change fails instead of misreading it.
     /// </summary>
-    [HttpGet("HoldingsValue/{userId:int}")]
+    [HttpGet("HoldingsValueByCurrency/{userId:int}")]
     [ProducesResponseType<TransactionHoldingsValueDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> HoldingsValue(int userId, [FromQuery] TransactionLogFilterQuery filter,
+    public async Task<IActionResult> HoldingsValueByCurrency(int userId, [FromQuery] TransactionLogFilterQuery filter,
         [FromServices] TransactionHoldingsValueService holdingsValue, CancellationToken cancellationToken = default)
     {
         if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)

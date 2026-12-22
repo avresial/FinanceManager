@@ -2594,7 +2594,7 @@ public sealed class TransactionsPageTests
                 }
                 if (request.RequestUri.AbsolutePath.Contains("/CashBalance/", StringComparison.Ordinal))
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(CashBalance) });
-                if (request.RequestUri.AbsolutePath.Contains("/HoldingsValue/", StringComparison.Ordinal))
+                if (request.RequestUri.AbsolutePath.Contains("/HoldingsValueByCurrency/", StringComparison.Ordinal))
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionHoldingsValueDto([], [], null)) });
                 if (request.RequestUri.AbsolutePath.Contains("/TopMovers/", StringComparison.Ordinal))
                 {
