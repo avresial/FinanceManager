@@ -1,0 +1,55 @@
+.fm-subpay-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 40px;
+    margin-bottom: 4px;
+}
+
+.fm-subpay-head h2 {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 500;
+    line-height: 1.3;
+}
+
+.fm-subpay-head ::deep .mud-button-root {
+    text-transform: none;
+}
+
+.fm-subpay-empty {
+    margin: 0;
+    padding: 16px 0;
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.875rem;
+}
+
+.fm-subpay-fold {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    width: 100%;
+    min-height: 48px;
+    margin-top: 6px;
+    padding: 0;
+    border: 0;
+    border-top: 1px solid var(--mud-palette-lines-default);
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.875rem;
+    text-align: start;
+    cursor: pointer;
+}
+
+.fm-subpay-fold:focus-visible {
+    outline: 2px solid var(--mud-palette-text-primary);
+    outline-offset: 2px;
+}
+
+.fm-subpay-fold-total {
+    margin-left: auto;
+    color: var(--mud-palette-text-secondary);
+}

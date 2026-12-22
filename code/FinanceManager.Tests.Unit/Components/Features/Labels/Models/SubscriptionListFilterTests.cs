@@ -6,14 +6,13 @@ namespace FinanceManager.Tests.Unit.Components.Features.Labels.Models;
 [Trait("Category", "Unit")]
 public class SubscriptionListFilterTests
 {
-    private static RecurringTransactionResult Item(string name, RecurringCadence cadence, int day, bool muted = false, bool cancelled = false, bool flagged = false) =>
+    private static RecurringTransactionResult Item(string name, RecurringCadence cadence, int day, bool muted = false, bool cancelled = false) =>
         new(name, 10m)
         {
             Cadence = cadence,
             NextExpectedChargeDate = new DateTime(2026, 6, day),
             IsMuted = muted,
-            IsCancelled = cancelled,
-            IsFlaggedForReview = flagged
+            IsCancelled = cancelled
         };
 
     [Fact]
@@ -26,11 +25,11 @@ public class SubscriptionListFilterTests
     }
 
     [Fact]
-    public void Apply_FiltersByCadenceAndKeepsFlaggedFirst()
+    public void Apply_FiltersByCadence()
     {
-        List<RecurringTransactionResult> items = [Item("a", RecurringCadence.Monthly, 1), Item("b", RecurringCadence.Annual, 2), Item("c", RecurringCadence.Monthly, 3, flagged: true)];
+        List<RecurringTransactionResult> items = [Item("a", RecurringCadence.Monthly, 1), Item("b", RecurringCadence.Annual, 2), Item("c", RecurringCadence.Monthly, 3)];
 
-        Assert.Equal(["c", "a"], SubscriptionListFilter.Apply(items, false, RecurringCadence.Monthly).Select(x => x.Name));
+        Assert.Equal(["a", "c"], SubscriptionListFilter.Apply(items, false, RecurringCadence.Monthly).Select(x => x.Name));
     }
 
     [Fact]

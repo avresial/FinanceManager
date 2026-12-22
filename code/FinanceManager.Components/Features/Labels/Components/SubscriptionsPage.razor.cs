@@ -7,6 +7,8 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Commands;
 using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Domain.Shared;
+using FinanceManager.Domain.Shared.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
@@ -18,17 +20,25 @@ namespace FinanceManager.Components.Features.Labels.Components;
 /// snapshot workflow for each of the page's two surfaces, and hands finished models to the views.
 /// </summary>
 /// <remarks>
-/// The summary tiles and the list are snapshotted separately — separate keys, separate content
-/// equality — so a change that only moves the list (a renamed pattern, a new charge date) does not
-/// repaint or rewrite the tiles, and vice versa. Both are fed from the single subscriptions request
+/// The cost summary and the subscriptions are snapshotted separately — separate keys, separate content
+/// equality — so a change that only moves the subscriptions (a renamed pattern, a new charge date) does not
+/// repaint or rewrite the summary, and vice versa. The calendar and the payments list both draw from the
+/// subscriptions; changing month never asks the server. Both are fed from the single subscriptions request
 /// the page already made, so splitting the snapshots costs no extra HTTP call. See
 /// docs/architecture/concepts/ui-snapshots.md.
 /// </remarks>
 public partial class SubscriptionsPage : ComponentBase
 {
+    /// <summary>How far the calendar goes forward: far enough to reach every yearly payment once.</summary>
+    private const int _monthsAhead = 12;
+
     private bool _isSummaryLoading = true;
     private bool _isListLoading = true;
     private bool _showInactive;
+    private RecurringCadence? _cadence;
+    private DateOnly _today;
+    private CalendarMonth _month;
+    private DateOnly? _selectedDay;
     private int? _userId;
     private Currency _currency = DefaultCurrency.PLN;
     private SubscriptionsSummaryModel _summary = SubscriptionsSummaryModel.Empty;
@@ -36,17 +46,43 @@ public partial class SubscriptionsPage : ComponentBase
     private readonly HashSet<Guid> _updating = [];
 
     // Shared by both surfaces so one reload claims a single version for the pair; a newer reload
-    // then supersedes both together rather than leaving the tiles and the list from different runs.
+    // then supersedes both together rather than leaving the summary and the list from different runs.
     private readonly RefreshVersionGate _refreshGate = new();
 
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required RecurringTransactionDetectorHttpClient HttpClient { get; set; }
     [Inject] public required SubscriptionsSnapshotStore SnapshotStore { get; set; }
+    [Inject] public required IDateTimeProvider DateTimeProvider { get; set; }
     [Inject] public required ISnackbar Snackbar { get; set; }
     [Inject] public required ILogger<SubscriptionsPage> Logger { get; set; }
 
-    protected override Task OnInitializedAsync() => LoadData();
+    protected override Task OnInitializedAsync()
+    {
+        _today = DateOnly.FromDateTime(DateTimeProvider.UtcNow.ToLocalTime());
+        _month = CalendarMonth.Of(_today);
+        return LoadData();
+    }
+
+    private void ShowMonth(CalendarMonth month)
+    {
+        _month = month;
+        _selectedDay = null;
+    }
+
+    private void SelectDay(DateOnly? day) => _selectedDay = day;
+
+    private void OnCadenceChanged(RecurringCadence? cadence)
+    {
+        _cadence = cadence;
+        _selectedDay = null;
+    }
+
+    private void OnShowInactiveChanged(bool showInactive)
+    {
+        _showInactive = showInactive;
+        _selectedDay = null;
+    }
 
     private async Task LoadData()
     {
@@ -78,7 +114,7 @@ public partial class SubscriptionsPage : ComponentBase
                 .ToList());
 
         // Run both surfaces concurrently so each paints its own snapshot as soon as it is read,
-        // instead of the list waiting for the tiles to finish reconciling.
+        // instead of the list waiting for the summary to finish reconciling.
         var summaryRun = SnapshotStore.RefreshSummaryAsync(
             user.UserId,
             currency,
