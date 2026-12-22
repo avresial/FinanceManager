@@ -1,6 +1,6 @@
 @using FinanceManager.Components.Shared.Helpers
 
-@foreach (var holding in _holdings)
+@foreach (var holding in Visible ? _holdings : [])
 {
     <MudAlert @key="holding.BondDetailsId" Severity="Severity.Info" Dense Class="mb-3" data-testid="matured-bond">
         <div class="d-flex align-center justify-space-between flex-wrap gap-2">

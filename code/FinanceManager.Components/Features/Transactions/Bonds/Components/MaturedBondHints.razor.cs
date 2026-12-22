@@ -15,6 +15,8 @@ public partial class MaturedBondHints : ComponentBase, IDisposable
     [Inject] public required IDateTimeProvider DateTimeProvider { get; set; }
     [Inject] public required ILogger<MaturedBondHints> Logger { get; set; }
     [Parameter, EditorRequired] public EventCallback<MaturedBondHoldingDto> OnRedeem { get; set; }
+    /// <summary>False hides the hints but keeps them loaded, so they come back at once.</summary>
+    [Parameter] public bool Visible { get; set; } = true;
 
     protected override async Task OnInitializedAsync()
     {
