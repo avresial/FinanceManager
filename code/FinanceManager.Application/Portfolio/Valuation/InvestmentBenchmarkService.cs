@@ -44,10 +44,16 @@ internal class InvestmentBenchmarkService(
         if (inputs.OpeningPositions.Count == 0 && inputs.InWindowTrades.Count == 0)
             return new Dictionary<DateTime, decimal>();
 
-        var raw = assetListingId is long listingId
-            ? await priceProvider.GetPricePerUnitSeriesAsync(listingId, targetCurrency, start, end, ct)
-            : await inflationIndexProvider.GetIndexSeriesAsync(start, end, ct);
-        var index = ToDailySeries(raw, startDate, endDate);
+        var index = assetListingId is long listingId
+            ? ToDailySeries(
+                await priceProvider.GetPricePerUnitSeriesAsync(listingId, targetCurrency, start, end, ct),
+                startDate,
+                endDate)
+            : ToDailySeries(
+                ContinueAtYearlyPace(await inflationIndexProvider.GetIndexSeriesAsync(start, end, ct), endDate),
+                startDate,
+                endDate,
+                interpolate: true);
         if (index.Count == 0) return new Dictionary<DateTime, decimal>();
 
         var relevantListingIds = inputs.OpeningPositions
@@ -75,13 +81,16 @@ internal class InvestmentBenchmarkService(
     }
 
     // Both the benchmark index and instrument prices are published on their own calendars — monthly
-    // for inflation, trading days for a listing — so carry the latest published level forward across
-    // the gaps. Days before the first published point take that first level, which keeps a range that
-    // opens on a weekend or ahead of the first print from dropping its opening value.
+    // for inflation, trading days for a listing. A listing has no price between trading days, so its
+    // latest level is carried forward across the gaps. Inflation accrues continuously and is only
+    // measured monthly, so its gaps are interpolated linearly. Days after the last point keep its level.
+    // Days before the first point take that first level, which keeps a range that opens on a weekend or
+    // ahead of the first print from dropping its opening value.
     private static Dictionary<DateTime, decimal> ToDailySeries(
         IReadOnlyDictionary<DateTime, decimal> raw,
         DateTime startDate,
-        DateTime endDate)
+        DateTime endDate,
+        bool interpolate = false)
     {
         var result = new Dictionary<DateTime, decimal>();
         var published = raw
@@ -97,11 +106,39 @@ internal class InvestmentBenchmarkService(
         {
             while (next < published.Count && published[next].Date <= date)
                 level = published[next++].Value;
-            result[date] = level;
+
+            result[date] = interpolate && next > 0 && next < published.Count
+                ? Interpolate(published[next - 1], published[next], date)
+                : level;
         }
 
         return result;
     }
+
+    // Inflation is published weeks after its month ends, and prices do not stand still until then. The
+    // average pace of the last twelve months estimates the missing days; a full year evens out the
+    // seasonal swings of single months, so without one the last level stands. The estimate gives way to
+    // the real level once it is published.
+    private static IReadOnlyDictionary<DateTime, decimal> ContinueAtYearlyPace(
+        IReadOnlyDictionary<DateTime, decimal> published,
+        DateTime endDate)
+    {
+        if (published.Count == 0) return published;
+
+        var last = published.MaxBy(x => x.Key);
+        var yearEarlier = last.Key.AddYears(-1);
+        if (last.Key >= endDate || !published.TryGetValue(yearEarlier, out var levelYearEarlier)) return published;
+
+        var estimate = last.Value
+            + (last.Value - levelYearEarlier) * (endDate - last.Key).Days / (last.Key - yearEarlier).Days;
+        return new Dictionary<DateTime, decimal>(published) { [endDate] = estimate };
+    }
+
+    private static decimal Interpolate(
+        (DateTime Date, decimal Value) from,
+        (DateTime Date, decimal Value) to,
+        DateTime date) =>
+        from.Value + (to.Value - from.Value) * (date - from.Date).Days / (to.Date - from.Date).Days;
 
     // Fold the owner's cash flows into benchmark units: seed with whatever the owner already held
     // when the range opened, then buy or sell units as trades move money in and out.
