@@ -68,21 +68,22 @@ public class DashboardCardsSnapshotStoreTests
     [Fact]
     public async Task RecurringTransactions_RejectsAnotherUsersSnapshot()
     {
-        const string key = "recurring-transactions:v2:1";
+        const string key = "recurring-transactions:v3:1:PLN";
         _snapshots.Setup(x => x.GetAsync<RecurringTransactionsSnapshot>(key))
             .ReturnsAsync(new RecurringTransactionsSnapshot
             {
                 UserId = 2,
-                Data = [new("Other", 10m)],
-                TotalMonthlySpend = 10m
+                Currency = "PLN",
+                Data = [new("Other", 10m)]
             });
         var painted = false;
 
         var result = await CreateStore().RefreshRecurringTransactionsAsync(
             1,
+            "PLN",
             new RefreshVersionGate(),
             null,
-            () => Task.FromResult<RecurringTransactionsCardModel?>(new([new("Mine", 20m)], 20m)),
+            () => Task.FromResult<List<RecurringTransactionResult>?>([new("Mine", 20m)]),
             _ =>
             {
                 painted = true;
@@ -92,23 +93,24 @@ public class DashboardCardsSnapshotStoreTests
         Assert.False(painted);
         Assert.False(result.SnapshotPainted);
         _snapshots.Verify(x => x.SetAsync(key, It.Is<RecurringTransactionsSnapshot>(
-            s => s.UserId == 1 && s.TotalMonthlySpend == 20m)), Times.Once);
+            s => s.UserId == 1 && s.Currency == "PLN" && s.Data.Single().Name == "Mine")), Times.Once);
     }
 
     [Fact]
     public async Task RecurringTransactions_FailedRefresh_KeepsPaintedModel()
     {
-        const string key = "recurring-transactions:v2:1";
+        const string key = "recurring-transactions:v3:1:PLN";
         _snapshots.Setup(x => x.GetAsync<RecurringTransactionsSnapshot>(key))
             .ReturnsAsync(new RecurringTransactionsSnapshot
             {
                 UserId = 1,
-                Data = [new("Stored", 10m)],
-                TotalMonthlySpend = 10m
+                Currency = "PLN",
+                Data = [new("Stored", 10m)]
             });
 
         var result = await CreateStore().RefreshRecurringTransactionsAsync(
             1,
+            "PLN",
             new RefreshVersionGate(),
             null,
             () => throw new HttpRequestException());
@@ -116,7 +118,7 @@ public class DashboardCardsSnapshotStoreTests
         Assert.Equal(SnapshotRefreshOutcome.Failed, result.Outcome);
         Assert.True(result.SnapshotPainted);
         Assert.False(result.IsBlockingFailure);
-        Assert.Equal("Stored", result.Model!.Data.Single().Name);
+        Assert.Equal("Stored", result.Model!.Single().Name);
     }
 
     [Fact]

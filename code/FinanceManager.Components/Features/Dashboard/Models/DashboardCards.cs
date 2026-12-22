@@ -37,7 +37,7 @@ public static class DashboardCards
         new(Expenses, "Expense distribution"),
         new(Insights, "Insights"),
         new(FinancialAlerts, "Alerts"),
-        new(RecurringTransactions, "Recurring transactions"),
+        new(RecurringTransactions, "Subscriptions"),
         new(TransactionLog, "Transaction log"),
         new(CashFlowForecast, "Cash flow forecast"),
     ];

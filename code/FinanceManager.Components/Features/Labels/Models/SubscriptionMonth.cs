@@ -32,16 +32,24 @@ public sealed record SubscriptionMonth(CalendarMonth Month, DateOnly Today, IRea
             payments.AddRange(subscription.Charges
                 .Select(charge => new SubscriptionPayment(subscription, DateOnly.FromDateTime(charge.Date), charge.Amount, IsCharged: true))
                 .Where(payment => CalendarMonth.Of(payment.Date) == month));
-            payments.AddRange(ExpectedDates(subscription, month, today)
+            // Past days hold recorded charges only, so an expected payment never lands before today.
+            var start = month.FirstDay > today ? month.FirstDay : today;
+            payments.AddRange(ExpectedDates(subscription, start)
+                .TakeWhile(date => date < month.AddMonths(1).FirstDay)
                 .Select(date => new SubscriptionPayment(subscription, date, subscription.LastAmount, IsCharged: false)));
         }
 
-        return new(month, today, payments
-            .OrderBy(x => x.Date)
-            .ThenByDescending(x => x.Amount)
-            .ThenBy(x => x.Subscription.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList());
+        return new(month, today, InOrder(payments));
     }
+
+    /// <summary>
+    /// The first payment each subscription still expects, today included, however far away it is. A subscription without
+    /// one, such as a cancelled one, is left out.
+    /// </summary>
+    public static IReadOnlyList<SubscriptionPayment> NextPayments(IEnumerable<RecurringTransactionResult> subscriptions, DateOnly today) =>
+        InOrder(subscriptions.SelectMany(subscription => ExpectedDates(subscription, today)
+            .Take(1)
+            .Select(date => new SubscriptionPayment(subscription, date, subscription.LastAmount, IsCharged: false))));
 
     /// <summary>The month of the oldest recorded charge, which is as far back as the calendar goes; the current month without any.</summary>
     public static CalendarMonth Earliest(IEnumerable<RecurringTransactionResult> subscriptions, DateOnly today)
@@ -54,7 +62,15 @@ public sealed record SubscriptionMonth(CalendarMonth Month, DateOnly Today, IRea
         return CalendarMonth.Of(oldest);
     }
 
-    private static IEnumerable<DateOnly> ExpectedDates(RecurringTransactionResult subscription, CalendarMonth month, DateOnly today)
+    private static List<SubscriptionPayment> InOrder(IEnumerable<SubscriptionPayment> payments) =>
+        payments
+            .OrderBy(x => x.Date)
+            .ThenByDescending(x => x.Amount)
+            .ThenBy(x => x.Subscription.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    /// <summary>The expected dates from <paramref name="start"/> on. The sequence has no end; callers take what they need.</summary>
+    private static IEnumerable<DateOnly> ExpectedDates(RecurringTransactionResult subscription, DateOnly start)
     {
         var last = subscription.LastChargeDate;
         if (subscription.IsCancelled || last == default) yield break;
@@ -63,12 +79,9 @@ public sealed record SubscriptionMonth(CalendarMonth Month, DateOnly Today, IRea
 
         // Counted from the last charge, not from the server's next date: that one is always after today, so it skips a payment
         // due today, and it may already be cut to a shorter month (31 Jan, 28 Feb, 31 Mar).
-        var start = month.FirstDay > today ? month.FirstDay : today;
-        var end = month.AddMonths(1).FirstDay;
         for (var period = 1; ; period++)
         {
             var date = DateOnly.FromDateTime(subscription.Cadence.Advance(last, period));
-            if (date >= end) yield break;
             if (date >= start) yield return date;
         }
     }

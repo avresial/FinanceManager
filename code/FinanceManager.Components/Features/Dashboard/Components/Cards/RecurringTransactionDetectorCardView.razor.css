@@ -1,0 +1,5 @@
+/* The page's total, sized so that four payments fit under it. */
+.fm-subscriptions-card-total {
+    --fm-subtotal-size: 2.125rem;
+    --fm-subtotal-padding: 4px 16px 12px;
+}
