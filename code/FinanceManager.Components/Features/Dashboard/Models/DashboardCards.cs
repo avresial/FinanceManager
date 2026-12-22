@@ -1,12 +1,12 @@
 namespace FinanceManager.Components.Features.Dashboard.Models;
 
-/// <summary>Stable identifier and display title for a dashboard card the user can show or hide.</summary>
+/// <summary>Stable identifier and heading of a dashboard card the user can hide or move.</summary>
 public sealed record DashboardCardDescriptor(string Id, string Title);
 
 /// <summary>
-/// Registry of the dashboard cards that participate in show/hide customization.
-/// The <see cref="Id"/> values are persisted in the user's visibility preferences,
-/// so they must stay stable; renaming a card's title is safe, changing its id is not.
+/// Registry of the dashboard cards the user can arrange. The ids are persisted in the user's
+/// preferences, so they must stay stable. Titles match the headings the cards show, because
+/// arrange mode shows a card by its title alone.
 /// </summary>
 public static class DashboardCards
 {
@@ -24,18 +24,18 @@ public static class DashboardCards
     public const string TransactionLog = "transaction-log";
     public const string CashFlowForecast = "cash-flow-forecast";
 
-    /// <summary>All customizable cards in the order they appear on the dashboard.</summary>
+    /// <summary>All customizable cards. Their default order is the one the Dashboard page lists them in.</summary>
     public static readonly IReadOnlyList<DashboardCardDescriptor> All =
     [
-        new(NetWorth, "Net worth"),
+        new(NetWorth, "Net worth over time"),
         new(NetCashFlow, "Net cash flow"),
         new(SavingsRate, "Savings rate"),
         new(ClosingBalance, "Closing balance"),
-        new(Liabilities, "Liabilities"),
-        new(Labels, "Financial labels"),
-        new(Assets, "Assets"),
-        new(Expenses, "Expenses"),
-        new(Insights, "Financial insights"),
+        new(Liabilities, "Liabilities distribution"),
+        new(Labels, "Money by label"),
+        new(Assets, "Assets distribution"),
+        new(Expenses, "Expense distribution"),
+        new(Insights, "Insights"),
         new(FinancialAlerts, "Alerts"),
         new(RecurringTransactions, "Recurring transactions"),
         new(TransactionLog, "Transaction log"),

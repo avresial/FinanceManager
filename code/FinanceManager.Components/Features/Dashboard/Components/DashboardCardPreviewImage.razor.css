@@ -1,0 +1,47 @@
+.card-preview {
+    flex: 0 1 26%;
+    min-width: 0;
+    max-width: 140px;
+    height: 34px;
+    opacity: 0.7;
+}
+
+.accent {
+    stroke: var(--mud-palette-primary);
+}
+
+.second {
+    stroke: var(--mud-palette-info);
+}
+
+.third {
+    stroke: var(--mud-palette-success);
+}
+
+.track {
+    stroke: var(--mud-palette-action-disabled);
+}
+
+.line {
+    fill: none;
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+}
+
+.ring {
+    fill: none;
+    stroke-width: 9;
+}
+
+.fill {
+    fill: var(--mud-palette-primary);
+    opacity: 0.15;
+}
+
+.strong {
+    fill: var(--mud-palette-primary);
+}
+
+.quiet {
+    fill: var(--mud-palette-action-disabled);
+}

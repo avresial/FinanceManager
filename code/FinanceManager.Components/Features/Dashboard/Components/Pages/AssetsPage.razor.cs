@@ -9,17 +9,17 @@ public partial class AssetsPage : ComponentBase
 {
     private static readonly DashboardGridCard[] _cards =
     [
-        new("assets-history", "Assets value over time", new(12, 12)),
-        new("assets-distribution", "Assets distribution", new(4, 6)),
-        new("investments-value", "Investments value", new(6, 8)),
-        new("holdings", "Holdings", new(6, 6)),
-        new("dividends", "Dividend income", new(6, 6)),
-        new("portfolio-return", "Portfolio return", new(6, 12)),
-        new("return-attribution", "Return attribution", new(4, 6)),
-        new("investment-paycheck", "Investment paycheck", new(4, 6)),
-        new("investment-rate", "Investment rate", new(4, 6)),
-        new("diversification", "Diversification", new(6, 6)),
-        new("fee-drag", "ETF fee drag", new(6, 6)),
+        new("assets-history", "Assets value over time", new(12, 12), DashboardCardPreview.Area),
+        new("assets-distribution", "Assets distribution", new(4, 6), DashboardCardPreview.Donut),
+        new("investments-value", "Investments value", new(6, 8), DashboardCardPreview.Lines),
+        new("holdings", "Holdings", new(6, 6), DashboardCardPreview.List),
+        new("dividends", "Dividend income", new(6, 6), DashboardCardPreview.List),
+        new("portfolio-return", "Portfolio return", new(6, 12), DashboardCardPreview.Figures),
+        new("return-attribution", "Return attribution", new(4, 6), DashboardCardPreview.Bars),
+        new("investment-paycheck", "Investment paycheck", new(4, 6), DashboardCardPreview.Figures),
+        new("investment-rate", "Investment rate", new(4, 6), DashboardCardPreview.Bars),
+        new("diversification", "Asset diversification", new(6, 6), DashboardCardPreview.Gauge),
+        new("fee-drag", "ETF fee drag", new(6, 6), DashboardCardPreview.Bars),
     ];
     // Cards that reload when the selected range changes and report it through RefreshingChanged.
     private static readonly string[] _rangeDependentCards = ["assets-history", "assets-distribution", "portfolio-return", "return-attribution", "investments-value", "holdings"];
