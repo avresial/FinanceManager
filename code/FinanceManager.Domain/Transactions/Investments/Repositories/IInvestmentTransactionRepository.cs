@@ -123,7 +123,13 @@ public interface IInvestmentTransactionRepository
 
     public sealed record UserValuationInputs(
         IReadOnlyList<UserValuationOpeningPosition> OpeningPositions,
-        IReadOnlyList<UserValuationTradeInput> InWindowTrades);
+        IReadOnlyList<UserValuationTradeInput> InWindowTrades)
+    {
+        /// <summary>The same inputs with only the given listings.</summary>
+        public UserValuationInputs For(IReadOnlySet<long> listingIds) => new(
+            [.. OpeningPositions.Where(position => listingIds.Contains(position.AssetListingId))],
+            [.. InWindowTrades.Where(trade => listingIds.Contains(trade.AssetListingId))]);
+    }
 
     public sealed record UserCapitalFlowInput(
         long TransactionId,

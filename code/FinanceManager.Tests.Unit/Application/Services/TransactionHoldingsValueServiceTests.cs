@@ -26,6 +26,9 @@ public class TransactionHoldingsValueServiceTests
     private static readonly AssetAppreciationGroup _usd = new("USD", 1_000m, 1_100m, 1, 0, 0);
     private static readonly AssetAppreciationGroup _eur = new("EUR", 40m, 50m, 1, 0, 0);
 
+    private static readonly AssetListing _cspx = new() { Id = 1, Ticker = "CSPX", TradingCurrency = "USD" };
+    private static readonly AssetListing _vwce = new() { Id = 2, Ticker = "VWCE", TradingCurrency = "EUR" };
+
     private readonly Mock<IAssetAppreciationService> _appreciation = new();
     private readonly Mock<IInvestmentValuationService> _valuation = new();
     private readonly Mock<IInvestmentCapitalSeriesService> _capital = new();
@@ -38,13 +41,13 @@ public class TransactionHoldingsValueServiceTests
     public TransactionHoldingsValueServiceTests()
     {
         _currencies.Setup(r => r.GetByCode("USD", It.IsAny<CancellationToken>())).ReturnsAsync(new Currency(2, "USD", "$"));
-        HeldInRange(new AssetListing { Id = 1, Ticker = "CSPX", TradingCurrency = "USD" });
+        HeldInRange(_cspx);
         _users.Setup(r => r.GetUser(_owner)).ReturnsAsync(new User { UserId = _owner, Login = "owner", CreationDate = _start });
-        _valuation.Setup(s => s.GetUserValueSeriesAsync(_owner, It.Is<Currency>(c => c.ShortName == "USD"), _start, _end, It.IsAny<CancellationToken>()))
+        _valuation.Setup(s => s.GetUserValueSeriesAsync(_owner, It.IsAny<Currency>(), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, decimal> { [_start] = 0m, [_start.AddDays(1)] = 1_050m, [_start.AddDays(2)] = 1_100m });
-        _capital.Setup(s => s.GetCapitalSeriesAsync(_owner, It.IsAny<Currency>(), _start, _end, It.IsAny<CancellationToken>()))
+        _capital.Setup(s => s.GetCapitalSeriesAsync(_owner, It.IsAny<Currency>(), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, decimal> { [_start] = 0m, [_start.AddDays(1)] = 1_000m });
-        _benchmark.Setup(s => s.GetBenchmarkSeriesAsync(It.IsAny<long?>(), _owner, It.IsAny<Currency>(), _start, _end, It.IsAny<CancellationToken>()))
+        _benchmark.Setup(s => s.GetBenchmarkSeriesAsync(It.IsAny<long?>(), _owner, It.IsAny<Currency>(), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, decimal> { [_start.AddDays(1)] = 1_000m, [_start.AddDays(2)] = 1_010m });
     }
 
@@ -59,8 +62,8 @@ public class TransactionHoldingsValueServiceTests
         Assert.Equal(TransactionHoldingsValueService.DefaultBenchmarkName, result.BenchmarkName);
         Assert.Equal(
             [new HoldingsValuePointDto(_start.AddDays(1), 1_050m, 1_000m, 1_000m), new(_start.AddDays(2), 1_100m, 1_000m, 1_010m)],
-            result.Series);
-        _benchmark.Verify(s => s.GetBenchmarkSeriesAsync(null, _owner, It.Is<Currency>(c => c.Id == 2), _start, _end, It.IsAny<CancellationToken>()));
+            Assert.Single(result.Series).Points);
+        _benchmark.Verify(s => s.GetBenchmarkSeriesAsync(null, _owner, It.Is<Currency>(c => c.Id == 2), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
@@ -73,7 +76,7 @@ public class TransactionHoldingsValueServiceTests
         var result = await ReadAsync([]);
 
         Assert.Equal("VWCE", result.BenchmarkName);
-        _benchmark.Verify(s => s.GetBenchmarkSeriesAsync(9, _owner, It.IsAny<Currency>(), _start, _end, It.IsAny<CancellationToken>()));
+        _benchmark.Verify(s => s.GetBenchmarkSeriesAsync(9, _owner, It.IsAny<Currency>(), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
@@ -85,43 +88,60 @@ public class TransactionHoldingsValueServiceTests
         var result = await ReadAsync([]);
 
         Assert.Equal(TransactionHoldingsValueService.DefaultBenchmarkName, result.BenchmarkName);
-        _benchmark.Verify(s => s.GetBenchmarkSeriesAsync(null, _owner, It.IsAny<Currency>(), _start, _end, It.IsAny<CancellationToken>()));
+        _benchmark.Verify(s => s.GetBenchmarkSeriesAsync(null, _owner, It.IsAny<Currency>(), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
-    public async Task SeveralCurrencies_ListEachGroupWithoutAChart()
+    public async Task SeveralCurrencies_ChartEachFromItsOwnListingsOnly()
     {
         Holding(_eur, _usd);
+        HeldInRange(_cspx, _vwce);
 
         var result = await ReadAsync([]);
 
         Assert.Equal(["EUR", "USD"], result.Groups.Select(g => g.Currency));
-        Assert.Empty(result.Series);
-        Assert.Null(result.BenchmarkName);
-        _valuation.VerifyNoOtherCalls();
+        Assert.Equal(["EUR", "USD"], result.Series.Select(s => s.Currency));
+        VerifyChartedOnly("EUR", 2);
+        VerifyChartedOnly("USD", 1);
     }
 
     [Fact]
-    public async Task OneSelectedCurrencyWithOthersHeld_ListsItWithoutConvertingTheOthers()
+    public async Task OneSelectedCurrencyWithOthersHeld_ChartsOnlyThatCurrency()
     {
         Holding(_eur, _usd);
+        HeldInRange(_cspx, _vwce);
 
         var result = await ReadAsync(["usd"]);
 
         Assert.Equal("USD", Assert.Single(result.Groups).Currency);
-        Assert.Empty(result.Series);
+        Assert.Equal("USD", Assert.Single(result.Series).Currency);
+        VerifyChartedOnly("USD", 1);
         _valuation.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task UnknownDenomination_BlocksTheChartAndStaysVisible()
+    public async Task UnknownDenomination_StaysVisibleAndOutOfTheCharts()
     {
-        Holding(new AssetAppreciationGroup(null, 0m, 0m, 0, 2, 0), _usd);
+        Holding(new AssetAppreciationGroup(null, 0m, 0m, 0, 1, 0), _usd);
+        HeldInRange(_cspx, new AssetListing { Id = 3, Ticker = "ODD", TradingCurrency = null! });
 
         var result = await ReadAsync(["USD"]);
 
         Assert.Equal([null, "USD"], result.Groups.Select(g => g.Currency));
+        Assert.Equal("USD", Assert.Single(result.Series).Currency);
+        VerifyChartedOnly("USD", 1);
+    }
+
+    [Fact]
+    public async Task OpenPositionsWithoutAnyPrice_HaveNoChart()
+    {
+        Holding(new AssetAppreciationGroup("USD", 0m, 0m, 0, 1, 0));
+
+        var result = await ReadAsync([]);
+
+        Assert.Single(result.Groups);
         Assert.Empty(result.Series);
+        _valuation.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -135,20 +155,16 @@ public class TransactionHoldingsValueServiceTests
         Assert.Empty(result.Series);
     }
 
-    [Theory]
-    [InlineData("EUR")]
-    [InlineData(null)]
-    public async Task ListingClosedDuringTheRangeInAnotherOrUnknownCurrency_BlocksTheChart(string? closedCurrency)
+    [Fact]
+    public async Task CurrencySoldOutDuringTheRange_KeepsItsChartAndAnEmptyGroup()
     {
         Holding(_usd);
-        HeldInRange(new AssetListing { Id = 1, Ticker = "CSPX", TradingCurrency = "USD" },
-            new AssetListing { Id = 2, Ticker = "EXSA", TradingCurrency = closedCurrency });
+        HeldInRange(_cspx, _vwce);
 
         var result = await ReadAsync([]);
 
-        Assert.Equal("USD", Assert.Single(result.Groups).Currency);
-        Assert.Empty(result.Series);
-        _valuation.VerifyNoOtherCalls();
+        Assert.Equal(new AssetAppreciationGroupDto("EUR", 0m, 0m, 0, 0, 0), result.Groups[0]);
+        Assert.Equal(["EUR", "USD"], result.Series.Select(s => s.Currency));
     }
 
     [Fact]
@@ -157,7 +173,7 @@ public class TransactionHoldingsValueServiceTests
         var gbp = new AssetAppreciationGroup("GBP", 10m, 12m, 1, 0, 0);
         Holding(gbp);
         HeldInRange(new AssetListing { Id = 1, Ticker = "VUSA", TradingCurrency = "GBX" });
-        _valuation.Setup(s => s.GetUserValueSeriesAsync(_owner, It.IsAny<Currency>(), _start, _end, It.IsAny<CancellationToken>()))
+        _valuation.Setup(s => s.GetUserValueSeriesAsync(_owner, It.IsAny<Currency>(), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, decimal> { [_start] = 12m });
 
         var result = await ReadAsync([]);
@@ -176,14 +192,25 @@ public class TransactionHoldingsValueServiceTests
 
         // The mocks answer only for the cutoff, so a read past it would leave the groups or the series empty.
         Assert.Single(result.Groups);
-        Assert.Equal(new HoldingsValuePointDto(_end.AddDays(30).Date, 1_100m, 1_000m, 1_010m), result.Series[^1]);
-        _valuation.Verify(s => s.GetUserValueSeriesAsync(_owner, It.IsAny<Currency>(), _start, _end, It.IsAny<CancellationToken>()));
+        Assert.Equal(new HoldingsValuePointDto(_end.AddDays(30).Date, 1_100m, 1_000m, 1_010m), Assert.Single(result.Series).Points[^1]);
+        _valuation.Verify(s => s.GetUserValueSeriesAsync(_owner, It.IsAny<Currency>(), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
     public async Task CashKind_IsRejected() =>
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => CreateService().GetAsync(_owner, TransactionKind.Cash,
             new TransactionLogQuery(_start, _end), CancellationToken.None));
+
+    // Value, capital and benchmark must all be read for the currency's own listing, or the lines would not be comparable.
+    private void VerifyChartedOnly(string currency, long listingId)
+    {
+        _valuation.Verify(s => s.GetUserValueSeriesAsync(_owner, It.Is<Currency>(c => c.ShortName == currency), _start, _end,
+            It.Is<IReadOnlySet<long>>(ids => ids.SetEquals(new[] { listingId })), It.IsAny<CancellationToken>()), Times.Once);
+        _capital.Verify(s => s.GetCapitalSeriesAsync(_owner, It.Is<Currency>(c => c.ShortName == currency), _start, _end,
+            It.Is<IReadOnlySet<long>>(ids => ids.SetEquals(new[] { listingId })), It.IsAny<CancellationToken>()), Times.Once);
+        _benchmark.Verify(s => s.GetBenchmarkSeriesAsync(It.IsAny<long?>(), _owner, It.Is<Currency>(c => c.ShortName == currency), _start, _end,
+            It.Is<IReadOnlySet<long>>(ids => ids.SetEquals(new[] { listingId })), It.IsAny<CancellationToken>()), Times.Once);
+    }
 
     private void Holding(params AssetAppreciationGroup[] groups) =>
         _appreciation.Setup(s => s.GetByCurrencyAsync(_owner, TransactionKind.Investment, _end, It.Is<IReadOnlySet<string>>(set => set.Count == 0), It.IsAny<CancellationToken>()))

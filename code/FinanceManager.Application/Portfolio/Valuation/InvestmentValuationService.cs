@@ -118,16 +118,21 @@ internal class InvestmentValuationService(
         CancellationToken ct = default)
         => (await GetUserValuationSeriesAsync(userId, targetCurrency, start, end, ct)).ToDictionary(p => p.Key, p => p.Value.Value);
 
+    public async Task<IReadOnlyDictionary<DateTime, decimal>> GetUserValueSeriesAsync(
+        int userId, Currency targetCurrency, DateTime start, DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct) =>
+        (await GetSeriesAsync(userId, targetCurrency, start, end, useBalanceRates: false, null, listingIds, ct)).ToDictionary(p => p.Key, p => p.Value.Value);
+
     public Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserValuationSeriesAsync(
         int userId, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default) =>
-        GetSeriesAsync(userId, targetCurrency, start, end, useBalanceRates: false, null, ct);
+        GetSeriesAsync(userId, targetCurrency, start, end, useBalanceRates: false, null, listingIds: null, ct);
 
     public Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserBalanceSeriesAsync(
         int userId, Currency targetCurrency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken ct = default) =>
-        GetSeriesAsync(userId, targetCurrency, start, end, useBalanceRates: true, skippedCurrencies, ct);
+        GetSeriesAsync(userId, targetCurrency, start, end, useBalanceRates: true, skippedCurrencies, listingIds: null, ct);
 
     private async Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetSeriesAsync(
-        int userId, Currency targetCurrency, DateTime start, DateTime end, bool useBalanceRates, ISet<string>? skippedCurrencies, CancellationToken ct)
+        int userId, Currency targetCurrency, DateTime start, DateTime end, bool useBalanceRates, ISet<string>? skippedCurrencies,
+        IReadOnlySet<long>? listingIds, CancellationToken ct)
     {
         if (start == default || end == default || end < start) return new Dictionary<DateTime, TimeSeriesModel>();
 
@@ -135,6 +140,7 @@ internal class InvestmentValuationService(
         var endDate = end.Date;
         var inputs = await transactionRepository.GetValuationInputsByUser(
             userId, DateOnly.FromDateTime(startDate), DateOnly.FromDateTime(endDate), ct);
+        if (listingIds is not null) inputs = inputs.For(listingIds);
         var holdings = inputs.OpeningPositions.Where(p => p.Quantity != 0m).ToDictionary(p => p.AssetListingId, p => p.Quantity);
         var dailyDeltas = inputs.InWindowTrades.GroupBy(t => (t.AssetListingId, Date: t.TradeDate.ToDateTime(TimeOnly.MinValue)))
             .ToDictionary(g => g.Key, g => g.Sum(t => t.SignedQuantity));

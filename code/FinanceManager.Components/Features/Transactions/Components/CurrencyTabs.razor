@@ -1,0 +1,18 @@
+<div class="fm-currency-bar">
+    <div class="fm-currency-tabs" role="tablist" aria-label="@Label">
+        @foreach (var tab in Tabs)
+        {
+            var selected = tab.Currency == Selected;
+            <button @key="tab.Currency" @ref="_buttons[tab.Currency]" type="button" class="fm-currency-tab" role="tab"
+                    id="@TabId(PanelId, tab.Currency)" aria-controls="@PanelId" aria-selected="@(selected ? "true" : "false")"
+                    tabindex="@(selected ? 0 : -1)" @onclick="() => SelectAsync(tab.Currency)" @onkeydown="OnKeyDownAsync">
+                <strong>@tab.Amount</strong>
+                <span class="@ChangeClass(tab.Change)">@tab.ChangeText</span>
+            </button>
+        }
+    </div>
+    @if (Caption is not null)
+    {
+        <span class="fm-currency-caption">@Caption</span>
+    }
+</div>

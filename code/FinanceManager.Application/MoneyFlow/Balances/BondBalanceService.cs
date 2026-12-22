@@ -37,19 +37,25 @@ internal class BondBalanceService(
             .Select(bucket => new TimeSeriesModel(bucket.Date, bucket.Objects.Last()))
             .ToList();
 
-    /// <summary>The capital at the end of every day of the range, before the time bucketing of <see cref="GetCapital"/>.</summary>
-    internal async Task<IReadOnlyDictionary<DateTime, decimal>> GetDailyCapital(int userId, Currency currency, DateTime start, DateTime end)
+    /// <summary>
+    /// The capital at the end of every day of the range, before the time bucketing of <see cref="GetCapital"/>, of the given bond
+    /// definitions or of all of them.
+    /// </summary>
+    internal async Task<IReadOnlyDictionary<DateTime, decimal>> GetDailyCapital(int userId, Currency currency, DateTime start, DateTime end,
+        IReadOnlySet<int>? bondDetailsIds = null)
     {
         if (end > DateTime.UtcNow) end = DateTime.UtcNow;
         if (start == default || end == default || end.Date < start.Date) return new Dictionary<DateTime, decimal>();
-        return await GetOwnerCapital(userId, currency, start, end);
+        return await GetOwnerCapital(userId, currency, start, end, bondDetailsIds);
     }
 
     // Capital is what the user put in: the units already held before the range count on its first day, then each entry's unit movement.
     // Interest changes the pooled value through bond pricing and never changes contributed capital.
-    private async Task<Dictionary<DateTime, decimal>> GetOwnerCapital(int userId, Currency currency, DateTime start, DateTime end)
+    private async Task<Dictionary<DateTime, decimal>> GetOwnerCapital(int userId, Currency currency, DateTime start, DateTime end,
+        IReadOnlySet<int>? bondDetailsIds)
     {
         var range = await bondTransactionReader.GetValueRange(userId, start, end);
+        if (bondDetailsIds is not null) range = range.For(bondDetailsIds);
         // A bond bought and fully sold before the range has a zero-unit opening: it neither needs its definition nor contributes capital.
         var opening = range.Opening.Where(p => p.Value != 0m).ToList();
         var bondDetails = await bondDashboardContext.LoadReferencedDetailsAsync(

@@ -151,8 +151,8 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     }
 
     /// <summary>
-    /// The value hero for exactly one kind, Bond or Investment: open positions per visible currency natively, plus a value series with
-    /// capital (and the user's benchmark for investments) when every open position is in one visible currency.
+    /// The value hero for exactly one kind, Bond or Investment: the positions held in the range per visible currency natively,
+    /// each currency with its own value series with capital (and the user's benchmark for investments).
     /// </summary>
     [HttpGet("HoldingsValue/{userId:int}")]
     [ProducesResponseType<TransactionHoldingsValueDto>(StatusCodes.Status200OK)]

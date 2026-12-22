@@ -14,6 +14,26 @@
     margin-bottom: 12px;
 }
 
+.fm-tx-holdings-kinds {
+    display: flex;
+    margin-left: -6px;
+    color: var(--mud-palette-text-secondary);
+}
+
+.fm-tx-holdings-kinds ::deep .fm-tx-holdings-kind {
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: 8px;
+    color: inherit;
+    text-transform: none;
+    font-weight: 600;
+}
+
+.fm-tx-holdings-kinds ::deep [aria-pressed="true"] {
+    background: var(--fm-tx-accent-tint);
+    color: var(--fm-tx-accent-text);
+}
+
 .fm-tx-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

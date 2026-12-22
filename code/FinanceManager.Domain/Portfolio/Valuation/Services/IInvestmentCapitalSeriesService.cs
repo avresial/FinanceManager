@@ -32,4 +32,8 @@ public interface IInvestmentCapitalSeriesService
         DateTime start,
         DateTime end,
         CancellationToken ct = default);
+
+    /// <summary>Same as the overload above, for the given listings only.</summary>
+    Task<IReadOnlyDictionary<DateTime, decimal>> GetCapitalSeriesAsync(int userId, Currency targetCurrency, DateTime start, DateTime end,
+        IReadOnlySet<long> listingIds, CancellationToken ct);
 }

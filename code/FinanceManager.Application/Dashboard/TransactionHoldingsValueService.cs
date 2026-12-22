@@ -17,8 +17,8 @@ namespace FinanceManager.Application.Dashboard;
 
 /// <summary>
 /// The Transactions page value hero for one asset kind. Open positions come per currency from the Asset appreciation read, natively.
-/// The chart reuses the Portfolio value, capital and benchmark series, which pool every position in one target currency. It is built
-/// only when every position of the kind held at any time in the range is in that one visible currency, so no position is converted.
+/// The charts reuse the Portfolio value, capital and benchmark series. Those pool positions in one target currency, so each currency gets
+/// its own series over only the positions denominated in it, and no position is converted.
 /// </summary>
 public sealed class TransactionHoldingsValueService(
     IAssetAppreciationService appreciation,
@@ -44,73 +44,108 @@ public sealed class TransactionHoldingsValueService(
 
         var start = TransactionLogQuery.AsUtc(query.Start);
         var requestedEnd = TransactionLogQuery.AsUtc(query.End);
-        // Every read stops at the same cutoff as the headline, so future-dated trades count nowhere; the chart still runs to
-        // the requested end by carrying its last point.
+        // Every read stops at the same cutoff as the headline, so future-dated trades count nowhere; the charts still run to
+        // the requested end by carrying their last point.
         var end = DashboardReadCutoff.Clamp(requestedEnd, DateTime.UtcNow);
-        // Read every currency once: the chart needs to know whether positions outside the selection exist.
-        var all = await appreciation.GetByCurrencyAsync(userId, kind, end, new HashSet<string>(), ct);
         var selected = (query.Currencies ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var visible = all.Where(group => group.Currency is null || selected.Count == 0 || selected.Contains(group.Currency)).ToList();
-        var groups = visible.Select(ToDto).ToList();
+        bool IsVisible(string? currency) => currency is null || selected.Count == 0 || selected.Contains(currency);
 
-        if (all is not [{ Currency: string code }] || visible.Count != 1)
-            return new(groups, [], null);
-
-        // Positions closed during the range still feed the pooled series, so they must share the currency too.
-        var heldInRange = kind == TransactionKind.Bond
-            ? await GetBondCurrenciesAsync(userId, start, end, ct)
-            : await GetInvestmentCurrenciesAsync(userId, start, end, ct);
-        if (heldInRange.Any(held => !string.Equals(held, code, StringComparison.OrdinalIgnoreCase)))
-            return new(groups, [], null);
-
-        var currency = await currencies.GetByCode(code, ct) ?? new Currency(0, code, code);
+        var open = await appreciation.GetByCurrencyAsync(userId, kind, end, new HashSet<string>(), ct);
+        var groups = open.Where(group => IsVisible(group.Currency)).Select(ToDto).ToList();
         return kind == TransactionKind.Bond
-            ? new(groups, await GetBondSeriesAsync(userId, currency, start, end, requestedEnd), null)
-            : await GetInvestmentAsync(groups, userId, currency, start, end, requestedEnd, ct);
-    }
-
-    // A null entry stands for a position whose denomination is unknown.
-    private async Task<IReadOnlyCollection<string?>> GetBondCurrenciesAsync(int userId, DateTime start, DateTime end, CancellationToken ct)
-    {
-        var range = await bondReader.GetValueRange(userId, start, end, ct);
-        var ids = range.Opening.Where(p => p.Value != 0m).Select(p => p.PartitionId).Concat(range.Points.Select(p => p.PartitionId)).Distinct().ToList();
-        var details = await bondContext.LoadReferencedDetailsAsync(ids, ct);
-        return [.. ids.Select(id => CurrencyCode(details.GetValueOrDefault(id)?.Currency?.ShortName)).Distinct()];
-    }
-
-    private async Task<IReadOnlyCollection<string?>> GetInvestmentCurrenciesAsync(int userId, DateTime start, DateTime end, CancellationToken ct)
-    {
-        var inputs = await trades.GetValuationInputsByUser(userId, DateOnly.FromDateTime(start), DateOnly.FromDateTime(end), ct);
-        var ids = inputs.OpeningPositions.Select(p => p.AssetListingId).Concat(inputs.InWindowTrades.Select(t => t.AssetListingId)).Distinct().ToList();
-        if (ids.Count == 0) return [];
-
-        var byId = (await listings.GetByIds(ids, ct)).ToDictionary(listing => listing.Id, listing => ListingCurrencyCode(listing.TradingCurrency));
-        return [.. ids.Select(id => byId.GetValueOrDefault(id)).Distinct()];
+            ? await GetBondsAsync(groups, IsVisible, userId, start, end, requestedEnd, ct)
+            : await GetInvestmentsAsync(groups, IsVisible, userId, start, end, requestedEnd, ct);
     }
 
     // Daily series: the time-bucketed balance services date each bucket at its start but give it the bucket's last value.
-    private async Task<List<HoldingsValuePointDto>> GetBondSeriesAsync(int userId, Currency currency, DateTime start, DateTime end,
-        DateTime chartEnd)
-    {
-        // Both bond services are registered only as members of the typed collections that the aggregate services sum.
-        var value = await assets.OfType<AssetsServiceBond>().Single().GetAssetsTimeSeries(userId, currency, start, end);
-        var invested = await balances.OfType<BondBalanceService>().Single().GetDailyCapital(userId, currency, start, end);
-        return HoldingsValueTimeline.Build(ToSeries(value), invested, null, chartEnd);
-    }
-
-    private async Task<TransactionHoldingsValueDto> GetInvestmentAsync(List<AssetAppreciationGroupDto> groups, int userId, Currency currency,
+    private async Task<TransactionHoldingsValueDto> GetBondsAsync(List<AssetAppreciationGroupDto> groups, Func<string?, bool> isVisible, int userId,
         DateTime start, DateTime end, DateTime chartEnd, CancellationToken ct)
     {
-        var listingId = (await users.GetUser(userId))?.PreferredBenchmarkListingId;
-        var name = listingId is long id ? (await listings.Get(id, ct))?.Ticker : null;
-        // An unknown listing falls back to the default benchmark, so the name follows it.
-        if (name is null) listingId = null;
+        // Both bond services are registered only as members of the typed collections that the aggregate services sum.
+        var valueService = assets.OfType<AssetsServiceBond>().Single();
+        var capitalService = balances.OfType<BondBalanceService>().Single();
+        var held = (await GetBondsByCurrencyAsync(userId, start, end, ct)).Where(bonds => isVisible(bonds.Key)).ToList();
 
-        var value = await valuation.GetUserValueSeriesAsync(userId, currency, start, end, ct);
-        var invested = await capital.GetCapitalSeriesAsync(userId, currency, start, end, ct);
-        var shadow = await benchmark.GetBenchmarkSeriesAsync(listingId, userId, currency, start, end, ct);
-        return new(groups, HoldingsValueTimeline.Build(value, invested, shadow, chartEnd), name ?? DefaultBenchmarkName);
+        List<HoldingsValueSeriesDto> series = [];
+        foreach (var bonds in held.Where(bonds => CanChart(groups, bonds.Key)))
+        {
+            var ids = bonds.ToHashSet();
+            var value = await valueService.GetDailyValue(userId, start, end, ids);
+            var invested = await capitalService.GetDailyCapital(userId, await GetCurrencyAsync(bonds.Key, ct), start, end, ids);
+            AddSeries(series, bonds.Key, HoldingsValueTimeline.Build(ToSeries(value), invested, null, chartEnd));
+        }
+        return new(WithClosedCurrencies(groups, held.Select(bonds => bonds.Key)), series, null);
     }
+
+    private async Task<TransactionHoldingsValueDto> GetInvestmentsAsync(List<AssetAppreciationGroupDto> groups, Func<string?, bool> isVisible, int userId,
+        DateTime start, DateTime end, DateTime chartEnd, CancellationToken ct)
+    {
+        var held = (await GetListingsByCurrencyAsync(userId, start, end, ct)).Where(listing => isVisible(listing.Key)).ToList();
+        var charted = held.Where(listing => CanChart(groups, listing.Key)).ToList();
+        if (charted.Count == 0) return new(WithClosedCurrencies(groups, held.Select(listing => listing.Key)), [], null);
+
+        var benchmarkId = (await users.GetUser(userId))?.PreferredBenchmarkListingId;
+        var name = benchmarkId is long id ? (await listings.Get(id, ct))?.Ticker : null;
+        // An unknown listing falls back to the default benchmark, so the name follows it.
+        if (name is null) benchmarkId = null;
+
+        List<HoldingsValueSeriesDto> series = [];
+        foreach (var listing in charted)
+        {
+            var ids = listing.ToHashSet();
+            var currency = await GetCurrencyAsync(listing.Key, ct);
+            var value = await valuation.GetUserValueSeriesAsync(userId, currency, start, end, ids, ct);
+            var invested = await capital.GetCapitalSeriesAsync(userId, currency, start, end, ids, ct);
+            var shadow = await benchmark.GetBenchmarkSeriesAsync(benchmarkId, userId, currency, start, end, ids, ct);
+            AddSeries(series, listing.Key, HoldingsValueTimeline.Build(value, invested, shadow, chartEnd));
+        }
+        return new(WithClosedCurrencies(groups, held.Select(listing => listing.Key)), series, name ?? DefaultBenchmarkName);
+    }
+
+    // Positions closed during the range count as held. One whose denomination is unknown belongs to no currency and cannot be charted.
+    private async Task<List<IGrouping<string, int>>> GetBondsByCurrencyAsync(int userId, DateTime start, DateTime end, CancellationToken ct)
+    {
+        var range = await bondReader.GetValueRange(userId, start, end, ct);
+        var ids = range.Opening.Where(p => p.Value != 0m).Select(p => p.PartitionId).Concat(range.Points.Select(p => p.PartitionId)).Distinct().ToList();
+        if (ids.Count == 0) return [];
+
+        var details = await bondContext.LoadReferencedDetailsAsync(ids, ct);
+        return GroupByCurrency(ids, id => CurrencyCode(details.GetValueOrDefault(id)?.Currency?.ShortName));
+    }
+
+    private async Task<List<IGrouping<string, long>>> GetListingsByCurrencyAsync(int userId, DateTime start, DateTime end, CancellationToken ct)
+    {
+        var inputs = await trades.GetValuationInputsByUser(userId, DateOnly.FromDateTime(start), DateOnly.FromDateTime(end), ct);
+        var ids = inputs.OpeningPositions.Where(p => p.Quantity != 0m).Select(p => p.AssetListingId)
+            .Concat(inputs.InWindowTrades.Select(t => t.AssetListingId)).Distinct().ToList();
+        if (ids.Count == 0) return [];
+
+        var byId = (await listings.GetByIds(ids, ct)).ToDictionary(listing => listing.Id, listing => ListingCurrencyCode(listing.TradingCurrency));
+        return GroupByCurrency(ids, id => byId.GetValueOrDefault(id));
+    }
+
+    private static List<IGrouping<string, TId>> GroupByCurrency<TId>(IEnumerable<TId> ids, Func<TId, string?> currencyOf) =>
+        [.. ids.Select(id => (Id: id, Currency: currencyOf(id)))
+            .Where(position => position.Currency is not null)
+            .GroupBy(position => position.Currency!, position => position.Id)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)];
+
+    // Open positions without any price have no value to draw; a line at zero would read as a total loss.
+    private static bool CanChart(List<AssetAppreciationGroupDto> groups, string currency) =>
+        groups.FirstOrDefault(group => group.Currency == currency) is not { ValuedPositions: 0, UnavailablePositions: > 0 };
+
+    private static void AddSeries(List<HoldingsValueSeriesDto> series, string currency, List<HoldingsValuePointDto> points)
+    {
+        if (points.Count > 0) series.Add(new(currency, points));
+    }
+
+    private static List<AssetAppreciationGroupDto> WithClosedCurrencies(List<AssetAppreciationGroupDto> groups, IEnumerable<string> held) =>
+        [.. groups.Concat(held.Where(currency => groups.All(group => group.Currency != currency))
+                .Select(currency => new AssetAppreciationGroupDto(currency, 0m, 0m, 0, 0, 0)))
+            .OrderBy(group => group.Currency, StringComparer.Ordinal)];
+
+    private async Task<Currency> GetCurrencyAsync(string code, CancellationToken ct) =>
+        await currencies.GetByCode(code, ct) ?? new Currency(0, code, code);
 
     private static string? CurrencyCode(string? code)
     {

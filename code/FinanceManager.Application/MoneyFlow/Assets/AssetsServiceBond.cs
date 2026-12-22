@@ -25,12 +25,17 @@ public class AssetsServiceBond(
     private const string _bondTypeName = "Bond";
     private const string _bondsGroupName = "Bonds";
 
-    public async Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end)
+    public Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end) =>
+        GetDailyValue(userId, start, end, bondDetailsIds: null);
+
+    /// <summary>The value at the end of every day of the range, in the bonds' own currency, of the given bond definitions or of all of them.</summary>
+    internal async Task<List<TimeSeriesModel>> GetDailyValue(int userId, DateTime start, DateTime end, IReadOnlySet<int>? bondDetailsIds)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
         if (start == new DateTime()) return [];
 
-        var walk = OwnerLedgerWalk.ForBonds(await bondTransactionReader.GetValueRange(userId, start, end));
+        var range = await bondTransactionReader.GetValueRange(userId, start, end);
+        var walk = OwnerLedgerWalk.ForBonds(bondDetailsIds is null ? range : range.For(bondDetailsIds));
         if (walk.IsEmpty) return [];
 
         await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, walk);

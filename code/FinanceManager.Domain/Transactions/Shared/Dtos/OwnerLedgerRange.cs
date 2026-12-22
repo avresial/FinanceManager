@@ -9,4 +9,9 @@ public sealed record OwnerLedgerRange(IReadOnlyList<OwnerLedgerPosition> Opening
     public static OwnerLedgerRange Empty { get; } = new([], []);
 
     public bool IsEmpty => Opening.Count == 0 && Points.Count == 0;
+
+    /// <summary>The same range with only the given partitions.</summary>
+    public OwnerLedgerRange For(IReadOnlySet<int> partitionIds) => new(
+        [.. Opening.Where(position => partitionIds.Contains(position.PartitionId))],
+        [.. Points.Where(point => partitionIds.Contains(point.PartitionId))]);
 }
