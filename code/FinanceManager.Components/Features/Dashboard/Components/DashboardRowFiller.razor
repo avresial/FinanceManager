@@ -1,16 +1,17 @@
 @* Fills the rest of a row whose cards may not stretch across it. The medium and large grid
    layouts can leave different gaps, so each filler shows on its own breakpoint only and
-   nothing renders below the medium breakpoint, where every card is full width. *@
+   nothing renders below the medium breakpoint, where every card is full width. While the page is
+   being arranged the gap is a drop target for the place after the row's last card. *@
 @if (MediumSpan > 0)
 {
     <MudItem xs="12" md="@MediumSpan" Class="d-none d-md-flex d-lg-none">
-        <DashboardCustomizeTile Height="@Height" Page="@Page" OnClick="OnClick" />
+        @Content
     </MudItem>
 }
 @if (LargeSpan > 0)
 {
     <MudItem xs="12" lg="@LargeSpan" Class="d-none d-lg-flex">
-        <DashboardCustomizeTile Height="@Height" Page="@Page" OnClick="OnClick" />
+        @Content
     </MudItem>
 }
 
@@ -20,4 +21,13 @@
     [Parameter, EditorRequired] public required string Height { get; set; }
     [Parameter] public string Page { get; set; } = "dashboard";
     [Parameter] public EventCallback OnClick { get; set; }
+
+    /// <summary>Id of the card the gap follows.</summary>
+    [Parameter] public string? AfterCardId { get; set; }
+
+    [Parameter] public bool IsArranging { get; set; }
+
+    private RenderFragment Content => IsArranging
+        ? @<div class="row-gap" data-arrange-after="@AfterCardId"></div>
+        : @<DashboardCustomizeTile Height="@Height" Page="@Page" OnClick="OnClick" />;
 }
