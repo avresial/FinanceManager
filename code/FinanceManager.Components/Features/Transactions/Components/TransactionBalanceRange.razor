@@ -25,7 +25,15 @@
 <div class="fm-custom-range-picker">
     <MudDateRangePicker Variant="Variant.Outlined" @ref="_picker" DateRange="CustomDateRange"
                         DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture"
-                        DateRangeChanged="OnCustomDateRangeChanged" PickerVariant="PickerVariant.Dialog" />
+                        DateRangeChanged="OnCustomDateRangeChanged" PickerVariant="PickerVariant.Dialog"
+                        AdditionalDateClassesFunc="DayClass" AutoClose="true">
+        @* Always takes its space, so the picker keeps its height when the days arrive. *@
+        <PickerActions>
+            <p class="fm-tx-day-legend @(TransactionDays.Count == 0 ? "fm-tx-day-legend-empty" : null)">
+                @(IsFiltered ? "Days with matching transactions" : "Days with transactions")
+            </p>
+        </PickerActions>
+    </MudDateRangePicker>
 </div>
 
 @code {
@@ -40,6 +48,13 @@
     [Parameter] public DateRange? CustomDateRange { get; set; }
     [Parameter] public EventCallback<DateRange?> CustomDateRangeChanged { get; set; }
 
+    /// <summary>The days the picker marks with a dot.</summary>
+    [Parameter] public IReadOnlySet<DateOnly> TransactionDays { get; set; } = new HashSet<DateOnly>();
+    /// <summary>Whether <see cref="TransactionDays"/> holds only the days matching the page's filters, which the legend then says.</summary>
+    [Parameter] public bool IsFiltered { get; set; }
+    /// <summary>Raised once the picker is open, so its days load only when they are needed.</summary>
+    [Parameter] public EventCallback PickerOpened { get; set; }
+
     private MudDateRangePicker? _picker;
     private bool IsCustomRange => SelectedRange == DateRangeHelper.CustomRangeKey;
 
@@ -53,7 +68,14 @@
         _ => range
     };
 
-    private Task OpenPickerAsync() => _picker?.OpenAsync() ?? Task.CompletedTask;
+    private string DayClass(DateTime day) => TransactionDays.Contains(DateOnly.FromDateTime(day)) ? "fm-tx-day" : string.Empty;
+
+    private async Task OpenPickerAsync()
+    {
+        if (_picker is null) return;
+        await _picker.OpenAsync();
+        await PickerOpened.InvokeAsync();
+    }
 
     private async Task OnCustomDateRangeChanged(DateRange? value)
     {

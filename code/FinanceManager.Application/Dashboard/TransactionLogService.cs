@@ -86,6 +86,25 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         return lines;
     }
 
+    public async Task<List<DateOnly>> GetDays(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        var filter = BuildHistoryQuery(query);
+        if (filter.End < filter.Start) throw new ArgumentException("End precedes start.", nameof(query));
+
+        // The readers share a scoped DbContext, so they run one after another.
+        List<DateOnly> days = [];
+        if (IncludesKind(query, TransactionKind.Cash))
+            days.AddRange(await cash.GetDays(userId, filter, cancellationToken));
+        if (IncludesKind(query, TransactionKind.Bond))
+            days.AddRange(await bonds.GetDays(userId, filter, cancellationToken));
+        if (IncludesKind(query, TransactionKind.Investment))
+            days.AddRange(await investments.GetDaysByUser(userId, filter, cancellationToken));
+        if (IncludesKind(query, TransactionKind.Dividend))
+            days.AddRange(await dividends.GetDays(userId, filter, cancellationToken));
+        return [.. days.Distinct().Order()];
+    }
+
     public async Task<List<string>> GetCurrencies(int userId, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);

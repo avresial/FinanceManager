@@ -24,6 +24,12 @@ public interface ITransactionLogService
     /// </summary>
     Task<List<TransactionRangeChange>> GetRangeChange(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The distinct UTC days, ascending, with at least one transaction in the query's range that matches its filters: the days
+    /// <see cref="GetItemsPage"/> would list rows under. The page size and cursor are ignored.
+    /// </summary>
+    Task<List<DateOnly>> GetDays(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default);
+
     /// <summary>The currencies of the user's own transactions, sorted, for the currency filter options.</summary>
     Task<List<string>> GetCurrencies(int userId, CancellationToken cancellationToken = default);
 

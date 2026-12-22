@@ -133,6 +133,27 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         return Ok(lines.Select(line => new TransactionRangeChangeDto((TransactionKindDto)line.Kind, line.Currency, line.Net, line.Count, line.UnpricedCount)).ToList());
     }
 
+    /// <summary>
+    /// The UTC days, ascending, with at least one transaction in the range for the same filters as <see cref="ItemsPage"/>,
+    /// so a date picker can mark them.
+    /// </summary>
+    [HttpGet("Days/{userId:int}")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<DateOnly>))]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> Days(int userId,
+        [FromQuery] TransactionLogFilterQuery filter,
+        CancellationToken cancellationToken = default)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
+            return Forbid();
+        if (BuildQuery(filter) is not TransactionLogQuery query)
+            return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
+
+        return Ok(await transactionLogService.GetDays(ownerId, query, cancellationToken));
+    }
+
     /// <summary>Cash balances per visible currency at the range end, plus one closing balance series for a single currency.</summary>
     [HttpGet("CashBalance/{userId:int}")]
     [ProducesResponseType<TransactionCashBalanceDto>(StatusCodes.Status200OK)]

@@ -43,6 +43,13 @@ public class TransactionLogHttpClient(HttpClient httpClient)
     internal static string BuildRangeChangeEndpoint(int userId, TransactionLogQuery query) =>
         AppendFilters($"api/TransactionLog/RangeChange/{userId}?start={FormatDate(query.Start)}&end={FormatDate(query.End)}", query);
 
+    /// <summary>
+    /// The UTC days with at least one transaction for the query's range and filters (its page size and cursor are ignored). Throws on a failed request.
+    /// </summary>
+    public async Task<List<DateOnly>> GetDays(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<List<DateOnly>>(
+            AppendFilters($"api/TransactionLog/Days/{userId}?start={FormatDate(query.Start)}&end={FormatDate(query.End)}", query), cancellationToken) ?? [];
+
     public async Task<TransactionCashBalanceDto> GetCashBalance(int userId, DateTime start, DateTime end,
         IReadOnlyList<string> currencies) =>
         await httpClient.GetFromJsonAsync<TransactionCashBalanceDto>(
