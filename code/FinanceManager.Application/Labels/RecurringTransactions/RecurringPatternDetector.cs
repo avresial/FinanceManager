@@ -11,7 +11,12 @@ internal static class RecurringPatternDetector
 {
     private const decimal _minimumMonthlyAverage = 5m;
 
-    public static List<RecurringPattern> Detect(IEnumerable<RecurringEntry> entries, DateTime asOf, bool isIncome)
+    /// <summary>The series with enough evidence to be reported as recurring.</summary>
+    public static List<RecurringPattern> Detect(IEnumerable<RecurringEntry> entries, DateTime asOf, bool isIncome) =>
+        DetectCandidates(entries, asOf, isIncome).Where(x => x.HasEnoughEvidence).ToList();
+
+    /// <summary>Every active series that repeats on a cadence, including those too weak to be reported.</summary>
+    public static List<RecurringPattern> DetectCandidates(IEnumerable<RecurringEntry> entries, DateTime asOf, bool isIncome)
     {
         var allEntries = entries.ToList();
         var groups = Cluster(allEntries)
@@ -21,8 +26,7 @@ internal static class RecurringPatternDetector
 
         return groups
             .Where(group => asOf.Date - group.Occurrences[^1].Date <= RecurringCadenceRules.MaximumAge(group.Cadence))
-            .Where(group => HasEnoughEvidence(group, groups, allEntries))
-            .Select(group => BuildPattern(group, asOf, isIncome))
+            .Select(group => BuildPattern(group, asOf, isIncome, isIncome || HasEnoughEvidence(group, groups, allEntries)))
             .Where(x => x.Result.MonthlyCost >= _minimumMonthlyAverage)
             .ToList();
     }
@@ -69,19 +73,23 @@ internal static class RecurringPatternDetector
             .ToList();
         var dates = occurrences.Select(x => x.Date).ToList();
         if (RecurringCadenceRules.DetectFromDates(dates) is not RecurringCadence cadence) return null;
+        if (occurrences.Count < RecurringCadenceRules.MinimumOccurrences(cadence)) return null;
 
-        var hasSteadyAmount = RecurringAmounts.AreSteady(entries.Select(x => x.Amount).ToList());
-        var minimum = hasSteadyAmount
-            ? RecurringCadenceRules.MinimumOccurrences(cadence)
-            : RecurringCadenceRules.MinimumOccurrencesForVaryingAmounts(cadence);
-        if (occurrences.Count < minimum) return null;
+        // Charges split on one day are steady in total; two equal charges on one day are steady one by one.
+        var hasSteadyAmount = RecurringAmounts.AreSteady(occurrences.Select(x => x.Amount).ToList())
+            || RecurringAmounts.AreSteady(entries.Select(x => x.Amount).ToList());
+        // Fewer varying amounts than this cannot show a schedule.
+        var isOnSchedule = (hasSteadyAmount || occurrences.Count >= RecurringCadenceRules.MinimumOccurrencesForVaryingAmounts(cadence))
+            && RecurringCadenceRules.IsOnSchedule(dates, cadence, hasSteadyAmount);
 
-        return new(entries, occurrences, cadence, hasSteadyAmount, RecurringCadenceRules.IsOnSchedule(dates, cadence));
+        return new(entries, occurrences, cadence, hasSteadyAmount, isOnSchedule);
     }
 
     // A steady amount on schedule is enough on its own. Every other group must make up for what it
     // lacks: it is trusted only when the merchant has few irregular purchases, or, for varying
     // amounts that keep the schedule, when it has repeated twice as often as usually required.
+    // Asked of expenses only: income has no irregular shopping to filter out, and paydays can move by
+    // more than a week around holidays.
     private static bool HasEnoughEvidence(
         RecurringGroup group,
         List<RecurringGroup> groups,
@@ -112,10 +120,10 @@ internal static class RecurringPatternDetector
 
         var dates = purchases.Select(x => x.Date.Date).Distinct().Order().ToList();
         return RecurringCadenceRules.DetectFromDates(dates) == group.Cadence
-            && RecurringCadenceRules.IsOnSchedule(dates, group.Cadence);
+            && RecurringCadenceRules.IsOnSchedule(dates, group.Cadence, hasSteadyAmount: false);
     }
 
-    private static RecurringPattern BuildPattern(RecurringGroup group, DateTime asOf, bool isIncome)
+    private static RecurringPattern BuildPattern(RecurringGroup group, DateTime asOf, bool isIncome, bool hasEnoughEvidence)
     {
         var name = group.Entries[0].Merchant;
         var occurrences = group.Occurrences;
@@ -145,7 +153,8 @@ internal static class RecurringPatternDetector
                 IsIncome = isIncome,
                 Entries = occurrences.SelectMany(x => x.Entries).ToList(),
                 Charges = occurrences.Select(x => new RecurringCharge(x.Date, Math.Round(x.Amount, 2))).ToList()
-            });
+            },
+            hasEnoughEvidence);
     }
 
     private sealed record RecurringGroup(

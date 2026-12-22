@@ -40,6 +40,7 @@ public class RecurringPatternDetectorTests
 
     [Theory]
     [InlineData(RecurringCadence.Weekly, "2026-07-01,2026-07-08,2026-07-16,2026-07-22")]
+    [InlineData(RecurringCadence.Weekly, "2026-07-04,2026-07-11,2026-07-20,2026-07-25")] // Saturday charge moved to Monday.
     [InlineData(RecurringCadence.Monthly, "2026-05-15,2026-06-15,2026-07-15")]
     [InlineData(RecurringCadence.Monthly, "2026-05-02,2026-06-02,2026-07-06")] // Moved over a long weekend.
     [InlineData(RecurringCadence.Monthly, "2026-01-31,2026-02-28,2026-03-31")]
@@ -122,12 +123,19 @@ public class RecurringPatternDetectorTests
         Assert.Single(Detect(Purchases("Example Employer",
             ("2026-03-27", 5_010m), ("2026-04-30", 4_960m), ("2026-05-29", 5_075m), ("2026-06-26", 5_000m)), isIncome: true));
 
-    [Fact]
-    public void Salary_WithFixedAmountAndEarlyDecemberPayday_IsReported() =>
+    [Theory]
+    [InlineData(5_000, 5_000, 5_000)]
+    [InlineData(5_000, 5_010, 5_020)]
+    public void Salary_WithEarlyDecemberPayday_IsReported(int november, int december, int january) =>
         Assert.Single(RecurringPatternDetector.Detect(
-            Purchases("Example Employer", ("2025-11-28", 5_000m), ("2025-12-22", 5_000m), ("2026-01-30", 5_000m)),
+            Purchases("Example Employer", ("2025-11-28", november), ("2025-12-22", december), ("2026-01-30", january)),
             new DateTime(2026, 2, 5),
             isIncome: true));
+
+    [Fact]
+    public void QuarterlyCharge_SplitIntoTwoEntriesPerDay_IsReported() =>
+        Assert.Single(Detect(Purchases("Example Insurance",
+            ("2026-04-10", 49m), ("2026-04-10", 51m), ("2026-07-10", 49m), ("2026-07-10", 51m))));
 
     [Fact]
     public void Subscription_IsReported_AfterItsBillingDayChanged() =>

@@ -325,6 +325,39 @@ public class RecurringTransactionDetectorServiceTests
     }
 
     [Fact]
+    public async Task GetRecurringTransactions_DoesNotTransferLegacyState_WhenMerchantAlsoHasAnUnreportedSeries()
+    {
+        var legacyPatternId = Guid.NewGuid();
+        var account = Account(
+            Entry(1, new DateTime(2026, 5, 4), -20m, "Example Store"),
+            Entry(2, new DateTime(2026, 6, 4), -20m, "Example Store"),
+            Entry(3, new DateTime(2026, 7, 4), -20m, "Example Store"),
+            // Similar amounts 37 and 24 days apart: repeats, but too irregular to be reported.
+            Entry(4, new DateTime(2026, 5, 10), -50m, "Example Store"),
+            Entry(5, new DateTime(2026, 6, 16), -51.20m, "Example Store"),
+            Entry(6, new DateTime(2026, 7, 10), -49.40m, "Example Store"));
+        Setup(account,
+        [
+            new RecurringSubscription
+            {
+                Id = legacyPatternId,
+                UserId = 7,
+                MerchantKey = "examplestore",
+                Name = "Example Store",
+                IsMuted = true
+            }
+        ]);
+
+        var result = Assert.Single(await CreateService().GetRecurringTransactions(
+            7,
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal(20m, result.LastAmount);
+        Assert.NotEqual(legacyPatternId, result.PatternId);
+        Assert.False(result.IsMuted);
+    }
+
+    [Fact]
     public async Task GetRecurringCashFlows_DetectsRecurringIncomeWithPositiveAmount()
     {
         var account = Account(
