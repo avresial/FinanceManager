@@ -1,0 +1,54 @@
+.fm-tx-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 56px 12px 24px;
+    text-align: center;
+}
+
+.fm-tx-state-disc {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--fm-tx-accent-tint);
+    color: var(--fm-tx-accent-text);
+}
+
+.fm-tx-state h2 {
+    margin: 14px 0 0;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+.fm-tx-state p {
+    max-width: 360px;
+    margin: 2px 0 0;
+    color: var(--mud-palette-text-secondary);
+    font-size: .8125rem;
+    line-height: 1.5;
+    text-wrap: balance;
+}
+
+.fm-tx-state-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 18px;
+}
+
+.fm-tx-state-actions ::deep .mud-button-root {
+    min-height: 44px;
+    padding-inline: 16px;
+    border-radius: 8px;
+    box-shadow: none;
+    font-weight: 600;
+    text-transform: none;
+}
+
+.fm-tx-state-actions ::deep .mud-button-text {
+    background: var(--fm-tx-accent-tint);
+    color: var(--fm-tx-accent-text);
+}
