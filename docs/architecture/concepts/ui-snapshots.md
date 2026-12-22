@@ -195,23 +195,32 @@ Change a key's `:vN` segment when its stored model changes shape or meaning, as 
 when the account list left the nav menu snapshot, and as the dashboard overview and the assets and
 liabilities distribution keys moved to `:v3` when their account-named fields were renamed (#1174).
 Do **not** bump `SnapshotBase.CurrentSchemaVersion` for one surface: `DashboardCardVisibilityService`
-keeps users' hidden-card choices in the same store, so a global bump would reset them. Orphaned
+keeps users' hidden-card and card-order choices in the same store, so a global bump would reset them. Orphaned
 `ui-snapshot:account-*` keys of the removed account screens are left to the browser; they are small
 and never read again.
 
-## Card visibility preferences
+## Card layout preferences
 
 [DashboardCardGrid](../../../code/FinanceManager.Components/Features/Dashboard/Components/DashboardCardGrid.razor)
-shares the existing arrangement algorithm, 390px card height, fillers, and Customize menu across
-Dashboard, Assets, and Liabilities. Page components supply card definitions and rendering; their data
-loading and refresh coordinators remain responsible for the card content. Empty-card rules are a
-page callback, independent of explicit hidden preferences.
+shares the existing arrangement algorithm, 390px card height, fillers, and arrange mode across
+Dashboard, Assets, and Liabilities. Page components supply card definitions in their default order and the
+rendering; their data loading and refresh coordinators remain responsible for the card content. Empty-card
+rules are a page callback, independent of explicit hidden preferences.
+
+In arrange mode each card shrinks to a tile that can be dragged, moved with the arrow keys, or hidden. The
+component owns the order and the row layout;
+[its script](../../../code/FinanceManager.Components/Features/Dashboard/Components/DashboardCardGrid.razor.js)
+reports which card takes which place and animates the outcome.
+[DashboardCardSlot](../../../code/FinanceManager.Components/Features/Dashboard/Components/DashboardCardSlot.razor)
+keeps the cards mounted but hidden meanwhile, so leaving the mode neither re-fetches nor rebuilds them, and a
+card brought back in the mode mounts only once it is visible.
 
 [DashboardCardVisibilityService](../../../code/FinanceManager.Components/Features/Dashboard/Services/DashboardCardVisibilityService.cs)
-persists hidden ids separately for each page and user. Dashboard retains
+persists the hidden ids and the card order separately for each page and user. Dashboard retains
 `dashboard-card-visibility:{userId}` for existing preferences; Assets and Liabilities use
-`dashboard-card-visibility:{page}:{userId}`. These are browser preferences rather than fetched data:
-there is no API refresh or date/currency scope.
+`dashboard-card-visibility:{page}:{userId}`. The saved order lists every card, hidden ones included; a card
+it does not know, such as one added in a later release, follows its default predecessor. These are browser
+preferences rather than fetched data: there is no API refresh or date/currency scope.
 
 ## Deferred card mounting
 

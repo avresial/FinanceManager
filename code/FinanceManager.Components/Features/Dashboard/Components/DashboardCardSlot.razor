@@ -1,0 +1,30 @@
+@* Keeps a card mounted but out of sight while the page is being arranged, so leaving arrange mode shows
+   the same card again instead of loading it a second time. *@
+<div class="@(IsArranging ? "d-none" : null)">
+    @if (_isMounted)
+    {
+        @ChildContent
+    }
+</div>
+
+@code {
+    private bool _isMounted;
+    private bool _wasArranging;
+    private bool _shouldRender = true;
+
+    [Parameter] public bool IsArranging { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        // A card brought back while arranging waits until it can be seen: a chart must not set itself up
+        // without a size.
+        _isMounted |= !IsArranging;
+
+        // Every move of a tile re-renders the grid. The cards behind it do not change, so they skip that.
+        _shouldRender = !IsArranging || !_wasArranging;
+        _wasArranging = IsArranging;
+    }
+
+    protected override bool ShouldRender() => _shouldRender;
+}
