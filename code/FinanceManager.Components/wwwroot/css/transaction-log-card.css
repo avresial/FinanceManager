@@ -194,6 +194,10 @@
 .feed-trend > svg circle { color: var(--feed-ink); }
 /* Same box as the chart: its 240 x 42 viewBox at full width. */
 .feed-trend-placeholder { display: grid; place-items: center; aspect-ratio: 240 / 42; min-height: 0; margin-top: 2px; }
+.feed-trend-loading { display: block; width: 100%; color: var(--feed-amber); mask-image: linear-gradient(90deg, transparent 2%, #000 35% 65%, transparent 98%); }
+.feed-trend-loading path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-opacity: .25; }
+/* Hidden until it moves, so reduced motion shows only the still line. */
+.feed-trend-loading .feed-trend-pulse { stroke-opacity: 1; stroke-linecap: round; stroke-dasharray: 30 200; stroke-dashoffset: 31; }
 .feed-actions { grid-column: -2; display: flex; align-self: center; justify-self: end; gap: 8px; }
 .feed-actions button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
 .feed-entry .feed-more { color: var(--mud-palette-text-secondary); font-size: 12px; padding: 7px 0; }
@@ -226,7 +230,9 @@
     .feed-chevron { transition: transform 300ms var(--feed-ease); }
     .feed-disc { transition: background-color 300ms var(--feed-ease), color 300ms var(--feed-ease); }
     .feed-fold:not([inert]) .feed-trend > svg { animation: feed-appear 500ms ease-out; }
-    /* A quick answer shows no spinner. */
+    @keyframes feed-trend-pulse { to { stroke-dashoffset: -101; } }
+    .feed-trend-pulse { animation: feed-trend-pulse 1.4s ease-in-out infinite; }
+    /* A quick answer shows no loading line. */
     .feed-trend-placeholder { animation: feed-appear 240ms var(--feed-ease) 200ms both; }
 }
 

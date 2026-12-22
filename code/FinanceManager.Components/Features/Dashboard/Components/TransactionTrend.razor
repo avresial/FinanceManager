@@ -35,7 +35,10 @@
         <div class="feed-trend-placeholder">
             @if (Loading)
             {
-                <MudProgressCircular Indeterminate Size="Size.Small" aria-label="@($"Loading {Title}")" />
+                <svg class="feed-trend-loading" role="progressbar" aria-label="@($"Loading {Title}")" viewBox="0 0 240 42">
+                    <path d="@LoadingPath" />
+                    <path class="feed-trend-pulse" d="@LoadingPath" pathLength="100" />
+                </svg>
             }
             else
             {
@@ -46,11 +49,13 @@
 </div>
 
 @code {
-    /// <summary>The chart to draw; without one, its space shows a spinner or says the trend is not available.</summary>
+    /// <summary>The chart to draw; without one, its space shows a loading line or says the trend is not available.</summary>
     [Parameter, EditorRequired] public TransactionTrendPlot? Plot { get; set; }
     [Parameter] public bool Loading { get; set; }
     [Parameter] public string Title { get; set; } = "";
     [Parameter] public string Description { get; set; } = "";
+
+    private const string LoadingPath = "M5 31L38 24L66 29L98 15L128 22L160 10L190 18L235 8";
 
     private readonly string _id = $"trend{Guid.NewGuid():N}";
 }

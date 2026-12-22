@@ -159,7 +159,7 @@ public class TransactionRowTests
     }
 
     [Fact]
-    public async Task CashTrend_ShowsASpinnerInTheChartSpaceUntilTheBalanceArrives()
+    public async Task CashTrend_ShowsALoadingLineInTheChartSpaceUntilTheBalanceArrives()
     {
         var day = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
         var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -172,7 +172,7 @@ public class TransactionRowTests
             .Add(x => x.Entry, new CashEntry(1, day, -20)).Add(x => x.Currency, "PLN").Add(x => x.UserId, 7)));
 
         cut.Find(".feed-summary").Click();
-        Assert.Single(cut.FindAll(".feed-trend-placeholder [role=progressbar]"));
+        Assert.Single(cut.FindAll(".feed-trend-placeholder svg.feed-trend-loading[role=progressbar]"));
 
         response.SetResult(new() { Content = JsonContent.Create(new TransactionCashBalanceDto([], [new(day, 80)])) });
         cut.WaitForAssertion(() =>

@@ -16,6 +16,8 @@
 		<!-- Direct reference to lift the transitive MessagePack to a patched version
 		     (GHSA-hv8m-jj95-wg3x); transitive pinning is disabled solution-wide. -->
 		<PackageReference Include="MessagePack" />
+		<!-- Same for the transitive YamlDotNet (GHSA-r5w3-c3gf-w53h). -->
+		<PackageReference Include="YamlDotNet" />
 	</ItemGroup>
 
 	<ItemGroup>
