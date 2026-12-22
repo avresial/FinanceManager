@@ -11,6 +11,10 @@ public class EurostatInflationIndexProvider(
     HttpClient httpClient,
     ILogger<EurostatInflationIndexProvider> logger) : IInflationIndexProvider
 {
+    // A year of levels before the last published month, which can lie up to three months before the range:
+    // a month is published in the middle of the next one, and January only at the end of February.
+    private const int _historyMonths = 15;
+
     public async Task<IReadOnlyDictionary<DateTime, decimal>> GetIndexSeriesAsync(
         DateTime start,
         DateTime end,
@@ -19,8 +23,9 @@ public class EurostatInflationIndexProvider(
         if (start == default || end == default || end < start)
             return new Dictionary<DateTime, decimal>();
 
+        // The month after the range closes the interpolation of the range's last month.
         var path = "prc_hicp_minr?freq=M&unit=I25&coicop18=TOTAL&geo=PL"
-            + $"&sinceTimePeriod={start:yyyy-MM}&untilTimePeriod={end:yyyy-MM}";
+            + $"&sinceTimePeriod={start.AddMonths(-_historyMonths):yyyy-MM}&untilTimePeriod={end.AddMonths(1):yyyy-MM}";
 
         try
         {
@@ -36,11 +41,8 @@ public class EurostatInflationIndexProvider(
                     || value <= 0)
                     continue;
 
-                result[date.Date < start.Date ? start.Date : date.Date] = value;
+                result[date.Date] = value;
             }
-
-            if (result.Count > 0 && result.Keys.Last() < end.Date)
-                result[end.Date] = result.Values.Last();
 
             return result;
         }

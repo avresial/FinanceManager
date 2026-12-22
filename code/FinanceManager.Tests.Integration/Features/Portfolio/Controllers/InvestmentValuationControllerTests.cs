@@ -258,6 +258,7 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
             .ReturnsAsync(new Dictionary<DateTime, decimal>
             {
                 [start] = 100m,
+                [new DateTime(2024, 6, 5)] = 100m,
                 [_asOf] = 105m
             });
         var client = new InvestmentValuationHttpClient(Client);
