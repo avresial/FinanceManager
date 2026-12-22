@@ -1,0 +1,100 @@
+@using FinanceManager.Components.Features.Labels.Models
+
+<div class="fm-subcal-sheet">
+    <div class="fm-subcal-sheet-head">
+        <h2 aria-live="polite">@Model.Month.FirstDay.ToString("MMMM", DateFormatter.Culture) <span>@Model.Month.Year</span></h2>
+        @if (!Model.IsCurrent)
+        {
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="OnToday">Today</MudButton>
+        }
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" OnClick="() => OnMove.InvokeAsync(-1)" Disabled="!CanGoBack"
+                       aria-label="Previous month" />
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" OnClick="() => OnMove.InvokeAsync(1)" Disabled="!CanGoForward"
+                       aria-label="Next month" />
+    </div>
+
+    <div class="fm-subcal-weekdays" aria-hidden="true">
+        @foreach (var weekday in _weekdays)
+        {
+            <span>@weekday</span>
+        }
+    </div>
+
+    <div class="fm-subcal-days">
+        @foreach (var day in _days)
+        {
+            if (day.Payments.Count > 0)
+            {
+                var date = day.Date;
+                <button type="button" @key="date" class="fm-subcal-day @(day.Payments.All(x => x.IsCharged) ? "fm-subcal-day--charged" : null)"
+                        aria-label="@Describe(day)" title="@Describe(day)" aria-pressed="@(SelectedDay == date ? "true" : "false")"
+                        aria-current="@(date == Model.Today ? "date" : null)"
+                        @onclick="() => SelectedDayChanged.InvokeAsync(SelectedDay == date ? null : date)">
+                    <span class="fm-subcal-stack">
+                        <span class="fm-subcal-logos">
+                            @* Drawn back to front: the largest payment ends up on top. *@
+                            @foreach (var payment in day.Payments.Take(_maxLogos).Reverse())
+                            {
+                                <MerchantLogo @key="payment.Key" Name="@payment.Subscription.Name" />
+                            }
+                        </span>
+                        <span class="fm-subcal-badge @(date == Model.Today ? "fm-subcal-badge--today" : null)">@date.Day</span>
+                    </span>
+                </button>
+            }
+            else
+            {
+                <span @key="day.Date" class="fm-subcal-day @(day.IsInMonth ? null : "fm-subcal-day--outside") @(day.Date == Model.Today ? "fm-subcal-day--today" : null)"
+                      aria-current="@(day.Date == Model.Today ? "date" : null)"><span>@day.Date.Day</span></span>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private const int _maxLogos = 3;
+
+    private static readonly string[] _weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+    [Parameter, EditorRequired] public SubscriptionMonth Model { get; set; } = default!;
+
+    [Parameter] public string Currency { get; set; } = string.Empty;
+
+    [Parameter] public DateOnly? SelectedDay { get; set; }
+
+    [Parameter] public EventCallback<DateOnly?> SelectedDayChanged { get; set; }
+
+    [Parameter] public bool CanGoBack { get; set; }
+
+    [Parameter] public bool CanGoForward { get; set; }
+
+    [Parameter] public EventCallback<int> OnMove { get; set; }
+
+    [Parameter] public EventCallback OnToday { get; set; }
+
+    private List<Day> _days = [];
+
+    protected override void OnParametersSet()
+    {
+        var first = Model.Month.FirstDay;
+        // Weeks start on Monday; DayOfWeek counts from Sunday.
+        var start = first.AddDays(-(((int)first.DayOfWeek + 6) % 7));
+        var end = first.AddMonths(1);
+
+        _days = [];
+        for (var date = start; date < end || date.DayOfWeek != DayOfWeek.Monday; date = date.AddDays(1))
+        {
+            var isInMonth = date >= first && date < end;
+            _days.Add(new Day(date, isInMonth, isInMonth ? Model.On(date) : []));
+        }
+    }
+
+    private string Describe(Day day)
+    {
+        var names = string.Join(", ", day.Payments.Select(x => x.Subscription.Name));
+        var state = day.Payments.All(x => x.IsCharged) ? "charged" : "expected";
+        return $"{DateFormatter.FormatDayMonth(day.Date)}: {names}. {MoneyFormatter.Format(day.Payments.Sum(x => x.Amount), Currency)}, {state}";
+    }
+
+    private sealed record Day(DateOnly Date, bool IsInMonth, IReadOnlyList<SubscriptionPayment> Payments);
+}

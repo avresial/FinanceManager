@@ -74,9 +74,9 @@ internal static class RecurringPatternDetector
 
         var monthlyCost = RecurringCadenceRules.ToMonthly(occurrences.Average(x => x.Amount), cadence.Value);
         var previous = occurrences[^2];
-        var nextCharge = RecurringCadenceRules.Add(last.Date, cadence.Value);
+        var nextCharge = cadence.Value.Advance(last.Date);
         while (nextCharge <= asOf.Date)
-            nextCharge = RecurringCadenceRules.Add(nextCharge, cadence.Value);
+            nextCharge = cadence.Value.Advance(nextCharge);
 
         return new(
             MerchantSimilarity.Normalize(name),
@@ -93,7 +93,8 @@ internal static class RecurringPatternDetector
                 MonthlyCost = monthlyCost,
                 AnnualCost = monthlyCost * 12m,
                 IsIncome = isIncome,
-                Entries = occurrences.SelectMany(x => x.Entries).ToList()
+                Entries = occurrences.SelectMany(x => x.Entries).ToList(),
+                Charges = occurrences.Select(x => new RecurringCharge(x.Date, Math.Round(x.Amount, 2))).ToList()
             });
     }
 

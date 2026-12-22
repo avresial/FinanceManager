@@ -7,7 +7,7 @@ namespace FinanceManager.Components.Features.Labels.Services;
 
 /// <summary>
 /// Runs the stale-while-revalidate workflow for the two surfaces of the Subscriptions page — the
-/// summary tiles and the subscription list — each with its own snapshot, its own key and its own
+/// cost summary and the subscriptions behind the calendar and list — each with its own snapshot, its own key and its own
 /// content equality, so a change that only affects one of them repaints and rewrites only that one.
 /// Owns the key shapes so both surfaces scope them identically.
 /// </summary>
@@ -111,5 +111,6 @@ public sealed class SubscriptionsSnapshotStore(ISnapshotRefreshCoordinator coord
     // Currency-scoped so a snapshot saved before a preferred-currency change is never painted with new labels.
     private static string BuildSummaryKey(int userId, string currency) => $"subscriptions-summary:{userId}:{currency}";
 
-    private static string BuildListKey(int userId, string currency) => $"subscriptions-list:v2:{userId}:{currency}";
+    // v3 retires lists saved before subscriptions carried their recorded charges, which would paint an empty calendar.
+    private static string BuildListKey(int userId, string currency) => $"subscriptions-list:v3:{userId}:{currency}";
 }

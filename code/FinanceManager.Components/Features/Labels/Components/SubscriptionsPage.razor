@@ -1,28 +1,46 @@
 @page "/Subscriptions"
+@using FinanceManager.Components.Features.Labels.Models
+@using FinanceManager.Domain.Shared
 
 <PageTitle>Subscriptions</PageTitle>
 
-<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
-    <PageHeader Title="Subscriptions">
-        <Actions>
-            @* Shift the 12px touch-target padding outside the content edge so the icon lines up with the cards. A relative offset, unlike a negative margin, does not shrink the header row and wrap the label. *@
-            <MudCheckBox T="bool" @bind-Value="_showInactive"
-                         Label="Show muted and cancelled"
-                         Color="Color.Primary"
-                         Style="position: relative; left: -12px;" />
-        </Actions>
-    </PageHeader>
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-4">
+    <PageHeader Title="Subscriptions" />
+    <SectionContent SectionName="page-actions">
+        <SubscriptionsFilterMenu Cadences="SubscriptionListFilter.AvailableCadences(_subscriptions, _showInactive)"
+                                 Cadence="_cadence" CadenceChanged="OnCadenceChanged"
+                                 ShowInactive="_showInactive" ShowInactiveChanged="OnShowInactiveChanged" />
+    </SectionContent>
 
-    <SubscriptionsSummaryView Model="_summary"
-                              IsLoading="_isSummaryLoading"
-                              Currency="@_currency.ShortName" />
+    @{
+        var visible = SubscriptionListFilter.Apply(_subscriptions, _showInactive, _cadence);
+        var month = SubscriptionMonth.Build(visible, _month, _today);
+        var currentMonth = CalendarMonth.Of(_today);
+        // A refresh or a mute can empty the selected day; the list then falls back to the whole month.
+        var selectedDay = _selectedDay is DateOnly day && month.On(day).Count > 0 ? _selectedDay : null;
+    }
+    <div class="fm-subscriptions">
+        @if (_isListLoading)
+        {
+            <MudSkeleton SkeletonType="SkeletonType.Rectangle" Class="fm-subscriptions-calendar-skeleton" />
+        }
+        else
+        {
+            <SubscriptionsCalendar Model="month" Currency="@_currency.ShortName"
+                                   SelectedDay="selectedDay" SelectedDayChanged="SelectDay"
+                                   CanGoBack="@(_month.FirstDay > SubscriptionMonth.Earliest(visible, _today).FirstDay)"
+                                   CanGoForward="@(_month.FirstDay < currentMonth.AddMonths(_monthsAhead).FirstDay)"
+                                   OnMove="offset => ShowMonth(_month.AddMonths(offset))"
+                                   OnToday="() => ShowMonth(currentMonth)" />
+        }
 
-    <SubscriptionsListView Subscriptions="_subscriptions"
-                           IsLoading="_isListLoading"
-                           Currency="@_currency.ShortName"
-                           ShowInactive="_showInactive"
-                           UpdatingIds="_updating"
-                           OnToggleFlag="ToggleFlag"
-                           OnToggleMuted="ToggleMuted"
-                           OnToggleCancelled="ToggleCancelled" />
+        <div>
+            <SubscriptionPaymentsList Model="month" IsLoading="_isListLoading" HasSubscriptions="visible.Count > 0"
+                                      Currency="@_currency.ShortName" UpdatingIds="_updating"
+                                      SelectedDay="selectedDay" SelectedDayChanged="SelectDay"
+                                      OnToggleFlag="ToggleFlag" OnToggleMuted="ToggleMuted" OnToggleCancelled="ToggleCancelled" />
+
+            <SubscriptionsSummaryView Model="_summary" IsLoading="_isSummaryLoading" Currency="@_currency.ShortName" />
+        </div>
+    </div>
 </MudContainer>

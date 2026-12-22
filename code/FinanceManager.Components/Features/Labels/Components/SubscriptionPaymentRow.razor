@@ -1,0 +1,104 @@
+@using FinanceManager.Components.Features.Labels.Models
+@using FinanceManager.Domain.Labels.Entities
+
+<div class="fm-subpay @(Payment.CountsTowardsTotals ? null : "fm-subpay--inactive")">
+    <button type="button" class="fm-subpay-row" aria-expanded="@(IsExpanded ? "true" : "false")" @onclick="OnToggleExpanded">
+        <span class="@(Payment.IsCharged ? "fm-subpay-logo--charged" : null)"><MerchantLogo Name="@Subscription.Name" /></span>
+        <span class="fm-subpay-text">
+            <span class="fm-subpay-name" title="@Subscription.Name">
+                @if (Subscription.IsFlaggedForReview)
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.Star" Size="Size.Small" Color="Color.Warning" Title="Flagged for review" />
+                }
+                @Subscription.Name
+            </span>
+            <span class="fm-subpay-when">@When · @State</span>
+        </span>
+        <span class="fm-subpay-amounts fm-tabular">
+            <span class="fm-subpay-amount">@MoneyFormatter.Format(Payment.Amount, Currency)</span>
+            @if (ShowsIncrease)
+            {
+                <span class="fm-subpay-increase" title="More than the previous charge">@MoneyFormatter.FormatSigned(Subscription.PriceDelta, Currency)</span>
+            }
+        </span>
+    </button>
+
+    @if (IsExpanded)
+    {
+        <div class="fm-subpay-details">
+            <dl>
+                <div>
+                    <dt>Next expected</dt>
+                    <dd>@(Subscription.IsCancelled ? "—" : DateFormatter.Format(Subscription.NextExpectedChargeDate))</dd>
+                </div>
+                <div>
+                    <dt>Last charge</dt>
+                    <dd>@DateFormatter.Format(Subscription.LastChargeDate)</dd>
+                </div>
+                <div>
+                    <dt>Monthly equivalent</dt>
+                    <dd class="fm-tabular">@MoneyFormatter.Format(Subscription.MonthlyCost, Currency)</dd>
+                </div>
+                <div>
+                    <dt>Annual cost</dt>
+                    <dd class="fm-tabular">@MoneyFormatter.Format(Subscription.AnnualCost, Currency)</dd>
+                </div>
+            </dl>
+            <div class="d-flex flex-wrap gap-2">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsUpdating" OnClick="() => OnToggleFlag.InvokeAsync(Subscription)">
+                    @(Subscription.IsFlaggedForReview ? "Remove flag" : "Flag for review")
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsUpdating" OnClick="() => OnToggleMuted.InvokeAsync(Subscription)">
+                    @(Subscription.IsMuted ? "Unmute" : "Mute")
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsUpdating" OnClick="() => OnToggleCancelled.InvokeAsync(Subscription)">
+                    @(Subscription.IsCancelled ? "Mark active" : "Mark cancelled")
+                </MudButton>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SubscriptionPayment Payment { get; set; } = default!;
+
+    [Parameter] public DateOnly Today { get; set; }
+
+    [Parameter] public string Currency { get; set; } = string.Empty;
+
+    [Parameter] public bool IsExpanded { get; set; }
+
+    [Parameter] public EventCallback OnToggleExpanded { get; set; }
+
+    /// <summary>Disables the actions while an update of this subscription is in flight.</summary>
+    [Parameter] public bool IsUpdating { get; set; }
+
+    [Parameter] public EventCallback<RecurringTransactionResult> OnToggleFlag { get; set; }
+
+    [Parameter] public EventCallback<RecurringTransactionResult> OnToggleMuted { get; set; }
+
+    [Parameter] public EventCallback<RecurringTransactionResult> OnToggleCancelled { get; set; }
+
+    private RecurringTransactionResult Subscription => Payment.Subscription;
+
+    private string When
+    {
+        get
+        {
+            if (Payment.Date == Today) return "Today";
+            return $"{DateFormatter.FormatWeekday(Payment.Date.ToDateTime(TimeOnly.MinValue))}, {DateFormatter.FormatDayMonth(Payment.Date)}";
+        }
+    }
+
+    private string State =>
+        Subscription switch
+        {
+            { IsCancelled: true } => "Cancelled",
+            { IsMuted: true } => "Muted",
+            _ => Subscription.Cadence.ToString()
+        };
+
+    // The increase belongs to the last charge and to everything expected after it, not to older charges.
+    private bool ShowsIncrease =>
+        Subscription.PriceDelta > 0m && Payment.Date >= DateOnly.FromDateTime(Subscription.LastChargeDate);
+}
