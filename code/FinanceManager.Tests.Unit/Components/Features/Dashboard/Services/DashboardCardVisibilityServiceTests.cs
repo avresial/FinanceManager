@@ -3,8 +3,10 @@ using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Tests.Unit.Components.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using System.Text.Json;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Services;
 
@@ -12,6 +14,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Services;
 public class DashboardCardVisibilityServiceTests
 {
     private const string _expectedKey = "dashboard-card-visibility:7";
+    private static readonly string[] _defaultOrder = ["a", "b", "c"];
 
     private static Mock<ILoginService> LoggedInAs(int userId)
     {
@@ -156,4 +159,77 @@ public class DashboardCardVisibilityServiceTests
         await service.EnsureLoadedAsync(page);
         snapshots.Verify(s => s.GetAsync<DashboardCardVisibilitySnapshot>($"dashboard-card-visibility:{page}:7"), Times.Once);
     }
+
+    [Fact]
+    public async Task MoveAsync_PersistsWholeOrderPerPageAndKeepsHiddenCards()
+    {
+        var snapshots = new JsonSnapshotService();
+        var service = CreateService(snapshots);
+        await service.SetHiddenAsync("b", true, "assets");
+
+        await service.MoveAsync("c", "a", _defaultOrder, "assets");
+
+        Assert.Equal(["c", "a", "b"], service.GetOrder(_defaultOrder, "assets"));
+        Assert.Equal(_defaultOrder, service.GetOrder(_defaultOrder, "liabilities"));
+        var reloaded = CreateService(snapshots);
+        await reloaded.EnsureLoadedAsync("assets");
+        Assert.Equal(["c", "a", "b"], reloaded.GetOrder(_defaultOrder, "assets"));
+        Assert.True(reloaded.IsHidden("b", "assets"));
+    }
+
+    [Fact]
+    public async Task SetHiddenAsync_KeepsTheCardsPlaceInTheOrder()
+    {
+        var snapshots = new JsonSnapshotService();
+        var service = CreateService(snapshots);
+        await service.MoveAsync("c", "a", _defaultOrder, "assets");
+
+        await service.SetHiddenAsync("c", true, "assets");
+        await service.SetHiddenAsync("c", false, "assets");
+
+        var reloaded = CreateService(snapshots);
+        await reloaded.EnsureLoadedAsync("assets");
+        Assert.Equal(["c", "a", "b"], reloaded.GetOrder(_defaultOrder, "assets"));
+    }
+
+    [Fact]
+    public async Task MoveAsync_ToOwnPlace_DoesNotPersist()
+    {
+        var snapshots = new JsonSnapshotService();
+
+        await CreateService(snapshots).MoveAsync("a", "a", _defaultOrder, "assets");
+
+        Assert.Equal(0, snapshots.WriteCount);
+    }
+
+    [Fact]
+    public async Task ResetAsync_ShowsEveryCardInDefaultOrder()
+    {
+        var snapshots = new JsonSnapshotService();
+        var service = CreateService(snapshots);
+        Assert.True(service.IsDefault(_defaultOrder, "assets"));
+        await service.SetHiddenAsync("b", true, "assets");
+        await service.MoveAsync("c", "a", _defaultOrder, "assets");
+        Assert.False(service.IsDefault(_defaultOrder, "assets"));
+
+        await service.ResetAsync("assets");
+
+        Assert.True(service.IsDefault(_defaultOrder, "assets"));
+        var reloaded = CreateService(snapshots);
+        await reloaded.EnsureLoadedAsync("assets");
+        Assert.True(reloaded.IsDefault(_defaultOrder, "assets"));
+    }
+
+    [Fact]
+    public void SnapshotSavedBeforeCardsCouldBeMoved_KeepsHiddenCardsAndHasNoOrder()
+    {
+        var snapshot = JsonSerializer.Deserialize<DashboardCardVisibilitySnapshot>("""{"HiddenCardIds":["b"],"SchemaVersion":1}""");
+
+        Assert.NotNull(snapshot);
+        Assert.Equal(["b"], snapshot.HiddenCardIds);
+        Assert.Empty(snapshot.CardOrder);
+    }
+
+    private static DashboardCardVisibilityService CreateService(ISnapshotService snapshots) =>
+        new(snapshots, LoggedInAs(7).Object, NullLogger<DashboardCardVisibilityService>.Instance);
 }

@@ -18,24 +18,24 @@ public partial class Dashboard : ComponentBase
     private const int _half = 6;
     private const int _full = 12;
 
-    // Display order and large-screen widths (preferred, max) of every card. Time-series charts
+    // Default order and large-screen widths (preferred, max) of every card. Time-series charts
     // read well wide; distribution, list and summary cards are capped at half width so they are
     // never stretched. See DashboardCardLayout for how the visible cards fill rows.
     private static readonly DashboardGridCard[] _cards =
     [
-        new(DashboardCards.NetWorth, DashboardCards.All.Single(card => card.Id == DashboardCards.NetWorth).Title, new(_full, _full)),
-        new(DashboardCards.NetCashFlow, DashboardCards.All.Single(card => card.Id == DashboardCards.NetCashFlow).Title, new(_half, _full)),
-        new(DashboardCards.SavingsRate, DashboardCards.All.Single(card => card.Id == DashboardCards.SavingsRate).Title, new(_half, _half)),
-        new(DashboardCards.CashFlowForecast, DashboardCards.All.Single(card => card.Id == DashboardCards.CashFlowForecast).Title, new(_third, _half)),
-        new(DashboardCards.ClosingBalance, DashboardCards.All.Single(card => card.Id == DashboardCards.ClosingBalance).Title, new(_half, _full)),
-        new(DashboardCards.Labels, DashboardCards.All.Single(card => card.Id == DashboardCards.Labels).Title, new(_third, _half)),
-        new(DashboardCards.Assets, DashboardCards.All.Single(card => card.Id == DashboardCards.Assets).Title, new(_third, _half)),
-        new(DashboardCards.Liabilities, DashboardCards.All.Single(card => card.Id == DashboardCards.Liabilities).Title, new(_third, _half)),
-        new(DashboardCards.Expenses, DashboardCards.All.Single(card => card.Id == DashboardCards.Expenses).Title, new(_third, _half)),
-        new(DashboardCards.Insights, DashboardCards.All.Single(card => card.Id == DashboardCards.Insights).Title, new(_third, _half)),
-        new(DashboardCards.FinancialAlerts, DashboardCards.All.Single(card => card.Id == DashboardCards.FinancialAlerts).Title, new(_third, _half)),
-        new(DashboardCards.RecurringTransactions, DashboardCards.All.Single(card => card.Id == DashboardCards.RecurringTransactions).Title, new(_third, _half)),
-        new(DashboardCards.TransactionLog, DashboardCards.All.Single(card => card.Id == DashboardCards.TransactionLog).Title, new(_full, _full)),
+        Card(DashboardCards.NetWorth, _full, _full, DashboardCardPreview.Area),
+        Card(DashboardCards.NetCashFlow, _half, _full, DashboardCardPreview.Area),
+        Card(DashboardCards.SavingsRate, _half, _half, DashboardCardPreview.Bars),
+        Card(DashboardCards.CashFlowForecast, _third, _half, DashboardCardPreview.Area),
+        Card(DashboardCards.ClosingBalance, _half, _full, DashboardCardPreview.Area),
+        Card(DashboardCards.Labels, _third, _half, DashboardCardPreview.List),
+        Card(DashboardCards.Assets, _third, _half, DashboardCardPreview.Donut),
+        Card(DashboardCards.Liabilities, _third, _half, DashboardCardPreview.Donut),
+        Card(DashboardCards.Expenses, _third, _half, DashboardCardPreview.Donut),
+        Card(DashboardCards.Insights, _third, _half, DashboardCardPreview.List),
+        Card(DashboardCards.FinancialAlerts, _third, _half, DashboardCardPreview.List),
+        Card(DashboardCards.RecurringTransactions, _third, _half, DashboardCardPreview.List),
+        Card(DashboardCards.TransactionLog, _full, _full, DashboardCardPreview.List),
     ];
 
     // Cards that render figures for the selected date range; only these show the refresh indicator.
@@ -90,6 +90,9 @@ public partial class Dashboard : ComponentBase
     // The held overview covers another period than the one requested (loading it, or it failed to load).
     private bool ShowsDifferentRange => _overview is not null
         && (StartDate.Date != _overviewStart.Date || EndDate.Date != _overviewEnd.Date);
+
+    private static DashboardGridCard Card(string id, int preferredSpan, int maxSpan, DashboardCardPreview preview) =>
+        new(id, DashboardCards.All.Single(card => card.Id == id).Title, new(preferredSpan, maxSpan), preview);
 
     private static bool IsRangeDependent(string cardId) => _rangeDependentCards.Contains(cardId);
 

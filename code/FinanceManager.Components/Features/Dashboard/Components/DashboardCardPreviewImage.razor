@@ -1,0 +1,49 @@
+@using FinanceManager.Components.Features.Dashboard.Models
+
+@* Decorative sketch of a card's content, so a tile is recognised at a glance in arrange mode.
+   The charts stretch to the tile; round shapes keep their proportions. *@
+<svg class="card-preview" aria-hidden="true" viewBox="@(IsRound ? "0 0 60 60" : "0 0 100 60")"
+     preserveAspectRatio="@(IsRound ? "xMidYMid meet" : "none")">
+    @switch (Preview)
+    {
+        case DashboardCardPreview.Area:
+            <path class="fill" d="M0 50H18V40H34V37H52V14H68V24H100V60H0Z" />
+            <path class="line accent" d="M0 50H18V40H34V37H52V14H68V24H100" />
+            break;
+        case DashboardCardPreview.Lines:
+            <path class="line third" d="M0 57H20V53H40V47H62V38H80V32H100" />
+            <path class="line second" d="M0 55H20V50H40V42H62V31H80V24H100" />
+            <path class="line accent" d="M0 54H20V46H40V36H62V22H80V12H100" />
+            break;
+        case DashboardCardPreview.Bars:
+            <path class="quiet" d="M2 60V42H12V60ZM19 60V34H29V60ZM36 60V38H46V60ZM53 60V26H63V60ZM70 60V18H80V60Z" />
+            <path class="strong" d="M87 60V10H97V60Z" />
+            break;
+        case DashboardCardPreview.Donut:
+            <g class="ring" transform="rotate(-90 30 30)">
+                <circle class="accent" cx="30" cy="30" r="22" stroke-dasharray="70 139" />
+                <circle class="third" cx="30" cy="30" r="22" stroke-dasharray="38 139" stroke-dashoffset="-72" />
+                <circle class="second" cx="30" cy="30" r="22" stroke-dasharray="24 139" stroke-dashoffset="-112" />
+            </g>
+            break;
+        case DashboardCardPreview.Gauge:
+            <g class="ring">
+                <path class="track" d="M6 44A24 24 0 0 1 54 44" />
+                <path class="accent" d="M6 44A24 24 0 0 1 24 21" />
+            </g>
+            break;
+        case DashboardCardPreview.Figures:
+            <path class="quiet" d="M0 6H46V54H0ZM54 6H100V54H54Z" />
+            <path class="strong" d="M7 24H31V37H7ZM61 24H85V37H61Z" />
+            break;
+        default:
+            <path class="quiet" d="M0 4H92V11H0ZM0 19H70V26H0ZM0 34H54V41H0ZM0 49H36V56H0Z" />
+            break;
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public DashboardCardPreview Preview { get; set; }
+
+    private bool IsRound => Preview is DashboardCardPreview.Donut or DashboardCardPreview.Gauge;
+}
