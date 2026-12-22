@@ -1,0 +1,46 @@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+
+@code {
+    // Offers the new version once its service worker is ready. Finding and applying it lives in app-update.js.
+    [Inject] public required IJSRuntime JsRuntime { get; set; }
+    [Inject] public required ISnackbar Snackbar { get; set; }
+
+    private const string SnackbarKey = "app-update";
+    private DotNetObjectReference<AppUpdatePrompt>? _selfReference;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _selfReference = DotNetObjectReference.Create(this);
+        await JsRuntime.InvokeVoidAsync("financeManager.subscribeAppUpdate", _selfReference);
+    }
+
+    /// <summary>Called by the browser when a new version is ready; a prompt already on screen is not repeated.</summary>
+    [JSInvokable]
+    public void ShowUpdate() =>
+        Snackbar.Add("A new version is available.", Severity.Info, config =>
+        {
+            config.Action = "Reload";
+            config.RequireInteraction = true;
+            config.DuplicatesBehavior = SnackbarDuplicatesBehavior.Prevent;
+            config.OnClick = _ => JsRuntime.InvokeVoidAsync("financeManager.applyAppUpdate").AsTask();
+        }, SnackbarKey);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_selfReference is null) return;
+        try
+        {
+            await JsRuntime.InvokeVoidAsync("financeManager.unsubscribeAppUpdate");
+        }
+        catch (JSDisconnectedException)
+        {
+            // The browser is gone, so there is no subscription left to release.
+        }
+        finally
+        {
+            _selfReference.Dispose();
+        }
+    }
+}

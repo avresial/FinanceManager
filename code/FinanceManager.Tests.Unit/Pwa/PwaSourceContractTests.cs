@@ -194,14 +194,32 @@ public class PwaSourceContractTests
     }
 
     [Fact]
+    public void NewVersion_TakesOverOnlyWhenThePageAsks()
+    {
+        string wwwroot = GetWwwRootDirectory();
+        string prodSwContent = File.ReadAllText(Path.Combine(wwwroot, "service-worker.published.js"));
+        string appUpdateContent = File.ReadAllText(Path.Combine(wwwroot, "js", "app-update.js"));
+
+        // The page and the worker must agree on the message, or Reload would leave the old version in charge.
+        Assert.Contains("if (event.data === 'activate-update') self.skipWaiting();", prodSwContent);
+        Assert.Contains("postMessage('activate-update')", appUpdateContent);
+        Assert.Equal(1, prodSwContent.Split("self.skipWaiting()").Length - 1);
+        Assert.DoesNotContain("clients.claim()", prodSwContent);
+    }
+
+    [Fact]
     public void RegistrationAndHostingHeaders_AllowPredictableWorkerUpdates()
     {
         string wwwroot = GetWwwRootDirectory();
         string indexHtmlContent = File.ReadAllText(Path.Combine(wwwroot, "index.html"));
         string apiProgramContent = File.ReadAllText(GetApiProgramPath());
 
-        Assert.Contains("updateViaCache: 'none'", indexHtmlContent);
-        Assert.Contains("registration.update()", indexHtmlContent);
+        string appUpdateContent = File.ReadAllText(Path.Combine(wwwroot, "js", "app-update.js"));
+
+        Assert.Contains("js/app-update.js", indexHtmlContent);
+        Assert.Contains("startAppUpdates()", indexHtmlContent);
+        Assert.Contains("updateViaCache: 'none'", appUpdateContent);
+        Assert.Contains("registration.update()", appUpdateContent);
         // MapStaticAssets serves non-fingerprinted files (service-worker*.js, manifest.webmanifest) with
         // Cache-Control: no-cache; the SPA fallback sets it explicitly. Headers are asserted in StaticAssetCachingTests.
         Assert.Contains("MapStaticAssets()", apiProgramContent);
