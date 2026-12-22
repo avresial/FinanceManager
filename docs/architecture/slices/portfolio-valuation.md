@@ -13,7 +13,7 @@ flowchart LR
     H --> VAL["Valuation<br/>qty × price (assets slice)"]
     CB --> CAP["Capital series<br/>remaining cost basis"]
     VAL & CAP --> UGL["Unrealized gain/loss<br/>value − remaining cost"]
-    T --> BEN["Benchmark<br/>daily level = chosen listing's price or inflation index<br/>units += (opening market value + signed trade qty<br/>× trade-day price) ÷ level · value = units × level"]
+    T --> BEN["Benchmark<br/>daily level = chosen listing's price, or monthly inflation<br/>index interpolated between published months and<br/>continued at the last 12 months' average pace<br/>units += (opening market value + signed trade qty<br/>× trade-day price) ÷ level · value = units × level"]
     T & BO[("Owner bond entries")] --> LED["PortfolioPeriodLedger<br/>native, typed movements"]
     LED --> MWR["MWR (XIRR)"]
     LED --> ATT["Attribution"]

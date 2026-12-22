@@ -743,6 +743,140 @@ public class InvestmentValuationServiceTests
         Assert.Equal(1_000m, series[end]);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(12)]
+    public async Task GetBenchmarkSeries_WithSteadyInflationAndUnchangedCapital_RisesInAStraightLine(int unpublishedMonths)
+    {
+        var start = new DateTime(2025, 1, 1);
+        var end = new DateTime(2026, 1, 1);
+        SetupTransactions(Tx(1, InvestmentTransactionType.Buy, 100m, new DateOnly(2024, 12, 1)));
+        SetupPrices(1, new Dictionary<DateTime, decimal> { [start] = 100m });
+        // 5% over the year at a constant pace, published only as one level per month.
+        SetupMonthlyInflation(start, end, unpublishedMonths, month => 100m + 5m * (month - start).Days / 365m);
+
+        var series = await CreateBenchmarkSut().GetBenchmarkSeriesAsync(
+            null, _userId, _usd, start, end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(366, series.Count);
+        Assert.All(series, point => Assert.Equal(10_000m + 500m * (point.Key - start).Days / 365m, point.Value, 6));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task GetBenchmarkSeries_WithInflationCompoundingMonthly_StaysWithinFiveOfTheStraightLine(int unpublishedMonths)
+    {
+        var start = new DateTime(2025, 1, 1);
+        var end = new DateTime(2026, 1, 1);
+        SetupTransactions(Tx(1, InvestmentTransactionType.Buy, 100m, new DateOnly(2024, 12, 1)));
+        SetupPrices(1, new Dictionary<DateTime, decimal> { [start] = 100m });
+        // How a steady 5% a year is really published: every month is 1.05^(1/12) times the month before.
+        SetupMonthlyInflation(start, end, unpublishedMonths, month =>
+            100m * (decimal)Math.Pow(1.05, ((month.Year - start.Year) * 12 + month.Month - start.Month) / 12d));
+
+        var series = await CreateBenchmarkSut().GetBenchmarkSeriesAsync(
+            null, _userId, _usd, start, end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(366, series.Count);
+        Assert.All(series, point =>
+        {
+            var straightLine = 10_000m + 500m * (point.Key - start).Days / 365m;
+            Assert.InRange(point.Value, straightLine - 5m, straightLine + 5m);
+            Assert.True(point.Key == start || point.Value > series[point.Key.AddDays(-1)]);
+        });
+    }
+
+    [Fact]
+    public async Task GetBenchmarkSeries_AfterTheLastPublishedMonth_GrowsAtTheAverageOfTheLastTwelveMonths()
+    {
+        // The whole range lies after the last published month, November.
+        var start = new DateTime(2026, 12, 1);
+        var end = new DateTime(2026, 12, 31);
+        SetupTransactions(Tx(1, InvestmentTransactionType.Buy, 10m, new DateOnly(2026, 6, 1)));
+        SetupPrices(1, new Dictionary<DateTime, decimal> { [start] = 100m });
+        _inflationIndexProvider
+            .Setup(x => x.GetIndexSeriesAsync(start, end, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, decimal>
+            {
+                [new DateTime(2025, 10, 1)] = 50m, // Older than twelve months, so it must not count.
+                [new DateTime(2025, 11, 1)] = 100m,
+                [new DateTime(2026, 10, 1)] = 110m, // The latest month alone would point down.
+                [new DateTime(2026, 11, 1)] = 107.3m
+            });
+
+        var series = await CreateBenchmarkSut().GetBenchmarkSeriesAsync(
+            null, _userId, _usd, start, end, TestContext.Current.CancellationToken);
+
+        // 7.3 points in 365 days is 0.02 a day: 107.9 on the 1st, 30 days after the last level, and 108.5 on the 31st.
+        Assert.Equal(1_000m, series[start], 6);
+        Assert.Equal(1_000m * 108.5m / 107.9m, series[end], 6);
+    }
+
+    [Fact]
+    public async Task GetBenchmarkSeries_WithoutAFullYearOfInflation_KeepsTheLastPublishedLevel()
+    {
+        var start = new DateTime(2026, 11, 1);
+        var end = new DateTime(2026, 12, 31);
+        SetupTransactions(Tx(1, InvestmentTransactionType.Buy, 10m, new DateOnly(2026, 6, 1)));
+        SetupPrices(1, new Dictionary<DateTime, decimal> { [start] = 100m });
+        // One month's change says nothing about the pace of a year.
+        _inflationIndexProvider
+            .Setup(x => x.GetIndexSeriesAsync(start, end, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, decimal>
+            {
+                [new DateTime(2026, 10, 1)] = 100m,
+                [start] = 102m
+            });
+
+        var series = await CreateBenchmarkSut().GetBenchmarkSeriesAsync(
+            null, _userId, _usd, start, end, TestContext.Current.CancellationToken);
+
+        Assert.All(series.Values, value => Assert.Equal(1_000m, value, 6));
+    }
+
+    [Fact]
+    public async Task GetBenchmarkSeries_InterpolatesInflationFromPublishedMonthsOutsideTheRange()
+    {
+        var start = new DateTime(2024, 4, 11);
+        var end = new DateTime(2024, 4, 21);
+        SetupTransactions(Tx(1, InvestmentTransactionType.Buy, 10m, new DateOnly(2023, 12, 1)));
+        SetupPrices(1, new Dictionary<DateTime, decimal> { [start] = 100m });
+        // April has 30 days, so the index gains 0.1 a day: 101 on the 11th and 102 on the 21st.
+        _inflationIndexProvider
+            .Setup(x => x.GetIndexSeriesAsync(start, end, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, decimal>
+            {
+                [new DateTime(2024, 4, 1)] = 100m,
+                [new DateTime(2024, 5, 1)] = 103m
+            });
+
+        var series = await CreateBenchmarkSut().GetBenchmarkSeriesAsync(
+            null, _userId, _usd, start, end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1_000m, series[start], 6);
+        Assert.Equal(1_000m * 102m / 101m, series[end], 6);
+    }
+
+    [Fact]
+    public async Task GetBenchmarkSeries_DoesNotInterpolateASelectedInvestmentsPrices()
+    {
+        var start = new DateTime(2024, 1, 5);
+        var end = new DateTime(2024, 1, 8);
+        SetupTransactions(Tx(1, InvestmentTransactionType.Buy, 10m, new DateOnly(2023, 12, 1)));
+        SetupPrices(1, new Dictionary<DateTime, decimal> { [start] = 100m });
+        SetupPrices(42, new Dictionary<DateTime, decimal> { [start] = 50m, [end] = 60m });
+
+        var series = await CreateBenchmarkSut().GetBenchmarkSeriesAsync(
+            42, _userId, _usd, start, end, TestContext.Current.CancellationToken);
+
+        // The market is closed over the weekend, so Friday's price stands until Monday's.
+        Assert.Equal(1_000m, series[end.AddDays(-1)]);
+        Assert.Equal(1_200m, series[end]);
+    }
+
     [Fact]
     public async Task GetBenchmarkSeries_UsesSelectedAvailableInvestment()
     {
@@ -840,6 +974,14 @@ public class InvestmentValuationServiceTests
                         t.Fee,
                         t.Currency))
                     .ToList());
+
+    // Publishes one level per month from a year before the range, leaving out the latest months.
+    private void SetupMonthlyInflation(DateTime start, DateTime end, int unpublishedMonths, Func<DateTime, decimal> level) =>
+        _inflationIndexProvider
+            .Setup(x => x.GetIndexSeriesAsync(start, end, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Enumerable.Range(-12, 25 - unpublishedMonths)
+                .Select(start.AddMonths)
+                .ToDictionary(month => month, level));
 
     private void SetupPrices(long listingId, Dictionary<DateTime, decimal> prices) =>
         _priceProvider

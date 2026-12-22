@@ -1,0 +1,19 @@
+@* What the transaction list shows instead of rows: an icon disc like the ones on the rows, one line of title, one of text and the way on. *@
+<div class="fm-tx-state" @attributes="AdditionalAttributes">
+    <span class="fm-tx-state-disc" aria-hidden="true"><MudIcon Icon="@Icon" /></span>
+    <h2>@Title</h2>
+    <p>@Text</p>
+    @if (ChildContent is not null)
+    {
+        <div class="fm-tx-state-actions">@ChildContent</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Icon { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Text { get; set; } = string.Empty;
+    /// <summary>The buttons. Unfilled ones get the tint of the page's selected controls.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? AdditionalAttributes { get; set; }
+}

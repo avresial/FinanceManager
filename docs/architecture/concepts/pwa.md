@@ -29,7 +29,7 @@ FinanceManager delivers a Blazor WebAssembly frontend served by an ASP.NET Core 
 | **Caching Mechanism** | None (Network Only) | Pre-caches boot assets from `service-worker-assets.js` |
 | **Fetch Event Listener** | Passthrough empty handler: `self.addEventListener('fetch', () => {})` | Custom `onFetch` interceptor for offline fallback |
 | **Asset Manifest** | Excluded | Imports `service-worker-assets.js` generated during publish build |
-| **Update Impact** | Always fetches latest code from dev server | Silent background install; applies on next full tab close |
+| **Update Impact** | Always fetches latest code from dev server | Background install, then a prompt to reload; also applies on next full tab close |
 
 ---
 
@@ -76,14 +76,16 @@ To maintain data integrity, security, and live real-time communication, specific
 
 ## 6. Update Lifecycle & Cache Clean-up
 
-To avoid breaking active user sessions with mid-session script mismatches, FinanceManager uses a **conservative update strategy**:
+A tab never changes version unless the user asks for it or closes every tab. An old app running against a newer API can call endpoints that no longer exist, so the app offers the new version as soon as it is ready (#1294):
 
 1. **Background Installation**:
-   - When a new deployment occurs, the browser detects changes in `service-worker.published.js` or `service-worker-assets.js` and installs the new worker in the background.
-   - The worker refrains from calling `skipWaiting()` or `clients.claim()`.
-2. **Quiet Activation**:
-   - The new service worker waits until **all open tabs** running the older version are closed.
-   - Upon opening a new tab, the new service worker activates silently.
+   - [app-update.js](../../../code/FinanceManager/wwwroot/js/app-update.js) registers the worker and checks for a new version at startup, every hour, and when the tab becomes visible again after more than an hour.
+   - The browser detects changes in `service-worker.published.js` or `service-worker-assets.js` and installs the new worker in the background. The worker does not call `skipWaiting()` on install and never calls `clients.claim()`.
+2. **Activation**:
+   - While the new worker waits, [`AppUpdatePrompt`](../../../code/FinanceManager.Components/Shared/Components/AppUpdatePrompt.razor) shows "A new version is available." with a **Reload** button. Dismissing it keeps the old version; the prompt returns on the next load.
+   - **Reload** sends `activate-update` to the waiting worker, which calls `skipWaiting()`; the tab reloads once the new worker is in control, or after five seconds at most.
+   - Other open tabs are not reloaded. They show the same prompt, because they still run the old app.
+   - Closing every tab also activates the new worker, without a prompt.
 3. **Stale Cache Purge (`onActivate`)**:
    - During `activate`, the service worker queries all browser cache keys (`caches.keys()`).
    - Any cache key starting with `offline-cache-` that does not match the current `cacheName` (`offline-cache-${self.assetsManifest.version}`) is immediately deleted (`caches.delete(key)`).
@@ -108,4 +110,4 @@ For a production verification, publish the API host, load it in a fresh browser 
 1. the application shell and declared manifest icons are present in the versioned cache;
 2. a client route loads after the browser is taken offline;
 3. API and SignalR routes are not replaced with the cached application shell; and
-4. after the generated asset-manifest version changes and every old tab closes, the new worker activates and removes the old versioned cache.
+4. after the generated asset-manifest version changes, the prompt appears, and **Reload** (or closing every old tab) activates the new worker and removes the old versioned cache.

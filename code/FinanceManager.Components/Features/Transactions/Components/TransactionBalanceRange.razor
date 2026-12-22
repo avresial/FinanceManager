@@ -4,7 +4,10 @@
 <div class="fm-balance-header">
     <div>
         <h2>@Caption</h2>
-        <p>@(IsMobile && !IsCustomRange ? DateFormatter.FormatCompactRange(Start, End) : DateFormatter.FormatRange(Start, End))</p>
+        <p>@(IsMobile && !IsCustomRange ? DateFormatter.FormatCompactRange(Start, End) : DateFormatter.FormatRange(Start, End))@if (ShowsAllTransactions)
+        {
+            <span class="fm-balance-note" data-testid="balance-all-transactions"><span aria-hidden="true"> · </span>all transactions</span>
+        }</p>
     </div>
     <div class="fm-balance-ranges" role="group" aria-label="Date range">
         @foreach (var range in TransactionLogToolbar.Ranges)
@@ -38,6 +41,8 @@
     [Parameter] public DateTime Start { get; set; }
     [Parameter] public DateTime End { get; set; }
     [Parameter] public bool IsMobile { get; set; }
+    /// <summary>The list is narrowed in a way the chart is not, which a note beside the dates then says.</summary>
+    [Parameter] public bool ShowsAllTransactions { get; set; }
     [Parameter] public string SelectedRange { get; set; } = "3M";
     [Parameter] public EventCallback<string> SelectedRangeChanged { get; set; }
     [Parameter] public DateRange? CustomDateRange { get; set; }

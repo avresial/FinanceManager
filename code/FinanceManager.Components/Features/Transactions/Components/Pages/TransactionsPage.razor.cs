@@ -69,6 +69,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool _isLoading = true;
     // The rows on screen belong to the previous selection; they stay, dimmed and inert, until the new page arrives.
     private bool _isStale;
+    // The kinds filter the rows (or empty state) on screen were loaded with; null until the first page has landed.
+    private IReadOnlyList<TransactionKind>? _listedKinds;
     private TransactionKind _holdingsKind = TransactionKind.Bond;
     private bool _showSkeleton;
     // The first page's fresh request is still running; until it lands the cursor may be a painted snapshot's.
@@ -100,17 +102,12 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private TransactionKind HoldingsKind => HoldingsKinds.Contains(_holdingsKind) ? _holdingsKind : HoldingsKinds[0];
 
-    private string BalanceCaption
-    {
-        get
-        {
-            var caption = ShowsCashBalance ? "cash balance"
-                : HoldingsKind == TransactionKind.Bond ? "bonds value" : "investments value";
-            return _filter.Direction is not null || _filter.Labels.Count != 0 || !string.IsNullOrWhiteSpace(_search)
-                ? $"Full {caption}"
-                : char.ToUpperInvariant(caption[0]) + caption[1..];
-        }
-    }
+    private string BalanceCaption => ShowsCashBalance ? "Cash balance"
+        : HoldingsKind == TransactionKind.Bond ? "Bonds value" : "Investments value";
+
+    // The chart follows the kinds and currencies only: a balance of some of the transactions would not be a balance.
+    private bool ChartIgnoresFilters =>
+        _filter.Direction is not null || _filter.Labels.Count != 0 || !string.IsNullOrWhiteSpace(_search);
 
     // An unknown ?range= or malformed ?from= falls back to the default window, so it counts as default too.
     private bool UsesDefaultRange => !_rangeWasSelected;
@@ -478,6 +475,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
         // Nothing replaced the previous selection's rows, so they must not pass for the new one's.
         if (_isStale) ClearRows();
+        _listedKinds = _filter.Kinds;
         _isLoading = false;
         _showSkeleton = false;
         _isRefreshing = false;
@@ -546,6 +544,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
         _ownerHasNoTransactions = model.OwnerHasNoTransactions;
         _latestOlderEntryDate = latestOlderEntryDate;
+        _listedKinds = _filter.Kinds;
         _isStale = false;
         _isLoading = false;
         _showSkeleton = false;
@@ -855,20 +854,4 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     internal sealed record DayGroup(DateTime Day, IReadOnlyList<TransactionHistoryItem> Items, bool IsPartial);
 
     private sealed record FreshFirstPage(TransactionsFirstPageModel Model, DateTime? LatestOlderEntryDate);
-
-    private string EmptyMessage
-    {
-        get
-        {
-            if (_ownerHasNoTransactions)
-                return "Add your first transaction or import a CSV statement to get started.";
-
-            var period = $"between {DateFormatter.Format(_rangeStart)} and {DateFormatter.Format(_rangeEnd)}";
-            if (HasActiveFilters)
-                return $"No transactions match the selected filters {period}. Adjust the filters or pick a longer date range.";
-            if (UsesDefaultRange && _latestOlderEntryDate.HasValue)
-                return $"No transactions {period}. Earlier transactions are available.";
-            return $"No transactions {period}. Pick a longer date range to look further back.";
-        }
-    }
 }

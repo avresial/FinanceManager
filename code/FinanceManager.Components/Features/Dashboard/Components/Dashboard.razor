@@ -20,7 +20,7 @@
             </div>
         </MudAlert>
     }
-    <DashboardCardGrid Page="dashboard" Cards="_cards" MenuCards="DashboardCards.All"
+    <DashboardCardGrid Page="dashboard" Cards="_cards"
                        AutoHidden="IsAutoHiddenWhenEmpty" IsLoading="@(_overview is null && _isLoading)">
         <Actions>
             <DashboardDatePicker DateChanged=DateChanged StartingOption="@DateRangeHelper.CustomRangeKey"

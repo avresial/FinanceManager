@@ -20,9 +20,9 @@
 
     @if (_userId is int userId)
     {
-        <section class="fm-tx-balance" aria-label="Balance and date range">
+        <section class="fm-tx-balance @(!ShowsCashBalance && HoldingsKinds.Count > 1 ? "fm-tx-balance--with-kinds" : null)" aria-label="Balance and date range">
             <TransactionBalanceRange Caption="@BalanceCaption" Start="_rangeStart" End="_rangeEnd" IsMobile="_isMobile"
-                                     SelectedRange="@_selectedRange" SelectedRangeChanged="OnRangeChanged"
+                                     ShowsAllTransactions="ChartIgnoresFilters" SelectedRange="@_selectedRange" SelectedRangeChanged="OnRangeChanged"
                                      CustomDateRange="@_customRange" CustomDateRangeChanged="OnCustomRangeChanged"
                                      TransactionDays="_transactionDays" IsFiltered="HasActiveFilters" PickerOpened="LoadTransactionDaysAsync" />
             @if (ShowsCashBalance)
@@ -47,21 +47,23 @@
         </section>
     }
 
-    @if (_userId.HasValue && (_filter.Kinds.Count == 0 || _filter.Kinds.Contains(TransactionKind.Bond)))
-    {
-        <MaturedBondHints @key="_holdingsVersion" OnRedeem="OpenRedemption" />
-    }
-
-    @if (_userId.HasValue && _filter.Kinds is [TransactionKind.Bond])
-    {
-        <BondRedemptionReview @key="(TransactionKind.Bond, _holdingsVersion)" OnSaved="OnEntrySavedAsync" />
-    }
-
     <div class="fm-tx-layout @(_isMobile ? null : "fm-tx-layout--with-insights")">
         <div class="fm-tx-main">
             <TransactionLogToolbar SearchText="@_search" SearchTextChanged="OnSearchChanged"
                                    Currencies="_currencies" Labels="_labels" Filter="_filter" FilterChanged="OnFilterChanged"
                                    IsMobile="_isMobile" MatchCount="_matchCount" />
+
+            @* Below the search bar, and following the rows on screen rather than the filter just picked, so a filter change neither
+               moves the search bar nor shifts the previous rows while the new ones load. *@
+            @if (_userId.HasValue)
+            {
+                <MaturedBondHints @key="_holdingsVersion" OnRedeem="OpenRedemption"
+                                  Visible="@(_listedKinds is not null && (_listedKinds.Count == 0 || _listedKinds.Contains(TransactionKind.Bond)))" />
+                @if (_listedKinds is [TransactionKind.Bond])
+                {
+                    <BondRedemptionReview @key="(TransactionKind.Bond, _holdingsVersion)" OnSaved="OnEntrySavedAsync" />
+                }
+            }
 
             @if (_refreshFailed)
             {
@@ -76,7 +78,7 @@
             @if (_isLoading)
             {
                 @* Blank at first: the skeleton appears only when a load with nothing painted is still running after a moment. *@
-                <div class="fm-tx-loading" data-testid="transactions-loading" aria-busy="true" aria-label="Loading transactions">
+                <div data-testid="transactions-loading" aria-busy="true" aria-label="Loading transactions">
                     @if (_showSkeleton)
                     {
                         <TransactionListSkeleton IsMobile="_isMobile" />
@@ -85,55 +87,17 @@
             }
             else if (_hasError)
             {
-                <div class="fm-state" data-testid="transactions-error">
-                    <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Color="Color.Error" Size="Size.Large" />
-                    <MudText Typo="Typo.subtitle1" Class="mt-2">Couldn't load transactions</MudText>
-                    <MudText Typo="Typo.body2" Class="fm-muted" Align="Align.Center">
-                        Something went wrong fetching your transactions.
-                    </MudText>
-                    <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
-                               Class="mt-2" OnClick="Retry">Try again</MudButton>
-                </div>
+                <TransactionsState Icon="@Icons.Material.Outlined.CloudOff" Title="Couldn't load transactions"
+                                   Text="Something went wrong fetching your transactions." data-testid="transactions-error">
+                    <MudButton OnClick="Retry">Try again</MudButton>
+                </TransactionsState>
             }
             else if (_entries.Count == 0)
             {
-                <div class="fm-state" data-testid="transactions-empty">
-                    <div class="fm-state-icon">
-                        <MudIcon Icon="@Icons.Material.Filled.ReceiptLong" Color="Color.Default" Size="Size.Large" />
-                    </div>
-                    <MudText Typo="Typo.subtitle1" Class="mt-2">@(_ownerHasNoTransactions ? "No transactions yet" : "No transactions found")</MudText>
-                    <MudText Typo="Typo.body2" Class="fm-muted" Align="Align.Center">
-                        @EmptyMessage
-                    </MudText>
-                    @* The header already offers Import and Add; a filtered view only needs the way back out of the filters. *@
-                    @if (HasActiveFilters)
-                    {
-                        <MudStack Row Justify="Justify.Center" Class="mt-3">
-                            <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="ClearFilters"
-                                       data-testid="transactions-clear-filters">Clear filters</MudButton>
-                        </MudStack>
-                    }
-                    else
-                    {
-                        @if (UsesDefaultRange && _latestOlderEntryDate is DateTime olderEntryDate)
-                        {
-                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3"
-                                       OnClick="ShowOlderEntries" data-testid="transactions-show-older">
-                                Show from @DateFormatter.Format(olderEntryDate)
-                            </MudButton>
-                        }
-                        <MudStack Row Wrap="Wrap.Wrap" Justify="Justify.Center" Spacing="2" Class="mt-3">
-                            <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.Upload"
-                                       Href="/Transactions/Import/cash">Import cash CSV</MudButton>
-                            <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.Upload"
-                                       Href="/Transactions/Import/bond">Import bond CSV</MudButton>
-                            <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.Upload"
-                                       Href="/Transactions/Import/investment">Import investment CSV</MudButton>
-                            <MudButton Variant="@(UsesDefaultRange && _latestOlderEntryDate is not null ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
-                                       OnClick="OpenAdd">Add transaction</MudButton>
-                        </MudStack>
-                    }
-                </div>
+                <TransactionsEmptyState OwnerHasNoTransactions="_ownerHasNoTransactions" IsFiltered="HasActiveFilters"
+                                        Start="_rangeStart" End="_rangeEnd" ShowsCashBalance="ShowsCashBalance" ChartIgnoresFilters="ChartIgnoresFilters"
+                                        OlderEntryDate="@(UsesDefaultRange ? _latestOlderEntryDate : null)" SelectedRange="@_selectedRange"
+                                        OnAdd="OpenAdd" OnClearFilters="ClearFilters" OnShowOlder="ShowOlderEntries" OnRangeSelected="OnRangeChanged" />
             }
             else
             {
