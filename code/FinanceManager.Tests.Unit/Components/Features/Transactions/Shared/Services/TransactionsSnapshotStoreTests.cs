@@ -40,7 +40,7 @@ public sealed class TransactionsSnapshotStoreTests
         Assert.Equal(["transactions-first-page:v1:7"], _snapshots.Keys);
         Assert.Equal(SnapshotRefreshOutcome.Unchanged, result.Outcome);
         Assert.Equal(1, _snapshots.WriteCount);
-        // Every kind survives the JSON round trip with all its fields, and so does the cursor Load more continues from.
+        // Every kind survives the JSON round trip with all its fields, and so does the cursor the next page continues from.
         Assert.True(JsonContentComparer<TransactionsFirstPageModel>.Default.Equals(page, painted));
     }
 

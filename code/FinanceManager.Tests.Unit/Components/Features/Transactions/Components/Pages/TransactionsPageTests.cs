@@ -18,6 +18,7 @@ using FinanceManager.Components.Features.Transactions.Investments.Components.Tra
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Components.Shared.Components;
 using FinanceManager.Components.Shared.Components.Dialogs;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Layout;
@@ -110,7 +111,7 @@ public sealed class TransactionsPageTests
         var toolbar = cut.FindComponent<TransactionLogToolbar>();
         Assert.Null(toolbar.Instance.SearchText);
         await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(new([TransactionKind.Cash], ["PLN"])));
-        cut.Find("[data-testid='transactions-load-more']").Click();
+        await ScrollToEndAsync(cut);
         cut.WaitForAssertion(() => Assert.True(QueryHelpers.ParseQuery(handler.Requests.Last().Query).ContainsKey("cursorDate")));
         await cut.InvokeAsync(() => toolbar.Instance.SearchTextChanged.InvokeAsync("mixed"));
         var query = QueryHelpers.ParseQuery(handler.Requests.Last().Query);
@@ -177,7 +178,7 @@ public sealed class TransactionsPageTests
         Assert.Equal(feedStart, QueryHelpers.ParseQuery(handler.RangeChangeRequests[0].Query)["start"].ToString());
 
         // Loading another page of the list does not change the range, so the card is not asked again.
-        cut.Find("[data-testid='transactions-load-more']").Click();
+        await ScrollToEndAsync(cut);
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
         Assert.Single(handler.RangeChangeRequests);
 
@@ -389,7 +390,7 @@ public sealed class TransactionsPageTests
         Assert.Equal("/api/TransactionLog/ItemsPage/7", request.AbsolutePath);
         Assert.Equal(TransactionsPage.PageSize.ToString(CultureInfo.InvariantCulture), query["pageSize"].ToString());
         Assert.False(query.ContainsKey("cursorDate"));
-        Assert.Empty(cut.FindAll("[data-testid='transactions-load-more']"));
+        Assert.False(CanLoadMore(cut));
         Assert.NotEmpty(cut.FindAll("[data-testid='transactions-end']"));
     }
 
@@ -436,7 +437,7 @@ public sealed class TransactionsPageTests
             Assert.Contains("may not be loaded yet", nets[1].TextContent);
         });
 
-        cut.Find("[data-testid='transactions-load-more']").Click();
+        await ScrollToEndAsync(cut);
 
         cut.WaitForAssertion(() =>
         {
@@ -474,7 +475,7 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("[data-testid='transaction-history-row']").Count));
 
-        cut.Find("[data-testid='transactions-load-more']").Click();
+        await ScrollToEndAsync(cut);
 
         cut.WaitForAssertion(() =>
         {
@@ -483,13 +484,43 @@ public sealed class TransactionsPageTests
             Assert.Equal(entryIds.Count, entryIds.Distinct().Count());
             // Oct 14 continues across the page boundary: still a single day group.
             Assert.Equal(3, cut.FindAll("[data-testid='transactions-day']").Count);
-            Assert.Empty(cut.FindAll("[data-testid='transactions-load-more']"));
+            Assert.False(CanLoadMore(cut));
         });
         var query = QueryHelpers.ParseQuery(handler.Requests[1].Query);
         Assert.Equal(cursor.Date, ParseDate(query["cursorDate"]!));
         Assert.Equal("Cash", query["cursorKind"].ToString());
         Assert.Equal("3", query["cursorEntryId"].ToString());
         Assert.Equal(handler.Requests[0].Query.Split('&')[0], handler.Requests[1].Query.Split('&')[0]);
+    }
+
+    [Fact]
+    public async Task ReachingTheEnd_ShowsTheLoadingLine_AndEachPageGetsItsOwnTrigger()
+    {
+        var cursor = new TransactionLogCursor(_oct14, TransactionKind.Cash, 3);
+        var second = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((count, _) => count switch
+        {
+            1 => Respond(Page([Entry(5, _oct15)], cursor)),
+            2 => second.Task,
+            _ => Respond(Page([Entry(1, _oct13)], null)),
+        });
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.True(CanLoadMore(cut)));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-loading-more']"));
+
+        var loading = ScrollToEndAsync(cut);
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-loading-more']")));
+        Assert.False(CanLoadMore(cut));
+
+        second.SetResult(JsonResponse(Page([Entry(3, _oct14)], new(_oct14, TransactionKind.Cash, 3))));
+        await loading;
+        cut.WaitForAssertion(() => Assert.True(CanLoadMore(cut)));
+        await ScrollToEndAsync(cut);
+
+        cut.WaitForAssertion(() => Assert.Equal([5L, 3L, 1L], EntryIds(cut)));
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-end']"));
+        Assert.Equal(3, handler.Requests.Count);
     }
 
     [Fact]
@@ -505,7 +536,7 @@ public sealed class TransactionsPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("[data-testid='transaction-history-row']").Count));
-        cut.Find("[data-testid='transactions-load-more']").Click();
+        await ScrollToEndAsync(cut);
         cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("[data-testid='transaction-history-row']").Count));
 
         var range = cut.FindComponent<TransactionBalanceRange>();
@@ -694,8 +725,8 @@ public sealed class TransactionsPageTests
         Assert.Equal("Out", QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query)["direction"].ToString());
 
         refresh.SetResult(JsonResponse(firstPage));
-        cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
-        await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-load-more']").Click());
+        cut.WaitForAssertion(() => Assert.True(CanLoadMore(cut)));
+        await ScrollToEndAsync(cut);
 
         cut.WaitForAssertion(() => Assert.Equal([5L, 4L], EntryIds(cut)));
         var loadMoreQuery = QueryHelpers.ParseQuery(handler.Requests[1].Query);
@@ -718,13 +749,12 @@ public sealed class TransactionsPageTests
         var paintedNet = cut.Find("[data-testid='transactions-day-net']");
         Assert.Equal("true", paintedNet.GetAttribute("data-partial"));
         Assert.EndsWith("so far", NetFigures(paintedNet));
-        Assert.True(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled"));
-        await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-load-more']").Click());
+        Assert.False(CanLoadMore(cut));
         Assert.Single(handler.Requests);
 
         refresh.SetResult(JsonResponse(Page([Entry(6, _oct15), Entry(4, _oct14)], freshCursor)));
-        cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
-        await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-load-more']").Click());
+        cut.WaitForAssertion(() => Assert.True(CanLoadMore(cut)));
+        await ScrollToEndAsync(cut);
 
         cut.WaitForAssertion(() => Assert.Equal([6L, 4L, 1L], EntryIds(cut)));
         Assert.All(cut.FindAll("[data-testid='transactions-day-net']"), net => Assert.Equal("false", net.GetAttribute("data-partial")));
@@ -828,15 +858,16 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Contains("Couldn't refresh", cut.Find("[data-testid='transactions-refresh-error']").TextContent));
         Assert.Equal([5L], EntryIds(cut));
         Assert.Empty(cut.FindAll("[data-testid='transactions-error']"));
-        // The painted cursor may no longer match the data, so Load more stays off.
-        Assert.True(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled"));
+        // The painted cursor may no longer match the data, so nothing more loads until the retry.
+        Assert.False(CanLoadMore(cut));
+        Assert.NotEmpty(cut.FindAll("[data-testid='transactions-load-more-held']"));
 
         await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-refresh-error'] button").Click());
 
         cut.WaitForAssertion(() => Assert.Equal([6L, 4L], EntryIds(cut)));
         Assert.Empty(cut.FindAll("[data-testid='transactions-refresh-error']"));
-        cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
-        await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-load-more']").Click());
+        cut.WaitForAssertion(() => Assert.True(CanLoadMore(cut)));
+        await ScrollToEndAsync(cut);
         cut.WaitForAssertion(() => Assert.Equal([6L, 4L, 1L], EntryIds(cut)));
         Assert.Equal("4", QueryHelpers.ParseQuery(handler.Requests[2].Query)["cursorEntryId"].ToString());
     }
@@ -866,7 +897,7 @@ public sealed class TransactionsPageTests
         Assert.Single(handler.Requests);
         pending.SetResult(JsonResponse(page));
         // An unchanged refresh keeps the painted rows and their valuations.
-        cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
+        cut.WaitForAssertion(() => Assert.True(CanLoadMore(cut)));
         Assert.Equal(26m, cut.FindComponent<InvestmentTransactionRow>().Instance.Valuation?.CurrentValuation);
     }
 
@@ -923,7 +954,7 @@ public sealed class TransactionsPageTests
         {
             Assert.Contains("No transactions found", cut.Find("[data-testid='transactions-empty']").TextContent);
             Assert.Empty(cut.FindAll("[data-testid='transactions-day']"));
-            Assert.Empty(cut.FindAll("[data-testid='transactions-load-more']"));
+            Assert.False(CanLoadMore(cut));
         });
     }
 
@@ -1344,11 +1375,13 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("[data-testid='transaction-history-row']").Count));
 
-        cut.Find("[data-testid='transactions-load-more']").Click();
+        await ScrollToEndAsync(cut);
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-load-more-error']")));
+        // Scrolling must not repeat a failed request on its own.
+        Assert.False(CanLoadMore(cut));
         Assert.Equal(2, cut.FindAll("[data-testid='transaction-history-row']").Count);
 
-        cut.Find("[data-testid='transactions-load-more']").Click();
+        cut.Find("[data-testid='transactions-load-more-retry']").Click();
         cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("[data-testid='transaction-history-row']").Count));
         Assert.Equal(handler.Requests[1].Query, handler.Requests[2].Query);
     }
@@ -1388,7 +1421,7 @@ public sealed class TransactionsPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("[data-testid='transaction-history-row']").Count));
-        cut.Find("[data-testid='transactions-load-more']").Click();
+        await ScrollToEndAsync(cut);
         cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("[data-testid='transaction-history-row']").Count));
         var firstQuery = QueryHelpers.ParseQuery(handler.Requests[0].Query);
         Assert.False(firstQuery.ContainsKey("kinds"));
@@ -2343,18 +2376,24 @@ public sealed class TransactionsPageTests
         await using var context = CreateContext(handler);
         context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?direction=in&label=Groceries");
         var cut = context.Render<TransactionsPage>();
-        cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid='transactions-load-more']").HasAttribute("disabled")));
+        cut.WaitForAssertion(() => Assert.True(CanLoadMore(cut)));
         var toolbar = cut.FindComponent<TransactionLogToolbar>();
         Assert.Equal(TransactionFlow.In, toolbar.Instance.Filter.Direction);
         Assert.Equal(["Groceries"], toolbar.Instance.Filter.Labels);
 
-        await cut.InvokeAsync(() => cut.Find("[data-testid='transactions-load-more']").Click());
+        await ScrollToEndAsync(cut);
 
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
         var nextQuery = QueryHelpers.ParseQuery(handler.Requests[1].Query);
         Assert.Equal("In", nextQuery["direction"].ToString());
         Assert.Equal(["Groceries"], nextQuery["labels"].ToArray());
     }
+
+    // bUnit has no layout, so tests report the end of the list as reached the way the browser observer does.
+    private static Task ScrollToEndAsync(IRenderedComponent<TransactionsPage> cut) =>
+        cut.InvokeAsync(cut.FindComponent<InfiniteScrollSentinel>().Instance.Reveal);
+
+    private static bool CanLoadMore(IRenderedComponent<TransactionsPage> cut) => cut.HasComponent<InfiniteScrollSentinel>();
 
     private static TransactionLogItemDto Entry(long id, DateTime date, TransactionKind type = TransactionKind.Cash, int? accountId = 10)
     {

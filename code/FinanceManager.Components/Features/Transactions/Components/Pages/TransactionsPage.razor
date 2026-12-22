@@ -138,27 +138,33 @@
                         }
                     </TransactionTrendScope>
 
-                    <div class="fm-tx-list-footer">
-                        @if (_loadMoreFailed)
-                        {
-                            <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-1" data-testid="transactions-load-more-error">
-                                Couldn't load more transactions.
-                            </MudText>
-                        }
-                        @if (_nextCursor is not null)
-                        {
-                            <MudButton Variant="Variant.Text" Color="Color.Default" Class="fm-tx-more" Disabled="@(_isLoadingMore || _isRefreshing || _refreshFailed)"
-                                       OnClick="LoadMore" data-testid="transactions-load-more">
-                                @if (_isLoadingMore)
-                                {
-                                    <MudProgressCircular Size="Size.Small" Indeterminate Class="mr-2" />
-                                }
-                                @(_loadMoreFailed ? "Try again" : "Load more")
-                            </MudButton>
-                        }
-                        else
+                    @* The next page loads by itself near the end of the list. Only a failure needs a click, so it cannot retry in a loop. *@
+                    <div class="fm-tx-list-footer" role="status">
+                        @if (_nextCursor is null)
                         {
                             <MudText Typo="Typo.caption" Class="fm-muted" data-testid="transactions-end">End of the selected range</MudText>
+                        }
+                        else if (_loadMoreFailed)
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Error" data-testid="transactions-load-more-error">
+                                Couldn't load more transactions.
+                            </MudText>
+                            <MudButton Variant="Variant.Text" Color="Color.Default" Class="fm-tx-more" OnClick="LoadMore"
+                                       data-testid="transactions-load-more-retry">Try again</MudButton>
+                        }
+                        else if (_isLoadingMore)
+                        {
+                            <MudText Typo="Typo.caption" Class="fm-muted" data-testid="transactions-loading-more">Loading more…</MudText>
+                            <MudProgressLinear Color="Color.Primary" Size="Size.Small" Rounded Indeterminate Class="fm-tx-more-progress"
+                                               aria-label="Loading more transactions" />
+                        }
+                        else if (_refreshFailed)
+                        {
+                            <MudText Typo="Typo.caption" Class="fm-muted" data-testid="transactions-load-more-held">Retry the refresh above to load more.</MudText>
+                        }
+                        else if (!_isRefreshing)
+                        {
+                            <InfiniteScrollSentinel OnReached="LoadMore" />
                         }
                     </div>
                 </div>
@@ -175,8 +181,8 @@
     }
 </style>
 
-@* The window scrolls (MudMainContent is no scroll container). Bottom-right keeps it clear of the centred Load more
-   button, and mobile snackbars (bottom, #1185) stack above it. *@
+@* The window scrolls (MudMainContent is no scroll container). Bottom-right keeps it clear of the centred list
+   footer, and mobile snackbars (bottom, #1185) stack above it. *@
 <MudScrollToTop TopOffset="400" ScrollBehavior="ScrollBehavior.Auto">
     <MudIconButton Color="Color.Default" Icon="@Icons.Material.Filled.ArrowUpward" Style="min-width:44px;min-height:44px"
             aria-label="Scroll to top" data-testid="transactions-scroll-to-top" />

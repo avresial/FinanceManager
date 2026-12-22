@@ -37,6 +37,9 @@
 .fm-tx-list-footer {
     display: grid;
     justify-items: center;
+    align-content: center;
+    /* Same height whether idle, loading or at the end, so the page length only changes when rows arrive. */
+    min-height: 76px;
     padding: 16px 0;
     gap: 4px;
 }
@@ -46,6 +49,10 @@
     border-radius: 8px;
     background: var(--fm-tx-fill);
     text-transform: none;
+}
+
+.fm-tx-list-footer ::deep .fm-tx-more-progress {
+    width: 120px;
 }
 
 .fm-tx-main .fm-state {

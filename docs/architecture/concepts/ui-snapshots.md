@@ -144,8 +144,8 @@ silently drop those fields.
 
 A pagination cursor can instead travel inside the model. The Transactions page stores its first page
 as served, cursor included, so content equality covers the cursor as well. A painted cursor can still
-be stale, so Load more stays disabled until a refresh succeeds and only ever continues from a fresh
-cursor. Pages added with Load more are never stored.
+be stale, so the next page is not loaded until a refresh succeeds and only ever continues from a fresh
+cursor. Pages added while scrolling are never stored.
 
 ### Component structure
 
