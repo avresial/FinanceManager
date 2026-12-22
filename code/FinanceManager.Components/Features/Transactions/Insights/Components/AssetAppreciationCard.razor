@@ -6,80 +6,82 @@
 <section class="fm-insights-section" data-testid="asset-appreciation-card">
     <InsightsSectionHeading Title="Asset appreciation" InfoText="@InfoText" InfoAriaLabel="About Asset appreciation card" />
     <p class="fm-appreciation-note">As of @DateFormatter.Format(End)</p>
-    @if (_groups is null && _failed)
-    {
-        <div data-testid="asset-appreciation-error">
-            <MudText Typo="Typo.body2" Class="fm-muted">Couldn't load asset appreciation.</MudText>
-            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
-                       Class="mt-1" OnClick="RefreshAsync">Try again</MudButton>
-        </div>
-    }
-    else if (_groups is null)
-    {
-        <div aria-busy="true" aria-label="Loading asset appreciation" data-testid="asset-appreciation-loading">
-            <InsightsRegisterSkeleton />
-        </div>
-    }
-    else if (_groups.Count == 0)
-    {
-        <MudText Typo="Typo.body2" Class="fm-muted" data-testid="asset-appreciation-empty">No open positions in this selection.</MudText>
-    }
-    else
-    {
-        var severalCurrencies = _groups.Count(g => g.Currency is not null) > 1;
-        <MudStack Spacing="1">
-            @foreach (var group in _groups.Where(g => g.Currency is not null))
-            {
-                var currency = group.Currency!;
-                var gain = group.CurrentValue - group.CapitalValue;
-                var percent = Percentage.Of(gain, group.CapitalValue);
-                <MudStack @key="currency" Spacing="1" data-testid="asset-appreciation-group">
-                    @if (severalCurrencies || group.ValuedPositions == 0)
-                    {
-                        <MudText Typo="Typo.subtitle2">@currency</MudText>
-                    }
-                    @if (group.ValuedPositions > 0)
-                    {
-                        <div class="fm-appreciation-row fm-appreciation-net">
-                            <strong class="fm-tabular" data-testid="asset-appreciation-gain">@MoneyFormatter.FormatSigned(gain, currency)</strong>
-                            @if (percent is decimal value)
-                            {
-                                <span class="fm-appreciation-note fm-tabular">@value.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)%</span>
-                            }
-                        </div>
-                        <dl>
-                            <div class="fm-appreciation-row">
-                                <dt>Capital value</dt>
-                                <dd class="fm-tabular">@MoneyFormatter.Format(group.CapitalValue, currency)</dd>
+    <div class="@(_isStale ? "fm-stale" : null)" aria-busy="@(_isStale ? "true" : null)" inert="@_isStale">
+        @if (_groups is null && _failed)
+        {
+            <div data-testid="asset-appreciation-error">
+                <MudText Typo="Typo.body2" Class="fm-muted">Couldn't load asset appreciation.</MudText>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
+                           Class="mt-1" OnClick="RefreshAsync">Try again</MudButton>
+            </div>
+        }
+        else if (_groups is null)
+        {
+            <div aria-busy="true" aria-label="Loading asset appreciation" data-testid="asset-appreciation-loading">
+                <InsightsRegisterSkeleton />
+            </div>
+        }
+        else if (_groups.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="fm-muted" data-testid="asset-appreciation-empty">No open positions in this selection.</MudText>
+        }
+        else
+        {
+            var severalCurrencies = _groups.Count(g => g.Currency is not null) > 1;
+            <MudStack Spacing="1">
+                @foreach (var group in _groups.Where(g => g.Currency is not null))
+                {
+                    var currency = group.Currency!;
+                    var gain = group.CurrentValue - group.CapitalValue;
+                    var percent = Percentage.Of(gain, group.CapitalValue);
+                    <MudStack @key="currency" Spacing="1" data-testid="asset-appreciation-group">
+                        @if (severalCurrencies || group.ValuedPositions == 0)
+                        {
+                            <MudText Typo="Typo.subtitle2">@currency</MudText>
+                        }
+                        @if (group.ValuedPositions > 0)
+                        {
+                            <div class="fm-appreciation-row fm-appreciation-net">
+                                <strong class="fm-tabular" data-testid="asset-appreciation-gain">@MoneyFormatter.FormatSigned(gain, currency)</strong>
+                                @if (percent is decimal value)
+                                {
+                                    <span class="fm-appreciation-note fm-tabular">@value.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)%</span>
+                                }
                             </div>
-                            <div class="fm-appreciation-row">
-                                <dt>Current valuation</dt>
-                                <dd class="fm-tabular">@MoneyFormatter.Format(group.CurrentValue, currency)</dd>
-                            </div>
-                        </dl>
-                    }
-                    @if (group.UnavailablePositions > 0)
-                    {
-                        <MudText Typo="Typo.caption" Class="fm-muted">@PositionCount(group.UnavailablePositions) unavailable.</MudText>
-                    }
-                    @if (group.UnpricedPositions > 0)
-                    {
-                        <MudText Typo="Typo.caption" Class="fm-muted">@PositionCount(group.UnpricedPositions) valued at remaining cost.</MudText>
-                    }
-                </MudStack>
-            }
-            @if (_groups.FirstOrDefault(g => g.Currency is null) is { } unresolved)
-            {
-                <MudText Typo="Typo.body2" Class="fm-muted" data-testid="asset-appreciation-unavailable">
-                    @PositionCount(unresolved.UnavailablePositions) unavailable because the currency is unknown.
-                </MudText>
-            }
-            @if (_groups.Any(g => g.ValuedPositions > 0))
-            {
-                <MudText Typo="Typo.caption" Class="fm-muted">@Caption</MudText>
-            }
-        </MudStack>
-    }
+                            <dl>
+                                <div class="fm-appreciation-row">
+                                    <dt>Capital value</dt>
+                                    <dd class="fm-tabular">@MoneyFormatter.Format(group.CapitalValue, currency)</dd>
+                                </div>
+                                <div class="fm-appreciation-row">
+                                    <dt>Current valuation</dt>
+                                    <dd class="fm-tabular">@MoneyFormatter.Format(group.CurrentValue, currency)</dd>
+                                </div>
+                            </dl>
+                        }
+                        @if (group.UnavailablePositions > 0)
+                        {
+                            <MudText Typo="Typo.caption" Class="fm-muted">@PositionCount(group.UnavailablePositions) unavailable.</MudText>
+                        }
+                        @if (group.UnpricedPositions > 0)
+                        {
+                            <MudText Typo="Typo.caption" Class="fm-muted">@PositionCount(group.UnpricedPositions) valued at remaining cost.</MudText>
+                        }
+                    </MudStack>
+                }
+                @if (_groups.FirstOrDefault(g => g.Currency is null) is { } unresolved)
+                {
+                    <MudText Typo="Typo.body2" Class="fm-muted" data-testid="asset-appreciation-unavailable">
+                        @PositionCount(unresolved.UnavailablePositions) unavailable because the currency is unknown.
+                    </MudText>
+                }
+                @if (_groups.Any(g => g.ValuedPositions > 0))
+                {
+                    <MudText Typo="Typo.caption" Class="fm-muted">@Caption</MudText>
+                }
+            </MudStack>
+        }
+    </div>
 </section>
 
 @code {

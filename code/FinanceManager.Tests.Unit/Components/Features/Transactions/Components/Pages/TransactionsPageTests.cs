@@ -290,6 +290,39 @@ public sealed class TransactionsPageTests
         Assert.Null(cut.FindComponent<TransactionLogToolbar>().Instance.Filter.Direction);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChangingAFilter_KeepsThePreviousRowsAsStale_UntilTheNewPageArrivesOrFails(bool succeeds)
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PageHandler((count, _) => count == 1 ? Respond(Page([Entry(5, _oct15), Entry(3, _oct14)], null)) : pending.Task);
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Equal([5L, 3L], EntryIds(cut)));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-list'].fm-stale"));
+
+        cut.Find("[data-testid=transactions-filter-button]").Click();
+        cut.FindAll("[data-testid='transactions-direction-filter'] button").Single(item => item.TextContent.Trim() == "Out").Click();
+
+        // The rows hold the page's height, but cannot be used and are announced as busy.
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        var list = cut.Find("[data-testid='transactions-list'].fm-stale");
+        Assert.True(list.HasAttribute("inert"));
+        Assert.Equal("true", list.GetAttribute("aria-busy"));
+        Assert.Equal([5L, 3L], EntryIds(cut));
+        Assert.Empty(cut.FindAll("[data-testid='transactions-loading']"));
+
+        pending.SetResult(succeeds ? JsonResponse(Page([Entry(4, _oct15)], null)) : new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(succeeds ? [4L] : [], EntryIds(cut));
+            Assert.Equal(succeeds ? 0 : 1, cut.FindAll("[data-testid='transactions-error']").Count);
+            Assert.Empty(cut.FindAll("[data-testid='transactions-list'].fm-stale"));
+        });
+    }
+
     [Fact]
     public async Task QueryString_From_OpensACustomRangeReachingBackToThatDay()
     {

@@ -29,6 +29,9 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
     private int? _matchCount;
     private TransactionTopMoversDto? _topMovers;
     private bool _topMoversFailed;
+    // The card still shows the previous selection; it stays, dimmed, until the new values arrive.
+    private bool _rangeChangeStale;
+    private bool _topMoversStale;
     private bool _disposed;
 
     /// <summary>Below the desktop breakpoint the cards live in a drawer instead of a column.</summary>
@@ -69,11 +72,17 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             : null;
         if (_loadedRange == range) return;
 
+        var sameOwner = range is not null && _loadedRange?.UserId == range.Value.UserId;
         _loadedRange = range;
         var version = _rangeChangeGate.Claim();
         _topMoversGate.Claim();
-        _rangeChange = null;
-        _topMovers = null;
+        if (!sameOwner)
+        {
+            _rangeChange = null;
+            _topMovers = null;
+        }
+        _rangeChangeStale = _rangeChange is not null;
+        _topMoversStale = _topMovers is not null;
         _rangeChangeFailed = _topMoversFailed = false;
         _matchCount = null;
         await MatchCountChanged.InvokeAsync(null);
@@ -114,7 +123,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             Gate = _rangeChangeGate,
             ClaimedVersion = version,
             // One stored entry per owner; a snapshot of another selection would show the wrong totals, so it is not painted.
-            ToModel = snapshot => _rangeChange is null && snapshot.UserId == userId && snapshot.Scope == scope
+            ToModel = snapshot => (_rangeChange is null || _rangeChangeStale) && snapshot.UserId == userId && snapshot.Scope == scope
                 ? new RangeChangeModel(snapshot.Scope, snapshot.Lines)
                 : null,
             FetchAsync = async () =>
@@ -135,6 +144,11 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
         if (_disposed || !_rangeChangeGate.IsCurrent(version)) return;
 
         _rangeChangeFailed = result.Outcome is SnapshotRefreshOutcome.Failed or SnapshotRefreshOutcome.Empty;
+        if (_rangeChangeStale)
+        {
+            _rangeChange = null;
+            _rangeChangeStale = false;
+        }
         StateHasChanged();
         await PublishMatchCountAsync(_rangeChangeFailed ? null : result.Model?.Lines.Sum(line => line.Count));
     }
@@ -154,7 +168,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             Key = $"transactions-top-movers:v2:{userId}",
             Gate = _topMoversGate,
             ClaimedVersion = version,
-            ToModel = snapshot => _topMovers is null && snapshot.UserId == userId && snapshot.Scope == scope ? snapshot.Movers : null,
+            ToModel = snapshot => (_topMovers is null || _topMoversStale) && snapshot.UserId == userId && snapshot.Scope == scope ? snapshot.Movers : null,
             // Read the shared marker after retrieving the snapshot to catch changes published while the snapshot was loading.
             CanPaintSnapshotAsync = async snapshot => await TransactionsSnapshotStore.GetLastChangeAsync(userId) is not DateTime changedAt
                 || snapshot.FetchedAtUtc > changedAt,
@@ -168,6 +182,11 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
 
         // With nothing on screen, a failed or bodiless response leaves the card with nothing to show but Retry.
         _topMoversFailed = result.Model is null;
+        if (_topMoversStale)
+        {
+            _topMovers = null;
+            _topMoversStale = false;
+        }
         if (_topMoversFailed && _topMovers is null) Logger.LogWarning("The Transactions top movers could not be loaded ({Outcome}).", result.Outcome);
         StateHasChanged();
     }
@@ -175,6 +194,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
     private Task ShowTopMovers(TransactionTopMoversDto? movers)
     {
         _topMovers = movers;
+        _topMoversStale = false;
         StateHasChanged();
         return Task.CompletedTask;
     }
@@ -182,6 +202,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
     private Task ShowRangeChange(RangeChangeModel model)
     {
         _rangeChange = model;
+        _rangeChangeStale = false;
         StateHasChanged();
         return Task.CompletedTask;
     }

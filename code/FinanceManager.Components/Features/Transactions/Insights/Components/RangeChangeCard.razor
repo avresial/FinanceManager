@@ -3,48 +3,52 @@
 @using FinanceManager.Components.Shared.Helpers
 <section class="fm-insights-section" data-testid="range-change-card">
     <InsightsSectionHeading Title="@RangeChangePresentation.Title(RangeLabel)" InfoText="@InfoText" InfoAriaLabel="About Range change card" />
-    @if (Model is null && HasError)
-    {
-        <div data-testid="range-change-error">
-            <MudText Typo="Typo.body2" Class="fm-muted">Couldn't load the range change.</MudText>
-            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
-                       Class="mt-1" OnClick="OnRetry">Try again</MudButton>
-        </div>
-    }
-    else if (Model is null)
-    {
-        <div aria-busy="true" aria-label="Loading range change" data-testid="range-change-loading">
-        <InsightsRegisterSkeleton />
-        </div>
-    }
-    else if (Model.Lines.Count == 0)
-    {
-        <MudText Typo="Typo.body2" Class="fm-muted" data-testid="range-change-empty">No transactions match in this range.</MudText>
-    }
-    else
-    {
-        <ul class="fm-range-change-lines" data-testid="range-change-lines">
-            @foreach (var line in Model.Lines)
-            {
-                <li class="fm-range-change-line" @key="(line.Kind, line.Currency)">
-                    <span>@RangeChangePresentation.Label(line) <span class="fm-muted" title="@RangeChangePresentation.CountText(line.Count)">· @line.Count.ToString("N0")</span>
-                        @if (line.UnpricedCount > 0)
-                        {
-                            @UnpricedMarker(line.UnpricedCount)
-                        }
-                    </span>
-                    <MudText Typo="Typo.body2" Class="fm-tabular fm-range-change-amount" Color="@(line.Net > 0 && line.Kind != TransactionKind.Bond ? Color.Success : Color.Default)" data-testid="range-change-amount">
-                        @RangeChangePresentation.FormatNet(line)
-                    </MudText>
-                </li>
-            }
-        </ul>
-    }
+    <div class="@(IsStale ? "fm-stale" : null)" aria-busy="@(IsStale ? "true" : null)" inert="@IsStale">
+        @if (Model is null && HasError)
+        {
+            <div data-testid="range-change-error">
+                <MudText Typo="Typo.body2" Class="fm-muted">Couldn't load the range change.</MudText>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
+                           Class="mt-1" OnClick="OnRetry">Try again</MudButton>
+            </div>
+        }
+        else if (Model is null)
+        {
+            <div aria-busy="true" aria-label="Loading range change" data-testid="range-change-loading">
+            <InsightsRegisterSkeleton />
+            </div>
+        }
+        else if (Model.Lines.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="fm-muted" data-testid="range-change-empty">No transactions match in this range.</MudText>
+        }
+        else
+        {
+            <ul class="fm-range-change-lines" data-testid="range-change-lines">
+                @foreach (var line in Model.Lines)
+                {
+                    <li class="fm-range-change-line" @key="(line.Kind, line.Currency)">
+                        <span>@RangeChangePresentation.Label(line) <span class="fm-muted" title="@RangeChangePresentation.CountText(line.Count)">· @line.Count.ToString("N0")</span>
+                            @if (line.UnpricedCount > 0)
+                            {
+                                @UnpricedMarker(line.UnpricedCount)
+                            }
+                        </span>
+                        <MudText Typo="Typo.body2" Class="fm-tabular fm-range-change-amount" Color="@(line.Net > 0 && line.Kind != TransactionKind.Bond ? Color.Success : Color.Default)" data-testid="range-change-amount">
+                            @RangeChangePresentation.FormatNet(line)
+                        </MudText>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
 </section>
 
 @code {
     /// <summary>The lines to show; null while nothing is painted yet (loading) or after a failed first load.</summary>
     [Parameter] public RangeChangeModel? Model { get; set; }
+    /// <summary>The model is the previous selection's: show it dimmed until the new one arrives.</summary>
+    [Parameter] public bool IsStale { get; set; }
     [Parameter] public bool HasError { get; set; }
     [Parameter] public EventCallback OnRetry { get; set; }
     [Parameter] public string RangeLabel { get; set; } = string.Empty;

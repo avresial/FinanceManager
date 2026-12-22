@@ -63,6 +63,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private List<DayGroup> _dayGroups = [];
     private TransactionLogCursor? _nextCursor;
     private bool _isLoading = true;
+    // The rows on screen belong to the previous selection; they stay, dimmed and inert, until the new page arrives.
+    private bool _isStale;
+    private bool _hasFiltered;
     private bool _showSkeleton;
     // The first page's fresh request is still running; until it lands the cursor may be a painted snapshot's.
     private bool _isRefreshing;
@@ -266,7 +269,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _rangeWasSelected = true;
         _selectedRange = range;
         ApplyRange();
-        return LoadAsync(reset: true);
+        return LoadSelectionAsync();
     }
 
     private Task OnCustomRangeChanged(DateRange? range)
@@ -278,7 +281,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _customRange = range;
         _selectedRange = DateRangeHelper.CustomRangeKey;
         ApplyRange();
-        return LoadAsync(reset: true);
+        return LoadSelectionAsync();
     }
 
     private Task ShowOlderEntries() =>
@@ -289,13 +292,14 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private Task OnFilterChanged(TransactionLogFilter filter)
     {
         _filter = filter;
-        return LoadAsync(reset: true);
+        _hasFiltered = true;
+        return LoadSelectionAsync();
     }
 
     private Task OnSearchChanged(string? search)
     {
         _search = search;
-        return LoadAsync(reset: true);
+        return LoadSelectionAsync();
     }
 
     // The filter offers only the currencies the user's own transactions are in.
@@ -355,6 +359,10 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private Task LoadMore() => LoadAsync(reset: false);
 
+    // Another range, filter or search: the rows on screen are still true, just not the ones asked for, so they hold the page's
+    // height until the new ones arrive. After the user's own change they may be wrong, so ReloadAsync does not keep them.
+    private Task LoadSelectionAsync() => LoadFirstPageAsync(keepRows: true);
+
     private Task LoadAsync(bool reset) => reset ? LoadFirstPageAsync() : LoadNextPageAsync();
 
     // A newer load (a range change, a retry) supersedes whatever is in flight: its request is
@@ -369,19 +377,18 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     // Stale-while-revalidate: paint the last first page of these filters at once, always re-fetch, and repaint only
     // when the page changed. See docs/architecture/concepts/ui-snapshots.md.
-    private async Task LoadFirstPageAsync()
+    private async Task LoadFirstPageAsync(bool keepRows = false)
     {
         // A save or delete can finish after the user left the page; there is nothing left to reload.
         if (_disposed) return;
         var (cts, version) = BeginLoad();
 
-        ResetEnrichment();
-        _entries = [];
-        _dayGroups = [];
-        _nextCursor = null;
+        CancelEnrichment();
+        if (!keepRows) ClearRows();
+        _isStale = _entries.Count > 0;
         _ownerHasNoTransactions = false;
         _latestOlderEntryDate = null;
-        _isLoading = true;
+        _isLoading = !_isStale;
         _showSkeleton = false;
         _isRefreshing = true;
         _refreshFailed = false;
@@ -405,7 +412,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
                 version,
                 fetchAsync: async () =>
                 {
-                    var fetched = await FetchFirstPageAsync(userId, query, unfiltered, usesDefaultRange, showSkeletonWhenSlow: !painted, version, cts.Token);
+                    var fetched = await FetchFirstPageAsync(userId, query, unfiltered, usesDefaultRange, showSkeletonWhenSlow: !painted && !_isStale, version, cts.Token);
                     if (fetched is null) return null;
                     latestOlderEntryDate = fetched.LatestOlderEntryDate;
                     return fetched.Model;
@@ -413,6 +420,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
                 onSnapshotPainted: model =>
                 {
                     painted = true;
+                    ResetEnrichment();
                     return ShowFirstPage(model, latestOlderEntryDate: null);
                 },
                 onRefreshed: model =>
@@ -437,10 +445,21 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
             }
         }
 
+        // Nothing replaced the previous selection's rows, so they must not pass for the new one's.
+        if (_isStale) ClearRows();
         _isLoading = false;
         _showSkeleton = false;
         _isRefreshing = false;
         StateHasChanged();
+    }
+
+    private void ClearRows()
+    {
+        _valuations.Clear();
+        _entries = [];
+        _dayGroups = [];
+        _nextCursor = null;
+        _isStale = false;
     }
 
     // Returns null only for a load cancelled by a newer one, which the coordinator then treats as superseded.
@@ -496,6 +515,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
         _ownerHasNoTransactions = model.OwnerHasNoTransactions;
         _latestOlderEntryDate = latestOlderEntryDate;
+        _isStale = false;
         _isLoading = false;
         _showSkeleton = false;
         StateHasChanged();
@@ -586,11 +606,17 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private void ResetEnrichment()
     {
+        CancelEnrichment();
+        _valuations.Clear();
+    }
+
+    // Stops loads still in flight but keeps what the rows on screen already show.
+    private void CancelEnrichment()
+    {
         _enrichmentGeneration++;
         _enrichmentCts.Cancel();
         _enrichmentCts.Dispose();
         _enrichmentCts = new CancellationTokenSource();
-        _valuations.Clear();
     }
 
     // Loads what the rows need beyond the feed, after the page has painted: bond definitions for the bond
@@ -702,7 +728,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     {
         _filter = TransactionLogFilter.None;
         _search = null;
-        return LoadAsync(reset: true);
+        return LoadSelectionAsync();
     }
 
     // The export starts on what the list shows: its range, and the single cash or bond kind and currency filtered to.

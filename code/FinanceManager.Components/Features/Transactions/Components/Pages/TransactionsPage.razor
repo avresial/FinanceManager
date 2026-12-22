@@ -26,12 +26,12 @@
                                      CustomDateRange="@_customRange" CustomDateRangeChanged="OnCustomRangeChanged" />
             @if (ShowsCashBalance)
             {
-                <TransactionCashBalanceHero UserId="userId" Start="_rangeStart" End="_rangeEnd" Currencies="_filter.Currencies" IsMobile="_isMobile" />
+                <TransactionCashBalanceHero UserId="userId" Start="_rangeStart" End="_rangeEnd" Currencies="_filter.Currencies" IsMobile="_isMobile" ReserveChart="_hasFiltered" />
             }
             else if (_filter.Kinds is [TransactionKind.Bond or TransactionKind.Investment])
             {
                 <TransactionHoldingsValueHero UserId="userId" Kind="_filter.Kinds[0]" Start="_rangeStart" End="_rangeEnd"
-                                              Currencies="_filter.Currencies" IsMobile="_isMobile" />
+                                              Currencies="_filter.Currencies" IsMobile="_isMobile" ReserveChart="_hasFiltered" />
             }
         </section>
     }
@@ -65,7 +65,7 @@
             @if (_isLoading)
             {
                 @* Blank at first: the skeleton appears only when a load with nothing painted is still running after a moment. *@
-                <div data-testid="transactions-loading" aria-busy="true" aria-label="Loading transactions">
+                <div class="fm-tx-loading" data-testid="transactions-loading" aria-busy="true" aria-label="Loading transactions">
                     @if (_showSkeleton)
                     {
                         <TransactionListSkeleton IsMobile="_isMobile" />
@@ -126,39 +126,41 @@
             }
             else
             {
-                <TransactionTrendScope>
-                    @foreach (var group in _dayGroups)
-                    {
-                        <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsMobile="@_isMobile" CompactNet="@_isCompact"
-                                                        IsPartial="@group.IsPartial" LoadedItems="_entries" UserId="_userId"
-                                                        BondDetails="_bondDetails" Valuations="_valuations"
-                                                        OnEditInvestment="ShowInvestmentEdit" OnDeleteInvestment="DeleteInvestmentAsync"
-                                                        OnEditDividend="ShowDividendEdit" OnDeleteDividend="DeleteDividendAsync" />
-                    }
-                </TransactionTrendScope>
+                <div class="@(_isStale ? "fm-stale" : null)" aria-busy="@(_isStale ? "true" : null)" inert="@_isStale" data-testid="transactions-list">
+                    <TransactionTrendScope>
+                        @foreach (var group in _dayGroups)
+                        {
+                            <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsMobile="@_isMobile" CompactNet="@_isCompact"
+                                                            IsPartial="@group.IsPartial" LoadedItems="_entries" UserId="_userId"
+                                                            BondDetails="_bondDetails" Valuations="_valuations"
+                                                            OnEditInvestment="ShowInvestmentEdit" OnDeleteInvestment="DeleteInvestmentAsync"
+                                                            OnEditDividend="ShowDividendEdit" OnDeleteDividend="DeleteDividendAsync" />
+                        }
+                    </TransactionTrendScope>
 
-                <div class="fm-tx-list-footer">
-                    @if (_loadMoreFailed)
-                    {
-                        <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-1" data-testid="transactions-load-more-error">
-                            Couldn't load more transactions.
-                        </MudText>
-                    }
-                    @if (_nextCursor is not null)
-                    {
-                        <MudButton Variant="Variant.Text" Color="Color.Default" Class="fm-tx-more" Disabled="@(_isLoadingMore || _isRefreshing || _refreshFailed)"
-                                   OnClick="LoadMore" data-testid="transactions-load-more">
-                            @if (_isLoadingMore)
-                            {
-                                <MudProgressCircular Size="Size.Small" Indeterminate Class="mr-2" />
-                            }
-                            @(_loadMoreFailed ? "Try again" : "Load more")
-                        </MudButton>
-                    }
-                    else
-                    {
-                        <MudText Typo="Typo.caption" Class="fm-muted" data-testid="transactions-end">End of the selected range</MudText>
-                    }
+                    <div class="fm-tx-list-footer">
+                        @if (_loadMoreFailed)
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-1" data-testid="transactions-load-more-error">
+                                Couldn't load more transactions.
+                            </MudText>
+                        }
+                        @if (_nextCursor is not null)
+                        {
+                            <MudButton Variant="Variant.Text" Color="Color.Default" Class="fm-tx-more" Disabled="@(_isLoadingMore || _isRefreshing || _refreshFailed)"
+                                       OnClick="LoadMore" data-testid="transactions-load-more">
+                                @if (_isLoadingMore)
+                                {
+                                    <MudProgressCircular Size="Size.Small" Indeterminate Class="mr-2" />
+                                }
+                                @(_loadMoreFailed ? "Try again" : "Load more")
+                            </MudButton>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.caption" Class="fm-muted" data-testid="transactions-end">End of the selected range</MudText>
+                        }
+                    </div>
                 </div>
             }
         </div>

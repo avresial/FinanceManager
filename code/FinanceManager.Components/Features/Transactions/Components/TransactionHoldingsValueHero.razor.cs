@@ -17,12 +17,16 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
     private TransactionHoldingsValueDto? _value;
     private bool _failed;
     private bool _hadSeries;
+    // What is on screen belongs to the previous range or currencies; it stays, dimmed, until the new values arrive.
+    private bool _isStale;
 
     [Parameter] public int UserId { get; set; }
     [Parameter] public TransactionKind Kind { get; set; }
     [Parameter] public DateTime Start { get; set; }
     [Parameter] public DateTime End { get; set; }
     [Parameter] public bool IsMobile { get; set; }
+    /// <summary>Keep room for the chart while the first values load, so opening this section on a filter change does not make the page jump.</summary>
+    [Parameter] public bool ReserveChart { get; set; }
     [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
 
     [Inject] public required TransactionLogHttpClient TransactionLog { get; set; }
@@ -43,10 +47,14 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
         var scope = FormattableString.Invariant($"{Kind}:{Start:yyyy-MM-dd}:{End:yyyy-MM-dd}:{string.Join(',', Currencies.Order(StringComparer.Ordinal))}");
         var selection = (UserId, Kind, scope, Start, End);
         if (_selection == selection) return Task.CompletedTask;
-        if (_selection is not (var owner, var kind, var previousScope, _, _) || owner != UserId || kind != Kind || previousScope != scope)
-            _value = null;
+        if (_selection is (_, _, var previousScope, _, _) && previousScope != scope)
+            _isStale = _value is not null;
 
-        if (_selection is (var previousOwner, var previousKind, _, _, _) && (previousOwner != UserId || previousKind != Kind)) _hadSeries = false;
+        if (_selection is (var previousOwner, var previousKind, _, _, _) && (previousOwner != UserId || previousKind != Kind))
+        {
+            _value = null;
+            _isStale = _hadSeries = false;
+        }
         _selection = selection;
         return RefreshAsync();
     }
@@ -90,7 +98,7 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
             },
             FetchAsync = async () => await TransactionLog.GetHoldingsValue(userId, kind, start, end, currencies),
             ToSnapshot = value => new() { UserId = userId, Scope = scope, Value = value, FetchedAtUtc = started },
-            OnSnapshotPainted = value => _value is null ? Show(value) : Task.CompletedTask,
+            OnSnapshotPainted = value => _value is null || _isStale ? Show(value) : Task.CompletedTask,
             OnRefreshed = Show,
         });
         if (!_gate.IsCurrent(version)) return;
@@ -98,6 +106,11 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
         _failed = result.Outcome is SnapshotRefreshOutcome.Failed or SnapshotRefreshOutcome.Empty;
         if (!_failed && result.Model is TransactionHoldingsValueDto fresh)
             SetValue(fresh);
+        if (_isStale)
+        {
+            _value = null;
+            _isStale = false;
+        }
         StateHasChanged();
     }
 
@@ -111,6 +124,7 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
     private void SetValue(TransactionHoldingsValueDto value)
     {
         _value = value;
+        _isStale = false;
         _hadSeries = value.Series.Count > 0;
     }
 

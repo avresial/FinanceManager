@@ -3,7 +3,10 @@
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: baseline;
+    align-content: center;
     gap: 2px 8px;
+    /* As tall as the currency tabs, so filtering to one currency does not move the page. */
+    min-height: 55px;
     margin-top: 4px;
     font-variant-numeric: tabular-nums;
 }
@@ -11,6 +14,11 @@
 .fm-cash-total strong {
     font-size: clamp(1.35rem, 3vw, 1.65rem);
     font-weight: 700;
+}
+
+/* With the skeleton, the same box as the chart, so nothing below moves when the chart arrives. */
+.fm-cash-chart-space {
+    padding: 8px 0 15px;
 }
 
 .fm-cash-change {
