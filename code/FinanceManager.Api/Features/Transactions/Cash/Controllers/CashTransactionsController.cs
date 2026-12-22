@@ -50,29 +50,10 @@ public class CashTransactionsController(
     IUserPlanVerifier userPlanVerifier,
     ITransactionRuleService transactionRuleService,
     IFinancialAlertService financialAlertService,
-    ICashTransactionReader cashTransactionReader,
     ILabelSetterChannel labelSetterChannel,
     IGuestSessionAccessor guestSessionAccessor,
     ICsvExportService<CashExportDto> csvExportService) : ControllerBase
 {
-    private const int _maxBatchEntryIds = 100;
-
-    /// <summary>The caller's entries with exactly these ids (1 to 100), newest first. Ids that are missing or belong to someone else are skipped.</summary>
-    [HttpGet]
-    [ProducesResponseType<IReadOnlyList<CurrencyTransactionLogItemDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> GetByIds([FromQuery] long[] entryIds, CancellationToken cancellationToken = default)
-    {
-        if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
-
-        var ids = entryIds.Distinct().ToArray();
-        if (ids.Length is 0 or > _maxBatchEntryIds || ids.Any(id => id <= 0))
-            return BadRequest($"Provide between 1 and {_maxBatchEntryIds} positive entry ids.");
-
-        var entries = await cashTransactionReader.GetByIds(ownerId, ids, cancellationToken);
-        return Ok(entries.Select(entry => entry.ToLogItemDto()).ToList());
-    }
-
     [HttpPost]
     [ProducesResponseType<CurrencyTransactionLogItemDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
