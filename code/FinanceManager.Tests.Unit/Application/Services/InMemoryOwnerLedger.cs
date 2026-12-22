@@ -111,6 +111,12 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
     Task<IReadOnlyList<OwnerRangeTotal>> IBondTransactionReader.GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct) =>
         throw new NotSupportedException();
 
+    Task<IReadOnlyList<DateOnly>> ICashTransactionReader.GetDays(int userId, OwnerHistoryQuery query, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    Task<IReadOnlyList<DateOnly>> IBondTransactionReader.GetDays(int userId, OwnerHistoryQuery query, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     Task<IReadOnlyList<OwnerMover>> ICashTransactionReader.GetTopMovers(int userId, OwnerHistoryQuery query, int take, CancellationToken ct) =>
         throw new NotSupportedException();
 

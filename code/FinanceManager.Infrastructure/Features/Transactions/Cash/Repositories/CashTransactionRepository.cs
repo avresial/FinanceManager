@@ -37,6 +37,13 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         return [.. totals.Select(x => new OwnerRangeTotal(codes.GetValueOrDefault(x.CurrencyId), x.Net, x.Count))];
     }
 
+    public async Task<IReadOnlyList<DateOnly>> GetDays(int userId, OwnerHistoryQuery query, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        var days = await HistoryRows(userId, query with { Boundary = null }).Select(x => x.Entry.PostingDate.Date).Distinct().ToListAsync(ct);
+        return [.. days.Select(DateOnly.FromDateTime)];
+    }
+
     public async Task<IReadOnlyList<OwnerMover>> GetTopMovers(int userId, OwnerHistoryQuery query, int take, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);

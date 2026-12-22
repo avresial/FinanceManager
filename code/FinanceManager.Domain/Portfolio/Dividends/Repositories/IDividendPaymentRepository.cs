@@ -14,6 +14,8 @@ public interface IDividendPaymentRepository
     Task<IReadOnlyList<DividendPaymentDto>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
     /// <summary>Cash received per payout currency for the owner's filtered range, ignoring the page limit and cursor.</summary>
     Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotals(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
+    /// <summary>The distinct payment dates of the owner's filtered range, in no particular order, ignoring the page limit and cursor.</summary>
+    Task<IReadOnlyList<DateOnly>> GetDays(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
     /// <summary>
     /// Top movers candidates: per currency, the <paramref name="take"/> largest inflows and the <paramref name="take"/> largest outflows by
     /// value among every entry the feed's history read would list for the same filters, however many pages that is. The boundary, <c>Take</c> and

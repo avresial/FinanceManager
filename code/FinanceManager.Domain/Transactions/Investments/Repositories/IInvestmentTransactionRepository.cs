@@ -17,6 +17,12 @@ public interface IInvestmentTransactionRepository
     Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotalsByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default);
 
     /// <summary>
+    /// The distinct UTC days with at least one trade <see cref="GetHistoryByUser"/> would list for the same filters, however many pages that is,
+    /// in no particular order. <c>Take</c>, the boundary and <c>IncludeDetails</c> are ignored.
+    /// </summary>
+    Task<IReadOnlyList<DateOnly>> GetDaysByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default);
+
+    /// <summary>
     /// Top movers candidates: per currency, the <paramref name="take"/> largest inflows and the <paramref name="take"/> largest outflows by
     /// value among every entry <see cref="GetHistoryByUser"/> would list for the same filters, however many pages that is. The boundary, <c>Take</c> and
     /// <c>IncludeDetails</c> of the query are ignored. The amount and value are the cash impact in the trade currency; the title is the ticker, the detail Buy or Sell.

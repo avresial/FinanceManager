@@ -599,6 +599,53 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
+    public async Task CustomRangePicker_MarksTheDaysWithTransactions_OfTheCurrentFilters()
+    {
+        // Two days of the month the picker opens on, clear of its edges, where a neighbouring month shows the same day.
+        var month = new DateOnly(DateTime.Now.Year, DateTime.Now.Month, 1);
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct13)], null))) { Days = [month.AddDays(11), month.AddDays(14)] };
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests));
+        Assert.Empty(handler.DaysRequests);
+
+        await cut.Find("[aria-label='Custom dates']").ClickAsync(new());
+
+        cut.WaitForAssertion(() => Assert.Equal(["12", "15"], cut.FindAll(".fm-tx-day").Select(day => day.TextContent.Trim())));
+        Assert.Equal("Days with transactions", cut.Find(".fm-tx-day-legend").TextContent.Trim());
+        var query = QueryHelpers.ParseQuery(Assert.Single(handler.DaysRequests).Query);
+        Assert.Equal(DateTime.MinValue, ParseDate(query["start"]!));
+        Assert.True(ParseDate(query["end"]!) <= DateTime.UtcNow, "Later transactions are not listed, so their days are not marked");
+        Assert.False(query.ContainsKey("search"));
+
+        // Another filter: its own days replace the marked ones, and the legend says they are only the matching ones.
+        await cut.InvokeAsync(() => cut.FindComponent<MudDateRangePicker>().Instance.CloseAsync(submit: false));
+        handler.Days = [month.AddDays(17)];
+        await cut.InvokeAsync(() => cut.FindComponent<TransactionLogToolbar>().Instance.SearchTextChanged.InvokeAsync("rent"));
+        await cut.Find("[aria-label='Custom dates']").ClickAsync(new());
+
+        cut.WaitForAssertion(() => Assert.Equal(["18"], cut.FindAll(".fm-tx-day").Select(day => day.TextContent.Trim())));
+        Assert.Equal("Days with matching transactions", cut.Find(".fm-tx-day-legend").TextContent.Trim());
+        Assert.Equal("rent", QueryHelpers.ParseQuery(handler.DaysRequests[^1].Query)["search"].ToString());
+    }
+
+    [Fact]
+    public async Task CustomRangePicker_StillOpens_WhenTheDaysFailToLoad()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct13)], null))) { Days = null };
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Single(handler.Requests));
+
+        await cut.Find("[aria-label='Custom dates']").ClickAsync(new());
+
+        cut.WaitForAssertion(() => Assert.Single(handler.DaysRequests));
+        Assert.NotEmpty(cut.FindAll(".mud-picker-calendar-day"));
+        Assert.Empty(cut.FindAll(".fm-tx-day"));
+        Assert.NotNull(cut.Find(".fm-tx-day-legend-empty"));
+    }
+
+    [Fact]
     public async Task ResponseOfASupersededRange_IsNotShown()
     {
         var firstResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2593,6 +2640,7 @@ public sealed class TransactionsPageTests
         private readonly List<Uri> _currencyRequests = [];
         private readonly List<Uri> _rangeChangeRequests = [];
         private readonly List<Uri> _topMoversRequests = [];
+        private readonly List<Uri> _daysRequests = [];
         private readonly List<Uri> _olderRequests = [];
         private readonly List<Uri> _labelRequests = [];
 
@@ -2607,6 +2655,18 @@ public sealed class TransactionsPageTests
             {
                 lock (_requests)
                     return [.. _rangeChangeRequests];
+            }
+        }
+
+        /// <summary>The days the date picker's request answers with; null fails it.</summary>
+        public IReadOnlyList<DateOnly>? Days { get; set; } = [];
+
+        public IReadOnlyList<Uri> DaysRequests
+        {
+            get
+            {
+                lock (_requests)
+                    return [.. _daysRequests];
             }
         }
 
@@ -2673,6 +2733,13 @@ public sealed class TransactionsPageTests
                 {
                     _topMoversRequests.Add(request.RequestUri);
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionTopMoversDto("PLN", [], [], [])) });
+                }
+                if (request.RequestUri.AbsolutePath.Contains("/Days/", StringComparison.Ordinal))
+                {
+                    _daysRequests.Add(request.RequestUri);
+                    return Task.FromResult(Days is null
+                        ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                        : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Days) });
                 }
                 if (request.RequestUri.AbsolutePath.Contains("/RangeChange/", StringComparison.Ordinal))
                 {
