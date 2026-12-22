@@ -166,6 +166,38 @@ public class TransactionLogRangeChangeTests(OptionsProvider optionsProvider) : C
         Assert.Equal(HttpStatusCode.BadRequest, missingDates.StatusCode);
     }
 
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData("eur", null, null)]
+    [InlineData(null, "salary", null)]
+    [InlineData(null, null, TransactionFlow.Out)]
+    public async Task DaysMatchTheDaysOfEveryFilteredRow(string? currency, string? search, TransactionFlow? direction)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+        var client = RangeChange();
+        var query = new TransactionLogQuery(DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), _day.AddDays(2), PageSize: 100,
+            Currencies: currency is null ? null : [currency], Search: search, Direction: direction);
+
+        var page = await client.GetItemsPage(_owner, query, ct);
+
+        Assert.Null(page.NextCursor);
+        Assert.NotEmpty(page.Items);
+        Assert.Equal(page.Items.Select(item => DateOnly.FromDateTime(item.Date)).Distinct().Order(), await client.GetDays(_owner, query, ct));
+    }
+
+    [Fact]
+    public async Task Days_ForbidsAnotherOwner_AndRejectsAReversedRange()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+
+        var forbidden = await Assert.ThrowsAsync<HttpRequestException>(() => RangeChange().GetDays(999, new(_day, _day.AddDays(2)), ct));
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        var invalid = await Assert.ThrowsAsync<HttpRequestException>(() => RangeChange().GetDays(_owner, new(_day.AddDays(2), _day), ct));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
     private TransactionLogHttpClient RangeChange() => new(Client);
 
     // Another owner's rows share every currency, bond and listing, so a leak would change the sums.

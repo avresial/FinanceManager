@@ -58,6 +58,10 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     // Reloads overlap (each save starts one), so only the newest label list is shown.
     private int _labelsGeneration;
     private TransactionLogFilter _filter = TransactionLogFilter.None;
+    // The days marked in the custom range picker and the filters they were loaded for.
+    private IReadOnlySet<DateOnly> _transactionDays = new HashSet<DateOnly>();
+    private (TransactionLogFilter Filter, string? Search) _transactionDaysScope = (TransactionLogFilter.None, null);
+    private int _transactionDaysGeneration;
 
     private List<TransactionHistoryItem> _entries = [];
     private List<DayGroup> _dayGroups = [];
@@ -337,6 +341,32 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         {
             // Without the list the label filter stays hidden (unless the URL selected labels); the log itself still works.
             Logger.LogError(ex, "Failed to load the labels for the transaction filters.");
+        }
+    }
+
+    // Marks the days the picker can lead to: every day up to now the current filters would list. Each opening reloads them, showing
+    // the last ones of the same filters meanwhile.
+    private async Task LoadTransactionDaysAsync()
+    {
+        if (_userId is not int userId) return;
+        var generation = ++_transactionDaysGeneration;
+        var scope = (_filter, _search);
+        if (_transactionDaysScope != scope)
+        {
+            _transactionDaysScope = scope;
+            _transactionDays = new HashSet<DateOnly>();
+        }
+        try
+        {
+            var query = BuildQuery() with { Start = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), End = DateTime.UtcNow };
+            var days = await TransactionLogHttpClient.GetDays(userId, query);
+            if (_disposed || generation != _transactionDaysGeneration) return;
+            _transactionDays = days.ToHashSet();
+        }
+        catch (Exception ex)
+        {
+            // The picker still works without the marks.
+            Logger.LogWarning(ex, "Failed to load the days with transactions for the date picker.");
         }
     }
 

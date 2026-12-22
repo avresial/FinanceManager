@@ -42,6 +42,42 @@
     display: none;
 }
 
+/* A dot under the number of each day with transactions, and before the legend that explains it. Drawn as a border so it survives
+   forced colours; ::before because MudBlazor's ripple owns ::after. */
+.fm-custom-range-picker ::deep .fm-tx-day::before,
+.fm-tx-day-legend::before {
+    content: "";
+    border: 2.5px solid var(--fm-tx-accent-text);
+    border-radius: 50%;
+}
+
+.fm-custom-range-picker ::deep .fm-tx-day::before {
+    content: "" / "Transactions on";
+    position: absolute;
+    bottom: 4px;
+    left: calc(50% - 2.5px);
+}
+
+/* Selected days, and the end day hovered while picking, are filled with the primary colour. */
+.fm-custom-range-picker ::deep .fm-tx-day.mud-selected::before,
+.fm-custom-range-picker ::deep .fm-tx-day.mud-range-selection:hover::before {
+    border-color: currentColor;
+}
+
+.fm-tx-day-legend {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 auto 0 0;
+    padding: 0 8px;
+    color: var(--mud-palette-text-secondary);
+    font-size: .75rem;
+}
+
+.fm-tx-day-legend-empty {
+    visibility: hidden;
+}
+
 @media (max-width: 599px) {
     .fm-balance-ranges {
         margin-left: auto;

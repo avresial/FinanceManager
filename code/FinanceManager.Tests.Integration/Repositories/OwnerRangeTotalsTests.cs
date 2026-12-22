@@ -196,6 +196,54 @@ public class OwnerRangeTotalsTests
         Assert.Empty(await repository.GetRangeTotals(_owner, Query(direction: TransactionFlow.Out), ct));
     }
 
+    [Theory]
+    [InlineData("InMemory")]
+    [InlineData("Sqlite")]
+    [InlineData("PostgreSql")]
+    [InlineData("SqlServer")]
+    public async Task Days_AreTheDistinctUtcDaysOfTheOwnersFilteredRows(string provider)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await TotalsDatabase.Create(provider);
+        var context = database.Context;
+        var pln = DefaultCurrency.PLN;
+        context.Currencies.AddRange(pln, DefaultCurrency.USD);
+        context.Set<BondDetails>().Add(Definition(7, "EDO1235", pln));
+        context.AssetListings.Add(Listing(11, "CSPX", "iShares Core S&P 500"));
+        context.CurrencyEntries.AddRange(
+            Cash(1, _owner, 0, _day, -30, "Rent"),
+            // The last moment of a UTC day still belongs to it, whatever the server's time zone.
+            Cash(2, _owner, 0, _day.AddDays(1).AddSeconds(-1), 5, "Refund"),
+            Cash(3, _owner, 1, _day.AddDays(2).AddHours(1), 50, "Transfer"),
+            Cash(4, _owner, 0, _day.AddDays(9), 70, "after the range"),
+            Cash(5, _other, 0, _day.AddDays(1), 900, "Rent"));
+        context.BondEntries.AddRange(
+            Bond(1, _owner, 7, _day.AddHours(5), 15), Bond(2, _owner, 7, _day.AddHours(9), -5), Bond(3, _other, 7, _day.AddDays(1), 1));
+        context.InvestmentTransactions.AddRange(
+            Trade(1, _owner, 11, InvestmentTransactionType.Buy, 2, 100, "USD", _day.AddDays(1)),
+            Trade(2, _owner, 11, InvestmentTransactionType.Sell, 1, 100, "USD", _day.AddDays(1)),
+            Trade(3, _other, 11, InvestmentTransactionType.Buy, 1, 100, "USD", _day));
+        context.DividendPayments.AddRange(
+            Payment(_owner, 11, _day, "EUR", 1m, "Special"), Payment(_owner, 11, _day, "USD", 2m, null),
+            Payment(_owner, 11, _day.AddDays(3), "USD", 3m, null), Payment(_other, 11, _day.AddDays(1), "USD", 4m, null));
+        await context.SaveChangesAsync(ct);
+        context.ChangeTracker.Clear();
+        var day = DateOnly.FromDateTime(_day);
+        var cash = new CashTransactionRepository(context);
+        var dividends = new DividendPaymentRepository(context);
+
+        Assert.Equal([day, day.AddDays(2)], (await cash.GetDays(_owner, Query(), ct)).Order());
+        Assert.Equal([day], await cash.GetDays(_owner, Query(search: "rent"), ct));
+        Assert.Equal([day.AddDays(2)], await cash.GetDays(_owner, Query(currencies: ["usd"]), ct));
+        // A cursor only pages the history; the days always cover the whole range, here all of history as the date picker asks for it.
+        var history = Query() with { Start = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), Boundary = new(_day, 1, false) };
+        Assert.Equal([day, day.AddDays(2)], (await cash.GetDays(_owner, history, ct)).Order());
+        Assert.Equal([day], await new BondTransactionRepository(context).GetDays(_owner, Query(), ct));
+        Assert.Equal([day.AddDays(1)], await new InvestmentTransactionRepository(context).GetDaysByUser(_owner, Query(), ct));
+        Assert.Equal([day, day.AddDays(3)], (await dividends.GetDays(_owner, Query(), ct)).Order());
+        Assert.Empty(await dividends.GetDays(_owner, Query(direction: TransactionFlow.Out), ct));
+    }
+
     private static DividendPayment Payment(int owner, long listingId, DateTime date, string currency, decimal amount, string? notes) => new()
     {
         UserId = owner,

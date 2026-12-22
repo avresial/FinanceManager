@@ -112,6 +112,12 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
         return [.. totals.Select(x => new OwnerRangeTotal(x.Currency, x.Net, x.Count, x.UnpricedCount))];
     }
 
+    public async Task<IReadOnlyList<DateOnly>> GetDaysByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default)
+    {
+        var days = await HistoryTrades(userId, query with { Boundary = null }).Select(x => x.PostingDate.Date).Distinct().ToListAsync(ct);
+        return [.. days.Select(DateOnly.FromDateTime)];
+    }
+
     public async Task<IReadOnlyList<OwnerMover>> GetTopMoversByUser(long userId, OwnerHistoryQuery query, int take, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);

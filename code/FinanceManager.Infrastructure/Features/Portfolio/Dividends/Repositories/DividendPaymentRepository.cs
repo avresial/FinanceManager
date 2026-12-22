@@ -53,6 +53,13 @@ public class DividendPaymentRepository(AppDbContext context) : IDividendPaymentR
             .Select(g => new OwnerRangeTotal(g.Key, g.Sum(x => x.Amount), g.Count())).ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<DateOnly>> GetDays(int userId, OwnerHistoryQuery query, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        if (HistoryPayments(userId, query with { Boundary = null }) is not IQueryable<DividendPayment> payments) return [];
+        return await payments.Select(x => x.PaymentDate).Distinct().ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<OwnerMover>> GetTopMovers(int userId, OwnerHistoryQuery query, int take, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);

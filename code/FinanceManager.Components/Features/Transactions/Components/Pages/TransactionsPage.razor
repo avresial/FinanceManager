@@ -23,7 +23,8 @@
         <section class="fm-tx-balance" aria-label="Balance and date range">
             <TransactionBalanceRange Caption="@BalanceCaption" Start="_rangeStart" End="_rangeEnd" IsMobile="_isMobile"
                                      SelectedRange="@_selectedRange" SelectedRangeChanged="OnRangeChanged"
-                                     CustomDateRange="@_customRange" CustomDateRangeChanged="OnCustomRangeChanged" />
+                                     CustomDateRange="@_customRange" CustomDateRangeChanged="OnCustomRangeChanged"
+                                     TransactionDays="_transactionDays" IsFiltered="HasActiveFilters" PickerOpened="LoadTransactionDaysAsync" />
             @if (ShowsCashBalance)
             {
                 <TransactionCashBalanceHero UserId="userId" Start="_rangeStart" End="_rangeEnd" Currencies="_filter.Currencies" IsMobile="_isMobile" />
