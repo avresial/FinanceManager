@@ -18,7 +18,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Components;
 
 public sealed class TransactionHoldingsValueHeroTests
 {
-    private const string _key = "transactions-holdings-value:v2:7:Investment";
+    private const string _key = "transactions-holdings-value:v3:7:Investment";
     private const string _chart = "[data-testid='transaction-holdings-value-chart']";
     private static readonly DateTime _start = new(2026, 9, 7, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime _end = _start.AddMonths(3);
@@ -128,15 +128,15 @@ public sealed class TransactionHoldingsValueHeroTests
     }
 
     [Fact]
-    public async Task BenchmarkWithoutPoints_SaysItIsUnavailable()
+    public async Task BenchmarkWithoutPoints_SaysWhy()
     {
         var backend = new Backend(() => Respond(new TransactionHoldingsValueDto([new("USD", 1_000, 1_100, 1, 0, 0)],
-            [new("USD", [new(_start, 1_000, 1_000, null), new(_end, 1_100, 1_000, null)])], "Capital + inflation")));
+            [new("USD", [new(_start, 1_000, 1_000, null), new(_end, 1_100, 1_000, null)], "Too short.")], "Capital + inflation")));
         await using var context = CreateContext(backend);
         var cut = Render(context);
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(_chart)));
-        Assert.Equal("Benchmark unavailable", cut.Find("[data-testid='transaction-holdings-value-benchmark-unavailable']").TextContent);
+        Assert.Equal("Too short.", cut.Find("[data-testid='transaction-holdings-value-benchmark-unavailable']").TextContent);
         Assert.Empty(cut.FindAll("[data-testid='transaction-holdings-value-no-chart']"));
     }
 

@@ -21,6 +21,10 @@
             {
                 <div class="fm-tsvc-note"><span class="fm-unconverted-chip">Not converted · @UnconvertedCount excluded from totals, exchange rate missing</span></div>
             }
+            @if (OverlayNote is not null && State == LoadState.Ready)
+            {
+                <div class="fm-tsvc-note fm-tsvc-skipped" data-testid="overlay-note">@OverlayNote</div>
+            }
             @if (ShowUnconvertedNote && State == LoadState.Ready)
             {
                 @* Own line: the subtitle does not wrap, so an inline chip would be cut off on a phone. *@

@@ -248,32 +248,44 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
     }
 
     [Fact]
-    public async Task GetBenchmarkSeries_DefaultsToInflationAndMatchesThePooledContributions()
+    public async Task GetBenchmarkSeries_GrowsThePooledPurchaseCostWithInflation_TheSameInEveryRange()
     {
         await SeedHoldingsWithPrice();
         Authorize("testuser", _testUserId, UserRole.User);
-        var start = _asOf.AddMonths(-1);
         _inflationIndexProvider
-            .Setup(x => x.GetIndexSeriesAsync(start, _asOf, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetIndexSeriesAsync(new DateTime(2024, 6, 1), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, decimal>
             {
-                [start] = 100m,
+                [new DateTime(2024, 6, 1)] = 100m,
                 [new DateTime(2024, 6, 5)] = 100m,
                 [_asOf] = 105m
             });
         var client = new InvestmentValuationHttpClient(Client);
 
-        var series = await client.GetBenchmarkSeriesAsync(
-            _usdCurrencyId,
-            start,
-            _asOf,
-            null);
+        var month = (await client.GetBenchmarkSeriesAsync(_usdCurrencyId, _asOf.AddMonths(-1), _asOf, null)).Values;
+        var days = (await client.GetBenchmarkSeriesAsync(_usdCurrencyId, _asOf.AddDays(-2), _asOf, null)).Values;
 
-        // 5 units bought at 100 on 1 Jun, 2 sold back out on 5 Jun: 500 in, then 200 out, all while
-        // the index sits at 100, leaving 300 riding it up to the 105 print on the as-of date.
-        Assert.Equal(500m, series[new DateTime(2024, 6, 1)]);
-        Assert.Equal(300m, series[new DateTime(2024, 6, 5)]);
-        Assert.Equal(315m, series[_asOf]);
+        // 5 units bought for 90 on 1 Jun and 2 of them sold on 5 Jun leave 270 of the 450, which then rides the index up 5%.
+        Assert.Equal(450m, month[new DateTime(2024, 6, 1)]);
+        Assert.Equal(270m, month[new DateTime(2024, 6, 5)]);
+        Assert.Equal(283.5m, month[_asOf]);
+        Assert.Equal(3, days.Count);
+        Assert.All(days, point => Assert.Equal(month[point.Key], point.Value));
+    }
+
+    [Fact]
+    public async Task GetBenchmarkSeries_WithoutFiguresBackToTheFirstPurchase_ReturnsTheReasonInstead()
+    {
+        await SeedHoldingsWithPrice();
+        Authorize("testuser", _testUserId, UserRole.User);
+        _inflationIndexProvider
+            .Setup(x => x.GetIndexSeriesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, decimal> { [new DateTime(2024, 6, 5)] = 100m });
+
+        var series = await new InvestmentValuationHttpClient(Client).GetBenchmarkSeriesAsync(_usdCurrencyId, _asOf.AddMonths(-1), _asOf, null);
+
+        Assert.Empty(series.Values);
+        Assert.Contains("first purchase", series.UnavailableReason);
     }
 
     [Fact]

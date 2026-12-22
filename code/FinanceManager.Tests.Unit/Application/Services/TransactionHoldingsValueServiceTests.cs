@@ -10,8 +10,10 @@ using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
+using FinanceManager.Domain.Portfolio.Valuation.Dtos;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
+using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
 using Moq;
 
@@ -48,7 +50,8 @@ public class TransactionHoldingsValueServiceTests
         _capital.Setup(s => s.GetCapitalSeriesAsync(_owner, It.IsAny<Currency>(), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, decimal> { [_start] = 0m, [_start.AddDays(1)] = 1_000m });
         _benchmark.Setup(s => s.GetBenchmarkSeriesAsync(It.IsAny<long?>(), _owner, It.IsAny<Currency>(), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<DateTime, decimal> { [_start.AddDays(1)] = 1_000m, [_start.AddDays(2)] = 1_010m });
+            .ReturnsAsync(new InvestmentBenchmarkSeries(new Dictionary<DateTime, decimal> { [_start.AddDays(1)] = 1_000m, [_start.AddDays(2)] = 1_010m }));
+        TradedBeforeTheRange();
     }
 
     [Fact]
@@ -64,6 +67,49 @@ public class TransactionHoldingsValueServiceTests
             [new HoldingsValuePointDto(_start.AddDays(1), 1_050m, 1_000m, 1_000m), new(_start.AddDays(2), 1_100m, 1_000m, 1_010m)],
             Assert.Single(result.Series).Points);
         _benchmark.Verify(s => s.GetBenchmarkSeriesAsync(null, _owner, It.Is<Currency>(c => c.Id == 2), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task UnavailableBenchmark_KeepsTheChartAndSaysWhy()
+    {
+        Holding(_usd);
+        _benchmark.Setup(s => s.GetBenchmarkSeriesAsync(It.IsAny<long?>(), _owner, It.IsAny<Currency>(), _start, _end, It.IsAny<IReadOnlySet<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(InvestmentBenchmarkSeries.Unavailable("Too short."));
+
+        var series = Assert.Single((await ReadAsync([])).Series);
+
+        Assert.Equal("Too short.", series.BenchmarkUnavailable);
+        Assert.NotEmpty(series.Points);
+        Assert.All(series.Points, point => Assert.Null(point.Benchmark));
+    }
+
+    [Fact]
+    public async Task Benchmark_CountsListingsSoldBeforeTheRange_SoItsFirstPurchaseIsTheSameInEveryRange()
+    {
+        Holding(_usd);
+        TradedBeforeTheRange(5);
+        _listings.Setup(r => r.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([_cspx, new AssetListing { Id = 5, Ticker = "OLD", TradingCurrency = "USD" }]);
+
+        await ReadAsync([]);
+
+        _benchmark.Verify(s => s.GetBenchmarkSeriesAsync(null, _owner, It.IsAny<Currency>(), _start, _end,
+            It.Is<IReadOnlySet<long>>(ids => ids.SetEquals(new long[] { 1, 5 })), It.IsAny<CancellationToken>()), Times.Once);
+        _capital.Verify(s => s.GetCapitalSeriesAsync(_owner, It.IsAny<Currency>(), _start, _end,
+            It.Is<IReadOnlySet<long>>(ids => ids.SetEquals(new long[] { 1 })), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ACurrencySoldOutBeforeTheRange_HasNoRowOrChart()
+    {
+        Holding(_usd);
+        TradedBeforeTheRange(2);
+        _listings.Setup(r => r.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync([_cspx, _vwce]);
+
+        var result = await ReadAsync([]);
+
+        Assert.Equal("USD", Assert.Single(result.Groups).Currency);
+        Assert.Equal("USD", Assert.Single(result.Series).Currency);
     }
 
     [Fact]
@@ -225,6 +271,11 @@ public class TransactionHoldingsValueServiceTests
                 [.. held.Skip(1).Select(listing => new IInvestmentTransactionRepository.UserValuationTradeInput(listing.Id, DateOnly.FromDateTime(_start), 0m))]));
         _listings.Setup(r => r.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync(held);
     }
+
+    private void TradedBeforeTheRange(params long[] listingIds) =>
+        _trades.Setup(r => r.GetCapitalFlowInputsByUser(_owner, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. listingIds.Select(id => new IInvestmentTransactionRepository.UserCapitalFlowInput(
+                id, id, DateOnly.FromDateTime(_start.AddDays(-30)), InvestmentTransactionType.Buy, 1m, 1m, null, "USD"))]);
 
     private Task<TransactionHoldingsValueDto> ReadAsync(string[] currencies) =>
         CreateService().GetAsync(_owner, TransactionKind.Investment,

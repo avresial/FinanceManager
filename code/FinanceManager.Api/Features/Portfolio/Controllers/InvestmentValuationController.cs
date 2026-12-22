@@ -3,6 +3,7 @@ using FinanceManager.Application.Portfolio.Valuation;
 using FinanceManager.Contracts.Portfolio;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Portfolio.Valuation.Dtos;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -76,7 +77,7 @@ public class InvestmentValuationController(
     }
 
     [HttpGet("BenchmarkSeries/{currencyId:int}/{startDate:DateTime}/{endDate:DateTime}")]
-    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IReadOnlyDictionary<DateTime, decimal>))]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(InvestmentBenchmarkSeries))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

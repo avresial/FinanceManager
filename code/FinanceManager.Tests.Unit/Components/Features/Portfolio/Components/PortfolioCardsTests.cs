@@ -15,6 +15,7 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
+using FinanceManager.Domain.Portfolio.Valuation.Dtos;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -119,6 +120,7 @@ public class PortfolioCardsTests
         {
             var path when path.Contains("/GetInvestmentGainLoss/") => new(HttpStatusCode.NoContent),
             var path when path.EndsWith("/holdings") => Json(new InvestmentHoldingDto[] { new(3, "SOLD", "Berlin", AssetTypeDto.ETF, 0, "EUR", 50m) }),
+            var path when path.Contains("/BenchmarkSeries/") => Json(InvestmentBenchmarkSeries.Empty),
             var path when path.Contains("/ValueSeries/") => Json(new Dictionary<DateTime, decimal> { [_end.AddDays(-3)] = 100, [_end] = 0 }),
             _ => Json(new Dictionary<DateTime, decimal>())
         });
@@ -142,7 +144,7 @@ public class PortfolioCardsTests
             var path when path.Contains("/GetInvestmentGainLoss/") => Json(new UnrealizedGainLossResult("Investments", 100, 125, 25, 25, _end, 0)),
             var path when path.EndsWith("/holdings") => Json(new InvestmentHoldingDto[] { new(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 20m) }),
             var path when path.Contains("/CapitalSeries/") => Json(new Dictionary<DateTime, decimal> { [_end.AddDays(-2)] = 100 }),
-            var path when path.Contains("/BenchmarkSeries/") => Json(new Dictionary<DateTime, decimal> { [_end] = 110 }),
+            var path when path.Contains("/BenchmarkSeries/") => Json(new InvestmentBenchmarkSeries(new Dictionary<DateTime, decimal> { [_end] = 110 })),
             var path when path.Contains("/ValueSeries/") => fail ? new(HttpStatusCode.ServiceUnavailable) :
                 Json(new Dictionary<DateTime, decimal> { [_end.AddDays(-3)] = 0, [_end] = 125 }),
             _ => throw new InvalidOperationException(r.RequestUri.AbsolutePath)
@@ -164,7 +166,7 @@ public class PortfolioCardsTests
         Assert.Equal(15, handler.Requests.Count);
         Assert.All(handler.Requests, r => Assert.DoesNotContain("account", r.PathAndQuery, StringComparison.OrdinalIgnoreCase));
         Assert.Equal([true, false, true, false, true, false], refresh);
-        _snapshots.Verify(s => s.SetAsync($"investments-value:v3:-7:{DefaultCurrency.PLN.Id}:inflation",
+        _snapshots.Verify(s => s.SetAsync($"investments-value:v4:-7:{DefaultCurrency.PLN.Id}:inflation",
             It.Is<PortfolioCardSnapshot<InvestmentsValueModel>>(v => v.Start == _end.AddDays(-7))), Times.Once);
     }
 
@@ -213,6 +215,17 @@ public class PortfolioCardsTests
     }
 
     [Fact]
+    public async Task Value_WhenTheBenchmarkIsUnavailable_DrawsNoLineAndSaysWhy()
+    {
+        var cut = RenderValue(new UnrealizedGainLossResult("Investments", 100, 125, 25, 25, _end, 0),
+            new InvestmentHoldingDto(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 20m), InvestmentBenchmarkSeries.Unavailable("Too short."), out var context);
+        await using var _ = context;
+
+        Assert.Equal(["Capital"], cut.FindComponent<TimeSeriesValueCard>().Instance.Overlays.Select(o => o.Name));
+        Assert.Equal("Too short.", cut.Find("[data-testid='overlay-note']").TextContent);
+    }
+
+    [Fact]
     public async Task Value_WithAnOversoldPosition_AgreesWithHoldingsThatTheOwnerHasAPosition()
     {
         // Oversold units are listed by Holdings but have no cost basis, so the server returns no gain/loss row.
@@ -244,11 +257,18 @@ public class PortfolioCardsTests
     private IRenderedComponent<InvestmentsValueCardContainer> RenderValue(UnrealizedGainLossResult? gain,
         InvestmentHoldingDto holding, out BunitContext context, params InvestmentHoldingDto[] more)
     {
+        return RenderValue(gain, holding, benchmark: null, out context, more);
+    }
+
+    private IRenderedComponent<InvestmentsValueCardContainer> RenderValue(UnrealizedGainLossResult? gain,
+        InvestmentHoldingDto holding, InvestmentBenchmarkSeries? benchmark, out BunitContext context, params InvestmentHoldingDto[] more)
+    {
         InvestmentHoldingDto[] rows = [holding, .. more];
         var handler = new RecordingHttpHandler(r => r.RequestUri!.AbsolutePath switch
         {
             var path when path.Contains("/GetInvestmentGainLoss/") => gain is null ? new(HttpStatusCode.NoContent) : Json(gain),
             var path when path.EndsWith("/holdings") => Json(rows),
+            var path when path.Contains("/BenchmarkSeries/") => Json(benchmark ?? InvestmentBenchmarkSeries.Empty),
             var path when path.Contains("/ValueSeries/") => Json(new Dictionary<DateTime, decimal> { [_end.AddDays(-3)] = 100, [_end] = 125 }),
             _ => Json(new Dictionary<DateTime, decimal>())
         });
