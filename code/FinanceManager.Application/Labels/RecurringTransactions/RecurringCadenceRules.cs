@@ -10,7 +10,7 @@ internal static class RecurringCadenceRules
 {
     // A charge moved by a weekend or a holiday, or tied to the last working day of a month, lands up to
     // 5 days from the date the previous charge points to (26 February to 31 March).
-    private const int _monthBasedToleranceDays = 5;
+    public const int MonthBasedToleranceDays = 5;
 
     // Two days cover a weekend shift. That is most of the 5-10 day weekly range, so amounts that vary get one.
     private const int _weeklyToleranceDays = 2;
@@ -73,9 +73,16 @@ internal static class RecurringCadenceRules
     public static bool IsNextCharge(DateTime previous, DateTime date, RecurringCadence cadence) =>
         Math.Abs((date.Date - cadence.Advance(previous.Date)).TotalDays) <= ToleranceDays(cadence, hasSteadyAmount: true);
 
+    /// <summary>Every date for which <see cref="IsNextCharge"/> is true.</summary>
+    public static IEnumerable<DateTime> NextChargeDates(DateTime previous, RecurringCadence cadence)
+    {
+        var tolerance = ToleranceDays(cadence, hasSteadyAmount: true);
+        return Enumerable.Range(-tolerance, 2 * tolerance + 1).Select(days => cadence.Advance(previous.Date).AddDays(days));
+    }
+
     private static int ToleranceDays(RecurringCadence cadence, bool hasSteadyAmount) =>
         cadence is not RecurringCadence.Weekly
-            ? _monthBasedToleranceDays
+            ? MonthBasedToleranceDays
             : hasSteadyAmount ? _weeklyToleranceDays : _weeklyVaryingAmountToleranceDays;
 
     public static int MinimumOccurrences(RecurringCadence cadence) =>
