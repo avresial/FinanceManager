@@ -1,13 +1,12 @@
-using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Components.Features.Labels.HttpClients;
-using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Shared.Services;
-using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Entities;
-using FinanceManager.Domain.MoneyFlow.Entities;
+using FinanceManager.Domain.Shared;
+using FinanceManager.Domain.Shared.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
@@ -17,15 +16,9 @@ namespace FinanceManager.Components.Features.Dashboard.Components.Cards;
 public partial class RecurringTransactionDetectorCard : IDisposable
 {
     private bool _isLoading;
-    private bool _disposed;
-    private bool _isLoadingDetail;
     private bool _hasError;
-    private bool _hasDetailError;
-    private List<RecurringTransactionResult> _data = [];
-    private decimal _totalMonthlySpend;
-    private RecurringTransactionResult? _selectedItem;
-    private List<CurrencyTransactionLogItemDto> _detailEntries = [];
-    private int _detailRequestVersion;
+    private Currency _currency = DefaultCurrency.PLN;
+    private List<RecurringTransactionResult> _subscriptions = [];
     private readonly RefreshVersionGate _refreshGate = new();
 
     [Parameter] public string Height { get; set; } = "300px";
@@ -34,11 +27,16 @@ public partial class RecurringTransactionDetectorCard : IDisposable
     [Inject] public required ISnackbar Snackbar { get; set; }
     [Inject] public required RecurringTransactionDetectorHttpClient RecurringTransactionDetectorHttpClient { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
-    [Inject] public required CashTransactionsHttpClient CashTransactionsHttpClient { get; set; }
+    [Inject] public required ISettingsService SettingsService { get; set; }
+    [Inject] public required IDateTimeProvider DateTimeProvider { get; set; }
     [Inject] public required DashboardCardsSnapshotStore SnapshotStore { get; set; }
+
+    // Read on every render, so a dashboard left open past midnight moves on to the new day.
+    private DateOnly Today => DateOnly.FromDateTime(DateTimeProvider.UtcNow.ToLocalTime());
 
     protected override async Task OnInitializedAsync()
     {
+        _isLoading = true;
         await LoadData();
     }
 
@@ -47,111 +45,70 @@ public partial class RecurringTransactionDetectorCard : IDisposable
         var version = _refreshGate.Claim();
         _hasError = false;
         var user = await LoginService.GetLoggedUser();
-        if (_disposed || !_refreshGate.IsCurrent(version)) return;
+        if (!_refreshGate.IsCurrent(version)) return;
         if (user is null)
         {
-            _data = [];
-            _totalMonthlySpend = 0;
+            _subscriptions = [];
             _isLoading = false;
             StateHasChanged();
             return;
         }
 
+        _currency = await SettingsService.GetCurrencyAsync();
+        if (!_refreshGate.IsCurrent(version)) return;
+
         var result = await SnapshotStore.RefreshRecurringTransactionsAsync(
             user.UserId,
+            _currency.ShortName,
             _refreshGate,
             version,
-            async () =>
-            {
-                var data = (await RecurringTransactionDetectorHttpClient.GetRecurringTransactions(user.UserId))
-                    .Where(x => !x.IsMuted && !x.IsCancelled)
-                    .ToList();
-                // The card shows no charge history, so it does not belong in the snapshot kept in the browser.
-                data.ForEach(x => x.Charges = []);
-                return new(data, Math.Round(data.Where(x => !x.IsIncome).Sum(x => x.Value), 2));
-            },
+            async () => ActiveSubscriptions(await RecurringTransactionDetectorHttpClient.GetRecurringTransactions(user.UserId)),
             onSnapshotPainted: ShowData,
             onSnapshotMissing: ShowLoading,
             onRefreshed: ShowData);
-        if (_disposed || !_refreshGate.IsCurrent(version)) return;
+        if (!_refreshGate.IsCurrent(version)) return;
 
         _isLoading = false;
         _hasError = result.IsBlockingFailure;
         if (_hasError)
         {
-            Logger.LogError(result.Error, "Unable to load recurring transactions.");
-            Snackbar.Add("Unable to load recurring transactions.", Severity.Error);
+            Logger.LogError(result.Error, "Unable to load subscriptions.");
+            Snackbar.Add("Unable to load subscriptions.", Severity.Error);
         }
         StateHasChanged();
     }
 
-    private Task ShowData(RecurringTransactionsCardModel model)
+    /// <summary>
+    /// Keeps what the card shows. The month's total needs the charges from the start of this month; older ones and the
+    /// entry ids would only grow the snapshot kept in the browser. There is no upper limit: the server reads up to the
+    /// UTC day, which may already be in the next month, and a snapshot painted after midnight needs that charge.
+    /// </summary>
+    private List<RecurringTransactionResult> ActiveSubscriptions(IEnumerable<RecurringTransactionResult> recurring)
     {
-        if (_disposed) return Task.CompletedTask;
+        var monthStart = CalendarMonth.Of(Today).FirstDay;
+        var active = recurring.Where(x => !x.IsIncome && !x.IsMuted && !x.IsCancelled).ToList();
+        foreach (var subscription in active)
+        {
+            subscription.Charges = subscription.Charges.Where(charge => DateOnly.FromDateTime(charge.Date) >= monthStart).ToList();
+            subscription.Entries = [];
+        }
 
-        _data = model.Data;
-        _totalMonthlySpend = model.TotalMonthlySpend;
+        return active;
+    }
+
+    private Task ShowData(List<RecurringTransactionResult> subscriptions)
+    {
+        _subscriptions = subscriptions;
         _isLoading = false;
         return InvokeAsync(StateHasChanged);
     }
 
     private Task ShowLoading()
     {
-        if (_disposed) return Task.CompletedTask;
-
         _isLoading = true;
         return InvokeAsync(StateHasChanged);
     }
 
-    private async Task SelectItem(RecurringTransactionResult item)
-    {
-        var requestVersion = Interlocked.Increment(ref _detailRequestVersion);
-        _selectedItem = item;
-        _detailEntries = [];
-        _isLoadingDetail = true;
-        _hasDetailError = false;
-        StateHasChanged();
-
-        try
-        {
-            var results = await CashTransactionsHttpClient.GetByIdsAsync([.. item.Entries.Select(r => r.EntryId)]);
-
-            if (requestVersion != _detailRequestVersion) return;
-
-            _detailEntries = [.. results];
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to load entries for {Name}", item.Name);
-            if (requestVersion == _detailRequestVersion)
-            {
-                _hasDetailError = true;
-                Snackbar.Add("Unable to load transaction details.", Severity.Error);
-            }
-        }
-        finally
-        {
-            if (requestVersion == _detailRequestVersion)
-            {
-                _isLoadingDetail = false;
-                StateHasChanged();
-            }
-        }
-    }
-
-    private Task RetryDetail() => _selectedItem is null ? Task.CompletedTask : SelectItem(_selectedItem);
-
-    private void Back()
-    {
-        Interlocked.Increment(ref _detailRequestVersion);
-        _selectedItem = null;
-        _detailEntries = [];
-        _isLoadingDetail = false;
-    }
-
-    public void Dispose()
-    {
-        _disposed = true;
-        Interlocked.Increment(ref _detailRequestVersion);
-    }
+    // Supersedes a request still in flight, so it neither renders nor overwrites the snapshot of a later visit.
+    public void Dispose() => _refreshGate.Claim();
 }

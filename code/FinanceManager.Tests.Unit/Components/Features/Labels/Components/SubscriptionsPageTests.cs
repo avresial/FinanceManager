@@ -34,7 +34,7 @@ public class SubscriptionsPageTests
 
         var cut = RenderLoaded(context);
 
-        Assert.Equal("67.00 PLN", Text(cut.Find(".fm-subcal-hero-amount")));
+        Assert.Equal("67.00 PLN", Text(cut.Find(".fm-subtotal-amount")));
         Assert.Contains("still to pay in July, out of 1,067.00 PLN", cut.Markup);
         Assert.Equal(["Netflix"], Names(cut));
 
@@ -108,7 +108,7 @@ public class SubscriptionsPageTests
         cut.WaitForAssertion(() =>
         {
             Assert.DoesNotContain("Netflix", cut.Markup);
-            Assert.Equal("0.00 PLN", Text(cut.Find(".fm-subcal-hero-amount")));
+            Assert.Equal("0.00 PLN", Text(cut.Find(".fm-subtotal-amount")));
             // The selected day is empty now, so the list is back on the month instead of an empty day.
             Assert.Contains("Nothing left to pay this month.", cut.Markup);
         });

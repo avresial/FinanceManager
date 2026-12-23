@@ -1,13 +1,7 @@
 <RecurringTransactionDetectorCardView Height="@Height"
                                       IsLoading="_isLoading"
-                                      IsLoadingDetail="_isLoadingDetail"
                                       HasError="_hasError"
-                                      HasDetailError="_hasDetailError"
                                       OnRetry="LoadData"
-                                      OnRetryDetail="RetryDetail"
-                                      Data="_data"
-                                      TotalMonthlySpend="_totalMonthlySpend"
-                                      SelectedItem="_selectedItem"
-                                      DetailEntries="_detailEntries"
-                                      OnItemSelected="SelectItem"
-                                      OnBack="Back" />
+                                      Subscriptions="_subscriptions"
+                                      Today="Today"
+                                      Currency="@_currency.ShortName" />

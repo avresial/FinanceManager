@@ -105,7 +105,6 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
             await Client.PostAsJsonAsync(_route + "/import?currencyId=0", new[] { new CurrencyEntryImportRecordDto(_day, 1m) }, ct),
             await Client.GetAsync(_route + "/export?currencyId=0&startDate=2024-01-01&endDate=2024-12-31", ct),
             await Client.GetAsync(_route + "/export/range?currencyId=0", ct),
-            await Client.GetAsync(_route + "?entryIds=1", ct),
         };
         Assert.All(responses, x => Assert.Equal(HttpStatusCode.Unauthorized, x.StatusCode));
     }
@@ -164,56 +163,6 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Assert.Equal(HttpStatusCode.OK, labelled.StatusCode);
         Assert.Equal(HttpStatusCode.OK, guest.StatusCode);
         _labelSetter.Verify(x => x.QueueEntries(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetByIds_ReturnsTheOwnersEntriesNewestFirst_AndSkipsForeignAndMissingIds()
-    {
-        Seed();
-        Authorize("owner", _owner, UserRole.User);
-        var ct = TestContext.Current.CancellationToken;
-        if (!Db.Currencies.Any(currency => currency.Id == _pln)) Db.Currencies.Add(new Currency(_pln, "PLN", "zł"));
-        var older = await SeedEntry(_owner, _pln, _day, -5m, description: "older");
-        var newer = await SeedEntry(_owner, _pln, _day.AddDays(2), -7m, description: "newer");
-        var foreign = await SeedEntry(_other, _pln, _day.AddDays(1), -9m);
-
-        var response = await Client.GetFromJsonAsync<List<CurrencyTransactionLogItemDto>>(
-            $"{_route}?entryIds={older}&entryIds={newer}&entryIds={foreign}&entryIds=9999&entryIds={newer}", ct);
-
-        Assert.Equal([newer, older], response!.Select(entry => entry.EntryId));
-        Assert.All(response!, entry => Assert.Equal("PLN", entry.Currency));
-    }
-
-    [Fact]
-    public async Task GetByIds_RejectsAnEmptyOversizedOrNonPositiveIdList()
-    {
-        Seed();
-        Authorize("owner", _owner, UserRole.User);
-        var ct = TestContext.Current.CancellationToken;
-
-        using var none = await Client.GetAsync(_route, ct);
-        using var tooMany = await Client.GetAsync($"{_route}?{string.Join('&', Enumerable.Range(1, 101).Select(id => $"entryIds={id}"))}", ct);
-        using var maximum = await Client.GetAsync($"{_route}?{string.Join('&', Enumerable.Range(1, 100).Select(id => $"entryIds={id}"))}", ct);
-        using var nonPositive = await Client.GetAsync($"{_route}?entryIds=0", ct);
-
-        Assert.Equal(HttpStatusCode.BadRequest, none.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, maximum.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, nonPositive.StatusCode);
-    }
-
-    [Fact]
-    public async Task GetByIds_ForAGuest_ReadsOnlyTheGuestsOwnEntries()
-    {
-        Seed();
-        Authorize("guest", _guest, UserRole.User);
-        var ct = TestContext.Current.CancellationToken;
-        var own = await SeedEntry(_guest, _pln, _day, -5m);
-        var owners = await SeedEntry(_owner, _pln, _day, -5m);
-
-        var response = await Client.GetFromJsonAsync<List<CurrencyTransactionLogItemDto>>($"{_route}?entryIds={own}&entryIds={owners}", ct);
-
-        Assert.Equal([own], response!.Select(entry => entry.EntryId));
     }
 
     [Fact]

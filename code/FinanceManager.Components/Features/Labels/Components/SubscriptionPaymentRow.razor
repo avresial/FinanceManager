@@ -2,26 +2,14 @@
 @using FinanceManager.Domain.Labels.Entities
 
 <div class="fm-subpay @(Payment.CountsTowardsTotals ? null : "fm-subpay--inactive")">
-    <button type="button" class="fm-subpay-row" aria-expanded="@(IsExpanded ? "true" : "false")" @onclick="OnToggleExpanded">
-        <span class="@(Payment.IsCharged ? "fm-subpay-logo--charged" : null)"><MerchantLogo Name="@Subscription.Name" /></span>
-        <span class="fm-subpay-text">
-            <span class="fm-subpay-name" title="@Subscription.Name">
-                @if (Subscription.IsFlaggedForReview)
-                {
-                    <MudIcon Icon="@Icons.Material.Filled.Star" Size="Size.Small" Color="Color.Warning" Title="Flagged for review" />
-                }
-                @Subscription.Name
-            </span>
-            <span class="fm-subpay-when">@When · @State</span>
-        </span>
-        <span class="fm-subpay-amounts fm-tabular">
-            <span class="fm-subpay-amount">@MoneyFormatter.Format(Payment.Amount, Currency)</span>
-            @if (ShowsIncrease)
-            {
-                <span class="fm-subpay-increase" title="More than the previous charge">@MoneyFormatter.FormatSigned(Subscription.PriceDelta, Currency)</span>
-            }
-        </span>
-    </button>
+    @if (Href is not null)
+    {
+        <a class="fm-subpay-row" href="@Href">@Content</a>
+    }
+    else
+    {
+        <button type="button" class="fm-subpay-row" aria-expanded="@(IsExpanded ? "true" : "false")" @onclick="OnToggleExpanded">@Content</button>
+    }
 
     @if (IsExpanded)
     {
@@ -66,6 +54,9 @@
 
     [Parameter] public string Currency { get; set; } = string.Empty;
 
+    /// <summary>Makes the row a link to this page instead of a button that opens the details.</summary>
+    [Parameter] public string? Href { get; set; }
+
     [Parameter] public bool IsExpanded { get; set; }
 
     [Parameter] public EventCallback OnToggleExpanded { get; set; }
@@ -80,6 +71,28 @@
     [Parameter] public EventCallback<RecurringTransactionResult> OnToggleCancelled { get; set; }
 
     private RecurringTransactionResult Subscription => Payment.Subscription;
+
+    private RenderFragment Content =>
+        @<text>
+        <span class="@(Payment.IsCharged ? "fm-subpay-logo--charged" : null)"><MerchantLogo Name="@Subscription.Name" /></span>
+        <span class="fm-subpay-text">
+            <span class="fm-subpay-name" title="@Subscription.Name">
+                @if (Subscription.IsFlaggedForReview)
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.Star" Size="Size.Small" Color="Color.Warning" Title="Flagged for review" />
+                }
+                @Subscription.Name
+            </span>
+            <span class="fm-subpay-when">@When · @State</span>
+        </span>
+        <span class="fm-subpay-amounts fm-tabular">
+            <span class="fm-subpay-amount">@MoneyFormatter.Format(Payment.Amount, Currency)</span>
+            @if (ShowsIncrease)
+            {
+                <span class="fm-subpay-increase" title="More than the previous charge">@MoneyFormatter.FormatSigned(Subscription.PriceDelta, Currency)</span>
+            }
+        </span>
+        </text>;
 
     private string When
     {
