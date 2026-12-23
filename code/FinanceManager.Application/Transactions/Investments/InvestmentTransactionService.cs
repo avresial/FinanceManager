@@ -9,6 +9,7 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
+using FinanceManager.Domain.Transactions.Shared.Repositories;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 
@@ -47,7 +48,7 @@ public sealed class InvestmentTransactionService(
         var listingIds = requests.Select(x => x.AssetListingId.GetValueOrDefault()).Where(id => id > 0).Distinct().ToList();
         var listings = (await listingRepository.GetByIds(listingIds, cancellationToken)).ToDictionary(x => x.Id);
         // The currency check reads the database only for a currency the listing does not confirm; its answer is the same for every trade.
-        var currencyErrors = new Dictionary<(long ListingId, string Currency), InvestmentTransactionCommandException?>();
+        var currencyErrors = new Dictionary<(string? ListingCurrency, string Currency), Exception?>();
         var errors = new Exception?[requests.Count];
         List<(int Index, CreateInvestmentTradeRequest Request)> valid = [];
         for (var index = 0; index < requests.Count; index++)
@@ -61,11 +62,11 @@ public sealed class InvestmentTransactionService(
                     throw ListingNotFound();
 
                 var request = requests[index] with { Currency = requests[index].Currency.Trim().ToUpperInvariant() };
-                if (!currencyErrors.TryGetValue((listingId, request.Currency), out var currencyError))
-                    currencyErrors[(listingId, request.Currency)] = currencyError = await FindCurrencyErrorAsync(listing.TradingCurrency, request.Currency, cancellationToken);
-                if (currencyError is not null)
-                    throw currencyError;
-                valid.Add((index, request));
+                if (!currencyErrors.TryGetValue((listing.TradingCurrency, request.Currency), out var currencyError))
+                    currencyErrors[(listing.TradingCurrency, request.Currency)] = currencyError = await CheckCurrency(listing.TradingCurrency, request.Currency);
+                errors[index] = currencyError;
+                if (currencyError is null)
+                    valid.Add((index, request));
             }
             catch (InvestmentTransactionCommandException ex)
             {
@@ -73,7 +74,7 @@ public sealed class InvestmentTransactionService(
             }
         }
 
-        var anySaved = false;
+        var saveStarted = false;
         try
         {
             foreach (var batch in valid.Chunk(ImportBatchSaver.BatchSize))
@@ -81,27 +82,41 @@ public sealed class InvestmentTransactionService(
         }
         finally
         {
-            // Also when the import was cancelled after a part of the trades had been saved.
-            if (anySaved)
-                await InvalidateCacheAsync(userId, CancellationToken.None);
+            // Also when a save failed or was cancelled: its trades, or those of an earlier save, may be stored.
+            if (saveStarted)
+                await InvalidateCacheAsync(userId);
         }
 
         return errors;
 
+        // A lookup that fails concerns only the trades that need it.
+        async Task<Exception?> CheckCurrency(string? listingCurrency, string currency)
+        {
+            try
+            {
+                return await FindCurrencyErrorAsync(listingCurrency, currency, cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Currency {Currency} could not be checked for imported trades", currency);
+                return ex;
+            }
+        }
+
         // A refused save is tried again in parts, and each attempt needs entities no earlier attempt has tracked.
-        Task Save(IReadOnlyList<(int Index, CreateInvestmentTradeRequest Request)> batch) =>
-            transactionRepository.Add([.. batch.Select(x => x.Request.ToEntity(userId, x.Request.AssetListingId!.Value))], cancellationToken);
+        Task Save(IReadOnlyList<(int Index, CreateInvestmentTradeRequest Request)> batch)
+        {
+            saveStarted = true;
+            return transactionRepository.Add([.. batch.Select(x => x.Request.ToEntity(userId, x.Request.AssetListingId!.Value))], cancellationToken);
+        }
 
         Task OnFinished(IReadOnlyList<(int Index, CreateInvestmentTradeRequest Request)> batch, Exception? failure)
         {
             if (failure is null)
-            {
-                anySaved = true;
                 return Task.CompletedTask;
-            }
 
             logger.LogWarning(failure, "{TradeCount} investment transactions could not be saved for user {UserId}", batch.Count, userId);
-            var error = failure is OperationCanceledException ? failure : CreationFailed(failure);
+            var error = failure is TransactionBatchRejectedException ? CreationFailed(failure) : SaveUnconfirmed(failure);
             foreach (var (index, _) in batch)
                 errors[index] = error;
             return Task.CompletedTask;
@@ -157,6 +172,7 @@ public sealed class InvestmentTransactionService(
             ? _externalAddGates.GetOrAdd(GetExternalGateKey(instrument!), static _ => new(1, 1))
             : null;
         var gateTaken = false;
+        var committing = false;
         try
         {
             if (externalGate is not null)
@@ -223,11 +239,22 @@ public sealed class InvestmentTransactionService(
                     throw CreationFailed(ex);
                 }
 
+                committing = true;
                 return result;
             }, cancellationToken);
 
-            await InvalidateCacheAsync(userId, cancellationToken);
+            await InvalidateCacheAsync(userId);
             return result;
+        }
+        catch (Exception ex) when (committing)
+        {
+            // The database may have stored everything before the failure reached this process.
+            await InvalidateCacheAsync(userId);
+            if (cancellationToken.IsCancellationRequested)
+                throw;
+
+            logger.LogError(ex, "The commit of an investment transaction for user {UserId} could not be confirmed", userId);
+            throw SaveUnconfirmed(ex);
         }
         catch (InvestmentTransactionCommandException)
         {
@@ -255,15 +282,16 @@ public sealed class InvestmentTransactionService(
         }
     }
 
-    private async Task InvalidateCacheAsync(long userId, CancellationToken cancellationToken)
+    // Runs after a save: a cancelled request must not skip it, and a cache failure must not turn a saved transaction into an error.
+    private async Task InvalidateCacheAsync(long userId)
     {
         try
         {
-            await cacheInvalidator.InvalidateUser((int)userId, cancellationToken);
+            await cacheInvalidator.InvalidateUser((int)userId, CancellationToken.None);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            logger.LogWarning(ex, "Investment transactions were saved, but cache invalidation for user {UserId} failed", userId);
+            logger.LogWarning(ex, "Investment transactions may have been saved, but cache invalidation for user {UserId} failed", userId);
         }
     }
 
@@ -272,6 +300,10 @@ public sealed class InvestmentTransactionService(
 
     private static InvestmentTransactionCommandException CreationFailed(Exception exception) =>
         new("transaction_creation_failed", "The transaction could not be saved. No imported instrument data was kept.", exception);
+
+    private static InvestmentTransactionCommandException SaveUnconfirmed(Exception exception) =>
+        new(InvestmentTransactionCommandException.SaveUnconfirmedCode,
+            "The transaction may have been saved, but this could not be confirmed. Check your transactions before adding it again.", exception);
 
     private async Task ValidateTransactionCurrencyAsync(
         string? listingTradingCurrency,

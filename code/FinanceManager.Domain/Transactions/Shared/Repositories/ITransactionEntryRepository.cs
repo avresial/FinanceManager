@@ -19,7 +19,9 @@ public interface ITransactionEntryRepository<T>
 
     /// <summary>
     /// Adds the entries together and sets their generated ids. Cash entries are saved all or none on a relational database, and a
-    /// batch it refuses is reported as a <see cref="TransactionBatchRejectedException"/>.
+    /// batch it refuses is reported as a <see cref="TransactionBatchRejectedException"/>. After any other failure they may be stored.
+    /// For cash entries, save other staged changes first: they would be written by this call, and nothing stays tracked after it,
+    /// whether it succeeds or fails.
     /// </summary>
     Task<bool> Add(IEnumerable<T> entries, CancellationToken cancellationToken = default);
 

@@ -37,7 +37,7 @@ When the database refuses a batch, nothing of it is saved. The import then saves
 | A cash row the database refuses | Its whole day failed. The refused rows stayed tracked, so every older day failed too: 301 of 700 rows in the test | Only that row fails |
 | A trade the database refuses | That trade and every trade after it failed | Only that trade fails |
 | Timeout, deadlock or connection lost during the inserts | The day or trade failed, and its rows stayed tracked for the next save | The batch is tried once more in two halves; what fails again is reported as failed |
-| Failure while connecting or committing | The day or trade was reported as failed | The batch, up to 500 rows, is reported as failed. It is not tried again, because after a failed commit the rows may be stored and would be duplicated |
+| Failure while connecting or committing | The day or trade was reported as failed | The batch, up to 500 rows, counts as failed, and one message says that its rows may have been saved. It is not tried again. The file can be imported again: stored rows match exactly and are not added twice |
 | Import cancelled | Saved days stay | Saved batches stay, and the reported progress matches them |
 
 ## Repeat it

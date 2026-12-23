@@ -90,8 +90,8 @@ public sealed class InvestmentTradeImportService(
                 conflicts.Add(new(surplus, existingCount));
         }
 
-        var (imported, failed) = await SaveAsync(owner, additions, errors, ct);
-        return new(imported, rows.Count - resolved.Count + failed, exactMatches, errors, conflicts);
+        var (imported, failed, unconfirmed) = await SaveAsync(owner, additions, errors, ct);
+        return new(imported, rows.Count - resolved.Count + failed, exactMatches, errors, conflicts, SaveUnconfirmed: unconfirmed);
     }
 
     public async Task<Result> ResolveAsync(int owner, Result previous, IReadOnlySet<int> acceptedRows, CancellationToken ct)
@@ -110,9 +110,9 @@ public sealed class InvestmentTradeImportService(
             .ToList();
 
         List<string> errors = [.. previous.Errors];
-        var (imported, failed) = await SaveAsync(owner, additions, errors, ct);
+        var (imported, failed, unconfirmed) = await SaveAsync(owner, additions, errors, ct);
         return new(previous.Imported + imported, previous.Failed + failed, previous.ExactMatches, errors, [],
-            previous.Conflicts.Count - additions.Count);
+            previous.Conflicts.Count - additions.Count, unconfirmed);
     }
 
     private async Task<ILookup<(DateOnly TradeDate, long? AssetListingId), InvestmentTransaction>> ReadExistingAsync(int owner, IReadOnlyList<ResolvedTrade> rows, CancellationToken ct)
@@ -217,11 +217,11 @@ public sealed class InvestmentTradeImportService(
             discoveredInstrument);
     }
 
-    private async Task<(int Imported, int Failed)> SaveAsync(
+    private async Task<(int Imported, int Failed, bool Unconfirmed)> SaveAsync(
         int owner, IReadOnlyList<ResolvedTrade> additions, List<string> errors, CancellationToken ct)
     {
         if (additions.Count == 0)
-            return (0, 0);
+            return (0, 0, false);
 
         try
         {
@@ -230,10 +230,11 @@ public sealed class InvestmentTradeImportService(
         catch (InvalidOperationException ex)
         {
             errors.Add(ex.Message);
-            return (0, additions.Count);
+            return (0, additions.Count, false);
         }
 
         var saved = 0;
+        List<InvestmentTradeImportRow> unconfirmed = [];
         var discoveredListings = new Dictionary<string, long>();
         List<(InvestmentTradeImportRow Row, CreateInvestmentTradeRequest Request)> pending = [];
         foreach (var addition in additions)
@@ -259,7 +260,10 @@ public sealed class InvestmentTradeImportService(
         }
 
         await SavePendingAsync();
-        return (saved, additions.Count - saved);
+        // One message for all of them: a single failed save can concern a whole batch.
+        if (unconfirmed.Count != 0)
+            errors.Add(UnconfirmedMessage(unconfirmed));
+        return (saved, additions.Count - saved, unconfirmed.Count != 0);
 
         async Task SaveWithNewInstrumentAsync(ResolvedTrade addition, string externalId)
         {
@@ -305,6 +309,12 @@ public sealed class InvestmentTradeImportService(
 
         void AddError(InvestmentTradeImportRow row, Exception failure)
         {
+            if (failure is InvestmentTransactionCommandException { Code: InvestmentTransactionCommandException.SaveUnconfirmedCode })
+            {
+                unconfirmed.Add(row);
+                return;
+            }
+
             if (failure is InvestmentTransactionCommandException)
             {
                 errors.Add(RowError(row, failure.Message));
@@ -325,6 +335,14 @@ public sealed class InvestmentTradeImportService(
     private static string RowError(InvestmentTradeImportRow row, string message) =>
         $"CSV row {row.RowNumber} ({row.Instrument}): {message}";
 
+    private static string UnconfirmedMessage(IReadOnlyList<InvestmentTradeImportRow> rows)
+    {
+        const string message = "may have been saved, but this could not be confirmed. Import the file again to check: trades already saved are not added twice.";
+        return rows is [var row]
+            ? RowError(row, $"The trade {message}")
+            : $"{rows.Count} trades between CSV rows {rows.Min(x => x.RowNumber)} and {rows.Max(x => x.RowNumber)} {message}";
+    }
+
     private static TradeKey ImportKey(ResolvedTrade trade) => new(trade.Request.AssetListingId!.Value, trade.Request.TradeDate,
         trade.Request.Type, trade.Request.Quantity, trade.Request.UnitPrice, trade.Request.Currency, trade.Request.Fee.GetValueOrDefault());
 
@@ -339,5 +357,7 @@ public sealed class InvestmentTradeImportService(
 
     public sealed record Conflict(ResolvedTrade Trade, int ExistingOccurrences);
 
-    public sealed record Result(int Imported, int Failed, int ExactMatches, IReadOnlyList<string> Errors, IReadOnlyList<Conflict> Conflicts, int SkippedConflicts = 0);
+    /// <param name="SaveUnconfirmed">Some of the failed trades of this run may be stored.</param>
+    public sealed record Result(int Imported, int Failed, int ExactMatches, IReadOnlyList<string> Errors, IReadOnlyList<Conflict> Conflicts,
+        int SkippedConflicts = 0, bool SaveUnconfirmed = false);
 }

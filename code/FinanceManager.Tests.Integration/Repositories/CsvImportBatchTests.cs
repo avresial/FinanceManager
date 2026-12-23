@@ -17,8 +17,10 @@ using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Infrastructure.Shared.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using System.Data.Common;
 using Xunit;
 
 namespace FinanceManager.Tests.Integration.Repositories;
@@ -105,6 +107,9 @@ public sealed class CsvImportBatchTests : IDisposable
         await TradesAreSavedOnceAndInOrder();
         if (!refusesRows) return;
 
+        await ACashSaveThatFailsAfterItsCommitIsReportedAsUnconfirmed_AndImportingAgainAddsNothingTwice();
+        await ATradeSaveThatFailsAfterItsCommitIsReportedAsUnconfirmed_AndImportingAgainAddsNothingTwice();
+        await ASingleTradeWhoseCommitFailsIsReportedAsUnconfirmed();
         await ARefusedCashRowFailsAlone();
         await ARefusedTradeFailsAlone();
         await ATradeThatFailedOnItsOwnIsNotSavedLater();
@@ -174,11 +179,64 @@ public sealed class CsvImportBatchTests : IDisposable
         Assert.Equal([2m, 3m], await SavedTrades());
     }
 
-    private async Task<Domain.Transactions.Import.ImportResult> ImportCash(
-        IReadOnlyList<CurrencyEntryImport> rows, CancellationToken? cancellationToken = null, Func<int, int, int, Task>? onProgress = null)
+    private async Task ACashSaveThatFailsAfterItsCommitIsReportedAsUnconfirmed_AndImportingAgainAddsNothingTwice()
     {
-        await using var context = new AppDbContext(_options);
-        await Clear(context);
+        IReadOnlyList<CurrencyEntryImport> rows = [.. Enumerable.Range(1, 600).Select(Row)];
+        await using (var context = new AppDbContext(_options))
+            await Clear(context);
+
+        var first = await ImportCash(rows, options: FailingAfterTheFirstCommit());
+        var again = await ImportCash(rows, options: _options);
+
+        Assert.Equal((100, 500), (first.Imported, first.Failed));
+        Assert.StartsWith("500 entries with dates from", Assert.Single(first.Errors));
+        Assert.Equal((0, 0, 600), (again.Imported, again.Failed, again.Conflicts.Count(x => x.Reason == "Exact match")));
+        Assert.Equal(600, (await SavedCash()).Count);
+    }
+
+    private async Task ATradeSaveThatFailsAfterItsCommitIsReportedAsUnconfirmed_AndImportingAgainAddsNothingTwice()
+    {
+        IReadOnlyList<InvestmentTradeImportRow> rows = [.. Enumerable.Range(2, 600).Select(row =>
+            new InvestmentTradeImportRow(row, new DateOnly(2026, 1, 1), $"listing:{_listing}", InvestmentTransactionTypeDto.Buy, row, 10m, "USD"))];
+        await using (var context = new AppDbContext(_options))
+            await Clear(context);
+        var cache = new Mock<ICacheInvalidator>();
+
+        var first = await ImportTrades(rows, FailingAfterTheFirstCommit(), cache.Object);
+        var again = await ImportTrades(rows, _options, Mock.Of<ICacheInvalidator>());
+
+        Assert.Equal((100, 500, true), (first.Imported, first.Failed, first.SaveUnconfirmed));
+        Assert.StartsWith("500 trades between CSV rows 2 and 501 may have been saved", Assert.Single(first.Errors));
+        // Once for each of the two batches.
+        cache.Verify(x => x.InvalidateUser(_owner, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        Assert.Equal((0, 0, 600), (again.Imported, again.Failed, again.ExactMatches));
+        Assert.Equal(600, (await SavedTrades()).Count);
+    }
+
+    private async Task ASingleTradeWhoseCommitFailsIsReportedAsUnconfirmed()
+    {
+        await using (var context = new AppDbContext(_options))
+            await Clear(context);
+        var cache = new Mock<ICacheInvalidator>();
+        await using var failing = new AppDbContext(FailingAfterTheFirstCommit());
+
+        var error = await Assert.ThrowsAsync<InvestmentTransactionCommandException>(() =>
+            TradeService(failing, cache.Object).AddOwnerAsync(Trade(1), _owner, TestContext.Current.CancellationToken));
+
+        Assert.Equal(InvestmentTransactionCommandException.SaveUnconfirmedCode, error.Code);
+        cache.Verify(x => x.InvalidateUser(_owner, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal([1m], await SavedTrades());
+    }
+
+    private DbContextOptions<AppDbContext> FailingAfterTheFirstCommit() =>
+        new DbContextOptionsBuilder<AppDbContext>(_options).AddInterceptors(new LostCommitAnswerInterceptor()).Options;
+
+    // With options the rows already saved stay, otherwise the import starts with no rows.
+    private async Task<Domain.Transactions.Import.ImportResult> ImportCash(IReadOnlyList<CurrencyEntryImport> rows, CancellationToken? cancellationToken = null,
+        Func<int, int, int, Task>? onProgress = null, DbContextOptions<AppDbContext>? options = null)
+    {
+        await using var context = new AppDbContext(options ?? _options);
+        if (options is null) await Clear(context);
         var plan = Mock.Of<IUserPlanVerifier>(x => x.CanAddMoreEntries(It.IsAny<int>(), It.IsAny<int>()) == Task.FromResult(true));
         return await new CashImportService(new CashEntryRepository(context), new ImportEntryLimitValidator(plan), new EfAtomicOperation(context),
             NullLogger<CashImportService>.Instance).ImportOwnerEntries(_owner, _currency, rows, cancellationToken ?? TestContext.Current.CancellationToken, onProgress: onProgress);
@@ -191,9 +249,20 @@ public sealed class CsvImportBatchTests : IDisposable
         return await TradeService(context).AddOwnerBatchAsync(trades, _owner, TestContext.Current.CancellationToken);
     }
 
-    private static InvestmentTransactionService TradeService(AppDbContext context) => new(
+    private async Task<InvestmentTradeImportService.Result> ImportTrades(
+        IReadOnlyList<InvestmentTradeImportRow> rows, DbContextOptions<AppDbContext> options, ICacheInvalidator cache)
+    {
+        await using var context = new AppDbContext(options);
+        var plan = Mock.Of<IUserPlanVerifier>(x => x.CanAddMoreEntries(It.IsAny<int>(), It.IsAny<int>()) == Task.FromResult(true));
+        return await new InvestmentTradeImportService(Mock.Of<IInvestmentInstrumentSearchService>(), Mock.Of<IInstrumentImportService>(),
+            new AssetListingRepository(context), new InvestmentTransactionRepository(context), TradeService(context, cache),
+            new ImportEntryLimitValidator(plan), NullLogger<InvestmentTradeImportService>.Instance)
+            .ImportAsync(_owner, rows, TestContext.Current.CancellationToken);
+    }
+
+    private static InvestmentTransactionService TradeService(AppDbContext context, ICacheInvalidator? cache = null) => new(
         new AssetListingRepository(context), new InvestmentTransactionRepository(context), Mock.Of<IInvestmentInstrumentSearchService>(),
-        Mock.Of<IInstrumentImportService>(), new EfAtomicOperation(context), Mock.Of<ICacheInvalidator>(), Mock.Of<ICurrencyRepository>(),
+        Mock.Of<IInstrumentImportService>(), new EfAtomicOperation(context), cache ?? Mock.Of<ICacheInvalidator>(), Mock.Of<ICurrencyRepository>(),
         NullLogger<InvestmentTransactionService>.Instance);
 
     // In the order the ids were given out, which decides the order of rows with the same date.
@@ -220,6 +289,19 @@ public sealed class CsvImportBatchTests : IDisposable
         context.RemoveRange(context.InvestmentTransactions);
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         context.ChangeTracker.Clear();
+    }
+
+    /// <summary>Stores the first transaction and then fails, as when the connection is lost before the answer to a commit arrives.</summary>
+    private sealed class LostCommitAnswerInterceptor : DbTransactionInterceptor
+    {
+        private bool _failed;
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (_failed) return Task.CompletedTask;
+            _failed = true;
+            throw new TimeoutException("The answer to the commit was lost.");
+        }
     }
 
     private async Task Use(DbContextOptionsBuilder<AppDbContext> builder)

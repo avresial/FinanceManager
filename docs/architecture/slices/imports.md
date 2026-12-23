@@ -143,7 +143,9 @@ Unlike the cash import (§6.3), investment import has no SignalR hub; the browse
 | Several listings match a trade row | Row fails before duplicate review (`instrument_ambiguous`); supplying the exchange MIC or `listing:<id>` disambiguates |
 | `listing:<id>` row | Needs an active listing (`listing_not_found`) whose currency and venue match the row (`listing_mismatch`) |
 | The database refuses a cash or trade row | Rows are saved up to 500 at a time. A refused batch is saved again in halves until only the refused rows are left out; they are reported as failed and the others stay saved |
-| A batch fails for another reason | After a timeout, deadlock or lost connection during the inserts it is tried once more in two halves. After a failed commit it is not tried again, because its rows may be stored, and all of them are reported as failed |
+| A batch fails for another reason | After a timeout, deadlock or lost connection during the inserts it is tried once more in two halves. What fails again is reported as failed, for cash with the date, amount and reason of each row |
+| A save fails so that it is unclear whether its rows are stored (for example, the answer to the commit is lost) | It is not tried again. The rows count as failed, and one message at the end says that they may have been saved and that the file can be imported again: rows that are stored match exactly and are not added twice. The owner's cache is invalidated and alerts are evaluated as after a successful save |
+| The currency lookup of a trade fails | Only the trades that need that lookup fail |
 
 ## Code map
 

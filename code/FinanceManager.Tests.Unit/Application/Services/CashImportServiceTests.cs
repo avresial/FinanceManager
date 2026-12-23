@@ -197,27 +197,30 @@ public class CashImportServiceTests
             TestContext.Current.CancellationToken, onProgress: Record(progress));
 
         Assert.Equal((99, 1), (result.Imported, result.Failed));
-        Assert.Equal("row 37", Assert.Single(result.Errors));
+        Assert.Equal($"Could not save the entry with date {DayRow(37).PostingDate} and value change {DayRow(37).ValueChange}: "
+            + "the database did not accept its data. Check its description, contractor and amount.", Assert.Single(result.Errors));
         Assert.Equal(Enumerable.Range(1, 100).Where(x => x != 37).Select(x => (decimal)x).Reverse(), saved);
         Assert.Equal((100, 99, 1), progress[^1]);
         Assert.All(progress, x => Assert.Equal(x.Processed, x.Imported + x.Failed));
     }
 
     [Fact]
-    public async Task ImportOwnerEntries_AFailureThatMayHaveSavedTheBatch_IsNotTriedAgain_AndLaterBatchesContinue()
+    public async Task ImportOwnerEntries_AFailureThatMayHaveSavedTheBatch_IsNotTriedAgain_AndIsReportedOnceAtTheEnd()
     {
         SetupOwnerRows();
         var calls = 0;
-        SetupAdd(_ =>
+        SetupAdd(batch =>
         {
             if (++calls == 1) throw new InvalidOperationException("commit failed");
+            if (batch.Any(x => x.ValueChange == 37)) throw Rejected("row 37");
         });
 
         var result = await OwnerService().ImportOwnerEntries(_owner, _currency, [.. Enumerable.Range(1, 600).Select(DayRow)], TestContext.Current.CancellationToken);
 
-        Assert.Equal(2, calls);
-        Assert.Equal((100, 500), (result.Imported, result.Failed));
-        Assert.Equal(500, result.Errors.Count(x => x == "commit failed"));
+        Assert.Equal((99, 501), (result.Imported, result.Failed));
+        Assert.Equal(2, result.Errors.Count);
+        Assert.Equal($"500 entries with dates from {DayRow(101).PostingDate} to {DayRow(600).PostingDate} may have been saved, but this could not be confirmed. "
+            + "Import the file again to check: entries already saved with the same date and amount are not added twice.", result.Errors[^1]);
     }
 
     [Theory]
@@ -236,20 +239,30 @@ public class CashImportServiceTests
 
         Assert.Equal(expectedCalls, calls);
         Assert.Equal((imported, 100 - imported), (result.Imported, result.Failed));
+        Assert.All(result.Errors, x => Assert.EndsWith("the database was busy or did not answer in time. Import the file again to add it.", x));
     }
 
-    [Theory]
-    [InlineData(false, "Failed to import entry with date")]
-    [InlineData(true, "Cancellation while importing entry with date")]
-    public async Task ImportOwnerEntries_WhenTheRepositoryDeclinesOrTimesOut_NamesEveryEntryDate(bool timesOut, string message)
+    [Fact]
+    public async Task ImportOwnerEntries_WhenTheRepositoryDeclines_NamesEveryEntryDate()
     {
         SetupOwnerRows();
-        _mockAccountEntryRepository.Setup(x => x.Add(It.IsAny<IEnumerable<CashEntry>>(), It.IsAny<CancellationToken>()))
-            .Returns(() => timesOut ? throw new OperationCanceledException() : Task.FromResult(false));
+        _mockAccountEntryRepository.Setup(x => x.Add(It.IsAny<IEnumerable<CashEntry>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
         var result = await OwnerService().ImportOwnerEntries(_owner, _currency, [DayRow(1), DayRow(2)], TestContext.Current.CancellationToken);
 
-        Assert.Equal([$"{message} {DayRow(2).PostingDate}.", $"{message} {DayRow(1).PostingDate}."], result.Errors);
+        Assert.Equal([$"Failed to import entry with date {DayRow(2).PostingDate}.", $"Failed to import entry with date {DayRow(1).PostingDate}."], result.Errors);
+    }
+
+    [Fact]
+    public async Task ImportOwnerEntries_WhenOneEntryTimesOut_SaysItMayHaveBeenSaved()
+    {
+        SetupOwnerRows();
+        SetupAdd(_ => throw new OperationCanceledException());
+
+        var result = await OwnerService().ImportOwnerEntries(_owner, _currency, [DayRow(1)], TestContext.Current.CancellationToken);
+
+        Assert.Equal((0, 1), (result.Imported, result.Failed));
+        Assert.StartsWith($"The entry with date {DayRow(1).PostingDate} and value change {DayRow(1).ValueChange} may have been saved, but", Assert.Single(result.Errors));
     }
 
     [Fact]

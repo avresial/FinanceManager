@@ -422,6 +422,65 @@ public class InvestmentTransactionServiceTests
         _cacheInvalidator.Verify(x => x.InvalidateUser(91, CancellationToken.None), Times.Once);
     }
 
+    [Fact]
+    public async Task AddOwnerBatchAsync_WhenTheCommitIsUnconfirmed_SaysSoAndInvalidatesTheCache()
+    {
+        SetupListing();
+        _transactionRepository.Setup(x => x.Add(It.IsAny<IReadOnlyCollection<InvestmentTransaction>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var errors = await CreateService().AddOwnerBatchAsync([Trade(42, "EUR"), Trade(42, "EUR")], 91, TestContext.Current.CancellationToken);
+
+        Assert.All(errors, x => Assert.Equal(InvestmentTransactionCommandException.SaveUnconfirmedCode, Assert.IsType<InvestmentTransactionCommandException>(x).Code));
+        _transactionRepository.Verify(x => x.Add(It.IsAny<IReadOnlyCollection<InvestmentTransaction>>(), It.IsAny<CancellationToken>()), Times.Once);
+        _cacheInvalidator.Verify(x => x.InvalidateUser(91, CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddOwnerBatchAsync_WhenTheCacheTimesOut_TheTradesStaySaved()
+    {
+        SetupListing();
+        _cacheInvalidator.Setup(x => x.InvalidateUser(91, It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException());
+
+        var errors = await CreateService().AddOwnerBatchAsync([Trade(42, "EUR")], 91, TestContext.Current.CancellationToken);
+
+        Assert.Null(Assert.Single(errors));
+    }
+
+    [Fact]
+    public async Task AddOwnerBatchAsync_AFailedCurrencyLookup_FailsOnlyTheTradesThatNeedIt()
+    {
+        SetupListingWithoutCurrency();
+        _currencyRepository.Setup(x => x.GetByCode("ZZZ", It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+
+        var errors = await CreateService().AddOwnerBatchAsync(
+            [Trade(42, "EUR"), Trade(43, "ZZZ"), Trade(43, "PLN"), Trade(43, "ZZZ")], 91, TestContext.Current.CancellationToken);
+
+        Assert.Equal([null, typeof(TimeoutException), null, typeof(TimeoutException)], errors.Select(x => x?.GetType()));
+        _currencyRepository.Verify(x => x.GetByCode("ZZZ", It.IsAny<CancellationToken>()), Times.Once);
+        _transactionRepository.Verify(x => x.Add(It.Is<IReadOnlyCollection<InvestmentTransaction>>(trades => trades.Count == 2), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddOwnerBatchAsync_CancelledDuringTheCurrencyLookup_Stops()
+    {
+        SetupListingWithoutCurrency();
+        using var cancellation = new CancellationTokenSource();
+        _currencyRepository.Setup(x => x.GetByCode("ZZZ", It.IsAny<CancellationToken>())).Returns(() =>
+        {
+            cancellation.Cancel();
+            throw new OperationCanceledException(cancellation.Token);
+        });
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => CreateService().AddOwnerBatchAsync([Trade(43, "ZZZ"), Trade(42, "EUR")], 91, cancellation.Token));
+
+        Assert.Empty(_transactionRepository.Invocations);
+    }
+
+    private void SetupListingWithoutCurrency() =>
+        _listingRepository.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new AssetListing { Id = 42, Ticker = "VWCE", TradingCurrency = "EUR" }, new AssetListing { Id = 43, Ticker = "ANY" }]);
+
     private void SetupListing() =>
         _listingRepository.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new AssetListing { Id = 42, Ticker = "VWCE", TradingCurrency = "EUR" }]);

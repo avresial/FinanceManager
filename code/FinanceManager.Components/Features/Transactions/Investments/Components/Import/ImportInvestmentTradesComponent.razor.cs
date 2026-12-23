@@ -130,9 +130,10 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
                 .Select(conflict => conflict.Row.RowNumber));
         }
 
-        if (_status.Imported > _publishedCount)
+        // A failed trade counts too, because an unconfirmed save may have stored it.
+        if (_status.Imported + _status.Failed > _publishedCount)
         {
-            _publishedCount = _status.Imported;
+            _publishedCount = _status.Imported + _status.Failed;
             await PublishCommittedImportAsync();
         }
     }

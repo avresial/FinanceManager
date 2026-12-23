@@ -55,7 +55,11 @@ public interface IInvestmentTransactionRepository
     /// <summary>Insert a new transaction and return the persisted entity (with its generated id).</summary>
     Task<InvestmentTransaction> Add(InvestmentTransaction transaction, CancellationToken cancellationToken = default);
 
-    /// <summary>Insert new transactions together, all or none on a relational database.</summary>
+    /// <summary>
+    /// Insert new transactions together, all or none on a relational database. After a failure other than
+    /// <see cref="TransactionBatchRejectedException"/> they may be stored. Save other staged changes first: they would be written by
+    /// this call, and nothing stays tracked after it, whether it succeeds or fails.
+    /// </summary>
     /// <exception cref="TransactionBatchRejectedException">The database refused the batch and saved nothing.</exception>
     Task Add(IReadOnlyCollection<InvestmentTransaction> transactions, CancellationToken cancellationToken = default);
 

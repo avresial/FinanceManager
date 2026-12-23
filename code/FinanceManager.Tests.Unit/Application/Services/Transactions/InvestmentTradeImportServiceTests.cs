@@ -228,6 +228,22 @@ public class InvestmentTradeImportServiceTests
     }
 
     [Fact]
+    public async Task UnconfirmedTradesAreReportedInOneMessageAtTheEnd()
+    {
+        var many = await Service().ImportAsync(7,
+            [Row(2) with { Notes = "unconfirmed" }, Row(3) with { Notes = "refused" }, Row(4) with { Notes = "unconfirmed" }, Row(5)], TestContext.Current.CancellationToken);
+        var one = await Service().ImportAsync(7, [Row(2) with { Notes = "unconfirmed" }], TestContext.Current.CancellationToken);
+        var refused = await Service().ImportAsync(7, [Row(2) with { Notes = "refused" }], TestContext.Current.CancellationToken);
+
+        Assert.Equal((1, 3), (many.Imported, many.Failed));
+        Assert.Equal(["CSV row 3 (SPY): refused", "2 trades between CSV rows 2 and 4 may have been saved, but this could not be confirmed. "
+            + "Import the file again to check: trades already saved are not added twice."], many.Errors);
+        Assert.Equal("CSV row 2 (SPY): The trade may have been saved, but this could not be confirmed. "
+            + "Import the file again to check: trades already saved are not added twice.", Assert.Single(one.Errors));
+        Assert.Equal((true, true, false), (many.SaveUnconfirmed, one.SaveUnconfirmed, refused.SaveUnconfirmed));
+    }
+
+    [Fact]
     public async Task WhenAWholeBatchThrows_EveryRowOfItIsReported()
     {
         _writer.Setup(x => x.AddOwnerBatchAsync(It.IsAny<IReadOnlyList<CreateInvestmentTradeRequest>>(), 7, It.IsAny<CancellationToken>()))
@@ -297,6 +313,7 @@ public class InvestmentTradeImportServiceTests
     private static Exception? Failure(CreateInvestmentTradeRequest request) => request.Notes switch
     {
         "refused" => new InvestmentTransactionCommandException("transaction_creation_failed", "refused"),
+        "unconfirmed" => new InvestmentTransactionCommandException(InvestmentTransactionCommandException.SaveUnconfirmedCode, "unconfirmed"),
         "broken" => new InvalidOperationException("internal detail"),
         _ => null
     };

@@ -41,6 +41,7 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
         int reported = 0;
         var pending = new List<CashEntry>();
         var errors = new List<string>();
+        var unconfirmed = new List<CashEntry>();
         var conflicts = new List<ImportConflict>();
 
         var existingEntries = await currencyAccountEntryRepository
@@ -131,6 +132,9 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
         }
 
         await SavePending();
+        // One message for all of them, and the last one, because the import page shows only the last error.
+        if (unconfirmed.Count != 0)
+            errors.Add(UnconfirmedMessage(unconfirmed));
         await ReportProgress();
 
         return new(imported, failed, errors, conflicts);
@@ -159,12 +163,12 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
             else
             {
                 failed += batch.Count;
-                errors.AddRange(batch.Select(entry => failure switch
-                {
-                    EntriesNotAddedException => $"Failed to import entry with date {entry.PostingDate}.",
-                    OperationCanceledException => $"Cancellation while importing entry with date {entry.PostingDate}.",
-                    _ => failure.Message
-                }));
+                if (failure is EntriesNotAddedException)
+                    errors.AddRange(batch.Select(entry => $"Failed to import entry with date {entry.PostingDate}."));
+                else if (failure is TransactionBatchRejectedException rejected)
+                    errors.AddRange(batch.Select(entry => RejectedMessage(entry, rejected.IsTemporary)));
+                else
+                    unconfirmed.AddRange(batch);
                 logger.LogDebug(failure, "{EntryCount} imported currency entries could not be saved.", batch.Count);
             }
 
@@ -260,6 +264,20 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
 
     // The repository answered that it did not take the entries.
     private sealed class EntriesNotAddedException : Exception;
+
+    private static string RejectedMessage(CashEntry entry, bool isTemporary) =>
+        $"Could not save the entry with date {entry.PostingDate} and value change {entry.ValueChange}: " + (isTemporary
+            ? "the database was busy or did not answer in time. Import the file again to add it."
+            : "the database did not accept its data. Check its description, contractor and amount.");
+
+    // Any other failure can come after the commit, so these entries may be stored.
+    private static string UnconfirmedMessage(IReadOnlyList<CashEntry> entries)
+    {
+        var subject = entries is [var entry]
+            ? $"The entry with date {entry.PostingDate} and value change {entry.ValueChange}"
+            : $"{entries.Count} entries with dates from {entries.Min(x => x.PostingDate)} to {entries.Max(x => x.PostingDate)}";
+        return $"{subject} may have been saved, but this could not be confirmed. Import the file again to check: entries already saved with the same date and amount are not added twice.";
+    }
 
     private static CashEntry NewEntry(int userId, int currencyId, CurrencyEntryImport import) =>
         new(0, ImportDateNormalizer.ToSecond(import.PostingDate), import.ValueChange)
