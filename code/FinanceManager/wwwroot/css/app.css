@@ -89,6 +89,13 @@ body {
     min-height: calc(100dvh - var(--fm-safe-top) - var(--fm-safe-bottom));
 }
 
+/* The open desktop menu: its longest line, "FinanceManager", and room beside it. MudBlazor places the app bar and the page from
+   this variable too, so it is set on their shared parent. In rem because the text grows with the browser's text size.
+   The phone menu and the admin menu keep MudBlazor's width. */
+.mud-layout:has(> .fm-menu-drawer.mud-drawer-mini) {
+    --mud-drawer-width-left: 12rem;
+}
+
 /* The side menu only exists from 960px up. It renders before the width is known, so phones hide it until then. */
 @media (max-width: 959.98px) {
     .fm-menu-drawer.mud-drawer-mini {
