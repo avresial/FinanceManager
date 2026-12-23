@@ -16,6 +16,9 @@ public class RecurringTransactionResult(string name, decimal value)
     public DateTime NextExpectedChargeDate { get; set; }
     public decimal LastAmount { get; set; }
     public decimal PreviousAmount { get; set; }
+
+    /// <summary>Date of the first charge at the current price; null without a price change larger than the grouping tolerance.</summary>
+    public DateTime? CurrentPriceSince { get; set; }
     public decimal PriceDelta => LastAmount - PreviousAmount;
 
     /// <summary>Decided in the currency of the charges, so neither an exchange rate nor rounding can cause or hide it.</summary>

@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Alerts.Enums;
+using System.Text.Json.Serialization;
 
 namespace FinanceManager.Application.Alerts.Models;
 
@@ -21,4 +22,9 @@ public record AlertEvaluationOutcome(
     string? ErrorMessage = null,
     IReadOnlyList<AlertTransactionReference>? MatchingTransactions = null,
     int MatchingTransactionCount = 0,
-    int OccurrenceCount = 0);
+    int OccurrenceCount = 0)
+{
+    /// <summary>True when the fingerprint is what the alert has checked, to be stored whether or not it triggered.</summary>
+    [JsonIgnore]
+    public bool KeepsFingerprint { get; init; }
+}
