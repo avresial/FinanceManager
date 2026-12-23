@@ -1,11 +1,10 @@
 @using FinanceManager.Components.Features.Labels.Models
 
 <section aria-label="Payments calendar">
-    <SubscriptionsTotal Model="Model" />
-
     <div class="fm-subcal-pad">
         <div class="fm-subcal-rings" aria-hidden="true">
-            @for (var i = 0; i < 12; i++)
+            @* A wide page shows them all, a narrow one every other. *@
+            @for (var i = 0; i < 23; i++)
             {
                 <i></i>
             }

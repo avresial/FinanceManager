@@ -31,16 +31,25 @@
                         aria-current="@(date == Model.Today ? "date" : null)"
                         @onclick="() => SelectedDayChanged.InvokeAsync(SelectedDay == date ? null : date)">
                     <span class="fm-subcal-stack">
-                        <span class="fm-subcal-logos">
-                            @* Drawn back to front: the largest payment ends up on top. *@
-                            @foreach (var payment in day.Payments.Take(_maxLogos).Reverse())
+                        <span class="fm-subcal-date">
+                            <span class="fm-subcal-badge @(date == Model.Today ? "fm-subcal-badge--today" : null)">@date.Day</span>
+                            @* One per number of payments a day can have room for; the styles show the one that fits. *@
+                            @for (var shown = 1; shown <= _maxEntries && shown < day.Payments.Count; shown++)
                             {
-                                <span @key="payment.Key" class="@(payment.IsCharged ? "fm-subcal-logo--charged" : null)">
-                                    <MerchantLogo Name="@payment.Subscription.Name" />
+                                <span class="fm-subcal-more fm-subcal-more--@shown">+@(day.Payments.Count - shown) more</span>
+                            }
+                        </span>
+                        @* Largest first. A pile of logos where days are small, one row each with name and amount where they are wide. *@
+                        <span class="fm-subcal-entries">
+                            @foreach (var payment in day.Payments.Take(_maxEntries))
+                            {
+                                <span @key="payment.Key" class="fm-subcal-entry @(payment.IsActive ? null : "fm-subcal-entry--inactive")">
+                                    <span class="fm-subcal-logo @(payment.IsCharged ? "fm-subcal-logo--charged" : null)"><MerchantLogo Name="@payment.Subscription.Name" /></span>
+                                    <span class="fm-subcal-name">@payment.Subscription.Name</span>
+                                    <span class="fm-subcal-amount fm-tabular">@FormatAmount(payment)</span>
                                 </span>
                             }
                         </span>
-                        <span class="fm-subcal-badge @(date == Model.Today ? "fm-subcal-badge--today" : null)">@date.Day</span>
                     </span>
                 </button>
             }
@@ -54,7 +63,7 @@
 </div>
 
 @code {
-    private const int _maxLogos = 3;
+    private const int _maxEntries = 4;
 
     private static readonly string[] _weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -88,6 +97,10 @@
             _days.Add(new Day(date, isInMonth, isInMonth ? Model.On(date) : []));
         }
     }
+
+    // The preferred currency is named by the total above the calendar; only another one needs its code here.
+    private string FormatAmount(SubscriptionPayment payment) =>
+        MoneyFormatter.Format(payment.Amount, payment.Currency == Model.Currency ? null : payment.Currency);
 
     private string Describe(Day day)
     {

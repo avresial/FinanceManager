@@ -1,29 +1,83 @@
+/* On phones the parts of the head are spread out: the total opens the page and the costs close it. */
 .fm-subscriptions {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
 }
 
+.fm-subscriptions-head {
+    display: contents;
+}
+
+.fm-subscriptions-calendar {
+    container: fm-subscriptions-calendar / inline-size;
+    margin-bottom: 28px;
+}
+
+.fm-subscriptions-summary {
+    order: 1;
+}
+
+.fm-subscriptions ::deep .fm-subscriptions-total-skeleton {
+    width: 280px;
+    max-width: 100%;
+    height: 72px;
+    margin: 8px auto 30px;
+    border-radius: 8px;
+}
+
+/* As tall as the calendar: the days plus the sheet's own header and edges. */
 .fm-subscriptions ::deep .fm-subscriptions-calendar-skeleton {
-    height: 560px;
+    height: calc(var(--fm-subcal-days-height, 312px) + 116px);
+    margin-bottom: 12px;
     border-radius: 18px;
 }
 
-/* From here the navigation drawer is docked and the content still has room for two columns. */
-@media (min-width: 960px) {
-    .fm-subscriptions {
-        grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-        gap: 32px;
-        align-items: start;
+@container fm-subscriptions-calendar (min-width: 700px) {
+    .fm-subscriptions ::deep .fm-subscriptions-calendar-skeleton {
+        height: calc(var(--fm-subcal-days-height, 456px) + 125px);
     }
 }
 
-@media (min-width: 1280px) {
+/* From here the navigation drawer is docked and the content has room for two columns: the calendar as tall as the window
+   allows, and beside it the total, the costs and the payments. */
+@media (min-width: 960px) {
     .fm-subscriptions {
-        gap: 48px;
+        /* The last part keeps a narrow calendar from being stretched; cqw is the width of the calendar. */
+        --fm-subcal-days-height: min(clamp(456px, 100dvh - 232px, 960px), max(312px, 110cqw));
+        grid-template-columns: minmax(0, 1fr) clamp(300px, 26%, max(360px, 27.5rem));
+        grid-template-rows: auto 1fr;
+        column-gap: clamp(28px, 3%, 56px);
+        max-width: 1840px;
+        margin-inline: auto;
+        padding-top: 14px;
     }
 
-    .fm-subscriptions ::deep .fm-subscriptions-calendar-skeleton {
-        height: 632px;
+    .fm-subscriptions-calendar {
+        grid-area: 1 / 1 / 3 / 2;
+        margin-bottom: 0;
+    }
+
+    .fm-subscriptions-head {
+        container: fm-subscriptions-head / inline-size;
+        display: block;
+        grid-area: 1 / 2;
+        margin-bottom: 14px;
+        padding-bottom: 18px;
+        border-bottom: 1px solid var(--mud-palette-lines-default);
+    }
+
+    .fm-subscriptions-payments {
+        grid-area: 2 / 2;
+        min-width: 0;
+    }
+
+    .fm-subscriptions-total {
+        --fm-subtotal-align: start;
+        --fm-subtotal-size: max(40px, 2.625rem);
+        --fm-subtotal-padding: 0 0 18px;
+    }
+
+    .fm-subscriptions ::deep .fm-subscriptions-total-skeleton {
+        margin: 0 0 18px;
     }
 }

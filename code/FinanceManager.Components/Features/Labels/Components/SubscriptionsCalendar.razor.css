@@ -2,6 +2,14 @@
     position: relative;
     margin-bottom: 12px;
     perspective: 2600px;
+    container: fm-subcal / inline-size;
+}
+
+/* Farther away from the taller page, so the turning sheet does not swell over the payments beside it. */
+@media (min-width: 960px) {
+    .fm-subcal-pad {
+        perspective: 600dvh;
+    }
 }
 
 /* The pages left on the pad. */
@@ -39,6 +47,16 @@
     border-radius: 5px;
     background: linear-gradient(90deg, #7d7d7d, #f2f2f2 45%, #7d7d7d);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.fm-subcal-rings i:nth-child(even) {
+    display: none;
+}
+
+@container fm-subcal (min-width: 700px) {
+    .fm-subcal-rings i:nth-child(even) {
+        display: block;
+    }
 }
 
 .fm-subcal-page {
