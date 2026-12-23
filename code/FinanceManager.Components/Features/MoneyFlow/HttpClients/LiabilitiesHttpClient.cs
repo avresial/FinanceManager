@@ -25,9 +25,4 @@ public class LiabilitiesHttpClient(HttpClient httpClient)
         if (results is null) yield break;
         foreach (var r in results) yield return r;
     }
-
-    public async Task<bool> HasLiabilities(int userId)
-    {
-        return await httpClient.GetFromJsonAsync<bool>($"{httpClient.BaseAddress}api/Liabilities/HasLiabilities/{userId}");
-    }
 }

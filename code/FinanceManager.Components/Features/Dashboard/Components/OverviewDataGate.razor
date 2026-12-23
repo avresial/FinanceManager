@@ -1,4 +1,6 @@
-@* Shows the page's cards, or EmptyContent once it is certain that the user has nothing to show there. *@
+@using FinanceManager.Components.Features.MoneyFlow.HttpClients
+@* Shows the page's cards, or EmptyContent once it is certain that the user has no transactions at all. Someone who has some
+   keeps the date picker and the cards, whose own messages cover a range or a page without data. *@
 @if (_isEmpty)
 {
     @EmptyContent
@@ -12,10 +14,9 @@ else
     private bool _isEmpty;
 
     [Inject] public required ILoginService LoginService { get; set; }
+    [Inject] public required TransactionLogHttpClient TransactionLogHttpClient { get; set; }
     [Inject] public required ILogger<OverviewDataGate> Logger { get; set; }
 
-    /// <summary>Whether this user has, or ever had, anything for the page.</summary>
-    [Parameter, EditorRequired] public Func<int, Task<bool>> HasData { get; set; } = default!;
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
     [Parameter, EditorRequired] public RenderFragment EmptyContent { get; set; } = default!;
 
@@ -25,12 +26,12 @@ else
         try
         {
             if (await LoginService.GetLoggedUser() is UserSession user)
-                _isEmpty = !await HasData(user.UserId);
+                _isEmpty = !await TransactionLogHttpClient.HasAnyTransactions(user.UserId);
         }
         catch (Exception ex)
         {
             // Unknown is not empty: the cards report their own errors and offer a retry.
-            Logger.LogError(ex, "Could not check whether the page has data");
+            Logger.LogError(ex, "Could not check whether the user has transactions");
         }
     }
 }

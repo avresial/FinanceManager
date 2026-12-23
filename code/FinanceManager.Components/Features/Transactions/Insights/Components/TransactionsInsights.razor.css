@@ -3,8 +3,8 @@
     border-left: 1px solid var(--mud-palette-lines-default);
     padding-left: 20px;
     position: sticky;
-    top: calc(var(--mud-appbar-height, 64px) + 16px);
-    max-height: calc(100vh - var(--mud-appbar-height, 64px) - 32px);
+    top: calc(var(--mud-appbar-height, 64px) + 16px + var(--fm-safe-top));
+    max-height: calc(100vh - var(--mud-appbar-height, 64px) - 32px - var(--fm-safe-top));
     overflow-y: auto;
 }
 
@@ -15,7 +15,7 @@
     right: 0;
     bottom: 0;
     width: min(360px, 90vw);
-    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+    padding: var(--fm-safe-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
     background: var(--mud-palette-surface);
     overflow-y: auto;
     /* MudBlazor raises the backdrop above its 1300 when a menu item opens the drawer. */

@@ -1,6 +1,6 @@
 .fm-user {
+    position: relative;
     flex: 0 0 auto;
-    padding-bottom: env(safe-area-inset-bottom);
     border-top: 1px solid var(--mud-palette-divider);
 }
 
@@ -8,32 +8,32 @@
     display: block;
 }
 
-.fm-user-button {
-    display: flex;
-    align-items: center;
-    gap: 12px;
+/* An empty surface: its label is the accessible name, and the face lies over it. */
+.fm-user ::deep .mud-menu-button-activator {
     width: 100%;
-    min-height: 60px;
-    padding: 8px 12px;
-    border: 0;
-    background: none;
-    color: var(--mud-palette-text-primary);
-    font: inherit;
-    text-align: start;
-    cursor: pointer;
+    height: 60px;
+    border-radius: 0;
+    font-size: 0;
 }
 
-.fm-user-button:hover {
-    background: var(--mud-palette-action-default-hover);
-}
-
-.fm-user-button--active {
+.fm-user ::deep .fm-user-menu--active .mud-menu-button-activator {
     background: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
 }
 
-.fm-user-button:focus-visible {
+.fm-user ::deep .mud-menu-button-activator:focus-visible {
     outline: 2px solid var(--mud-palette-text-primary);
     outline-offset: -2px;
+}
+
+.fm-user-face {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    color: var(--mud-palette-text-primary);
+    pointer-events: none;
 }
 
 .fm-user-initial {

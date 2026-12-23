@@ -40,8 +40,9 @@ public class HomeTests
         Assert.Empty(cut.FindComponents<Stub<DashboardComponent>>());
     }
 
+    // The cached answer paints at once; the refreshed one, here after a deletion on another device, counts from the next visit.
     [Fact]
-    public async Task CachedHasTransactions_OpensTheDashboardWithoutAnyRequest()
+    public async Task CachedHasTransactions_OpensTheDashboard_AndIsRefreshedForTheNextVisit()
     {
         var backend = new TransactionPresenceTestBackend(transactionCount: 0);
         CacheSnapshot(backend, new TransactionPresenceSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = true });
@@ -49,8 +50,29 @@ public class HomeTests
 
         var cut = context.Render<Home>();
 
-        cut.WaitForAssertion(() => Assert.NotNull(cut.FindComponent<Stub<DashboardComponent>>()));
-        Assert.Empty(backend.Requests);
+        cut.WaitForAssertion(() => backend.Storage.Verify(x => x.SetItemAsync("nav-menu-cache-v2:3",
+            It.Is<TransactionPresenceSnapshot>(snapshot => !snapshot.HasTransactions), It.IsAny<CancellationToken>()), Times.Once));
+        Assert.Single(cut.FindComponents<Stub<DashboardComponent>>());
+        Assert.Empty(cut.FindComponents<Stub<WelcomePage>>());
+
+        var nextVisit = context.Render<Home>();
+        nextVisit.WaitForAssertion(() => Assert.Single(nextVisit.FindComponents<Stub<WelcomePage>>()));
+    }
+
+    [Fact]
+    public async Task CachedHasTransactions_KeepsTheDashboardWhenTheRefreshFails()
+    {
+        var backend = new TransactionPresenceTestBackend(failTransactions: true);
+        CacheSnapshot(backend, new TransactionPresenceSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = true });
+        await using var context = CreateContext(backend, userId: 3);
+
+        for (var visit = 1; visit <= 2; visit++)
+        {
+            var cut = context.Render<Home>();
+            cut.WaitForAssertion(() => Assert.Equal(visit, backend.TransactionRequests));
+            Assert.Single(cut.FindComponents<Stub<DashboardComponent>>());
+            Assert.DoesNotContain("Could not load your data", cut.Markup);
+        }
     }
 
     [Fact]

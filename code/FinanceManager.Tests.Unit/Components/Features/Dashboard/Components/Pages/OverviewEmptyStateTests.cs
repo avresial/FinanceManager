@@ -1,10 +1,12 @@
 using Bunit;
+using Bunit.TestDoubles;
 using FinanceManager.Components.Features.Dashboard.Components;
 using FinanceManager.Components.Features.Dashboard.Components.Pages;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -15,41 +17,51 @@ namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components.Pag
 public class OverviewEmptyStateTests
 {
     [Fact]
-    public async Task Assets_WithoutAny_ExplainsThePage()
+    public async Task WithoutTransactions_ThePagesExplainThemselves()
     {
-        await using var context = CreateContext(new OverviewPresenceHandler(hasNow: false));
+        await using var context = CreateContext(new OverviewPresenceHandler(hasTransactions: false));
         await AssertEmpty(context.Render<AssetsPage>(), "assets-empty", "/Transactions?dialog=add-entry");
-    }
-
-    [Fact]
-    public async Task Liabilities_WithoutAny_ExplainsThePage()
-    {
-        await using var context = CreateContext(new OverviewPresenceHandler(hasNow: false, history: [0m, 0m]));
         await AssertEmpty(context.Render<LiabilitiesPage>(), "liabilities-empty", "/Transactions?dialog=add-entry&kind=cash");
     }
 
+    // Whatever the balances are: an overdraft paid off within a year leaves only zeros in a yearly series.
     [Fact]
-    public async Task ACurrentBalance_ShowsTheCards()
+    public async Task WithTransactions_TheDatePickerAndCardsStay_AndNoBalanceIsAskedFor()
     {
-        await using var context = CreateContext(new OverviewPresenceHandler(hasNow: true));
+        var handler = new OverviewPresenceHandler(hasTransactions: true);
+        await using var context = CreateContext(handler);
+        var actions = context.Render<SectionOutlet>(parameters => parameters.Add(section => section.SectionName, "page-actions"));
+
         AssertCards(context.Render<AssetsPage>());
+        Assert.Single(actions.FindComponents<Stub<DashboardDatePicker>>());
+        await context.DisposeComponentsAsync();
+        actions = context.Render<SectionOutlet>(parameters => parameters.Add(section => section.SectionName, "page-actions"));
         AssertCards(context.Render<LiabilitiesPage>());
+        Assert.Single(actions.FindComponents<Stub<DashboardDatePicker>>());
+        Assert.All(handler.Requests, path => Assert.Equal("/api/TransactionLog/Exists/1", path));
     }
 
-    // Someone who sold everything or paid off a loan can still look at its history.
-    [Fact]
-    public async Task OnlyAPastBalance_ShowsTheCards()
-    {
-        await using var context = CreateContext(new OverviewPresenceHandler(hasNow: false, history: [-500m, 0m]));
-        AssertCards(context.Render<AssetsPage>());
-        AssertCards(context.Render<LiabilitiesPage>());
-    }
-
-    // An error is not "nothing here": the cards report it and offer a retry.
+    // An error is not "nothing here": the cards report their own and offer a retry.
     [Fact]
     public async Task AFailedCheck_ShowsTheCards()
     {
-        await using var context = CreateContext(new OverviewPresenceHandler(hasNow: false, failHistory: true));
+        var handler = new OverviewPresenceHandler(hasTransactions: false, fail: true);
+        await using var context = CreateContext(handler);
+        AssertCards(context.Render<AssetsPage>());
+        AssertCards(context.Render<LiabilitiesPage>());
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    // The button leads to the Transactions page, so coming back renders the page anew.
+    [Fact]
+    public async Task AfterTheFirstTransaction_TheCardsAreBack()
+    {
+        var handler = new OverviewPresenceHandler(hasTransactions: false);
+        await using var context = CreateContext(handler);
+        await AssertEmpty(context.Render<AssetsPage>(), "assets-empty", "/Transactions?dialog=add-entry");
+
+        handler.HasTransactions = true;
+
         AssertCards(context.Render<AssetsPage>());
         AssertCards(context.Render<LiabilitiesPage>());
     }
@@ -73,9 +85,7 @@ public class OverviewEmptyStateTests
         var login = new Mock<ILoginService>();
         login.Setup(x => x.GetLoggedUser()).ReturnsAsync(new UserSession { UserId = 1, UserName = "tester", Password = string.Empty, UserRole = UserRole.User });
         context.Services.AddSingleton(login.Object);
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        context.Services.AddSingleton(new AssetsHttpClient(client));
-        context.Services.AddSingleton(new LiabilitiesHttpClient(client));
+        context.Services.AddSingleton(new TransactionLogHttpClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") }));
         return context;
     }
 }

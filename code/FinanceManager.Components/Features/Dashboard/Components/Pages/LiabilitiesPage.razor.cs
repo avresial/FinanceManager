@@ -1,5 +1,4 @@
 using FinanceManager.Components.Features.Dashboard.Models;
-using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Shared.Helpers;
 using Microsoft.AspNetCore.Components;
 
@@ -15,8 +14,6 @@ public partial class LiabilitiesPage : ComponentBase
     // Cards whose reload for the selected range is in flight; their frames show the refresh indicator.
     private readonly HashSet<string> _refreshingCards = [];
 
-    [Inject] public required LiabilitiesHttpClient LiabilitiesHttpClient { get; set; }
-
     public DateTime StartDate { get; set; }
     public DateTime EndDate { get; set; } = DateTime.UtcNow;
 
@@ -29,14 +26,6 @@ public partial class LiabilitiesPage : ComponentBase
         EndDate = End;
 
         base.OnInitialized();
-    }
-
-    // Someone who paid everything off still has a history to look at, so only a user without one sees the empty state.
-    private async Task<bool> HasLiabilitiesAsync(int userId)
-    {
-        if (await LiabilitiesHttpClient.HasLiabilities(userId)) return true;
-        var (start, end) = DateRangeHelper.GetHistoryRange(DateTime.UtcNow);
-        return await LiabilitiesHttpClient.GetLiabilitiesTimeSeries(userId, start, end).AnyAsync(point => point.Value != 0);
     }
 
     public void DateChanged((DateTime Start, DateTime End) changed)

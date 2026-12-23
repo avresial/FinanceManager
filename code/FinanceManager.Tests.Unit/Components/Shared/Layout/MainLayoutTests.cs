@@ -42,12 +42,14 @@ public class MainLayoutTests
         Assert.Equal(DrawerVariant.Temporary, Drawer(cut).Variant);
         Assert.False(IsOpen(cut));
         Assert.True(cut.Find(".fm-menu-drawer").HasAttribute("inert"));
+        Assert.True(cut.FindComponent<MudFocusTrap>().Instance.Disabled);
         Assert.Empty(cut.FindAll(_toggle));
 
         cut.Find(_more).Click();
         Assert.True(IsOpen(cut));
         Assert.False(cut.Find(".fm-menu-drawer").HasAttribute("inert"));
         Assert.True(cut.Find(".fm-main").HasAttribute("inert"));
+        Assert.False(cut.FindComponent<MudFocusTrap>().Instance.Disabled);
 
         cut.Find(".fm-menu-drawer").KeyDown("Escape");
         Assert.False(IsOpen(cut));

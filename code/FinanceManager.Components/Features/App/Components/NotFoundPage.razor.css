@@ -1,6 +1,6 @@
 .fm-not-found-anonymous {
-    min-height: 100vh;
-    min-height: 100dvh;
+    min-height: calc(100vh - var(--fm-safe-top) - var(--fm-safe-bottom));
+    min-height: calc(100dvh - var(--fm-safe-top) - var(--fm-safe-bottom));
     display: flex;
     align-items: center;
     justify-content: center;

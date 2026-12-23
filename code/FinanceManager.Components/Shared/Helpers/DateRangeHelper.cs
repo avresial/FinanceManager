@@ -89,9 +89,6 @@ public static class DateRangeHelper
         return (start, UtcDay.EndOf(now));
     }
 
-    /// <summary>Long enough to tell whether a user ever had something, for checks that look past the current balance.</summary>
-    public static (DateTime Start, DateTime End) GetHistoryRange(DateTime now) => (now.Date.AddYears(-10), now);
-
     public static (DateTime Start, DateTime End) GetCurrentQuarterRange()
     {
         var now = DateTime.UtcNow;

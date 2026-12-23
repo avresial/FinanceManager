@@ -1,4 +1,4 @@
-<div @ref="_root" class="fm-nav @(DrawerIsOpen ? null : "fm-nav--collapsed")" tabindex="-1">
+<div class="fm-nav @(DrawerIsOpen ? null : "fm-nav--collapsed")">
     <MudNavMenu aria-label="Primary">
         <MudTooltip Text="@($"Version {ApplicationVersion.Version}")" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">
             <div class="mud-typography mud-typography-h6 mud-primary-text fm-brand" role="img" tabindex="0" data-testid="nav-brand"
@@ -28,11 +28,7 @@
 </div>
 
 @code {
-    private ElementReference _root;
-
     [Parameter] public bool DrawerIsOpen { get; set; }
-
-    public ValueTask FocusAsync() => _root.FocusAsync(preventScroll: true);
 
     private RenderFragment Link(NavDestination item) =>
         @<MudTooltip @key="item.TestId" Text="@item.Title" Disabled="DrawerIsOpen" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">

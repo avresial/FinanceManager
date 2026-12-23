@@ -38,32 +38,55 @@ a, .btn-link {
 */
 
 /* What the bottom navigation bar takes from the bottom of the screen, safe area included. Everything that sits at the
-   bottom adds it; pages without the bar (login, landing, admin) get zero. */
+   bottom adds it; pages without the bar (login, landing, admin) only keep clear of the home indicator. */
 :root {
-    --fm-bottom-bar-space: 0px;
+    --fm-safe-top: env(safe-area-inset-top, 0px);
+    --fm-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --fm-bottom-bar-space: var(--fm-safe-bottom);
 }
 
 :root:has(.fm-bottom-nav) {
-    --fm-bottom-bar-space: calc(57px + env(safe-area-inset-bottom));
+    --fm-bottom-bar-space: calc(57px + var(--fm-safe-bottom));
     /* Keeps an element focused from the keyboard clear of the bar. */
     scroll-padding-bottom: var(--fm-bottom-bar-space);
 }
 
-.fm-main {
+.mud-main-content,
+.page {
     padding-bottom: var(--fm-bottom-bar-space);
 }
 
-/* The page draws under the notch and home indicator (viewport-fit=cover), so content keeps clear of them itself. */
+/* The page draws under the notch and home indicator (viewport-fit=cover), so content keeps clear of them itself.
+   The top inset on the body moves everything in the page's flow; what is fixed or sticky at the top adds it separately. */
 body {
+    padding-top: var(--fm-safe-top);
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 
 .mud-appbar {
+    padding-top: var(--fm-safe-top);
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 
 .mud-drawer-pos-left {
+    /* MudBlazor sets no top for the desktop and admin drawers, so they would start below the inset on the body. */
+    top: 0;
+    padding-block: var(--fm-safe-top) var(--fm-safe-bottom);
     padding-left: env(safe-area-inset-left);
+}
+
+.mud-dialog-container {
+    padding: var(--fm-safe-top) env(safe-area-inset-right) var(--fm-safe-bottom) env(safe-area-inset-left);
+}
+
+#mud-snackbar-container.fm-snackbar-location {
+    top: calc(24px + var(--fm-safe-top));
+}
+
+/* A page that centres its content on the whole screen, such as login. */
+.fm-full-height {
+    min-height: calc(100vh - var(--fm-safe-top) - var(--fm-safe-bottom));
+    min-height: calc(100dvh - var(--fm-safe-top) - var(--fm-safe-bottom));
 }
 
 /* The side menu only exists from 960px up. It renders before the width is known, so phones hide it until then. */
@@ -420,7 +443,7 @@ code {
 /* Add/edit entry overlays (cash, bond, investment) share one width so the dialogs match. */
 .fm-entry-dialog {
     width: min(600px, 92vw);
-    max-height: 90vh;
+    max-height: min(90vh, 100vh - 2 * max(var(--fm-safe-top), var(--fm-safe-bottom)));
     overflow-y: auto;
 }
 

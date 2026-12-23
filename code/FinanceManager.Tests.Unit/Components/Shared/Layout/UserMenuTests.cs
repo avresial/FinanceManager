@@ -23,11 +23,14 @@ public class UserMenuTests
         var cut = context.Render<UserMenu>(parameters => parameters.Add(x => x.Name, "demo").Add(x => x.Plan, "Basic plan")
             .Add(x => x.DrawerIsOpen, true).Add(x => x.OnLogOut, () => loggedOut++));
 
-        await cut.Find("[data-testid='nav-user-menu']").ClickAsync(new());
+        await cut.Find("[data-testid='nav-user-menu'] button").ClickAsync(new());
 
         popovers.WaitForAssertion(() => Assert.Equal(isAdmin ? ["Admin", "Settings", "Log out"] : ["Settings", "Log out"],
             popovers.FindAll("[role='menuitem']").Select(item => item.TextContent.Trim())));
-        Assert.Equal("true", cut.Find("button").GetAttribute("aria-expanded"));
+        // Exactly one control, carrying both the name and the state.
+        var control = Assert.Single(cut.FindAll("button, [role='button'], [tabindex='0'], [aria-haspopup]"));
+        Assert.Equal("true", control.GetAttribute("aria-expanded"));
+        Assert.Equal("Account menu demo, Basic plan", control.GetAttribute("aria-label"));
         Assert.Equal("UserSettings", popovers.Find("[data-testid='nav-settings']").GetAttribute("href"));
         await popovers.Find("[data-testid='nav-logout']").ClickAsync(new());
         Assert.Equal(1, loggedOut);
@@ -46,7 +49,7 @@ public class UserMenuTests
         var cut = context.Render<UserMenu>(parameters => parameters.Add(x => x.Name, name).Add(x => x.Plan, plan));
 
         var button = cut.Find("button");
-        Assert.Equal(initial, button.TextContent.Trim());
+        Assert.Equal(initial, cut.Find(".fm-user-face").TextContent.Trim());
         Assert.Equal(label, button.GetAttribute("aria-label"));
         Assert.False(cut.FindComponent<MudTooltip>().Instance.Disabled);
     }

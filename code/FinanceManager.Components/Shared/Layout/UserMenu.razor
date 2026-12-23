@@ -1,37 +1,34 @@
 @* The user's name and plan at the foot of the menu; opens Admin, Settings and Log out. *@
 @* While this menu is open, Escape closes it and not the phone overlay around it. *@
 <div class="fm-user" @onkeydown="OnKeyDownAsync" @onkeydown:stopPropagation="_isOpen">
-    <MudMenu @ref="_menu" Open="_isOpen" OpenChanged="OnOpenChangedAsync" FullWidth="true" AnchorOrigin="Origin.TopLeft" TransformOrigin="Origin.BottomLeft" LockScroll="false">
-        <ActivatorContent>
-            <MudTooltip Text="@Description" Disabled="@(DrawerIsOpen || _isOpen)" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">
-                <button @ref="_button" type="button" class="fm-user-button @(NavDestinations.Settings.Matches(Navigation.ToBaseRelativePath(Navigation.Uri)) ? "fm-user-button--active" : null)"
-                        @onclick="ToggleAsync" aria-haspopup="menu" aria-expanded="@(_isOpen ? "true" : "false")"
-                        aria-label="@($"Account menu {Description}".Trim())" data-testid="nav-user-menu">
-                    <span class="fm-user-initial" aria-hidden="true">@Initial</span>
-                    @if (DrawerIsOpen)
-                    {
-                        <span class="fm-user-text">
-                            <span class="fm-user-name">@Name</span>
-                            <span class="fm-user-plan">@Plan</span>
-                        </span>
-                        <MudIcon Icon="@Icons.Material.Filled.UnfoldMore" Size="Size.Small" />
-                    }
-                </button>
-            </MudTooltip>
-        </ActivatorContent>
-        <ChildContent>
+    <MudTooltip Text="@Description" Disabled="@(DrawerIsOpen || _isOpen)" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">
+        @* MudMenu's own button is the only control. A button in ActivatorContent would sit inside a second focusable one, and a
+           button outside the menu would lose its arrow keys. What it looks like is drawn over it below. *@
+        <MudMenu @ref="_menu" Label="Account" AriaLabel="@($"Account menu {Description}".Trim())" Open="_isOpen" OpenChanged="OnOpenChangedAsync"
+                 FullWidth="true" AnchorOrigin="Origin.TopLeft" TransformOrigin="Origin.BottomLeft" LockScroll="false" data-testid="nav-user-menu"
+                 Class="@(NavDestinations.Settings.Matches(Navigation.ToBaseRelativePath(Navigation.Uri)) ? "fm-user-menu--active" : null)">
             <AuthorizeView Roles="Admin" Context="adminContext">
                 <MudMenuItem Icon="@Icons.Material.Filled.AdminPanelSettings" Href="Admin/Dashboard" data-testid="nav-admin">Admin</MudMenuItem>
             </AuthorizeView>
             <MudMenuItem Icon="@NavDestinations.Settings.Icon" Href="@NavDestinations.Settings.Href" data-testid="@NavDestinations.Settings.TestId">Settings</MudMenuItem>
             <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="OnLogOut" data-testid="nav-logout">Log out</MudMenuItem>
-        </ChildContent>
-    </MudMenu>
+        </MudMenu>
+    </MudTooltip>
+    <div class="fm-user-face" aria-hidden="true">
+        <span class="fm-user-initial">@Initial</span>
+        @if (DrawerIsOpen)
+        {
+            <span class="fm-user-text">
+                <span class="fm-user-name">@Name</span>
+                <span class="fm-user-plan">@Plan</span>
+            </span>
+            <MudIcon Icon="@Icons.Material.Filled.UnfoldMore" Size="Size.Small" />
+        }
+    </div>
 </div>
 
 @code {
     private MudMenu? _menu;
-    private ElementReference _button;
     private bool _isOpen;
     private string? _openedOn;
 
@@ -49,19 +46,17 @@
         : System.Globalization.StringInfo.GetNextTextElement(Name.Trim()).ToUpperInvariant();
 
     // The items disappear with the menu, so the focus would otherwise fall back to the start of the page. An item that opened
-    // a page leaves it on that page's heading.
+    // a page leaves it on that page's heading. Closing a closed menu this way only focuses its button.
     private async Task OnOpenChangedAsync(bool open)
     {
         _isOpen = open;
         if (open) _openedOn = Navigation.Uri;
-        else if (Navigation.Uri == _openedOn) await _button.FocusAsync();
+        else if (Navigation.Uri == _openedOn && _menu is not null) await _menu.CloseAllMenusAsync();
     }
 
-    // A menu opened with the mouse keeps the focus on the button, where MudMenu would answer the first Escape by entering the list.
+    // A menu opened with the mouse keeps the focus on the button, where MudMenu does not answer these keys.
     private async Task OnKeyDownAsync(KeyboardEventArgs args)
     {
-        if (_isOpen && args.Key == "Escape" && _menu is not null) await _menu.CloseMenuAsync();
+        if (_isOpen && args.Key is ("Escape" or "Tab") && _menu is not null) await _menu.CloseMenuAsync();
     }
-
-    private Task ToggleAsync(MouseEventArgs args) => _menu?.ToggleMenuAsync(args) ?? Task.CompletedTask;
 }

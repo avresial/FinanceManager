@@ -1,4 +1,5 @@
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
@@ -34,12 +35,16 @@ public partial class Home : ComponentBase
                 return;
             }
 
-            // A cached "has transactions" skips the request: changes in this browser drop it, and one made elsewhere just
-            // leaves the dashboard on screen for up to a day. Anything else is re-checked, so a first add shows the dashboard.
-            var cached = await TransactionPresence.GetCachedSnapshotAsync(loggedUser.UserId);
-            var hasTransactions = cached?.HasTransactions == true
-                || (await TransactionPresence.RefreshAsync(loggedUser)).HasTransactions;
-            _showWelcome = !hasTransactions;
+            // A cached "has transactions" paints at once and is refreshed for the next visit, in case the last one was deleted
+            // elsewhere. Anything else is checked first, so a first add shows the dashboard.
+            if ((await TransactionPresence.GetCachedSnapshotAsync(loggedUser.UserId))?.HasTransactions == true)
+            {
+                _showWelcome = false;
+                _ = RefreshForNextVisitAsync(loggedUser);
+                return;
+            }
+
+            _showWelcome = !(await TransactionPresence.RefreshAsync(loggedUser)).HasTransactions;
         }
         catch (Exception ex)
         {
@@ -49,6 +54,19 @@ public partial class Home : ComponentBase
         finally
         {
             _isLoading = false;
+        }
+    }
+
+    // Never changes what is on screen, whatever it finds.
+    private async Task RefreshForNextVisitAsync(UserSession user)
+    {
+        try
+        {
+            await TransactionPresence.RefreshAsync(user);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not refresh whether the user has transactions");
         }
     }
 }

@@ -6,11 +6,6 @@
     padding-block: 8px;
 }
 
-/* Receives focus when the phone overlay opens; it is not interactive itself. */
-.fm-nav:focus {
-    outline: none;
-}
-
 .fm-nav ::deep .mud-nav-link:not(.active) {
     color: var(--mud-palette-text-primary);
 }

@@ -21,18 +21,6 @@ public class AssetsHttpClient(HttpClient httpClient)
         return httpClient.GetFromJsonAsync<List<AssetAppreciationGroupDto>>(endpoint, cancellationToken);
     }
 
-    public async Task<bool> HasAssets(int userId)
-    {
-        try
-        {
-            return await httpClient.GetFromJsonAsync<bool>($"{httpClient.BaseAddress}api/Assets/HasAssets/{userId}");
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     public async Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end)
     {
         var result = await httpClient.GetFromJsonAsync<List<TimeSeriesModel>>($"{httpClient.BaseAddress}api/Assets/GetAssetsTimeSeries/{userId}/{currency.Id}/{start:O}/{end:O}");

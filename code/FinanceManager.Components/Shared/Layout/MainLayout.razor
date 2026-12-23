@@ -26,9 +26,12 @@
                        Variant="@(_isMobile ? DrawerVariant.Temporary : DrawerVariant.Mini)" Class="fm-menu-drawer"
                        role="@(_isMobile ? "dialog" : null)" aria-modal="@(_isMobile ? "true" : null)" aria-label="Menu"
                        inert="@(_isMobile && !_overlayOpen)" @onkeydown="OnDrawerKeyDown">
-                <NavMenu @ref="_navMenu" DrawerIsOpen="@(_isMobile || DrawerOpen)" />
-                <UserMenu DrawerIsOpen="@(_isMobile || DrawerOpen)" Name="@_displayName" Plan="@(_pricingLevel is PricingLevel level ? $"{level} plan" : string.Empty)"
-                          OnLogOut="LogOut" />
+                @* The phone overlay takes the focus when it opens and keeps it, so Escape always reaches it. *@
+                <MudFocusTrap Disabled="@(!_overlayOpen)" DefaultFocus="DefaultFocus.Element">
+                    <NavMenu DrawerIsOpen="@(_isMobile || DrawerOpen)" />
+                    <UserMenu DrawerIsOpen="@(_isMobile || DrawerOpen)" Name="@_displayName" Plan="@(_pricingLevel is PricingLevel level ? $"{level} plan" : string.Empty)"
+                              OnLogOut="LogOut" />
+                </MudFocusTrap>
             </MudDrawer>
 
             <MudMainContent Class="fm-main" inert="@_overlayOpen">
@@ -71,11 +74,9 @@
     // The desktop choice, null until it is read from the browser; the phone overlay has its own state so neither changes the other.
     private bool? _menuOpen;
     private bool _overlayOpen;
-    private bool _wasOverlayOpen;
     private bool _returnFocusToMore;
     private bool _isMobile;
     private bool _isSubscribedToViewport;
-    private NavMenu? _navMenu;
     private BottomNavigation? _bottomNavigation;
     private IDisposable? _navigationRegistration;
     private ErrorBoundary? _errorBoundary;
@@ -147,13 +148,7 @@
             }, fireImmediately: true);
         }
 
-        if (_overlayOpen == _wasOverlayOpen) return;
-        _wasOverlayOpen = _overlayOpen;
-        if (_overlayOpen && _navMenu is not null)
-        {
-            await _navMenu.FocusAsync();
-        }
-        else if (_returnFocusToMore && _bottomNavigation is not null)
+        if (_returnFocusToMore && _bottomNavigation is not null)
         {
             _returnFocusToMore = false;
             await _bottomNavigation.FocusMoreAsync();
