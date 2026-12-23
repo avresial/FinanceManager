@@ -16,6 +16,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Administration.Component
 public class AdminLabelPageTests
 {
     private const string _labelName = "Invented label";
+    private const string _suggestedName = "Invented suggestion";
     private const string _refusal = "Invented reason for the refusal.";
 
     [Fact]
@@ -74,6 +75,27 @@ public class AdminLabelPageTests
         Assert.Contains(_labelName, page.Markup);
     }
 
+    [Fact]
+    public async Task AddSuggestion_RefusedByTheServer_ShowsTheReasonAndKeepsTheSuggestion()
+    {
+        using var handler = new Handler(HttpStatusCode.OK);
+        await using var context = Context(handler);
+        var page = context.Render<AdminLabelPage>();
+        page.WaitForAssertion(() => Assert.Contains(_labelName, page.Markup));
+
+        await PageButton(page, "AI suggestions").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => Assert.Contains(_suggestedName, page.Markup));
+        await PageButton(page, "Add").ClickAsync(new MouseEventArgs());
+
+        var snackbar = Assert.Single(context.Services.GetRequiredService<ISnackbar>().ShownSnackbars);
+        Assert.Equal((_refusal, Severity.Error), (snackbar.Message, snackbar.Severity));
+        Assert.Contains(_suggestedName, page.Markup);
+        Assert.False(PageButton(page, "Add").HasAttribute("disabled"));
+    }
+
+    private static AngleSharp.Dom.IElement PageButton(IRenderedComponent<AdminLabelPage> page, string text) =>
+        page.FindAll("button").Single(x => x.TextContent.Trim() == text);
+
     private static async Task<(IRenderedComponent<AdminLabelPage> Page, IRenderedComponent<MudDialogProvider> Dialogs)> OpenRemoveDialog(BunitContext context)
     {
         var dialogs = context.Render<MudDialogProvider>();
@@ -115,6 +137,15 @@ public class AdminLabelPageTests
                     Content = deleteStatus == HttpStatusCode.Conflict ? new StringContent(_refusal) : JsonContent.Create(true)
                 });
             }
+
+            if (request.Method == HttpMethod.Post)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent(_refusal) });
+
+            if (request.RequestUri!.AbsolutePath.EndsWith("/suggestions", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new[] { new LabelSuggestion(_suggestedName, "Invented rationale", []) })
+                });
 
             var isCount = request.RequestUri!.AbsolutePath.EndsWith("/get-count", StringComparison.Ordinal);
             FinancialLabel[] labels = [new() { Id = 5, Name = _labelName }];

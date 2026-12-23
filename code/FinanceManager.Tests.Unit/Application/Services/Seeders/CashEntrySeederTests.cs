@@ -99,6 +99,23 @@ public class CashEntrySeederTests
     }
 
     [Fact]
+    public async Task Seed_WithDuplicateLabelNames_UsesTheLowestId()
+    {
+        _labelsRepository
+            .Setup(r => r.GetLabels(It.IsAny<CancellationToken>()))
+            .Returns(_seededLabels
+                .Prepend(new FinancialLabel { Id = 21, Name = "rent " })
+                .Append(new FinancialLabel { Id = 20, Name = "SALARY" })
+                .ToAsyncEnumerable());
+
+        await _seeder.Seed(userId: 1, new DateTime(2026, 1, 15), new DateTime(2026, 3, 20), new Random(1), TestContext.Current.CancellationToken);
+
+        var cashEntries = GetCashEntries();
+        Assert.All(cashEntries.Where(e => e.Description == "Monthly salary"), e => Assert.Equal(1, Assert.Single(e.Labels).Id));
+        Assert.All(cashEntries.Where(e => e.Description == "Rent payment"), e => Assert.Equal(3, Assert.Single(e.Labels).Id));
+    }
+
+    [Fact]
     public async Task Seed_IncomeIsOnlyOpeningBalanceAndSalary()
     {
         var start = new DateTime(2026, 1, 15);
