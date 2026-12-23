@@ -11,7 +11,7 @@
         }
         else if (_score is not null && !_showDetails)
         {
-            <div class="diversification-card__main">
+            <div class="diversification-card__main @(_returned ? "diversification-card__main--returned" : null)">
                 <div class="diversification-card__body" style="@_bandStyle">
                     <div class="diversification-card__gauge">
                         <div class="diversification-card__gaugewrap">

@@ -1,0 +1,21 @@
+@* A section that folds open and shut below its button. The button carries aria-expanded; the content is mounted on first
+   opening and stays mounted, so closing has something to fold. Closed content is inert: no focus, no screen reader.
+   A fold that starts open shows at once, without animation. *@
+<div class="fm-fold @(Expanded ? "fm-fold--open" : null) @Class" inert="@(!Expanded)">
+    <div>
+        @if (_mounted)
+        {
+            @ChildContent
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public bool Expanded { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool _mounted;
+
+    protected override void OnParametersSet() => _mounted |= Expanded;
+}

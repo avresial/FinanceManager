@@ -32,11 +32,11 @@
 
 @media (prefers-reduced-motion: no-preference) {
     .fm-tx-insights-drawer {
-        transition: transform 280ms cubic-bezier(.32,.72,0,1), visibility 0s linear 280ms;
+        transition: transform var(--fm-motion-sheet-out) var(--fm-ease), visibility 0s linear var(--fm-motion-sheet-out);
     }
 
     .fm-tx-insights-drawer--open {
-        transition: transform 460ms cubic-bezier(.32,.72,0,1), visibility 0s linear 0s;
+        transition: transform var(--fm-motion-sheet-in) var(--fm-ease), visibility 0s linear 0s;
     }
 }
 

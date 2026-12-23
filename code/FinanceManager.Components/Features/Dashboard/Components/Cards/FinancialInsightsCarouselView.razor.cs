@@ -8,6 +8,8 @@ public partial class FinancialInsightsCarouselView : IDisposable
 {
     private List<FinancialInsight> _insights = [];
     private int _currentIndex;
+    // Only a change of slide fades in; the first slide and refreshed insights show at once.
+    private bool _hasMoved;
     private bool _isPaused;
     private Timer? _advanceTimer;
 
@@ -29,6 +31,7 @@ public partial class FinancialInsightsCarouselView : IDisposable
 
         _insights = Insights;
         _currentIndex = 0;
+        _hasMoved = false;
         StartAutoAdvance();
     }
 
@@ -36,6 +39,7 @@ public partial class FinancialInsightsCarouselView : IDisposable
     {
         if (_insights.Count <= 1) return;
         _currentIndex = (_currentIndex - 1 + _insights.Count) % _insights.Count;
+        _hasMoved = true;
         StartAutoAdvance();
     }
 
@@ -43,6 +47,7 @@ public partial class FinancialInsightsCarouselView : IDisposable
     {
         if (_insights.Count <= 1) return;
         _currentIndex = (_currentIndex + 1) % _insights.Count;
+        _hasMoved = true;
         StartAutoAdvance();
     }
 
@@ -75,6 +80,7 @@ public partial class FinancialInsightsCarouselView : IDisposable
                 return;
             }
             _currentIndex = (_currentIndex + 1) % _insights.Count;
+            _hasMoved = true;
             StartAutoAdvance();
             StateHasChanged();
         });

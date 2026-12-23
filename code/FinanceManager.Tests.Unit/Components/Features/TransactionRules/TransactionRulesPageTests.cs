@@ -360,7 +360,7 @@ public sealed class TransactionRulesPageTests
         Assert.Equal("button", expanded.TagName.ToLowerInvariant());
         Assert.Equal("button", expanded.GetAttribute("type"));
         Assert.Equal(expanded.GetAttribute("aria-controls"), cut.Find(".rule-detail").Id);
-        Assert.Equal(expanded.ParentElement, cut.Find(".rule-detail").ParentElement);
+        Assert.Equal(expanded.ParentElement, cut.Find(".rule-detail").Closest(".rule-item"));
         Assert.Contains("All conditions must match", cut.Find(".rule-detail").TextContent);
         Assert.Contains("ignore case", cut.Find(".rule-detail").TextContent);
         Assert.Contains($"Expense amount at least {10m:N2} and at most {50m:N2} (inclusive)", cut.Find(".rule-detail").TextContent);
@@ -369,10 +369,10 @@ public sealed class TransactionRulesPageTests
         Assert.Contains("actions first", cut.Find(".rule-detail").TextContent);
 
         cut.FindAll(".rule-row")[0].Click();
-        Assert.Single(cut.FindAll(".rule-detail"));
-        Assert.Contains("Bills rule", cut.Find(".rule-detail").TextContent);
+        // A closed detail stays mounted for its closing animation, but only the open one can be reached.
+        Assert.Contains("Bills rule", Assert.Single(cut.FindAll(".fm-fold:not([inert]) .rule-detail")).TextContent);
         cut.FindAll(".rule-row")[0].Click();
-        Assert.Empty(cut.FindAll(".rule-detail"));
+        Assert.Empty(cut.FindAll(".fm-fold:not([inert]) .rule-detail"));
         Assert.All(cut.FindAll(".rule-row"), row => Assert.Equal("false", row.GetAttribute("aria-expanded")));
     }
 

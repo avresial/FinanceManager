@@ -345,6 +345,39 @@ code {
     font-weight: 600;
 }
 
+/* The highlight glides to the picked item. It is drawn behind the items and anchored to the selected one, which works
+   for items of any width; a browser without anchor scoping keeps the highlight above and only fades it. */
+@media (prefers-reduced-motion: no-preference) {
+    .fm-view-toggle .mud-toggle-group .mud-toggle-item {
+        transition: color var(--fm-motion-glide) var(--fm-ease), background-color var(--fm-motion-glide) var(--fm-ease),
+            box-shadow var(--fm-motion-glide) var(--fm-ease);
+    }
+
+    @supports (anchor-scope: --fm-view-toggle) {
+        .fm-view-toggle .mud-toggle-group {
+            position: relative;
+            isolation: isolate;
+            anchor-scope: --fm-view-toggle;
+        }
+
+        .fm-view-toggle .mud-toggle-item.mud-toggle-item-selected {
+            anchor-name: --fm-view-toggle;
+            background: transparent;
+            box-shadow: none;
+        }
+
+        .fm-view-toggle .mud-toggle-group::before {
+            content: "";
+            position: absolute;
+            z-index: -1;
+            inset: anchor(--fm-view-toggle top) anchor(--fm-view-toggle right) anchor(--fm-view-toggle bottom) anchor(--fm-view-toggle left);
+            background: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
+            box-shadow: inset 0 -2px 0 var(--mud-palette-primary);
+            transition: left var(--fm-motion-glide) var(--fm-ease), right var(--fm-motion-glide) var(--fm-ease);
+        }
+    }
+}
+
 /* Full-width variant for dialogs: the items share the row equally (kind pickers). */
 .fm-view-toggle--block .mud-toggle-group {
     display: flex;

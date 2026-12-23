@@ -51,7 +51,9 @@
         <ol class="rule-list" aria-label="Ordered transaction rules">
             @for (var index = 0; index < _rules.Count; index++)
             {
-                var rule = _rules[index];
+                // Copied for the fold, which renders after the loop has moved on.
+                var position = index;
+                var rule = _rules[position];
                 var number = (index + 1).ToString("D2");
                 var isExpanded = _expandedId == rule.Id;
                 <li @key="rule.Id" class="rule-item @(isExpanded ? "is-expanded" : null)" data-rule-id="@rule.Id">
@@ -66,8 +68,7 @@
                         <span class="rule-state @(rule.IsEnabled ? "enabled" : null)">@(rule.IsEnabled ? "Enabled" : "Disabled")</span>
                         <span class="rule-chevron" aria-hidden="true">@(isExpanded ? "−" : "+")</span>
                     </button>
-                    @if (isExpanded)
-                    {
+                    <Fold Expanded="isExpanded">
                         <section id="@DetailId(rule)" class="rule-detail" aria-label="@($"Details for {rule.Name}")">
                             <div class="rule-detail-header">
                                 <div>
@@ -138,8 +139,8 @@
                             </div>
                             <div class="rule-detail-actions">
                                 <div class="d-flex flex-wrap gap-2">
-                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.KeyboardArrowUp" Disabled="@(index == 0 || IsBusy)" OnClick="@(() => MoveAsync(rule, -1))" aria-label="@($"Move {rule.Name} up")">Move up</MudButton>
-                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.KeyboardArrowDown" Disabled="@(index == _rules.Count - 1 || IsBusy)" OnClick="@(() => MoveAsync(rule, 1))" aria-label="@($"Move {rule.Name} down")">Move down</MudButton>
+                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.KeyboardArrowUp" Disabled="@(position == 0 || IsBusy)" OnClick="@(() => MoveAsync(rule, -1))" aria-label="@($"Move {rule.Name} up")">Move up</MudButton>
+                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.KeyboardArrowDown" Disabled="@(position == _rules.Count - 1 || IsBusy)" OnClick="@(() => MoveAsync(rule, 1))" aria-label="@($"Move {rule.Name} down")">Move down</MudButton>
                                 </div>
                                 @if (_confirmDeleteId == rule.Id)
                                 {
@@ -155,7 +156,7 @@
                                 }
                             </div>
                         </section>
-                    }
+                    </Fold>
                 </li>
             }
         </ol>
