@@ -1,0 +1,17 @@
+/* The colours come from ForecastTimelineView. */
+i {
+    color: var(--muted);
+    font-style: normal;
+}
+
+b {
+    font-weight: 500;
+}
+
+span {
+    white-space: nowrap;
+}
+
+.fm-fcday-income {
+    color: var(--income);
+}

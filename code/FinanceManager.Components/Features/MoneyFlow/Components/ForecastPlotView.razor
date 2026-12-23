@@ -1,0 +1,72 @@
+@using System.Globalization
+@using FinanceManager.Components.Features.MoneyFlow.Models
+
+@* The step chart as a picture. The slider and the list say the same in words, so all of it is hidden from screen readers. *@
+<div class="fm-fcplot @(Plot.HasZeroLine ? "fm-fcplot--zero" : null) @(Plot.HasBelowZero ? "fm-fcplot--below" : null)" aria-hidden="true" style="--past-days:@Plot.PastDays;--days:@Timeline.HorizonDays">
+    <div class="fm-fcplot-past">
+        <svg viewBox="0 0 @Timeline.HorizonDays 100" preserveAspectRatio="none">
+            <path class="fm-fcplot-past-fill" d="@Plot.PastArea" />
+            <path class="fm-fcplot-line fm-fcplot-line--past" d="@Plot.PastLine" />
+        </svg>
+    </div>
+    @if (Timeline.Payments.Count > 0)
+    {
+        <svg viewBox="0 0 @Timeline.HorizonDays 100" preserveAspectRatio="none">
+            @if (Plot.HasBelowZero)
+            {
+                var zero = ForecastPlot.Number(Plot.Zero);
+                <defs>
+                    <clipPath id="@(_id)above"><rect x="-1" y="-9" width="@(Timeline.HorizonDays + 2)" height="@ForecastPlot.Number(Plot.Zero + 9)" /></clipPath>
+                    <clipPath id="@(_id)below"><rect x="-1" y="@zero" width="@(Timeline.HorizonDays + 2)" height="120" /></clipPath>
+                </defs>
+                <g clip-path="url(#@(_id)above)">
+                    <path class="fm-fcplot-fill" d="@Plot.Area" />
+                    <path class="fm-fcplot-line" d="@Plot.Line" />
+                </g>
+                <g clip-path="url(#@(_id)below)">
+                    <path class="fm-fcplot-fill fm-fcplot-fill--below" d="@Plot.Area" />
+                    <path class="fm-fcplot-line fm-fcplot-line--below" d="@Plot.Line" />
+                </g>
+            }
+            else
+            {
+                <path class="fm-fcplot-fill" d="@Plot.Area" />
+                <path class="fm-fcplot-line" d="@Plot.Line" />
+            }
+        </svg>
+        <i class="fm-fcplot-dot fm-fcplot-dot--low" style="@At(Plot.Marked)"></i>
+        @foreach (var label in Plot.Labels)
+        {
+            <span class="@LabelClass(label)" style="@LabelStyle(label)">@label.Text</span>
+        }
+    }
+    @if (Plot.HasZeroLine)
+    {
+        <i class="fm-fcplot-zero @(Timeline.Payments.Count == 0 ? "fm-fcplot-zero--past" : null)" style="top:@ForecastPlot.Number(Plot.Zero)%"></i>
+        <span class="fm-fcplot-zero-label" style="top:@ForecastPlot.Number(Plot.Zero)%">0</span>
+    }
+    <i class="fm-fcplot-dot" style="@At(Timeline.Start)"></i>
+    @if (Chosen is ForecastDay chosen)
+    {
+        <i class="fm-fcplot-dot @(chosen.Balance < 0m ? "fm-fcplot-dot--negative" : null)" style="@At(chosen)"></i>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public required ForecastTimeline Timeline { get; set; }
+    [Parameter, EditorRequired] public required ForecastPlot Plot { get; set; }
+    [Parameter] public ForecastDay? Chosen { get; set; }
+
+    private readonly string _id = $"forecast{Guid.NewGuid():N}";
+
+    private string At(ForecastDay day) => $"{ForecastPosition.Middle(day.Offset, Timeline.HorizonDays)};top:{ForecastPlot.Number(Plot.Y(day.Balance))}%";
+
+    private static string LabelClass(ForecastPlotLabel label) =>
+        $"fm-fcplot-label{(label.EndsAtEdge ? " fm-fcplot-label--end" : null)}{(label.IsStrong ? " fm-fcplot-label--strong" : null)}{(label.IsNegative ? " fm-fcplot-label--negative" : null)}";
+
+    // Gaps are in rem, like the text, so the places chosen in ForecastPlot hold at every text size.
+    private string LabelStyle(ForecastPlotLabel label) =>
+        $"{ForecastPosition.Share(label.Edge / Timeline.HorizonDays)};--gap:{Rem(label.Gap)};top:calc({ForecastPlot.Number(label.Top)}% + {Rem(label.Shift)})";
+
+    private static string Rem(double pixels) => (pixels / 16).ToString("0.####", CultureInfo.InvariantCulture) + "rem";
+}

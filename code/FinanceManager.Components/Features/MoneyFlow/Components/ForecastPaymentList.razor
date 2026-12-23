@@ -1,0 +1,55 @@
+@using FinanceManager.Domain.Labels.Entities
+@using FinanceManager.Components.Features.MoneyFlow.Models
+@using FinanceManager.Components.Shared.Helpers
+
+@* The narrow layout: every payment by date, under its month with the balance the month closes with. *@
+@foreach (var month in Timeline.Months.Where(month => month.Payments.Count > 0))
+{
+    <section class="fm-fclist-month">
+        <h2>
+            <b>@month.First.Date.ToString("MMMM", DateFormatter.Culture)</b>
+            <span class="@(month.Last.Balance < 0m ? "fm-fclist-negative" : null)">
+                @(month.Last.Balance < 0m ? "Below zero, " : null)@MoneyFormatter.FormatNumber(month.Last.Balance) on @DateFormatter.FormatDayMonth(month.Last.Date)
+            </span>
+        </h2>
+        <ul role="list">
+            @for (var i = 0; i < month.Payments.Count; i++)
+            {
+                var payment = month.Payments[i];
+                var isFirstOfDay = i == 0 || month.Payments[i - 1].Offset != payment.Offset;
+                <li @key="(payment.PatternId, payment.Date)">
+                    <button type="button" class="@RowClass(payment)" aria-label="@_names[payment]"
+                            aria-pressed="@(payment.Offset == Chosen?.Offset ? "true" : "false")" @onclick="() => OnChoose.InvokeAsync(payment)">
+                        <i>@(isFirstOfDay ? payment.Date.Day : null)</i>
+                        <span>@payment.Name@if (payment.Cadence != RecurringCadence.Monthly) {@(" ")<small>@payment.Cadence</small>}</span>
+                        <b class="@(payment.IsIncome ? "fm-fclist-income" : null)">@MoneyFormatter.FormatSigned(payment.Amount)</b>
+                    </button>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public required ForecastTimeline Timeline { get; set; }
+    [Parameter] public ForecastDay? Chosen { get; set; }
+    [Parameter] public EventCallback<ForecastPayment> OnChoose { get; set; }
+
+    private (ForecastTimeline? Timeline, ForecastDay? Chosen) _shown;
+    private bool _hasChanged;
+    private Dictionary<ForecastPayment, string> _names = [];
+
+    protected override void OnParametersSet()
+    {
+        _hasChanged = !ReferenceEquals(Timeline, _shown.Timeline) || !ReferenceEquals(Chosen, _shown.Chosen);
+        if (!ReferenceEquals(Timeline, _shown.Timeline))
+            _names = Timeline.Payments.ToDictionary(payment => payment, payment => PaymentText.Spoken(payment, Timeline.Currency));
+        _shown = (Timeline, Chosen);
+    }
+
+    // Every key press renders the page several times; the list only changes with the chosen day.
+    protected override bool ShouldRender() => _hasChanged;
+
+    private string RowClass(ForecastPayment payment) =>
+        $"fm-fclist-row{(payment.IsRepeat ? " fm-fclist-row--repeat" : null)}{(payment.Offset == Chosen?.Offset ? " fm-fclist-row--chosen" : null)}";
+}

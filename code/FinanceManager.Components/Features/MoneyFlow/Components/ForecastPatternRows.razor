@@ -1,0 +1,111 @@
+@using System.Globalization
+@using FinanceManager.Components.Features.MoneyFlow.Models
+@using FinanceManager.Components.Shared.Helpers
+
+@* The wide layout: one row per recurring pattern, with its amount once and a mark on every day it is paid. Screen readers get the
+   marks month by month, each with the name and amount, so the name column is hidden from them. *@
+<div class="fm-fcrows" style="--amount:@(_amountWidth)rem">
+    @foreach (var month in Timeline.Months.Skip(1))
+    {
+        <i class="fm-fcrows-tick" style="@StartOf(month)"></i>
+    }
+    @for (var i = 0; i < Timeline.Rows.Count; i++)
+    {
+        var row = Timeline.Rows[i];
+        <div class="fm-fcrows-row @(IsChosen(row) ? "fm-fcrows-row--chosen" : null)" style="grid-row:@(i + 2)" aria-hidden="true">
+            <i>@row.Day</i>
+            <span>@row.Name@if (row.Note is not null) {@(" ")<small>@row.Note</small>}</span>
+            <b class="@(row.IsIncome ? "fm-fcrows-income" : null)">@MoneyFormatter.FormatSigned(row.Amount)</b>
+        </div>
+    }
+    @foreach (var month in Timeline.Months)
+    {
+        <div class="fm-fcrows-month">
+            <h2 class="@(HasRoomForName(month) ? null : "visually-hidden")" style="@StartOf(month)">
+                <span aria-hidden="true">@MonthName(month)</span>
+                <span class="visually-hidden">@SpokenMonth(month)</span>
+            </h2>
+            @if (month.Payments.Count > 0)
+            {
+                <ul role="list">
+                    @foreach (var payment in month.Payments)
+                    {
+                        var texts = _texts[payment];
+                        <li @key="(payment.PatternId, payment.Date)">
+                            <button type="button" class="@MarkClass(payment)" data-tip="@texts.Tip"
+                                    style="@texts.Style"
+                                    aria-label="@texts.Name" aria-pressed="@(payment.Offset == Chosen?.Offset ? "true" : "false")"
+                                    @onclick="() => OnChoose.InvokeAsync(payment)"><i></i></button>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public required ForecastTimeline Timeline { get; set; }
+    [Parameter] public ForecastDay? Chosen { get; set; }
+    [Parameter] public EventCallback<ForecastPayment> OnChoose { get; set; }
+
+    // Worked out once per forecast, because the rows are drawn again at every step of the slider.
+    private Dictionary<ForecastPayment, (string Style, string Tip, string Name)> _texts = [];
+    private string _amountWidth = string.Empty;
+    private (ForecastTimeline? Timeline, ForecastDay? Chosen) _shown;
+    private bool _hasChanged;
+
+    protected override void OnParametersSet()
+    {
+        _hasChanged = !ReferenceEquals(Timeline, _shown.Timeline) || !ReferenceEquals(Chosen, _shown.Chosen);
+        if (!ReferenceEquals(Timeline, _shown.Timeline))
+        {
+            _amountWidth = AmountWidth;
+            _texts = Timeline.Rows
+                .SelectMany((row, index) => row.Payments.Select(payment => (Payment: payment, Line: index + 2)))
+                .ToDictionary(mark => mark.Payment, mark => (
+                    $"grid-row:{mark.Line};{ForecastPosition.Middle(mark.Payment.Offset, Timeline.HorizonDays)}",
+                    Tip(mark.Payment),
+                    PaymentText.Spoken(mark.Payment, Timeline.Currency)));
+        }
+
+        _shown = (Timeline, Chosen);
+    }
+
+    // Every key press renders the page several times; the rows only change with the chosen day.
+    protected override bool ShouldRender() => _hasChanged;
+
+    private string AmountWidth => (Timeline.Rows.Select(row => EstimateWidth(MoneyFormatter.FormatSigned(row.Amount))).DefaultIfEmpty().Max() / 16)
+        .ToString("0.###", CultureInfo.InvariantCulture);
+
+    // Pixels at a text size of 16px; the amounts are written at .875rem.
+    private static double EstimateWidth(string amount) =>
+        1 + amount.Sum(character => character switch { '.' or ',' => 3.9, '-' => 4, _ => 8 });
+
+    private bool IsChosen(ForecastRow row) => Chosen is ForecastDay day && row.Payments.Any(payment => payment.Offset == day.Offset);
+
+    private double WidthOf(ForecastMonth month) => month.DayCount * ForecastPlotLayout.Wide.DayWidth(Timeline.HorizonDays);
+    private bool HasRoomForName(ForecastMonth month) => WidthOf(month) >= 40;
+
+    // Full names only when every month that is named has room for one.
+    private string MonthName(ForecastMonth month)
+    {
+        var isLong = Timeline.Months.Where(HasRoomForName).All(named => WidthOf(named) >= 92);
+        return month.First.Date.ToString(isLong ? "MMMM" : "MMM", DateFormatter.Culture);
+    }
+
+    private string StartOf(ForecastMonth month) => ForecastPosition.Start(month.First.Offset, Timeline.HorizonDays);
+
+    private string SpokenMonth(ForecastMonth month)
+    {
+        var name = month.First.Date.ToString("MMMM", DateFormatter.Culture);
+        return $"{name}, balance {PaymentText.SpokenBalance(month.Last.Balance, Timeline.Currency)} on {month.Last.Date.Day} {name}";
+    }
+
+    private string Tip(ForecastPayment payment) =>
+        $"{(payment.IsIncome ? "Income" : "Payment")} · {ForecastText.ShortDay(payment.Date)} · {MoneyFormatter.FormatSigned(payment.Amount, Timeline.Currency)}";
+
+    // The tooltip of a mark near the right edge opens to the left.
+    private string MarkClass(ForecastPayment payment) =>
+        $"fm-fcrows-mark{(payment.IsIncome ? " fm-fcrows-mark--income" : null)}{(payment.Offset == Chosen?.Offset ? " fm-fcrows-mark--chosen" : null)}{(payment.Offset > Timeline.HorizonDays * .8 ? " fm-fcrows-mark--late" : null)}";
+}

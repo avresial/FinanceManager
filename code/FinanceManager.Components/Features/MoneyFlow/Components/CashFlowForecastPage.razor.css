@@ -1,26 +1,60 @@
-.cash-flow-forecast-chart {
-    min-height: 360px;
+.fm-fcpage-short {
+    display: none;
 }
 
-.cash-flow-month-heading {
-    border-bottom: 1px solid var(--mud-palette-lines-default);
+/* The short names leave room for the title in the app bar of a phone. */
+@media (max-width: 599.98px) {
+    .fm-fcpage-long {
+        display: none;
+    }
+
+    .fm-fcpage-short {
+        display: inline;
+    }
 }
 
-.cash-flow-row + .cash-flow-row {
-    border-top: 1px solid var(--mud-palette-lines-default);
+.fm-fcpage-error {
+    /* The accent of TransactionsState. */
+    --fm-tx-accent-tint: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
+    --fm-tx-accent-text: color-mix(in srgb, var(--mud-palette-primary) 43%, var(--mud-palette-text-primary));
 }
 
-.cash-flow-row-name {
-    min-width: 0;
-}
-
-.cash-flow-row-amounts {
+.fm-fcpage-stale {
     display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    flex-shrink: 0;
+    align-items: center;
+    gap: 10px;
+    max-width: 1650px;
+    min-height: 44px;
+    margin-inline: auto;
+    color: #b23c00;
+    font-size: .875rem;
 }
 
-.cash-flow-amount {
-    white-space: nowrap;
+.fm-fcpage-stale button {
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.fm-fcpage-stale button:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.fm-fcpage-stale button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+@media (prefers-color-scheme: dark) {
+    .fm-fcpage-stale {
+        color: #ffb74d;
+    }
 }
