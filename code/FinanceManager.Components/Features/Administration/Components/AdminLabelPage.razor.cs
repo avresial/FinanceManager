@@ -37,6 +37,7 @@ public partial class AdminLabelPage : ComponentBase
     [Inject] public required FinancialLabelHttpClient FinancialLabelHttpClient { get; set; }
     [Inject] public required NavigationManager NavigationManager { get; set; }
     [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required IDialogService DialogService { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
@@ -85,16 +86,21 @@ public partial class AdminLabelPage : ComponentBase
         }
     }
 
-    private async Task RemoveLabel(int labelId)
+    private async Task RemoveLabel(FinancialLabel label)
     {
-        var result = await FinancialLabelHttpClient.Delete(labelId);
+        var confirmed = await DialogService.ShowMessageBoxAsync("Remove label",
+            $"Remove label \"{label.Name}\"? It is taken off every user's transactions; the transactions themselves stay. This cannot be undone.",
+            yesText: "Remove", cancelText: "Cancel", options: new DialogOptions { CloseOnEscapeKey = true });
+        if (confirmed != true) return;
+
+        var result = await FinancialLabelHttpClient.Delete(label.Id);
         if (!result)
         {
-            _errors.Add($"Failed to delete label {labelId}");
+            _errors.Add($"Failed to delete label {label.Id}");
             return;
         }
 
-        _allElements = _allElements.Where(item => item.Id != labelId).ToList();
+        _allElements = _allElements.Where(item => item.Id != label.Id).ToList();
         ApplyFilter();
     }
 
