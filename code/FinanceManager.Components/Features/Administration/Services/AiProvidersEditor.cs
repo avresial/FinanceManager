@@ -16,6 +16,7 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
     private readonly List<AiOperation> _pending = [];
     private AiProvidersState _saved = board.State;
     private Task _lastSave = Task.CompletedTask;
+    private bool _mustReload;
 
     public AiProvidersBoard Board => board;
 
@@ -147,8 +148,10 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         if (IsFollowedByMove()) return null;
 
         var count = _pending.IndexOf(operation) + 1;
+        if (_mustReload) await ReloadAsync();
         var problem = operation.Refuse?.Invoke(_saved);
-        if (problem is null && !await TrySendAsync(_pending[..count].Aggregate(_saved, (state, next) => next.Apply(state)), operation.NewApiKey))
+        // Nothing is sent while it is unknown what is stored.
+        if (problem is null && (_mustReload || !await TrySendAsync(_pending[..count].Aggregate(_saved, (state, next) => next.Apply(state)), operation.NewApiKey)))
         {
             // Another move arrived meanwhile. It tries again, and tells whether that worked.
             if (IsFollowedByMove()) return null;
@@ -214,14 +217,16 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
 
     private async Task ReloadAsync()
     {
+        _mustReload = true;
         try
         {
-            if (await api.GetConfigurationAsync() is AiConfigurationResponse configuration)
-                _saved = new AiProvidersBoard(configuration).State;
+            if (await api.GetConfigurationAsync() is not AiConfigurationResponse configuration) return;
+            _saved = new AiProvidersBoard(configuration).State;
+            _mustReload = false;
         }
         catch (Exception)
         {
-            // Without a connection, what is known to be saved has to do.
+            // Still no connection. The next change tries again first.
         }
     }
 

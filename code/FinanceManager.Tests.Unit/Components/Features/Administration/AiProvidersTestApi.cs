@@ -27,6 +27,9 @@ internal sealed class AiProvidersTestApi : HttpMessageHandler
     /// <summary>Requests that fail, by "METHOD path".</summary>
     public Func<string, bool> Fails { get; set; } = _ => false;
 
+    /// <summary>Whether reading the configuration fails.</summary>
+    public bool FailsToRead { get; set; }
+
     /// <summary>Requests that are saved although their answer gets lost, by "METHOD path".</summary>
     public Func<string, bool> LosesAnswer { get; set; } = _ => false;
 
@@ -48,7 +51,7 @@ internal sealed class AiProvidersTestApi : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         if (request.Method == HttpMethod.Get)
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(Configuration) };
+            return FailsToRead ? new(HttpStatusCode.ServiceUnavailable) : new(HttpStatusCode.OK) { Content = JsonContent.Create(Configuration) };
 
         var path = request.RequestUri!.AbsolutePath[_root.Length..].Trim('/');
         var name = $"{request.Method} {path}";

@@ -272,6 +272,24 @@ public class AiProvidersEditorTests
     }
 
     [Fact]
+    public async Task ReloadThatFailedToo_IsRepeatedBeforeTheNextChange()
+    {
+        _api.LosesAnswer = _ => true;
+        _api.FailsToRead = true;
+        Assert.NotNull(await Editor.RemoveFromOrder(_alpha)!.Saved);
+
+        // Still without a connection: nothing is sent on top of an unknown state.
+        Assert.NotNull(await Editor.Move(_hub, 0)!.Saved);
+        Assert.Equal([_saveOrder], _api.Requests);
+
+        _api.LosesAnswer = _ => false;
+        _api.FailsToRead = false;
+        Assert.Null(await Editor.Move(_hub, 0)!.Saved);
+
+        AssertSavedOrder(_hub, _local);
+    }
+
+    [Fact]
     public async Task FailedChange_IsDroppedWithoutTouchingTheOthers()
     {
         var gate = new TaskCompletionSource();
