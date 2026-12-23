@@ -16,6 +16,10 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
     private sealed record Row(int PartitionId, long EntryId, DateTime PostingDate, decimal ValueChange,
         IReadOnlyList<int> LabelIds, string Description, string? ContractorDetails);
 
+    /// <summary>The ids the tests use for cash partitions beside the two defaults.</summary>
+    private static string CodeOf(int currencyId) =>
+        currencyId switch { 0 => "PLN", 1 => "USD", 2 => "EUR", _ => throw new ArgumentOutOfRangeException(nameof(currencyId)) };
+
     private readonly List<Row> _rows = [];
     private long _nextEntryId = 1;
 
@@ -79,7 +83,7 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         IReadOnlyList<RecurringCashCandidate> candidates = [.. _rows
             .Where(r => r.PostingDate >= startInclusive && r.PostingDate < endExclusive && r.ValueChange != 0)
-            .Select(r => new RecurringCashCandidate(r.EntryId, r.PostingDate, r.ValueChange, r.Description, r.ContractorDetails))];
+            .Select(r => new RecurringCashCandidate(r.EntryId, r.PostingDate, r.ValueChange, r.Description, r.ContractorDetails, CodeOf(r.PartitionId)))];
         return Task.FromResult(candidates);
     }
 

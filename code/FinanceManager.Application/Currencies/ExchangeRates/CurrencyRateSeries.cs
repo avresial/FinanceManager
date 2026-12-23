@@ -9,13 +9,15 @@ namespace FinanceManager.Application.Currencies.ExchangeRates;
 /// </summary>
 internal static class CurrencyRateSeries
 {
+    /// <param name="fillBeforeFirstRate">False leaves the days before the first known rate without one, instead of giving them that later rate.</param>
     public static async Task<Dictionary<DateTime, decimal>> LoadAsync(
         ICurrencyExchangeService exchangeService,
         Currency fromCurrency,
         Currency toCurrency,
         DateTime start,
         DateTime end,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool fillBeforeFirstRate = true)
     {
         var startDate = start.Date;
         var endDate = end.Date;
@@ -48,6 +50,8 @@ internal static class CurrencyRateSeries
             else if (carried is decimal previousRate)
                 knownRates[date] = previousRate;
         }
+
+        if (!fillBeforeFirstRate) return knownRates;
 
         var firstRate = knownRates.OrderBy(x => x.Key).First().Value;
         for (var date = startDate; date <= endDate && !knownRates.ContainsKey(date); date = date.AddDays(1))

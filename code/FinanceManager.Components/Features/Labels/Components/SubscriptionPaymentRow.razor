@@ -1,7 +1,7 @@
 @using FinanceManager.Components.Features.Labels.Models
 @using FinanceManager.Domain.Labels.Entities
 
-<div class="fm-subpay @(Payment.CountsTowardsTotals ? null : "fm-subpay--inactive")">
+<div class="fm-subpay @(Payment.IsActive ? null : "fm-subpay--inactive")">
     @if (Href is not null)
     {
         <a class="fm-subpay-row" href="@Href">@Content</a>
@@ -25,12 +25,19 @@
                 </div>
                 <div>
                     <dt>Monthly equivalent</dt>
-                    <dd class="fm-tabular">@MoneyFormatter.Format(Subscription.MonthlyCost, Currency)</dd>
+                    <dd class="fm-tabular">@MoneyFormatter.Format(Subscription.MonthlyCost, Subscription.Currency)</dd>
                 </div>
                 <div>
                     <dt>Annual cost</dt>
-                    <dd class="fm-tabular">@MoneyFormatter.Format(Subscription.AnnualCost, Currency)</dd>
+                    <dd class="fm-tabular">@MoneyFormatter.Format(Subscription.AnnualCost, Subscription.Currency)</dd>
                 </div>
+                @if (Payment.OriginalAmount is decimal originalAmount)
+                {
+                    <div>
+                        <dt>Original amount</dt>
+                        <dd class="fm-tabular">@MoneyFormatter.Format(originalAmount, Subscription.Original?.Currency)</dd>
+                    </div>
+                }
             </dl>
             <div class="d-flex flex-wrap gap-2">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsUpdating" OnClick="() => OnToggleFlag.InvokeAsync(Subscription)">
@@ -51,8 +58,6 @@
     [Parameter, EditorRequired] public SubscriptionPayment Payment { get; set; } = default!;
 
     [Parameter] public DateOnly Today { get; set; }
-
-    [Parameter] public string Currency { get; set; } = string.Empty;
 
     /// <summary>Makes the row a link to this page instead of a button that opens the details.</summary>
     [Parameter] public string? Href { get; set; }
@@ -86,10 +91,10 @@
             <span class="fm-subpay-when">@When · @State</span>
         </span>
         <span class="fm-subpay-amounts fm-tabular">
-            <span class="fm-subpay-amount">@MoneyFormatter.Format(Payment.Amount, Currency)</span>
+            <span class="fm-subpay-amount">@MoneyFormatter.Format(Payment.Amount, Payment.Currency)</span>
             @if (ShowsIncrease)
             {
-                <span class="fm-subpay-increase" title="More than the previous charge">@MoneyFormatter.FormatSigned(Subscription.PriceDelta, Currency)</span>
+                <span class="fm-subpay-increase" title="More than the previous charge">@MoneyFormatter.FormatSigned(Subscription.PriceDelta, Subscription.Currency)</span>
             }
         </span>
         </text>;
@@ -113,5 +118,5 @@
 
     // The increase belongs to the last charge and to everything expected after it, not to older charges.
     private bool ShowsIncrease =>
-        Subscription.PriceDelta > 0m && Payment.Date >= DateOnly.FromDateTime(Subscription.LastChargeDate);
+        Subscription.HasPriceIncrease && Payment.Date >= DateOnly.FromDateTime(Subscription.LastChargeDate);
 }

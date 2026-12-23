@@ -25,6 +25,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Labels.Components;
 [Trait("Category", "Unit")]
 public class SubscriptionsPageTests
 {
+    private readonly List<string> _requests = [];
     private readonly FakeDateTimeProvider _time = new(new DateTime(2026, 7, 15, 12, 0, 0));
 
     [Fact]
@@ -118,9 +119,9 @@ public class SubscriptionsPageTests
     public async Task DayWithChargedExpectedAndMutedPayments_FadesOnlyTheChargedOnesAndLeavesTheMutedOneOutOfItsTotal()
     {
         var today = new DateTime(2026, 7, 15);
-        var charged = new RecurringTransactionResult("Charged", 10m) { PatternId = Guid.NewGuid(), LastChargeDate = today, LastAmount = 10m, Charges = [new(today, 10m)] };
-        var expected = new RecurringTransactionResult("Expected", 5m) { PatternId = Guid.NewGuid(), LastChargeDate = today.AddMonths(-1), LastAmount = 5m };
-        var muted = new RecurringTransactionResult("Muted", 20m) { PatternId = Guid.NewGuid(), LastChargeDate = today.AddMonths(-1), LastAmount = 20m, IsMuted = true };
+        var charged = new RecurringTransactionResult("Charged", 10m) { PatternId = Guid.NewGuid(), Currency = "PLN", LastChargeDate = today, LastAmount = 10m, Charges = [new(today, 10m, "PLN")] };
+        var expected = new RecurringTransactionResult("Expected", 5m) { PatternId = Guid.NewGuid(), Currency = "PLN", LastChargeDate = today.AddMonths(-1), LastAmount = 5m };
+        var muted = new RecurringTransactionResult("Muted", 20m) { PatternId = Guid.NewGuid(), Currency = "PLN", LastChargeDate = today.AddMonths(-1), LastAmount = 20m, IsMuted = true };
         await using var context = CreateContext(charged, expected, muted);
         var appBar = context.Render<SectionOutlet>(parameters => parameters.Add(x => x.SectionName, "page-actions"));
         var cut = RenderLoaded(context);
@@ -166,6 +167,62 @@ public class SubscriptionsPageTests
     }
 
     [Fact]
+    public async Task ConvertedSubscription_ShowsTheOriginalAmountInItsDetails()
+    {
+        var cloudbox = Netflix();
+        cloudbox.Name = "Cloudbox";
+        cloudbox.LastAmount = 41m;
+        cloudbox.Original = new("USD", 10m, 10m);
+        await using var context = CreateContext(cloudbox);
+        var cut = RenderLoaded(context);
+
+        await cut.Find(".fm-subpay-row").ClickAsync(new());
+
+        Assert.Equal("41.00 PLN", Text(cut.Find(".fm-subpay-amount")));
+        Assert.Equal("Original amount", Text(cut.FindAll(".fm-subpay-details dt")[^1]));
+        Assert.Equal("10.00 USD", Text(cut.FindAll(".fm-subpay-details dd")[^1]));
+        Assert.Empty(cut.FindAll("[data-testid=subscriptions-total-left-out]"));
+    }
+
+    [Fact]
+    public async Task SubscriptionWithoutARate_KeepsItsCurrencyAndIsLeftOutOfEveryTotal()
+    {
+        var cloudbox = Netflix();
+        cloudbox.Name = "Cloudbox";
+        cloudbox.Currency = "USD";
+        cloudbox.LastAmount = 100m;
+        cloudbox.PreviousAmount = 90m;
+        cloudbox.Charges = [];
+        await using var context = CreateContext(Netflix(), cloudbox);
+        var cut = RenderLoaded(context);
+
+        Assert.Equal("67.00 PLN", Text(cut.Find(".fm-subtotal-amount")));
+        Assert.Contains("USD: no exchange rate", Text(cut.Find("[data-testid=subscriptions-total-left-out]")));
+        Assert.Contains("USD: no exchange rate", Text(cut.Find("[data-testid=subscriptions-summary-left-out]")));
+        Assert.Equal("67.00 PLN", Text(cut.Find(".fm-subsummary dd")));
+        Assert.Contains("29 Jul: Cloudbox, Netflix. 67.00 PLN + 100.00 USD, expected", CurrentSheet(cut).InnerHtml);
+
+        await cut.FindAll(".mud-toggle-item").Single(x => Text(x) == "By amount").ClickAsync(new());
+
+        // 100 USD cannot be compared with 67 PLN, so it goes last.
+        Assert.Equal(["Netflix", "Cloudbox"], Names(cut));
+        Assert.Equal(["67.00 PLN", "100.00 USD"], cut.FindAll(".fm-subpay-amount").Select(Text));
+        Assert.Contains("+10.00 USD", cut.FindAll(".fm-subpay-increase").Select(Text));
+        await cut.FindAll(".fm-subpay-row")[1].ClickAsync(new());
+        Assert.Contains("804.00 USD", cut.Find(".fm-subpay-details").TextContent);
+    }
+
+    [Fact]
+    public async Task Loading_AsksForThePreferredCurrency()
+    {
+        await using var context = CreateContext(Netflix());
+
+        RenderLoaded(context);
+
+        Assert.Equal([$"/api/RecurringTransactionDetector/Get/7?currencyId={DefaultCurrency.PLN.Id}"], _requests);
+    }
+
+    [Fact]
     public async Task NoSubscriptions_ExplainsHowToGetSome()
     {
         await using var context = CreateContext();
@@ -175,24 +232,24 @@ public class SubscriptionsPageTests
 
     private static RecurringTransactionResult Netflix() => new("Netflix", 67m)
     {
-        PatternId = Guid.NewGuid(),
+        PatternId = Guid.NewGuid(), Currency = "PLN",
         LastChargeDate = new DateTime(2026, 6, 29),
         NextExpectedChargeDate = new DateTime(2026, 7, 29),
         LastAmount = 67m,
         MonthlyCost = 67m,
         AnnualCost = 804m,
-        Charges = [new(new DateTime(2026, 6, 29), 60m)]
+        Charges = [new(new DateTime(2026, 6, 29), 60m, "PLN")]
     };
 
     private static RecurringTransactionResult Rent() => new("Rent", 1_000m)
     {
-        PatternId = Guid.NewGuid(),
+        PatternId = Guid.NewGuid(), Currency = "PLN",
         LastChargeDate = new DateTime(2026, 7, 4),
         NextExpectedChargeDate = new DateTime(2026, 8, 4),
         LastAmount = 1_000m,
         MonthlyCost = 1_000m,
         AnnualCost = 12_000m,
-        Charges = [new(new DateTime(2026, 6, 4), 1_000m), new(new DateTime(2026, 7, 4), 1_000m)]
+        Charges = [new(new DateTime(2026, 6, 4), 1_000m, "PLN"), new(new DateTime(2026, 7, 4), 1_000m, "PLN")]
     };
 
     private static IRenderedComponent<SubscriptionsPage> RenderLoaded(BunitContext context)
@@ -242,15 +299,18 @@ public class SubscriptionsPageTests
         context.Services.AddSingleton(new SubscriptionsSnapshotStore(new SnapshotRefreshCoordinator(
             new Mock<ISnapshotService>().Object, NullLogger<SnapshotRefreshCoordinator>.Instance)));
         context.Services.AddSingleton(new RecurringTransactionDetectorHttpClient(
-            new HttpClient(new SubscriptionsHandler(subscriptions)) { BaseAddress = new Uri("http://localhost/") }));
+            new HttpClient(new SubscriptionsHandler(subscriptions, _requests)) { BaseAddress = new Uri("http://localhost/") }));
         return context;
     }
 
-    private sealed class SubscriptionsHandler(RecurringTransactionResult[] subscriptions) : HttpMessageHandler
+    private sealed class SubscriptionsHandler(RecurringTransactionResult[] subscriptions, List<string> requests) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(request.Method == HttpMethod.Get
-                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(subscriptions) }
-                : new HttpResponseMessage(HttpStatusCode.NoContent));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method != HttpMethod.Get) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+
+            requests.Add(request.RequestUri!.PathAndQuery);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(subscriptions) });
+        }
     }
 }

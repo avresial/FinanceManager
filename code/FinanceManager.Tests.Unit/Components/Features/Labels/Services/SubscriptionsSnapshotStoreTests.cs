@@ -11,8 +11,8 @@ namespace FinanceManager.Tests.Unit.Components.Features.Labels.Services;
 [Trait("Category", "Unit")]
 public class SubscriptionsSnapshotStoreTests
 {
-    private const string _summaryKey = "subscriptions-summary:1:PLN";
-    private const string _listKey = "subscriptions-list:v3:1:PLN";
+    private const string _summaryKey = "subscriptions-summary:v2:1:PLN";
+    private const string _listKey = "subscriptions-list:v4:1:PLN";
 
     private static readonly DateTime _nextCharge = new(2026, 8, 1);
 
@@ -302,8 +302,35 @@ public class SubscriptionsSnapshotStoreTests
         await store.RefreshListAsync(7, "USD", new RefreshVersionGate(), claimedVersion: null,
             () => Task.FromResult<List<RecurringTransactionResult>?>([Subscription("Netflix", 30m)]));
 
-        _snapshots.Verify(x => x.SetAsync("subscriptions-summary:7:USD", It.IsAny<SubscriptionsSummarySnapshot>()), Times.Once);
-        _snapshots.Verify(x => x.SetAsync("subscriptions-list:v3:7:USD", It.IsAny<SubscriptionsListSnapshot>()), Times.Once);
+        _snapshots.Verify(x => x.SetAsync("subscriptions-summary:v2:7:USD", It.IsAny<SubscriptionsSummarySnapshot>()), Times.Once);
+        _snapshots.Verify(x => x.SetAsync("subscriptions-list:v4:7:USD", It.IsAny<SubscriptionsListSnapshot>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Surfaces_IgnoreSnapshotsSavedBeforeAmountsWereConverted()
+    {
+        _snapshots.Setup(x => x.GetAsync<SubscriptionsSummarySnapshot>("subscriptions-summary:1:PLN"))
+            .ReturnsAsync(new SubscriptionsSummarySnapshot { UserId = 1, Currency = "PLN", ActiveCount = 1, MonthlyCost = 10m });
+        _snapshots.Setup(x => x.GetAsync<SubscriptionsListSnapshot>("subscriptions-list:v3:1:PLN"))
+            .ReturnsAsync(new SubscriptionsListSnapshot { UserId = 1, Currency = "PLN", Subscriptions = [Subscription("Netflix", 10m)] });
+
+        Assert.False((await RefreshSummary(fresh: new(1, 40m, 0))).SnapshotPainted);
+        Assert.False((await RefreshList(fresh: [Subscription("Netflix", 40m)])).SnapshotPainted);
+    }
+
+    [Fact]
+    public async Task RefreshSummary_KeepsTheLeftOutCurrencies()
+    {
+        SubscriptionsSummarySnapshot? stored = null;
+        _snapshots.Setup(x => x.SetAsync(_summaryKey, It.IsAny<SubscriptionsSummarySnapshot>()))
+            .Callback((string _, SubscriptionsSummarySnapshot snapshot) => stored = snapshot).Returns(Task.CompletedTask);
+        await RefreshSummary(fresh: new(1, 40m, 0, "USD"));
+        _snapshots.Setup(x => x.GetAsync<SubscriptionsSummarySnapshot>(_summaryKey)).ReturnsAsync(() => stored);
+
+        var result = await RefreshSummary(fresh: new(1, 40m, 0, "USD"));
+
+        Assert.Equal(SnapshotRefreshOutcome.Unchanged, result.Outcome);
+        Assert.Equal("USD", result.Model?.LeftOutCurrencies);
     }
 
     // ---- helpers ----

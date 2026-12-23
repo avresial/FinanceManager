@@ -59,7 +59,7 @@ internal static class MoneyFlowConversion
     }
 
     // A minor quote unit is a hundredth of its major currency, which is the one that has published rates.
-    private static (Currency Major, decimal Multiplier) ToMajor(Currency currency) =>
+    internal static (Currency Major, decimal Multiplier) ToMajor(Currency currency) =>
         DefaultCurrency.MinorQuoteUnits.TryGetValue(currency.ShortName.Trim(), out var major)
             ? (new Currency(0, major, major), 0.01m)
             : (currency, 1m);

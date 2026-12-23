@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
@@ -179,6 +180,7 @@ public sealed class OwnerMoneyFlowQueryTests : IDisposable
     [Fact]
     public async Task Cash_GetRecurringCandidates_ReturnsNonZeroEntriesInHalfOpenWindow_WithAccountOrNull()
     {
+        _context.Currencies.AddRange(DefaultCurrency.PLN, new Currency(2, "EUR", "€"));
         await AddCash(_owner, 0, _jan1, -40, account: 9, description: "Rent", contractor: "Landlord");
         await AddCash(_owner, 2, _jan1.AddDays(1), 500, description: "Salary");
         await AddCash(_owner, 0, _jan1.AddDays(2), 0, description: "Zero");
@@ -190,6 +192,8 @@ public sealed class OwnerMoneyFlowQueryTests : IDisposable
         Assert.Equal(["Rent", "Salary"], candidates.OrderBy(c => c.PostingDate).Select(c => c.Description));
         var rent = candidates.Single(c => c.Description == "Rent");
         Assert.Equal("Landlord", rent.ContractorDetails);
+        Assert.Equal("PLN", rent.Currency);
+        Assert.Equal("EUR", candidates.Single(c => c.Description == "Salary").Currency);
         Assert.Empty(await _cash.GetRecurringCandidates(_owner, _jan1.AddDays(3), _jan1, TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _cash.GetRecurringCandidates(0, _jan1, _jan1.AddDays(1), TestContext.Current.CancellationToken));
     }

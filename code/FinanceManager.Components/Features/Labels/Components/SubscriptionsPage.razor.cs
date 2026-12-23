@@ -106,11 +106,12 @@ public partial class SubscriptionsPage : ComponentBase
         if (!_refreshGate.IsCurrent(version)) return;
 
         var currency = _currency.ShortName;
+        var currencyId = _currency.Id;
 
         // One request feeds both surfaces: the first surface to reach its fetch starts it, the other
         // awaits the same task. Lazy is thread-safe by default, so neither ordering issues a second call.
         var subscriptions = new Lazy<Task<List<RecurringTransactionResult>>>(
-            async () => (await HttpClient.GetRecurringTransactions(user.UserId))
+            async () => (await HttpClient.GetRecurringTransactions(user.UserId, currencyId))
                 .Where(x => !x.IsIncome)
                 .ToList());
 
@@ -121,7 +122,7 @@ public partial class SubscriptionsPage : ComponentBase
             currency,
             _refreshGate,
             version,
-            async () => SubscriptionsSummaryModel.FromSubscriptions(await subscriptions.Value),
+            async () => SubscriptionsSummaryModel.FromSubscriptions(await subscriptions.Value, currency),
             onSnapshotPainted: ShowSummary,
             onSnapshotMissing: () => ShowLoading(summary: true),
             onRefreshed: ShowSummary);
@@ -213,7 +214,7 @@ public partial class SubscriptionsPage : ComponentBase
             item.IsMuted = isMuted;
             item.IsCancelled = isCancelled;
             item.IsFlaggedForReview = isFlaggedForReview;
-            _summary = SubscriptionsSummaryModel.FromSubscriptions(_subscriptions);
+            _summary = SubscriptionsSummaryModel.FromSubscriptions(_subscriptions, _currency.ShortName);
 
             await PersistSnapshots();
         }

@@ -12,11 +12,12 @@ internal static class RecurringPatternDetector
     private const decimal _minimumMonthlyAverage = 5m;
 
     /// <summary>The series with enough evidence to be reported as recurring.</summary>
-    public static List<RecurringPattern> Detect(IEnumerable<RecurringEntry> entries, DateTime asOf, bool isIncome) =>
-        DetectCandidates(entries, asOf, isIncome).Where(x => x.HasEnoughEvidence).ToList();
+    public static List<RecurringPattern> Detect(IEnumerable<RecurringEntry> entries, DateTime asOf, bool isIncome, string currency = "") =>
+        DetectCandidates(entries, asOf, isIncome, currency).Where(x => x.HasEnoughEvidence).ToList();
 
     /// <summary>Every active series that repeats on a cadence, including those too weak to be reported.</summary>
-    public static List<RecurringPattern> DetectCandidates(IEnumerable<RecurringEntry> entries, DateTime asOf, bool isIncome)
+    /// <param name="currency">Code of the currency all <paramref name="entries"/> are in; written on the results, never used to group.</param>
+    public static List<RecurringPattern> DetectCandidates(IEnumerable<RecurringEntry> entries, DateTime asOf, bool isIncome, string currency = "")
     {
         var allEntries = entries.ToList();
         var groups = Cluster(allEntries)
@@ -26,7 +27,7 @@ internal static class RecurringPatternDetector
 
         return groups
             .Where(group => asOf.Date - group.Occurrences[^1].Date <= RecurringCadenceRules.MaximumAge(group.Cadence))
-            .Select(group => BuildPattern(group, asOf, isIncome, isIncome || HasEnoughEvidence(group, groups, allEntries)))
+            .Select(group => BuildPattern(group, asOf, isIncome, isIncome || HasEnoughEvidence(group, groups, allEntries), currency))
             .Where(x => x.Result.MonthlyCost >= _minimumMonthlyAverage)
             .ToList();
     }
@@ -123,7 +124,7 @@ internal static class RecurringPatternDetector
             && RecurringCadenceRules.IsOnSchedule(dates, group.Cadence, hasSteadyAmount: false);
     }
 
-    private static RecurringPattern BuildPattern(RecurringGroup group, DateTime asOf, bool isIncome, bool hasEnoughEvidence)
+    private static RecurringPattern BuildPattern(RecurringGroup group, DateTime asOf, bool isIncome, bool hasEnoughEvidence, string currency)
     {
         var name = group.Entries[0].Merchant;
         var occurrences = group.Occurrences;
@@ -143,6 +144,7 @@ internal static class RecurringPatternDetector
             {
                 Name = name,
                 Value = monthlyCost,
+                Currency = currency,
                 Cadence = cadence,
                 LastChargeDate = last.Date,
                 NextExpectedChargeDate = nextCharge,
@@ -152,7 +154,7 @@ internal static class RecurringPatternDetector
                 AnnualCost = monthlyCost * 12m,
                 IsIncome = isIncome,
                 Entries = occurrences.SelectMany(x => x.Entries).ToList(),
-                Charges = occurrences.Select(x => new RecurringCharge(x.Date, Math.Round(x.Amount, 2))).ToList()
+                Charges = occurrences.Select(x => new RecurringCharge(x.Date, Math.Round(x.Amount, 2), currency)).ToList()
             },
             hasEnoughEvidence);
     }

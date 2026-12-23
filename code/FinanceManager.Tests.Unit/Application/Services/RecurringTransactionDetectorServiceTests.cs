@@ -1,5 +1,6 @@
 using FinanceManager.Application.Labels.RecurringTransactions;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Tests.Unit.Shared.Time;
@@ -65,9 +66,9 @@ public class RecurringTransactionDetectorServiceTests
 
         Assert.Equal(
             [
-                new RecurringCharge(new DateTime(2026, 4, 15), 40m),
-                new RecurringCharge(new DateTime(2026, 5, 17), 41m),
-                new RecurringCharge(new DateTime(2026, 6, 15), 82m)
+                new RecurringCharge(new DateTime(2026, 4, 15), 40m, "PLN"),
+                new RecurringCharge(new DateTime(2026, 5, 17), 41m, "PLN"),
+                new RecurringCharge(new DateTime(2026, 6, 15), 82m, "PLN")
             ],
             result.Charges);
     }
@@ -505,7 +506,7 @@ public class RecurringTransactionDetectorServiceTests
     }
 
     private RecurringTransactionDetectorService CreateService() =>
-        new(_ledger, _subscriptions.Object, _clock);
+        new(_ledger, _subscriptions.Object, Mock.Of<ICurrencyExchangeService>(MockBehavior.Strict), _clock);
 
     private void Setup(IReadOnlyCollection<EntryRow> rows, List<RecurringSubscription> subscriptions, int userId = 7)
     {

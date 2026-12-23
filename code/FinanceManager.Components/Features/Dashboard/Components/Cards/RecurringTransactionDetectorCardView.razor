@@ -40,13 +40,13 @@
     else
     {
         <div class="fm-subscriptions-card-total">
-            <SubscriptionsTotal Model="SubscriptionMonth.Build(Subscriptions, CalendarMonth.Of(Today), Today)" Currency="@Currency" />
+            <SubscriptionsTotal Model="SubscriptionMonth.Build(Subscriptions, CalendarMonth.Of(Today), Today, Currency)" />
         </div>
         <ScrollFadeArea Class="flex-grow-1 overflow-auto px-4 pb-2" Style="min-height:0;">
             <section aria-label="Next payments">
                 @foreach (var payment in SubscriptionMonth.NextPayments(Subscriptions, Today))
                 {
-                    <SubscriptionPaymentRow @key="payment.Key" Payment="payment" Today="Today" Currency="@Currency" Href="@_page" />
+                    <SubscriptionPaymentRow @key="payment.Key" Payment="payment" Today="Today" Href="@_page" />
                 }
             </section>
         </ScrollFadeArea>

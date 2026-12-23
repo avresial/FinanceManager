@@ -1,4 +1,5 @@
 using FinanceManager.Api.Shared.Helpers;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Commands;
 using FinanceManager.Domain.Labels.Entities;
@@ -13,18 +14,31 @@ namespace FinanceManager.Api.Features.Labels.Controllers;
 [Route("api/[controller]")]
 [ApiController]
 [Tags("Financial Analysis")]
-public class RecurringTransactionDetectorController(IRecurringTransactionDetectorService recurringTransactionDetectorService) : ControllerBase
+public class RecurringTransactionDetectorController(
+    IRecurringTransactionDetectorService recurringTransactionDetectorService,
+    ICurrencyRepository currencyRepository) : ControllerBase
 {
+    /// <summary>Returns the recurring payments, converted when a currency is given and otherwise as they were charged.</summary>
+    /// <param name="userId">Owner of the payments; must be the caller.</param>
+    /// <param name="currencyId">Currency to convert into. A payment without an exchange rate keeps its own currency.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
     [HttpGet("Get/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<RecurringTransactionResult>))]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> Get(int userId, CancellationToken cancellationToken = default)
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Get(int userId, [FromQuery] int? currencyId = null, CancellationToken cancellationToken = default)
     {
         if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId))
             return Forbid();
 
-        return Ok(await recurringTransactionDetectorService.GetRecurringTransactions(userId, cancellationToken));
+        if (currencyId is not int id)
+            return Ok(await recurringTransactionDetectorService.GetRecurringTransactions(userId, cancellationToken));
+
+        var currency = await currencyRepository.GetCurrency(id, cancellationToken);
+        if (currency is null) return NotFound("Currency not found.");
+
+        return Ok(await recurringTransactionDetectorService.GetRecurringTransactions(userId, currency, cancellationToken));
     }
 
     [HttpPut("{userId:int}/{patternId:guid}")]

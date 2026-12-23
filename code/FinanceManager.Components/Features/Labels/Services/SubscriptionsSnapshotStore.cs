@@ -49,7 +49,7 @@ public sealed class SubscriptionsSnapshotStore(ISnapshotRefreshCoordinator coord
 
             // A snapshot stored for a different user or currency is unusable; rejecting it falls back to a plain load.
             ToModel = snapshot => snapshot.UserId == userId && snapshot.Currency == currency
-                ? new SubscriptionsSummaryModel(snapshot.ActiveCount, snapshot.MonthlyCost, snapshot.IncreaseCount)
+                ? new SubscriptionsSummaryModel(snapshot.ActiveCount, snapshot.MonthlyCost, snapshot.IncreaseCount, snapshot.LeftOutCurrencies)
                 : null,
             FetchAsync = fetchAsync,
             ToSnapshot = model => new SubscriptionsSummarySnapshot
@@ -59,6 +59,7 @@ public sealed class SubscriptionsSnapshotStore(ISnapshotRefreshCoordinator coord
                 ActiveCount = model.ActiveCount,
                 MonthlyCost = model.MonthlyCost,
                 IncreaseCount = model.IncreaseCount,
+                LeftOutCurrencies = model.LeftOutCurrencies,
             },
             OnSnapshotPainted = onSnapshotPainted,
             OnSnapshotMissing = onSnapshotMissing,
@@ -109,8 +110,9 @@ public sealed class SubscriptionsSnapshotStore(ISnapshotRefreshCoordinator coord
 
     // Separate per-surface keys so the tiles and the list never read or overwrite each other's entry.
     // Currency-scoped so a snapshot saved before a preferred-currency change is never painted with new labels.
-    private static string BuildSummaryKey(int userId, string currency) => $"subscriptions-summary:{userId}:{currency}";
+    // v2 retires totals saved before amounts were converted, which carry the preferred currency's code but not its value.
+    private static string BuildSummaryKey(int userId, string currency) => $"subscriptions-summary:v2:{userId}:{currency}";
 
-    // v3 retires lists saved before subscriptions carried their recorded charges, which would paint an empty calendar.
-    private static string BuildListKey(int userId, string currency) => $"subscriptions-list:v3:{userId}:{currency}";
+    // v4 retires lists saved before amounts were converted and carried their own currency.
+    private static string BuildListKey(int userId, string currency) => $"subscriptions-list:v4:{userId}:{currency}";
 }

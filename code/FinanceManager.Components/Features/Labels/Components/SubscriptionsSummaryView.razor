@@ -20,6 +20,10 @@ else
             <dd class="@(Model.IncreaseCount > 0 ? "fm-subsummary-warning" : null)">@Model.IncreaseCount</dd>
         </div>
     </dl>
+    @if (Model.LeftOutCurrencies.Length > 0)
+    {
+        <p class="fm-subsummary-note" data-testid="subscriptions-summary-left-out">Costs do not include subscriptions in @Model.LeftOutCurrencies: no exchange rate.</p>
+    }
 }
 
 @code {

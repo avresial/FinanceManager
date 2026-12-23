@@ -62,7 +62,7 @@ public partial class RecurringTransactionDetectorCard : IDisposable
             _currency.ShortName,
             _refreshGate,
             version,
-            async () => ActiveSubscriptions(await RecurringTransactionDetectorHttpClient.GetRecurringTransactions(user.UserId)),
+            async () => ActiveSubscriptions(await RecurringTransactionDetectorHttpClient.GetRecurringTransactions(user.UserId, _currency.Id)),
             onSnapshotPainted: ShowData,
             onSnapshotMissing: ShowLoading,
             onRefreshed: ShowData);

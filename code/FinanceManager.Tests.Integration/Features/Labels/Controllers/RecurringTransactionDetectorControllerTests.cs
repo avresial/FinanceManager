@@ -1,3 +1,5 @@
+using FinanceManager.Components.Features.Labels.HttpClients;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Commands;
@@ -47,6 +49,38 @@ public class RecurringTransactionDetectorControllerTests(OptionsProvider options
         Assert.True(response.IsSuccessStatusCode);
         var content = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("Subscription", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Get_WithACurrency_ReturnsAmountsConvertedIntoIt()
+    {
+        Authorize("user", _testUserId, UserRole.User);
+        _serviceMock
+            .Setup(x => x.GetRecurringTransactions(_testUserId, It.Is<Currency>(currency => currency.ShortName == "USD"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new RecurringTransactionResult("Cloudbox", 10m)
+            {
+                Currency = "USD",
+                LastAmount = 10m,
+                Original = new("PLN", 40m, 40m),
+                Charges = [new(new DateTime(2026, 7, 1), 9m, "USD", 40m)]
+            }]);
+
+        var result = Assert.Single(await new RecurringTransactionDetectorHttpClient(Client)
+            .GetRecurringTransactions(_testUserId, DefaultCurrency.USD.Id, TestContext.Current.CancellationToken));
+
+        Assert.Equal(("Cloudbox", "USD", 10m), (result.Name, result.Currency, result.LastAmount));
+        Assert.Equal(new RecurringOriginalAmounts("PLN", 40m, 40m), result.Original);
+        Assert.Equal(new RecurringCharge(new DateTime(2026, 7, 1), 9m, "USD", 40m), Assert.Single(result.Charges));
+    }
+
+    [Fact]
+    public async Task Get_WithAnUnknownCurrency_ReturnsNotFound()
+    {
+        Authorize("user", _testUserId, UserRole.User);
+
+        var response = await Client.GetAsync($"api/RecurringTransactionDetector/Get/{_testUserId}?currencyId=987654", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]

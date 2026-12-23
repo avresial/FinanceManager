@@ -223,7 +223,8 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         if (endUtc <= startUtc) return [];
 
         return await EntriesBetween(userId, startUtc, endUtc, endInclusive: false).Where(e => e.ValueChange != 0)
-            .Select(e => new RecurringCashCandidate(e.EntryId, e.PostingDate, e.ValueChange, e.Description, e.ContractorDetails)).ToListAsync(ct);
+            .Select(e => new RecurringCashCandidate(e.EntryId, e.PostingDate, e.ValueChange, e.Description, e.ContractorDetails,
+                context.Currencies.Where(c => c.Id == e.CurrencyId).Select(c => c.ShortName).FirstOrDefault())).ToListAsync(ct);
     }
 
     // The labels of the owner's given entries in a second, split query, so the history rows stay one flat read.
