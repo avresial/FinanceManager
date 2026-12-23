@@ -93,6 +93,37 @@ public class InvestmentRateServiceTests
     }
 
     [Fact]
+    public async Task GetInvestmentRate_WithoutSalaryLabel_ReportsInvestmentChangeWithoutRate()
+    {
+        var otherLabel = new FinancialLabel { Id = 2, Name = "Bonus" };
+        _financialLabelsRepositoryMock.Setup(repo => repo.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { otherLabel }.ToAsyncEnumerable());
+        // Without the label no income may count, not all of it.
+        _ledger.Add(DefaultCurrency.PLN.Id, _startDate, 1000m, [otherLabel.Id]);
+        _investmentTransactionRepositoryMock
+            .Setup(x => x.GetByUser(1, DateOnly.FromDateTime(_startDate), DateOnly.FromDateTime(_endDate), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Transaction(1, _startDate, InvestmentTransactionType.Buy, 1m, 250m)]);
+
+        var result = await _investmentRateService.GetInvestmentRate(1, DefaultCurrency.PLN, _startDate, _endDate).ToListAsync(TestContext.Current.CancellationToken);
+
+        var rate = Assert.Single(result);
+        Assert.Equal(0m, rate.Salary);
+        Assert.Equal(250m, rate.InvestmentsChange);
+        Assert.Null(rate.GetPercentage());
+    }
+
+    [Fact]
+    public async Task GetInvestmentRate_DuplicateSalaryLabels_CountsEachEntryOnce()
+    {
+        _financialLabelsRepositoryMock.Setup(repo => repo.GetLabels(It.IsAny<CancellationToken>()))
+            .Returns(new[] { new FinancialLabel { Id = 1, Name = "Salary" }, new FinancialLabel { Id = 2, Name = "salary" } }.ToAsyncEnumerable());
+        _ledger.Add(DefaultCurrency.PLN.Id, _startDate, 1000m, [1]).Add(DefaultCurrency.PLN.Id, _startDate, 200m, [2]).Add(DefaultCurrency.PLN.Id, _startDate, 30m, [1, 2]);
+
+        var result = await _investmentRateService.GetInvestmentRate(1, DefaultCurrency.PLN, _startDate, _endDate).ToListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1230m, Assert.Single(result).Salary);
+    }
+
+    [Fact]
     public async Task GetInvestmentRate_NoSalaryFound_StillReportsInvestmentChange()
     {
         // No salary anywhere (window or lookback), but the investments did change — the change must

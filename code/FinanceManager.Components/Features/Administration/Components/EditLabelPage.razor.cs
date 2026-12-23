@@ -91,12 +91,22 @@ public partial class EditLabelPage : ComponentBase
             {
                 var submittedName = NameField;
                 var submittedLabelId = _labelData.Id;
-                var result = await FinancialLabelHttpClient.UpdateName(submittedLabelId, submittedName);
+                var failure = "Failed to change name.";
+                var result = false;
+                try
+                {
+                    result = await FinancialLabelHttpClient.UpdateName(submittedLabelId, submittedName);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    failure = ex.Message;
+                }
+
                 // The page may have navigated to another label while the request ran.
                 if (_labelData is null || _labelData.Id != submittedLabelId) return;
                 if (!result)
                 {
-                    _errors.Insert(0, "Failed to change name.");
+                    _errors.Insert(0, failure);
                     return;
                 }
                 else

@@ -93,10 +93,17 @@ public partial class AdminLabelPage : ComponentBase
             yesText: "Remove", cancelText: "Cancel", options: new DialogOptions { CloseOnEscapeKey = true });
         if (confirmed != true) return;
 
-        var result = await FinancialLabelHttpClient.Delete(label.Id);
-        if (!result)
+        try
         {
-            _errors.Add($"Failed to delete label {label.Id}");
+            if (!await FinancialLabelHttpClient.Delete(label.Id))
+            {
+                _errors.Add($"Failed to delete label {label.Id}");
+                return;
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            if (!_errors.Contains(ex.Message)) _errors.Add(ex.Message);
             return;
         }
 
@@ -177,6 +184,10 @@ public partial class AdminLabelPage : ComponentBase
             {
                 Snackbar.Add($"Failed to add label '{suggestion.Name}'.", Severity.Error);
             }
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
         }
         finally
         {
