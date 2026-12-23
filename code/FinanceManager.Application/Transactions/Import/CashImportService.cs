@@ -14,10 +14,6 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
     ImportEntryLimitValidator importEntryLimitValidator, IAtomicOperation atomicOperation, ILogger<CashImportService> logger,
     ITransactionRuleService? transactionRuleService = null) : ICashImportService
 {
-    // Keep each persistence operation bounded so large imports retain partial-failure semantics and
-    // do not create an unbounded EF change tracker or provider command batch.
-    private const int _persistenceBatchSize = 500;
-
     public async Task<ImportResult> ImportOwnerEntries(
         int userId,
         int currencyId,
@@ -42,6 +38,8 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
         int imported = 0;
         int failed = 0;
         int processed = 0;
+        int reported = 0;
+        var pending = new List<CashEntry>();
         var errors = new List<string>();
         var conflicts = new List<ImportConflict>();
 
@@ -92,13 +90,10 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
                     await onConflicts(dailyConflicts);
 
                 processed += importsThisDay.Count;
-                if (onProgress is not null)
-                    await onProgress(processed, imported, failed);
-
+                await ReportProgress();
                 continue;
             }
 
-            var entriesToInsert = new List<CashEntry>(importsThisDay.Count);
             foreach (var import in importsThisDay)
             {
                 try
@@ -108,7 +103,7 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
 
                     var newEntry = NewEntry(userId, currencyId, import);
                     transactionRuleApplication?.ApplyTo(newEntry);
-                    entriesToInsert.Add(newEntry);
+                    pending.Add(newEntry);
                 }
                 catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
                 {
@@ -117,58 +112,71 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
                 }
                 catch (OperationCanceledException ex)
                 {
+                    processed++;
                     failed++;
                     errors.Add($"Cancellation while importing entry with date {import.PostingDate}.");
                     logger.LogDebug(ex, "Currency account import entry cancelled or timed out for {PostingDate}; marking it failed.", import.PostingDate);
                 }
                 catch (Exception ex)
                 {
+                    processed++;
                     failed++;
                     errors.Add(ex.Message);
                 }
-            }
 
-            foreach (var batch in entriesToInsert.Chunk(_persistenceBatchSize))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var batchList = batch.ToList();
-                try
-                {
-                    var added = await currencyAccountEntryRepository.Add(batchList, cancellationToken);
-                    if (added)
-                    {
-                        imported += batchList.Count;
-                    }
-                    else
-                    {
-                        failed += batchList.Count;
-                        errors.AddRange(batchList.Select(entry => $"Failed to import entry with date {entry.PostingDate}."));
-                    }
-                }
-                catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
-                {
-                    logger.LogDebug(ex, "Currency account import batch cancelled.");
-                    throw;
-                }
-                catch (OperationCanceledException ex)
-                {
-                    failed += batchList.Count;
-                    errors.AddRange(batchList.Select(entry => $"Cancellation while importing entry with date {entry.PostingDate}."));
-                    logger.LogDebug(ex, "Currency account import batch cancelled or timed out.");
-                }
-                catch (Exception ex)
-                {
-                    failed += batchList.Count;
-                    errors.AddRange(batchList.Select(_ => ex.Message));
-                }
+                // Days are small, so rows are collected over many of them before each save.
+                if (pending.Count == ImportBatchSaver.BatchSize)
+                    await SavePending();
             }
-
-            processed += importsThisDay.Count;
-            if (onProgress is not null)
-                await onProgress(processed, imported, failed);
         }
 
+        await SavePending();
+        await ReportProgress();
+
         return new(imported, failed, errors, conflicts);
+
+        async Task SavePending()
+        {
+            if (pending.Count == 0) return;
+            var batch = pending;
+            pending = [];
+            await ImportBatchSaver.SaveAsync(batch, Save, OnFinished, cancellationToken);
+        }
+
+        async Task Save(IReadOnlyList<CashEntry> batch)
+        {
+            if (!await currencyAccountEntryRepository.Add(batch, cancellationToken))
+                throw new EntriesNotAddedException();
+        }
+
+        async Task OnFinished(IReadOnlyList<CashEntry> batch, Exception? failure)
+        {
+            processed += batch.Count;
+            if (failure is null)
+            {
+                imported += batch.Count;
+            }
+            else
+            {
+                failed += batch.Count;
+                errors.AddRange(batch.Select(entry => failure switch
+                {
+                    EntriesNotAddedException => $"Failed to import entry with date {entry.PostingDate}.",
+                    OperationCanceledException => $"Cancellation while importing entry with date {entry.PostingDate}.",
+                    _ => failure.Message
+                }));
+                logger.LogDebug(failure, "{EntryCount} imported currency entries could not be saved.", batch.Count);
+            }
+
+            await ReportProgress();
+        }
+
+        async Task ReportProgress()
+        {
+            if (onProgress is null || reported == processed) return;
+            reported = processed;
+            await onProgress(processed, imported, failed);
+        }
     }
 
     public async Task<bool> ReplaceOwnerDays(int userId, int currencyId, IReadOnlyCollection<CurrencyEntryImport> fileRows, CancellationToken cancellationToken)
@@ -226,7 +234,7 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
 
                 if (toDelete.Count != 0)
                     await currencyAccountEntryRepository.DeleteByOwner(userId, toDelete, token);
-                foreach (var batch in newEntries.Chunk(_persistenceBatchSize))
+                foreach (var batch in newEntries.Chunk(ImportBatchSaver.BatchSize))
                     if (!await currencyAccountEntryRepository.Add(batch, token))
                         throw new InvalidOperationException("Could not save the imported entries.");
 
@@ -249,6 +257,9 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
             throw new InvalidOperationException(ImportEntryLimitValidator.LimitExceededMessage);
         return true;
     }
+
+    // The repository answered that it did not take the entries.
+    private sealed class EntriesNotAddedException : Exception;
 
     private static CashEntry NewEntry(int userId, int currencyId, CurrencyEntryImport import) =>
         new(0, ImportDateNormalizer.ToSecond(import.PostingDate), import.ValueChange)

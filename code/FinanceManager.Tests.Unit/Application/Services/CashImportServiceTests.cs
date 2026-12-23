@@ -7,6 +7,7 @@ using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Imports;
+using FinanceManager.Domain.Transactions.Import;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
 using FinanceManager.Domain.Transactions.Shared.Repositories;
 using Microsoft.Extensions.Logging;
@@ -162,6 +163,175 @@ public class CashImportServiceTests
         Assert.Equal(3, result.Imported);
         rules.Verify(x => x.LoadApplicationAsync(_owner, It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task ImportOwnerEntries_SavesManyDaysTogether_NewestFirst_AndReportsProgressPerBatch()
+    {
+        SetupOwnerRows();
+        List<List<decimal>> batches = [];
+        SetupAdd(batch => batches.Add([.. batch.Select(x => x.ValueChange)]));
+        List<(int, int, int)> progress = [];
+
+        var result = await OwnerService().ImportOwnerEntries(_owner, _currency, [.. Enumerable.Range(1, 1_100).Select(DayRow)],
+            TestContext.Current.CancellationToken, onProgress: Record(progress));
+
+        Assert.Equal((1_100, 0), (result.Imported, result.Failed));
+        Assert.Equal([500, 500, 100], batches.Select(x => x.Count));
+        Assert.Equal(Enumerable.Range(1, 1_100).Select(x => (decimal)x).Reverse(), batches.SelectMany(x => x));
+        Assert.Equal([(500, 500, 0), (1_000, 1_000, 0), (1_100, 1_100, 0)], progress);
+    }
+
+    [Fact]
+    public async Task ImportOwnerEntries_ARefusedRowInTheMiddle_FailsAlone()
+    {
+        SetupOwnerRows();
+        List<decimal> saved = [];
+        SetupAdd(batch =>
+        {
+            if (batch.Any(x => x.ValueChange == 37)) throw Rejected("row 37");
+            saved.AddRange(batch.Select(x => x.ValueChange));
+        });
+        List<(int Processed, int Imported, int Failed)> progress = [];
+
+        var result = await OwnerService().ImportOwnerEntries(_owner, _currency, [.. Enumerable.Range(1, 100).Select(DayRow)],
+            TestContext.Current.CancellationToken, onProgress: Record(progress));
+
+        Assert.Equal((99, 1), (result.Imported, result.Failed));
+        Assert.Equal("row 37", Assert.Single(result.Errors));
+        Assert.Equal(Enumerable.Range(1, 100).Where(x => x != 37).Select(x => (decimal)x).Reverse(), saved);
+        Assert.Equal((100, 99, 1), progress[^1]);
+        Assert.All(progress, x => Assert.Equal(x.Processed, x.Imported + x.Failed));
+    }
+
+    [Fact]
+    public async Task ImportOwnerEntries_AFailureThatMayHaveSavedTheBatch_IsNotTriedAgain_AndLaterBatchesContinue()
+    {
+        SetupOwnerRows();
+        var calls = 0;
+        SetupAdd(_ =>
+        {
+            if (++calls == 1) throw new InvalidOperationException("commit failed");
+        });
+
+        var result = await OwnerService().ImportOwnerEntries(_owner, _currency, [.. Enumerable.Range(1, 600).Select(DayRow)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, calls);
+        Assert.Equal((100, 500), (result.Imported, result.Failed));
+        Assert.Equal(500, result.Errors.Count(x => x == "commit failed"));
+    }
+
+    [Theory]
+    [InlineData(1, 100, 3)]
+    [InlineData(int.MaxValue, 0, 3)]
+    public async Task ImportOwnerEntries_ATemporaryFailure_IsTriedOnceMoreInTwoParts(int failingCalls, int imported, int expectedCalls)
+    {
+        SetupOwnerRows();
+        var calls = 0;
+        SetupAdd(_ =>
+        {
+            if (++calls <= failingCalls) throw Rejected("deadlock", isTemporary: true);
+        });
+
+        var result = await OwnerService().ImportOwnerEntries(_owner, _currency, [.. Enumerable.Range(1, 100).Select(DayRow)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectedCalls, calls);
+        Assert.Equal((imported, 100 - imported), (result.Imported, result.Failed));
+    }
+
+    [Theory]
+    [InlineData(false, "Failed to import entry with date")]
+    [InlineData(true, "Cancellation while importing entry with date")]
+    public async Task ImportOwnerEntries_WhenTheRepositoryDeclinesOrTimesOut_NamesEveryEntryDate(bool timesOut, string message)
+    {
+        SetupOwnerRows();
+        _mockAccountEntryRepository.Setup(x => x.Add(It.IsAny<IEnumerable<CashEntry>>(), It.IsAny<CancellationToken>()))
+            .Returns(() => timesOut ? throw new OperationCanceledException() : Task.FromResult(false));
+
+        var result = await OwnerService().ImportOwnerEntries(_owner, _currency, [DayRow(1), DayRow(2)], TestContext.Current.CancellationToken);
+
+        Assert.Equal([$"{message} {DayRow(2).PostingDate}.", $"{message} {DayRow(1).PostingDate}."], result.Errors);
+    }
+
+    [Fact]
+    public async Task ImportOwnerEntries_CancelledBetweenBatches_ReportsExactlyTheSavedRows()
+    {
+        SetupOwnerRows();
+        using var cancellation = new CancellationTokenSource();
+        var saved = 0;
+        SetupAdd(batch => saved += batch.Count);
+        List<(int, int, int)> progress = [];
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => OwnerService().ImportOwnerEntries(_owner, _currency,
+            [.. Enumerable.Range(1, 1_100).Select(DayRow)], cancellation.Token, onProgress: (processed, imported, failed) =>
+            {
+                progress.Add((processed, imported, failed));
+                cancellation.Cancel();
+                return Task.CompletedTask;
+            }));
+
+        Assert.Equal(500, saved);
+        Assert.Equal((500, 500, 0), Assert.Single(progress));
+    }
+
+    [Fact]
+    public async Task ImportOwnerEntries_ACancelledSave_IsNeitherSplitNorReported()
+    {
+        SetupOwnerRows();
+        using var cancellation = new CancellationTokenSource();
+        var calls = 0;
+        SetupAdd(_ =>
+        {
+            calls++;
+            cancellation.Cancel();
+            throw Rejected("operation cancelled by user");
+        });
+        List<(int, int, int)> progress = [];
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => OwnerService().ImportOwnerEntries(
+            _owner, _currency, [DayRow(1), DayRow(2)], cancellation.Token, onProgress: Record(progress)));
+
+        Assert.Equal(1, calls);
+        Assert.Empty(progress);
+    }
+
+    [Fact]
+    public async Task ImportOwnerEntries_WithConflictsAndInvalidRowsOnSomeDays_SavesTheOtherDaysTogether()
+    {
+        SetupOwnerRows(new CashEntry(1, DayRow(2).PostingDate, 2m) { UserId = _owner, CurrencyId = _currency });
+        List<List<decimal>> batches = [];
+        SetupAdd(batch => batches.Add([.. batch.Select(x => x.ValueChange)]));
+        List<ImportConflict> conflicts = [];
+        List<(int, int, int)> progress = [];
+        var notUtc = new CurrencyEntryImport(DateTime.SpecifyKind(DayRow(4).PostingDate, DateTimeKind.Unspecified), 44m);
+
+        var result = await OwnerService().ImportOwnerEntries(_owner, _currency, [DayRow(1), DayRow(2), DayRow(3), DayRow(4), notUtc],
+            TestContext.Current.CancellationToken, found => { conflicts.AddRange(found); return Task.CompletedTask; }, Record(progress));
+
+        Assert.Equal([4m, 3m, 1m], Assert.Single(batches));
+        Assert.Equal((3, 1), (result.Imported, result.Failed));
+        Assert.Contains("is not UTC", Assert.Single(result.Errors));
+        Assert.Equal(2m, Assert.Single(conflicts).ImportEntry!.ValueChange);
+        Assert.Equal(result.Conflicts, conflicts);
+        Assert.Equal((5, 3, 1), progress[^1]);
+    }
+
+    private static CurrencyEntryImport DayRow(int day) => new(new DateTime(2020, 1, 1, 10, 0, 0, DateTimeKind.Utc).AddDays(day), day);
+
+    private static TransactionBatchRejectedException Rejected(string message, bool isTemporary = false) => new(message, isTemporary, new InvalidOperationException());
+
+    private static Func<int, int, int, Task> Record(List<(int, int, int)> progress) => (processed, imported, failed) =>
+    {
+        progress.Add((processed, imported, failed));
+        return Task.CompletedTask;
+    };
+
+    private void SetupAdd(Action<List<CashEntry>> add) =>
+        _mockAccountEntryRepository.Setup(x => x.Add(It.IsAny<IEnumerable<CashEntry>>(), It.IsAny<CancellationToken>()))
+            .Returns((IEnumerable<CashEntry> entries, CancellationToken _) =>
+            {
+                add([.. entries]);
+                return Task.FromResult(true);
+            });
 
     [Fact]
     public async Task ImportOwnerEntries_ExceedingThePlanLimit_Throws()

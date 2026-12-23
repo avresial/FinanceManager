@@ -2,6 +2,7 @@ using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Transactions.Investments.Dtos;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
+using FinanceManager.Domain.Transactions.Shared.Repositories;
 
 namespace FinanceManager.Domain.Transactions.Investments.Repositories;
 
@@ -53,6 +54,10 @@ public interface IInvestmentTransactionRepository
 
     /// <summary>Insert a new transaction and return the persisted entity (with its generated id).</summary>
     Task<InvestmentTransaction> Add(InvestmentTransaction transaction, CancellationToken cancellationToken = default);
+
+    /// <summary>Insert new transactions together, all or none on a relational database.</summary>
+    /// <exception cref="TransactionBatchRejectedException">The database refused the batch and saved nothing.</exception>
+    Task Add(IReadOnlyCollection<InvestmentTransaction> transactions, CancellationToken cancellationToken = default);
 
     /// <summary>Update an existing transaction. Returns <c>false</c> when no transaction with that id exists.</summary>
     Task<bool> Update(InvestmentTransaction transaction, CancellationToken cancellationToken = default);

@@ -1,5 +1,6 @@
 using FinanceManager.Application.Assets.Discovery;
 using FinanceManager.Application.Shared.Persistence;
+using FinanceManager.Application.Transactions.Import;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Entities;
@@ -37,6 +38,75 @@ public sealed class InvestmentTransactionService(
         InstrumentDiscoveryResultDto instrument,
         CancellationToken cancellationToken = default) =>
         AddOwnerCoreAsync(request, userId, instrument, cancellationToken);
+
+    public async Task<IReadOnlyList<Exception?>> AddOwnerBatchAsync(
+        IReadOnlyList<CreateInvestmentTradeRequest> requests,
+        long userId,
+        CancellationToken cancellationToken = default)
+    {
+        var listingIds = requests.Select(x => x.AssetListingId.GetValueOrDefault()).Where(id => id > 0).Distinct().ToList();
+        var listings = (await listingRepository.GetByIds(listingIds, cancellationToken)).ToDictionary(x => x.Id);
+        // The currency check reads the database only for a currency the listing does not confirm; its answer is the same for every trade.
+        var currencyErrors = new Dictionary<(long ListingId, string Currency), InvestmentTransactionCommandException?>();
+        var errors = new Exception?[requests.Count];
+        List<(int Index, CreateInvestmentTradeRequest Request)> valid = [];
+        for (var index = 0; index < requests.Count; index++)
+        {
+            try
+            {
+                ValidateRequest(requests[index]);
+                if (requests[index].AssetListingId is not long listingId)
+                    throw new ArgumentException("An external instrument must be added on its own.", nameof(requests));
+                if (!listings.TryGetValue(listingId, out var listing))
+                    throw ListingNotFound();
+
+                var request = requests[index] with { Currency = requests[index].Currency.Trim().ToUpperInvariant() };
+                if (!currencyErrors.TryGetValue((listingId, request.Currency), out var currencyError))
+                    currencyErrors[(listingId, request.Currency)] = currencyError = await FindCurrencyErrorAsync(listing.TradingCurrency, request.Currency, cancellationToken);
+                if (currencyError is not null)
+                    throw currencyError;
+                valid.Add((index, request));
+            }
+            catch (InvestmentTransactionCommandException ex)
+            {
+                errors[index] = ex;
+            }
+        }
+
+        var anySaved = false;
+        try
+        {
+            foreach (var batch in valid.Chunk(ImportBatchSaver.BatchSize))
+                await ImportBatchSaver.SaveAsync(batch, Save, OnFinished, cancellationToken);
+        }
+        finally
+        {
+            // Also when the import was cancelled after a part of the trades had been saved.
+            if (anySaved)
+                await InvalidateCacheAsync(userId, CancellationToken.None);
+        }
+
+        return errors;
+
+        // A refused save is tried again in parts, and each attempt needs entities no earlier attempt has tracked.
+        Task Save(IReadOnlyList<(int Index, CreateInvestmentTradeRequest Request)> batch) =>
+            transactionRepository.Add([.. batch.Select(x => x.Request.ToEntity(userId, x.Request.AssetListingId!.Value))], cancellationToken);
+
+        Task OnFinished(IReadOnlyList<(int Index, CreateInvestmentTradeRequest Request)> batch, Exception? failure)
+        {
+            if (failure is null)
+            {
+                anySaved = true;
+                return Task.CompletedTask;
+            }
+
+            logger.LogWarning(failure, "{TradeCount} investment transactions could not be saved for user {UserId}", batch.Count, userId);
+            var error = failure is OperationCanceledException ? failure : CreationFailed(failure);
+            foreach (var (index, _) in batch)
+                errors[index] = error;
+            return Task.CompletedTask;
+        }
+    }
 
     private async Task<InvestmentTransactionDto> AddOwnerCoreAsync(
         CreateInvestmentTradeRequest request,
@@ -77,9 +147,7 @@ public sealed class InvestmentTransactionService(
             var existingListing = await listingRepository.Get(request.AssetListingId!.Value, cancellationToken);
             if (existingListing is null)
             {
-                throw new InvestmentTransactionCommandException(
-                    "instrument_not_found",
-                    "The selected instrument no longer exists. Search for it again.");
+                throw ListingNotFound();
             }
 
             await ValidateTransactionCurrencyAsync(existingListing.TradingCurrency, normalizedCurrency, cancellationToken);
@@ -152,24 +220,13 @@ public sealed class InvestmentTransactionService(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    throw new InvestmentTransactionCommandException(
-                        "transaction_creation_failed",
-                        "The transaction could not be saved. No imported instrument data was kept.",
-                        ex);
+                    throw CreationFailed(ex);
                 }
 
                 return result;
             }, cancellationToken);
 
-            try
-            {
-                await cacheInvalidator.InvalidateUser((int)userId, cancellationToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Transaction {TransactionId} was saved, but cache invalidation for user {UserId} failed", result.Id, userId);
-            }
-
+            await InvalidateCacheAsync(userId, cancellationToken);
             return result;
         }
         catch (InvestmentTransactionCommandException)
@@ -198,7 +255,34 @@ public sealed class InvestmentTransactionService(
         }
     }
 
+    private async Task InvalidateCacheAsync(long userId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await cacheInvalidator.InvalidateUser((int)userId, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Investment transactions were saved, but cache invalidation for user {UserId} failed", userId);
+        }
+    }
+
+    private static InvestmentTransactionCommandException ListingNotFound() =>
+        new("instrument_not_found", "The selected instrument no longer exists. Search for it again.");
+
+    private static InvestmentTransactionCommandException CreationFailed(Exception exception) =>
+        new("transaction_creation_failed", "The transaction could not be saved. No imported instrument data was kept.", exception);
+
     private async Task ValidateTransactionCurrencyAsync(
+        string? listingTradingCurrency,
+        string normalizedRequestCurrency,
+        CancellationToken cancellationToken)
+    {
+        if (await FindCurrencyErrorAsync(listingTradingCurrency, normalizedRequestCurrency, cancellationToken) is InvestmentTransactionCommandException error)
+            throw error;
+    }
+
+    private async Task<InvestmentTransactionCommandException?> FindCurrencyErrorAsync(
         string? listingTradingCurrency,
         string normalizedRequestCurrency,
         CancellationToken cancellationToken)
@@ -207,20 +291,22 @@ public sealed class InvestmentTransactionService(
         {
             if (!string.Equals(listingTradingCurrency.Trim(), normalizedRequestCurrency, StringComparison.OrdinalIgnoreCase))
             {
-                throw new InvestmentTransactionCommandException(
+                return new InvestmentTransactionCommandException(
                     "currency_mismatch",
                     $"Transaction currency must match the listing's trading currency ({listingTradingCurrency.Trim().ToUpperInvariant()}).");
             }
 
-            return;
+            return null;
         }
 
         if (!await IsKnownCurrencyAsync(normalizedRequestCurrency, cancellationToken))
         {
-            throw new InvestmentTransactionCommandException(
+            return new InvestmentTransactionCommandException(
                 "invalid_currency",
                 "Select a predefined currency for the transaction.");
         }
+
+        return null;
     }
 
     private async Task<bool> IsKnownCurrencyAsync(string code, CancellationToken cancellationToken)

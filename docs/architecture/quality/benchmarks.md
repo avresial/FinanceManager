@@ -170,3 +170,7 @@ call it from `Prime()` to keep first-call costs out of the measurement, and re-r
 ## Applying rules on PostgreSQL
 
 `dotnet run -c Release -- --apply-rules` is separate from the SQLite suite. It starts a disposable PostgreSQL container (Docker required) and times the whole `POST api/TransactionRules/apply` request with per-entry and with batched saves, alternating the two and checking that both leave the same rows. The [results and method](../../performance/apply-rules-batched-save/README.md) list the data sizes, the options and the limits.
+
+## CSV imports on PostgreSQL
+
+`dotnet run -c Release -- --imports` uses the same kind of disposable container. It times the cash and the investment import services with one save per day or trade and with batched saves, and checks that both give the same result and rows. See the [results and method](../../performance/csv-import-batched-save/README.md).

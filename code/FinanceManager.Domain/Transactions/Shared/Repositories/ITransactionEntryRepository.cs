@@ -16,6 +16,11 @@ public interface ITransactionEntryRepository<T>
     Task<IReadOnlyDictionary<int, int>> GetEntriesCountPerUser(IReadOnlyCollection<int> userIds, CancellationToken cancellationToken = default);
 
     Task<bool> Add(T entry, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Adds the entries together and sets their generated ids. Cash entries are saved all or none on a relational database, and a
+    /// batch it refuses is reported as a <see cref="TransactionBatchRejectedException"/>.
+    /// </summary>
     Task<bool> Add(IEnumerable<T> entries, CancellationToken cancellationToken = default);
 
     /// <summary>Attaches labels to the owner's entries and returns how many were newly attached. Assignments for missing or foreign entries are ignored.</summary>
