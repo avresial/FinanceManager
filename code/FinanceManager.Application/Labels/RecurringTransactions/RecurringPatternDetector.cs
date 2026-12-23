@@ -134,6 +134,7 @@ internal static class RecurringPatternDetector
                 NextExpectedChargeDate = nextCharge,
                 LastAmount = Math.Round(last.Amount, 2),
                 PreviousAmount = Math.Round(previous.Amount, 2),
+                CurrentPriceSince = group.PreviousReferenceAmounts.Count > 0 ? currentPriceSince : null,
                 MonthlyCost = monthlyCost,
                 AnnualCost = monthlyCost * 12m,
                 IsIncome = isIncome,

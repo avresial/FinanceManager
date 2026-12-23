@@ -57,7 +57,8 @@ public class FinancialAlertEvaluator(IEnumerable<IAlertConditionEvaluator> condi
 
             // Condition is met. Suppress only an unchanged condition; changed transactions trigger
             // a fresh evaluation immediately.
-            if (alert.IsUnchangedTrigger(condition.Fingerprint))
+            var isNew = condition.IsNew ?? !alert.IsUnchangedTrigger(condition.Fingerprint);
+            if (!isNew)
             {
                 return FromCondition(alert, condition, evaluationTime, AlertTriggerStatus.Triggered,
                     isTriggered: true, triggeredAt: null, isSuppressed: true, DeDuplicationReason.UnchangedCondition);
@@ -131,5 +132,8 @@ public class FinancialAlertEvaluator(IEnumerable<IAlertConditionEvaluator> condi
             condition.Context,
             MatchingTransactions: condition.MatchingTransactions,
             MatchingTransactionCount: condition.MatchingTransactionCount,
-            OccurrenceCount: condition.OccurrenceCount ?? condition.MatchingTransactionCount);
+            OccurrenceCount: condition.OccurrenceCount ?? condition.MatchingTransactionCount)
+        {
+            KeepsFingerprint = condition.IsNew is not null
+        };
 }
