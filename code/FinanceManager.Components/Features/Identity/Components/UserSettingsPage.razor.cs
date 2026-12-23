@@ -6,6 +6,7 @@ using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Exceptions;
 using FinanceManager.Domain.Identity.GiftCodes;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
@@ -382,6 +383,11 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
             _errors.Clear();
             await LoginService.Logout();
             NavigationManager.NavigateTo("/");
+        }
+        catch (AdministratorProtectedException ex)
+        {
+            _errors.Clear();
+            _errors.Insert(0, ex.Message);
         }
         finally
         {

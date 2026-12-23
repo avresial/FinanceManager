@@ -105,6 +105,8 @@ The full request sequence, including price recovery, is in [§6.6](../06-runtime
 ### User deletion
 
 ```mermaid
+
+[UsersService](../../../code/FinanceManager.Application/Identity/Users/UsersService.cs) decides whether an administrator may be removed or demoted. It refuses when the target is the last administrator or the administrator who asks, using the stored role because a token can be older than the role; the API answers 409 with the reason and the pages show it. A lock inside the host keeps the check and the change together, so it does not cover several hosts on one database.
 flowchart TB
     RU["UserRepository.RemoveUser"] --> PRV{"Provider"}
     PRV -->|relational| TX["Execution strategy → one database transaction"]

@@ -2,6 +2,7 @@ using Bunit;
 using FinanceManager.Components.Features.Administration.Components;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Exceptions;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -62,6 +63,20 @@ public class AdminUsersTests
         await DialogButton(dialogs, "Remove").ClickAsync(new MouseEventArgs());
 
         page.WaitForAssertion(() => Assert.Contains("Failed to delete user 7", page.Markup));
+        Assert.Contains(_login, page.Markup);
+    }
+
+    [Fact]
+    public async Task Remove_Refused_ShowsTheReasonAndKeepsUser()
+    {
+        var users = new Mock<IUserService>();
+        users.Setup(x => x.Delete(7)).ThrowsAsync(new AdministratorProtectedException("Invented reason."));
+        await using var context = Context(users);
+        var (page, dialogs) = await OpenRemoveDialog(context);
+
+        await DialogButton(dialogs, "Remove").ClickAsync(new MouseEventArgs());
+
+        page.WaitForAssertion(() => Assert.Equal("Invented reason.", page.Find(".mud-alert-message").TextContent.Trim()));
         Assert.Contains(_login, page.Markup);
     }
 

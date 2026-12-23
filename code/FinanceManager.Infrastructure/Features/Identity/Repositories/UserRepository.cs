@@ -306,6 +306,9 @@ public class UserRepository(AppDbContext context) : IUserRepository
         return true;
     }
 
+    public Task<bool> HasOtherAdministrator(int userId, CancellationToken cancellationToken = default) =>
+        context.Users.AnyAsync(x => x.Id != userId && x.UserRole == UserRole.Admin, cancellationToken);
+
     public async Task<IReadOnlyList<int>> GetDistinctPreferredCurrencyIds(CancellationToken ct = default) =>
         await context.Users
             .AsNoTracking()
