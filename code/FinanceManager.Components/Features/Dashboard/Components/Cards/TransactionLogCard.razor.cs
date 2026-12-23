@@ -1,23 +1,32 @@
+using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
+using FinanceManager.Components.Features.Portfolio.HttpClients;
+using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
-using MudBlazor;
-using System.Globalization;
 
 namespace FinanceManager.Components.Features.Dashboard.Components.Cards;
 
+/// <summary>
+/// The latest transactions, whatever their date, with the day groups and rows of the Transactions page. Read-only: "View all" leads
+/// to the page, where entries can be edited.
+/// </summary>
 public partial class TransactionLogCard : IDisposable
 {
     private bool _isLoading;
     private bool _disposed;
     private bool _hasError;
-    private List<TransactionLogEntryDto> _data = [];
+    private int? _userId;
+    private IReadOnlyList<TransactionHistoryItem> _entries = [];
+    private List<TransactionDayGroup> _dayGroups = [];
+    private TransactionRowEnrichment _enrichment = default!;
     private readonly RefreshVersionGate _refreshGate = new();
 
     [Parameter] public string Height { get; set; } = "300px";
@@ -25,8 +34,14 @@ public partial class TransactionLogCard : IDisposable
 
     [Inject] public required ILogger<TransactionLogCard> Logger { get; set; }
     [Inject] public required TransactionLogHttpClient TransactionLogHttpClient { get; set; }
+    [Inject] public required BondDetailsHttpClient BondDetailsHttpClient { get; set; }
+    [Inject] public required InvestmentValuationHttpClient InvestmentValuationHttpClient { get; set; }
+    [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required DashboardCardsSnapshotStore SnapshotStore { get; set; }
+
+    protected override void OnInitialized() =>
+        _enrichment = new(BondDetailsHttpClient, InvestmentValuationHttpClient, SettingsService, Logger);
 
     protected override async Task OnInitializedAsync()
     {
@@ -38,9 +53,11 @@ public partial class TransactionLogCard : IDisposable
         var version = _refreshGate.Claim();
         var user = await LoginService.GetLoggedUser();
         if (_disposed || !_refreshGate.IsCurrent(version)) return;
+        _userId = user?.UserId;
         if (user is null)
         {
-            _data = [];
+            _entries = [];
+            _dayGroups = [];
             _isLoading = false;
             _hasError = false;
             StateHasChanged();
@@ -52,7 +69,8 @@ public partial class TransactionLogCard : IDisposable
             Count,
             _refreshGate,
             version,
-            async () => await TransactionLogHttpClient.GetLastTransactions(user.UserId, Count),
+            // Stored prices only: the card must not wait for an external price provider.
+            async () => await TransactionLogHttpClient.GetItemsPageDto(user.UserId, TransactionLogQuery.Latest(Count), recoverPrices: false),
             onSnapshotPainted: ShowData,
             onSnapshotMissing: ShowLoading,
             onRefreshed: ShowData);
@@ -67,14 +85,23 @@ public partial class TransactionLogCard : IDisposable
         StateHasChanged();
     }
 
-    private Task ShowData(List<TransactionLogEntryDto> data)
+    private Task ShowData(TransactionLogItemsPageDto data)
     {
         if (_disposed) return Task.CompletedTask;
 
-        _data = data;
+        var page = TransactionLogHttpClient.ToHistoryPage(data);
+        _entries = page.Items;
+        _dayGroups = TransactionDayGroup.Build(_entries, lastDayMayContinue: page.NextCursor is not null);
         _isLoading = false;
         _hasError = false;
+        _enrichment.Reset();
+        _ = EnrichAsync();
         return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task EnrichAsync()
+    {
+        if (await _enrichment.LoadAsync(_entries) && !_disposed) StateHasChanged();
     }
 
     private Task ShowLoading()
@@ -86,5 +113,9 @@ public partial class TransactionLogCard : IDisposable
         return InvokeAsync(StateHasChanged);
     }
 
-    public void Dispose() => _disposed = true;
+    public void Dispose()
+    {
+        _disposed = true;
+        _enrichment.Dispose();
+    }
 }

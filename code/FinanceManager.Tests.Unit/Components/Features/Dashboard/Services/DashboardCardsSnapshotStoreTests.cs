@@ -2,7 +2,7 @@ using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
-using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Insights.Entities;
 using FinanceManager.Domain.Labels.Entities;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -178,8 +178,8 @@ public class DashboardCardsSnapshotStoreTests
     [Fact]
     public async Task TransactionLog_RejectsSnapshotStoredForAnotherRowCount()
     {
-        _snapshots.Setup(x => x.GetAsync<TransactionLogSnapshot>("transaction-log:v2:1:10"))
-            .ReturnsAsync(new TransactionLogSnapshot { UserId = 1, Count = 5, Data = [Transaction(1)] });
+        _snapshots.Setup(x => x.GetAsync<TransactionLogSnapshot>("transaction-log:v3:1:10"))
+            .ReturnsAsync(new TransactionLogSnapshot { UserId = 1, Count = 5, Page = Page(1) });
         var painted = false;
 
         var result = await CreateStore().RefreshTransactionLogAsync(
@@ -187,7 +187,7 @@ public class DashboardCardsSnapshotStoreTests
             10,
             new RefreshVersionGate(),
             null,
-            () => Task.FromResult<List<TransactionLogEntryDto>?>([Transaction(1)]),
+            () => Task.FromResult<TransactionLogItemsPageDto?>(Page(1)),
             _ =>
             {
                 painted = true;
@@ -216,16 +216,16 @@ public class DashboardCardsSnapshotStoreTests
     [Fact]
     public async Task TransactionLog_Unchanged_SkipsWrite()
     {
-        const string key = "transaction-log:v2:1:10";
+        const string key = "transaction-log:v3:1:10";
         _snapshots.Setup(x => x.GetAsync<TransactionLogSnapshot>(key))
-            .ReturnsAsync(new TransactionLogSnapshot { UserId = 1, Count = 10, Data = [Transaction(1)] });
+            .ReturnsAsync(new TransactionLogSnapshot { UserId = 1, Count = 10, Page = Page(1) });
 
         var result = await CreateStore().RefreshTransactionLogAsync(
             1,
             10,
             new RefreshVersionGate(),
             null,
-            () => Task.FromResult<List<TransactionLogEntryDto>?>([Transaction(1)]));
+            () => Task.FromResult<TransactionLogItemsPageDto?>(Page(1)));
 
         Assert.Equal(SnapshotRefreshOutcome.Unchanged, result.Outcome);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<TransactionLogSnapshot>()), Times.Never);
@@ -245,7 +245,7 @@ public class DashboardCardsSnapshotStoreTests
             () =>
             {
                 gate.Claim();
-                return Task.FromResult<List<TransactionLogEntryDto>?>([Transaction(2)]);
+                return Task.FromResult<TransactionLogItemsPageDto?>(Page(2));
             });
 
         Assert.Equal(SnapshotRefreshOutcome.Superseded, result.Outcome);
@@ -262,6 +262,6 @@ public class DashboardCardsSnapshotStoreTests
         CreatedAt = new DateTime(2026, 1, 1)
     };
 
-    private static TransactionLogEntryDto Transaction(long id) =>
-        new(TransactionKind.Cash, id, new DateTime(2026, 1, 1), -10m, "Entry");
+    private static TransactionLogItemsPageDto Page(long id) =>
+        new([new CurrencyTransactionLogItemDto(id, new DateTime(2026, 1, 1), -10m, "Entry", 1, "PLN", null, [])], null);
 }

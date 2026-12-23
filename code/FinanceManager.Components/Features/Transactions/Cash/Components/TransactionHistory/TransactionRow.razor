@@ -1,6 +1,8 @@
 @using FinanceManager.Components.Shared.Helpers
 
-<TransactionFeedRow Expanded="_expanded" Toggle="ToggleExpanded" Edit="ShowEditOverlay" Delete="ShowRemoveOverlay"
+<TransactionFeedRow Expanded="_expanded" Toggle="ToggleExpanded"
+                    Edit="@(ReadOnly ? default : EventCallback.Factory.Create(this, ShowEditOverlay))"
+                    Delete="@(ReadOnly ? default : EventCallback.Factory.Create(this, ShowRemoveOverlay))"
                     Icon="@TransactionRowPresentation.IconFor(FirstLabel)" Title="@GetTitle()" ActionName="@GetTitle()" AccessibleName="@AccessibleName">
     <Subtitle>@FirstLabel</Subtitle>
     <Amount>

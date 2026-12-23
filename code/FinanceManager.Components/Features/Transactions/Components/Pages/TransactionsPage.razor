@@ -107,7 +107,7 @@
                         {
                             <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsMobile="@_isMobile" CompactNet="@_isCompact"
                                                             IsPartial="@group.IsPartial" LoadedItems="_entries" UserId="_userId"
-                                                            BondDetails="_bondDetails" Valuations="_valuations"
+                                                            BondDetails="_enrichment.BondDetails" Valuations="_enrichment.Valuations"
                                                             OnEditInvestment="ShowInvestmentEdit" OnDeleteInvestment="DeleteInvestmentAsync"
                                                             OnEditDividend="ShowDividendEdit" OnDeleteDividend="DeleteDividendAsync" />
                         }

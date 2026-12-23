@@ -1,6 +1,8 @@
 @using FinanceManager.Components.Shared.Helpers
 
-<TransactionFeedRow Expanded="_expanded" Toggle="ToggleExpanded" Edit="ShowEditOverlay" Delete="ShowRemoveOverlay"
+<TransactionFeedRow Expanded="_expanded" Toggle="ToggleExpanded"
+                    Edit="@(ReadOnly ? default : EventCallback.Factory.Create(this, ShowEditOverlay))"
+                    Delete="@(ReadOnly ? default : EventCallback.Factory.Create(this, ShowRemoveOverlay))"
                     Icon="@Icons.Material.Outlined.AccountBalance" Title="@GetTitle()" ActionName="@GetTitle()" AccessibleName="@GetAccessibleName()">
     <Subtitle>
         <span data-testid="bond-row-description">@Subtitle</span>

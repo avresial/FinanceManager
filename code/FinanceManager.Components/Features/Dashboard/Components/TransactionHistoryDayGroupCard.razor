@@ -4,12 +4,20 @@
 @using FinanceManager.Domain.Transactions.Bonds.Entities
 @using FinanceManager.Components.Features.Dashboard.Models
 @using FinanceManager.Components.Shared.Helpers
-<section data-testid="transactions-day" class="@(IsMobile ? "feed-mobile" : null)">
+<section data-testid="transactions-day" class="@(FitsContainer ? "feed-fit" : IsMobile ? "feed-mobile" : null)">
     <header class="mud-card-header feed-day">
         <span>
-            @if (IsMobile)
+            @if (FitsContainer)
             {
-                @($"{Day.ToString("ddd", DateFormatter.Culture)} {DayText} · {Items.Count}{(IsPartial ? " loaded" : "")}")
+                <span class="feed-fit-narrow">@ShortHeader</span>
+                <span class="feed-fit-wide">
+                    @($"{DayText} · {DateFormatter.FormatWeekday(Day)}")
+                    <small>@Items.Count @(IsPartial ? "loaded" : Items.Count == 1 ? "entry" : "entries")</small>
+                </span>
+            }
+            else if (IsMobile)
+            {
+                @ShortHeader
             }
             else
             {
@@ -26,7 +34,7 @@
     </header>
     @foreach (var item in Items)
     {
-        <TransactionHistoryRow @key="item.Key" Item="item" IsMobile="@IsMobile" LoadedItems="LoadedItems" UserId="UserId"
+        <TransactionHistoryRow @key="item.Key" Item="item" IsMobile="@IsMobile" LoadedItems="LoadedItems" UserId="UserId" ReadOnly="@ReadOnly"
                                BondDetails="@GetBondDetails(item)" Valuation="@GetValuation(item)"
                                OnEditInvestment="OnEditInvestment" OnDeleteInvestment="OnDeleteInvestment"
                                OnEditDividend="OnEditDividend" OnDeleteDividend="OnDeleteDividend" />
@@ -47,6 +55,15 @@
     /// <summary>Phone widths (narrower than the rows' <see cref="IsMobile"/> layout): the net shows two parts and "+n".</summary>
     [Parameter] public bool CompactNet { get; set; }
 
+    /// <summary>
+    /// Lays the header out by the width of the group instead of the window (<see cref="IsMobile"/> and <see cref="CompactNet"/> do not
+    /// apply), for lists inside a card. Stylesheets pick between the two forms, so both are rendered.
+    /// </summary>
+    [Parameter] public bool FitsContainer { get; set; }
+
+    /// <summary>Rows open but offer no edit or delete.</summary>
+    [Parameter] public bool ReadOnly { get; set; }
+
     /// <summary>True when the day may continue on the next cursor page, so its net covers only the loaded entries.</summary>
     [Parameter] public bool IsPartial { get; set; }
 
@@ -64,7 +81,9 @@
 
     private string DayText => Day.Year == DateTime.Today.Year ? DateFormatter.FormatDayMonth(Day) : DateFormatter.Format(Day);
 
-    private int VisiblePartCount => CompactNet ? Math.Min(_net.Count, _mobileVisibleParts) : _net.Count;
+    private string ShortHeader => $"{Day.ToString("ddd", DateFormatter.Culture)} {DayText} · {Items.Count}{(IsPartial ? " loaded" : "")}";
+
+    private int VisiblePartCount => CompactNet || FitsContainer ? Math.Min(_net.Count, _mobileVisibleParts) : _net.Count;
 
     private string FullNetText => string.Join(" · ", _net.Select(part => part.Text));
 
@@ -97,10 +116,21 @@
                         }
                         <MudText Typo="Typo.caption" Inline="true" Color="@PartColor(part)" Class="@(IsPartial ? "fm-muted" : null)">@part.Text</MudText>
                     }
+                    @if (FitsContainer)
+                    {
+                        <span class="feed-fit-wide">
+                            @* The figures keep white space as written, so no line break may separate the two texts. *@
+                            @for (var i = VisiblePartCount; i < _net.Count; i++)
+                            {
+                                var part = _net[i];
+                                <MudText Typo="Typo.caption" Inline="true" Class="fm-muted">@(" · ")</MudText><MudText Typo="Typo.caption" Inline="true" Color="@PartColor(part)" Class="@(IsPartial ? "fm-muted" : null)">@part.Text</MudText>
+                            }
+                        </span>
+                    }
                 </span>
                 @if (VisiblePartCount < _net.Count)
                 {
-                    <MudText Typo="Typo.caption" Inline="true" Class="fm-muted">@($" +{_net.Count - VisiblePartCount}")</MudText>
+                    <MudText Typo="Typo.caption" Inline="true" Class="@(FitsContainer ? "fm-muted feed-fit-narrow" : "fm-muted")">@($" +{_net.Count - VisiblePartCount}")</MudText>
                 }
                 @if (IsPartial)
                 {

@@ -25,22 +25,6 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     private const int _maxLabels = TransactionLogQuery.MaxLabels;
     private const int _maxLabelLength = 200;
 
-    /// <summary>
-    /// Returns the user's most recent cash, bond, investment and dividend transactions
-    /// as compact summaries, ordered newest first.
-    /// </summary>
-    [HttpGet("Get/{userId:int}")]
-    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<TransactionLogEntryDto>))]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> Get(int userId, [FromQuery, Range(1, 100)] int count = 10, CancellationToken cancellationToken = default)
-    {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
-            return Forbid();
-
-        return Ok(await transactionLogService.GetLastTransactions(ownerId, count, cancellationToken));
-    }
-
     /// <summary>Whether the user has recorded any cash, bond, investment or dividend transaction.</summary>
     [HttpGet("Exists/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
@@ -83,7 +67,8 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     /// One page of the user's typed transactions, newest first, optionally narrowed by kind, currency, text,
     /// direction (<c>In</c> or <c>Out</c>; see <see cref="TransactionFlow"/>) and labels. Repeated <c>labels</c>
     /// keep the entries carrying any of those label names (case-insensitive); <c>search</c> also matches label names.
-    /// Missing unit prices of the investment trades on the page are recovered and saved before the page is returned.
+    /// Missing unit prices of the investment trades on the page are recovered and saved before the page is returned,
+    /// unless <paramref name="recoverPrices"/> is false: recovery can wait for an external price provider.
     /// </summary>
     [HttpGet("ItemsPage/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(TransactionLogItemsPageDto))]
@@ -94,18 +79,18 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
         [FromQuery] TransactionLogFilterQuery filter,
         [FromQuery] int pageSize = 25, [FromQuery] DateTime? cursorDate = null,
         [FromQuery] TransactionKind? cursorKind = null, [FromQuery] long? cursorEntryId = null,
-        CancellationToken cancellationToken = default)
+        [FromQuery] bool recoverPrices = true, CancellationToken cancellationToken = default)
     {
         if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
             return Forbid();
         if (BuildQuery(filter, pageSize, cursorDate, cursorKind, cursorEntryId) is not TransactionLogQuery query)
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
 
-        // The Transactions page shows each cash row's balance and each bond row's position, so this endpoint asks for them.
+        // The rows show the balance after each cash entry and the position after each bond entry, so this endpoint asks for them.
         var page = await transactionLogService.GetItemsPage(ownerId, query with { IncludeRunningTotals = true }, cancellationToken);
         // Bounded by the page size; already-priced trades are skipped, so paging back over recovered rows makes no provider calls.
         List<InvestmentTransaction> trades = [.. page.Items.OfType<InvestmentTransactionLogItem>().Select(item => item.Transaction)];
-        if (trades.Count > 0)
+        if (recoverPrices && trades.Count > 0)
             await priceRecoveryService.RecoverMissingPricesAsync(trades, ownerId, cancellationToken);
         return Ok(page.ToDto());
     }

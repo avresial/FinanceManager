@@ -14,6 +14,9 @@ public partial class TransactionHistoryRow : ComponentBase
     [Parameter] public int? UserId { get; set; }
     [Parameter] public bool IsMobile { get; set; }
 
+    /// <summary>Cash and bond rows: no edit or delete. Trade and dividend rows offer them only when their callbacks are set.</summary>
+    [Parameter] public bool ReadOnly { get; set; }
+
     /// <summary>Bond rows: the bond definition, once loaded, for the valuation details.</summary>
     [Parameter] public BondDetails? BondDetails { get; set; }
 

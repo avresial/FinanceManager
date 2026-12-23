@@ -1,79 +1,12 @@
-/* Styles for the transaction log rows — TransactionLogCard and the Transactions page. Shipped as a plain
-   (non-isolated) stylesheet and linked from index.html — like
-   money-by-label-card.css — because these classes sit on MudBlazor components
-   (MudText, MudAvatar), whose rendered elements don't carry this component's
-   scoped-CSS attribute, so .razor.css isolation can't reach them. Everything is
-   nested under .fm-txlog-scope to avoid collisions.
-
-   The money green/red are the theme's Success/Error (as in money-by-label-card.css); only
-   the tints change under prefers-color-scheme: dark, which is how this app flips theme. */
-.fm-txlog-scope {
-    --fm-pos: var(--mud-palette-success);
-    --fm-neg: var(--mud-palette-error);
-    --fm-tint-pos: color-mix(in srgb, var(--mud-palette-success) 15%, transparent);
-    --fm-tint-neg: color-mix(in srgb, var(--mud-palette-error) 13%, transparent);
-}
-
-@media (prefers-color-scheme: dark) {
-    .fm-txlog-scope {
-        --fm-tint-pos: color-mix(in srgb, var(--mud-palette-success) 18%, transparent);
-        --fm-tint-neg: color-mix(in srgb, var(--mud-palette-error) 16%, transparent);
-    }
-}
-
-/* Tabular figures keep amounts aligned across rows. */
-.fm-txlog-scope .fm-amount {
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-}
-
-.fm-txlog-scope .fm-pos {
-    color: var(--fm-pos);
-}
-
-.fm-txlog-scope .fm-neg {
-    color: var(--fm-neg);
-}
-
-.fm-txlog-scope .fm-name {
-    font-weight: 500;
-}
+/* Styles for the transaction rows of the Transactions page and the dashboard's Transaction log card. Shipped as a
+   plain (non-isolated) stylesheet and linked from index.html — like money-by-label-card.css — because these classes
+   sit on MudBlazor components, whose rendered elements don't carry a component's scoped-CSS attribute, so
+   .razor.css isolation can't reach them. */
 
 /* Neutral muted text — the app's MudTheme paints Color.Secondary as a gold brand
    accent, so muted grey comes from the palette's text-secondary token instead. */
 .fm-txlog-scope .fm-muted {
     color: var(--mud-palette-text-secondary);
-}
-
-/* Row layout — leading chip gap mirrors the labels card density. */
-.fm-txlog-scope .fm-row {
-    gap: 12px;
-    width: 100%;
-}
-
-/* Denser rows — trim the stock MudListItem vertical padding. */
-.fm-txlog-scope .fm-list-item {
-    padding-top: 3px;
-    padding-bottom: 3px;
-}
-
-/* Leading icon chip sized to span the full two-line row. */
-.fm-txlog-scope .fm-chip {
-    width: 40px;
-    height: 40px;
-    flex-shrink: 0;
-}
-
-/* Leading icon chip — tinted square behind a money-coloured icon. */
-.fm-txlog-scope .fm-tint-pos {
-    background-color: var(--fm-tint-pos);
-    color: var(--fm-pos);
-}
-
-.fm-txlog-scope .fm-tint-neg {
-    background-color: var(--fm-tint-neg);
-    color: var(--fm-neg);
 }
 
 /* Empty / error states — centred stack filling the card body. */
@@ -100,11 +33,11 @@
     background-color: var(--mud-palette-action-default-hover);
 }
 
-.fm-txlog-card .fm-list-item {
-    padding-inline: 8px;
-}
+/* The card scrolls inside. Relative, so the rows' visually hidden texts scroll with it instead of stretching the page;
+   the scroll padding keeps a row focused by keyboard clear of the fade at the bottom edge. */
+.fm-txlog-card .fm-scroll-fade { position: relative; scroll-padding-block: 8px 40px; }
+.fm-txlog-card section:first-child .feed-day { padding-top: 2px; }
 
-/* Only the daily feed uses these classes. The dashboard keeps its own log layout. */
 .feed-day, .feed-entry {
     border-bottom: 1px solid var(--mud-palette-lines-default);
     color: var(--mud-palette-text-primary);
@@ -124,6 +57,9 @@
 
 .feed-day small { margin-left: 8px; font-size: 12px; }
 .feed-mobile .feed-day { padding: 10px 0 4px; font-size: 12px; }
+/* Inside a card the day header follows the width of the list, not of the window. */
+.feed-fit { container: feed-fit / inline-size; }
+.feed-fit .feed-fit-narrow { display: none !important; }
 .feed-entry {
     container-type: inline-size;
     --feed-amber: var(--mud-palette-primary);
@@ -195,6 +131,8 @@
 .feed-trend-loading path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-opacity: .25; }
 /* Hidden until it moves, so reduced motion shows only the still line. */
 .feed-trend-loading .feed-trend-pulse { stroke-opacity: 1; stroke-linecap: round; stroke-dasharray: 30 200; stroke-dashoffset: 31; }
+/* Without the buttons their column goes too, so the figures reach the edge. */
+.feed-figures--read-only { grid-template-columns: minmax(0,1fr) minmax(0,1.9fr) minmax(0,1.2fr); }
 .feed-actions { grid-column: -2; display: flex; align-self: center; justify-self: end; gap: 8px; }
 .feed-actions button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
 .feed-entry .feed-more { color: var(--mud-palette-text-secondary); font-size: 12px; padding: 7px 0; }
@@ -217,6 +155,15 @@
     .feed-figures > div:nth-last-child(2):not(:first-child, .feed-trend) { grid-area: 1 / 2 / 2 / 4; }
     .feed-figures > .feed-trend, .feed-figures > div:nth-child(2):nth-last-child(3) { grid-area: 2 / 1 / 3 / 3; }
     .feed-actions { grid-area: 2 / 3; }
+    .feed-figures--read-only { grid-template-columns: 46% minmax(0,1fr); }
+    .feed-figures--read-only > div:last-child:not(:first-child, .feed-trend) { grid-area: 1 / 2; }
+    .feed-figures.feed-figures--read-only > .feed-trend, .feed-figures.feed-figures--read-only > div:nth-child(2):nth-last-child(2) { grid-area: 2 / 1 / 3 / -1; }
+}
+
+@container feed-fit (max-width: 610px) {
+    .feed-day { padding: 10px 0 4px; font-size: 12px; }
+    .feed-fit-wide { display: none; }
+    .feed-fit .feed-fit-narrow { display: inline !important; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

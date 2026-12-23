@@ -24,7 +24,7 @@ public class SupportingReadBenchmarks : ApiBenchmark
         await Currency_GetAll();
         await FinancialLabel_GetCount();
         await FinancialLabel_GetPage();
-        await TransactionLog_Get();
+        await TransactionLog_Latest();
     }
 
     [Benchmark(Description = "GET api/User/Get/{userId}", Baseline = true)]
@@ -40,7 +40,7 @@ public class SupportingReadBenchmarks : ApiBenchmark
     public Task<long> FinancialLabel_GetPage() =>
         Get($"api/FinancialLabel/get-by-index-and-count?index=0&count={_labelPageSize}");
 
-    [Benchmark(Description = "GET api/TransactionLog/Get/{userId}")]
-    public Task<long> TransactionLog_Get() =>
-        Get($"api/TransactionLog/Get/{Scenario.UserId}?count={_transactionLogCount}");
+    [Benchmark(Description = "GET api/TransactionLog/ItemsPage/{userId} (latest)")]
+    public Task<long> TransactionLog_Latest() =>
+        Get($"api/TransactionLog/ItemsPage/{Scenario.UserId}?start=0001-01-01T00:00:00Z&end=9999-12-31T23:59:59Z&pageSize={_transactionLogCount}&recoverPrices=false");
 }

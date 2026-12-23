@@ -10,13 +10,6 @@ namespace FinanceManager.Components.Features.MoneyFlow.HttpClients;
 
 public class TransactionLogHttpClient(HttpClient httpClient)
 {
-    public async Task<List<TransactionLogEntryDto>> GetLastTransactions(int userId, int count)
-    {
-        string endpoint = $"{httpClient.BaseAddress}api/TransactionLog/Get/{userId}?count={count}";
-        var result = await httpClient.GetFromJsonAsync<List<TransactionLogEntryDto>>(endpoint);
-        return result ?? [];
-    }
-
     public async Task<bool> HasAnyTransactions(int userId, CancellationToken cancellationToken = default) =>
         await httpClient.GetFromJsonAsync<bool>($"api/TransactionLog/Exists/{userId}", cancellationToken);
 
@@ -29,9 +22,11 @@ public class TransactionLogHttpClient(HttpClient httpClient)
     public async Task<TransactionHistoryPage> GetItemsPage(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default) =>
         ToHistoryPage(await GetItemsPageDto(userId, query, cancellationToken));
 
-    /// <summary>The page as served, for callers that persist it (the Transactions page snapshot) and map it with <see cref="ToHistoryPage"/>.</summary>
-    public async Task<TransactionLogItemsPageDto> GetItemsPageDto(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default) =>
-        await httpClient.GetFromJsonAsync<TransactionLogItemsPageDto>(BuildEndpoint(userId, query), cancellationToken) ?? new([], null);
+    /// <summary>The page as served, for callers that persist it (the Transactions page and Transaction log card snapshots) and map it with <see cref="ToHistoryPage"/>.</summary>
+    /// <param name="recoverPrices">False returns stored prices only, so the answer never waits for an external price provider.</param>
+    public async Task<TransactionLogItemsPageDto> GetItemsPageDto(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default,
+        bool recoverPrices = true) =>
+        await httpClient.GetFromJsonAsync<TransactionLogItemsPageDto>(BuildEndpoint(userId, query) + (recoverPrices ? "" : "&recoverPrices=false"), cancellationToken) ?? new([], null);
 
     /// <summary>
     /// The net change of the whole range for the query's filters (its page size and cursor are ignored). Throws on a failed request;

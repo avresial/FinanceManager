@@ -21,9 +21,6 @@ public class TransactionLogControllerTests(OptionsProvider optionsProvider) : Co
     {
         _serviceMock.Reset();
 
-        _serviceMock
-            .Setup(x => x.GetLastTransactions(_testUserId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new TransactionLogEntryDto(TransactionKind.Cash, 1, new DateTime(2024, 3, 5), -50m, "Groceries")]);
         _serviceMock.Setup(x => x.GetItemsPage(_testUserId, It.IsAny<TransactionLogQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TransactionLogItemsPage(
                 [new BondTransactionLogItem(new(long.MaxValue, new DateTime(2024, 3, 5), 1, "Bond", 7, "USD", null, []))],
@@ -88,18 +85,6 @@ public class TransactionLogControllerTests(OptionsProvider optionsProvider) : Co
         }
     }
 
-    [Fact]
-    public async Task Get_ForAuthenticatedUser_ReturnsTransactions()
-    {
-        Authorize("user", _testUserId, UserRole.User);
-
-        var response = await Client.GetAsync($"api/TransactionLog/Get/{_testUserId}?count=5", TestContext.Current.CancellationToken);
-
-        Assert.True(response.IsSuccessStatusCode);
-        var content = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.Contains("Groceries", content, StringComparison.OrdinalIgnoreCase);
-    }
-
     [Theory]
     [InlineData(_testUserId, true)]
     [InlineData(-_testUserId, false)]
@@ -135,24 +120,16 @@ public class TransactionLogControllerTests(OptionsProvider optionsProvider) : Co
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    [Fact]
-    public async Task RetiredCompactPageHasNoApiAction()
+    // An installed app from before the removal gets an answer it cannot read and shows its own error state.
+    [Theory]
+    [InlineData("Page")]
+    [InlineData("Get")]
+    public async Task RetiredCompactListsHaveNoApiAction(string action)
     {
         Authorize("user", _testUserId, UserRole.User);
-        var response = await Client.GetAsync($"api/TransactionLog/Page/{_testUserId}", TestContext.Current.CancellationToken);
+        var response = await Client.GetAsync($"api/TransactionLog/{action}/{_testUserId}", TestContext.Current.CancellationToken);
         Assert.NotEqual("application/json", response.Content.Headers.ContentType?.MediaType);
         _serviceMock.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task Get_ForOtherUser_ReturnsForbidden()
-    {
-        Authorize("user", _testUserId, UserRole.User);
-
-        var response = await Client.GetAsync("api/TransactionLog/Get/999", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        _serviceMock.Verify(x => x.GetLastTransactions(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -28,6 +28,9 @@ public partial class BondTransactionRow
     [Parameter] public BondDetails? BondDetails { get; set; }
     [Parameter] public bool IsMobile { get; set; }
 
+    /// <summary>Leaves out the edit and delete buttons, and with them the row's own edit and delete windows.</summary>
+    [Parameter] public bool ReadOnly { get; set; }
+
     /// <summary>The pooled units of this bond after the entry; the position line and details show only when it is known.</summary>
     [Parameter] public decimal? PositionAfter { get; set; }
 

@@ -26,6 +26,9 @@ public partial class TransactionRow
     [Parameter] public IReadOnlyList<TransactionHistoryItem>? LoadedItems { get; set; }
     [Parameter] public bool IsMobile { get; set; }
 
+    /// <summary>Leaves out the edit and delete buttons, and with them the row's own edit and delete windows.</summary>
+    [Parameter] public bool ReadOnly { get; set; }
+
     /// <summary>The pooled balance of <see cref="Currency"/> after this entry; the balance column and details show only when it is known.</summary>
     [Parameter] public decimal? BalanceAfter { get; set; }
 

@@ -1,9 +1,9 @@
 using FinanceManager.Components.Features.Dashboard.Components;
 using FinanceManager.Components.Features.Dashboard.Models;
+using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Portfolio.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
-using FinanceManager.Components.Features.Transactions.Bonds.Services;
 using FinanceManager.Components.Features.Transactions.Components;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Models;
@@ -12,13 +12,11 @@ using FinanceManager.Components.Shared.Components.Dialogs;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
-using FinanceManager.Contracts.Portfolio;
 using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
-using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
@@ -66,7 +64,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private int _transactionDaysGeneration;
 
     private List<TransactionHistoryItem> _entries = [];
-    private List<DayGroup> _dayGroups = [];
+    private List<TransactionDayGroup> _dayGroups = [];
     private TransactionLogCursor? _nextCursor;
     private bool _isLoading = true;
     // The rows on screen belong to the previous selection; they stay, dimmed and inert, until the new page arrives.
@@ -121,13 +119,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     // Phone widths only: the rows switch to their mobile layout from Md down, but the day net is cut short only on Xs/Sm.
     private bool _isCompact;
 
-    // Row enrichment loaded after a page paints: bond definitions (shared across pages) and investment
-    // valuations. A reset bumps the generation so replies for the previous selection are dropped.
-    private BondDetailsRequestLoader? _bondDetailsLoader;
-    private readonly Dictionary<int, BondDetails> _bondDetails = [];
-    private readonly Dictionary<long, InvestmentTransactionValuationDto> _valuations = [];
-    private CancellationTokenSource _enrichmentCts = new();
-    private int _enrichmentGeneration;
+    private TransactionRowEnrichment _enrichment = default!;
 
     private InvestmentTransactionDto? _editingInvestment;
     private bool _investmentFormVisible;
@@ -177,6 +169,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     [Inject] public required ISnackbar Snackbar { get; set; }
     [Inject] public required NavigationManager Navigation { get; set; }
     [Inject] public required IBrowserViewportService BrowserViewportService { get; set; }
+
+    protected override void OnInitialized() =>
+        _enrichment = new(BondDetailsHttpClient, InvestmentValuationHttpClient, SettingsService, Logger);
 
     protected override async Task OnInitializedAsync()
     {
@@ -247,8 +242,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         TransactionDataSynchronizationService.TransactionsChanged -= OnTransactionsChanged;
         _loadCts?.Cancel();
         _loadCts?.Dispose();
-        _enrichmentCts.Cancel();
-        _enrichmentCts.Dispose();
+        _enrichment.Dispose();
         try
         {
             await BrowserViewportService.UnsubscribeAsync(_viewportSubscriptionId);
@@ -422,7 +416,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         if (_disposed) return;
         var (cts, version) = BeginLoad();
 
-        CancelEnrichment();
+        _enrichment.Cancel();
         if (!keepRows) ClearRows();
         _isStale = _entries.Count > 0;
         _ownerHasNoTransactions = false;
@@ -459,14 +453,14 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
                 onSnapshotPainted: model =>
                 {
                     painted = true;
-                    ResetEnrichment();
+                    _enrichment.Reset();
                     return ShowFirstPage(model, latestOlderEntryDate: null);
                 },
                 onRefreshed: model =>
                 {
                     // A changed page replaces the painted one, so the painted rows' enrichment still in flight must not
                     // land on top of the fresh rows' (the same purchase can be on both pages).
-                    ResetEnrichment();
+                    _enrichment.Reset();
                     return ShowFirstPage(model, latestOlderEntryDate);
                 });
             if (_disposed || !_loadGate.IsCurrent(version)) return;
@@ -495,7 +489,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private void ClearRows()
     {
-        _valuations.Clear();
+        _enrichment.Reset();
         _entries = [];
         _dayGroups = [];
         _nextCursor = null;
@@ -553,7 +547,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _entries = [.. page.Items];
         _nextCursor = page.NextCursor;
         _missingRowCount = 0;
-        _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
+        _dayGroups = TransactionDayGroup.Build(_entries, lastDayMayContinue: _nextCursor is not null);
         _ownerHasNoTransactions = model.OwnerHasNoTransactions;
         _latestOlderEntryDate = latestOlderEntryDate;
         _listedKinds = _filter.Kinds;
@@ -583,7 +577,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
             _entries = [.. _entries, .. page.Items];
             _nextCursor = page.NextCursor;
             _missingRowCount = Math.Max(0, NextRowCount - page.Items.Count);
-            _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
+            _dayGroups = TransactionDayGroup.Build(_entries, lastDayMayContinue: _nextCursor is not null);
             _ = EnrichAsync(page.Items);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -634,102 +628,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         }
     }
 
-    // The feed is newest first, so only the oldest loaded day can continue on the next page; while a next cursor
-    // exists that day is marked partial and its header net reads as a running sum, not the day's total.
-    internal static List<DayGroup> BuildDayGroups(IEnumerable<TransactionHistoryItem> entries, bool lastDayMayContinue)
-    {
-        List<DayGroup> groups =
-        [
-            .. entries.GroupBy(entry => entry.Date.Date).Select(day => new DayGroup(day.Key, [.. day], IsPartial: false))
-        ];
-        if (lastDayMayContinue && groups.Count > 0)
-            groups[^1] = groups[^1] with { IsPartial = true };
-        return groups;
-    }
-
-    private void ResetEnrichment()
-    {
-        CancelEnrichment();
-        _valuations.Clear();
-    }
-
-    // Stops loads still in flight but keeps what the rows on screen already show.
-    private void CancelEnrichment()
-    {
-        _enrichmentGeneration++;
-        _enrichmentCts.Cancel();
-        _enrichmentCts.Dispose();
-        _enrichmentCts = new CancellationTokenSource();
-    }
-
-    // Loads what the rows need beyond the feed, after the page has painted: bond definitions for the bond
-    // valuation details and the valuations of the page's purchases (the only trades the
-    // row values). Failures leave the rows on their fallbacks, exactly as on the account pages.
     private async Task EnrichAsync(IReadOnlyList<TransactionHistoryItem> items)
     {
-        var generation = _enrichmentGeneration;
-        var token = _enrichmentCts.Token;
-
-        var bondDetailsIds = items.OfType<BondTransactionHistoryItem>().Select(item => item.Entry.BondDetailsId)
-            .Distinct().Where(id => !_bondDetails.ContainsKey(id)).ToList();
-        // Trades are valued as the owner's pooled holdings, so a purchase counts whether or not it is linked to an account.
-        var buyIds = items.OfType<InvestmentTransactionHistoryItem>()
-            .Where(item => item.Transaction.Type == InvestmentTransactionTypeDto.Buy)
-            .Select(item => item.Transaction.Id)
-            .ToList();
-        if (bondDetailsIds.Count == 0 && buyIds.Count == 0) return;
-
-        var bondTask = LoadBondDetailsAsync(bondDetailsIds);
-        var valuationTask = LoadValuationsAsync(buyIds, token);
-        await Task.WhenAll(bondTask, valuationTask);
-
-        if (_disposed) return;
-        foreach (var details in bondTask.Result)
-            _bondDetails[details.Id] = details;
-        if (generation == _enrichmentGeneration)
-            foreach (var valuation in valuationTask.Result)
-                _valuations[valuation.TransactionId] = valuation;
-        StateHasChanged();
-    }
-
-    // Each definition loads on its own, so one failed lookup leaves the other bond rows' details intact.
-    private async Task<List<BondDetails>> LoadBondDetailsAsync(IReadOnlyCollection<int> ids)
-    {
-        if (ids.Count == 0) return [];
-        var loader = _bondDetailsLoader ??= new(id => BondDetailsHttpClient.GetById(id));
-        var details = await Task.WhenAll(ids.Select(async id =>
-        {
-            try
-            {
-                return await loader.LoadAsync(id);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(ex, "Failed to load bond details {BondDetailsId} for the transactions page.", id);
-                return null;
-            }
-        }));
-        return [.. details.OfType<BondDetails>()];
-    }
-
-    private async Task<List<InvestmentTransactionValuationDto>> LoadValuationsAsync(
-        IReadOnlyCollection<long> buyIds, CancellationToken cancellationToken)
-    {
-        if (buyIds.Count == 0) return [];
-        try
-        {
-            var currency = await SettingsService.GetCurrencyAsync();
-            return [.. await InvestmentValuationHttpClient.GetTransactionValuationsAsync(currency.Id, buyIds, cancellationToken)];
-        }
-        catch (OperationCanceledException)
-        {
-            return [];
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Failed to load transaction valuations for the transactions page.");
-            return [];
-        }
+        if (await _enrichment.LoadAsync(items) && !_disposed) StateHasChanged();
     }
 
     // Opens on the single kind the list is filtered to, else on cash.
@@ -863,8 +764,6 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
             Snackbar.Add("Could not remove the dividend.", Severity.Error);
         }
     }
-
-    internal sealed record DayGroup(DateTime Day, IReadOnlyList<TransactionHistoryItem> Items, bool IsPartial);
 
     private sealed record FreshFirstPage(TransactionsFirstPageModel Model, DateTime? LatestOlderEntryDate);
 }

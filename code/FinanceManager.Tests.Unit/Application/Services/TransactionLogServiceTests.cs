@@ -55,63 +55,30 @@ public class TransactionLogServiceTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Service.HasAny(0, TestContext.Current.CancellationToken));
 
     [Fact]
-    public async Task CompactFeedReadsSequentiallyAndReturnsSignedAmountsWithFallbackDescriptions()
+    public async Task Latest_ReadsEveryStreamSequentially_UnfilteredAndOpenToFutureDates()
     {
         var ct = TestContext.Current.CancellationToken;
         var sequence = new MockSequence();
-        // The summary captions a cash entry with its first label, so only the cash stream loads details.
-        _cash.InSequence(sequence).Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Take == 4 && q.IncludeDetails), ct))
-            .ReturnsAsync([new(1, _day, -11m, "", 0, "PLN", "Bakery", [new FinancialLabel { Name = "Groceries" }, new FinancialLabel { Name = "Other" }])]);
-        _bonds.InSequence(sequence).Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Take == 4 && !q.IncludeDetails), ct))
+        var future = DateTime.UtcNow.Date.AddYears(1);
+        // No bounds in effect and no filters: future-dated entries lead the list.
+        var open = new OwnerHistoryQuery(DateTime.MinValue, DateTime.MaxValue, 5);
+        _cash.InSequence(sequence).Setup(r => r.GetHistory(_guestId, open, ct))
+            .ReturnsAsync([new(9, future, -11m, "", 0, "PLN", "Bakery", []), new(1, _day, -11m, "", 0, "PLN", "Bakery", [])]);
+        _bonds.InSequence(sequence).Setup(r => r.GetHistory(_guestId, open, ct))
             .ReturnsAsync([new(1, _day, 2m, "", 1, "PLN", "Treasury", [])]);
-        _trades.InSequence(sequence).Setup(r => r.GetHistoryByUser(_guestId, It.Is<OwnerHistoryQuery>(q => q.Take == 4 && !q.IncludeDetails), ct))
-            .ReturnsAsync([new InvestmentTransaction(1) { Type = InvestmentTransactionType.Sell, Quantity = 3, UnitPrice = 5,
-                Currency = "GBX", PostingDate = _day, AssetListing = new() { Ticker = "ABC" } }]);
-        _dividends.InSequence(sequence).Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Take == 4 && !q.IncludeDetails), ct))
+        _trades.InSequence(sequence).Setup(r => r.GetHistoryByUser(_guestId, open, ct))
+            .ReturnsAsync([new InvestmentTransaction(1) { PostingDate = _day }]);
+        _dividends.InSequence(sequence).Setup(r => r.GetHistory(_guestId, open, ct))
             .ReturnsAsync([new DividendPaymentDto(1, 8, "Fund", "DIV", DateOnly.FromDateTime(_day), 4.5m, "USD", null)]);
-        var rows = await Service.GetLastTransactions(_guestId, 4, ct);
-        Assert.Equal([
-            new(TransactionKind.Cash, 1, _day, -11, "Bakery", "PLN", "Groceries"),
-            new(TransactionKind.Bond, 1, _day, 2, "Treasury", "units", "Treasury"),
-            new(TransactionKind.Investment, 1, _day, -15, "Sell 3 ABC", "GBX", "ABC"),
-            new(TransactionKind.Dividend, 1, _day, 4.5m, "Dividend DIV", "USD", "Fund")], rows);
-    }
 
-    [Theory]
-    [InlineData("World Fund", "World Fund")]
-    [InlineData(" ", "DIV")]
-    public async Task DividendSummary_CaptionsTheHoldingName_FallingBackToTheTicker(string holdingName, string expected)
-    {
-        var ct = TestContext.Current.CancellationToken;
-        _dividends.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct))
-            .ReturnsAsync([new DividendPaymentDto(1, 8, holdingName, "DIV", DateOnly.FromDateTime(_day), 1m, "USD", null)]);
-        _cash.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
-        _bonds.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
-        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
+        var page = await Service.GetItemsPage(_guestId, TransactionLogQuery.Latest(4), ct);
 
-        var page = await Service.GetItemsPage(_guestId, new(_day, _day.AddDays(1), Kinds: [TransactionKind.Dividend]), ct);
-        var summary = await Service.GetLastTransactions(_guestId, 1, ct);
-
-        Assert.IsType<DividendTransactionLogItem>(Assert.Single(page.Items));
-        Assert.Equal(("Dividend DIV", expected), (Assert.Single(summary).Description, summary[0].Subtitle));
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData(null)]
-    public async Task BondWithoutDescriptionOrUsableName_FallsBackToBond(string? bondName)
-    {
-        var ct = TestContext.Current.CancellationToken;
-        _cash.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
-        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
-        _dividends.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([]);
-        _bonds.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct))
-            .ReturnsAsync([new(1, _day, 2m, " ", 1, "PLN", bondName, [])]);
-
-        var row = Assert.Single(await Service.GetLastTransactions(_guestId, 1, ct));
-
-        Assert.Equal("Bond", row.Description);
+        Assert.Collection(page.Items,
+            item => Assert.Equal(9, Assert.IsType<CurrencyTransactionLogItem>(item).Entry.EntryId),
+            item => Assert.Equal(1, Assert.IsType<CurrencyTransactionLogItem>(item).Entry.EntryId),
+            item => Assert.IsType<BondTransactionLogItem>(item),
+            item => Assert.IsType<InvestmentTransactionLogItem>(item));
+        Assert.Equal(new(_day, TransactionKind.Investment, 1), page.NextCursor);
     }
 
     [Fact]
@@ -173,20 +140,6 @@ public class TransactionLogServiceTests
         _cash.VerifyAll();
         _bonds.VerifyAll();
         _trades.VerifyAll();
-        _dividends.VerifyAll();
-    }
-
-    [Fact]
-    public async Task CompactFeed_ReadsBothDirections()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        _cash.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == null), ct)).ReturnsAsync([]);
-        _bonds.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == null), ct)).ReturnsAsync([]);
-        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == null), ct)).ReturnsAsync([]);
-        _dividends.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Direction == null), ct)).ReturnsAsync([]);
-
-        Assert.Empty(await Service.GetLastTransactions(_guestId, 5, ct));
-        _cash.VerifyAll();
         _dividends.VerifyAll();
     }
 
@@ -302,18 +255,6 @@ public class TransactionLogServiceTests
         _bonds.VerifyAll();
         _trades.VerifyAll();
         _dividends.VerifyAll();
-    }
-
-    [Fact]
-    public async Task CompactFeedPassesNoLabelFilter()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        _cash.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == null), ct)).ReturnsAsync([]);
-        _bonds.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == null), ct)).ReturnsAsync([]);
-        _trades.Setup(r => r.GetHistoryByUser(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == null), ct)).ReturnsAsync([]);
-        _dividends.Setup(r => r.GetHistory(_guestId, It.Is<OwnerHistoryQuery>(q => q.Labels == null), ct)).ReturnsAsync([]);
-
-        Assert.Empty(await Service.GetLastTransactions(_guestId, 5, ct));
     }
 
     [Theory]
@@ -433,7 +374,6 @@ public class TransactionLogServiceTests
     public async Task InvalidLimitsRejected(int count)
     {
         var ct = TestContext.Current.CancellationToken;
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Service.GetLastTransactions(_guestId, count, ct));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Service.GetItemsPage(_guestId, new(_day, _day, count), ct));
     }
 

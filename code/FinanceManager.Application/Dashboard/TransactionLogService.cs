@@ -22,14 +22,6 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
             || await dividends.HasPayments(userId, cancellationToken);
     }
 
-    public async Task<List<TransactionLogEntryDto>> GetLastTransactions(int userId, int count, CancellationToken cancellationToken = default)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, 100);
-        var rows = await Read(userId, null, count, cancellationToken);
-        return [.. rows.Take(count).Select(row => row.Summary)];
-    }
-
     public async Task<TransactionLogItemsPage> GetItemsPage(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(query.PageSize, 1);
@@ -49,7 +41,7 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         TransactionLogCursor? next = null;
         if (rows.Count > page.Count)
         {
-            var last = page[^1].Summary;
+            var last = page[^1];
             next = new(last.Date, last.Kind, last.EntryId);
         }
         List<TransactionLogItem> items = [.. page.Select(row => row.Item)];
@@ -133,58 +125,49 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
     }
 
-    private async Task<List<LogRow>> Read(int userId, TransactionLogQuery? query, int take, CancellationToken token)
+    private async Task<List<LogRow>> Read(int userId, TransactionLogQuery query, int take, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         token.ThrowIfCancellationRequested();
-        var probe = BuildHistoryQuery(query, take, TransactionKind.Cash, includeDetails: false);
+        var probe = BuildHistoryQuery(query, take, TransactionKind.Cash);
         if (probe.End < probe.Start) return [];
-        // The dashboard summary needs a cash entry's first label as its caption; only the full list loads the heavier investment details.
-        OwnerHistoryQuery History(TransactionKind kind) => BuildHistoryQuery(query, take, kind, includeDetails: query is not null || kind == TransactionKind.Cash);
+        OwnerHistoryQuery History(TransactionKind kind) => BuildHistoryQuery(query, take, kind, includeDetails: true);
 
         // The streams share a scoped DbContext and must finish buffering one at a time.
         List<LogRow> rows = [];
         if (IncludesKind(query, TransactionKind.Cash))
             foreach (var e in await cash.GetHistory(userId, History(TransactionKind.Cash), token))
-                rows.Add(new(new(TransactionKind.Cash, e.EntryId, e.PostingDate, e.ValueChange,
-                    string.IsNullOrWhiteSpace(e.Description) ? e.ContractorDetails ?? string.Empty : e.Description, e.Currency,
-                    e.Labels.FirstOrDefault()?.Name),
-                    new CurrencyTransactionLogItem(e)));
+                rows.Add(new(TransactionKind.Cash, e.EntryId, e.PostingDate, new CurrencyTransactionLogItem(e)));
         if (IncludesKind(query, TransactionKind.Bond))
             foreach (var e in await bonds.GetHistory(userId, History(TransactionKind.Bond), token))
-                rows.Add(new(new(TransactionKind.Bond, e.EntryId, e.PostingDate, e.ValueChange,
-                    string.IsNullOrWhiteSpace(e.Description) ? (string.IsNullOrWhiteSpace(e.BondName) ? "Bond" : e.BondName) : e.Description, "units", e.BondName),
-                    new BondTransactionLogItem(e)));
+                rows.Add(new(TransactionKind.Bond, e.EntryId, e.PostingDate, new BondTransactionLogItem(e)));
         if (IncludesKind(query, TransactionKind.Investment))
             foreach (var t in await investments.GetHistoryByUser(userId, History(TransactionKind.Investment), token))
-                rows.Add(new(new(TransactionKind.Investment, t.EntryId, t.PostingDate, t.SignedQuantity * t.UnitPrice,
-                    $"{t.Type} {t.Quantity:0.####} {t.AssetListing?.Ticker}".TrimEnd(), t.Currency, t.AssetListing?.Ticker), new InvestmentTransactionLogItem(t)));
+                rows.Add(new(TransactionKind.Investment, t.EntryId, t.PostingDate, new InvestmentTransactionLogItem(t)));
         if (IncludesKind(query, TransactionKind.Dividend))
             foreach (var p in await dividends.GetHistory(userId, History(TransactionKind.Dividend), token))
-                rows.Add(new(new(TransactionKind.Dividend, p.Id, p.PaymentDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), p.Amount,
-                    $"Dividend {p.Ticker}", p.Currency, string.IsNullOrWhiteSpace(p.HoldingName) ? p.Ticker : p.HoldingName),
-                    new DividendTransactionLogItem(p)));
+                rows.Add(new(TransactionKind.Dividend, p.Id, p.PaymentDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), new DividendTransactionLogItem(p)));
 
-        return [.. rows.OrderByDescending(r => r.Summary.Date).ThenByDescending(r => r.Summary.EntryId).ThenBy(r => r.Summary.Kind)];
+        return [.. rows.OrderByDescending(r => r.Date).ThenByDescending(r => r.EntryId).ThenBy(r => r.Kind)];
     }
 
-    internal static bool IncludesKind(TransactionLogQuery? query, TransactionKind kind) =>
-        query?.Kinds is not { Count: > 0 } kinds || kinds.Contains(kind);
+    internal static bool IncludesKind(TransactionLogQuery query, TransactionKind kind) =>
+        query.Kinds is not { Count: > 0 } kinds || kinds.Contains(kind);
 
     // Shared filter projection so GetItemsPage (Read), GetRangeChange and the Top movers always forward the exact same filters to every reader.
-    internal static OwnerHistoryQuery BuildHistoryQuery(TransactionLogQuery? query, int take = 0,
+    internal static OwnerHistoryQuery BuildHistoryQuery(TransactionLogQuery query, int take = 0,
         TransactionKind? kindForCursor = null, bool includeDetails = false)
     {
-        var start = query is not null ? TransactionLogQuery.AsUtc(query.Start) : (DateTime?)null;
-        var end = query is not null ? TransactionLogQuery.AsUtc(query.End) : (DateTime?)null;
+        var start = TransactionLogQuery.AsUtc(query.Start);
+        var end = TransactionLogQuery.AsUtc(query.End);
         OwnerHistoryBoundary? boundary = null;
-        if (query?.Cursor is TransactionLogCursor cursor && kindForCursor is TransactionKind kind)
+        if (query.Cursor is TransactionLogCursor cursor && kindForCursor is TransactionKind kind)
         {
             var cursorDate = TransactionLogQuery.AsUtc(cursor.Date);
             if (cursorDate < end) end = cursorDate;
             boundary = new(cursorDate, cursor.EntryId, kind > cursor.Kind);
         }
-        return new(start, end, take, boundary, query?.Currencies, query?.Search, includeDetails, query?.Direction, query?.Labels);
+        return new(start, end, take, boundary, query.Currencies, query.Search, includeDetails, query.Direction, query.Labels);
     }
 
     // Each cash row carries its currency's pooled balance after it and each bond row its definition's pooled units, read for the returned
@@ -204,5 +187,5 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         })];
     }
 
-    private sealed record LogRow(TransactionLogEntryDto Summary, TransactionLogItem Item);
+    private sealed record LogRow(TransactionKind Kind, long EntryId, DateTime Date, TransactionLogItem Item);
 }

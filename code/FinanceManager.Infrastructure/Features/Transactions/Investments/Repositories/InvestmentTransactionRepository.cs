@@ -80,19 +80,9 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
     {
         if (query.Take <= 0) return [];
         var page = HistoryTrades(userId, query).OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.EntryId).Take(query.Take);
-        if (query.IncludeDetails)
-            return await page.AsSplitQuery().Include(x => x.Labels).ThenInclude(l => l.Classifications)
-                .Include(x => x.AssetListing).ThenInclude(l => l.Asset)
-                .Include(x => x.AssetListing).ThenInclude(l => l.MarketDataSymbols).ToListAsync(ct);
-        return await page.Select(x => new InvestmentTransaction(x.EntryId)
-        {
-            PostingDate = x.PostingDate,
-            Type = x.Type,
-            Quantity = x.Quantity,
-            UnitPrice = x.UnitPrice,
-            Currency = x.Currency,
-            AssetListing = new() { Ticker = x.AssetListing.Ticker }
-        }).ToListAsync(ct);
+        return await page.AsSplitQuery().Include(x => x.Labels).ThenInclude(l => l.Classifications)
+            .Include(x => x.AssetListing).ThenInclude(l => l.Asset)
+            .Include(x => x.AssetListing).ThenInclude(l => l.MarketDataSymbols).ToListAsync(ct);
     }
 
     public async Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotalsByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default)

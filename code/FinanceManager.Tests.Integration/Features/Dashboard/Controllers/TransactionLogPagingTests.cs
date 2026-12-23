@@ -58,18 +58,33 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
         var ct = TestContext.Current.CancellationToken;
         var day = await SeedHistoryAsync(ct);
         var client = new TransactionLogHttpClient(Client);
-        var expected = (await client.GetLastTransactions(641, 100)).Where(e => e.Date >= day).ToList();
-        Assert.Equal(7, expected.Count);
-        var query = new TransactionLogQuery(DateTime.SpecifyKind(day, DateTimeKind.Unspecified), day.AddDays(1), pageSize);
-        Assert.Equal(3, expected[0].EntryId);
-        Assert.All(expected.Where(e => e.Kind == TransactionKind.Bond), e => Assert.Equal("units", e.CurrencyOrUnit));
-        Assert.All(expected.Where(e => e.Kind == TransactionKind.Investment), e => Assert.Equal(("GBX", 2m), (e.CurrencyOrUnit, e.ValueChange)));
+        List<TransactionHistoryItem> walked = [];
+        TransactionLogCursor? cursor = null;
+        for (var i = 0; ; i++)
+        {
+            Assert.True(i < 10, "Cursor did not advance.");
+            var page = await client.GetItemsPage(641, TransactionLogQuery.Latest(pageSize) with { Cursor = cursor }, ct);
+            walked.AddRange(page.Items);
+            if ((cursor = page.NextCursor) is null)
+                break;
+        }
+
+        // The whole history, down to the entry two days earlier.
+        Assert.Equal([.. _seededDay, (TransactionKind.Cash, 4L)], walked.Select(item => (item.Kind, item.EntryId)));
+        Assert.All(walked.OfType<InvestmentTransactionHistoryItem>(), item => Assert.Equal(("GBX", 1m, 2m), (item.Transaction.Currency, item.Transaction.Quantity, item.Transaction.UnitPrice)));
         var intraday = await client.GetItemsPage(641, new(day.AddHours(1), day.AddDays(1)), ct);
         Assert.Equal(3, Assert.Single(intraday.Items).EntryId);
         var empty = await client.GetItemsPage(641, new(day.AddYears(1), day.AddYears(2)), ct);
         Assert.Empty(empty.Items);
         Assert.Null(empty.NextCursor);
     }
+
+    // Owner 641's entries of the seeded day in feed order: newest first, then by entry ID, then cash, bond, investment.
+    private static readonly (TransactionKind Kind, long EntryId)[] _seededDay =
+    [
+        (TransactionKind.Cash, 3), (TransactionKind.Cash, 2), (TransactionKind.Bond, 2), (TransactionKind.Investment, 2),
+        (TransactionKind.Cash, 1), (TransactionKind.Bond, 1), (TransactionKind.Investment, 1)
+    ];
 
     // Owner 641 has cash in two currencies, bond units and trades. User 999 has entries of every kind
     // on the same day, which must never show up.
@@ -293,7 +308,6 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
         var client = new TransactionLogHttpClient(Client);
         var query = new TransactionLogQuery(day, day.AddDays(1), pageSize);
 
-        var expected = (await client.GetLastTransactions(641, 100)).Where(e => e.Date >= day).Select(e => (e.Kind, e.EntryId)).ToList();
         List<TransactionHistoryItem> actual = [];
         TransactionLogCursor? cursor = null;
         for (var i = 0; ; i++)
@@ -305,8 +319,7 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
                 break;
         }
 
-        Assert.Equal(7, expected.Count);
-        Assert.Equal(expected, actual.Select(item => (item.Kind, item.EntryId)));
+        Assert.Equal(_seededDay, actual.Select(item => (item.Kind, item.EntryId)));
         var savings = Assert.IsType<CurrencyTransactionHistoryItem>(actual.Single(item => item.Kind == TransactionKind.Cash && item.EntryId == 2));
         Assert.Equal(("USD", 1, "Long term"),
             (savings.Currency, savings.Entry.CurrencyId, savings.Entry.Labels.Single().Name));
@@ -549,9 +562,28 @@ public class TransactionLogPagingTests(OptionsProvider optionsProvider) : Contro
         var payout = Assert.IsType<DividendTransactionHistoryItem>(walked.Single(item => item.Kind == TransactionKind.Dividend && item.EntryId == 2));
         Assert.Equal(new DividendPaymentDto(2, 1, "Asset", "HIST", DateOnly.FromDateTime(day), 2.25m, "PLN", "Quarterly payout"), payout.Payment);
         Assert.Equal(day, payout.Date);
-        // The compact dashboard list reads the same merge.
-        var summary = (await client.GetLastTransactions(641, 100)).Where(e => e.Date >= day).Select(e => (e.Kind, e.EntryId));
-        Assert.Equal(walked.Select(item => (item.Kind, item.EntryId)), summary);
+        // The dashboard card's open range reads the same merge.
+        var latest = await client.GetItemsPage(641, TransactionLogQuery.Latest(9), ct);
+        Assert.Equal(walked.Select(item => (item.Kind, item.EntryId)), latest.Items.Select(item => (item.Kind, item.EntryId)));
+    }
+
+    [Fact]
+    public async Task Latest_StartsWithFutureDatedEntries_AndKeepsTheirRunningBalance()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedHistoryAsync(ct);
+        var db = _database!.Context;
+        var future = DateTime.UtcNow.Date.AddYears(2);
+        db.CurrencyEntries.Add(new CashEntry(500, future, 10) { UserId = 641, CurrencyId = 0 });
+        db.InvestmentTransactions.Add(new InvestmentTransaction { EntryId = 500, UserId = 641, AssetListingId = 1, TradeDate = DateOnly.FromDateTime(future).AddDays(1), Type = InvestmentTransactionType.Buy, Quantity = 1, UnitPrice = 2, Currency = "GBX" });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+
+        var latest = await new TransactionLogHttpClient(Client).GetItemsPage(641, TransactionLogQuery.Latest(3), ct);
+
+        Assert.Equal([(TransactionKind.Investment, 500L), (TransactionKind.Cash, 500L), (TransactionKind.Cash, 3L)], latest.Items.Select(item => (item.Kind, item.EntryId)));
+        Assert.Equal([18m, 8m], latest.Items.OfType<CurrencyTransactionHistoryItem>().Select(item => item.BalanceAfter));
+        Assert.NotNull(latest.NextCursor);
     }
 
     [Theory]
