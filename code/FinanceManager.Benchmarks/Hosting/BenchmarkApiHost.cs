@@ -17,7 +17,8 @@ namespace FinanceManager.Benchmarks.Hosting;
 
 /// <summary>
 /// Boots the real API — the full middleware pipeline, MVC, auth, application services, repositories and
-/// EF Core — against a local SQLite file, with everything that would add non-deterministic cost removed.
+/// EF Core — against a local SQLite file, or against PostgreSQL through the production registration, with
+/// everything that would add non-deterministic cost removed.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -36,6 +37,8 @@ namespace FinanceManager.Benchmarks.Hosting;
 public sealed class BenchmarkApiHost : WebApplicationFactory<ApiEntryPoint>
 {
     private readonly string _connectionString;
+    private readonly bool _usePostgres;
+    private readonly Action<IServiceCollection>? _configureServices;
 
     static BenchmarkApiHost() =>
         // Each host loads appsettings*.json with reloadOnChange, and every watcher costs an inotify
@@ -43,7 +46,15 @@ public sealed class BenchmarkApiHost : WebApplicationFactory<ApiEntryPoint>
         // buy nothing here and the sandbox limit is easy to reach.
         Environment.SetEnvironmentVariable("DOTNET_hostBuilder__reloadConfigOnChange", "false");
 
-    public BenchmarkApiHost(string connectionString) => _connectionString = connectionString;
+    /// <param name="connectionString">Database the host talks to.</param>
+    /// <param name="usePostgres">Uses the production PostgreSQL registration instead of SQLite.</param>
+    /// <param name="configureServices">Last-word service overrides, for swapping in the implementation to compare against.</param>
+    public BenchmarkApiHost(string connectionString, bool usePostgres = false, Action<IServiceCollection>? configureServices = null)
+    {
+        _connectionString = connectionString;
+        _usePostgres = usePostgres;
+        _configureServices = configureServices;
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -74,12 +85,18 @@ public sealed class BenchmarkApiHost : WebApplicationFactory<ApiEntryPoint>
 
         // Takes the simple AddDbContext branch in AddDatabase rather than the pooled relational one,
         // which gives ConfigureServices a single options descriptor to replace with SQLite below.
-        builder.UseSetting("UseInMemoryDatabase", "true");
+        builder.UseSetting("UseInMemoryDatabase", _usePostgres ? "false" : "true");
+        if (_usePostgres)
+        {
+            builder.UseSetting("ConnectionStrings:FinanceManagerDb", _connectionString);
+            // Same as appsettings.Production.json, because it decides whether the DbContext is pooled.
+            builder.UseSetting("EnableGuestSessionSandbox", "true");
+        }
 
         builder.ConfigureServices(services =>
         {
             RemoveApplicationBackgroundServices(services);
-            UseSqliteDatabase(services);
+            if (!_usePostgres) UseSqliteDatabase(services);
             UseOfflineExternalProviders(services);
 
             if (BenchmarkOptions.ColdCache)
@@ -97,6 +114,8 @@ public sealed class BenchmarkApiHost : WebApplicationFactory<ApiEntryPoint>
                 logging.AddSimpleConsole();
                 logging.SetMinimumLevel(BenchmarkOptions.LogLevel);
             });
+
+            _configureServices?.Invoke(services);
         });
     }
 

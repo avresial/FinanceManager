@@ -1,0 +1,52 @@
+Exploratory run, repeated below because other work on the machine made it noisy
+| Entries | Changed | Runs | Before median (min–max) | After median (min–max) | Before memory | After memory | Before commands | After commands | Speed-up | Slowest after vs fastest before |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 500 | 230 | 9 | 899 ms (518–1,701) | 83 ms (45–220) | 53.6 MB | 10.0 MB | 710 | 29 | 10.8x | 2.4x |
+| 3,000 | 1,443 | 9 | 5,341 ms (4,013–12,020) | 224 ms (201–750) | 1,406.3 MB | 56.7 MB | 4,386 | 102 | 23.8x | 5.4x |
+| 10,000 | 5,000 | 5 | 24,088 ms (23,854–24,515) | 790 ms (716–837) | 15,931.1 MB | 191.7 MB | 15,162 | 312 | 30.5x | 28.5x |
+
+Reported run
+load averages: 4.76 9.63 12.20
+PostgreSQL 17.10 (Debian 17.10-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit, 10 logical CPUs, .NET 11.0.0
+| Entries | Changed | Runs | Before median (min–max) | After median (min–max) | Before memory | After memory | Before commands | After commands | Speed-up | Speed-up per pair (min–max) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 250 | 113 | 15 | 418 ms (275–496) | 50 ms (31–73) | 18.7 MB | 5.3 MB | 356 | 23 | 8.4x | 6.0x–9.3x |
+| 500 | 230 | 15 | 464 ms (451–529) | 43 ms (42–51) | 51.3 MB | 9.9 MB | 710 | 29 | 10.7x | 9.1x–12.0x |
+| 3,000 | 1,443 | 9 | 3,924 ms (3,873–4,057) | 202 ms (197–210) | 1,365.8 MB | 56.6 MB | 4,386 | 102 | 19.4x | 18.8x–20.0x |
+| 10,000 | 5,000 | 5 | 23,407 ms (23,269–30,980) | 814 ms (742–833) | 15,451.3 MB | 191.4 MB | 15,162 | 312 | 28.8x | 28.6x–41.7x |
+
+load averages: 13.55 8.50 10.70
+
+Share of changed entries (--shares)
+PostgreSQL 17.10 (Debian 17.10-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit, 10 logical CPUs, .NET 11.0.0
+| Entries | Changed | Runs | Before median (min–max) | After median (min–max) | Before memory | After memory | Before commands | After commands | Speed-up | Speed-up per pair (min–max) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3,000 | 0 | 9 | 85 ms (80–121) | 85 ms (77–105) | 11.0 MB | 11.0 MB | 48 | 48 | 1.0x | 0.9x–1.1x |
+| 3,000 | 134 | 9 | 575 ms (395–783) | 123 ms (108–181) | 33.6 MB | 16.9 MB | 458 | 101 | 4.7x | 3.2x–7.2x |
+| 3,000 | 684 | 5 | 1,874 ms (1,809–4,776) | 153 ms (152–204) | 343.4 MB | 33.9 MB | 2,108 | 101 | 12.3x | 11.9x–23.4x |
+| 3,000 | 3,000 | 5 | 19,140 ms (11,722–32,952) | 388 ms (317–831) | 5,644.0 MB | 101.9 MB | 9,057 | 102 | 49.3x | 37.0x–59.5x |
+
+load averages: 21.51 16.45 13.63
+
+Cross-check: both columns are the untouched baseline commit
+PostgreSQL 17.10 (Debian 17.10-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit, 10 logical CPUs, .NET 11.0.0
+| Entries | Changed | Runs | Before median (min–max) | After median (min–max) | Before memory | After memory | Before commands | After commands | Speed-up | Slowest after vs fastest before |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 500 | 230 | 5 | 571 ms (505–1,294) | 560 ms (473–1,021) | 52.5 MB | 52.5 MB | 710 | 710 | 1.0x | 0.5x |
+| 3,000 | 1,443 | 2 | 4,532 ms (4,012–5,051) | 5,003 ms (4,090–5,916) | 1,406.6 MB | 1,406.6 MB | 4,386 | 4,386 | 0.9x | 0.7x |
+load averages: 11.47 14.46 13.06
+
+Repeat of the noisy rows
+load averages: 9.87 14.01 12.92
+PostgreSQL 17.10 (Debian 17.10-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit, 10 logical CPUs, .NET 11.0.0
+| Entries | Changed | Runs | Before median (min–max) | After median (min–max) | Before memory | After memory | Before commands | After commands | Speed-up | Speed-up per pair (min–max) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 250 | 113 | 15 | 429 ms (298–506) | 48 ms (32–72) | 18.7 MB | 5.3 MB | 356 | 23 | 8.9x | 6.3x–10.1x |
+PostgreSQL 17.10 (Debian 17.10-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit, 10 logical CPUs, .NET 11.0.0
+| Entries | Changed | Runs | Before median (min–max) | After median (min–max) | Before memory | After memory | Before commands | After commands | Speed-up | Speed-up per pair (min–max) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3,000 | 0 | 9 | 84 ms (75–109) | 85 ms (77–105) | 11.0 MB | 11.0 MB | 48 | 48 | 1.0x | 0.8x–1.1x |
+| 3,000 | 134 | 9 | 499 ms (341–623) | 120 ms (100–197) | 33.6 MB | 16.9 MB | 458 | 101 | 4.2x | 3.1x–4.2x |
+| 3,000 | 684 | 5 | 2,314 ms (1,599–4,406) | 159 ms (142–485) | 352.8 MB | 33.9 MB | 2,108 | 101 | 14.6x | 4.8x–27.7x |
+| 3,000 | 3,000 | 5 | 24,533 ms (22,143–45,811) | 724 ms (465–887) | 5,817.8 MB | 101.9 MB | 9,057 | 102 | 33.9x | 33.1x–51.7x |
+load averages: 23.13 19.37 15.44

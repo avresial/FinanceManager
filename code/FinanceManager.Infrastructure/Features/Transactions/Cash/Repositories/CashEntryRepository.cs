@@ -1,3 +1,4 @@
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Shared.Repositories;
 using FinanceManager.Infrastructure.Persistence;
@@ -153,6 +154,50 @@ public class CashEntryRepository(AppDbContext context) : ITransactionEntryReposi
         existingEntry.Update(entry);
         await context.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    public async Task<int> UpdateByOwner(int userId, IReadOnlyCollection<CashEntry> entries, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        if (entries.Count == 0) return 0;
+
+        try
+        {
+            return await SaveBatch(userId, entries, cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // An entry deleted between the read and the save fails the whole batch. The second attempt reads the entries again
+            // and so skips it like any other missing entry. Any other cause fails again and reaches the caller.
+            context.ChangeTracker.Clear();
+            return await SaveBatch(userId, entries, cancellationToken);
+        }
+    }
+
+    private async Task<int> SaveBatch(int userId, IReadOnlyCollection<CashEntry> entries, CancellationToken cancellationToken)
+    {
+        var entryIds = entries.Select(entry => entry.EntryId).ToList();
+        var labelIds = entries.SelectMany(entry => entry.Labels).Select(label => label.Id).Distinct().ToList();
+        var storedById = await context.CurrencyEntries
+            .Include(x => x.Labels)
+            .Where(x => x.UserId == userId && entryIds.Contains(x.EntryId))
+            .ToDictionaryAsync(x => x.EntryId, cancellationToken);
+        var labelsById = await context.FinancialLabels
+            .Where(label => labelIds.Contains(label.Id))
+            .ToDictionaryAsync(label => label.Id, cancellationToken);
+
+        foreach (var entry in entries)
+        {
+            if (!storedById.TryGetValue(entry.EntryId, out var stored)) continue;
+            stored.Update(entry);
+            stored.Labels = [.. entry.Labels.Select(label => labelsById.GetValueOrDefault(label.Id)).OfType<FinancialLabel>().Distinct()];
+        }
+
+        // One batched save, so either every entry is updated or none is.
+        await context.SaveChangesAsync(cancellationToken);
+        // Every save scans all tracked entities, so a caller updating page after page must not accumulate them.
+        context.ChangeTracker.Clear();
+        return storedById.Count;
     }
 
     public async Task<int> AddLabels(int userId, IEnumerable<(long entryId, int labelId)> labelAssignments, CancellationToken cancellationToken = default)

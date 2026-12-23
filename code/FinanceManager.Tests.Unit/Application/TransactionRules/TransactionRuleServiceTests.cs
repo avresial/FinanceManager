@@ -346,7 +346,8 @@ public sealed class TransactionRuleServiceTests
         };
         _entries.Setup(x => x.GetByIds(7, It.Is<IReadOnlyCollection<long>>(ids => ids.SequenceEqual(new long[] { 1, 2 })), It.IsAny<CancellationToken>()))
             .ReturnsAsync(entries);
-        _entries.Setup(x => x.UpdateByOwner(7, It.IsAny<CashEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _entries.Setup(x => x.UpdateByOwner(7, It.IsAny<IReadOnlyCollection<CashEntry>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, IReadOnlyCollection<CashEntry> changed, CancellationToken _) => changed.Count);
         _alerts.Setup(x => x.EvaluateAlertsAsync(7, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
@@ -355,7 +356,7 @@ public sealed class TransactionRuleServiceTests
         Assert.Equal(2, result.Examined);
         Assert.Equal(2, result.Updated);
         Assert.All(entries, entry => Assert.Equal("Receipt", entry.Description));
-        _entries.Verify(x => x.UpdateByOwner(7, It.IsAny<CashEntry>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _entries.Verify(x => x.UpdateByOwner(7, It.IsAny<IReadOnlyCollection<CashEntry>>(), It.IsAny<CancellationToken>()), Times.Once);
         _alerts.Verify(x => x.EvaluateAlertsAsync(7, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -374,6 +375,7 @@ public sealed class TransactionRuleServiceTests
         Assert.Equal(201, result.Examined);
         Assert.Equal(0, result.Updated);
         _entries.Verify(x => x.GetByIds(7, It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _entries.Verify(x => x.UpdateByOwner(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<CashEntry>>(), It.IsAny<CancellationToken>()), Times.Never);
         _alerts.Verify(x => x.EvaluateAlertsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
