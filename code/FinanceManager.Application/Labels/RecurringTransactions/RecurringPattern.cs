@@ -15,4 +15,7 @@ internal sealed record RecurringPattern(
 
     /// <summary>How many times the current price was charged.</summary>
     public int CurrentPriceCharges { get; init; }
+
+    /// <summary>True for a yearly series that is known only from charges older than the history every other series is judged on.</summary>
+    public bool UsesOlderHistory { get; init; }
 }
