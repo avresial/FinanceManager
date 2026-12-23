@@ -1,12 +1,6 @@
 using Bunit;
 using FinanceManager.Components;
-using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Layout;
-using FinanceManager.Domain.Identity.Entities;
-using FinanceManager.Domain.Identity.Services;
-using FinanceManager.Tests.Unit.Components.Shared.Services;
-using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using MudBlazor;
 using MudBlazor.Services;
 
@@ -15,62 +9,57 @@ namespace FinanceManager.Tests.Unit.Components.Shared.Layout;
 [Trait("Category", "Unit")]
 public class NavMenuTests
 {
-    private static BunitContext CreateContext(NavMenuTestBackend backend)
+    private static BunitContext CreateContext()
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        context.Services.AddLogging();
+        // No other services: the menu must not depend on data, so no link can appear late.
         context.Services.AddMudServices();
-        var login = new Mock<ILoginService>();
-        login.Setup(service => service.GetLoggedUser()).ReturnsAsync(new UserSession { UserId = 5, UserName = "user", Password = string.Empty, UserRole = UserRole.User });
-        context.Services.AddSingleton(login.Object);
-        context.Services.AddSingleton(new TransactionDataSynchronizationService());
-        context.Services.AddSingleton(backend.CreateService());
         return context;
     }
 
-    [Fact]
-    public async Task TransactionsLink_PointsToTransactionsPage()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Links_AreAllThereFromTheFirstRender_InOrder(bool drawerIsOpen)
     {
-        await using var context = CreateContext(new NavMenuTestBackend());
+        await using var context = CreateContext();
 
-        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, true));
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, drawerIsOpen));
 
-        var link = cut.Find("[data-testid='nav-transactions']");
-        Assert.Equal("Transactions", link.TextContent.Trim());
-        Assert.EndsWith("Transactions", link.GetAttribute("href"));
+        Assert.Equal(
+            [("Dashboard", ""), ("Transactions", "Transactions"), ("Subscriptions", "Subscriptions"), ("Forecast", "CashFlowForecast"),
+             ("Assets", "Assets"), ("Liabilities", "Liabilities"), ("Alerts", "Alerts"), ("Automation", "TransactionRules")],
+            cut.FindAll("a").Select(link => (link.TextContent.Trim(), link.GetAttribute("href") ?? "")));
     }
 
     [Fact]
-    public async Task Menu_HasNoAccountsSection()
+    public async Task Groups_ShowTheirNames_AndDividersWhenCollapsed()
     {
-        await using var context = CreateContext(new NavMenuTestBackend(hasAssets: true, hasLiabilities: true, transactionCount: 1));
+        await using var context = CreateContext();
 
         var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, true));
+        Assert.Equal(["Money", "Wealth", "Tools"], cut.FindAll(".fm-nav-heading").Select(heading => heading.TextContent));
+        Assert.Empty(cut.FindComponents<MudDivider>());
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='nav-assets']")));
-        Assert.Empty(cut.FindAll("[data-testid='nav-add-account']"));
-        Assert.DoesNotContain("Accounts", cut.Markup);
-        Assert.DoesNotContain("AccountDetails", cut.Markup);
-        Assert.DoesNotContain("AddAccount", cut.Markup);
+        cut.Render(parameters => parameters.Add(x => x.DrawerIsOpen, false));
+        Assert.Empty(cut.FindAll(".fm-nav-heading"));
+        Assert.Equal(3, cut.FindComponents<MudDivider>().Count);
+        Assert.Equal(["Money", "Wealth", "Tools"], cut.FindAll("[role='group']").Select(group => group.GetAttribute("aria-label")));
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public async Task AssetsAndLiabilitiesLinks_FollowTheirFlags(bool hasAssets, bool hasLiabilities)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LinkTooltips_OnlyWorkWhenCollapsed(bool drawerIsOpen)
     {
-        await using var context = CreateContext(new NavMenuTestBackend(hasAssets, hasLiabilities, transactionCount: 1));
+        await using var context = CreateContext();
 
-        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, true));
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, drawerIsOpen));
 
-        cut.WaitForAssertion(() =>
-        {
-            Assert.Equal(hasAssets, cut.FindAll("[data-testid='nav-assets']").Count == 1);
-            Assert.Equal(hasLiabilities, cut.FindAll("[data-testid='nav-liabilities']").Count == 1);
-        });
+        var tooltips = cut.FindComponents<MudTooltip>().Select(tooltip => tooltip.Instance).Skip(1).ToList();
+        Assert.Equal(["Dashboard", "Transactions", "Subscriptions", "Forecast", "Assets", "Liabilities", "Alerts", "Automation"], tooltips.Select(tooltip => tooltip.Text));
+        Assert.All(tooltips, tooltip => Assert.Equal(drawerIsOpen, tooltip.Disabled));
     }
 
     [Theory]
@@ -78,7 +67,7 @@ public class NavMenuTests
     [InlineData(false, "FM")]
     public async Task Branding_ExposesVersionOnlyThroughFocusableTooltip(bool drawerIsOpen, string brandText)
     {
-        await using var context = CreateContext(new NavMenuTestBackend());
+        await using var context = CreateContext();
 
         var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, drawerIsOpen));
 
@@ -86,8 +75,7 @@ public class NavMenuTests
         Assert.Equal(brandText, brand.TextContent);
         Assert.Equal($"FinanceManager, version {ApplicationVersion.Version}", brand.GetAttribute("aria-label"));
         Assert.Equal("0", brand.GetAttribute("tabindex"));
-        Assert.Equal($"Version {ApplicationVersion.Version}", cut.FindComponent<MudTooltip>().Instance.Text);
+        Assert.Equal($"Version {ApplicationVersion.Version}", cut.FindComponents<MudTooltip>()[0].Instance.Text);
         Assert.DoesNotContain(ApplicationVersion.Version, brand.TextContent);
-        Assert.Empty(cut.FindAll("[data-testid='app-version']"));
     }
 }

@@ -1,7 +1,7 @@
 /* Sit below the app bar so the first item is never hidden behind it while the page scrolls. */
 .settings-nav {
     position: sticky;
-    top: var(--mud-appbar-height);
+    top: calc(var(--mud-appbar-height) + var(--fm-safe-top));
 }
 
 /* MudBlazor tints a focused item that is not selected. Scroll-spy moves the selection while the

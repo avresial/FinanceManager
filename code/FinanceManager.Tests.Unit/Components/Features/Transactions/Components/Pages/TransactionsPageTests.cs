@@ -2236,26 +2236,6 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task FirstTradeFromAnEmptySession_ShowsAssetsInTheMenu()
-    {
-        using var handler = new PageHandler((_, _) => Respond(Page([], null)));
-        await using var context = CreateContext(handler);
-        var backend = new NavMenuTestBackend();
-        context.Services.AddSingleton(backend.CreateService());
-        var menu = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, true));
-        menu.WaitForAssertion(() => Assert.Contains(backend.Requests, path => path.StartsWith("api/Assets/", StringComparison.Ordinal)));
-        Assert.Empty(menu.FindAll("[data-testid='nav-assets']"));
-        var cut = context.Render<TransactionsPage>();
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
-
-        // The server now holds the first buy; saving it must reach the menu without a reload.
-        backend.HasAssets = true;
-        await cut.InvokeAsync(() => cut.FindComponent<AddTransactionDialog>().Instance.OnSaved.InvokeAsync());
-
-        menu.WaitForAssertion(() => Assert.Single(menu.FindAll("[data-testid='nav-assets']")));
-    }
-
-    [Fact]
     public async Task EmptyList_ForAnOwnerWithNothingRecorded_IsAFirstRunPrompt_NotADateRangeHint()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([], null)), ownerHasTransactions: false);

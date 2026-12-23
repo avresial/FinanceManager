@@ -19,7 +19,7 @@ public class HomeTests
     [Fact]
     public async Task GuestWithTransactions_OpensTheDashboard()
     {
-        var backend = new NavMenuTestBackend(transactionCount: 1);
+        var backend = new TransactionPresenceTestBackend(transactionCount: 1);
         await using var context = CreateContext(backend, userId: -5);
 
         var cut = context.Render<Home>();
@@ -32,7 +32,7 @@ public class HomeTests
     [Fact]
     public async Task UserWithNoTransactions_OpensTheWelcomePage()
     {
-        await using var context = CreateContext(new NavMenuTestBackend(transactionCount: 0), userId: 3);
+        await using var context = CreateContext(new TransactionPresenceTestBackend(transactionCount: 0), userId: 3);
 
         var cut = context.Render<Home>();
 
@@ -40,24 +40,46 @@ public class HomeTests
         Assert.Empty(cut.FindComponents<Stub<DashboardComponent>>());
     }
 
+    // The cached answer paints at once; the refreshed one, here after a deletion on another device, counts from the next visit.
     [Fact]
-    public async Task CachedHasTransactions_OpensTheDashboardWithoutAnyRequest()
+    public async Task CachedHasTransactions_OpensTheDashboard_AndIsRefreshedForTheNextVisit()
     {
-        var backend = new NavMenuTestBackend(transactionCount: 0);
-        CacheSnapshot(backend, new NavMenuCacheSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = true });
+        var backend = new TransactionPresenceTestBackend(transactionCount: 0);
+        CacheSnapshot(backend, new TransactionPresenceSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = true });
         await using var context = CreateContext(backend, userId: 3);
 
         var cut = context.Render<Home>();
 
-        cut.WaitForAssertion(() => Assert.NotNull(cut.FindComponent<Stub<DashboardComponent>>()));
-        Assert.Empty(backend.Requests);
+        cut.WaitForAssertion(() => backend.Storage.Verify(x => x.SetItemAsync("nav-menu-cache-v2:3",
+            It.Is<TransactionPresenceSnapshot>(snapshot => !snapshot.HasTransactions), It.IsAny<CancellationToken>()), Times.Once));
+        Assert.Single(cut.FindComponents<Stub<DashboardComponent>>());
+        Assert.Empty(cut.FindComponents<Stub<WelcomePage>>());
+
+        var nextVisit = context.Render<Home>();
+        nextVisit.WaitForAssertion(() => Assert.Single(nextVisit.FindComponents<Stub<WelcomePage>>()));
+    }
+
+    [Fact]
+    public async Task CachedHasTransactions_KeepsTheDashboardWhenTheRefreshFails()
+    {
+        var backend = new TransactionPresenceTestBackend(failTransactions: true);
+        CacheSnapshot(backend, new TransactionPresenceSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = true });
+        await using var context = CreateContext(backend, userId: 3);
+
+        for (var visit = 1; visit <= 2; visit++)
+        {
+            var cut = context.Render<Home>();
+            cut.WaitForAssertion(() => Assert.Equal(visit, backend.TransactionRequests));
+            Assert.Single(cut.FindComponents<Stub<DashboardComponent>>());
+            Assert.DoesNotContain("Could not load your data", cut.Markup);
+        }
     }
 
     [Fact]
     public async Task CachedNoTransactions_IsCheckedAgain_SoTheFirstAddShowsTheDashboard()
     {
-        var backend = new NavMenuTestBackend(transactionCount: 1);
-        CacheSnapshot(backend, new NavMenuCacheSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = false });
+        var backend = new TransactionPresenceTestBackend(transactionCount: 1);
+        CacheSnapshot(backend, new TransactionPresenceSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = false });
         await using var context = CreateContext(backend, userId: 3);
 
         var cut = context.Render<Home>();
@@ -69,7 +91,7 @@ public class HomeTests
     [Fact]
     public async Task FailedCheck_ShowsARetryAlertThatReloads()
     {
-        var backend = new NavMenuTestBackend(failTransactions: true);
+        var backend = new TransactionPresenceTestBackend(failTransactions: true);
         await using var context = CreateContext(backend, userId: 3);
 
         var cut = context.Render<Home>();
@@ -84,11 +106,11 @@ public class HomeTests
         cut.WaitForAssertion(() => Assert.Equal(2, backend.TransactionRequests));
     }
 
-    private static void CacheSnapshot(NavMenuTestBackend backend, NavMenuCacheSnapshot snapshot) =>
-        backend.Storage.Setup(x => x.GetItemAsync<NavMenuCacheSnapshot>(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<NavMenuCacheSnapshot?>(snapshot));
+    private static void CacheSnapshot(TransactionPresenceTestBackend backend, TransactionPresenceSnapshot snapshot) =>
+        backend.Storage.Setup(x => x.GetItemAsync<TransactionPresenceSnapshot>(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<TransactionPresenceSnapshot?>(snapshot));
 
-    private static BunitContext CreateContext(NavMenuTestBackend backend, int userId)
+    private static BunitContext CreateContext(TransactionPresenceTestBackend backend, int userId)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;

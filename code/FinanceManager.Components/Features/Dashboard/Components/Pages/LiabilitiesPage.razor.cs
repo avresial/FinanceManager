@@ -13,6 +13,7 @@ public partial class LiabilitiesPage : ComponentBase
     ];
     // Cards whose reload for the selected range is in flight; their frames show the refresh indicator.
     private readonly HashSet<string> _refreshingCards = [];
+
     public DateTime StartDate { get; set; }
     public DateTime EndDate { get; set; } = DateTime.UtcNow;
 

@@ -32,7 +32,7 @@ public partial class UserVisibleCopyTests
         ],
         ["Features/Mcp/Components/McpConnectPage.razor"] = ["secure access to your Finance Manager account."],
         ["Features/Administration/Components/AdminDashboard.razor"] = ["All registered user accounts on the platform."],
-        ["Shared/Layout/MainLayout.razor"] = ["aria-label=\"Account\""],
+        ["Shared/Layout/UserMenu.razor"] = ["Account menu"],
         ["Features/Transactions/Cash/Components/Import/ImportCurrencyEntriesComponent.razor"] = ["Counterparty name or account (optional)"],
         ["Features/Transactions/Components/TransactionFormContainer.razor"] = ["fm-account-form"],
     };

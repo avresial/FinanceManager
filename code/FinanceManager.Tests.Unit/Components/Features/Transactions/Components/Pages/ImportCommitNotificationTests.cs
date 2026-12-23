@@ -31,8 +31,8 @@ using System.Reflection;
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Components.Pages;
 
 /// <summary>
-/// A cash or bond import commits entries that can reveal Assets or Liabilities, or the dashboard itself, so the wizards announce
-/// the commit through the same event the entry forms use. Each test starts from an empty session (no flags set in the menu).
+/// A cash or bond import commits entries that can turn the Welcome page into the dashboard, so the wizards announce
+/// the commit through the same event the entry forms use.
 /// </summary>
 [Trait("Category", "Unit")]
 public class ImportCommitNotificationTests
@@ -40,22 +40,15 @@ public class ImportCommitNotificationTests
     private const string _bondCsv = "Date,Amount,Bond\n2026-01-01 10:00:00,100,Treasury\n";
 
     [Fact]
-    public async Task BondImport_FromAnEmptySession_ShowsAssetsInTheMenu()
+    public async Task BondImport_PublishesTheCommit()
     {
-        var backend = new NavMenuTestBackend();
         await using var context = CreateContext(BondRoutes(imported: 1, conflicts: []));
-        context.Services.AddSingleton(backend.CreateService());
-        var menu = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, true));
-        menu.WaitForAssertion(() => Assert.Contains(backend.Requests, path => path.StartsWith("api/Assets/", StringComparison.Ordinal)));
-        Assert.Empty(menu.FindAll("[data-testid='nav-assets']"));
         var published = Count(context);
         var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "bond"));
 
-        backend.HasAssets = true;
         await BeginBondImport(cut);
 
-        menu.WaitForAssertion(() => Assert.Single(menu.FindAll("[data-testid='nav-assets']")));
-        Assert.Equal(1, published());
+        cut.WaitForAssertion(() => Assert.Equal(1, published()));
     }
 
     [Fact]

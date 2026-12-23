@@ -1,6 +1,6 @@
 namespace FinanceManager.Components.Shared.Models;
 
-public sealed class NavMenuCacheSnapshot
+public sealed class TransactionPresenceSnapshot
 {
     public const int CurrentSchemaVersion = 3;
 
@@ -8,6 +8,4 @@ public sealed class NavMenuCacheSnapshot
     public int UserId { get; set; }
     public DateTime FetchedAtUtc { get; set; }
     public bool HasTransactions { get; set; }
-    public bool DisplayAssetsLink { get; set; }
-    public bool DisplayLiabilitiesLink { get; set; }
 }

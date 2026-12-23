@@ -1,6 +1,6 @@
 .fm-tx-toolbar {
     position: sticky;
-    top: calc(var(--mud-appbar-height, 64px) - var(--mud-appbar-height, 64px) / 4);
+    top: calc(var(--mud-appbar-height, 64px) - var(--mud-appbar-height, 64px) / 4 + var(--fm-safe-top));
     z-index: 4;
     display: flex;
     align-items: center;
