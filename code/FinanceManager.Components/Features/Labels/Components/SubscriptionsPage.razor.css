@@ -32,7 +32,7 @@
     border-radius: 18px;
 }
 
-@container fm-subscriptions-calendar (min-width: 720px) {
+@container fm-subscriptions-calendar (min-width: 700px) {
     .fm-subscriptions ::deep .fm-subscriptions-calendar-skeleton {
         height: calc(var(--fm-subcal-days-height, 456px) + 125px);
     }

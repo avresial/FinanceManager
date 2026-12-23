@@ -53,7 +53,7 @@
     display: none;
 }
 
-@container fm-subcal (min-width: 720px) {
+@container fm-subcal (min-width: 700px) {
     .fm-subcal-rings i:nth-child(even) {
         display: block;
     }

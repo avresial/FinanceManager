@@ -170,7 +170,7 @@ button.fm-subcal-day:focus-visible {
 
 /* Wide calendar: ruled days with the date in the corner and what is due under it. Sizes grow with the browser's text size,
    but a small one does not shrink them to match: the days stay as wide, so tiny text would leave them empty. */
-@container fm-subcal (min-width: 720px) {
+@container fm-subcal (min-width: 700px) {
     .fm-subcal-sheet {
         padding: 24px 20px 20px;
     }
@@ -375,7 +375,7 @@ button.fm-subcal-day:focus-visible {
 }
 
 /* Beside the list the narrow calendar has the height for larger logos. */
-@container fm-subcal (width < 720px) {
+@container fm-subcal (width < 700px) {
     @media (min-width: 960px) {
         .fm-subcal-stack {
             --fm-logo-size: 38px;
