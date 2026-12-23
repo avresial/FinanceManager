@@ -34,30 +34,43 @@ internal sealed record SavedSubscription(RecurringSubscription Row, string Merch
             .FirstOrDefault();
 
     /// <summary>
-    /// The stored subscription of a series that changed its price: the one saved at the oldest of its prices. A row whose id was
-    /// made for an older price already followed the change once, so it goes before a row that was saved for a later price.
+    /// The stored subscription of a series that changed its price: a row at the current price keeps the series, otherwise the
+    /// row at the latest earlier price follows the change.
     /// </summary>
     /// <param name="others">The other detected series, which keep the rows closer to their own amount.</param>
-    /// <param name="idFor">The id a new subscription of the merchant gets at an amount.</param>
+    /// <param name="idsFor">The ids a new subscription of the merchant can get at an amount.</param>
     public static SavedSubscription? FindForChangedPrice(
         RecurringPattern pattern,
         IEnumerable<SavedSubscription> saved,
         IReadOnlyCollection<RecurringPattern> others,
-        Func<decimal, Guid> idFor)
+        Func<decimal, Guid[]> idsFor)
     {
-        List<decimal> prices = [.. pattern.PreviousReferenceAmounts, pattern.ReferenceAmount];
-        var ids = prices.Select(idFor).ToList();
-        return saved
-            .Where(x => MerchantSimilarity.IsSameMerchant(x.MerchantKey, pattern.MerchantKey))
-            .Select(x => (Saved: x, OldestById: ids.IndexOf(x.Row.Id), OldestByAmount: x.OldestPriceOf(prices, others)))
-            .Where(x => x.OldestByAmount >= 0)
-            .OrderBy(x => x.OldestById >= 0 ? Math.Min(x.OldestById, x.OldestByAmount) : x.OldestByAmount)
-            .ThenBy(x => x.OldestById < 0)
-            .ThenByDescending(x => MerchantSimilarity.Calculate(x.Saved.MerchantKey, pattern.MerchantKey))
-            .ThenBy(x => x.Saved.Currency is null)
-            .Select(x => x.Saved)
-            .FirstOrDefault();
+        var rows = saved.Where(x => MerchantSimilarity.IsSameMerchant(x.MerchantKey, pattern.MerchantKey)).ToList();
+        // A row that already followed this series has the id of an older price, which tells it from one saved at the same amount.
+        var olderIds = pattern.PreviousReferenceAmounts.SelectMany(idsFor).ToHashSet();
+
+        IEnumerable<SavedSubscription> At(decimal price) => rows
+            .Where(x => x.IsAtPrice(price, others))
+            .OrderByDescending(x => MerchantSimilarity.Calculate(x.MerchantKey, pattern.MerchantKey))
+            .ThenBy(x => Math.Abs(x.ReferenceAmount!.Value - price))
+            .ThenBy(x => x.Currency is null);
+
+        var atCurrentPrice = At(pattern.ReferenceAmount).OrderBy(x => !olderIds.Contains(x.Row.Id)).ToList();
+        var atEarlierPrice = pattern.PreviousReferenceAmounts.Reverse().SelectMany(At).FirstOrDefault(x => !atCurrentPrice.Contains(x));
+        // An ended plan's row keeps the series only when there is no other row it could belong to.
+        return atCurrentPrice.FirstOrDefault(x => olderIds.Contains(x.Row.Id) || !x.BelongsToEndedPlan(pattern, idsFor))
+            ?? atEarlierPrice
+            ?? atCurrentPrice.FirstOrDefault();
     }
+
+    /// <summary>
+    /// True for a row of another, ended plan that happens to have the new price of a series. Its id shows it was made at that
+    /// price, which takes more charges than the series has had there so far, so it was not made for this series.
+    /// </summary>
+    private bool BelongsToEndedPlan(RecurringPattern pattern, Func<decimal, Guid[]> idsFor) =>
+        pattern.CurrentPriceCharges < RecurringCadenceRules.MinimumOccurrences(pattern.Result.Cadence)
+        && (idsFor(pattern.ReferenceAmount).Contains(Row.Id)
+            || (ReferenceAmount is decimal amount && idsFor(amount).Contains(Row.Id)));
 
     /// <summary>
     /// The stored subscription this series got its id from, though its amount moved on: it had followed a charge that turned out
@@ -67,28 +80,20 @@ internal sealed record SavedSubscription(RecurringSubscription Row, string Merch
         RecurringPattern pattern,
         IEnumerable<SavedSubscription> saved,
         IReadOnlyCollection<RecurringPattern> others,
-        Func<decimal, Guid> idFor)
+        Func<decimal, Guid[]> idsFor)
     {
-        var ids = pattern.PreviousReferenceAmounts.Append(pattern.ReferenceAmount).Select(idFor).ToHashSet();
+        var ids = pattern.PreviousReferenceAmounts.Append(pattern.ReferenceAmount).SelectMany(idsFor).ToHashSet();
         return saved.FirstOrDefault(x => ids.Contains(x.Row.Id)
             && x.ReferenceAmount is decimal amount
             && !others.Any(other => MerchantSimilarity.IsSameMerchant(x.MerchantKey, other.MerchantKey)
                 && other.PreviousReferenceAmounts.Append(other.ReferenceAmount).Any(price => RecurringAmounts.AreSimilar(amount, price))));
     }
 
-    /// <summary>True for a row saved after a price change split the series, at a price the series has since had.</summary>
-    public bool IsSavedForLaterPrice(RecurringPattern pattern, IReadOnlyCollection<RecurringPattern> others) =>
-        MerchantSimilarity.IsSameMerchant(MerchantKey, pattern.MerchantKey)
-        && OldestPriceOf([.. pattern.PreviousReferenceAmounts, pattern.ReferenceAmount], others) > 0;
-
-    // -1 when the saved amount is none of the prices, or is closer to the amount of another series.
-    private int OldestPriceOf(List<decimal> prices, IReadOnlyCollection<RecurringPattern> others)
-    {
-        if (ReferenceAmount is not decimal amount) return -1;
-
-        return prices.FindIndex(price => RecurringAmounts.AreSimilar(amount, price)
-            && !others.Any(other => MerchantSimilarity.IsSameMerchant(MerchantKey, other.MerchantKey)
-                && RecurringAmounts.AreSimilar(amount, other.ReferenceAmount)
-                && Math.Abs(amount - other.ReferenceAmount) < Math.Abs(amount - price)));
-    }
+    // False when the amount is closer to that of another series.
+    private bool IsAtPrice(decimal price, IReadOnlyCollection<RecurringPattern> others) =>
+        ReferenceAmount is decimal amount
+        && RecurringAmounts.AreSimilar(amount, price)
+        && !others.Any(other => MerchantSimilarity.IsSameMerchant(MerchantKey, other.MerchantKey)
+            && RecurringAmounts.AreSimilar(amount, other.ReferenceAmount)
+            && Math.Abs(amount - other.ReferenceAmount) < Math.Abs(amount - price));
 }

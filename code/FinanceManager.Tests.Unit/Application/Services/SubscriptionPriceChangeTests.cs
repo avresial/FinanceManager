@@ -37,9 +37,6 @@ public class SubscriptionPriceChangeTests
         _subscriptions.Setup(x => x.Save(It.IsAny<IEnumerable<RecurringSubscription>>(), It.IsAny<CancellationToken>()))
             .Callback((IEnumerable<RecurringSubscription> added, CancellationToken _) => _stored.AddRange(added))
             .Returns(Task.CompletedTask);
-        _subscriptions.Setup(x => x.Delete(It.IsAny<IReadOnlyCollection<RecurringSubscription>>(), It.IsAny<CancellationToken>()))
-            .Callback((IReadOnlyCollection<RecurringSubscription> removed, CancellationToken _) => _stored.RemoveAll(removed.Contains))
-            .Returns(Task.CompletedTask);
     }
 
     // ---- detection and the alert ----
@@ -209,29 +206,118 @@ public class SubscriptionPriceChangeTests
         Assert.Equal((id, 40m), (Assert.Single(_stored).Id, _stored[0].ReferenceAmount!.Value));
     }
 
+    [Fact]
+    public async Task ThePriceAlert_NamesTheNewChange_NotALargerOneAlreadyReported()
+    {
+        Charge("Gym", 100m, "2026-04-05", "2026-05-05", "2026-06-05");
+        Charge("Streambox", 40m, "2026-04-20", "2026-05-20", "2026-06-20");
+        Charge("Gym", 120m, "2026-07-05");
+        var first = await EvaluateAlertOn("2026-07-06");
+        Assert.NotNull(first.TriggeredAt);
+        Assert.Contains("Gym", first.Message);
+
+        Charge("Streambox", 46m, "2026-07-20");
+        var second = await EvaluateAlertOn("2026-07-21");
+
+        Assert.NotNull(second.TriggeredAt);
+        Assert.Equal((6m, "Streambox", "6.00"), (second.CurrentValue, second.Context["SubscriptionName"], second.Context["PriceDelta"]));
+        Assert.Contains("Streambox", second.Message);
+        Assert.DoesNotContain("Gym", second.Message);
+        // Nothing is new any more, so the largest change is shown and the alert stays quiet.
+        var third = await EvaluateAlertOn("2026-07-22");
+        Assert.Null(third.TriggeredAt);
+        Assert.Equal(20m, third.CurrentValue);
+    }
+
+    [Theory]
+    [InlineData(46)]
+    [InlineData(46.5)]
+    public async Task AnEndedCancelledPlanAtTheNewPrice_KeepsItsRow_AndTheActivePlanIsNotCancelled(decimal newPrice)
+    {
+        Charge("Streambox", 46m, "2024-01-05", "2024-02-05", "2024-03-05");
+        var endedId = Assert.Single(await GetOn("2024-03-10")).PatternId;
+        _stored[0].IsCancelled = true;
+        Charge("Streambox", 40m, "2026-04-15", "2026-05-15", "2026-06-15");
+        var activeId = Assert.Single(await GetOn("2026-06-20")).PatternId;
+        Assert.NotEqual(endedId, activeId);
+        _stored.Single(x => x.Id == activeId).IsMuted = true;
+
+        // Past the third charge, and past the point where the old price leaves the analysed history.
+        for (var month = new DateTime(2026, 7, 15); month < new DateTime(2028, 12, 1); month = month.AddMonths(1))
+        {
+            Charge("Streambox", newPrice, month.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            _today = month.AddDays(1);
+            for (var read = 0; read < 2; read++)
+            {
+                var result = Assert.Single(await Get());
+                Assert.Equal((activeId, newPrice, true, false), (result.PatternId, result.LastAmount, result.IsMuted, result.IsCancelled));
+            }
+        }
+
+        Assert.Equal(2, _stored.Count);
+        Assert.Equal((true, false), _stored.Where(x => x.Id == endedId).Select(x => (x.IsCancelled, x.IsMuted)).Single());
+        Assert.Equal(2, _stored.Select(x => x.ReferenceAmount).Distinct().Count());
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ARowSavedForTheNewPriceBeforeThisRule_GivesWayToTheOlderRow(bool olderRowFirst)
+    public async Task TwoRowsFromBeforeThisRule_TheOneAtTheCurrentPriceKeepsTheSeries_AndTheOtherIsUntouched(bool olderRowFirst)
     {
-        var older = Store("streambox", 40m, "PLN", muted: true);
-        var newer = Store("streambox", 46m, "PLN", flagged: true);
+        var (older, newer) = await StoreSplitSubscription();
+        older.IsCancelled = true;
         if (!olderRowFirst) _stored.Reverse();
-        Charge("Streambox", 40m, "2026-02-15", "2026-03-15", "2026-04-15");
-        Charge("Streambox", 46m, "2026-05-15", "2026-06-15", "2026-07-15");
-        var beforePage = Assert.Single(await GetForecast());
+        Assert.Equal((newer.Id, false), Assert.Single((await GetForecast()).Select(x => (x.PatternId, x.IsCancelled))));
 
         for (var read = 0; read < 3; read++)
         {
             var result = Assert.Single(await Get());
+            Assert.Equal((newer.Id, read > 0, false), (result.PatternId, result.IsMuted, result.IsCancelled));
+            Assert.Equal((40m, true, false), (older.ReferenceAmount, older.IsCancelled, older.IsMuted));
+            Assert.Equal(46m, newer.ReferenceAmount);
+            Assert.Equal(2, _stored.Count);
+            // What the user sets later stays as well.
+            newer.IsMuted = true;
+        }
+    }
 
-            // The choice made on the row that goes is kept as well.
-            Assert.Equal((older.Id, true, true, false), (result.PatternId, result.IsMuted, result.IsFlaggedForReview, result.IsCancelled));
-            Assert.Equal((older.Id, 46m, true), (Assert.Single(_stored).Id, _stored[0].ReferenceAmount!.Value, _stored[0].IsFlaggedForReview));
+    [Fact]
+    public async Task TwoRowsFromBeforeThisRule_TheNextPriceChangeFollowsTheNewerRow()
+    {
+        var (older, newer) = await StoreSplitSubscription();
+        older.IsCancelled = true;
+        newer.IsMuted = true;
+
+        foreach (var date in new[] { "2026-08-15", "2026-09-15", "2026-10-15", "2026-11-15" })
+        {
+            Charge("Streambox", 52m, date);
+            for (var read = 0; read < 2; read++)
+            {
+                var result = Assert.Single(await GetOn(date));
+                Assert.Equal((newer.Id, 52m, true, false), (result.PatternId, result.LastAmount, result.IsMuted, result.IsCancelled));
+            }
         }
 
-        Assert.Equal((older.Id, true), (beforePage.PatternId, beforePage.IsMuted));
-        Assert.DoesNotContain(newer, _stored);
+        Assert.Equal([(older.Id, 40m, true), (newer.Id, 52m, false)], _stored.Select(x => (x.Id, x.ReferenceAmount!.Value, x.IsCancelled)));
+    }
+
+    [Fact]
+    public async Task APriceFromLongAgoThatComesBack_KeepsTheRowMadeAtThatPrice()
+    {
+        Charge("Streambox", 46m, "2023-01-15", "2023-02-15", "2023-03-15");
+        var id = Assert.Single(await GetOn("2023-03-20")).PatternId;
+        _stored[0].IsMuted = true;
+        for (var month = new DateTime(2023, 4, 15); month < new DateTime(2026, 1, 1); month = month.AddMonths(1))
+        {
+            Charge("Streambox", 40m, month.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            _today = month.AddDays(1);
+            await Get();
+        }
+
+        Charge("Streambox", 46m, "2026-01-15");
+        for (var read = 0; read < 3; read++)
+            Assert.Equal((id, true), Assert.Single((await GetOn("2026-01-16")).Select(x => (x.PatternId, x.IsMuted))));
+        Assert.Single(_stored);
     }
 
     [Fact]
@@ -286,15 +372,15 @@ public class SubscriptionPriceChangeTests
     [Fact]
     public async Task TheForecast_ChangesNoRow()
     {
-        var saved = Store("streambox", 40m, "PLN");
-        Store("streambox", 46m, "PLN");
+        Store("streambox", 40m, "PLN");
+        var saved = Store("streambox", 46m, "PLN");
         Charge("Streambox", 40m, "2026-04-15", "2026-05-15", "2026-06-15");
         Charge("Streambox", 46m, "2026-07-15");
 
         Assert.Equal(saved.Id, Assert.Single(await GetForecast()).PatternId);
 
         Assert.Equal([40m, 46m], _stored.Select(x => x.ReferenceAmount!.Value));
-        _subscriptions.Verify(x => x.Delete(It.IsAny<IReadOnlyCollection<RecurringSubscription>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _subscriptions.Verify(x => x.Save(It.IsAny<IEnumerable<RecurringSubscription>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private async Task<AlertEvaluationOutcome> EvaluateAlert()
@@ -328,6 +414,22 @@ public class SubscriptionPriceChangeTests
 
     private Task<List<RecurringCashFlow>> GetForecast() =>
         CreateService().GetRecurringCashFlows(_userId, _today, TestContext.Current.CancellationToken);
+
+    // As the two rows were left when a price change still split the subscription, with the ids they got then.
+    private async Task<(RecurringSubscription Older, RecurringSubscription Newer)> StoreSplitSubscription()
+    {
+        Charge("Streambox", 46m, "2026-05-15", "2026-06-15", "2026-07-15");
+        await GetOn("2026-07-20");
+        var newer = Assert.Single(_stored);
+        _stored.Clear();
+        Charge("Streambox", 40m, "2026-02-15", "2026-03-15", "2026-04-15");
+        await GetOn("2026-04-20");
+        var older = Assert.Single(_stored);
+        _stored.Add(newer);
+        Assert.Equal((40m, 46m), (older.ReferenceAmount, newer.ReferenceAmount));
+        _today = Date("2026-07-29");
+        return (older, newer);
+    }
 
     private RecurringSubscription Store(string key, decimal amount, string? currency, bool muted = false, bool flagged = false)
     {

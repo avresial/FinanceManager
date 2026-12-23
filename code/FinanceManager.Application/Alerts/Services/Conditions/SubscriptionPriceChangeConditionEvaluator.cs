@@ -45,18 +45,17 @@ public sealed class SubscriptionPriceChangeConditionEvaluator : IAlertConditionE
 
         if (qualifyingSubs.Count > 0)
         {
-            var (topSub, delta) = qualifyingSubs
+            var reportedChanges = GetReportedChanges(alert.LastTriggeredConditionFingerprint);
+            var newSubs = qualifyingSubs.Where(x => !reportedChanges.Contains(GetChangeKey(x.Sub))).ToList();
+            // The alert names what is new: a change that was already reported may be larger.
+            var (topSub, delta) = (newSubs.Count > 0 ? newSubs : qualifyingSubs)
                 .OrderByDescending(x => Math.Abs(x.PriceDelta))
                 .First();
 
-            var changes = qualifyingSubs
-                .Select(s => $"{s.Sub.PatternId}:{s.Sub.PreviousAmount.ToString("F2", inv)}->{s.Sub.LastAmount.ToString("F2", inv)}:{s.Sub.LastChargeDate:yyyyMMdd}")
-                .Order()
-                .ToList();
             // When one of several changes ends, the rest were already reported: keeping the fingerprint keeps the alert quiet.
-            var fingerprint = alert.LastTriggeredConditionFingerprint is string reported && WereAllReported(changes, reported)
+            var fingerprint = newSubs.Count == 0 && alert.LastTriggeredConditionFingerprint is string reported
                 ? reported
-                : _fingerprintPrefix + string.Join(",", changes);
+                : _fingerprintPrefix + string.Join(",", qualifyingSubs.Select(x => GetChangeKey(x.Sub)).Order());
             var message = $"Subscription '{topSub.Name}' price changed from {topSub.PreviousAmount.ToString("N2", inv)} to {topSub.LastAmount.ToString("N2", inv)}";
 
             var context = new Dictionary<string, string>
@@ -78,7 +77,11 @@ public sealed class SubscriptionPriceChangeConditionEvaluator : IAlertConditionE
         return new AlertConditionResult(false, 0m, defaultFingerprint, defaultMessage, new Dictionary<string, string>());
     }
 
-    private static bool WereAllReported(List<string> changes, string reportedFingerprint) =>
-        reportedFingerprint.StartsWith(_fingerprintPrefix, StringComparison.Ordinal)
-        && changes.All(reportedFingerprint[_fingerprintPrefix.Length..].Split(',').Contains);
+    private static string GetChangeKey(RecurringTransactionResult sub) =>
+        string.Create(CultureInfo.InvariantCulture, $"{sub.PatternId}:{sub.PreviousAmount:F2}->{sub.LastAmount:F2}:{sub.LastChargeDate:yyyyMMdd}");
+
+    private static HashSet<string> GetReportedChanges(string? fingerprint) =>
+        fingerprint is not null && fingerprint.StartsWith(_fingerprintPrefix, StringComparison.Ordinal)
+            ? [.. fingerprint[_fingerprintPrefix.Length..].Split(',')]
+            : [];
 }

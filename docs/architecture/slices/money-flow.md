@@ -114,13 +114,20 @@ Grouping keeps amounts within 5% of each other, so a larger price change splits 
 
 - the old series is steady and on schedule, and the new charge is in the same currency, between half and double the old price;
 - it lands where the next charge was expected, within the tolerance of the schedule, and is the merchant's only charge there that belongs to no other running subscription;
-- the new price was not charged alongside the old one, and no other subscription of the merchant is waiting for a charge there;
+- the new price was not charged alongside the old one, and no other subscription of the merchant, including one that already changed its price, is waiting for a charge there;
 - the old price is not charged later. The one exception is a return to it, a second price change: the new price was charged at least twice, then ended, and the old one came exactly where the next charge was expected;
 - at least 75% of what the merchant charged in that price range since the series began is regular. Without this, an unrelated purchase at a shop often lands on the expected date of a subscription that has ended.
 
 Anything else stays apart. A joined series reports the old price as previous and the new one as last. Its monthly and yearly cost, its expected payments and the forecast use the new price only. A series without such a change is not touched.
 
-The joined series keeps the stored row, id and choices of the old price, and the row then takes the new amount. A row that was saved for the new price before this rule existed is deleted in the same read and hands over its muted, cancelled and flagged choices ([SavedSubscription.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/SavedSubscription.cs)). If a joined charge turns out to be a one-off, because the old price is charged again, the series finds its row by the id made from its original price.
+The joined series keeps the stored row, id and choices of the old price, and the row then takes the new amount. No stored row is ever deleted or merged ([SavedSubscription.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/SavedSubscription.cs)):
+
+- a row already saved at the current price, from before this rule existed, keeps the series with its own id and choices; rows at older prices stay as they are;
+- the exception is a row made at that price while the series has had fewer charges there than a new subscription needs. It belongs to another plan that ended, so the older row follows the change. The unique index allows one row per merchant, amount and currency, so the other row moves by 0.01.
+
+Two cases stay unsolved: once the new price has enough charges, an ended plan's row and one from before this rule look the same, and the row at the current price keeps the series; and a yearly subscription with two charges at the old price and one at the new disappears when the oldest charge leaves the 25-month history, until the next charge.
+
+If a joined charge turns out to be a one-off, because the old price is charged again, the series finds its row by the id made from its original price.
 
 ## Rules that must hold
 

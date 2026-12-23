@@ -12,43 +12,60 @@ internal static class RecurringPriceChanges
     /// <summary>The groups of all clusters, with those that are one subscription at successive prices replaced by the joined group.</summary>
     public static List<RecurringGroup> Join(IReadOnlyList<RecurringCluster> clusters, Func<RecurringGroup, bool> isReported)
     {
-        var joinedAt = new Dictionary<RecurringCluster, RecurringGroup>();
-        var used = new HashSet<RecurringCluster>();
-        var leftOver = new List<RecurringGroup>();
+        var joined = FindJoined(clusters, [], isReported);
+        // A subscription can wait for a charge that an earlier one took before the two prices of the later one were joined.
+        if (joined.Count > 1) joined = FindJoined(clusters, joined, isReported);
 
-        foreach (var cluster in clusters.OrderBy(x => x.Occurrences[0].Date))
-        {
-            if (used.Contains(cluster) || cluster.Occurrences.Count < 2) continue;
-
-            var sameMerchant = clusters
-                .Where(x => !used.Contains(x) && MerchantSimilarity.IsSameMerchant(cluster.Merchant, x.Merchant))
-                .ToList();
-            if (sameMerchant.Count < 2 || FollowPrices(cluster, sameMerchant, isReported) is not { Count: > 1 } prices)
-                continue;
-            if (CreateGroup(prices) is not RecurringGroup joined) continue;
-
-            joinedAt.Add(cluster, joined);
-            used.UnionWith(prices.Select(x => x.Cluster));
-            leftOver.AddRange(prices
-                .GroupBy(x => x.Cluster)
-                .Select(x => RecurringGroup.Create(EntriesOf(x.Key.Occurrences.Except(x.SelectMany(price => price.Occurrences)))))
-                .OfType<RecurringGroup>());
-        }
-
+        var joinedAt = joined.ToDictionary(x => x.First);
+        var used = joined.SelectMany(x => x.Clusters).ToHashSet();
         return clusters
-            .Select(x => joinedAt.TryGetValue(x, out var joined) ? joined : used.Contains(x) ? null : x.Group)
+            .Select(x => joinedAt.TryGetValue(x, out var subscription) ? subscription.Group : used.Contains(x) ? null : x.Group)
+            .Concat(joined.SelectMany(x => x.LeftOver).Select(x => RecurringGroup.Create(EntriesOf(x))))
             .OfType<RecurringGroup>()
-            .Concat(leftOver)
             .ToList();
     }
 
-    // Walks the charges in date order. Wherever the expected charge is missing at the current price, looks for it at another one.
-    private static List<Price> FollowPrices(
-        RecurringCluster first,
-        IReadOnlyList<RecurringCluster> sameMerchant,
+    /// <param name="expected">Joined subscriptions of an earlier pass; those not reached yet in this one still wait for their charges.</param>
+    private static List<JoinedSubscription> FindJoined(
+        IReadOnlyList<RecurringCluster> clusters,
+        IReadOnlyList<JoinedSubscription> expected,
         Func<RecurringGroup, bool> isReported)
     {
-        var others = new OtherSeries(sameMerchant, isReported);
+        var joined = new List<JoinedSubscription>();
+        var used = new HashSet<RecurringCluster>();
+        var visited = new HashSet<RecurringCluster>();
+
+        foreach (var cluster in clusters.OrderBy(x => x.Occurrences[0].Date))
+        {
+            visited.Add(cluster);
+            if (used.Contains(cluster) || cluster.Occurrences.Count < 2) continue;
+
+            bool IsSameMerchant(RecurringCluster other) => MerchantSimilarity.IsSameMerchant(cluster.Merchant, other.Merchant);
+            // The charges of a joined subscription are taken, but it still counts as one that waits for its next charge.
+            var sameMerchant = clusters.Where(x => !used.Contains(x) && IsSameMerchant(x)).ToList();
+            if (sameMerchant.Count < 2) continue;
+            var others = new OtherSeries(
+                sameMerchant,
+                joined.Where(x => IsSameMerchant(x.First)).ToList(),
+                expected.Where(x => !visited.Contains(x.First) && IsSameMerchant(x.First)).ToList(),
+                isReported);
+
+            if (FollowPrices(cluster, others) is not { Count: > 1 } prices || CreateGroup(prices) is not RecurringGroup group) continue;
+
+            var leftOver = prices
+                .GroupBy(x => x.Cluster)
+                .Select(x => x.Key.Occurrences.Except(x.SelectMany(price => price.Occurrences)).ToList())
+                .ToList();
+            joined.Add(new(cluster, group, prices.Select(x => x.Cluster).ToHashSet(), leftOver));
+            used.UnionWith(joined[^1].Clusters);
+        }
+
+        return joined;
+    }
+
+    // Walks the charges in date order. Wherever the expected charge is missing at the current price, looks for it at another one.
+    private static List<Price> FollowPrices(RecurringCluster first, OtherSeries others)
+    {
         var prices = new List<Price>();
         var (cluster, start) = (first, 0);
         RecurringCadence? cadence = null;
@@ -137,9 +154,26 @@ internal static class RecurringPriceChanges
         public IReadOnlyList<RecurringOccurrence> Occurrences { get; } = Cluster.Occurrences.Skip(Start).Take(End - Start + 1).ToList();
     }
 
+    /// <summary>A subscription at successive prices.</summary>
+    /// <param name="LeftOver">Per cluster, its charges that are not part of the subscription.</param>
+    private sealed record JoinedSubscription(
+        RecurringCluster First,
+        RecurringGroup Group,
+        IReadOnlySet<RecurringCluster> Clusters,
+        IReadOnlyList<List<RecurringOccurrence>> LeftOver);
+
     /// <summary>What else one merchant charges.</summary>
-    private sealed class OtherSeries(IReadOnlyList<RecurringCluster> clusters, Func<RecurringGroup, bool> isReported)
+    /// <param name="clusters">Those whose charges can still continue a series.</param>
+    /// <param name="joined">Subscriptions already joined, whose charges are taken.</param>
+    /// <param name="expected">Subscriptions that will be joined from <paramref name="clusters"/>.</param>
+    private sealed class OtherSeries(
+        IReadOnlyList<RecurringCluster> clusters,
+        IReadOnlyList<JoinedSubscription> joined,
+        IReadOnlyList<JoinedSubscription> expected,
+        Func<RecurringGroup, bool> isReported)
     {
+        private readonly List<RecurringOccurrence> _leftOver = joined.SelectMany(x => x.LeftOver).SelectMany(x => x).ToList();
+
         private readonly Lazy<HashSet<RecurringCluster>> _reported = new(() =>
             clusters.Where(x => x.Group is RecurringGroup group && isReported(group)).ToHashSet());
 
@@ -155,6 +189,8 @@ internal static class RecurringPriceChanges
                 .Where(x => own.Contains(x.Cluster) || !IsAlreadyRunning(x.Cluster, x.Index))
                 .Take(2)
                 .ToList();
+            // A charge that a joined subscription left over cannot continue another one, but it makes the choice unclear.
+            if (_leftOver.Any(x => RecurringCadenceRules.IsNextCharge(previous, x.Date, cadence))) return null;
             return charges.Count == 1 ? (charges[0].Cluster, charges[0].Index) : null;
         }
 
@@ -162,9 +198,11 @@ internal static class RecurringPriceChanges
         public bool IsAwaited(RecurringOccurrence charge, HashSet<RecurringCluster> own, RecurringCluster chargeCluster) =>
             _reported.Value
                 .Where(x => !own.Contains(x) && x != chargeCluster)
+                .Select(x => x.Group!)
+                .Concat(joined.Concat(expected).Select(x => x.Group).Where(isReported))
                 .Any(x => x.Occurrences.LastOrDefault(y => y.Date < charge.Date) is RecurringOccurrence last
-                    && RecurringCadenceRules.IsNextCharge(last.Date, charge.Date, x.Group!.Cadence)
-                    && !x.Occurrences.Any(y => y.Date > last.Date && RecurringCadenceRules.IsNextCharge(last.Date, y.Date, x.Group!.Cadence)));
+                    && RecurringCadenceRules.IsNextCharge(last.Date, charge.Date, x.Cadence)
+                    && !x.Occurrences.Any(y => y.Date > last.Date && RecurringCadenceRules.IsNextCharge(last.Date, y.Date, x.Cadence)));
 
         /// <summary>
         /// True when at least 75% of what the merchant charged since <paramref name="since"/>, at an amount that could pass for
@@ -175,11 +213,13 @@ internal static class RecurringPriceChanges
         {
             var amounts = clusters
                 .Where(x => !own.Contains(x))
-                .SelectMany(x => x.Occurrences.Select(charge => (Cluster: x, Charge: charge)))
+                .SelectMany(x => x.Occurrences.Select(charge => (Charge: charge, IsRegular: _reported.Value.Contains(x))))
+                .Concat(joined.SelectMany(x => x.Group.Occurrences).Select(charge => (Charge: charge, IsRegular: true)))
+                .Concat(_leftOver.Select(charge => (Charge: charge, IsRegular: false)))
                 .Where(x => x.Charge.Date >= since && x.Charge.Date <= last.Date)
                 .Where(x => RecurringAmounts.AreSimilar(last.Amount, x.Charge.Amount) || RecurringAmounts.IsPriceChange(last.Amount, x.Charge.Amount))
                 .ToList();
-            var regular = ownCharges + amounts.Count(x => _reported.Value.Contains(x.Cluster));
+            var regular = ownCharges + amounts.Count(x => x.IsRegular);
             return regular * 4 >= (ownCharges + amounts.Count) * 3;
         }
 

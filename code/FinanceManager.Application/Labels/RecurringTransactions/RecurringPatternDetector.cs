@@ -114,8 +114,8 @@ internal static class RecurringPatternDetector
         var last = occurrences[^1];
         // From the first charge at a new price on, only that price is a cost.
         var currentPriceSince = group.CurrentPriceEntries[0].Date.Date;
-        var monthlyCost = RecurringCadenceRules.ToMonthly(
-            occurrences.Where(x => x.Date >= currentPriceSince).Average(x => x.Amount), cadence);
+        var atCurrentPrice = occurrences.Where(x => x.Date >= currentPriceSince).ToList();
+        var monthlyCost = RecurringCadenceRules.ToMonthly(atCurrentPrice.Average(x => x.Amount), cadence);
         var previous = occurrences[^2];
         var nextCharge = cadence.Advance(last.Date);
         while (nextCharge <= asOf.Date)
@@ -142,7 +142,8 @@ internal static class RecurringPatternDetector
             },
             hasEnoughEvidence)
         {
-            PreviousReferenceAmounts = group.PreviousReferenceAmounts
+            PreviousReferenceAmounts = group.PreviousReferenceAmounts,
+            CurrentPriceCharges = atCurrentPrice.Count
         };
     }
 }

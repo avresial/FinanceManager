@@ -60,10 +60,9 @@ public class RecurringTransactionDetectorService(
         IReadOnlyList<RecurringCashCandidate> candidates,
         CancellationToken cancellationToken)
     {
-        var (matched, superseded) = await MatchSubscriptions(userId, asOfDate, candidates, cancellationToken);
-        // Before the rows change: the one kept is about to take the amount of a superseded one, and the two must differ.
-        if (superseded.Count > 0) await subscriptionRepository.Delete(superseded, cancellationToken);
+        var (matched, untouched) = await MatchSubscriptions(userId, asOfDate, candidates, cancellationToken);
         var added = new List<RecurringSubscription>();
+        var current = new List<RecurringSubscription>();
 
         foreach (var (pattern, stored) in matched)
         {
@@ -74,7 +73,10 @@ public class RecurringTransactionDetectorService(
                 subscription = new RecurringSubscription
                 {
                     Id = result.PatternId,
-                    UserId = userId
+                    UserId = userId,
+                    IsMuted = result.IsMuted,
+                    IsCancelled = result.IsCancelled,
+                    IsFlaggedForReview = result.IsFlaggedForReview
                 };
                 added.Add(subscription);
             }
@@ -83,10 +85,10 @@ public class RecurringTransactionDetectorService(
             subscription.Currency = result.Currency.Length == 0 ? null : result.Currency;
             subscription.Name = result.Name;
             subscription.ReferenceAmount = pattern.ReferenceAmount;
-            subscription.IsMuted = result.IsMuted;
-            subscription.IsCancelled = result.IsCancelled;
-            subscription.IsFlaggedForReview = result.IsFlaggedForReview;
+            current.Add(subscription);
         }
+
+        MakeRoom(current, untouched);
 
         await subscriptionRepository.Save(added, cancellationToken);
         return matched.Select(x => x.Pattern).ToList();
@@ -94,9 +96,9 @@ public class RecurringTransactionDetectorService(
 
     /// <summary>
     /// The reported expense series, each given the id and state of its subscription, and the stored row it keeps, if any.
-    /// Superseded rows were saved for a later price of a series that keeps an older row. Changes no row.
+    /// Untouched rows belong to no reported series. Changes no row.
     /// </summary>
-    private async Task<(List<(RecurringPattern Pattern, RecurringSubscription? Stored)> Matched, List<RecurringSubscription> Superseded)> MatchSubscriptions(
+    private async Task<(List<(RecurringPattern Pattern, RecurringSubscription? Stored)> Matched, List<RecurringSubscription> Untouched)> MatchSubscriptions(
         int userId,
         DateTime asOfDate,
         IReadOnlyList<RecurringCashCandidate> candidates,
@@ -115,7 +117,6 @@ public class RecurringTransactionDetectorService(
         var matched = new HashSet<(Guid Id, string Currency)>();
         var kept = new HashSet<Guid>();
         var results = new List<(RecurringPattern Pattern, RecurringSubscription? Stored)>();
-        var superseded = new List<RecurringSubscription>();
 
         foreach (var pattern in detected)
         {
@@ -124,28 +125,20 @@ public class RecurringTransactionDetectorService(
                 .Where(x => (x.Currency is null || x.Currency == result.Currency) && !matched.Contains((x.Row.Id, result.Currency)))
                 .ToList();
             var others = detected.Where(x => x != pattern && x.Result.Currency == result.Currency).ToList();
-            Guid IdFor(decimal amount) => CreatePatternId(userId, pattern.MerchantKey, amount);
+            Guid[] IdsFor(decimal amount) =>
+                [CreatePatternId(userId, pattern.MerchantKey, amount), CreatePatternId(userId, pattern.MerchantKey, amount, result.Currency)];
 
-            var changed = pattern.PreviousReferenceAmounts.Count > 0
-                ? SavedSubscription.FindForChangedPrice(pattern, available, others, IdFor)
-                : null;
-            var replaced = changed is null
-                ? []
-                : available
-                    .Where(x => x != changed && x.Currency == result.Currency && x.IsSavedForLaterPrice(pattern, others))
-                    .Select(x => x.Row)
-                    .ToList();
-            superseded.AddRange(replaced);
-            var match = (changed
+            var match = ((pattern.PreviousReferenceAmounts.Count > 0
+                    ? SavedSubscription.FindForChangedPrice(pattern, available, others, IdsFor)
+                    : null)
                 ?? SavedSubscription.FindFor(pattern, available, () => allSeries.Value)
-                ?? SavedSubscription.FindByOriginalId(pattern, available, others, IdFor))?.Row;
+                ?? SavedSubscription.FindByOriginalId(pattern, available, others, IdsFor))?.Row;
             if (match is not null)
             {
                 matched.Add((match.Id, result.Currency));
-                // What the user chose on a replaced row was chosen for this same subscription.
-                result.IsMuted = match.IsMuted || replaced.Any(x => x.IsMuted);
-                result.IsCancelled = match.IsCancelled || replaced.Any(x => x.IsCancelled);
-                result.IsFlaggedForReview = match.IsFlaggedForReview || replaced.Any(x => x.IsFlaggedForReview);
+                result.IsMuted = match.IsMuted;
+                result.IsCancelled = match.IsCancelled;
+                result.IsFlaggedForReview = match.IsFlaggedForReview;
             }
 
             // A subscription saved without a currency may have covered payments in several. The first series keeps it and
@@ -155,7 +148,7 @@ public class RecurringTransactionDetectorService(
             results.Add((pattern, stored));
         }
 
-        return (results, superseded.Where(x => !kept.Contains(x.Id)).ToList());
+        return (results, saved.Select(x => x.Row).Where(x => !kept.Contains(x.Id)).ToList());
     }
 
     public async Task<List<RecurringCashFlow>> GetRecurringCashFlows(
@@ -240,6 +233,18 @@ public class RecurringTransactionDetectorService(
         }
 
         return RecurringPatternDetector.DetectCandidates(rawEntries, today, isIncome, currency);
+    }
+
+    // Merchant, amount and currency are unique per user. When a series reaches the amount of a row that is not its own, that row
+    // moves by the smallest step: it still stands for its price, keeps its id and settings, and is no longer the closest match.
+    private static void MakeRoom(List<RecurringSubscription> current, List<RecurringSubscription> untouched)
+    {
+        static bool Collide(RecurringSubscription x, RecurringSubscription y) =>
+            x != y && x.MerchantKey == y.MerchantKey && x.Currency == y.Currency && x.ReferenceAmount == y.ReferenceAmount;
+
+        foreach (var row in untouched.Where(row => row.ReferenceAmount is not null && current.Any(x => Collide(x, row))))
+            while (current.Concat(untouched).Any(x => Collide(x, row)))
+                row.ReferenceAmount += 0.01m;
     }
 
     // The same merchant and amount in a second currency needs its own id; every other id stays as it always was. A series that

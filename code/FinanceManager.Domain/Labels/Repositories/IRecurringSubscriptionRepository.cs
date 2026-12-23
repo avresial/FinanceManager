@@ -7,9 +7,6 @@ public interface IRecurringSubscriptionRepository
 {
     Task<List<RecurringSubscription>> GetAll(int userId, CancellationToken cancellationToken = default);
     Task Save(IEnumerable<RecurringSubscription> added, CancellationToken cancellationToken = default);
-
-    /// <summary>Removes the rows; one that a parallel request already removed is not an error.</summary>
-    Task Delete(IReadOnlyCollection<RecurringSubscription> removed, CancellationToken cancellationToken = default);
     Task<bool> Update(
         int userId,
         Guid id,

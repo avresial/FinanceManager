@@ -73,6 +73,30 @@ public class RecurringPriceChangesTests
         Assert.Equal([40m, 60m], patterns.Select(x => x.Result.LastAmount).Order());
     }
 
+    [Theory]
+    [InlineData("2026-02-03,2026-03-03,2026-04-03,2026-05-03")] // Looked at after the plan that changed its price.
+    [InlineData("2025-11-03,2025-12-03,2026-01-03,2026-02-03,2026-03-03,2026-04-03,2026-05-03")] // Looked at before it.
+    public void AChargeThatAPlanWithAnEarlierPriceChangeWaitsFor_IsAmbiguous(string dates)
+    {
+        // Both plans are due around 1 June and only one charge came.
+        (string, decimal)[] other = [.. dates.Split(',').Select(x => (x, 40m))];
+        var patterns = Detect(Date("2026-06-04"),
+            [("2026-01-01", 10m), ("2026-02-01", 10m), ("2026-03-01", 10m), ("2026-04-01", 12m), ("2026-05-01", 12m), .. other, ("2026-06-03", 20m)]);
+
+        Assert.Equal([12m, 40m], patterns.Select(x => x.Result.LastAmount).Order());
+    }
+
+    [Fact]
+    public void AChargeOfAJoinedSubscription_IsNotUsedTwice()
+    {
+        // The first plan goes from 40 to 46. The second one ends in May, and the first one's June charge is near its date.
+        var patterns = Detect(Date("2026-06-10"),
+            ("2026-01-01", 40m), ("2026-02-01", 40m), ("2026-03-01", 40m), ("2026-04-01", 46m), ("2026-05-01", 46m), ("2026-06-01", 46m),
+            ("2026-02-03", 60m), ("2026-03-03", 60m), ("2026-04-03", 60m), ("2026-05-03", 60m));
+
+        Assert.Equal([(46m, 6), (60m, 4)], patterns.Select(x => (x.Result.LastAmount, x.Result.Entries.Count)).Order());
+    }
+
     [Fact]
     public void AnEndedPlan_IsNotContinuedByAnotherRunningOne()
     {

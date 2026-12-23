@@ -12,4 +12,7 @@ internal sealed record RecurringPattern(
 {
     /// <summary>Reference amounts of the prices before the current one, oldest first; empty without a joined price change.</summary>
     public IReadOnlyList<decimal> PreviousReferenceAmounts { get; init; } = [];
+
+    /// <summary>How many times the current price was charged.</summary>
+    public int CurrentPriceCharges { get; init; }
 }

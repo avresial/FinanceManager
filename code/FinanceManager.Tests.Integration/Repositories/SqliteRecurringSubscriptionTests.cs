@@ -79,20 +79,46 @@ public sealed class SqliteRecurringSubscriptionTests : IDisposable
     }
 
     [Fact]
-    public async Task APriceChange_KeepsTheOldRow_AndReplacesTheOneAlreadySavedForTheNewPrice()
+    public async Task APriceChangeToTheAmountOfAnEndedPlan_KeepsBothRows_AndAFailedSaveChangesNeither()
     {
-        var (olderId, newerId) = (Guid.NewGuid(), Guid.NewGuid());
+        // The active plan was charged 40 three times; the ended plan at 46 left the analysed history, its row did not.
+        var activeId = await AddChargesAndRead(40m, 4, 5, 6);
+        var endedId = await StoreEndedPlan();
+        await AddCharges(46m, 7);
         await using (var context = CreateContext())
         {
-            foreach (var month in Enumerable.Range(2, 6))
-                context.CurrencyEntries.Add(new CashEntry(0, new DateTime(2026, month, 15, 0, 0, 0, DateTimeKind.Utc), month < 5 ? -40m : -46m)
-                {
-                    UserId = _userId,
-                    CurrencyId = DefaultCurrency.PLN.Id,
-                    Description = "Streambox",
-                    ContractorDetails = "Streambox"
-                });
-            context.RecurringSubscriptions.AddRange(Row(olderId, 40m, muted: true), Row(newerId, 46m, muted: false));
+            await context.RecurringSubscriptions.Where(x => x.Id == activeId)
+                .ExecuteUpdateAsync(x => x.SetProperty(row => row.IsMuted, true), TestContext.Current.CancellationToken);
+            await context.Database.ExecuteSqlRawAsync(
+                "CREATE TRIGGER fail_save BEFORE UPDATE ON RecurringSubscriptions WHEN CAST(NEW.ReferenceAmount AS REAL) = 46 BEGIN SELECT RAISE(ABORT, 'save failed'); END",
+                TestContext.Current.CancellationToken);
+        }
+
+        await Assert.ThrowsAnyAsync<Exception>(Get);
+        Assert.Equal([(activeId, 40m, true, false), (endedId, 46m, false, true)], await ReadStreambox());
+
+        await using (var context = CreateContext())
+            await context.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_save", TestContext.Current.CancellationToken);
+        for (var read = 0; read < 2; read++)
+        {
+            var result = Assert.Single(await Get(), x => x.Name == "Streambox");
+
+            Assert.Equal((activeId, 46m, true, false), (result.PatternId, result.LastAmount, result.IsMuted, result.IsCancelled));
+            Assert.Equal([(activeId, 46m, true, false), (endedId, 46.01m, false, true)], await ReadStreambox());
+        }
+    }
+
+    [Fact]
+    public async Task ASubscriptionSplitBeforeThisRule_KeepsBothRowsAsTheyWere()
+    {
+        var (olderId, newerId) = (Guid.NewGuid(), Guid.NewGuid());
+        await AddCharges(40m, 2, 3, 4);
+        await AddCharges(46m, 5, 6, 7);
+        await using (var context = CreateContext())
+        {
+            var older = Row(olderId, 40m, muted: false);
+            older.IsCancelled = true;
+            context.RecurringSubscriptions.AddRange(older, Row(newerId, 46m, muted: true));
             await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
@@ -100,30 +126,53 @@ public sealed class SqliteRecurringSubscriptionTests : IDisposable
         {
             var result = Assert.Single(await Get(), x => x.Name == "Streambox");
 
-            Assert.Equal((olderId, true, 46m), (result.PatternId, result.IsMuted, result.LastAmount));
-            await using var check = CreateContext();
-            var row = await check.RecurringSubscriptions.SingleAsync(x => x.MerchantKey == "streambox", TestContext.Current.CancellationToken);
-            Assert.Equal((olderId, 46m, true), (row.Id, row.ReferenceAmount!.Value, row.IsMuted));
+            Assert.Equal((newerId, true, false, 46m), (result.PatternId, result.IsMuted, result.IsCancelled, result.LastAmount));
+            Assert.Equal([(olderId, 40m, false, true), (newerId, 46m, true, false)], await ReadStreambox());
         }
     }
 
-    [Fact]
-    public async Task DeletingARowThatAParallelRequestAlreadyDeleted_StillDeletesTheOthers()
+    private async Task<Guid> AddChargesAndRead(decimal amount, params int[] months)
     {
-        await using var first = CreateContext();
-        first.RecurringSubscriptions.AddRange(Row(Guid.NewGuid(), 46m, muted: false), Row(Guid.NewGuid(), 52m, muted: false));
-        await first.SaveChangesAsync(TestContext.Current.CancellationToken);
-        await using var second = CreateContext();
-        var firstRepository = new RecurringSubscriptionRepository(first);
-        var secondRepository = new RecurringSubscriptionRepository(second);
-        var firstRows = await firstRepository.GetAll(_userId, TestContext.Current.CancellationToken);
-        var secondRows = await secondRepository.GetAll(_userId, TestContext.Current.CancellationToken);
+        await AddCharges(amount, months);
+        return Assert.Single(await Get(), x => x.Name == "Streambox").PatternId;
+    }
 
-        await firstRepository.Delete([firstRows.Single(x => x.ReferenceAmount == 46m)], TestContext.Current.CancellationToken);
-        await secondRepository.Delete(secondRows, TestContext.Current.CancellationToken);
+    // Reads the plan while it is the only one, so its row gets the id it would have, then takes its charges out of the history.
+    private async Task<Guid> StoreEndedPlan()
+    {
+        await using var context = CreateContext();
+        var active = await context.RecurringSubscriptions.AsNoTracking().SingleAsync(x => x.MerchantKey == "streambox", TestContext.Current.CancellationToken);
+        var charges = context.CurrencyEntries.Where(x => x.Description == "Streambox");
+        await charges.ExecuteUpdateAsync(x => x.SetProperty(entry => entry.ValueChange, -46m), TestContext.Current.CancellationToken);
+        await context.RecurringSubscriptions.Where(x => x.Id == active.Id).ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+        var endedId = Assert.Single(await Get(), x => x.Name == "Streambox").PatternId;
+        await context.RecurringSubscriptions.Where(x => x.Id == endedId)
+            .ExecuteUpdateAsync(x => x.SetProperty(row => row.IsCancelled, true), TestContext.Current.CancellationToken);
+        await charges.ExecuteUpdateAsync(x => x.SetProperty(entry => entry.ValueChange, -40m), TestContext.Current.CancellationToken);
+        context.RecurringSubscriptions.Add(active);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return endedId;
+    }
 
-        await using var check = CreateContext();
-        Assert.Empty(await check.RecurringSubscriptions.ToListAsync(TestContext.Current.CancellationToken));
+    private async Task AddCharges(decimal amount, params int[] months)
+    {
+        await using var context = CreateContext();
+        foreach (var month in months)
+            context.CurrencyEntries.Add(new CashEntry(0, new DateTime(2026, month, 15, 0, 0, 0, DateTimeKind.Utc), -amount)
+            {
+                UserId = _userId,
+                CurrencyId = DefaultCurrency.PLN.Id,
+                Description = "Streambox",
+                ContractorDetails = "Streambox"
+            });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private async Task<List<(Guid Id, decimal Amount, bool IsMuted, bool IsCancelled)>> ReadStreambox()
+    {
+        await using var context = CreateContext();
+        var rows = await context.RecurringSubscriptions.AsNoTracking().Where(x => x.MerchantKey == "streambox").ToListAsync(TestContext.Current.CancellationToken);
+        return rows.OrderBy(x => x.ReferenceAmount).Select(x => (x.Id, x.ReferenceAmount!.Value, x.IsMuted, x.IsCancelled)).ToList();
     }
 
     private static RecurringSubscription Row(Guid id, decimal amount, bool muted) => new()
