@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<ItemGroup>
+		<InternalsVisibleTo Include="FinanceManager.Benchmarks" />
 		<InternalsVisibleTo Include="FinanceManager.Tests.Integration" />
 		<InternalsVisibleTo Include="FinanceManager.Tests.Unit" />
 	</ItemGroup>

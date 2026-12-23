@@ -1,6 +1,7 @@
 using BenchmarkDotNet.Running;
 using FinanceManager.Benchmarks.Configuration;
 using FinanceManager.Benchmarks.Postgres;
+using FinanceManager.Benchmarks.RecurringDetection;
 using FinanceManager.Benchmarks.Validation;
 
 namespace FinanceManager.Benchmarks;
@@ -17,6 +18,12 @@ internal static class Program
             if (args.Contains("--apply-rules", StringComparer.OrdinalIgnoreCase))
             {
                 await ApplyRulesComparison.Run(args);
+                return 0;
+            }
+
+            if (args.Contains("--recurring-detection", StringComparer.OrdinalIgnoreCase))
+            {
+                await RecurringDetectionComparison.Run(args);
                 return 0;
             }
 

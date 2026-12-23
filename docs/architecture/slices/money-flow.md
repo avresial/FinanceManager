@@ -111,6 +111,8 @@ A provider that does not answer must not hold up the page or the card. Stored ra
 
 A stored subscription has its currency in `RecurringSubscriptions.Currency`, next to the merchant key and the amount, and all three are part of its unique key per user. Null means the row was saved before currencies were told apart: it matches any currency, gets the currency of its longest-running series on the first read, and passes its muted, cancelled and flagged state to a second series it had covered. A second, filtered unique index keeps rows without a currency as unique as before ([RecurringSubscriptionConfiguration.cs](../../../code/FinanceManager.Infrastructure/Persistence/Configurations/RecurringSubscriptionConfiguration.cs), [migration](../operations/migrations.md#subscription-currency-1319)). Ids never change; a new id includes the currency only when the usual one is taken.
 
+Comparing merchant names is the expensive part of the analysis, so [SimilarMerchants.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/SimilarMerchants.cs) compares each pair of different names once per analysis, and every later step looks only at payments of a similar merchant. The time therefore grows with the number of different names ([measurements](../../performance/recurring-detection/README.md)).
+
 ### A subscription that changes its price
 
 Grouping keeps amounts within 5% of each other, so a larger price change splits a subscription into an old series that ends and a new one that starts. [RecurringPriceChanges.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringPriceChanges.cs) joins the two as a separate step after grouping, for expenses only. The first charge at the new price is enough. All of this must hold:
@@ -204,7 +206,7 @@ Income and all other series never see the older charges.
 
 - `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `MoneyFlowConversionTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
 - `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
-- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `AddRecurringSubscriptionCurrencyMigrationTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`, `RecurringPriceChangesTests`, `SubscriptionPriceChangeTests`, `SubscriptionPriceAlertTests`.
+- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `AddRecurringSubscriptionCurrencyMigrationTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`, `RecurringPriceChangesTests`, `SimilarMerchantsTests`, `SubscriptionPriceChangeTests`, `SubscriptionPriceAlertTests`.
 
 ## Detailed rules
 

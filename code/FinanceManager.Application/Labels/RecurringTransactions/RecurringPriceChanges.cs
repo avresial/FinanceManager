@@ -10,11 +10,17 @@ namespace FinanceManager.Application.Labels.RecurringTransactions;
 internal static class RecurringPriceChanges
 {
     /// <summary>The groups of all clusters, with those that are one subscription at successive prices replaced by the joined group.</summary>
-    public static List<RecurringGroup> Join(IReadOnlyList<RecurringCluster> clusters, Func<RecurringGroup, bool> isReported)
+    public static List<RecurringGroup> Join(
+        IReadOnlyList<RecurringCluster> clusters,
+        SimilarMerchants merchants,
+        Func<RecurringGroup, bool> isReported)
     {
-        var joined = FindJoined(clusters, [], isReported);
+        var byMerchant = new SimilarMerchantLookup<RecurringCluster>(merchants);
+        foreach (var cluster in clusters) byMerchant.Add(cluster.Merchant, cluster);
+
+        var joined = FindJoined(clusters, byMerchant, merchants, [], isReported);
         // A subscription can wait for a charge that an earlier one took before the two prices of the later one were joined.
-        if (joined.Count > 1) joined = FindJoined(clusters, joined, isReported);
+        if (joined.Count > 1) joined = FindJoined(clusters, byMerchant, merchants, joined, isReported);
 
         var joinedAt = joined.ToDictionary(x => x.First);
         var used = joined.SelectMany(x => x.Clusters).ToHashSet();
@@ -28,6 +34,8 @@ internal static class RecurringPriceChanges
     /// <param name="expected">Joined subscriptions of an earlier pass; those not reached yet in this one still wait for their charges.</param>
     private static List<JoinedSubscription> FindJoined(
         IReadOnlyList<RecurringCluster> clusters,
+        SimilarMerchantLookup<RecurringCluster> byMerchant,
+        SimilarMerchants merchants,
         IReadOnlyList<JoinedSubscription> expected,
         Func<RecurringGroup, bool> isReported)
     {
@@ -40,9 +48,9 @@ internal static class RecurringPriceChanges
             visited.Add(cluster);
             if (used.Contains(cluster) || cluster.Occurrences.Count < 2) continue;
 
-            bool IsSameMerchant(RecurringCluster other) => MerchantSimilarity.IsSameMerchant(cluster.Merchant, other.Merchant);
+            bool IsSameMerchant(RecurringCluster other) => merchants.AreSame(cluster.Merchant, other.Merchant);
             // The charges of a joined subscription are taken, but it still counts as one that waits for its next charge.
-            var sameMerchant = clusters.Where(x => !used.Contains(x) && IsSameMerchant(x)).ToList();
+            var sameMerchant = byMerchant.Find(cluster.Merchant).Where(x => !used.Contains(x)).ToList();
             if (sameMerchant.Count < 2) continue;
             var others = new OtherSeries(
                 sameMerchant,
