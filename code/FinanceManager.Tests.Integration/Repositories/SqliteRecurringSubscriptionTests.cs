@@ -78,6 +78,65 @@ public sealed class SqliteRecurringSubscriptionTests : IDisposable
             (await check.RecurringSubscriptions.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken)).Select(x => (x.MerchantKey, x.Currency!)).Order());
     }
 
+    [Fact]
+    public async Task APriceChange_KeepsTheOldRow_AndReplacesTheOneAlreadySavedForTheNewPrice()
+    {
+        var (olderId, newerId) = (Guid.NewGuid(), Guid.NewGuid());
+        await using (var context = CreateContext())
+        {
+            foreach (var month in Enumerable.Range(2, 6))
+                context.CurrencyEntries.Add(new CashEntry(0, new DateTime(2026, month, 15, 0, 0, 0, DateTimeKind.Utc), month < 5 ? -40m : -46m)
+                {
+                    UserId = _userId,
+                    CurrencyId = DefaultCurrency.PLN.Id,
+                    Description = "Streambox",
+                    ContractorDetails = "Streambox"
+                });
+            context.RecurringSubscriptions.AddRange(Row(olderId, 40m, muted: true), Row(newerId, 46m, muted: false));
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        for (var read = 0; read < 2; read++)
+        {
+            var result = Assert.Single(await Get(), x => x.Name == "Streambox");
+
+            Assert.Equal((olderId, true, 46m), (result.PatternId, result.IsMuted, result.LastAmount));
+            await using var check = CreateContext();
+            var row = await check.RecurringSubscriptions.SingleAsync(x => x.MerchantKey == "streambox", TestContext.Current.CancellationToken);
+            Assert.Equal((olderId, 46m, true), (row.Id, row.ReferenceAmount!.Value, row.IsMuted));
+        }
+    }
+
+    [Fact]
+    public async Task DeletingARowThatAParallelRequestAlreadyDeleted_StillDeletesTheOthers()
+    {
+        await using var first = CreateContext();
+        first.RecurringSubscriptions.AddRange(Row(Guid.NewGuid(), 46m, muted: false), Row(Guid.NewGuid(), 52m, muted: false));
+        await first.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await using var second = CreateContext();
+        var firstRepository = new RecurringSubscriptionRepository(first);
+        var secondRepository = new RecurringSubscriptionRepository(second);
+        var firstRows = await firstRepository.GetAll(_userId, TestContext.Current.CancellationToken);
+        var secondRows = await secondRepository.GetAll(_userId, TestContext.Current.CancellationToken);
+
+        await firstRepository.Delete([firstRows.Single(x => x.ReferenceAmount == 46m)], TestContext.Current.CancellationToken);
+        await secondRepository.Delete(secondRows, TestContext.Current.CancellationToken);
+
+        await using var check = CreateContext();
+        Assert.Empty(await check.RecurringSubscriptions.ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    private static RecurringSubscription Row(Guid id, decimal amount, bool muted) => new()
+    {
+        Id = id,
+        UserId = _userId,
+        MerchantKey = "streambox",
+        Currency = "PLN",
+        Name = "Streambox",
+        ReferenceAmount = amount,
+        IsMuted = muted
+    };
+
     // Each call has its own context, as each request does.
     private async Task<List<RecurringTransactionResult>> Get()
     {

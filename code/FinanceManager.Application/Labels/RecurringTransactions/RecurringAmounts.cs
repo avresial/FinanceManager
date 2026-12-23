@@ -9,6 +9,13 @@ internal static class RecurringAmounts
         Math.Abs(candidateAmount - referenceAmount) <= referenceAmount * _tolerance;
 
     /// <summary>
+    /// True when <paramref name="newPrice"/> can replace <paramref name="oldPrice"/> in one subscription: more than a similar
+    /// amount, and between half and double the old one, so an unrelated purchase is not taken for a new price.
+    /// </summary>
+    public static bool IsPriceChange(decimal oldPrice, decimal newPrice) =>
+        !AreSimilar(oldPrice, newPrice) && newPrice * 2 >= oldPrice && newPrice <= oldPrice * 2;
+
+    /// <summary>
     /// True when at least half of the consecutive amounts are identical: a fixed price, possibly with a
     /// few price changes, as opposed to an amount that differs every time.
     /// </summary>

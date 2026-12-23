@@ -20,14 +20,19 @@ internal static class RecurringPatternDetector
     public static List<RecurringPattern> DetectCandidates(IEnumerable<RecurringEntry> entries, DateTime asOf, bool isIncome, string currency = "")
     {
         var allEntries = entries.ToList();
-        var groups = Cluster(allEntries)
-            .Select(CreateGroup)
-            .OfType<RecurringGroup>()
+        var clusters = Cluster(allEntries)
+            .Select(cluster => new RecurringCluster(cluster))
             .ToList();
+        var groups = clusters.Select(x => x.Group).OfType<RecurringGroup>().ToList();
+        // Judged against the groups as they are before any join, so a price change never alters another series.
+        bool IsReported(RecurringGroup group) => isIncome || HasEnoughEvidence(group, groups, allEntries);
 
-        return groups
+        // Income has no price: a changed salary is not a changed subscription.
+        var results = isIncome ? groups : RecurringPriceChanges.Join(clusters, IsReported);
+
+        return results
             .Where(group => asOf.Date - group.Occurrences[^1].Date <= RecurringCadenceRules.MaximumAge(group.Cadence))
-            .Select(group => BuildPattern(group, asOf, isIncome, isIncome || HasEnoughEvidence(group, groups, allEntries), currency))
+            .Select(group => BuildPattern(group, asOf, isIncome, IsReported(group), currency))
             .Where(x => x.Result.MonthlyCost >= _minimumMonthlyAverage)
             .ToList();
     }
@@ -60,30 +65,6 @@ internal static class RecurringPatternDetector
         }
 
         return result;
-    }
-
-    private static RecurringGroup? CreateGroup(List<RecurringEntry> entries)
-    {
-        var occurrences = entries
-            .GroupBy(x => x.Date.Date)
-            .Select(group => new Occurrence(
-                group.Key,
-                group.Sum(x => x.Amount),
-                group.Select(x => new RecurringTransactionEntryReference(x.EntryId)).ToList()))
-            .OrderBy(x => x.Date)
-            .ToList();
-        var dates = occurrences.Select(x => x.Date).ToList();
-        if (RecurringCadenceRules.DetectFromDates(dates) is not RecurringCadence cadence) return null;
-        if (occurrences.Count < RecurringCadenceRules.MinimumOccurrences(cadence)) return null;
-
-        // Charges split on one day are steady in total; two equal charges on one day are steady one by one.
-        var hasSteadyAmount = RecurringAmounts.AreSteady(occurrences.Select(x => x.Amount).ToList())
-            || RecurringAmounts.AreSteady(entries.Select(x => x.Amount).ToList());
-        // Fewer varying amounts than this cannot show a schedule.
-        var isOnSchedule = (hasSteadyAmount || occurrences.Count >= RecurringCadenceRules.MinimumOccurrencesForVaryingAmounts(cadence))
-            && RecurringCadenceRules.IsOnSchedule(dates, cadence, hasSteadyAmount);
-
-        return new(entries, occurrences, cadence, hasSteadyAmount, isOnSchedule);
     }
 
     // A steady amount on schedule is enough on its own. Every other group must make up for what it
@@ -129,9 +110,12 @@ internal static class RecurringPatternDetector
         var name = group.Entries[0].Merchant;
         var occurrences = group.Occurrences;
         var cadence = group.Cadence;
-        var referenceAmount = RecurringAmounts.Median(group.Entries.Select(x => x.Amount));
+        var referenceAmount = RecurringAmounts.Median(group.CurrentPriceEntries.Select(x => x.Amount));
         var last = occurrences[^1];
-        var monthlyCost = RecurringCadenceRules.ToMonthly(occurrences.Average(x => x.Amount), cadence);
+        // From the first charge at a new price on, only that price is a cost.
+        var currentPriceSince = group.CurrentPriceEntries[0].Date.Date;
+        var monthlyCost = RecurringCadenceRules.ToMonthly(
+            occurrences.Where(x => x.Date >= currentPriceSince).Average(x => x.Amount), cadence);
         var previous = occurrences[^2];
         var nextCharge = cadence.Advance(last.Date);
         while (nextCharge <= asOf.Date)
@@ -153,18 +137,12 @@ internal static class RecurringPatternDetector
                 MonthlyCost = monthlyCost,
                 AnnualCost = monthlyCost * 12m,
                 IsIncome = isIncome,
-                Entries = occurrences.SelectMany(x => x.Entries).ToList(),
+                Entries = occurrences.SelectMany(x => x.Entries).Select(x => new RecurringTransactionEntryReference(x.EntryId)).ToList(),
                 Charges = occurrences.Select(x => new RecurringCharge(x.Date, Math.Round(x.Amount, 2), currency)).ToList()
             },
-            hasEnoughEvidence);
+            hasEnoughEvidence)
+        {
+            PreviousReferenceAmounts = group.PreviousReferenceAmounts
+        };
     }
-
-    private sealed record RecurringGroup(
-        List<RecurringEntry> Entries,
-        List<Occurrence> Occurrences,
-        RecurringCadence Cadence,
-        bool HasSteadyAmount,
-        bool IsOnSchedule);
-
-    private sealed record Occurrence(DateTime Date, decimal Amount, List<RecurringTransactionEntryReference> Entries);
 }

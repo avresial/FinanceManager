@@ -8,6 +8,8 @@ namespace FinanceManager.Application.Alerts.Services.Conditions;
 
 public sealed class SubscriptionPriceChangeConditionEvaluator : IAlertConditionEvaluator
 {
+    private const string _fingerprintPrefix = "SubscriptionPriceChange:Subs=";
+
     public AlertType AlertType => AlertType.SubscriptionPriceChange;
 
     public AlertConditionResult Evaluate(FinancialAlert alert, AlertEvaluationSnapshot snapshot)
@@ -47,8 +49,14 @@ public sealed class SubscriptionPriceChangeConditionEvaluator : IAlertConditionE
                 .OrderByDescending(x => Math.Abs(x.PriceDelta))
                 .First();
 
-            var subKeys = string.Join(",", qualifyingSubs.Select(s => $"{s.Sub.PatternId}:{s.Sub.PreviousAmount.ToString("F2", inv)}->{s.Sub.LastAmount.ToString("F2", inv)}:{s.Sub.LastChargeDate:yyyyMMdd}").Order());
-            var fingerprint = $"SubscriptionPriceChange:Subs={subKeys}";
+            var changes = qualifyingSubs
+                .Select(s => $"{s.Sub.PatternId}:{s.Sub.PreviousAmount.ToString("F2", inv)}->{s.Sub.LastAmount.ToString("F2", inv)}:{s.Sub.LastChargeDate:yyyyMMdd}")
+                .Order()
+                .ToList();
+            // When one of several changes ends, the rest were already reported: keeping the fingerprint keeps the alert quiet.
+            var fingerprint = alert.LastTriggeredConditionFingerprint is string reported && WereAllReported(changes, reported)
+                ? reported
+                : _fingerprintPrefix + string.Join(",", changes);
             var message = $"Subscription '{topSub.Name}' price changed from {topSub.PreviousAmount.ToString("N2", inv)} to {topSub.LastAmount.ToString("N2", inv)}";
 
             var context = new Dictionary<string, string>
@@ -69,4 +77,8 @@ public sealed class SubscriptionPriceChangeConditionEvaluator : IAlertConditionE
 
         return new AlertConditionResult(false, 0m, defaultFingerprint, defaultMessage, new Dictionary<string, string>());
     }
+
+    private static bool WereAllReported(List<string> changes, string reportedFingerprint) =>
+        reportedFingerprint.StartsWith(_fingerprintPrefix, StringComparison.Ordinal)
+        && changes.All(reportedFingerprint[_fingerprintPrefix.Length..].Split(',').Contains);
 }

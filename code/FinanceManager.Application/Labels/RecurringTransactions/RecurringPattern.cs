@@ -8,4 +8,8 @@ internal sealed record RecurringPattern(
     string MerchantKey,
     decimal ReferenceAmount,
     RecurringTransactionResult Result,
-    bool HasEnoughEvidence);
+    bool HasEnoughEvidence)
+{
+    /// <summary>Reference amounts of the prices before the current one, oldest first; empty without a joined price change.</summary>
+    public IReadOnlyList<decimal> PreviousReferenceAmounts { get; init; } = [];
+}

@@ -58,15 +58,25 @@ internal static class RecurringCadenceRules
     /// </summary>
     public static bool IsOnSchedule(IReadOnlyList<DateTime> dates, RecurringCadence cadence, bool hasSteadyAmount)
     {
-        var tolerance = cadence is not RecurringCadence.Weekly
-            ? _monthBasedToleranceDays
-            : hasSteadyAmount ? _weeklyToleranceDays : _weeklyVaryingAmountToleranceDays;
+        var tolerance = ToleranceDays(cadence, hasSteadyAmount);
         var onSchedule = dates
             .Zip(dates.Skip(1), (previous, current) => Math.Abs((current - cadence.Advance(previous)).TotalDays))
             .Count(deviation => deviation <= tolerance);
 
         return onSchedule * 10 >= (dates.Count - 1) * 7;
     }
+
+    /// <summary>
+    /// True when <paramref name="date"/> is where the charge after <paramref name="previous"/> is expected in a series with a
+    /// steady amount.
+    /// </summary>
+    public static bool IsNextCharge(DateTime previous, DateTime date, RecurringCadence cadence) =>
+        Math.Abs((date.Date - cadence.Advance(previous.Date)).TotalDays) <= ToleranceDays(cadence, hasSteadyAmount: true);
+
+    private static int ToleranceDays(RecurringCadence cadence, bool hasSteadyAmount) =>
+        cadence is not RecurringCadence.Weekly
+            ? _monthBasedToleranceDays
+            : hasSteadyAmount ? _weeklyToleranceDays : _weeklyVaryingAmountToleranceDays;
 
     public static int MinimumOccurrences(RecurringCadence cadence) =>
         cadence is RecurringCadence.Weekly ? 4 : cadence is RecurringCadence.Monthly ? 3 : 2;

@@ -38,6 +38,26 @@ internal class RecurringSubscriptionRepository(AppDbContext context) : IRecurrin
         }
     }
 
+    public async Task Delete(
+        IReadOnlyCollection<RecurringSubscription> removed,
+        CancellationToken cancellationToken = default)
+    {
+        context.RecurringSubscriptions.RemoveRange(removed);
+        while (true)
+        {
+            try
+            {
+                await context.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (DbUpdateConcurrencyException ex) when (ex.Entries.Count > 0 && ex.Entries.All(x => x.State == EntityState.Deleted))
+            {
+                foreach (var entry in ex.Entries)
+                    entry.State = EntityState.Detached;
+            }
+        }
+    }
+
     public async Task<bool> Update(
         int userId,
         Guid id,
