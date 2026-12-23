@@ -105,8 +105,6 @@ The full request sequence, including price recovery, is in [§6.6](../06-runtime
 ### User deletion
 
 ```mermaid
-
-[UsersService](../../../code/FinanceManager.Application/Identity/Users/UsersService.cs) decides whether an administrator may be removed or demoted. It refuses when the target is the last administrator or the administrator who asks, using the stored role because a token can be older than the role; the API answers 409 with the reason and the pages show it. A lock inside the host keeps the check and the change together, so it does not cover several hosts on one database.
 flowchart TB
     RU["UserRepository.RemoveUser"] --> PRV{"Provider"}
     PRV -->|relational| TX["Execution strategy → one database transaction"]
@@ -209,3 +207,5 @@ The page and the card share their presentation: [`TransactionDayGroup.Build`](..
 ### User deletion
 
 `UserRepository.RemoveUser` deletes a user and everything they own: cash and bond entries, trades and dividends by owner key, alerts, insights, rules, subscriptions, refresh and reset tokens and the user row. Labels themselves stay, as do the audit tables (`ActiveUsers`, `GiftCodes`). The per-table queries are defined once. On relational providers they run inside one transaction under the execution strategy: the bond-label shadow foreign key is cleared first, then each set is removed with `ExecuteDelete`. On the in-memory provider the owned rows are loaded, their label collections cleared, and everything is removed with one `SaveChanges`. A model-driven test fails when a table with a user key is neither deleted nor listed as kept. Owned rows have no foreign key to the user, so an import committing after the delete leaves orphans. Guest sandboxes drop their whole in-memory database and never reach this delete. The guest seeders write owned rows directly (no account): one pooled PLN cash stream with a monthly loan repayment but no disbursement, bond entries and trades, and Home opens the dashboard when the owner has any transaction.
+
+[UsersService](../../../code/FinanceManager.Application/Identity/Users/UsersService.cs) decides whether an administrator may be removed or demoted. It refuses when the target is the last administrator or the administrator who asks, using the stored role because a token can be older than the role; the API answers 409 with the reason and the pages show it. A lock inside the host keeps the check and the change together, so it does not cover several hosts on one database.
