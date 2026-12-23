@@ -91,6 +91,21 @@ public class SavingsRateServiceTests
     }
 
     [Fact]
+    public async Task GetSavingsRate_WithoutSalaryLabel_ReportsSpendingWithoutRate()
+    {
+        var start = new DateTime(2026, 1, 1);
+        var end = start.AddMonths(1);
+        _labels.Setup(x => x.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { new FinancialLabel { Id = 2, Name = "Bonus" } }.ToAsyncEnumerable());
+        _ledger.Add(DefaultCurrency.PLN.Id, start, 1000m, [2]).Add(DefaultCurrency.PLN.Id, start, -100m);
+
+        var result = Assert.Single(await _service.GetSavingsRate(1, DefaultCurrency.PLN, start, end).ToListAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(0m, result.Salary);
+        Assert.Equal(100m, result.Spending);
+        Assert.Null(result.GetPercentage());
+    }
+
+    [Fact]
     public async Task GetSavingsRate_GuestOwnerWithUnlinkedEntries_IsCounted()
     {
         // Guest owners have negative ids and their entries are not linked to an account; PLN is currency id 0.

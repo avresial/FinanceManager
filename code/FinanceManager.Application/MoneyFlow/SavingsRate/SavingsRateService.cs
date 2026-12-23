@@ -20,7 +20,7 @@ public class SavingsRateService(
     public async IAsyncEnumerable<Domain.MoneyFlow.Entities.SavingsRate> GetSavingsRate(int userId, Currency currency, DateTime start, DateTime end)
     {
         var labels = await financialLabelsRepository.GetLabels().ToListAsync();
-        var salaryLabel = labels.Single(x => x.Name.Equals("Salary", StringComparison.OrdinalIgnoreCase));
+        var salaryLabel = labels.FirstOrDefault(x => WellKnownFinancialLabels.IsSalary(x.Name));
         var currencies = await currencyRepository.GetCurrencies().ToDictionaryAsync(x => x.Id);
         decimal salary = 0;
         decimal spending = 0;
@@ -29,7 +29,7 @@ public class SavingsRateService(
         foreach (var entry in await cashTransactionReader.GetLabeledEntries(userId, start, end, endInclusive: true))
         {
             var entryLabels = entry.LabelIds.Select(id => labelsById.GetValueOrDefault(id)).OfType<FinancialLabel>().ToList();
-            var isSalary = entry.LabelIds.Contains(salaryLabel.Id);
+            var isSalary = salaryLabel is not null && entry.LabelIds.Contains(salaryLabel.Id);
             var isSpending = entry.ValueChange < 0 && FinancialLabelClassificationCatalog.ResolveClassification(entryLabels) != FinancialLabelClassificationCatalog.InvestmentValue;
             if (!isSalary && !isSpending) continue;
 

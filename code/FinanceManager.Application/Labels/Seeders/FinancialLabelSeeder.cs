@@ -13,7 +13,7 @@ public class FinancialLabelSeeder(IFinancialLabelsRepository financialLabelsRepo
     [
         "Undisclosed Expense",
         "Undisclosed Income",
-        "Salary",
+        WellKnownFinancialLabels.Salary,
         "Groceries",
         "Rent",
         "Utilities",

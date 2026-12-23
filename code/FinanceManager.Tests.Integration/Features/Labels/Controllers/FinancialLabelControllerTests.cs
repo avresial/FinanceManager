@@ -194,6 +194,100 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
         Assert.Empty(finalLabels);
     }
 
+    [Theory]
+    [InlineData("Salary")]
+    [InlineData("salary")]
+    public async Task Delete_SalaryLabel_IsRefusedWithReason(string storedName)
+    {
+        var id = await AddLabel(storedName);
+        Authorize("Admin", 1, UserRole.Admin);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new FinancialLabelHttpClient(Client).Delete(id, TestContext.Current.CancellationToken));
+
+        Assert.Equal("The \"Salary\" label cannot be deleted. The savings rate and the investment rate use it to find salary payments.", error.Message);
+        Assert.Equal([storedName], await LabelNames());
+    }
+
+    [Theory]
+    [InlineData("Income")]
+    [InlineData("Salary ")]
+    public async Task UpdateName_SalaryLabelToAnotherName_IsRefusedWithReason(string newName)
+    {
+        var id = await AddLabel("Salary");
+        Authorize("Admin", 1, UserRole.Admin);
+
+        using var response = await Client.PostAsync(
+            $"api/FinancialLabel/update-name?id={id}&name={Uri.EscapeDataString(newName)}", null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("cannot be renamed", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(["Salary"], await LabelNames());
+    }
+
+    [Theory]
+    [InlineData("Salary")]
+    [InlineData("SALARY")]
+    public async Task UpdateName_SalaryLabelKeepingItsName_IsAllowed(string newName)
+    {
+        var id = await AddLabel("Salary");
+        Authorize("Admin", 1, UserRole.Admin);
+
+        Assert.True(await new FinancialLabelHttpClient(Client).UpdateName(id, newName, TestContext.Current.CancellationToken));
+        Assert.Equal([newName], await LabelNames());
+    }
+
+    [Fact]
+    public async Task SecondSalaryLabel_IsRefusedByRenameAndAdd()
+    {
+        await AddLabel("Salary");
+        var otherId = await AddLabel("Bonus");
+        Authorize("Admin", 1, UserRole.Admin);
+        var client = new FinancialLabelHttpClient(Client);
+
+        var rename = await Assert.ThrowsAsync<InvalidOperationException>(() => client.UpdateName(otherId, "salary", TestContext.Current.CancellationToken));
+        var add = await Assert.ThrowsAsync<InvalidOperationException>(() => client.Add(new AddFinancialLabel("salary"), TestContext.Current.CancellationToken));
+
+        Assert.StartsWith("A \"Salary\" label already exists.", rename.Message);
+        Assert.Equal(rename.Message, add.Message);
+        Assert.Equal(["Bonus", "Salary"], await LabelNames());
+    }
+
+    [Fact]
+    public async Task UpdateName_ToSalaryWhenTheLabelIsMissing_RestoresIt()
+    {
+        var id = await AddLabel("Income");
+        Authorize("Admin", 1, UserRole.Admin);
+
+        Assert.True(await new FinancialLabelHttpClient(Client).UpdateName(id, "Salary", TestContext.Current.CancellationToken));
+        Assert.Equal(["Salary"], await LabelNames());
+    }
+
+    [Fact]
+    public async Task Delete_DuplicateSalaryLabel_KeepsTheLastOne()
+    {
+        var firstId = await AddLabel("Salary");
+        var secondId = await AddLabel("salary");
+        Authorize("Admin", 1, UserRole.Admin);
+        var client = new FinancialLabelHttpClient(Client);
+
+        Assert.True(await client.Delete(secondId, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.Delete(firstId, TestContext.Current.CancellationToken));
+
+        Assert.Equal(["Salary"], await LabelNames());
+    }
+
+    private async Task<int> AddLabel(string name)
+    {
+        var label = new FinancialLabel { Name = name };
+        _testDatabase!.Context.FinancialLabels.Add(label);
+        await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return label.Id;
+    }
+
+    private async Task<List<string>> LabelNames() =>
+        [.. (await _testDatabase!.Context.FinancialLabels.AsNoTracking().Select(label => label.Name).ToListAsync(TestContext.Current.CancellationToken)).Order(StringComparer.Ordinal)];
+
     public override void Dispose()
     {
         base.Dispose();

@@ -3,6 +3,7 @@ using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
@@ -21,11 +22,13 @@ public class InvestmentRateService(
     public async IAsyncEnumerable<Domain.MoneyFlow.Entities.InvestmentRate> GetInvestmentRate(int userId, Currency currency, DateTime start, DateTime end)
     {
         var labels = await financialLabelsRepository.GetLabels().ToListAsync();
-        var salaryLabel = labels.Single(x => x.Name.ToLower() == "salary");
+        var salaryLabel = labels.FirstOrDefault(x => WellKnownFinancialLabels.IsSalary(x.Name));
 
         // Only salary that actually landed inside the window counts. Borrowing an earlier month's
         // salary would report a rate against income the user has not received yet.
-        var salary = (await cashTransactionReader.GetLabeledEntries(userId, start, end, endInclusive: true, labelId: salaryLabel.Id)).Sum(entry => entry.ValueChange);
+        var salary = salaryLabel is null
+            ? 0m
+            : (await cashTransactionReader.GetLabeledEntries(userId, start, end, endInclusive: true, labelId: salaryLabel.Id)).Sum(entry => entry.ValueChange);
 
         decimal investmentsChange = 0;
         var transactions = await investmentTransactionRepository.GetByUser(userId, DateOnly.FromDateTime(start), DateOnly.FromDateTime(end));

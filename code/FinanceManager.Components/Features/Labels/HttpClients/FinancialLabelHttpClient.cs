@@ -1,9 +1,14 @@
 using FinanceManager.Domain.Labels.Commands;
 using FinanceManager.Domain.Labels.Entities;
+using System.Net;
 using System.Net.Http.Json;
 
 namespace FinanceManager.Components.Features.Labels.HttpClients;
 
+/// <summary>
+/// <see cref="Add"/>, <see cref="UpdateName"/> and <see cref="Delete"/> throw <see cref="InvalidOperationException"/> with the
+/// server's reason when it refuses the change, and return <c>false</c> on any other failure.
+/// </summary>
 public class FinancialLabelHttpClient(HttpClient httpClient)
 {
     public Task<int> GetCount(CancellationToken cancellationToken = default) =>
@@ -24,10 +29,11 @@ public class FinancialLabelHttpClient(HttpClient httpClient)
         try
         {
             var response = await httpClient.PostAsJsonAsync($"{httpClient.BaseAddress}api/FinancialLabel/add", addFinancialLabel, cancellationToken);
+            await ThrowIfRefused(response, cancellationToken);
 
             if (response.IsSuccessStatusCode) return await response.Content.ReadFromJsonAsync<bool>(cancellationToken: cancellationToken);
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not InvalidOperationException)
         {
             return false;
         }
@@ -41,10 +47,11 @@ public class FinancialLabelHttpClient(HttpClient httpClient)
         {
             var encoded = Uri.EscapeDataString(name ?? string.Empty);
             var response = await httpClient.PostAsync($"{httpClient.BaseAddress}api/FinancialLabel/update-name?id={id}&name={encoded}", null, cancellationToken);
+            await ThrowIfRefused(response, cancellationToken);
             response.EnsureSuccessStatusCode();
             return true;
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not InvalidOperationException)
         {
             return false;
         }
@@ -71,10 +78,11 @@ public class FinancialLabelHttpClient(HttpClient httpClient)
         try
         {
             var response = await httpClient.DeleteAsync($"{httpClient.BaseAddress}api/FinancialLabel/delete?id={id}", cancellationToken);
+            await ThrowIfRefused(response, cancellationToken);
             response.EnsureSuccessStatusCode();
             return true;
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not InvalidOperationException)
         {
             return false;
         }
@@ -87,5 +95,11 @@ public class FinancialLabelHttpClient(HttpClient httpClient)
             cancellationToken);
 
         return result ?? [];
+    }
+
+    private static async Task ThrowIfRefused(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            throw new InvalidOperationException((await response.Content.ReadAsStringAsync(cancellationToken)).Trim('"'));
     }
 }

@@ -98,6 +98,10 @@
                 }
             }
         }
+        catch (InvalidOperationException ex)
+        {
+            _errors.Insert(0, ex.Message);
+        }
         catch (Exception)
         {
             _errors.Insert(0, "Adding label failed. Please try again.");
