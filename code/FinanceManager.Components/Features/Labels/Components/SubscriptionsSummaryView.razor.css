@@ -31,3 +31,48 @@
     color: var(--mud-palette-text-secondary);
     font-size: 0.8125rem;
 }
+
+.fm-subsummary-skeleton {
+    height: 132px;
+    margin-top: 14px;
+}
+
+/* The same width at which the page puts the costs under the total, above the payments. */
+@media (min-width: 960px) {
+    .fm-subsummary {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px 16px;
+        margin: 0;
+        border: 0;
+    }
+
+    .fm-subsummary div {
+        flex-direction: column;
+        gap: 2px;
+        padding: 0;
+        border: 0;
+    }
+
+    .fm-subsummary dt {
+        font-size: max(12px, 0.8125rem);
+    }
+
+    .fm-subsummary dd {
+        font-size: max(16px, 1.0625rem);
+        line-height: 1.35;
+    }
+
+    .fm-subsummary-skeleton {
+        height: 44px;
+        margin-top: 0;
+    }
+}
+
+/* Too narrow for the three costs beside each other. */
+@container fm-subscriptions-head (max-width: 341px) {
+    .fm-subsummary-skeleton {
+        height: 100px;
+    }
+}

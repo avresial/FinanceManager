@@ -34,6 +34,7 @@ public partial class SubscriptionsPage : ComponentBase
 
     private bool _isSummaryLoading = true;
     private bool _isListLoading = true;
+    private bool _hasFailed;
     private bool _showInactive;
     private RecurringCadence? _cadence;
     private CalendarMonth _month;
@@ -145,6 +146,7 @@ public partial class SubscriptionsPage : ComponentBase
 
         _isSummaryLoading = false;
         _isListLoading = false;
+        _hasFailed = listResult.IsBlockingFailure;
 
         // A failed request behind a painted snapshot keeps that snapshot on screen; only a surface
         // with nothing to show reports the failure. Both surfaces share the one request, so a single

@@ -1,0 +1,70 @@
+@using FinanceManager.Components.Features.Labels.Models
+@using FinanceManager.Domain.Labels.Entities
+
+@* The page without a subscription to draw: says why on the calendar itself, and offers the way on. *@
+<div class="fm-subempty" data-testid="subscriptions-empty">
+    <div class="fm-subempty-calendar" aria-hidden="true" inert>
+        <SubscriptionsCalendar Model="Model" />
+    </div>
+    <div class="fm-subempty-message">
+        <span class="fm-subempty-disc" aria-hidden="true"><MudIcon Icon="@Icon" /></span>
+        <h2>@Title</h2>
+        <p>@Text</p>
+        @if (HasFailed)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OnRetry">Try again</MudButton>
+        }
+        else if (!HasSubscriptions)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.UploadFile" Href="/Transactions/Import/cash">Import transactions</MudButton>
+        }
+        else if (HiddenCount > 0)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OnShowInactive">Show muted and cancelled</MudButton>
+        }
+        else
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OnClearCadence">Show every cadence</MudButton>
+        }
+    </div>
+</div>
+
+@code {
+    /// <summary>The month behind the message, without payments.</summary>
+    [Parameter, EditorRequired] public SubscriptionMonth Model { get; set; } = default!;
+
+    [Parameter] public bool HasFailed { get; set; }
+
+    /// <summary>Whether any subscription was found, shown or not.</summary>
+    [Parameter] public bool HasSubscriptions { get; set; }
+
+    /// <summary>The cadence the page is filtered by.</summary>
+    [Parameter] public RecurringCadence? Cadence { get; set; }
+
+    /// <summary>Muted and cancelled subscriptions the filter hides.</summary>
+    [Parameter] public int HiddenCount { get; set; }
+
+    [Parameter] public EventCallback OnRetry { get; set; }
+
+    [Parameter] public EventCallback OnShowInactive { get; set; }
+
+    [Parameter] public EventCallback OnClearCadence { get; set; }
+
+    private string Icon => HasFailed
+        ? Icons.Material.Outlined.CloudOff
+        : !HasSubscriptions ? Icons.Material.Outlined.EventRepeat : HiddenCount > 0 ? Icons.Material.Outlined.VisibilityOff : Icons.Material.Outlined.FilterList;
+
+    private string Kind => Cadence is RecurringCadence cadence ? $"{cadence.ToString().ToLowerInvariant()} subscriptions" : "subscriptions";
+
+    private string Title => HasFailed
+        ? "Couldn't load subscriptions"
+        : !HasSubscriptions ? "No subscriptions found yet" : HiddenCount > 0 ? $"No active {Kind}" : $"No {Kind}";
+
+    private string Text => HasFailed
+        ? "Something went wrong fetching your subscriptions."
+        : !HasSubscriptions
+            ? "A payment appears here once it repeats on a regular schedule, such as every month. Import more of your transaction history so there is enough to go on."
+            : HiddenCount > 0
+                ? $"{(HiddenCount == 1 ? $"Your only {Kind.TrimEnd('s')} is" : $"All your {Kind} are")} muted or cancelled, so nothing is due."
+                : "The cadence filter hides all the others.";
+}
