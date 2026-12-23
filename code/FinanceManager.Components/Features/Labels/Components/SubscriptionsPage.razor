@@ -4,7 +4,7 @@
 
 <PageTitle>Subscriptions</PageTitle>
 
-<MudContainer MaxWidth="MaxWidth.Large" Class="py-4">
+<MudContainer MaxWidth="MaxWidth.False" Class="py-4">
     <PageHeader Title="Subscriptions" />
     <SectionContent SectionName="page-actions">
         <SubscriptionsFilterMenu Cadences="SubscriptionListFilter.AvailableCadences(_subscriptions, _showInactive)"
@@ -20,28 +20,54 @@
         // A refresh or a mute can empty the selected day; the list then falls back to the whole month.
         var selectedDay = _selectedDay is DateOnly day && month.On(day).Count > 0 ? _selectedDay : null;
     }
-    <div class="fm-subscriptions">
-        @if (_isListLoading)
-        {
-            <MudSkeleton SkeletonType="SkeletonType.Rectangle" Class="fm-subscriptions-calendar-skeleton" />
-        }
-        else
-        {
-            <SubscriptionsCalendar Model="month"
-                                   SelectedDay="selectedDay" SelectedDayChanged="SelectDay"
-                                   CanGoBack="@(_month.FirstDay > SubscriptionMonth.Earliest(visible, today).FirstDay)"
-                                   CanGoForward="@(_month.FirstDay < currentMonth.AddMonths(_monthsAhead).FirstDay)"
-                                   OnMove="offset => ShowMonth(_month.AddMonths(offset))"
-                                   OnToday="() => ShowMonth(currentMonth)" />
-        }
+    @if (!_isListLoading && visible.Count == 0)
+    {
+        <SubscriptionsEmptyState Model="SubscriptionMonth.Build([], currentMonth, today, _currency.ShortName)"
+                                 HasFailed="_hasFailed" HasSubscriptions="_subscriptions.Count > 0" Cadence="_cadence"
+                                 HiddenCount="SubscriptionListFilter.Apply(_subscriptions, true, _cadence).Count"
+                                 OnRetry="LoadData" OnShowInactive="() => OnShowInactiveChanged(true)" OnClearCadence="() => OnCadenceChanged(null)" />
+    }
+    else
+    {
+        <div class="fm-subscriptions">
+            <div class="fm-subscriptions-head">
+                <div class="fm-subscriptions-total">
+                    @if (_isListLoading)
+                    {
+                        <MudSkeleton SkeletonType="SkeletonType.Rectangle" Class="fm-subscriptions-total-skeleton" />
+                    }
+                    else
+                    {
+                        <SubscriptionsTotal Model="month" />
+                    }
+                </div>
+                <div class="fm-subscriptions-summary">
+                    <SubscriptionsSummaryView Model="_summary" IsLoading="_isSummaryLoading" Currency="@_currency.ShortName" />
+                </div>
+            </div>
 
-        <div>
-            <SubscriptionPaymentsList Model="month" IsLoading="_isListLoading" HasSubscriptions="visible.Count > 0"
-                                      UpdatingIds="_updating"
-                                      SelectedDay="selectedDay" SelectedDayChanged="SelectDay"
-                                      OnToggleFlag="ToggleFlag" OnToggleMuted="ToggleMuted" OnToggleCancelled="ToggleCancelled" />
+            <div class="fm-subscriptions-calendar">
+                @if (_isListLoading)
+                {
+                    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Class="fm-subscriptions-calendar-skeleton" />
+                }
+                else
+                {
+                    <SubscriptionsCalendar Model="month"
+                                           SelectedDay="selectedDay" SelectedDayChanged="SelectDay"
+                                           CanGoBack="@(_month.FirstDay > SubscriptionMonth.Earliest(visible, today).FirstDay)"
+                                           CanGoForward="@(_month.FirstDay < currentMonth.AddMonths(_monthsAhead).FirstDay)"
+                                           OnMove="offset => ShowMonth(_month.AddMonths(offset))"
+                                           OnToday="() => ShowMonth(currentMonth)" />
+                }
+            </div>
 
-            <SubscriptionsSummaryView Model="_summary" IsLoading="_isSummaryLoading" Currency="@_currency.ShortName" />
+            <div class="fm-subscriptions-payments">
+                <SubscriptionPaymentsList Model="month" IsLoading="_isListLoading"
+                                          UpdatingIds="_updating"
+                                          SelectedDay="selectedDay" SelectedDayChanged="SelectDay"
+                                          OnToggleFlag="ToggleFlag" OnToggleMuted="ToggleMuted" OnToggleCancelled="ToggleCancelled" />
+            </div>
         </div>
-    </div>
+    }
 </MudContainer>

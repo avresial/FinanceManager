@@ -46,9 +46,9 @@
     text-align: center;
 }
 
-/* One height for four, five and six weeks, so turning the page never moves what is below it. */
+/* One height for four, five and six weeks, so turning the page never moves what is below it. The page around it sets it. */
 .fm-subcal-days {
-    height: 312px;
+    height: var(--fm-subcal-days-height, 312px);
     grid-auto-rows: minmax(0, 1fr);
 }
 
@@ -97,37 +97,48 @@ button.fm-subcal-day:focus-visible {
     font-weight: 500;
 }
 
+/* Small days: a pile of up to three logos, the largest payment on top, with the date in its corner. */
 .fm-subcal-stack {
     --fm-logo-size: 32px;
     position: relative;
+    display: block;
     width: var(--fm-logo-size);
     height: var(--fm-logo-size);
 }
 
-.fm-subcal-logos {
+.fm-subcal-entry {
     position: absolute;
     inset: 0;
 }
 
 /* Opaque, so a faded logo does not let the ones behind it show through. */
-.fm-subcal-logos > span {
-    position: absolute;
-    inset: 0;
+.fm-subcal-logo {
+    display: block;
     border-radius: 26%;
     background: var(--mud-palette-surface);
     box-shadow: 0 0 0 1.5px var(--mud-palette-surface), 0 2px 5px rgba(0, 0, 0, 0.25);
 }
 
-.fm-subcal-logos > span:nth-last-child(1) {
+.fm-subcal-entry:nth-child(1) {
+    z-index: 3;
     transform: rotate(-5deg);
 }
 
-.fm-subcal-logos > span:nth-last-child(2) {
+.fm-subcal-entry:nth-child(2) {
+    z-index: 2;
     transform: translate(4px, -4px) rotate(8deg);
 }
 
-.fm-subcal-logos > span:nth-last-child(3) {
+.fm-subcal-entry:nth-child(3) {
+    z-index: 1;
     transform: translate(-3px, -5px) rotate(-14deg);
+}
+
+.fm-subcal-entry:nth-child(4),
+.fm-subcal-name,
+.fm-subcal-amount,
+.fm-subcal-more {
+    display: none;
 }
 
 .fm-subcal-logo--charged ::deep .fm-merchant-logo {
@@ -136,6 +147,7 @@ button.fm-subcal-day:focus-visible {
 
 .fm-subcal-badge {
     position: absolute;
+    z-index: 4;
     right: -8px;
     bottom: -5px;
     display: grid;
@@ -156,12 +168,217 @@ button.fm-subcal-day:focus-visible {
     color: var(--mud-palette-primary-text);
 }
 
-@media (min-width: 1280px) {
+/* Wide calendar: ruled days with the date in the corner and what is due under it. Sizes grow with the browser's text size,
+   but a small one does not shrink them to match: the days stay as wide, so tiny text would leave them empty. */
+@container fm-subcal (min-width: 700px) {
+    .fm-subcal-sheet {
+        padding: 24px 20px 20px;
+    }
+
+    .fm-subcal-sheet-head h2 {
+        font-size: max(20px, 1.375rem);
+    }
+
+    .fm-subcal-weekdays {
+        font-size: max(12px, 0.8125rem);
+        text-align: start;
+    }
+
+    .fm-subcal-weekdays span {
+        padding-inline-start: 10px;
+    }
+
     .fm-subcal-days {
-        height: 384px;
+        height: var(--fm-subcal-days-height, 456px);
+    }
+
+    .fm-subcal-day {
+        container: fm-subcal-day / size;
+        grid-template-columns: minmax(0, 1fr);
+        place-items: stretch;
+        align-content: start;
+        min-width: 0;
+        padding: 6px 8px;
+        border-top: 1px solid var(--mud-palette-lines-default);
+        border-radius: 0;
+        text-align: start;
+    }
+
+    .fm-subcal-day:not(:nth-child(7n + 1)) {
+        border-inline-start: 1px solid var(--mud-palette-lines-default);
+    }
+
+    .fm-subcal-day > span:not(.fm-subcal-stack) {
+        place-self: start;
+        display: grid;
+        place-items: center;
+        min-width: max(24px, 1.5rem);
+        height: max(24px, 1.5rem);
+        font-size: max(13px, 0.875rem);
+    }
+
+    .fm-subcal-day--today > span:not(.fm-subcal-stack) {
+        width: max(24px, 1.5rem);
     }
 
     .fm-subcal-stack {
-        --fm-logo-size: 38px;
+        --fm-logo-size: 28px;
+        width: auto;
+        height: auto;
+    }
+
+    .fm-subcal-date {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: max(24px, 1.5rem);
+    }
+
+    .fm-subcal-badge {
+        position: static;
+        min-width: max(24px, 1.5rem);
+        height: max(24px, 1.5rem);
+        padding: 0;
+        border-radius: 50%;
+        box-shadow: none;
+        font-size: max(13px, 0.875rem);
+    }
+
+    .fm-subcal-badge:not(.fm-subcal-badge--today) {
+        background: none;
+    }
+
+    .fm-subcal-more--1 {
+        display: block;
+    }
+
+    .fm-subcal-more {
+        color: var(--mud-palette-text-secondary);
+        font-size: max(12px, 0.75rem);
+    }
+
+    .fm-subcal-entry:nth-child(n) {
+        position: static;
+        display: none;
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 8px;
+        align-items: center;
+        height: max(32px, 2rem);
+        margin-top: 4px;
+        transform: none;
+    }
+
+    .fm-subcal-entry:nth-child(1) {
+        display: grid;
+    }
+
+    .fm-subcal-entry--inactive {
+        opacity: 0.6;
+    }
+
+    .fm-subcal-logo {
+        grid-row: 1 / 3;
+        background: none;
+        box-shadow: none;
+    }
+
+    .fm-subcal-name,
+    .fm-subcal-amount {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        line-height: max(16px, 1rem);
+    }
+
+    .fm-subcal-name {
+        font-size: max(12px, 0.8125rem);
+        font-weight: 500;
+    }
+
+    .fm-subcal-amount {
+        color: var(--mud-palette-text-secondary);
+        font-size: max(12px, 0.75rem);
+    }
+}
+
+/* Narrow days give the amount the whole width, so it is not cut. */
+@container fm-subcal-day (max-width: 140px) {
+    .fm-subcal-stack {
+        --fm-logo-size: max(16px, 1rem);
+    }
+
+    .fm-subcal-entry:nth-child(n) {
+        column-gap: 5px;
+    }
+
+    .fm-subcal-logo {
+        grid-row: 1;
+    }
+
+    .fm-subcal-amount {
+        grid-column: 1 / -1;
+    }
+}
+
+@container fm-subcal-day (min-width: 150px) {
+    .fm-subcal-name {
+        font-size: max(13px, 0.875rem);
+    }
+
+    .fm-subcal-amount {
+        font-size: max(12px, 0.8125rem);
+    }
+}
+
+/* 36px for every payment more, on top of the date and the first one. */
+@container fm-subcal-day (min-height: max(96px, 6rem)) {
+    .fm-subcal-entry:nth-child(2) {
+        display: grid;
+    }
+
+    .fm-subcal-more--1 {
+        display: none;
+    }
+
+    .fm-subcal-more--2 {
+        display: block;
+    }
+}
+
+@container fm-subcal-day (min-height: max(132px, 8.25rem)) {
+    .fm-subcal-entry:nth-child(3) {
+        display: grid;
+    }
+
+    .fm-subcal-more--2 {
+        display: none;
+    }
+
+    .fm-subcal-more--3 {
+        display: block;
+    }
+}
+
+@container fm-subcal-day (min-height: max(168px, 10.5rem)) {
+    .fm-subcal-entry:nth-child(4) {
+        display: grid;
+    }
+
+    .fm-subcal-more--3 {
+        display: none;
+    }
+
+    .fm-subcal-more--4 {
+        display: block;
+    }
+}
+
+/* Beside the list the narrow calendar has the height for larger logos. */
+@container fm-subcal (width < 700px) {
+    @media (min-width: 960px) {
+        .fm-subcal-stack {
+            --fm-logo-size: 38px;
+        }
     }
 }

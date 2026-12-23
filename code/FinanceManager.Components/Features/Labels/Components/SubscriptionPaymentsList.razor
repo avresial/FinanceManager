@@ -29,11 +29,7 @@ else
             }
         </div>
 
-        @if (!HasSubscriptions)
-        {
-            <p class="fm-subpay-empty">No subscriptions to show. Import more transaction history, or show muted and cancelled ones.</p>
-        }
-        else if (_open.Count == 0)
+        @if (_open.Count == 0)
         {
             <p class="fm-subpay-empty">@(_folded.Count > 0 ? "Nothing left to pay this month." : "No payments this month.")</p>
         }
@@ -81,9 +77,6 @@ else
     [Parameter, EditorRequired] public SubscriptionMonth Model { get; set; } = default!;
 
     [Parameter] public bool IsLoading { get; set; }
-
-    /// <summary>False when the filters leave no subscription at all, as opposed to a month without payments.</summary>
-    [Parameter] public bool HasSubscriptions { get; set; }
 
     /// <summary>Narrows the list to one day of the month.</summary>
     [Parameter] public DateOnly? SelectedDay { get; set; }
