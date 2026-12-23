@@ -5,8 +5,8 @@
     <div style="@(_isArranging ? "display:none" : "display:contents")">@Actions</div>
     @if (_isArranging)
     {
-        <MudButton Variant="Variant.Text" Disabled="@CardVisibility.IsDefault(_defaultOrder, Page)"
-                   OnClick="ResetAsync" title="Show every card in the default order" data-testid="arrange-reset">Reset</MudButton>
+        <MudButton Variant="Variant.Text" Disabled="@CardVisibility.IsDefault(Cards, Page)"
+                   OnClick="ResetAsync" title="Show every card in the default order and width" data-testid="arrange-reset">Reset</MudButton>
         <MudButton @ref="_doneButton" Variant="Variant.Filled" Color="Color.Primary" OnClick="StopArranging"
                    data-testid="arrange-done">Done</MudButton>
     }
@@ -44,7 +44,9 @@ else
                 <MudItem xs="12" md="@slot.Medium.Span" lg="@slot.Large.Span" @key="slot.Card.Id">
                     @if (_isArranging)
                     {
-                        <DashboardArrangeTile Card="slot.Card" OnHide="() => SetHiddenAsync(slot.Card.Id, true)" />
+                        <DashboardArrangeTile Card="slot.Card" OnHide="() => SetHiddenAsync(slot.Card.Id, true)"
+                                              Width="CardVisibility.GetWidth(slot.Card, Page)"
+                                              WidthChanged="width => SetWidthAsync(slot.Card, width)" />
                     }
                     <DashboardCardSlot IsArranging="_isArranging">@CardContent(slot.Card.Id)</DashboardCardSlot>
                 </MudItem>
