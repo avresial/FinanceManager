@@ -2,7 +2,7 @@
 @using FinanceManager.Domain.Transactions.Investments.Entities
 @using FinanceManager.Domain.Assets.Discovery
 <MudStack Spacing="3">
-    <MudAutocomplete Variant="Variant.Outlined" T="InvestmentInstrumentOptionDto" Label="Instrument"
+    <MudAutocomplete @ref="_instrumentField" Variant="Variant.Outlined" T="InvestmentInstrumentOptionDto" Label="Instrument"
                      Value="_selectedInstrument"
                      ValueChanged="OnInstrumentSelectedAsync"
                      TextChanged="OnInstrumentTextChanged"

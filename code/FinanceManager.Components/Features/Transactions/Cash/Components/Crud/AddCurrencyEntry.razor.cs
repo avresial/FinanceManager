@@ -36,6 +36,9 @@ public partial class AddCurrencyEntry : ComponentBase
     [Parameter] public RenderFragment? CustomButton { get; set; }
     [Parameter] public EventCallback ActionCompleted { get; set; }
 
+    /// <summary>Raised when a save starts and ends, before <see cref="ActionCompleted"/>, so the host can hold its dialog open and on this form.</summary>
+    [Parameter] public EventCallback<bool> IsSavingChanged { get; set; }
+
     /// <summary>Opens the form filled in, e.g. with the proceeds of a sale. Read once, when the form loads; the user can still change every field.</summary>
     [Parameter] public CashEntryPrefill? Prefill { get; set; }
 
@@ -80,7 +83,7 @@ public partial class AddCurrencyEntry : ComponentBase
     public async Task Add()
     {
         if (_isAdding) return;
-        _isAdding = true;
+        await SetSavingAsync(true);
         _errors = [];
         try
         {
@@ -129,13 +132,21 @@ public partial class AddCurrencyEntry : ComponentBase
             if (_errors.Length == 0)
             {
                 _ = TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
+                await SetSavingAsync(false);
                 await ActionCompleted.InvokeAsync();
             }
         }
         finally
         {
-            _isAdding = false;
+            await SetSavingAsync(false);
         }
+    }
+
+    private async Task SetSavingAsync(bool saving)
+    {
+        if (_isAdding == saving) return;
+        _isAdding = saving;
+        await IsSavingChanged.InvokeAsync(saving);
     }
 
     public IEnumerable<FinancialLabel> GetLabels()
