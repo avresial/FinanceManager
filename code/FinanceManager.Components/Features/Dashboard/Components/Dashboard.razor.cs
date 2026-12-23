@@ -20,22 +20,23 @@ public partial class Dashboard : ComponentBase
 
     // Default order and large-screen widths (preferred, max) of every card. Time-series charts
     // read well wide; distribution, list and summary cards are capped at half width so they are
-    // never stretched. See DashboardCardLayout for how the visible cards fill rows.
+    // never stretched. See DashboardCardLayout for how the visible cards fill rows. The widths after them
+    // are the ones a user can choose instead.
     private static readonly DashboardGridCard[] _cards =
     [
-        Card(DashboardCards.NetWorth, _full, _full, DashboardCardPreview.Area),
-        Card(DashboardCards.NetCashFlow, _half, _full, DashboardCardPreview.Area),
-        Card(DashboardCards.SavingsRate, _half, _half, DashboardCardPreview.Bars),
-        Card(DashboardCards.CashFlowForecast, _third, _half, DashboardCardPreview.Area),
-        Card(DashboardCards.ClosingBalance, _half, _full, DashboardCardPreview.Area),
-        Card(DashboardCards.Labels, _third, _half, DashboardCardPreview.List),
-        Card(DashboardCards.Assets, _third, _half, DashboardCardPreview.Donut),
-        Card(DashboardCards.Liabilities, _third, _half, DashboardCardPreview.Donut),
-        Card(DashboardCards.Expenses, _third, _half, DashboardCardPreview.Donut),
-        Card(DashboardCards.Insights, _third, _half, DashboardCardPreview.List),
-        Card(DashboardCards.FinancialAlerts, _third, _half, DashboardCardPreview.List),
-        Card(DashboardCards.RecurringTransactions, _third, _half, DashboardCardPreview.List),
-        Card(DashboardCards.TransactionLog, _full, _full, DashboardCardPreview.List),
+        Card(DashboardCards.NetWorth, _full, _full, DashboardCardWidths.HalfToFull, DashboardCardPreview.Area),
+        Card(DashboardCards.NetCashFlow, _half, _full, DashboardCardWidths.HalfToFull, DashboardCardPreview.Area),
+        Card(DashboardCards.SavingsRate, _half, _half, DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Bars),
+        Card(DashboardCards.CashFlowForecast, _third, _half, DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Area),
+        Card(DashboardCards.ClosingBalance, _half, _full, DashboardCardWidths.HalfToFull, DashboardCardPreview.Area),
+        Card(DashboardCards.Labels, _third, _half, DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List),
+        Card(DashboardCards.Assets, _third, _half, DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Donut),
+        Card(DashboardCards.Liabilities, _third, _half, DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Donut),
+        Card(DashboardCards.Expenses, _third, _half, DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Donut),
+        Card(DashboardCards.Insights, _third, _half, DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List),
+        Card(DashboardCards.FinancialAlerts, _third, _half, DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List),
+        Card(DashboardCards.RecurringTransactions, _third, _half, DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List),
+        Card(DashboardCards.TransactionLog, _full, _full, DashboardCardWidths.ThirdToFull, DashboardCardPreview.List),
     ];
 
     // Cards that render figures for the selected date range; only these show the refresh indicator.
@@ -91,8 +92,9 @@ public partial class Dashboard : ComponentBase
     private bool ShowsDifferentRange => _overview is not null
         && (StartDate.Date != _overviewStart.Date || EndDate.Date != _overviewEnd.Date);
 
-    private static DashboardGridCard Card(string id, int preferredSpan, int maxSpan, DashboardCardPreview preview) =>
-        new(id, DashboardCards.All.Single(card => card.Id == id).Title, new(preferredSpan, maxSpan), preview);
+    private static DashboardGridCard Card(string id, int preferredSpan, int maxSpan,
+        IReadOnlyList<DashboardCardWidth> widths, DashboardCardPreview preview) =>
+        new(id, DashboardCards.All.Single(card => card.Id == id).Title, new(preferredSpan, maxSpan), widths, preview);
 
     private static bool IsRangeDependent(string cardId) => _rangeDependentCards.Contains(cardId);
 

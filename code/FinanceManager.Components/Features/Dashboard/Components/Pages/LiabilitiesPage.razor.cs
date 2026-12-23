@@ -8,8 +8,8 @@ public partial class LiabilitiesPage : ComponentBase
 {
     private static readonly DashboardGridCard[] _cards =
     [
-        new("liabilities-history", "Liabilities over time", new(12, 12), DashboardCardPreview.Area),
-        new("liabilities-distribution", "Liabilities distribution", new(4, 6), DashboardCardPreview.Donut),
+        new("liabilities-history", "Liabilities over time", new(12, 12), DashboardCardWidths.HalfToFull, DashboardCardPreview.Area),
+        new("liabilities-distribution", "Liabilities distribution", new(4, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Donut),
     ];
     // Cards whose reload for the selected range is in flight; their frames show the refresh indicator.
     private readonly HashSet<string> _refreshingCards = [];

@@ -15,6 +15,8 @@ public class DashboardCardVisibilityServiceTests
 {
     private const string _expectedKey = "dashboard-card-visibility:7";
     private static readonly string[] _defaultOrder = ["a", "b", "c"];
+    private static readonly DashboardGridCard[] _cards =
+        [.. _defaultOrder.Select(id => new DashboardGridCard(id, id, new(4, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List))];
 
     private static Mock<ILoginService> LoggedInAs(int userId)
     {
@@ -207,17 +209,17 @@ public class DashboardCardVisibilityServiceTests
     {
         var snapshots = new JsonSnapshotService();
         var service = CreateService(snapshots);
-        Assert.True(service.IsDefault(_defaultOrder, "assets"));
+        Assert.True(service.IsDefault(_cards, "assets"));
         await service.SetHiddenAsync("b", true, "assets");
         await service.MoveAsync("c", "a", _defaultOrder, "assets");
-        Assert.False(service.IsDefault(_defaultOrder, "assets"));
+        Assert.False(service.IsDefault(_cards, "assets"));
 
         await service.ResetAsync("assets");
 
-        Assert.True(service.IsDefault(_defaultOrder, "assets"));
+        Assert.True(service.IsDefault(_cards, "assets"));
         var reloaded = CreateService(snapshots);
         await reloaded.EnsureLoadedAsync("assets");
-        Assert.True(reloaded.IsDefault(_defaultOrder, "assets"));
+        Assert.True(reloaded.IsDefault(_cards, "assets"));
     }
 
     [Fact]
@@ -228,6 +230,88 @@ public class DashboardCardVisibilityServiceTests
         Assert.NotNull(snapshot);
         Assert.Equal(["b"], snapshot.HiddenCardIds);
         Assert.Empty(snapshot.CardOrder);
+    }
+
+    [Fact]
+    public async Task SetWidthAsync_PersistsPerPageAndSurvivesHidingAndReload()
+    {
+        var snapshots = new JsonSnapshotService();
+        var service = CreateService(snapshots);
+
+        await service.SetWidthAsync("b", DashboardCardWidth.Third, "assets");
+        await service.SetHiddenAsync("b", true, "assets");
+        await service.SetHiddenAsync("b", false, "assets");
+        await service.MoveAsync("c", "a", _defaultOrder, "assets");
+
+        var reloaded = CreateService(snapshots);
+        await reloaded.EnsureLoadedAsync("assets");
+        await reloaded.EnsureLoadedAsync("liabilities");
+        Assert.Equal(DashboardCardWidth.Third, reloaded.GetWidth(_cards[1], "assets"));
+        Assert.Null(reloaded.GetWidth(_cards[0], "assets"));
+        Assert.Null(reloaded.GetWidth(_cards[1], "liabilities"));
+        Assert.Equal(["c", "a", "b"], reloaded.GetOrder(_defaultOrder, "assets"));
+    }
+
+    [Fact]
+    public async Task SetWidthAsync_ToAuto_ForgetsTheWidth_AndSkipsUnchangedSaves()
+    {
+        var snapshots = new JsonSnapshotService();
+        var service = CreateService(snapshots);
+        await service.SetWidthAsync("a", null, "assets");
+        Assert.Equal(0, snapshots.WriteCount);
+        await service.SetWidthAsync("a", DashboardCardWidth.Half, "assets");
+        await service.SetWidthAsync("a", DashboardCardWidth.Half, "assets");
+        Assert.Equal(1, snapshots.WriteCount);
+
+        await service.SetWidthAsync("a", null, "assets");
+
+        var reloaded = CreateService(snapshots);
+        await reloaded.EnsureLoadedAsync("assets");
+        Assert.Null(reloaded.GetWidth(_cards[0], "assets"));
+        Assert.True(reloaded.IsDefault(_cards, "assets"));
+    }
+
+    [Theory]
+    [InlineData(DashboardCardWidth.Full)]
+    [InlineData((DashboardCardWidth)5)]
+    public async Task GetWidth_ThatTheCardDoesNotOffer_IsAuto(DashboardCardWidth saved)
+    {
+        var snapshots = new JsonSnapshotService();
+        await CreateService(snapshots).SetWidthAsync("a", saved, "assets");
+
+        var service = CreateService(snapshots);
+        await service.EnsureLoadedAsync("assets");
+
+        Assert.Null(service.GetWidth(_cards[0], "assets"));
+        Assert.True(service.IsDefault(_cards, "assets"));
+    }
+
+    [Fact]
+    public async Task ResetAsync_PutsWidthsBackToAuto()
+    {
+        var snapshots = new JsonSnapshotService();
+        var service = CreateService(snapshots);
+        await service.SetWidthAsync("a", DashboardCardWidth.Third, "assets");
+        Assert.False(service.IsDefault(_cards, "assets"));
+
+        await service.ResetAsync("assets");
+
+        var reloaded = CreateService(snapshots);
+        await reloaded.EnsureLoadedAsync("assets");
+        Assert.True(service.IsDefault(_cards, "assets"));
+        Assert.Null(reloaded.GetWidth(_cards[0], "assets"));
+    }
+
+    [Fact]
+    public void SnapshotSavedBeforeWidthsCouldBeChosen_KeepsItsChoicesAndHasNoWidths()
+    {
+        var snapshot = JsonSerializer.Deserialize<DashboardCardVisibilitySnapshot>(
+            """{"HiddenCardIds":["b"],"CardOrder":["c","a","b"],"SchemaVersion":1}""");
+
+        Assert.NotNull(snapshot);
+        Assert.Equal(["b"], snapshot.HiddenCardIds);
+        Assert.Equal(["c", "a", "b"], snapshot.CardOrder);
+        Assert.Empty(snapshot.CardWidths);
     }
 
     private static DashboardCardVisibilityService CreateService(ISnapshotService snapshots) =>
