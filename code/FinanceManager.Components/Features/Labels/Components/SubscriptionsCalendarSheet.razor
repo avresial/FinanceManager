@@ -60,8 +60,6 @@
 
     [Parameter, EditorRequired] public SubscriptionMonth Model { get; set; } = default!;
 
-    [Parameter] public string Currency { get; set; } = string.Empty;
-
     [Parameter] public DateOnly? SelectedDay { get; set; }
 
     [Parameter] public EventCallback<DateOnly?> SelectedDayChanged { get; set; }
@@ -95,7 +93,7 @@
     {
         var names = string.Join(", ", day.Payments.Select(x => x.Subscription.Name));
         var state = day.Payments.All(x => x.IsCharged) ? "charged" : day.Payments.Any(x => x.IsCharged) ? "partly charged" : "expected";
-        return $"{DateFormatter.FormatDayMonth(day.Date)}: {names}. {MoneyFormatter.Format(SubscriptionMonth.Sum(day.Payments), Currency)}, {state}";
+        return $"{DateFormatter.FormatDayMonth(day.Date)}: {names}. {Model.FormatTotal(day.Payments)}, {state}";
     }
 
     private sealed record Day(DateOnly Date, bool IsInMonth, IReadOnlyList<SubscriptionPayment> Payments);

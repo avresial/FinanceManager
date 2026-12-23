@@ -23,7 +23,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components.Car
 [Trait("Category", "Unit")]
 public class RecurringTransactionDetectorCardTests
 {
-    private const string _snapshotKey = "recurring-transactions:v3:1:USD";
+    private const string _snapshotKey = "recurring-transactions:v4:1:USD";
 
     private readonly Mock<ISnapshotService> _snapshots = new();
     private readonly SubscriptionsHandler _handler = new();
@@ -51,7 +51,7 @@ public class RecurringTransactionDetectorCardTests
     public async Task TheStoredSnapshot_DropsChargesFromBeforeThisMonth()
     {
         var pattern = Pattern("Veg box");
-        pattern.Charges = [new(new DateTime(2026, 6, 30), 40m), new(new DateTime(2026, 7, 1), 41m), new(new DateTime(2026, 7, 8), 42m)];
+        pattern.Charges = [new(new DateTime(2026, 6, 30), 40m, "USD"), new(new DateTime(2026, 7, 1), 41m, "USD"), new(new DateTime(2026, 7, 8), 42m, "USD")];
         pattern.Entries = [new(1), new(2), new(3)];
         _handler.Subscriptions = [pattern];
         RecurringTransactionsSnapshot? stored = null;
@@ -75,7 +75,7 @@ public class RecurringTransactionDetectorCardTests
         _time.SetUtcNow(new DateTime(2026, 7, 31, 12, 0, 0));
         var pattern = Pattern("Rent");
         pattern.LastChargeDate = new DateTime(2026, 8, 1);
-        pattern.Charges = [new(new DateTime(2026, 7, 1), 49m), new(new DateTime(2026, 8, 1), 49m)];
+        pattern.Charges = [new(new DateTime(2026, 7, 1), 49m, "USD"), new(new DateTime(2026, 8, 1), 49m, "USD")];
         _handler.Subscriptions = [pattern];
         RecurringTransactionsSnapshot? stored = null;
         _snapshots.Setup(x => x.SetAsync(_snapshotKey, It.IsAny<RecurringTransactionsSnapshot>()))
@@ -128,6 +128,21 @@ public class RecurringTransactionDetectorCardTests
     }
 
     [Fact]
+    public async Task ASnapshotSavedBeforeAmountsWereConverted_IsNotPainted()
+    {
+        _snapshots.Setup(x => x.GetAsync<RecurringTransactionsSnapshot>("recurring-transactions:v3:1:USD"))
+            .ReturnsAsync(new RecurringTransactionsSnapshot { UserId = 1, Currency = "USD", Data = [Pattern("Stored")] });
+        _handler.Fails = true;
+        await using var context = CreateContext();
+
+        var cut = context.Render<RecurringTransactionDetectorCard>();
+
+        cut.WaitForAssertion(() => Assert.Contains("Unable to load subscriptions.", cut.Markup));
+        Assert.DoesNotContain("Stored", cut.Markup);
+        Assert.Equal($"/api/RecurringTransactionDetector/Get/1?currencyId={DefaultCurrency.USD.Id}&includeIncome=false", _handler.LastRequest);
+    }
+
+    [Fact]
     public async Task AFailedLoad_ShowsTheErrorUntilRetrySucceeds()
     {
         _handler.Fails = true;
@@ -151,6 +166,7 @@ public class RecurringTransactionDetectorCardTests
         PatternId = Guid.NewGuid(),
         LastChargeDate = new DateTime(2026, 6, 28),
         LastAmount = 49m,
+        Currency = "USD",
         PreviousAmount = 49m
     };
 
@@ -179,11 +195,13 @@ public class RecurringTransactionDetectorCardTests
         public List<RecurringTransactionResult> Subscriptions { get; set; } = [];
         public bool Fails { get; set; }
         public int Requests { get; private set; }
+        public string? LastRequest { get; private set; }
         public TaskCompletionSource? Gate { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests++;
+            LastRequest = request.RequestUri!.PathAndQuery;
             if (Gate is not null) await Gate.Task;
             return Fails
                 ? new HttpResponseMessage(HttpStatusCode.InternalServerError)

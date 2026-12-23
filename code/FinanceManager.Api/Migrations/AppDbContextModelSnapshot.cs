@@ -851,6 +851,10 @@ namespace FinanceManager.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Currency")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
                     b.Property<bool>("IsCancelled")
                         .HasColumnType("boolean");
 
@@ -880,7 +884,12 @@ namespace FinanceManager.Api.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("UserId", "MerchantKey", "ReferenceAmount")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"Currency\" IS NULL AND \"ReferenceAmount\" IS NOT NULL");
+
+                    b.HasIndex("UserId", "MerchantKey", "ReferenceAmount", "Currency")
+                        .IsUnique()
+                        .HasDatabaseName("IX_RecurringSubscriptions_UserId_Merchant_Amount_Currency");
 
                     b.ToTable("RecurringSubscriptions");
                 });

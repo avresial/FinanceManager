@@ -65,6 +65,22 @@ public sealed class RecurringTransactionDetectorCardViewTests
     }
 
     [Fact]
+    public async Task SubscriptionWithoutARate_KeepsItsCurrencyAndIsLeftOutOfTheTotal()
+    {
+        await using var context = CreateContext();
+        var cloudbox = Item("Cloudbox", 10m, new(2026, 6, 20));
+        cloudbox.Currency = "USD";
+        cloudbox.PreviousAmount = 9m;
+
+        var cut = Render(context, Item("Streambox", 67m, new(2026, 6, 28)), cloudbox);
+
+        Assert.Equal("67.00 PLN", Text(cut.Find(".fm-subtotal-amount")));
+        Assert.Equal("Without payments in USD: no exchange rate", Text(cut.Find("[data-testid=subscriptions-total-left-out]")));
+        Assert.Equal(["10.00 USD", "67.00 PLN"], cut.FindAll(".fm-subpay-amount").Select(Text));
+        Assert.Equal("+1.00 USD", Text(cut.Find(".fm-subpay-increase")));
+    }
+
+    [Fact]
     public async Task Header_IsCalledSubscriptionsAndLinksToThePage()
     {
         await using var context = CreateContext();
@@ -116,8 +132,9 @@ public sealed class RecurringTransactionDetectorCardViewTests
             Cadence = cadence,
             LastChargeDate = lastCharge,
             LastAmount = amount,
+            Currency = "PLN",
             PreviousAmount = amount,
-            Charges = [new(lastCharge, amount)]
+            Charges = [new(lastCharge, amount, "PLN")]
         };
 
     private static BunitContext CreateContext()

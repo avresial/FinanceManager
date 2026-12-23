@@ -88,6 +88,25 @@ flowchart LR
     PLN["Summed cash treated as PLN, converted to the requested currency;<br/>no PLN rate in the window → error (unless PLN requested)"] -.-> HS & EX
 ```
 
+### Recurring payments and their currency
+
+```mermaid
+flowchart LR
+    C["Cash entries of the last 25 months<br/>with their currency"] --> G["Detect series<br/>separately per currency"]
+    G --> S["Match stored subscriptions<br/>(id, muted, cancelled, flagged)"]
+    S -->|"no currency asked"| A["Original amounts<br/>(price alerts)"]
+    S -->|"currencyId"| R{"Rate known?"}
+    R -->|yes| V["Charge: rate of its day<br/>Expected, monthly, yearly: latest rate<br/>Price change: found first, then converted"]
+    R -->|no| O["Keeps its own currency,<br/>left out of the totals and named"]
+    S --> F["Forecast: same series and states,<br/>stores nothing, reads all as PLN"]
+```
+
+Payments in different currencies never form one subscription. [RecurringAmountConverter.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringAmountConverter.cs) loads one rate series per currency, from seven days before its first charge to today, and none for the requested currency itself. A day without a rate uses the last one before it; a charge from before the first known rate keeps its original currency. Every amount in the response carries its currency, and a converted one also its original amount, so the browser never labels an amount itself.
+
+A provider that does not answer must not hold up the page or the card. Stored rates come first, and provider lookups of one request share an [ExchangeRateLookupLimit.cs](../../../code/FinanceManager.Domain/Currencies/Services/ExchangeRateLookupLimit.cs) of five seconds over all currencies: each provider gets half of what is left, newest days first, and what arrives is stored, so the next load continues from there. [RecentProviderFailures.cs](../../../code/FinanceManager.Application/Currencies/ExchangeRates/RecentProviderFailures.cs) keeps a failed provider out of such lookups for three minutes, after a timeout for every pair and after an error for that pair. It is separate from the 24-hour memory of confirmed missing rates and sits below the stored rates. Lookups without a limit neither read nor write it. If the whole range has no rate, the newest stored one is used, however old. A cancelled request stays a cancellation. The browser asks with `includeIncome=false`, so no rate is requested for a currency that only income has.
+
+A stored subscription has its currency in `RecurringSubscriptions.Currency`, next to the merchant key and the amount, and all three are part of its unique key per user. Null means the row was saved before currencies were told apart: it matches any currency, gets the currency of its longest-running series on the first read, and passes its muted, cancelled and flagged state to a second series it had covered. A second, filtered unique index keeps rows without a currency as unique as before ([RecurringSubscriptionConfiguration.cs](../../../code/FinanceManager.Infrastructure/Persistence/Configurations/RecurringSubscriptionConfiguration.cs), [migration](../operations/migrations.md#subscription-currency-1319)). Ids never change; a new id includes the currency only when the usual one is taken.
+
 ## Rules that must hold
 
 | # | Rule | Where |
@@ -99,6 +118,7 @@ flowchart LR
 | M5 | Both read the owner's pooled cash regardless of former accounts: the forecast seeds from the full balance, recurring detection reads non-zero entries from the last 25 months | [CashFlowForecastService.cs](../../../code/FinanceManager.Application/MoneyFlow/CashFlowForecast/CashFlowForecastService.cs) |
 | M6 | Plan levels cap only the entry count (cash, bond and trades) | `UserPlanVerifier` |
 | M7 | Inflow, outflow and net cash flow convert every cash and bond flow at its posting-date rate into the requested currency, so a same-currency purchase funded from cash nets to zero | [MoneyFlowConversion.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs) |
+| M8 | Subscription totals add amounts in the preferred currency only, and an exchange rate alone is never a price change | [SubscriptionMonth.cs](../../../code/FinanceManager.Components/Features/Labels/Models/SubscriptionMonth.cs), [RecurringTransactionResult.cs](../../../code/FinanceManager.Domain/Labels/Entities/RecurringTransactionResult.cs) |
 
 ## Edge cases
 
@@ -108,6 +128,9 @@ flowchart LR
 | Owner holds several cash currencies | Net worth and Closing balance convert each balance at the valuation date. The separate forecast still treats the sum as PLN ([R7](../11-risks-and-technical-debt.md)) |
 | A currency has no rate in the selected range | Omit and log affected amounts. The overview identifies the currencies separately in `NetWorthSkippedCurrencies`, `ClosingBalanceSkippedCurrencies` and `NetCashFlowSkippedCurrencies`. A held currency may affect the first two without any flow. Standalone series keep their JSON arrays and carry codes in the optional `X-Skipped-Currencies` header. The cards cache these codes with each series and clear the note when rates return. |
 | No PLN → requested-currency rate for the forecast window | Forecast fails with an explicit error instead of a zero forecast |
+| A subscription's currency has no rate to the preferred one | It is shown in its own currency, and the Subscriptions page and dashboard card name the currency their totals leave out |
+| One merchant charges similar amounts in two currencies | Two subscriptions, also in the forecast, which counts each by its own state and reads both amounts as PLN |
+| Rate providers do not answer | Amounts convert at the last stored rate, without a note that it is old. Only a currency without any stored rate keeps its original amounts |
 | Irregular purchases at one merchant that happen to have similar amounts | Not recurring. A steady amount (at least half of consecutive charges identical) on schedule (at least 70% of dates within 5 days of the expected date, for weekly 2 days, or 1 when the amount varies) is enough alone. A steady amount off schedule also needs a merchant whose purchases are at least 75% regular; a varying amount must keep the schedule and needs either such a merchant or twice the minimum occurrences. Income skips these checks ([RecurringPatternDetector.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringPatternDetector.cs)) |
 | Subscriptions calendar, a past day without an imported charge | Stays empty even when the cadence expected a payment: past days show recorded charges only, and expected ones start today ([SubscriptionMonth.cs](../../../code/FinanceManager.Components/Features/Labels/Models/SubscriptionMonth.cs)) |
 | Outgoing transfer to own savings or a broker | Counted as spending unless labelled with an Investment classification |
@@ -127,8 +150,8 @@ flowchart LR
 
 - `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `MoneyFlowConversionTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
 - `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
-- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`.
+- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `AddRecurringSubscriptionCurrencyMigrationTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`.
 
 ## Detailed rules
 
-The money-flow services read the owner's cash through `ICashTransactionReader` instead of accounts: `GetLabelTotals` (one grouped SQL sum per label, for the labels value card), `GetLabeledEntries` (entries with their label ids, optionally filtered to outflows or one label, with an explicit `endInclusive` so no tick arithmetic is needed on PostgreSQL) and `GetRecurringCandidates` (non-zero entries with description, contractor and entry id). Savings rate, expense distribution and essential spending resolve classifications from the shared label catalog; the investment rate and the paycheck estimator's salary average select entries by the `Salary` label only (the investment rate takes its investment side from trades). Entries carry label ids only. Recurring-payment detection reads its candidates (non-zero entries from 25 months before the as-of date) once per call, and the cash-flow forecast seeds its balance by walking the whole pooled cash ledger with `OwnerLedgerWalk`; neither is limited to a former account. `RecurringTransactionEntryReference` carries only the entry id; the browser client does not load these entries. `UserPlanVerifier` limits only the entry count (cash, bond and trades, each counted by the owner key in grouped SQL); plan levels no longer cap accounts, and the account endpoints have no cap. The administration total tracked money values each user's pooled cash and bond positions plus their pooled investments; the accounts-count metric is gone.
+The money-flow services read the owner's cash through `ICashTransactionReader` instead of accounts: `GetLabelTotals` (one grouped SQL sum per label, for the labels value card), `GetLabeledEntries` (entries with their label ids, optionally filtered to outflows or one label, with an explicit `endInclusive` so no tick arithmetic is needed on PostgreSQL) and `GetRecurringCandidates` (non-zero entries with description, contractor, currency code and entry id). Savings rate, expense distribution and essential spending resolve classifications from the shared label catalog; the investment rate and the paycheck estimator's salary average select entries by the `Salary` label only (the investment rate takes its investment side from trades). Entries carry label ids only. Recurring-payment detection reads its candidates (non-zero entries from 25 months before the as-of date) once per call, and the cash-flow forecast seeds its balance by walking the whole pooled cash ledger with `OwnerLedgerWalk`; neither is limited to a former account. `RecurringTransactionEntryReference` carries only the entry id; the browser client does not load these entries. `UserPlanVerifier` limits only the entry count (cash, bond and trades, each counted by the owner key in grouped SQL); plan levels no longer cap accounts, and the account endpoints have no cap. The administration total tracked money values each user's pooled cash and bond positions plus their pooled investments; the accounts-count metric is gone.

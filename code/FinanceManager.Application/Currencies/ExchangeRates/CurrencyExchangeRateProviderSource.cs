@@ -1,11 +1,13 @@
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
+using System.Diagnostics;
 
 namespace FinanceManager.Application.Currencies.ExchangeRates;
 
 /// <summary>Resolves missing direct rates through the configured provider chain.</summary>
 internal sealed class CurrencyExchangeRateProviderSource(
-    IEnumerable<ICurrencyExchangeRateProvider> providers) : ICurrencyExchangeRateSource
+    IEnumerable<ICurrencyExchangeRateProvider> providers,
+    RecentProviderFailures recentFailures) : ICurrencyExchangeRateSource
 {
     private const int _maxDatesPerWindow = 60;
     private const int _maxProviderRangeDays = 180;
@@ -96,60 +98,13 @@ internal sealed class CurrencyExchangeRateProviderSource(
                 .Where(date => !results.ContainsKey(date) && !provider.NeverPublishesOn(date) && !context.GetOutOfRangeProviders(date).Contains(provider))
                 .ToList();
 
-            for (var offset = 0; offset < unresolvedDates.Count;)
-            {
-                ct.ThrowIfCancellationRequested();
-                var windowEnd = offset;
-                while (windowEnd + 1 < unresolvedDates.Count &&
-                       windowEnd - offset + 1 < _maxDatesPerWindow &&
-                       (unresolvedDates[windowEnd + 1] - unresolvedDates[offset]).Days < _maxProviderRangeDays)
-                {
-                    windowEnd++;
-                }
+            if (unresolvedDates.Count == 0) continue;
 
-                var windowStartDate = unresolvedDates[offset];
-                var windowEndDate = unresolvedDates[windowEnd];
-                var providerResults = provider.RequestsEachDaySeparately
-                    ? await ResolveDaysAsync(provider, fromCurrency, toCurrency, unresolvedDates[offset..(windowEnd + 1)], ct)
-                    : ct.CanBeCanceled
-                    ? await provider.GetExchangeRateAsync(
-                        fromCurrency,
-                        toCurrency,
-                        windowStartDate,
-                        windowEndDate,
-                        ct)
-                    : await provider.GetExchangeRateAsync(
-                        fromCurrency,
-                        toCurrency,
-                        windowStartDate,
-                        windowEndDate);
-                var resultByDate = providerResults
-                    .GroupBy(result => NormalizeDate(result.Date))
-                    .ToDictionary(group => group.Key, group => group.Last().Result);
-
-                for (var index = offset; index <= windowEnd; index++)
-                {
-                    var date = unresolvedDates[index];
-                    if (results.ContainsKey(date) || !resultByDate.TryGetValue(date, out var providerResult))
-                        continue;
-
-                    if (providerResult.Status == CurrencyExchangeRateProviderStatus.OutOfRange)
-                    {
-                        context.GetOutOfRangeProviders(date).Add(provider);
-                        continue;
-                    }
-
-                    if (providerResult is { Status: CurrencyExchangeRateProviderStatus.Success, Value: decimal rate })
-                    {
-                        results[date] = new CurrencyExchangeRateResult.Success(rate);
-                        continue;
-                    }
-
-                    states[date].Observe(providerResult, date);
-                }
-
-                offset = windowEnd + 1;
-            }
+            if (context.Limit is ExchangeRateLookupLimit limit)
+                await AskWithinLimitAsync(provider, unresolvedDates, limit);
+            else
+                foreach (var window in SplitIntoWindows(unresolvedDates))
+                    await AskAsync(provider, window, ct);
         }
 
         foreach (var date in dates)
@@ -159,6 +114,98 @@ internal sealed class CurrencyExchangeRateProviderSource(
         }
 
         return results;
+
+        // Returns whether the provider answered for the window, and whether any day in it failed.
+        async Task<(bool Answered, bool Failed)> AskAsync(ICurrencyExchangeRateProvider provider, List<DateTime> window, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var providerResults = provider.RequestsEachDaySeparately
+                ? await ResolveDaysAsync(provider, fromCurrency, toCurrency, window, token)
+                : token.CanBeCanceled
+                ? await provider.GetExchangeRateAsync(fromCurrency, toCurrency, window[0], window[^1], token)
+                : await provider.GetExchangeRateAsync(fromCurrency, toCurrency, window[0], window[^1]);
+            var resultByDate = providerResults
+                .GroupBy(result => NormalizeDate(result.Date))
+                .ToDictionary(group => group.Key, group => group.Last().Result);
+            var (answered, failed) = (false, false);
+
+            foreach (var date in window)
+            {
+                if (!resultByDate.TryGetValue(date, out var providerResult)) continue;
+
+                if (providerResult.Status == CurrencyExchangeRateProviderStatus.Failed) failed = true;
+                else answered = true;
+
+                if (providerResult.Status == CurrencyExchangeRateProviderStatus.OutOfRange)
+                    context.GetOutOfRangeProviders(date).Add(provider);
+                else if (providerResult is { Status: CurrencyExchangeRateProviderStatus.Success, Value: decimal rate })
+                    results[date] = new CurrencyExchangeRateResult.Success(rate);
+                else
+                    states[date].Observe(providerResult, date);
+            }
+
+            return (answered, failed);
+        }
+
+        // Half of what is left goes to each provider, so one that does not answer leaves time for the next.
+        async Task AskWithinLimitAsync(ICurrencyExchangeRateProvider provider, List<DateTime> unresolvedDates, ExchangeRateLookupLimit limit)
+        {
+            // Too short a try would report a healthy provider as failing.
+            var shortestTry = limit.Total / 10;
+            if (limit.Remaining < shortestTry || recentFailures.Contains(provider, fromCurrency, toCurrency))
+            {
+                MarkFailed(unresolvedDates);
+                return;
+            }
+
+            var share = limit.Remaining / 2 > shortestTry ? limit.Remaining / 2 : limit.Remaining;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cancellation.CancelAfter(share);
+            var started = Stopwatch.GetTimestamp();
+            var (anyAnswer, anyFailure) = (false, false);
+            // Newest first: when time runs out, the latest rates are the ones that matter most.
+            var windows = SplitIntoWindows(unresolvedDates);
+            windows.Reverse();
+            try
+            {
+                while (windows.Count > 0)
+                {
+                    var (answered, failed) = await AskAsync(provider, windows[0], cancellation.Token);
+                    windows.RemoveAt(0);
+                    anyAnswer |= answered;
+                    anyFailure |= failed;
+                }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && cancellation.IsCancellationRequested)
+            {
+                // Some answers mean it works and only needs another load to finish.
+                if (!anyAnswer) recentFailures.AddTimeout(provider);
+                windows.ForEach(MarkFailed);
+            }
+            finally
+            {
+                limit.Spend(Stopwatch.GetElapsedTime(started));
+            }
+
+            if (anyFailure) recentFailures.AddFailure(provider, fromCurrency, toCurrency);
+        }
+
+        void MarkFailed(List<DateTime> unanswered) =>
+            unanswered.ForEach(date => states[date].Observe(new(CurrencyExchangeRateProviderStatus.Failed), date));
+    }
+
+    private static List<List<DateTime>> SplitIntoWindows(List<DateTime> dates)
+    {
+        List<List<DateTime>> windows = [];
+        foreach (var date in dates)
+        {
+            if (windows.Count > 0 && windows[^1].Count < _maxDatesPerWindow && (date - windows[^1][0]).Days < _maxProviderRangeDays)
+                windows[^1].Add(date);
+            else
+                windows.Add([date]);
+        }
+
+        return windows;
     }
 
     private static async Task<List<(DateTime Date, CurrencyExchangeRateProviderResult Result)>> ResolveDaysAsync(

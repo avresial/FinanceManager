@@ -1,14 +1,10 @@
 using FinanceManager.Domain.Identity.Dtos;
 using FinanceManager.Domain.TransactionRules.Entities;
 using FinanceManager.Infrastructure.Persistence;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
-using Npgsql;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Text.Json;
 using Xunit;
 
@@ -22,24 +18,22 @@ public sealed class RetireTransactionRuleAccountConditionsMigrationTests
     private const string _migration = "RetireTransactionRuleAccountConditions";
     private static readonly JsonSerializerOptions _web = new(JsonSerializerDefaults.Web);
 
-    private const string _sqlServerPassword = "Fm-Rules-Migration-1!";
-
     [Theory]
     [InlineData("PostgreSql")]
     [InlineData("SqlServer")]
     public async Task Up_RemovesAccountConditions_DisablesOnlyAffectedRules_AndIsIdempotent(string provider)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        Assert.SkipUnless(await DockerAvailable(cancellationToken), $"Docker is required for the {provider} migration test.");
+        Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(cancellationToken), $"Docker is required for the {provider} migration test.");
         var containerName = $"fm-rules-migration-{Guid.NewGuid():N}";
 
         try
         {
             var options = new DbContextOptionsBuilder<AppDbContext>();
             if (provider == "PostgreSql")
-                options.UseNpgsql(await StartPostgres(containerName, cancellationToken), b => b.MigrationsAssembly("FinanceManager.Api"));
+                options.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, cancellationToken), b => b.MigrationsAssembly("FinanceManager.Api"));
             else
-                options.UseSqlServer(await StartSqlServer(containerName, cancellationToken), b => b.MigrationsAssembly("FinanceManager.Api"));
+                options.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, cancellationToken), b => b.MigrationsAssembly("FinanceManager.Api"));
             await using var context = new AppDbContext(options.Options);
             var migrator = context.GetService<IMigrator>();
             // The migration history starts with PostgreSQL-only DDL, so SQL Server cannot replay it: it gets the current model instead, and the
@@ -104,7 +98,7 @@ public sealed class RetireTransactionRuleAccountConditionsMigrationTests
         }
         finally
         {
-            await DockerExitCode(CancellationToken.None, "rm", "--force", containerName);
+            await DisposableDatabaseServer.Remove(containerName);
         }
     }
 
@@ -210,102 +204,4 @@ public sealed class RetireTransactionRuleAccountConditionsMigrationTests
         minAmount = (decimal?)null,
         maxAmount = (decimal?)null
     };
-
-    private static async Task<string> StartPostgres(string containerName, CancellationToken cancellationToken)
-    {
-        await Docker(cancellationToken, "run", "--detach", "--rm", "--name", containerName,
-            "--env", "POSTGRES_HOST_AUTH_METHOD=trust", "--publish", "127.0.0.1::5432", "postgres:17");
-
-        var portOutput = await Docker(cancellationToken, "port", containerName, "5432/tcp");
-        var connectionString = new NpgsqlConnectionStringBuilder
-        {
-            Host = "127.0.0.1",
-            Port = int.Parse(portOutput.Trim().Split(':').Last()),
-            Database = "postgres",
-            Username = "postgres",
-            Timeout = 5,
-            CommandTimeout = 60
-        }.ConnectionString;
-
-        for (var attempt = 0; attempt < 60; attempt++)
-        {
-            try
-            {
-                await using var connection = new NpgsqlConnection(connectionString);
-                await connection.OpenAsync(cancellationToken);
-                return connectionString;
-            }
-            catch (NpgsqlException) when (attempt < 59)
-            {
-                await Task.Delay(250, cancellationToken);
-            }
-        }
-
-        throw new InvalidOperationException("PostgreSQL container did not become ready.");
-    }
-
-    private static async Task<string> StartSqlServer(string containerName, CancellationToken cancellationToken)
-    {
-        await Docker(cancellationToken, "run", "--detach", "--rm", "--name", containerName,
-            "--env", "ACCEPT_EULA=Y", "--env", $"MSSQL_SA_PASSWORD={_sqlServerPassword}", "--publish", "127.0.0.1::1433",
-            "mcr.microsoft.com/mssql/server:2022-latest");
-
-        var portOutput = await Docker(cancellationToken, "port", containerName, "1433/tcp");
-        var connectionString = new SqlConnectionStringBuilder
-        {
-            DataSource = $"127.0.0.1,{portOutput.Trim().Split(':').Last()}",
-            InitialCatalog = "master",
-            UserID = "sa",
-            Password = _sqlServerPassword,
-            TrustServerCertificate = true,
-            ConnectTimeout = 5,
-            CommandTimeout = 120
-        }.ConnectionString;
-
-        // SQL Server needs noticeably longer than PostgreSQL to accept logins, especially under emulation.
-        for (var attempt = 0; attempt < 240; attempt++)
-        {
-            try
-            {
-                await using var connection = new SqlConnection(connectionString);
-                await connection.OpenAsync(cancellationToken);
-                return new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "FmRulesMigration" }.ConnectionString;
-            }
-            catch (SqlException) when (attempt < 239)
-            {
-                await Task.Delay(500, cancellationToken);
-            }
-        }
-
-        throw new InvalidOperationException("SQL Server container did not become ready.");
-    }
-
-    private static async Task<bool> DockerAvailable(CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await DockerExitCode(cancellationToken, "info", "--format", "{{.ServerVersion}}") == 0;
-        }
-        catch (Win32Exception)
-        {
-            return false;
-        }
-    }
-
-    private static async Task<string> Docker(CancellationToken cancellationToken, params string[] arguments)
-    {
-        var result = await Process.RunAndCaptureTextAsync("docker", arguments, cancellationToken);
-        if (result.ExitStatus.Canceled) throw new OperationCanceledException(cancellationToken);
-        if (result.ExitStatus.ExitCode != 0)
-            throw new InvalidOperationException($"docker {arguments[0]} failed: {result.StandardError}");
-
-        return result.StandardOutput;
-    }
-
-    private static async Task<int> DockerExitCode(CancellationToken cancellationToken, params string[] arguments)
-    {
-        var status = await Process.RunAsync("docker", arguments, silent: true, cancellationToken);
-        if (status.Canceled) throw new OperationCanceledException(cancellationToken);
-        return status.ExitCode;
-    }
 }

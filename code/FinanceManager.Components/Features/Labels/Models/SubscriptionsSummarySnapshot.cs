@@ -16,4 +16,7 @@ public sealed class SubscriptionsSummarySnapshot : SnapshotBase
     public decimal MonthlyCost { get; set; }
 
     public int IncreaseCount { get; set; }
+
+    /// <summary>Currencies the costs leave out because they have no exchange rate.</summary>
+    public string LeftOutCurrencies { get; set; } = string.Empty;
 }

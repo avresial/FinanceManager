@@ -25,3 +25,9 @@
 .fm-subsummary .fm-subsummary-warning {
     color: var(--mud-palette-warning);
 }
+
+.fm-subsummary-note {
+    margin: 10px 0 0;
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.8125rem;
+}

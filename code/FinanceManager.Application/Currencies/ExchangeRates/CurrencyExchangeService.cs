@@ -23,13 +23,22 @@ internal sealed class CurrencyExchangeService(
         DateTime dateEnd,
         CancellationToken cancellationToken) => GetExchangeRateAsyncCore(fromCurrency, toCurrency, dateStart, dateEnd, cancellationToken);
 
+    public Task<List<(DateTime Date, decimal? Value)>> GetExchangeRateAsync(
+        Currency fromCurrency,
+        Currency toCurrency,
+        DateTime dateStart,
+        DateTime dateEnd,
+        ExchangeRateLookupLimit limit,
+        CancellationToken cancellationToken) => GetExchangeRateAsyncCore(fromCurrency, toCurrency, dateStart, dateEnd, cancellationToken, limit);
+
     private async Task<List<(DateTime Date, decimal? Value)>> GetExchangeRateAsyncCore(
         Currency fromCurrency,
         Currency toCurrency,
         DateTime dateStart,
         DateTime dateEnd,
-        CancellationToken cancellationToken) =>
-        (await GetExchangeRateRangeWithProvenanceAsyncCore(fromCurrency, toCurrency, dateStart, dateEnd, cancellationToken))
+        CancellationToken cancellationToken,
+        ExchangeRateLookupLimit? limit = null) =>
+        (await GetExchangeRateRangeWithProvenanceAsyncCore(fromCurrency, toCurrency, dateStart, dateEnd, limit, cancellationToken))
             .Select(rate => (rate.Date, rate.Value))
             .ToList();
 
@@ -38,6 +47,7 @@ internal sealed class CurrencyExchangeService(
         Currency toCurrency,
         DateTime dateStart,
         DateTime dateEnd,
+        ExchangeRateLookupLimit? limit,
         CancellationToken cancellationToken)
     {
         if (dateStart == default || dateEnd == default)
@@ -64,7 +74,7 @@ internal sealed class CurrencyExchangeService(
                 .Select(date => (date, (decimal?)1m, CurrencyExchangeRateSource.SameCurrency))
                 .ToList();
 
-        var context = new CurrencyExchangeRateResolutionContext();
+        var context = new CurrencyExchangeRateResolutionContext(limit);
         var direct = await source.ResolveAsync(fromCurrency, toCurrency, dates, reuseCachedMisses: false, ct: cancellationToken, context: context);
         Dictionary<DateTime, (decimal? Value, CurrencyExchangeRateSource Source)> rates = [];
         List<DateTime> crossDates = [];

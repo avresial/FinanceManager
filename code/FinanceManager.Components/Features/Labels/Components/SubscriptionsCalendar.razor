@@ -1,7 +1,7 @@
 @using FinanceManager.Components.Features.Labels.Models
 
 <section aria-label="Payments calendar">
-    <SubscriptionsTotal Model="Model" Currency="@Currency" />
+    <SubscriptionsTotal Model="Model" />
 
     <div class="fm-subcal-pad">
         <div class="fm-subcal-rings" aria-hidden="true">
@@ -16,13 +16,13 @@
         {
             <div @key="_turns" class="fm-subcal-page fm-subcal-page--previous @(_forward ? "fm-subcal-page--lift" : "fm-subcal-page--covered")"
                  aria-hidden="true" inert>
-                <SubscriptionsCalendarSheet Model="_previous" Currency="@Currency" />
+                <SubscriptionsCalendarSheet Model="_previous" />
             </div>
         }
 
         @* Never re-keyed, so the month buttons keep focus. Two equal animations take turns: a new name restarts it. *@
         <div class="fm-subcal-page @(_previous is not null && !_forward ? $"fm-subcal-page--drop{_turns % 2}" : null)">
-            <SubscriptionsCalendarSheet Model="Model" Currency="@Currency" SelectedDay="SelectedDay" SelectedDayChanged="SelectedDayChanged"
+            <SubscriptionsCalendarSheet Model="Model" SelectedDay="SelectedDay" SelectedDayChanged="SelectedDayChanged"
                                         CanGoBack="CanGoBack" CanGoForward="CanGoForward" OnMove="OnMove" OnToday="OnToday" />
         </div>
     </div>
@@ -30,9 +30,6 @@
 
 @code {
     [Parameter, EditorRequired] public SubscriptionMonth Model { get; set; } = default!;
-
-    /// <summary>Currency short name shown with the amounts.</summary>
-    [Parameter] public string Currency { get; set; } = string.Empty;
 
     [Parameter] public DateOnly? SelectedDay { get; set; }
 

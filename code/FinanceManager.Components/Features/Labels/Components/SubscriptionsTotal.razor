@@ -1,15 +1,16 @@
 @using FinanceManager.Components.Features.Labels.Models
 
 <div class="fm-subtotal">
-    <p class="fm-subtotal-amount fm-tabular">@MoneyFormatter.FormatNumber(Amount) <small>@Currency</small></p>
+    <p class="fm-subtotal-amount fm-tabular">@MoneyFormatter.FormatNumber(Amount) <small>@Model.Currency</small></p>
     <p class="fm-subtotal-caption">@Caption</p>
+    @if (Model.LeftOutCurrencies.Length > 0)
+    {
+        <p class="fm-subtotal-caption" data-testid="subscriptions-total-left-out">Without payments in @Model.LeftOutCurrencies: no exchange rate</p>
+    }
 </div>
 
 @code {
     [Parameter, EditorRequired] public SubscriptionMonth Model { get; set; } = default!;
-
-    /// <summary>Currency short name shown with the amounts.</summary>
-    [Parameter] public string Currency { get; set; } = string.Empty;
 
     private decimal Amount => Model.IsCurrent ? Model.UpcomingTotal : Model.Total;
 
@@ -21,7 +22,7 @@
             if (Model.IsPast) return $"charged in {month}";
             if (!Model.IsCurrent) return $"due in {month}";
             return Model.ChargedTotal > 0m
-                ? $"still to pay in {month}, out of {MoneyFormatter.Format(Model.Total, Currency)}"
+                ? $"still to pay in {month}, out of {MoneyFormatter.Format(Model.Total, Model.Currency)}"
                 : $"still to pay in {month}";
         }
     }

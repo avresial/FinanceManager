@@ -1,3 +1,4 @@
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Shared;
 
@@ -7,7 +8,8 @@ namespace FinanceManager.Components.Features.Labels.Models;
 /// The payments of one calendar month. Past days hold recorded charges only; today and later also hold the charges
 /// expected from each subscription's cadence.
 /// </summary>
-public sealed record SubscriptionMonth(CalendarMonth Month, DateOnly Today, IReadOnlyList<SubscriptionPayment> Payments)
+/// <param name="Currency">Code of the preferred currency. The totals add only payments in it, so two currencies are never added up.</param>
+public sealed record SubscriptionMonth(CalendarMonth Month, DateOnly Today, string Currency, IReadOnlyList<SubscriptionPayment> Payments)
 {
     public bool IsCurrent => Month == CalendarMonth.Of(Today);
 
@@ -19,27 +21,43 @@ public sealed record SubscriptionMonth(CalendarMonth Month, DateOnly Today, IRea
 
     public decimal UpcomingTotal => Sum(Payments.Where(x => !x.IsCharged));
 
+    /// <summary>Currencies of active payments the totals leave out because they have no exchange rate; empty without any.</summary>
+    public string LeftOutCurrencies => UnconvertedCurrencies.Describe(Payments.Where(x => x.IsActive).Select(x => x.Currency), Currency);
+
     public IReadOnlyList<SubscriptionPayment> On(DateOnly date) => Payments.Where(x => x.Date == date).ToList();
 
-    public static decimal Sum(IEnumerable<SubscriptionPayment> payments) =>
-        payments.Where(x => x.CountsTowardsTotals).Sum(x => x.Amount);
+    /// <summary>What the active payments among <paramref name="payments"/> come to, one amount per currency: "67.00 PLN + 10.00 USD".</summary>
+    public string FormatTotal(IEnumerable<SubscriptionPayment> payments)
+    {
+        var totals = payments
+            .Where(x => x.IsActive)
+            .GroupBy(x => x.Currency)
+            .OrderBy(x => x.Key != Currency)
+            .ThenBy(x => x.Key, StringComparer.Ordinal)
+            .Select(x => MoneyFormatter.Format(x.Sum(payment => payment.Amount), x.Key))
+            .ToList();
+        return totals.Count == 0 ? MoneyFormatter.Format(0m, Currency) : string.Join(" + ", totals);
+    }
 
-    public static SubscriptionMonth Build(IEnumerable<RecurringTransactionResult> subscriptions, CalendarMonth month, DateOnly today)
+    private decimal Sum(IEnumerable<SubscriptionPayment> payments) =>
+        payments.Where(x => x.IsActive && x.Currency == Currency).Sum(x => x.Amount);
+
+    public static SubscriptionMonth Build(IEnumerable<RecurringTransactionResult> subscriptions, CalendarMonth month, DateOnly today, string currency)
     {
         List<SubscriptionPayment> payments = [];
         foreach (var subscription in subscriptions)
         {
             payments.AddRange(subscription.Charges
-                .Select(charge => new SubscriptionPayment(subscription, DateOnly.FromDateTime(charge.Date), charge.Amount, IsCharged: true))
+                .Select(charge => SubscriptionPayment.Charged(subscription, charge))
                 .Where(payment => CalendarMonth.Of(payment.Date) == month));
             // Past days hold recorded charges only, so an expected payment never lands before today.
             var start = month.FirstDay > today ? month.FirstDay : today;
             payments.AddRange(ExpectedDates(subscription, start)
                 .TakeWhile(date => date < month.AddMonths(1).FirstDay)
-                .Select(date => new SubscriptionPayment(subscription, date, subscription.LastAmount, IsCharged: false)));
+                .Select(date => SubscriptionPayment.Expected(subscription, date)));
         }
 
-        return new(month, today, InOrder(payments));
+        return new(month, today, currency, InOrder(payments));
     }
 
     /// <summary>
@@ -49,7 +67,7 @@ public sealed record SubscriptionMonth(CalendarMonth Month, DateOnly Today, IRea
     public static IReadOnlyList<SubscriptionPayment> NextPayments(IEnumerable<RecurringTransactionResult> subscriptions, DateOnly today) =>
         InOrder(subscriptions.SelectMany(subscription => ExpectedDates(subscription, today)
             .Take(1)
-            .Select(date => new SubscriptionPayment(subscription, date, subscription.LastAmount, IsCharged: false))));
+            .Select(date => SubscriptionPayment.Expected(subscription, date))));
 
     /// <summary>The month of the oldest recorded charge, which is as far back as the calendar goes; the current month without any.</summary>
     public static CalendarMonth Earliest(IEnumerable<RecurringTransactionResult> subscriptions, DateOnly today)

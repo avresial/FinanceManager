@@ -68,7 +68,7 @@ public class DashboardCardsSnapshotStoreTests
     [Fact]
     public async Task RecurringTransactions_RejectsAnotherUsersSnapshot()
     {
-        const string key = "recurring-transactions:v3:1:PLN";
+        const string key = "recurring-transactions:v4:1:PLN";
         _snapshots.Setup(x => x.GetAsync<RecurringTransactionsSnapshot>(key))
             .ReturnsAsync(new RecurringTransactionsSnapshot
             {
@@ -99,7 +99,7 @@ public class DashboardCardsSnapshotStoreTests
     [Fact]
     public async Task RecurringTransactions_FailedRefresh_KeepsPaintedModel()
     {
-        const string key = "recurring-transactions:v3:1:PLN";
+        const string key = "recurring-transactions:v4:1:PLN";
         _snapshots.Setup(x => x.GetAsync<RecurringTransactionsSnapshot>(key))
             .ReturnsAsync(new RecurringTransactionsSnapshot
             {

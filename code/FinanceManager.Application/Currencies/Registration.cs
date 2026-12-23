@@ -10,7 +10,8 @@ internal static class Registration
 {
     public static IServiceCollection AddCurrenciesApplication(this IServiceCollection services)
     {
-        services.AddScoped<ICurrencyExchangeRateProvider, CsvCurrencyExchangeProvider>()
+        services.AddSingleton<RecentProviderFailures>()
+                .AddScoped<ICurrencyExchangeRateProvider, CsvCurrencyExchangeProvider>()
                 .AddScoped<ICurrencyExchangeRateSource, CurrencyExchangeRateProviderSource>()
                 .Decorate<ICurrencyExchangeRateSource, ConfirmedMissCurrencyExchangeRateSource>()
                 .Decorate<ICurrencyExchangeRateSource, StoredCurrencyExchangeRateSource>()

@@ -156,8 +156,9 @@ public sealed class DashboardCardsSnapshotStore(ISnapshotRefreshCoordinator coor
     private static string BuildInsightsKey(int userId, int count) =>
         $"financial-insights:v2:{userId}:{count}";
 
+    // v4 retires subscriptions saved before amounts were converted and carried their own currency.
     private static string BuildRecurringTransactionsKey(int userId, string currency) =>
-        $"recurring-transactions:v3:{userId}:{currency}";
+        $"recurring-transactions:v4:{userId}:{currency}";
 
     private static string BuildTransactionLogKey(int userId, int count) => $"transaction-log:v2:{userId}:{count}";
 }

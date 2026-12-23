@@ -1,6 +1,7 @@
 using FinanceManager.Application.Currencies.ExchangeRates;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
+using Microsoft.Extensions.Caching.Memory;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
@@ -45,7 +46,7 @@ public sealed class CurrencyExchangeRateProviderSourceTests
 
     private static Task<IReadOnlyDictionary<DateTime, CurrencyExchangeRateResolution>> ResolveAsync(
         ICurrencyExchangeRateProvider[] providers, DateTime[] dates, bool reuseCachedMisses) =>
-        new CurrencyExchangeRateProviderSource(providers).ResolveAsync(_usd, _pln, dates, reuseCachedMisses, TestContext.Current.CancellationToken);
+        new CurrencyExchangeRateProviderSource(providers, new(new MemoryCache(new MemoryCacheOptions()))).ResolveAsync(_usd, _pln, dates, reuseCachedMisses, TestContext.Current.CancellationToken);
 
     private static Mock<ICurrencyExchangeRateProvider> WorkingDayProvider()
     {

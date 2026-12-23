@@ -119,3 +119,18 @@ It can ship in the same maintenance window as the owner-key cutover (#1138), as 
 4. **Deploy.** Merge the promotion, or approve the waiting protected deployment environment. Keep the old build stopped while CI runs `dotnet ef database update` and deploys the matching API build, then start the app.
 5. **Post-check.** `Accounts` and every dropped column are gone (`INFORMATION_SCHEMA.TABLES` and `INFORMATION_SCHEMA.COLUMNS`). Each recorded row count is unchanged. A guest and a real user load Dashboard and Transactions.
 6. **Rollback.** Stop the app, restore the backup and redeploy the application build that matches it ([restore from backup](database-recovery.md#6-restore-from-backup)). `dotnet ef database update` to an earlier migration fails by design. Writes made after the backup must be reconciled by hand.
+
+## Subscription currency (#1319)
+
+[AddRecurringSubscriptionCurrency](../../../code/FinanceManager.Api/Migrations/20261223092306_AddRecurringSubscriptionCurrency.cs) adds the nullable `RecurringSubscriptions.Currency` and changes no row. The application fills it when it next reads the subscriptions. The build that is still running between the migration and the deployment keeps working: it writes rows without a currency.
+
+Two unique indexes replace the old one, because the providers treat nulls differently:
+
+| Index | PostgreSQL | SQL Server |
+|---|---|---|
+| user, merchant, amount, currency | No filter. Nulls differ from each other, so it does not limit rows without a currency. | Nulls would be equal, so rows without an amount or a currency are left out. |
+| user, merchant, amount, where the currency is null and the amount is not | Keeps the protection the old index gave to rows without a currency. | The same. |
+
+Several rows without an amount stay allowed on both, as before, so the migration cannot fail on existing data.
+
+`Down` deletes no row and keeps ids and muted, cancelled and flagged states, but the currencies are lost. Rows that differ only by currency would break the old index, so all but one of them lose their `ReferenceAmount`. The previous build then treats those as saved before amounts were recorded. After another upgrade, the second currency can take its state from the remaining row. Restore a backup if the currencies must be kept.
