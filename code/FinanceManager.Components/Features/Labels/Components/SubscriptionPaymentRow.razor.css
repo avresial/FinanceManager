@@ -43,6 +43,12 @@
     white-space: nowrap;
 }
 
+/* An opened row shows the whole name. */
+[aria-expanded="true"] .fm-subpay-name {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
 .fm-subpay-name ::deep .mud-icon-root {
     font-size: 1rem;
     vertical-align: -2px;

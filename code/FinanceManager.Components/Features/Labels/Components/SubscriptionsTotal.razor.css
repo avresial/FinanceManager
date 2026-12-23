@@ -1,6 +1,6 @@
-/* The place that shows the total sets its size through --fm-subtotal-size and --fm-subtotal-padding. */
+/* The place that shows the total sets its size and place through --fm-subtotal-size, -padding and -align. */
 .fm-subtotal {
-    text-align: center;
+    text-align: var(--fm-subtotal-align, center);
     padding: var(--fm-subtotal-padding, 8px 0 30px);
 }
 
