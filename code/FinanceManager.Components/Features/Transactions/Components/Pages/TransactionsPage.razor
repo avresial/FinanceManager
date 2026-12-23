@@ -114,33 +114,43 @@
                     </TransactionTrendScope>
 
                     @* The next page loads by itself near the end of the list. Only a failure needs a click, so it cannot retry in a loop. *@
-                    <div class="fm-tx-list-footer" role="status">
-                        @if (_nextCursor is null)
+                    <div class="fm-tx-list-footer">
+                        @* Mounted, but hidden, before and after a load too: the page keeps its length, so the rows above never move. *@
+                        @if (FooterRowCount > 0)
                         {
-                            <MudText Typo="Typo.caption" Class="fm-muted" data-testid="transactions-end">End of the selected range</MudText>
+                            <div class="fm-tx-next-rows @(_isLoadingMore ? "fm-tx-next-rows--loading" : null)" aria-hidden="true" data-testid="transactions-next-rows">
+                                @for (var i = 0; i < FooterRowCount; i++)
+                                {
+                                    <TransactionSkeletonRow />
+                                }
+                            </div>
                         }
-                        else if (_loadMoreFailed)
-                        {
-                            <MudText Typo="Typo.body2" Color="Color.Error" data-testid="transactions-load-more-error">
-                                Couldn't load more transactions.
-                            </MudText>
-                            <MudButton Variant="Variant.Text" Color="Color.Default" Class="fm-tx-more" OnClick="LoadMore"
-                                       data-testid="transactions-load-more-retry">Try again</MudButton>
-                        }
-                        else if (_isLoadingMore)
-                        {
-                            <MudText Typo="Typo.caption" Class="fm-muted" data-testid="transactions-loading-more">Loading more…</MudText>
-                            <MudProgressLinear Color="Color.Primary" Size="Size.Small" Rounded Indeterminate Class="fm-tx-more-progress"
-                                               aria-label="Loading more transactions" />
-                        }
-                        else if (_refreshFailed)
-                        {
-                            <MudText Typo="Typo.caption" Class="fm-muted" data-testid="transactions-load-more-held">Retry the refresh above to load more.</MudText>
-                        }
-                        else if (!_isRefreshing)
-                        {
-                            <InfiniteScrollSentinel OnReached="LoadMore" />
-                        }
+                        <div class="fm-tx-list-status" role="status">
+                            @if (_nextCursor is null)
+                            {
+                                <MudText Typo="Typo.caption" Class="fm-muted" data-testid="transactions-end">End of the selected range</MudText>
+                            }
+                            else if (_loadMoreFailed)
+                            {
+                                <MudText Typo="Typo.body2" Color="Color.Error" data-testid="transactions-load-more-error">
+                                    Couldn't load more transactions.
+                                </MudText>
+                                <MudButton Variant="Variant.Text" Color="Color.Default" Class="fm-tx-more" OnClick="LoadMore"
+                                           data-testid="transactions-load-more-retry">Try again</MudButton>
+                            }
+                            else if (_isLoadingMore)
+                            {
+                                <span class="visually-hidden" data-testid="transactions-loading-more">Loading more transactions</span>
+                            }
+                            else if (_refreshFailed)
+                            {
+                                <MudText Typo="Typo.caption" Class="fm-muted" data-testid="transactions-load-more-held">Retry the refresh above to load more.</MudText>
+                            }
+                            else if (!_isRefreshing)
+                            {
+                                <InfiniteScrollSentinel OnReached="LoadMore" />
+                            }
+                        </div>
                     </div>
                 </div>
             }

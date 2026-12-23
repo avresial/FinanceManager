@@ -57,25 +57,57 @@
     min-width: 0;
 }
 
+/* The status lies on top of the skeleton rows, so the footer is as tall as the taller of the two. */
 .fm-tx-list-footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    /* New rows go in above the footer; following it would scroll past them. */
+    overflow-anchor: none;
+}
+
+.fm-tx-next-rows, .fm-tx-list-status {
+    grid-area: 1 / 1;
+}
+
+.fm-tx-next-rows {
+    visibility: hidden;
+    mask-image: linear-gradient(#000, transparent);
+}
+
+/* The delay spares fast loads a flash. */
+.fm-tx-next-rows--loading {
+    visibility: visible;
+    animation: fm-appear 1ms 150ms backwards;
+}
+
+/* The room a real row gives its arrow, so the amounts line up. */
+.fm-tx-next-rows ::deep .feed-summary::after {
+    content: "";
+    flex: none;
+    width: 1.25rem;
+}
+
+.fm-tx-list-status {
     display: grid;
     justify-items: center;
     align-content: center;
-    /* Same height whether idle, loading or at the end, so the page length only changes when rows arrive. */
     min-height: 76px;
     padding: 16px 0;
     gap: 4px;
 }
 
-.fm-tx-list-footer ::deep .fm-tx-more {
+.fm-tx-list-status ::deep .fm-tx-more {
     min-height: 44px;
     border-radius: 8px;
     background: var(--fm-tx-fill);
     text-transform: none;
 }
 
-.fm-tx-list-footer ::deep .fm-tx-more-progress {
-    width: 120px;
+@media (prefers-reduced-motion: no-preference) {
+    .fm-tx-next-rows--loading {
+        animation: fm-appear var(--fm-motion-appear) var(--fm-ease) 150ms backwards;
+    }
 }
 
 @media (max-width: 599px) {

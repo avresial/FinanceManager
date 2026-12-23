@@ -519,7 +519,7 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task ReachingTheEnd_ShowsTheLoadingLine_AndEachPageGetsItsOwnTrigger()
+    public async Task ReachingTheEnd_ShowsSkeletonRows_AndEachPageGetsItsOwnTrigger()
     {
         var cursor = new TransactionLogCursor(_oct14, TransactionKind.Cash, 3);
         var second = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -537,6 +537,11 @@ public sealed class TransactionsPageTests
         var loading = ScrollToEndAsync(cut);
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-loading-more']")));
         Assert.False(CanLoadMore(cut));
+        // Only the announcement is text, and it sits in the live region; the skeletons are silent.
+        Assert.NotNull(cut.Find("[role='status'] > .visually-hidden[data-testid='transactions-loading-more']"));
+        var skeletons = cut.Find(".fm-tx-next-rows--loading[aria-hidden='true']");
+        Assert.Equal(TransactionsPage.NextRowCount, skeletons.QuerySelectorAll(".feed-entry").Length);
+        Assert.Empty(cut.FindAll("[data-testid='transactions-list'] [role='progressbar']"));
 
         second.SetResult(JsonResponse(Page([Entry(3, _oct14)], new(_oct14, TransactionKind.Cash, 3))));
         await loading;
@@ -546,6 +551,28 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Equal([5L, 3L, 1L], EntryIds(cut)));
         Assert.NotEmpty(cut.FindAll("[data-testid='transactions-end']"));
         Assert.Equal(3, handler.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(1, TransactionsPage.NextRowCount - 1)]
+    [InlineData(TransactionsPage.NextRowCount, 0)]
+    public async Task LastPage_KeepsTheSpaceOfTheSkeletonsItDidNotFill(int lastPageCount, int expectedHiddenRows)
+    {
+        var cursor = new TransactionLogCursor(_oct15, TransactionKind.Cash, 99);
+        using var handler = new PageHandler((count, _) => Respond(count == 1
+            ? Page([Entry(99, _oct15)], cursor)
+            : Page([.. Enumerable.Range(1, lastPageCount).Select(id => Entry(id, _oct13))], null)));
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsPage>();
+        // The space is there before the load starts, so starting one does not change the page's length either.
+        cut.WaitForAssertion(() => Assert.Equal(TransactionsPage.NextRowCount, FooterRows(cut)));
+        Assert.Empty(cut.FindAll(".fm-tx-next-rows--loading"));
+
+        await ScrollToEndAsync(cut);
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-end']")));
+        Assert.Equal(expectedHiddenRows, FooterRows(cut));
+        Assert.Empty(cut.FindAll(".fm-tx-next-rows--loading"));
     }
 
     [Fact]
@@ -2512,6 +2539,9 @@ public sealed class TransactionsPageTests
     }
 
     // bUnit has no layout, so tests report the end of the list as reached the way the browser observer does.
+    private static int FooterRows(IRenderedComponent<TransactionsPage> cut) =>
+        cut.FindAll("[data-testid='transactions-next-rows'] .feed-entry").Count;
+
     private static Task ScrollToEndAsync(IRenderedComponent<TransactionsPage> cut) =>
         cut.InvokeAsync(cut.FindComponent<InfiniteScrollSentinel>().Instance.Reveal);
 

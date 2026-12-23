@@ -37,6 +37,8 @@ namespace FinanceManager.Components.Features.Transactions.Components.Pages;
 public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 {
     public const int PageSize = 25;
+    /// <summary>Skeleton rows below the list while the next page loads.</summary>
+    public const int NextRowCount = 5;
     private const string _defaultRange = "3M";
     // With nothing painted, the list stays blank this long before the skeleton shows, so a fast load does not flash it.
     private static readonly TimeSpan _skeletonDelay = TimeSpan.FromSeconds(1);
@@ -81,6 +83,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool _isLoadingMore;
     private bool _hasError;
     private bool _loadMoreFailed;
+    // How many rows the last page fell short of the skeletons it replaced.
+    private int _missingRowCount;
     // True only for an owner who has recorded nothing at all, so the empty list is a first-run prompt instead of "pick a longer date range".
     private bool _ownerHasNoTransactions;
     private DateTime? _latestOlderEntryDate;
@@ -385,6 +389,13 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private Task Retry() => LoadAsync(reset: true);
 
+    // Rows' worth of space below the list. A page that shrinks while the user is at its end pulls the rows above down, so the
+    // space stays after a failed load, and after a last page shorter than the skeletons it replaced.
+    private int FooterRowCount =>
+        _nextCursor is null ? _missingRowCount
+        : _refreshFailed || (_isRefreshing && !_isStale) ? 0
+        : NextRowCount;
+
     private Task LoadMore() => LoadAsync(reset: false);
 
     // Another range, filter or search: the rows on screen are still true, just not the ones asked for, so they hold the page's
@@ -541,6 +552,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         var page = TransactionLogHttpClient.ToHistoryPage(model.Page);
         _entries = [.. page.Items];
         _nextCursor = page.NextCursor;
+        _missingRowCount = 0;
         _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
         _ownerHasNoTransactions = model.OwnerHasNoTransactions;
         _latestOlderEntryDate = latestOlderEntryDate;
@@ -570,6 +582,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
             _entries = [.. _entries, .. page.Items];
             _nextCursor = page.NextCursor;
+            _missingRowCount = Math.Max(0, NextRowCount - page.Items.Count);
             _dayGroups = BuildDayGroups(_entries, lastDayMayContinue: _nextCursor is not null);
             _ = EnrichAsync(page.Items);
         }
