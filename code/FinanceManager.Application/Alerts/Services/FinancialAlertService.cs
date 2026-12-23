@@ -166,10 +166,14 @@ public class FinancialAlertService(
             && !outcome.IsTriggered
             && alert.LastStatus == AlertTriggerStatus.Triggered)
             alert.RecordResolved(outcome.EvaluatedAt, outcome.KeepsFingerprint ? outcome.ConditionFingerprint : null);
-        else if (outcome.KeepsFingerprint && outcome.ConditionFingerprint != alert.LastTriggeredConditionFingerprint)
+        else if (outcome.KeepsFingerprint)
+        {
             alert.LastTriggeredConditionFingerprint = outcome.ConditionFingerprint;
-        else
-            return;
+            // A reported change can match again after the threshold was changed twice; it is shown, not reported anew.
+            if (outcome.IsTriggered) alert.LastStatus = AlertTriggerStatus.Triggered;
+        }
+
+        if (alert.GetTriggerState() == evaluated && outcome.TriggeredAt is null) return;
 
         // Not saved when an edit or another evaluation came first; the next evaluation starts from what that one stored.
         await alertRepository.TrySaveTriggerState(alert, evaluated, cancellationToken);

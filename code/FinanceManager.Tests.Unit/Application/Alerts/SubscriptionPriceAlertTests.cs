@@ -376,6 +376,7 @@ public class SubscriptionPriceAlertTests
         Assert.False((await EvaluateOn("2026-12-17")).IsTriggered);
         Edit(threshold: 3m);
         AssertAlreadyReported(await EvaluateOn("2026-12-18"), 6m);
+        Assert.Equal((AlertTriggerStatus.Triggered, Date("2026-12-16")), (_alert.LastStatus, _alert.LastTriggeredAt));
         Edit(comparison: AlertComparisonOperator.NotEqual);
         AssertFired(await EvaluateOn("2026-12-19"), "Example Gym", 100m, 80m);
     }

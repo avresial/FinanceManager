@@ -146,7 +146,7 @@ Turning the alert on or off, or choosing another subscription, clears the memory
 
 Amounts are compared in the currency of the charges. The memory is kept in the alert's existing `LastTriggeredConditionFingerprint` column ([CheckedSubscriptions.cs](../../../code/FinanceManager.Application/Alerts/Services/Conditions/CheckedSubscriptions.cs)), also while the alert is healthy. Its 1,000 characters hold 98 subscriptions, or 61 to 70 reported changes for prices below 604,661.76, which are stored first. When some do not fit, the alert does not fire for subscriptions it does not remember, as it may have reported them already. Subscriptions that are not listed at the moment, for example because their payments are not imported yet, stay remembered.
 
-An evaluation of any alert type saves only the trigger columns, and only while the stored status, fingerprint and `UpdatedAt` are the ones it read ([FinancialAlertRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Alerts/Repositories/FinancialAlertRepository.cs)). A slow evaluation therefore cannot undo an edit or a newer trigger; what it saw is found again by the next one.
+An evaluation of any alert type saves only the trigger columns, and only while the stored status, fingerprint and `UpdatedAt` are the ones it read ([FinancialAlertRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Alerts/Repositories/FinancialAlertRepository.cs)). A slow evaluation therefore cannot undo an edit or a newer trigger; what it saw is found again by the next one. Guest accounts run on the in-memory provider, where a lock keeps the check and the save together.
 
 ### A yearly price change and older history
 

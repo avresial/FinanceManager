@@ -14,6 +14,10 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
 {
     private const int _matchingTransactionLimit = 5;
 
+    // Guest accounts run on the in-memory provider, which cannot compare and save in one step. Alerts are saved rarely and
+    // quickly, so one lock for all guests is enough.
+    private static readonly SemaphoreSlim _inMemorySave = new(1, 1);
+
     public async Task<IReadOnlyList<FinancialAlert>> GetAlertsByUserId(
         int userId,
         CancellationToken cancellationToken = default) =>
@@ -45,7 +49,21 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
         CancellationToken cancellationToken = default)
     {
         context.FinancialAlerts.Update(alert);
-        await context.SaveChangesAsync(cancellationToken);
+        if (context.Database.IsRelational())
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        await _inMemorySave.WaitAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        finally
+        {
+            _inMemorySave.Release();
+        }
     }
 
     public async Task<bool> TrySaveTriggerState(
@@ -53,8 +71,9 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
         AlertTriggerState evaluated,
         CancellationToken cancellationToken = default)
     {
-        // A later save in this scope must not write the evaluated alert as a whole.
-        context.Entry(alert).State = EntityState.Detached;
+        // What this scope loaded before is outdated after the save below; a later edit would read it and write it back as a whole.
+        foreach (var tracked in context.ChangeTracker.Entries<FinancialAlert>().Where(x => x.Entity.Id == alert.Id).ToList())
+            tracked.State = EntityState.Detached;
 
         if (context.Database.IsRelational())
             return await context.FinancialAlerts
@@ -70,7 +89,19 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
                     .SetProperty(x => x.LastTriggeredConditionFingerprint, alert.LastTriggeredConditionFingerprint)
                     .SetProperty(x => x.UpdatedAt, alert.UpdatedAt), cancellationToken) > 0;
 
-        // The in-memory provider does not support ExecuteUpdate.
+        await _inMemorySave.WaitAsync(cancellationToken);
+        try
+        {
+            return await TrySaveTriggerStateInMemory(alert, evaluated, cancellationToken);
+        }
+        finally
+        {
+            _inMemorySave.Release();
+        }
+    }
+
+    private async Task<bool> TrySaveTriggerStateInMemory(FinancialAlert alert, AlertTriggerState evaluated, CancellationToken cancellationToken)
+    {
         var stored = await context.FinancialAlerts.SingleOrDefaultAsync(x => x.UserId == alert.UserId && x.Id == alert.Id, cancellationToken);
         if (stored is null) return false;
         await context.Entry(stored).ReloadAsync(cancellationToken);
