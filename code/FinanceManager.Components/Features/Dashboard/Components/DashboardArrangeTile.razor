@@ -9,6 +9,22 @@
     </button>
     <span class="arrange-tile-name">@Card.Title</span>
     <DashboardCardPreviewImage Preview="@Card.Preview" />
+    @if (Card.Widths.Count > 1)
+    {
+        @* The menu itself opens outside the tile, so using it never starts a drag. *@
+        <div class="@($"arrange-tile-width{(Width is null ? null : " arrange-tile-width-chosen")}")" data-arrange-width>
+            <MudMenu Label="@Width.ToShortName()" AriaLabel="@($"Width of {Card.Title}: {Width.ToName()}")" title="Card width"
+                     EndIcon="@Icons.Material.Filled.ArrowDropDown" Ripple="false" Dense="true" PopoverClass="fm-card-width-menu"
+                     AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                @foreach (var width in Card.Widths.Select(width => (DashboardCardWidth?)width).Prepend(null))
+                {
+                    <MudMenuItem @key="width.ToName()" OnClick="() => WidthChanged.InvokeAsync(width)"
+                                 Icon="@(width == Width ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked)"
+                                 role="menuitemradio" aria-checked="@(width == Width ? "true" : "false")">@width.ToName()</MudMenuItem>
+                }
+            </MudMenu>
+        </div>
+    }
     <button type="button" class="arrange-tile-hide" data-arrange-action title="Hide card"
             aria-label="@($"Hide {Card.Title}")" @onclick="OnHide">
         <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
@@ -18,4 +34,9 @@
 @code {
     [Parameter, EditorRequired] public DashboardGridCard Card { get; set; } = default!;
     [Parameter] public EventCallback OnHide { get; set; }
+
+    /// <summary>The width the user chose; null is Auto.</summary>
+    [Parameter] public DashboardCardWidth? Width { get; set; }
+
+    [Parameter] public EventCallback<DashboardCardWidth?> WidthChanged { get; set; }
 }

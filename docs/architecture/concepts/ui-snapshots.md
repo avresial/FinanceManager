@@ -195,7 +195,8 @@ Change a key's `:vN` segment when its stored model changes shape or meaning, as 
 when the account list left the nav menu snapshot, and as the dashboard overview and the assets and
 liabilities distribution keys moved to `:v3` when their account-named fields were renamed (#1174).
 Do **not** bump `SnapshotBase.CurrentSchemaVersion` for one surface: `DashboardCardVisibilityService`
-keeps users' hidden-card and card-order choices in the same store, so a global bump would reset them. Orphaned
+keeps users' hidden-card, card-order and card-width choices in the same store, so a global bump would reset
+them. Orphaned
 `ui-snapshot:account-*` keys of the removed account screens are left to the browser; they are small
 and never read again.
 
@@ -207,7 +208,7 @@ Dashboard, Assets, and Liabilities. Page components supply card definitions in t
 rendering; their data loading and refresh coordinators remain responsible for the card content. Empty-card
 rules are a page callback, independent of explicit hidden preferences.
 
-In arrange mode each card shrinks to a tile that can be dragged, moved with the arrow keys, or hidden. The
+In arrange mode each card shrinks to a tile that can be dragged, moved with the arrow keys, given a width, or hidden. The
 component owns the order and the row layout;
 [its script](../../../code/FinanceManager.Components/Features/Dashboard/Components/DashboardCardGrid.razor.js)
 reports which card takes which place and animates the outcome.
@@ -215,11 +216,19 @@ reports which card takes which place and animates the outcome.
 keeps the cards mounted but hidden meanwhile, so leaving the mode neither re-fetches nor rebuilds them, and a
 card brought back in the mode mounts only once it is visible.
 
+A card is on Auto until the user chooses one of the widths its definition offers in `Widths`. On Auto the
+page picks the width from the card's `LargeSpan` range. A chosen width is exact from 1280px up: it enters
+[DashboardCardLayout](../../../code/FinanceManager.Components/Features/Dashboard/Models/DashboardCardLayout.cs)
+as a range of one width, and cards on Auto fill around it. From 960px, where no card is narrower than half,
+one third becomes half, and two thirds becomes half unless the card has the row to itself. Phones show one
+card per row and no width choice.
+
 [DashboardCardVisibilityService](../../../code/FinanceManager.Components/Features/Dashboard/Services/DashboardCardVisibilityService.cs)
-persists the hidden ids and the card order separately for each page and user. Dashboard retains
+persists the hidden ids, the card order and the chosen widths separately for each page and user. Dashboard retains
 `dashboard-card-visibility:{userId}` for existing preferences; Assets and Liabilities use
 `dashboard-card-visibility:{page}:{userId}`. The saved order lists every card, hidden ones included; a card
-it does not know, such as one added in a later release, follows its default predecessor. These are browser
+it does not know, such as one added in a later release, follows its default predecessor. A saved width
+the card no longer offers counts as Auto. These are browser
 preferences rather than fetched data: there is no API refresh or date/currency scope.
 
 ## Deferred card mounting

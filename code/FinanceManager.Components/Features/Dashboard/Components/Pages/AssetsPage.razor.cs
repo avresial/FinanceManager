@@ -9,17 +9,17 @@ public partial class AssetsPage : ComponentBase
 {
     private static readonly DashboardGridCard[] _cards =
     [
-        new("assets-history", "Assets value over time", new(12, 12), DashboardCardPreview.Area),
-        new("assets-distribution", "Assets distribution", new(4, 6), DashboardCardPreview.Donut),
-        new("investments-value", "Investments value", new(6, 8), DashboardCardPreview.Lines),
-        new("holdings", "Holdings", new(6, 6), DashboardCardPreview.List),
-        new("dividends", "Dividend income", new(6, 6), DashboardCardPreview.List),
-        new("portfolio-return", "Portfolio return", new(6, 12), DashboardCardPreview.Figures),
-        new("return-attribution", "Return attribution", new(4, 6), DashboardCardPreview.Bars),
-        new("investment-paycheck", "Investment paycheck", new(4, 6), DashboardCardPreview.Figures),
-        new("investment-rate", "Investment rate", new(4, 6), DashboardCardPreview.Bars),
-        new("diversification", "Asset diversification", new(6, 6), DashboardCardPreview.Gauge),
-        new("fee-drag", "ETF fee drag", new(6, 6), DashboardCardPreview.Bars),
+        new("assets-history", "Assets value over time", new(12, 12), DashboardCardWidths.HalfToFull, DashboardCardPreview.Area),
+        new("assets-distribution", "Assets distribution", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Donut),
+        new("investments-value", "Investments value", new(6, 8), DashboardCardWidths.HalfToFull, DashboardCardPreview.Lines),
+        new("holdings", "Holdings", new(6, 6), DashboardCardWidths.HalfOrTwoThirds, DashboardCardPreview.List),
+        new("dividends", "Dividend income", new(6, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List),
+        new("portfolio-return", "Portfolio return", new(6, 12), DashboardCardWidths.HalfToFull, DashboardCardPreview.Figures),
+        new("return-attribution", "Return attribution", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Bars),
+        new("investment-paycheck", "Investment paycheck", new(4, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Figures),
+        new("investment-rate", "Investment rate", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Bars),
+        new("diversification", "Asset diversification", new(6, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Gauge),
+        new("fee-drag", "ETF fee drag", new(6, 6), DashboardCardWidths.OnlyHalf, DashboardCardPreview.Bars),
     ];
     // Cards that reload when the selected range changes and report it through RefreshingChanged.
     private static readonly string[] _rangeDependentCards = ["assets-history", "assets-distribution", "portfolio-return", "return-attribution", "investments-value", "holdings"];
