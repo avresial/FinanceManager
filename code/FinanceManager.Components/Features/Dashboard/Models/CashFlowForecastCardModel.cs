@@ -13,7 +13,8 @@ public sealed record CashFlowForecastCardModel(
     int ExpectedOutflowCount,
     List<TimeSeriesModel>? HistoricalPoints = null,
     List<TimeSeriesModel>? ForecastPoints = null,
-    TimeSeriesModel? LowestBalancePoint = null)
+    TimeSeriesModel? LowestBalancePoint = null,
+    List<string>? SkippedCurrencies = null)
 {
     // Derived from totals so snapshots written before these fields existed also show correct deltas.
     public decimal ThirtyDayDelta => ThirtyDayValue - CurrentBalance;
@@ -45,6 +46,7 @@ public sealed record CashFlowForecastCardModel(
             forecast.ExpectedTransactions.Count(transaction => transaction.Amount < 0),
             history,
             projected,
-            projected.MinBy(point => point.Value));
+            projected.MinBy(point => point.Value),
+            forecast.SkippedCurrencies);
     }
 }

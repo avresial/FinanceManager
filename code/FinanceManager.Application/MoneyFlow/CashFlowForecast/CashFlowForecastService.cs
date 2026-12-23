@@ -1,5 +1,7 @@
-using FinanceManager.Application.Currencies.ExchangeRates;
+using FinanceManager.Application.Labels.RecurringTransactions;
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Entities;
@@ -10,6 +12,7 @@ using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Shared;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
+using Microsoft.Extensions.Logging;
 
 using ForecastModel = FinanceManager.Domain.MoneyFlow.Entities.CashFlowForecast;
 
@@ -17,13 +20,17 @@ namespace FinanceManager.Application.MoneyFlow.CashFlowForecast;
 
 /// <summary>
 /// Builds a deterministic, read-only cash projection from the owner's pooled cash balance and
-/// strongly recurring cash movements. No forecast point is persisted as a transaction.
+/// strongly recurring cash movements, each currency converted on its own. No forecast point is persisted as a transaction.
 /// </summary>
 public sealed class CashFlowForecastService(
     ICashTransactionReader cashTransactionReader,
     IRecurringTransactionDetectorService recurringTransactionDetectorService,
     ICurrencyExchangeService currencyExchangeService,
-    IDateTimeProvider dateTimeProvider) : ICashFlowForecastService
+    IExchangeRateRepository exchangeRateRepository,
+    ICurrencyRepository currencyRepository,
+    MoneyFlowRateCache rateCache,
+    IDateTimeProvider dateTimeProvider,
+    ILogger<CashFlowForecastService> logger) : ICashFlowForecastService
 {
     private const int _historyDays = 30;
 
@@ -41,36 +48,16 @@ public sealed class CashFlowForecastService(
         var asOfDate = asOf.Date;
         var historyStart = asOfDate.AddDays(-_historyDays);
         var cashRange = await cashTransactionReader.GetValueRange(userId, historyStart, asOf, cancellationToken);
-        // The pooled cash balance and the recurring detector results are summed as stored (the application's base
-        // denomination), so value both from PLN into the requested currency.
-        var rates = await CurrencyRateSeries.LoadAsync(
-            currencyExchangeService,
-            DefaultCurrency.PLN,
-            currency,
-            historyStart,
-            asOfDate,
-            cancellationToken);
-        if (rates.Count == 0 && !string.Equals(
-                DefaultCurrency.PLN.ShortName,
-                currency.ShortName,
-                StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException(
-                $"No exchange rates are available from {DefaultCurrency.PLN.ShortName} to {currency.ShortName} for the forecast period.");
-        }
-
-        var historicalSeries = BuildHistoricalSeries(cashRange, rates, historyStart, asOfDate);
-        var currentBalance = historicalSeries.Count == 0 ? 0m : historicalSeries[^1].Value;
+        HashSet<string> skippedCurrencies = new(StringComparer.OrdinalIgnoreCase);
+        var historicalSeries = await BuildHistoricalSeries(cashRange, currency, historyStart, asOfDate, skippedCurrencies);
+        var currentBalance = historicalSeries[^1].Value;
 
         var recurringFlows = await recurringTransactionDetectorService.GetRecurringCashFlows(
             userId,
             asOfDate,
             cancellationToken);
-        // Future FX rates are unknowable, so project recurring amounts with the latest carried rate
-        // available on the forecast's as-of date.
-        var expectedTransactions = CurrencyRateSeries.TryGet(rates, asOfDate, out var currentRate)
-            ? BuildExpectedTransactions(recurringFlows, currentRate, asOfDate, horizonDays)
-            : [];
+        var expectedTransactions = await BuildExpectedTransactions(
+            recurringFlows, currency, historyStart, asOfDate, horizonDays, skippedCurrencies, cancellationToken);
         var forecastSeries = BuildForecastSeries(currentBalance, asOfDate, horizonDays, expectedTransactions);
 
         return new ForecastModel
@@ -83,35 +70,64 @@ public sealed class CashFlowForecastService(
             HasForecastableActivity = expectedTransactions.Count > 0,
             HistoricalSeries = historicalSeries,
             ForecastSeries = forecastSeries,
-            ExpectedTransactions = expectedTransactions
+            ExpectedTransactions = expectedTransactions,
+            SkippedCurrencies = [.. skippedCurrencies.Order(StringComparer.Ordinal)]
         };
     }
 
-    private static List<TimeSeriesModel> BuildHistoricalSeries(
+    // Each currency's day-end balance at that day's rate, converted by the same code as net worth, so both show the same cash.
+    private async Task<List<TimeSeriesModel>> BuildHistoricalSeries(
         OwnerLedgerRange cashRange,
-        IReadOnlyDictionary<DateTime, decimal> rates,
+        Currency currency,
         DateTime start,
-        DateTime end)
+        DateTime end,
+        HashSet<string> skippedCurrencies)
     {
         var walk = new OwnerLedgerWalk(cashRange);
-        return [.. walk.EachDayEnd(start, end).Select(day => new TimeSeriesModel(
-            day.Day,
-            CurrencyRateSeries.TryGet(rates, day.Day, out var rate) ? Math.Round(day.Positions.Sum(position => position.Value) * rate, 2) : 0m))];
+        var currencies = await HeldBalanceAmounts.ResolveCurrenciesAsync(walk.PartitionIds, currencyRepository, logger);
+        List<MoneyFlowAmount> amounts = [];
+        List<DateTime> days = [];
+        foreach (var (day, positions) in walk.EachDayEnd(start, end))
+        {
+            days.Add(day);
+            HeldBalanceAmounts.AddCash(amounts, day, positions, currencies);
+        }
+
+        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, start, end, rateCache, logger, skippedCurrencies);
+        return [.. days.Select(day => new TimeSeriesModel(day, Math.Round(converted.GetValueOrDefault(day), 2)))];
     }
 
-    private static List<CashFlowForecastTransaction> BuildExpectedTransactions(
+    private async Task<List<CashFlowForecastTransaction>> BuildExpectedTransactions(
         IEnumerable<RecurringCashFlow> recurringFlows,
-        decimal exchangeRate,
+        Currency currency,
+        DateTime rateStart,
         DateTime asOfDate,
-        int horizonDays)
+        int horizonDays,
+        HashSet<string> skippedCurrencies,
+        CancellationToken cancellationToken)
     {
         var endDate = asOfDate.AddDays(horizonDays);
+        // Only payments the forecast would show, so nothing else asks for a rate or is named as left out. A currency whose
+        // balance is already left out stays out completely, so a payment never draws on a balance that is not there.
+        var dueFlows = recurringFlows
+            .Where(flow => !flow.IsMuted && !flow.IsCancelled)
+            .Where(flow => flow.NextExpectedDate.Date > asOfDate && flow.NextExpectedDate.Date <= endDate)
+            .Where(flow => !skippedCurrencies.Contains(flow.Currency))
+            .ToList();
+        // Future rates are unknowable, so every expected payment uses the latest known one.
+        var rates = await RecurringAmountConverter.GetLatestRatesAsync(
+            dueFlows.Select(flow => flow.Currency), currency, rateStart, asOfDate, currencyExchangeService, exchangeRateRepository, cancellationToken);
         var result = new List<CashFlowForecastTransaction>();
 
-        foreach (var flow in recurringFlows)
+        foreach (var flow in dueFlows)
         {
-            if (flow.IsMuted || flow.IsCancelled || flow.NextExpectedDate.Date <= asOfDate.Date)
+            if (!rates.TryGetValue(flow.Currency, out var rate))
+            {
+                logger.LogWarning("The cash flow forecast left out a recurring payment in {Currency}: no exchange rate to {Target}.",
+                    flow.Currency.Length == 0 ? "an unknown currency" : flow.Currency, currency.ShortName);
+                if (flow.Currency.Length > 0) skippedCurrencies.Add(flow.Currency);
                 continue;
+            }
 
             var nextDate = flow.NextExpectedDate.Date;
             while (nextDate <= endDate)
@@ -120,7 +136,7 @@ public sealed class CashFlowForecastService(
                 {
                     Date = nextDate,
                     Description = flow.Name,
-                    Amount = Math.Round(flow.OccurrenceAmount * exchangeRate, 2),
+                    Amount = Math.Round(flow.OccurrenceAmount * rate, 2),
                     Cadence = flow.Cadence,
                     PatternId = flow.PatternId
                 });

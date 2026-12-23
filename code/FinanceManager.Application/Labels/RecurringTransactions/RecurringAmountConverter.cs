@@ -43,14 +43,57 @@ internal static class RecurringAmountConverter
         {
             var start = group.Min(x => x.Result.Charges.Min(charge => charge.Date)).AddDays(-_rateLookBackDays);
             var source = group.First().Source.Major;
-            var rates = await CurrencyRateSeries.LoadAsync(
-                exchangeService, source, targetMajor, start, asOf, cancellationToken, fillBeforeFirstRate: false, limit);
-            if (rates.Count == 0 && await LatestStoredRate.FindAsync(exchangeRateRepository, source, targetMajor, cancellationToken) is decimal lastKnown)
-                rates = Enumerable.Range(0, (asOf.Date - start.Date).Days + 1).ToDictionary(day => start.Date.AddDays(day), _ => lastKnown);
+            var rates = await LoadRatesAsync(source, targetMajor, start, asOf, limit, exchangeService, exchangeRateRepository, cancellationToken);
 
             foreach (var (result, unit) in group)
                 Convert(result, CodeOf(target.ShortName), rates, asOf, unit.Multiplier / targetMultiplier);
         }
+    }
+
+    /// <summary>
+    /// What one unit of each currency is worth in <paramref name="target"/> at the latest known rate, found the same way as for
+    /// <see cref="ConvertAsync"/>. A currency without any rate is missing from the result.
+    /// </summary>
+    /// <param name="start">First day to look for rates on, before falling back to the newest stored one.</param>
+    public static async Task<Dictionary<string, decimal>> GetLatestRatesAsync(
+        IEnumerable<string> currencies,
+        Currency target,
+        DateTime start,
+        DateTime asOf,
+        ICurrencyExchangeService exchangeService,
+        IExchangeRateRepository exchangeRateRepository,
+        CancellationToken cancellationToken)
+    {
+        var limit = new ExchangeRateLookupLimit(_providerTimeLimit);
+        var (targetMajor, targetMultiplier) = MoneyFlowConversion.ToMajor(target);
+        Dictionary<string, decimal> result = [];
+        foreach (var currency in currencies.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct())
+        {
+            var (source, multiplier) = MoneyFlowConversion.ToMajor(new Currency(0, currency, currency));
+            var rates = await LoadRatesAsync(source, targetMajor, start, asOf, limit, exchangeService, exchangeRateRepository, cancellationToken);
+            if (CurrencyRateSeries.TryGet(rates, asOf, out var rate))
+                result[currency] = rate * multiplier / targetMultiplier;
+        }
+
+        return result;
+    }
+
+    private static async Task<Dictionary<DateTime, decimal>> LoadRatesAsync(
+        Currency source,
+        Currency target,
+        DateTime start,
+        DateTime asOf,
+        ExchangeRateLookupLimit limit,
+        ICurrencyExchangeService exchangeService,
+        IExchangeRateRepository exchangeRateRepository,
+        CancellationToken cancellationToken)
+    {
+        var rates = await CurrencyRateSeries.LoadAsync(
+            exchangeService, source, target, start, asOf, cancellationToken, fillBeforeFirstRate: false, limit);
+        if (rates.Count == 0 && await LatestStoredRate.FindAsync(exchangeRateRepository, source, target, cancellationToken) is decimal lastKnown)
+            rates = Enumerable.Range(0, (asOf.Date - start.Date).Days + 1).ToDictionary(day => start.Date.AddDays(day), _ => lastKnown);
+
+        return rates;
     }
 
     private static string CodeOf(string currency) => currency.Trim().ToUpperInvariant();
