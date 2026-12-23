@@ -153,7 +153,6 @@ public class NotFoundPageTests
         context.Services.AddSingleton(Mock.Of<ISettingsService>());
         context.Services.AddSingleton(new PageActivityTracker());
         context.Services.AddSingleton(Mock.Of<ILocalStorageService>());
-        context.ComponentFactories.AddStub<NavMenu>();
 
         var viewport = new Mock<IBrowserViewportService>();
         viewport.Setup(v => v.SubscribeAsync(It.IsAny<Guid>(),
