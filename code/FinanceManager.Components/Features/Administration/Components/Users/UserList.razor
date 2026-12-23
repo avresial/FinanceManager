@@ -1,0 +1,140 @@
+@using System.Globalization
+@using FinanceManager.Components.Features.Administration.Models
+@using FinanceManager.Components.Features.Administration.Services
+@using FinanceManager.Domain.Identity.Entities
+
+@* Its size and content never depend on the open user: only the mark on the chosen row does. *@
+<div class="fm-users-tools">
+    <div class="fm-users-search">
+        <MudIcon Icon="@Icons.Material.Filled.Search" />
+        <input type="search" data-spot="search" value="@Search" placeholder="Search by address" aria-label="Search users by address"
+               autocomplete="off" spellcheck="false"
+               @oninput="args => SearchChanged.InvokeAsync(args.Value?.ToString() ?? string.Empty)"
+               @onkeydown="OnSearchKeyDownAsync" />
+        @if (Search.Length > 0)
+        {
+            <button type="button" aria-label="Clear the search" @onclick="OnClearSearch"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
+        }
+    </div>
+    <div class="fm-users-filter">
+        <select aria-label="Show" value="@Filter" @onchange="OnFilterChangedAsync">
+            @foreach (var (filter, name) in _filters)
+            {
+                <option value="@filter">@name (@AllUsers.Count(user => AdminUserList.IsIn(user, filter)))</option>
+            }
+        </select>
+        <MudIcon Icon="@Icons.Material.Filled.ExpandMore" />
+    </div>
+    <div class="fm-users-heading" aria-hidden="true"><span>Last sign-in</span></div>
+</div>
+
+@if (Users.Count == 0)
+{
+    <p class="fm-users-none" role="status">
+        @(AllUsers.Count == 0 ? "There are no users." : Search.Trim().Length > 0 ? $"No user matches “{Search.Trim()}”." : "Nobody here.")
+    </p>
+}
+else
+{
+    <ul>
+        @foreach (var user in Users.Take(Limit))
+        {
+            <li @key="user.UserId">
+                <button type="button" class="fm-users-row" data-spot="user-@user.UserId" data-guard aria-controls="fm-users-panel"
+                        aria-expanded="@(user.UserId == OpenUserId ? "true" : "false")" @onclick="() => OnPick.InvokeAsync(user)"
+                        @onkeydown="args => OnRowKeyDownAsync(user, args)" @onkeyup="args => OnRowKeyUpAsync(user, args)">
+                    <span class="fm-users-name">
+                        <UserAddress Login="@user.Login" />
+                        @if (user.UserId == OwnUserId)
+                        {
+                            <small>(you)</small>
+                        }
+                        @if (user.UserRole == UserRole.Admin)
+                        {
+                            <small>Administrator</small>
+                        }
+                    </span>
+                    <span class="fm-users-status">
+                        <span class="fm-users-day"><span class="visually-hidden">, @(user.LastLoggedAt is null ? null : "last sign-in: ")</span>@AdminUserList.LastSignIn(user.LastLoggedAt, UtcNow)</span>
+                        @if (AdminUserList.IsNearLimit(user))
+                        {
+                            <span class="fm-users-near"><span class="visually-hidden">, </span>@AdminUserList.UsedPercentage(user)% used</span>
+                        }
+                        <span class="fm-users-sentence"><span class="visually-hidden">, </span>@AdminUserList.LastSignInSentence(user.LastLoggedAt, UtcNow)</span>
+                    </span>
+                </button>
+            </li>
+        }
+    </ul>
+    @if (Users.Count > Limit)
+    {
+        <button type="button" class="fm-users-more" data-spot="more" data-guard @onclick="OnMore">
+            Show @Math.Min(PageSize, Users.Count - Limit) more of @((Users.Count - Limit).ToString(CultureInfo.InvariantCulture))
+        </button>
+    }
+}
+
+@code {
+    public const int PageSize = 50;
+
+    private static readonly (UserListFilter Filter, string Name)[] _filters =
+    [
+        (UserListFilter.Everyone, "Everyone"),
+        (UserListFilter.NearLimit, "Near the limit"),
+        (UserListFilter.NeverSignedIn, "Never signed in"),
+    ];
+
+    [Parameter, EditorRequired] public IReadOnlyList<UserDetails> AllUsers { get; set; } = [];
+    /// <summary>The users that match the search and the filter, in their order.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<UserDetails> Users { get; set; } = [];
+    [Parameter, EditorRequired] public int Limit { get; set; }
+    [Parameter, EditorRequired] public DateTime UtcNow { get; set; }
+    [Parameter] public int? OpenUserId { get; set; }
+    [Parameter] public int? OwnUserId { get; set; }
+    [Parameter] public string Search { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> SearchChanged { get; set; }
+    [Parameter] public EventCallback OnClearSearch { get; set; }
+    [Parameter] public UserListFilter Filter { get; set; }
+    [Parameter] public EventCallback<UserListFilter> FilterChanged { get; set; }
+    [Parameter] public EventCallback<UserDetails> OnPick { get; set; }
+    /// <summary>An arrow key reached this user; null is the search field.</summary>
+    [Parameter] public EventCallback<UserDetails?> OnReach { get; set; }
+    /// <summary>An arrow key rests on this user.</summary>
+    [Parameter] public EventCallback<UserDetails> OnRest { get; set; }
+    [Parameter] public EventCallback<MouseEventArgs> OnMore { get; set; }
+
+    private Task OnFilterChangedAsync(ChangeEventArgs args) =>
+        Enum.TryParse<UserListFilter>(args.Value?.ToString(), out var filter) ? FilterChanged.InvokeAsync(filter) : Task.CompletedTask;
+
+    private Task OnSearchKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (Users.Count == 0) return Task.CompletedTask;
+        return args.Key switch
+        {
+            "Enter" when !args.Repeat && Users[0].UserId != OpenUserId => OnPick.InvokeAsync(Users[0]),
+            "ArrowDown" => ReachAsync(Users[0], args),
+            _ => Task.CompletedTask,
+        };
+    }
+
+    private Task OnRowKeyDownAsync(UserDetails user, KeyboardEventArgs args)
+    {
+        var place = Users.Index().First(item => item.Item == user).Index;
+        return args.Key switch
+        {
+            "ArrowUp" => ReachAsync(place == 0 ? null : Users[place - 1], args),
+            "ArrowDown" => ReachAsync(Users[Math.Min(place + 1, Math.Min(Users.Count, Limit) - 1)], args),
+            _ => Task.CompletedTask,
+        };
+    }
+
+    // A held key only moves along the list; the card follows when the key is released.
+    private async Task ReachAsync(UserDetails? user, KeyboardEventArgs args)
+    {
+        await OnReach.InvokeAsync(user);
+        if (user is not null && !args.Repeat) await OnRest.InvokeAsync(user);
+    }
+
+    private Task OnRowKeyUpAsync(UserDetails user, KeyboardEventArgs args) =>
+        args.Key is "ArrowUp" or "ArrowDown" ? OnRest.InvokeAsync(user) : Task.CompletedTask;
+}

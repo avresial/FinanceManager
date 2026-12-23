@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
+using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Shared.Charting;
 using System.Net;
 using System.Net.Http.Json;
@@ -87,8 +88,40 @@ public class AdministrationUsersHttpClientTests
         await Assert.ThrowsAsync<InvalidOperationException>(client.GetDailyActiveUsers);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "", true, null)]
+    [InlineData(HttpStatusCode.Conflict, "The last administrator stays.", false, "The last administrator stays.")]
+    [InlineData(HttpStatusCode.Conflict, "\"The last administrator stays.\"", false, "The last administrator stays.")]
+    [InlineData(HttpStatusCode.Conflict, "{\"title\":\"Conflict\",\"detail\":\"The last administrator stays.\"}", false, "The last administrator stays.")]
+    [InlineData(HttpStatusCode.Conflict, "{\"title\":\"Conflict\"}", false, null)]
+    [InlineData(HttpStatusCode.Conflict, "{broken", false, null)]
+    [InlineData(HttpStatusCode.Conflict, "", false, null)]
+    [InlineData(HttpStatusCode.InternalServerError, "Stack trace", false, null)]
+    [InlineData(HttpStatusCode.Forbidden, "", false, null)]
+    public async Task Changes_TellWhetherTheyWereSaved_AndTheReasonOfARefusal(HttpStatusCode status, string body, bool isSaved, string? reason)
+    {
+        AdministrationUsersHttpClient Client() => CreateClient(new HttpResponseMessage(status) { Content = new StringContent(body) });
+
+        Assert.Equal(new(isSaved, reason), await Client().Remove(7));
+        Assert.Equal(new(isSaved, reason), await Client().UpdateRole(7, UserRole.Admin));
+        Assert.Equal(new(isSaved, reason), await Client().UpdatePassword(7, "Invented123"));
+    }
+
+    [Fact]
+    public async Task Changes_WithoutAConnection_AreNotSaved()
+    {
+        var client = new AdministrationUsersHttpClient(new HttpClient(new OfflineHandler()) { BaseAddress = new Uri("http://localhost/") });
+        Assert.Equal(new(false), await client.Remove(7));
+    }
+
     private static AdministrationUsersHttpClient CreateClient(HttpResponseMessage response) =>
         new(new HttpClient(new StubHandler(response)) { BaseAddress = new Uri("http://localhost/") });
+
+    private sealed class OfflineHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("No connection.");
+    }
 
     private sealed class StubHandler(HttpResponseMessage response) : HttpMessageHandler
     {

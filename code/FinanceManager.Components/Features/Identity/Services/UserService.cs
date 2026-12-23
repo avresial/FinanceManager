@@ -147,24 +147,4 @@ public class UserService(UserHttpClient httpClient, ILogger<UserService> logger)
 
         return false;
     }
-
-    public async Task<bool> UpdateRole(int userId, UserRole userRole)
-    {
-        try
-        {
-            var existingUser = await GetUser(userId);
-            if (existingUser is null) return false;
-            if (await httpClient.UpdateRole(new(userId, userRole)))
-            {
-                OnUserChangeEvent?.Invoke(existingUser);
-                return true;
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, $"Error updating role for user {userId}", userId);
-        }
-
-        return false;
-    }
 }

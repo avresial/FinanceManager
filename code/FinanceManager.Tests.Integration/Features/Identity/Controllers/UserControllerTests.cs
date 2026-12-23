@@ -1,5 +1,6 @@
 using FinanceManager.Application.Identity;
 using FinanceManager.Application.Identity.Users;
+using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Identity.HttpClients;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Identity.Commands;
@@ -251,9 +252,9 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
         await SeedUser();
         Authorize("admin", 1, UserRole.Admin);
 
-        var result = await new UserHttpClient(Client).UpdateRole(new(_testUserId, UserRole.Admin));
+        var result = await new AdministrationUsersHttpClient(Client).UpdateRole(_testUserId, UserRole.Admin);
 
-        Assert.True(result);
+        Assert.True(result.IsSaved);
         var updatedUser = await _testDatabase!.Context.Users
             .SingleAsync(user => user.Id == _testUserId, TestContext.Current.CancellationToken);
         Assert.Equal(UserRole.Admin, updatedUser.UserRole);

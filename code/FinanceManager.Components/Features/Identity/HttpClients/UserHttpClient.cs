@@ -41,10 +41,4 @@ public class UserHttpClient(HttpClient httpClient)
             updatePreferredBenchmark);
         return response.IsSuccessStatusCode;
     }
-
-    public async Task<bool> UpdateRole(UpdateUserRole updateUserRole)
-    {
-        var response = await httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/User/UpdateUserRole/", updateUserRole);
-        return response.IsSuccessStatusCode;
-    }
 }

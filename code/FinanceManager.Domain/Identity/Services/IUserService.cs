@@ -14,6 +14,4 @@ public interface IUserService
     void NotifyUserChanged(User user);
     Task<bool> UpdatePreferredCurrency(int userId, int currencyId);
     Task<bool> UpdatePreferredBenchmark(int userId, long? assetListingId);
-    Task<bool> UpdateRole(int userId, UserRole userRole);
-
 }

@@ -39,7 +39,6 @@
     "/Admin/EditLabel/{LabelId:int}": "admin only; guest cannot open it",
     "/Admin/Labels": "admin only; guest cannot open it",
     "/Admin/GiftCodes": "admin only; guest cannot open it",
-    "/Admin/EditUser/{UserId:int}": "admin only; guest cannot open it",
     "/Admin/ServiceKeys": "admin only; guest cannot open it",
     "/Admin/Bonds": "admin only; guest cannot open it",
     "/Admin/Logs": "admin only; guest cannot open it",

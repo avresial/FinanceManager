@@ -1,0 +1,48 @@
+.fm-users-message {
+    position: fixed;
+    z-index: calc(var(--mud-zindex-appbar) + 2);
+    bottom: calc(20px + var(--fm-safe-bottom));
+    left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    min-height: 48px;
+    padding: 2px 16px;
+    border-radius: 8px;
+    background: var(--message);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+    color: var(--message-text);
+    transform: translateX(-50%);
+}
+
+.fm-users-message:has(button) {
+    padding-right: 6px;
+}
+
+.fm-users-message span {
+    padding: 8px 0;
+    overflow-wrap: anywhere;
+}
+
+.fm-users-message button {
+    min-height: 44px;
+    padding: 0 12px;
+    color: var(--message-action);
+    font-weight: 500;
+}
+
+/* In the middle of the list, beside the card. */
+@media (min-width: 1280px) {
+    .fm-users-message {
+        left: calc((var(--mud-drawer-width-left) + 100vw - var(--card-width) - 12px) / 2);
+        max-width: calc(100vw - var(--card-width) - var(--mud-drawer-width-left) - 40px);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-users-message {
+        animation: fm-appear var(--fm-motion-appear) var(--fm-ease);
+    }
+}

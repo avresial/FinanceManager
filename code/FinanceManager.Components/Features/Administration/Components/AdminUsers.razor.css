@@ -1,0 +1,193 @@
+/* The hard rule of this page: opening, changing or closing a person never moves anything in the list. The size of the list
+   depends on the window only, and what is written in its rows ends before the card. */
+.fm-users {
+    --card-width: 440px;
+    /* What the text of the list leaves free for the card: its width and the space beside it. */
+    --card-space: calc(var(--card-width) + 12px);
+    --appbar: calc(var(--mud-appbar-height, 64px) + var(--fm-safe-top));
+    --strong: #333;
+    --dim: #666;
+    --near: #8a5a00;
+    --line: rgba(0, 0, 0, .13);
+    --fill: rgba(0, 0, 0, .05);
+    --raised: var(--mud-palette-background);
+    --card-shadow: 0 0 0 1px var(--line), 0 6px 28px rgba(0, 0, 0, .14);
+    --message: #333;
+    --message-text: #fff;
+    --message-action: #ffc34d;
+    /* Softer at the start than --fm-ease, because the card covers a long way. */
+    --card-ease: cubic-bezier(.4, 0, .1, 1);
+    color: var(--strong);
+    font-size: 14px;
+    line-height: 1.45;
+    letter-spacing: .01em;
+}
+
+@media (prefers-color-scheme: dark) {
+    .fm-users {
+        --strong: #e2e2e2;
+        --dim: #a8a8a8;
+        --near: #ffb938;
+        --line: rgba(255, 255, 255, .12);
+        --fill: rgba(173, 173, 177, .1);
+        --raised: #2e2e2e;
+        --card-shadow: 0 6px 28px rgba(0, 0, 0, .35);
+        --message: #e8e8e8;
+        --message-text: #222;
+        --message-action: #7d5300;
+    }
+}
+
+/* Without weight, so every part can set its own. */
+:where(.fm-users) ::deep :where(button, input, select) {
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+}
+
+:where(.fm-users) ::deep :where(button) {
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: inherit;
+}
+
+.fm-users ::deep :focus-visible {
+    border-radius: 8px;
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+.fm-users ::deep h2:focus {
+    outline: none;
+}
+
+:where(.fm-users) ::deep :where(p) {
+    margin: 0;
+}
+
+:where(.fm-users) ::deep :where(small) {
+    color: var(--dim);
+    font-size: 13px;
+}
+
+.fm-users-list {
+    max-width: 1180px;
+    margin: 0 auto;
+}
+
+.fm-users-panel {
+    position: fixed;
+    z-index: 4;
+    top: calc(var(--appbar) + 12px);
+    right: 12px;
+    display: flex;
+    width: var(--card-width);
+    max-height: calc(100dvh - var(--appbar) - 24px);
+    border-radius: 16px;
+    background: var(--raised);
+    box-shadow: var(--card-shadow);
+    transform: translateX(calc(100% + 40px));
+    visibility: hidden;
+}
+
+.fm-users-panel--open {
+    transform: none;
+    visibility: visible;
+}
+
+.fm-users-person {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    border-radius: inherit;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.fm-users-panel--sizing .fm-users-person {
+    overflow: hidden;
+}
+
+.fm-users-close {
+    position: absolute;
+    z-index: 1;
+    top: 10px;
+    right: 10px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    background: var(--raised);
+    color: var(--dim);
+}
+
+.fm-users-back {
+    display: none;
+}
+
+@media (hover: hover) {
+    .fm-users-close:hover,
+    .fm-users-back:hover {
+        background: color-mix(in srgb, var(--strong) 10%, var(--raised));
+    }
+}
+
+/* Under 1280 px there is no room for both: the person covers the whole page. */
+@media (max-width: 1279.98px) {
+    .fm-users-panel {
+        z-index: calc(var(--mud-zindex-appbar) + 1);
+        inset: 0;
+        flex-direction: column;
+        width: auto;
+        max-height: none;
+        padding: var(--fm-safe-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+        border-radius: 0;
+        background: var(--mud-palette-background);
+        box-shadow: none;
+        transform: translateY(100%);
+    }
+
+    .fm-users-panel--open {
+        transform: none;
+    }
+
+    .fm-users-close {
+        display: none;
+    }
+
+    .fm-users-back {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        align-self: flex-start;
+        gap: 8px;
+        min-height: 44px;
+        margin: 6px 5px;
+        padding: 0 14px 0 10px;
+        border-radius: 8px;
+        color: var(--dim);
+    }
+
+    .fm-users-back ::deep .mud-icon-root {
+        font-size: 20px;
+    }
+}
+
+@media (max-width: 599.98px) {
+    .fm-users {
+        --appbar: calc(var(--mud-appbar-height, 64px) * 7 / 8 + var(--fm-safe-top));
+    }
+}
+
+/* Only the card moves. */
+@media (prefers-reduced-motion: no-preference) {
+    .fm-users-panel {
+        transition: transform 320ms var(--card-ease), visibility 320ms;
+    }
+
+    .fm-users-panel--open {
+        transition: transform var(--fm-motion-sheet-in) var(--card-ease), visibility 0s;
+    }
+}

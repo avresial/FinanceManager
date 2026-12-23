@@ -1,0 +1,240 @@
+.fm-user {
+    padding: 18px 24px 12px;
+}
+
+.fm-user-dim,
+.fm-user-facts,
+.fm-user-seen > span {
+    color: var(--dim);
+}
+
+header {
+    padding-right: 40px;
+}
+
+h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 1.3;
+    letter-spacing: inherit;
+    overflow-wrap: anywhere;
+}
+
+h2 .fm-user-dim {
+    font-weight: 400;
+}
+
+.fm-user-facts {
+    min-height: 20px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.fm-user-loading {
+    display: inline-block;
+    width: 210px;
+    max-width: 70%;
+    height: 12px;
+    border-radius: 6px;
+    background: var(--fill);
+    vertical-align: -1px;
+}
+
+.fm-user-seen {
+    margin-top: 2px;
+    font-size: 13px;
+}
+
+.fm-user-plan {
+    padding: 28px 0 26px;
+}
+
+.fm-user-use {
+    margin-top: 2px;
+    color: var(--dim);
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
+}
+
+.fm-user-use b {
+    color: var(--strong);
+    font-size: 32px;
+    font-weight: 500;
+    line-height: 1.2;
+}
+
+.fm-user-use .fm-user-near {
+    color: var(--near);
+}
+
+.fm-user-meter {
+    display: block;
+    height: 6px;
+    margin-top: 10px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--fill);
+}
+
+.fm-user-meter > i {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--dim);
+}
+
+.fm-user-meter--near > i {
+    background: var(--mud-palette-primary);
+}
+
+.fm-user-gift {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+}
+
+.fm-user-gift-plan {
+    flex: 1;
+}
+
+.fm-user-gift-plan b,
+.fm-user-gift-plan small {
+    display: block;
+    font-weight: 500;
+}
+
+.fm-user-gift-plan small {
+    font-weight: 400;
+}
+
+.fm-user-button {
+    flex: none;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 8px;
+    background: var(--fill);
+    font-weight: 500;
+}
+
+.fm-user-code {
+    flex: 1 0 100%;
+    padding-bottom: 4px;
+}
+
+.fm-user-code > span {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 6px;
+    padding: 4px 4px 4px 12px;
+    border-radius: 8px;
+    background: var(--fill);
+}
+
+.fm-user-code code {
+    flex: 1;
+    min-width: 0;
+    color: inherit;
+    font: 500 14px/1.5 ui-monospace, Menlo, Consolas, monospace;
+    overflow-wrap: anywhere;
+}
+
+.fm-user-code button {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    color: var(--dim);
+}
+
+.fm-user-code button::after {
+    content: attr(data-tip);
+    position: absolute;
+    z-index: 1;
+    top: calc(100% - 2px);
+    right: 0;
+    display: none;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--message);
+    color: var(--message-text);
+    font-size: 12px;
+    line-height: 1.4;
+    pointer-events: none;
+}
+
+.fm-user-code button:focus-visible::after {
+    display: block;
+}
+
+.fm-user-rare {
+    margin-top: 22px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+}
+
+.fm-user-action {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 14px;
+    width: calc(100% + 24px);
+    min-height: 44px;
+    margin: 0 -12px;
+    padding: 0 12px;
+    border-radius: 8px;
+    color: var(--dim);
+}
+
+.fm-user-action ::deep .mud-icon-root {
+    font-size: 20px;
+}
+
+.fm-user-action--remove {
+    color: var(--mud-palette-error);
+}
+
+/* Only a slow save shows that it is running. */
+[aria-busy="true"] {
+    opacity: .6;
+    transition: opacity var(--fm-motion-appear) var(--fm-ease) 400ms;
+}
+
+@media (hover: hover) {
+    .fm-user-button:hover {
+        background: color-mix(in srgb, var(--strong) 14%, transparent);
+    }
+
+    .fm-user-code button:hover,
+    .fm-user-action:hover {
+        background: var(--fill);
+    }
+
+    .fm-user-action:not(.fm-user-action--remove):hover {
+        color: var(--strong);
+    }
+
+    .fm-user-code button:hover::after {
+        display: block;
+    }
+}
+
+@media (max-width: 1279.98px) {
+    .fm-user {
+        max-width: 592px;
+        margin: 0 auto;
+        /* The message must not cover the last button. */
+        padding: 10px 16px calc(92px + var(--fm-safe-bottom));
+    }
+
+    header {
+        padding-right: 0;
+    }
+}

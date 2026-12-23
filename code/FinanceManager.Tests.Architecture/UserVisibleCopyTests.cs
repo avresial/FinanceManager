@@ -14,6 +14,7 @@ public partial class UserVisibleCopyTests
     // Exact phrases (a substring of the offending line) per file; each is about the user's login or a counterparty, never a financial account.
     private static readonly Dictionary<string, string[]> _allowedPhrases = new(StringComparer.Ordinal)
     {
+        ["Features/Administration/Components/Users/RemoveUserDialog.razor"] = ["Deletes the account with its", "Deletes the account. It has no transactions."],
         ["Features/Identity/Components/ForgotPasswordComponent.razor"] = ["Enter the email for your account"],
         ["Features/Identity/Components/RegisterComponent.razor"] = ["Create your account", "Account created."],
         ["Features/Identity/Components/UserSettingsPage.razor"] =
