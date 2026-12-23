@@ -13,17 +13,28 @@ public sealed class AiProvidersBoard
         Providers = [.. configuration.Providers.Select(dto => new AiProviderEntry(dto))];
         // The old page accepted the same model twice; only its first place matters. An entry without a model cannot
         // answer, and the API refuses it.
-        Order = [.. configuration.FallbackEntries
+        IReadOnlyList<AiModelKey> order = [.. configuration.FallbackEntries
             .OrderBy(entry => entry.Order)
             .Where(entry => !string.IsNullOrWhiteSpace(entry.Model))
             .Select(entry => new AiModelKey(ProviderNameOf(entry.ProviderName.Trim()), entry.Model.Trim()))
             .Distinct()];
+        State = new(order, configuration.Providers);
+    }
+
+    /// <summary>What the page shows: what is saved, and the changes that are still being saved.</summary>
+    public AiProvidersState State
+    {
+        get;
+        set
+        {
+            field = value;
+            foreach (var provider in Providers) provider.Dto = value.Find(provider.Name)!;
+        }
     }
 
     public IReadOnlyList<AiProviderEntry> Providers { get; }
 
-    /// <summary>The order to save.</summary>
-    public IReadOnlyList<AiModelKey> Order { get; set; }
+    public IReadOnlyList<AiModelKey> Order => State.Order;
 
     /// <summary>The order on the page: while a row is dragged, the one a drop would give.</summary>
     public IReadOnlyList<AiModelKey> Shown => _preview ?? Order;
@@ -54,7 +65,7 @@ public sealed class AiProvidersBoard
     public int? NextNumberFor(AiProviderEntry provider) =>
         provider.IsEnabled ? Shown.Count(key => !IsSkipped(key)) + 1 : null;
 
-    public bool IsModelOff(AiModelKey key) => ProviderOf(key)?.StoredAs(key.Model).Any(stored => !stored.IsEnabled) == true;
+    public bool IsModelOff(AiModelKey key) => State.IsOff(key);
 
     public bool IsSkipped(AiModelKey key) => ProviderOf(key) is not { IsEnabled: true } || IsModelOff(key);
 
@@ -65,7 +76,7 @@ public sealed class AiProvidersBoard
     /// provider; they are listed all the same.
     /// </summary>
     public IReadOnlyList<AiModelKey> ModelsOf(AiProviderEntry provider) =>
-        [.. provider.Models.Select(stored => new AiModelKey(provider.Name, stored.Name))
+        [.. provider.Dto.Models.Select(stored => new AiModelKey(provider.Name, stored.ModelName.Trim()))
             .Concat(Order.Where(key => ProviderOf(key) == provider))
             .Distinct()];
 

@@ -12,6 +12,8 @@ namespace FinanceManager.Tests.Unit.Components.Features.Administration.Component
 [Trait("Category", "Unit")]
 public class AdminAiProvidersTests : BunitContext
 {
+    private const string _saveOrder = "PUT fallback";
+
     private readonly AiProvidersTestApi _api = new();
     private readonly ManualTimeProvider _clock = new();
     private IRenderedComponent<MudSnackbarProvider> _messages = default!;
@@ -239,6 +241,131 @@ public class AdminAiProvidersTests : BunitContext
         await page.InvokeAsync(() => order.Instance.StepCardAsync("GitHub>hub-one", 1));
         AssertOrder(page, "local-one", "hub-one", "vendor/alpha");
     }
+
+    [Fact]
+    public async Task QueuedMove_DoesNotSaveALaterRemoval()
+    {
+        var page = Open();
+        await Toggle(page, "OpenRouter");
+        // The removal's own order is the third to be saved, after the two moves.
+        _api.Fails = request => request == _saveOrder && _api.Requests.Count(sent => sent == _saveOrder) == 3;
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+
+        Task[] presses =
+        [
+            Press(page, "Move hub-one up"),
+            Press(page, "Move hub-one up"),
+            Press(page, "Remove vendor/alpha from OpenRouter and from the order", x: 500),
+        ];
+        gate.SetResult();
+        await Task.WhenAll(presses);
+
+        Assert.Contains("Not saved. Nothing has changed. Try again.", _messages.Markup);
+        AssertOrder(page, "hub-one", "local-one", "vendor/alpha");
+    }
+
+    [Fact]
+    public async Task Undo_WhileTheChangeIsBeingSaved_KeepsALaterMove()
+    {
+        var page = Open();
+        await Toggle(page, "OpenRouter");
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+
+        Task[] presses =
+        [
+            Press(page, "Add vendor/gamma to the order"),
+            PressUndo(),
+            Press(page, "Move hub-one up", x: 500),
+        ];
+        gate.SetResult();
+        await Task.WhenAll(presses);
+
+        AssertOrder(page, "local-one", "hub-one", "vendor/alpha");
+    }
+
+    [Fact]
+    public async Task AddForm_ModelAddedMeanwhile_IsNotSavedTwice()
+    {
+        var page = Open();
+        await Toggle(page, "OpenRouter");
+        await page.Find("[data-focus='add']").ClickAsync(Pointer());
+        await Choose(page, "vendor/beta");
+        await Press(page, "Add vendor/beta to the order");
+
+        await page.Find(".fm-add-form").SubmitAsync();
+
+        AssertOrder(page, "local-one", "vendor/alpha", "hub-one", "vendor/beta");
+        Assert.Contains("vendor/beta is already in the order.", page.Find(".fm-add-form").TextContent);
+    }
+
+    [Fact]
+    public async Task AddForm_ModelRemovedMeanwhile_IsNotSaved()
+    {
+        var page = Open();
+        await Toggle(page, "OpenRouter");
+        await page.Find("[data-focus='add']").ClickAsync(Pointer());
+        await Choose(page, "vendor/beta");
+        await Press(page, "Remove vendor/beta from OpenRouter");
+
+        await page.Find(".fm-add-form").SubmitAsync();
+
+        AssertOrder(page, "local-one", "vendor/alpha", "hub-one");
+        Assert.Contains("OpenRouter no longer has vendor/beta.", page.Find(".fm-add-form").TextContent);
+    }
+
+    [Fact]
+    public async Task AddingAModelThatIsOff_WhenOnlyTheOrderFails_SaysThatItIsOnNow()
+    {
+        SwitchOff("vendor/gamma");
+        var page = Open();
+        await Toggle(page, "OpenRouter");
+        _api.Fails = request => request == _saveOrder;
+
+        await Press(page, "Add vendor/gamma to the order");
+
+        AssertOrder(page, "local-one", "vendor/alpha", "hub-one");
+        Assert.Contains("vendor/gamma is on now, but it was not added to the order. Try again.", _messages.Markup);
+    }
+
+    [Fact]
+    public async Task UndoOfAddingAModelThatWasOff_WhenTheOrderFails_ShowsItOnAsSaved()
+    {
+        SwitchOff("vendor/gamma");
+        var page = Open();
+        await Toggle(page, "OpenRouter");
+        await Press(page, "Add vendor/gamma to the order");
+        _api.Fails = request => request == _saveOrder;
+
+        await PressUndo();
+
+        AssertOrder(page, "local-one", "vendor/alpha", "hub-one", "vendor/gamma");
+        Assert.True(_api.Providers["OpenRouter"].Models.Single(model => model.ModelName == "vendor/gamma").IsEnabled);
+        Assert.DoesNotContain("model is off", Row(page, "vendor/gamma").TextContent);
+    }
+
+    [Fact]
+    public async Task FailedSave_AfterLeavingThePage_ShowsNothing()
+    {
+        var page = Open();
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+        _api.Fails = _ => true;
+        var press = Press(page, "Move hub-one up");
+        await DisposeComponentsAsync();
+        var scriptCalls = JSInterop.Invocations.Count;
+
+        gate.SetResult();
+        await press;
+
+        Assert.Equal([_saveOrder], _api.Requests);
+        Assert.Empty(Services.GetRequiredService<ISnackbar>().ShownSnackbars);
+        Assert.Equal(scriptCalls, JSInterop.Invocations.Count);
+    }
+
+    private void SwitchOff(string model) => _api.Change("OpenRouter",
+        dto => dto with { Models = [.. dto.Models.Select(stored => stored.ModelName == model ? stored with { IsEnabled = false } : stored)] });
 
     private IRenderedComponent<AdminAiProviders> Open()
     {

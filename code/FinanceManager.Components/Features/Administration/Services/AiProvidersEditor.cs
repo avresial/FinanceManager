@@ -4,363 +4,226 @@ using FinanceManager.Components.Features.Administration.Models;
 namespace FinanceManager.Components.Features.Administration.Services;
 
 /// <summary>
-/// Changes the AI providers and saves every change. Most changes show on the board at once and are saved after; saves
-/// run one at a time, in the order the user made the changes, so a slow one cannot overtake a later one. When a save
-/// fails, the board goes back to what is saved.
+/// Changes the AI providers. The board shows what is saved plus the changes still on their way. These are saved one at
+/// a time, in the order the user made them, each applied to what is saved by then. A change that cannot be saved is
+/// dropped without touching the others, and Undo is a change like any other.
 /// </summary>
 public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvidersBoard board)
 {
     private const string _nothingChanged = "Not saved. Nothing has changed. Try again.";
     private const string _orderRestored = "Not saved. The last saved order is back. Try again.";
 
-    private readonly SemaphoreSlim _turn = new(1, 1);
-    private IReadOnlyList<AiModelKey> _savedOrder = board.Order;
-    private int _waitingOrderSaves;
+    private readonly List<AiOperation> _pending = [];
+    private AiProvidersState _saved = board.State;
+    private Task _lastSave = Task.CompletedTask;
 
     public AiProvidersBoard Board => board;
 
     /// <summary>Puts a model in a place of the order; past the ends counts as the end. Null when it is there already.</summary>
     public AiChange? Move(AiModelKey key, int place)
     {
-        var before = board.Order;
-        var after = AiProvidersBoard.Move(before, key, place);
-        if (after.SequenceEqual(before)) return null;
+        var from = board.PlaceOf(key);
+        if (from < 0 || Math.Clamp(place, 0, board.Order.Count - 1) == from) return null;
 
-        board.Order = after;
+        var saved = MoveTo(place);
         var message = board.NumberOf(key) is int number ? $"{key.Model} moved to place {number}." : $"{key.Model} moved.";
-        return new(message, SaveOrderAsync, () => RestoreOrder(before));
+        return new(message, saved, () => new(null, MoveTo(from)));
+
+        Task<string?> MoveTo(int target) => Save(new(
+            state => state with { Order = AiProvidersBoard.Move(state.Order, key, target) }, _ => _orderRestored)
+        { IsMove = true });
     }
 
     /// <summary>Puts a model at the end of the order. One that is switched off is turned on, or it would be skipped.</summary>
-    public AiChange? AddToOrder(AiModelKey key)
+    public AiChange AddToOrder(AiModelKey key, bool showsAtOnce = true)
     {
-        if (board.PlaceOf(key) >= 0) return null;
-
-        var before = board.Order;
-        var turnedOn = SwitchedOff(key);
-        turnedOn.ForEach(stored => stored.IsEnabled = true);
-        board.Order = [.. before, key];
-        return new($"{key.Model} added to the order.",
-            () => InTurnAsync(async () =>
-            {
-                if (board.PlaceOf(key) < 0) board.Order = [.. board.Order, key];
-                if (await TrySendModelsAsync(key, turnedOn, isEnabled: true) && await TrySendAsync(() => SendOrderAsync(board.Order))) return null;
-                return RestoreSavedOrder();
-            }),
-            () => UndoAddToOrder(key, before, turnedOn));
+        var wasOff = board.IsModelOff(key);
+        var saved = Save(new(
+            state => state.WithEnabled(key, true).InOrder(key),
+            state => wasOff && !state.IsOff(key) ? $"{key.Model} is on now, but it was not added to the order. Try again."
+                : showsAtOnce ? _orderRestored : "Not saved. The order has not changed. Try again.")
+        {
+            ShowsAtOnce = showsAtOnce,
+            Refuse = state => state.Order.Contains(key) ? $"{key.Model} is already in the order."
+                : !state.Has(key) ? $"{board.DisplayNameOf(key)} no longer has {key.Model}."
+                : null,
+        });
+        return new($"{key.Model} added to the order.", saved, () => new(null, Save(new(
+            state => (wasOff ? state.WithEnabled(key, false) : state).OutOfOrder(key),
+            state => state.Order.Contains(key) ? _orderRestored : $"{key.Model} left the order, but it is still on."))));
     }
-
-    /// <summary>Like <see cref="AddToOrder"/>, but saves first and shows after. Null when it was not saved.</summary>
-    public Task<AiChange?> SaveToOrderAsync(AiModelKey key) => InTurnAsync<AiChange?>(async () =>
-    {
-        var before = board.Order;
-        var turnedOn = SwitchedOff(key);
-        try
-        {
-            foreach (var stored in turnedOn)
-                await SendModelAsync(key.Provider, stored, isEnabled: true);
-            IReadOnlyList<AiModelKey> after = [.. before, key];
-            await SendOrderAsync(after);
-            // Rows can have been moved while this was being saved.
-            if (board.PlaceOf(key) < 0) board.Order = [.. board.Order, key];
-            return new($"{key.Model} added to the order.", AlreadySavedAsync, () => UndoAddToOrder(key, before, turnedOn));
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    });
 
     /// <summary>Takes a model out of the order. Its provider keeps it. Null for the only model.</summary>
     public AiChange? RemoveFromOrder(AiModelKey key)
     {
-        if (board.PlaceOf(key) < 0 || board.IsOnlyModelInOrder(key)) return null;
+        var place = board.PlaceOf(key);
+        if (place < 0 || board.IsOnlyModelInOrder(key)) return null;
 
-        var before = board.Order;
-        var provider = board.ProviderOf(key);
         // A model from the app settings is stored with its provider first, or it would be gone.
-        var unstored = provider?.StoredAs(key.Model).Count == 0 ? new AiStoredModel(AiStoredModel.UnknownId, key.Model, true) : null;
-        if (unstored is not null) provider!.Models.Add(unstored);
-        board.Order = [.. before.Where(other => other != key)];
-        return new($"{key.Model} removed from the order.",
-            unstored is null ? SaveOrderAsync : () => InTurnAsync(() => StoreAndSaveOrderAsync(provider!, key, unstored)),
-            () => RestoreOrder(before));
+        var saved = Save(new(state => state.WithModel(key, true).OutOfOrder(key), _ => _orderRestored));
+        return new($"{key.Model} removed from the order.", saved,
+            () => new(null, Save(new(state => state.InOrder(key, place), _ => _orderRestored))));
     }
 
     /// <summary>Removes a model from its provider and from the order. Null for the only model in the order.</summary>
     public AiChange? RemoveFromProvider(AiModelKey key)
     {
-        if (board.ProviderOf(key) is not AiProviderEntry provider || board.IsOnlyModelInOrder(key)) return null;
+        if (board.IsOnlyModelInOrder(key)) return null;
 
-        var before = board.Order;
-        var wasInOrder = board.PlaceOf(key) >= 0;
-        var stored = provider.StoredAs(key.Model);
-        var position = stored.Count > 0 ? provider.Models.IndexOf(stored[0]) : -1;
-        provider.Models.RemoveAll(stored.Contains);
-        board.Order = [.. before.Where(other => other != key)];
-        return new($"{key.Model} removed from {provider.DisplayName}{(wasInOrder ? " and from the order" : null)}.",
-            () => InTurnAsync(() => SaveRemovalAsync(provider, key, stored, position, wasInOrder)),
-            () => UndoRemoval(provider, key, before, position, stored.Any(model => !model.IsEnabled)));
+        var provider = board.DisplayNameOf(key);
+        var place = board.PlaceOf(key);
+        var wasStored = board.State.Has(key);
+        var wasOff = board.IsModelOff(key);
+        var position = board.State.Find(key.Provider)?.Models.ToList().FindIndex(model => AiProvidersState.Is(model, key)) ?? -1;
+        var saved = Save(new(
+            state => state.OutOfOrder(key).WithoutModel(key),
+            state => place < 0 || state.Order.Contains(key) ? _nothingChanged
+                : $"{key.Model} left the order, but it is still with {provider}. Try to remove it again."));
+        return new($"{key.Model} removed from {provider}{(place >= 0 ? " and from the order" : null)}.", saved, () => new(null, Save(new(
+            state =>
+            {
+                if (wasStored) state = state.WithModel(key, !wasOff, position);
+                return place >= 0 ? state.InOrder(key, place) : state;
+            },
+            state => wasStored && !state.Has(key) ? $"Not saved. {key.Model} is still removed. Try again."
+                : place >= 0 && !state.Order.Contains(key) ? $"{key.Model} is back with {provider}, but not in the order. Add it to the order again."
+                : $"{key.Model} is back, but it is on now."))));
     }
 
-    /// <summary>Stores a new model with its provider; it is not in the order yet. Null when it was not saved.</summary>
-    public async Task<AiChange?> AddModelAsync(AiModelKey key)
-    {
-        if (board.ProviderOf(key) is not AiProviderEntry provider) return null;
-        if (!await InTurnAsync(async () => await TrySendAsync(() => api.AddModelAsync(provider.Name, new AddModelRequest(key.Model)))))
-            return null;
-
-        provider.Models.Add(new(AiStoredModel.UnknownId, key.Model, true));
-        return new($"{key.Model} added to {provider.DisplayName}.", AlreadySavedAsync, () => Silent(RemoveFromProvider(key)));
-    }
+    /// <summary>Stores a new model with its provider; it is not in the order yet.</summary>
+    public AiChange AddModel(AiModelKey key) => new($"{key.Model} added to {board.DisplayNameOf(key)}.",
+        Save(new(state => state.WithModel(key, true), _ => _nothingChanged) { ShowsAtOnce = false }),
+        () => Silent(RemoveFromProvider(key)));
 
     /// <summary>Turns on a model that is in the order but switched off.</summary>
-    public AiChange? TurnModelOn(AiModelKey key) => SetModelEnabled(key, SwitchedOff(key), isEnabled: true);
-
-    public AiChange SetProviderEnabled(AiProviderEntry provider, bool isEnabled)
+    public AiChange TurnModelOn(AiModelKey key)
     {
-        provider.IsEnabled = isEnabled;
-        return new($"{provider.DisplayName} is {(isEnabled ? "on" : "off")}.",
-            () => InTurnAsync(async () =>
-            {
-                // The provider may have been switched again while this waited; the later save reports for both.
-                if (provider.IsEnabled != isEnabled || await TrySendAsync(() => SendProviderAsync(provider, null))) return null;
-                if (provider.IsEnabled == isEnabled) provider.IsEnabled = !isEnabled;
-                return $"Not saved. {provider.DisplayName} is still {(isEnabled ? "off" : "on")}. Try again.";
-            }),
-            () => Silent(SetProviderEnabled(provider, !isEnabled)));
+        return new($"{key.Model} is on.", Turn(true), () => new(null, Turn(false)));
+
+        Task<string?> Turn(bool isEnabled) => Save(new(state => state.WithEnabled(key, isEnabled), _ => _nothingChanged));
     }
 
-    /// <summary>Saves the settings of a provider. Null when they were not saved.</summary>
-    /// <param name="newApiKey">Null keeps the saved key.</param>
-    public async Task<AiChange?> SaveSettingsAsync(AiProviderEntry provider, string baseUrl, string? newApiKey, int timeoutSeconds)
+    public AiChange SetProviderEnabled(AiProviderEntry provider, bool isEnabled) => new(
+        $"{provider.DisplayName} is {(isEnabled ? "on" : "off")}.",
+        Save(new(
+            state => state.With(provider.Name, dto => dto with { IsEnabled = isEnabled }),
+            _ => $"Not saved. {provider.DisplayName} is still {(isEnabled ? "off" : "on")}. Try again.")),
+        () => Silent(SetProviderEnabled(provider, !isEnabled)));
+
+    public AiChange SaveSettings(AiProviderEntry provider, AiProviderSettingsInput input)
     {
-        var before = (provider.BaseUrl, provider.RequestTimeoutSeconds);
-        var saved = await InTurnAsync(() => TrySendAsync(async () =>
+        var (baseUrl, timeout) = (provider.BaseUrl, provider.RequestTimeoutSeconds);
+        var saved = Save(Set(input.BaseUrl, input.TimeoutSeconds, $"{provider.DisplayName} was not saved. Try again.") with
         {
-            await api.UpdateProviderAsync(provider.Name, new(baseUrl, newApiKey, timeoutSeconds, provider.IsEnabled));
-            (provider.BaseUrl, provider.RequestTimeoutSeconds) = (baseUrl, timeoutSeconds);
-            provider.HasApiKey |= newApiKey is not null;
-        }));
-        if (!saved) return null;
-
+            ShowsAtOnce = false,
+            NewApiKey = input.NewApiKey is string key ? (provider.Name, key) : null,
+        });
         // The browser never sees a saved key, so a replaced one cannot be put back.
-        return new($"{provider.DisplayName} saved.", AlreadySavedAsync, newApiKey is null ? () => RestoreSettings(provider, before) : null);
-    }
+        return new($"{provider.DisplayName} saved.", saved,
+            input.NewApiKey is null ? () => new(null, Save(Set(baseUrl, timeout, _nothingChanged))) : null);
 
-    private static Task<string?> AlreadySavedAsync() => Task.FromResult<string?>(null);
+        AiOperation Set(string url, int seconds, string problem) => new(
+            state => state.With(provider.Name, dto => dto with { BaseUrl = url, RequestTimeoutSeconds = seconds }), _ => problem);
+    }
 
     // Undoing needs no message: the page shows the old state again.
     private static AiChange? Silent(AiChange? change) => change is null ? null : change with { Message = null };
 
-    private AiChange RestoreOrder(IReadOnlyList<AiModelKey> order)
+    private Task<string?> Save(AiOperation operation)
     {
-        board.Order = order;
-        return new(null, SaveOrderAsync);
+        _pending.Add(operation);
+        Show();
+        var save = SaveAfterAsync(_lastSave, operation);
+        _lastSave = save;
+        return save;
     }
 
-    private AiChange UndoAddToOrder(AiModelKey key, IReadOnlyList<AiModelKey> before, List<AiStoredModel> turnedOn)
+    private void Show() => board.State = _pending.Where(operation => operation.ShowsAtOnce).Aggregate(_saved, (state, next) => next.Apply(state));
+
+    private async Task<string?> SaveAfterAsync(Task previous, AiOperation operation)
     {
-        board.Order = before;
-        turnedOn.ForEach(stored => stored.IsEnabled = false);
-        return new(null, () => InTurnAsync(async () =>
+        await previous;
+        // Of several quick moves only the newest order is sent: a move leaves saving to the one right behind it.
+        if (IsFollowedByMove()) return null;
+
+        var count = _pending.IndexOf(operation) + 1;
+        var problem = operation.Refuse?.Invoke(_saved);
+        if (problem is null && !await TrySendAsync(_pending[..count].Aggregate(_saved, (state, next) => next.Apply(state)), operation.NewApiKey))
         {
-            board.Order = before;
-            if (!await TrySendAsync(() => SendOrderAsync(before))) return RestoreSavedOrder();
-            await TrySendModelsAsync(key, turnedOn, isEnabled: false);
-            return null;
-        }));
+            // Another move arrived meanwhile. It tries again, and tells whether that worked.
+            if (IsFollowedByMove()) return null;
+            problem = operation.Explain(_saved);
+        }
+
+        _pending.RemoveRange(0, count);
+        Show();
+        return problem;
+
+        bool IsFollowedByMove() => operation.IsMove && _pending.ElementAtOrDefault(_pending.IndexOf(operation) + 1) is { IsMove: true };
     }
 
-    private AiChange? UndoRemoval(AiProviderEntry provider, AiModelKey key, IReadOnlyList<AiModelKey> before, int position, bool wasOff)
+    // Sends what differs from the saved state and notes every step that worked. A model is stored and on before it gets
+    // into the order, and out of it before it is switched off or deleted, so the order never asks for a missing one.
+    private async Task<bool> TrySendAsync(AiProvidersState target, (string Provider, string Value)? newApiKey)
     {
-        // The removal may have been saved only in part, so this puts back what is missing now.
-        var missing = position >= 0 && provider.StoredAs(key.Model).Count == 0 ? new AiStoredModel(AiStoredModel.UnknownId, key.Model, !wasOff) : null;
-        var leftOrder = before.Contains(key) && board.PlaceOf(key) < 0;
-        if (missing is null && !leftOrder) return null;
-
-        if (missing is not null) provider.Models.Insert(Math.Min(position, provider.Models.Count), missing);
-        if (leftOrder) board.Order = before;
-        return new(null, () => InTurnAsync(async () =>
+        try
         {
-            if (leftOrder) board.Order = before;
-            if (missing is not null && !await TrySendAsync(() => api.AddModelAsync(provider.Name, new AddModelRequest(key.Model))))
+            foreach (var wanted in target.Providers)
             {
-                provider.Models.Remove(missing);
-                board.Order = _savedOrder;
-                return $"Not saved. {key.Model} is still removed. Try again.";
+                var stored = _saved.Find(wanted.ProviderName)!;
+                var key = newApiKey?.Provider == wanted.ProviderName ? newApiKey?.Value : null;
+                if (key is null && wanted with { Models = stored.Models } == stored) continue;
+                await api.UpdateProviderAsync(wanted.ProviderName, new(wanted.BaseUrl, key, wanted.RequestTimeoutSeconds, wanted.IsEnabled));
+                _saved = _saved.With(wanted.ProviderName, dto => wanted with { Models = dto.Models, HasApiKey = dto.HasApiKey || key is not null });
             }
 
-            // A model is stored switched on.
-            if (missing is not null && wasOff && !await TrySendAsync(() => SendModelAsync(provider.Name, missing, isEnabled: false)))
-                missing.IsEnabled = true;
-            if (!leftOrder || await TrySendAsync(() => SendOrderAsync(board.Order))) return null;
-            board.Order = _savedOrder;
-            return $"{key.Model} is back with {provider.DisplayName}, but not in the order. Add it to the order again.";
-        }));
-    }
+            foreach (var (key, model) in ModelsOf(target))
+            {
+                if (!_saved.Has(key))
+                {
+                    await api.AddModelAsync(key.Provider, new(key.Model));
+                    _saved = _saved.WithModel(key, true, target.Find(key.Provider)!.Models.ToList().IndexOf(model));
+                }
 
-    private AiChange RestoreSettings(AiProviderEntry provider, (string BaseUrl, int TimeoutSeconds) settings)
-    {
-        var replaced = (provider.BaseUrl, provider.RequestTimeoutSeconds);
-        (provider.BaseUrl, provider.RequestTimeoutSeconds) = settings;
-        return new(null, () => InTurnAsync(async () =>
-        {
-            if (await TrySendAsync(() => SendProviderAsync(provider, null))) return null;
-            (provider.BaseUrl, provider.RequestTimeoutSeconds) = replaced;
-            return _nothingChanged;
-        }));
-    }
+                if (!target.IsOff(key) && _saved.IsOff(key)) await SetEnabledAsync(key, true);
+            }
 
-    private AiChange? SetModelEnabled(AiModelKey key, List<AiStoredModel> models, bool isEnabled)
-    {
-        if (models.Count == 0) return null;
+            if (!target.Order.SequenceEqual(_saved.Order))
+            {
+                await api.UpdateFallbackAsync(new([.. target.Order.Select((key, i) => new AiFallbackEntryDto(key.Provider, key.Model, i))]));
+                _saved = _saved with { Order = target.Order };
+            }
 
-        models.ForEach(stored => stored.IsEnabled = isEnabled);
-        return new($"{key.Model} is {(isEnabled ? "on" : "off")}.",
-            () => InTurnAsync(async () => await TrySendModelsAsync(key, models, isEnabled) ? null : _nothingChanged),
-            () => Silent(SetModelEnabled(key, models, !isEnabled)));
-    }
+            foreach (var (key, _) in ModelsOf(_saved))
+            {
+                if (target.IsOff(key) && !_saved.IsOff(key)) await SetEnabledAsync(key, false);
+                if (target.Has(key) || !_saved.Has(key)) continue;
+                foreach (var id in await FindIdsAsync(key)) await api.DeleteModelAsync(key.Provider, id);
+                _saved = _saved.WithoutModel(key);
+            }
 
-    private List<AiStoredModel> SwitchedOff(AiModelKey key) =>
-        [.. board.ProviderOf(key)?.StoredAs(key.Model).Where(stored => !stored.IsEnabled) ?? []];
-
-    // Several quick moves need only the newest order: a save that others are waiting behind leaves it to them.
-    private async Task<string?> SaveOrderAsync()
-    {
-        _waitingOrderSaves++;
-        await _turn.WaitAsync();
-        _waitingOrderSaves--;
-        try
-        {
-            if (_waitingOrderSaves > 0 || await TrySendAsync(() => SendOrderAsync(board.Order))) return null;
-            // A newer order arrived meanwhile. It is saved next, and tells whether that worked.
-            if (_waitingOrderSaves > 0) return null;
-            return RestoreSavedOrder();
-        }
-        finally
-        {
-            _turn.Release();
-        }
-    }
-
-    private string RestoreSavedOrder()
-    {
-        board.Order = _savedOrder;
-        return _orderRestored;
-    }
-
-    private async Task<string?> StoreAndSaveOrderAsync(AiProviderEntry provider, AiModelKey key, AiStoredModel unstored)
-    {
-        LeaveOrder(key);
-        if (!await TrySendAsync(() => api.AddModelAsync(provider.Name, new AddModelRequest(unstored.Name))))
-            provider.Models.Remove(unstored);
-        else if (await TrySendAsync(() => SendOrderAsync(board.Order)))
-            return null;
-
-        return RestoreSavedOrder();
-    }
-
-    private async Task<string?> SaveRemovalAsync(AiProviderEntry provider, AiModelKey key, List<AiStoredModel> stored, int position, bool wasInOrder)
-    {
-        LeaveOrder(key);
-        // The order goes first: a model that is still in it could be asked although its provider no longer has it.
-        if (wasInOrder && !await TrySendAsync(() => SendOrderAsync(board.Order)))
-        {
-            board.Order = _savedOrder;
-            PutBack(stored);
-            return _nothingChanged;
-        }
-
-        for (var i = 0; i < stored.Count; i++)
-        {
-            var model = stored[i];
-            if (await TrySendAsync(() => DeleteModelAsync(provider.Name, model))) continue;
-            PutBack(stored[i..]);
-            return wasInOrder
-                ? $"{key.Model} left the order, but it is still with {provider.DisplayName}. Try to remove it again."
-                : _nothingChanged;
-        }
-
-        return null;
-
-        void PutBack(List<AiStoredModel> models)
-        {
-            if (models.Count > 0) provider.Models.InsertRange(Math.Min(position, provider.Models.Count), models);
-        }
-    }
-
-    // An earlier save that failed while this one waited has put back the saved order, with this model in it.
-    private void LeaveOrder(AiModelKey key) => board.Order = [.. board.Order.Where(other => other != key)];
-
-    private async Task<bool> TrySendModelsAsync(AiModelKey key, List<AiStoredModel> models, bool isEnabled)
-    {
-        for (var i = 0; i < models.Count; i++)
-        {
-            var model = models[i];
-            if (await TrySendAsync(() => SendModelAsync(key.Provider, model, isEnabled))) continue;
-            models[i..].ForEach(unsaved => unsaved.IsEnabled = !isEnabled);
-            return false;
-        }
-
-        return true;
-    }
-
-    private async Task SendOrderAsync(IReadOnlyList<AiModelKey> order)
-    {
-        await api.UpdateFallbackAsync(new([.. order.Select((key, i) => new AiFallbackEntryDto(key.Provider, key.Model, i))]));
-        _savedOrder = order;
-    }
-
-    private Task SendProviderAsync(AiProviderEntry provider, string? newApiKey) => api.UpdateProviderAsync(provider.Name,
-        new(provider.BaseUrl, newApiKey, provider.RequestTimeoutSeconds, provider.IsEnabled));
-
-    private async Task SendModelAsync(string providerName, AiStoredModel model, bool isEnabled)
-    {
-        await FindIdAsync(providerName, model);
-        await api.UpdateModelAsync(providerName, model.Id, new(model.Name, isEnabled));
-        model.IsEnabled = isEnabled;
-    }
-
-    private async Task DeleteModelAsync(string providerName, AiStoredModel model)
-    {
-        await FindIdAsync(providerName, model);
-        await api.DeleteModelAsync(providerName, model.Id);
-    }
-
-    // Adding a model does not return its id, and the API ignores a wrong one without an error.
-    private async Task FindIdAsync(string providerName, AiStoredModel model)
-    {
-        if (model.Id != AiStoredModel.UnknownId) return;
-        var configuration = await api.GetConfigurationAsync();
-        model.Id = configuration!.Providers.Single(provider => provider.ProviderName == providerName).Models
-            .Where(stored => stored.ModelName.Equals(model.Name, StringComparison.OrdinalIgnoreCase))
-            .Max(stored => stored.Id);
-    }
-
-    private async Task<T> InTurnAsync<T>(Func<Task<T>> work)
-    {
-        await _turn.WaitAsync();
-        try
-        {
-            return await work();
-        }
-        finally
-        {
-            _turn.Release();
-        }
-    }
-
-    private static async Task<bool> TrySendAsync(Func<Task> send)
-    {
-        try
-        {
-            await send();
             return true;
         }
         catch (Exception)
         {
             return false;
         }
+    }
+
+    private static List<(AiModelKey Key, AiProviderModelDto Model)> ModelsOf(AiProvidersState state) =>
+        [.. state.Providers.SelectMany(dto => dto.Models.Select(model => (new AiModelKey(dto.ProviderName, model.ModelName.Trim()), model)))];
+
+    private async Task SetEnabledAsync(AiModelKey key, bool isEnabled)
+    {
+        foreach (var id in await FindIdsAsync(key)) await api.UpdateModelAsync(key.Provider, id, new(key.Model, isEnabled));
+        _saved = _saved.WithEnabled(key, isEnabled);
+    }
+
+    // Adding a model does not return its id, and the API ignores a wrong one without an error.
+    private async Task<IReadOnlyList<int>> FindIdsAsync(AiModelKey key)
+    {
+        var configuration = await api.GetConfigurationAsync();
+        return [.. new AiProvidersState([], configuration!.Providers).Find(key.Provider)!.Models
+            .Where(model => AiProvidersState.Is(model, key)).Select(model => model.Id)];
     }
 }

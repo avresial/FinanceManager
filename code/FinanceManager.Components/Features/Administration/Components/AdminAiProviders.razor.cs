@@ -35,7 +35,6 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     private Snackbar? _message;
     private bool _isMessageFocused;
     private Func<AiChange?>? _undo;
-    private Task _lastSave = Task.CompletedTask;
     // After removing with the keyboard: where the focus goes from the message, without and with Undo.
     private (string? Leave, string? Undo) _focusAfterMessage;
 
@@ -187,7 +186,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     private async Task SubmitAddFormAsync()
     {
         if (_addForm is not AiAddForm form) return;
-        form.HasFailed = false;
+        form.Problem = null;
         if (form.Model is not AiModelKey key)
         {
             form.Error = "Choose a model.";
@@ -196,11 +195,11 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         }
 
         form.IsSaving = true;
-        var change = await _editor!.SaveToOrderAsync(key);
+        var change = _editor!.AddToOrder(key, showsAtOnce: false);
+        form.Problem = await change.Saved;
         form.IsSaving = false;
-        if (change is null)
+        if (form.Problem is not null)
         {
-            form.HasFailed = true;
             ShowAfterRender("add-submit", scrollsIntoView: true);
             return;
         }
@@ -242,9 +241,10 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         }
 
         form.IsSaving = true;
-        var change = await _editor.AddModelAsync(key);
+        var change = _editor.AddModel(key);
+        var problem = await change.Saved;
         form.IsSaving = false;
-        if (change is null)
+        if (problem is not null)
         {
             form.HasFailed = true;
             ShowAfterRender(nameField, scrollsIntoView: true);
@@ -274,10 +274,12 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
 
     private async Task<bool> SaveSettingsAsync(AiProviderEntry provider, AiProviderSettingsInput input)
     {
-        var change = await _editor!.SaveSettingsAsync(provider, input.BaseUrl, input.NewApiKey, input.TimeoutSeconds);
-        if (change is null)
+        var change = _editor!.SaveSettings(provider, input);
+        var problem = await change.Saved;
+        if (_isDisposed) return false;
+        if (problem is not null)
         {
-            ShowError($"{provider.DisplayName} was not saved. Try again.");
+            ShowError(problem);
             return false;
         }
 
@@ -292,13 +294,11 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         var undo = _undo;
         var focus = _focusAfterMessage.Undo;
         CloseMessage();
-        // The change may still be on its way. Only what was really saved can be taken back.
-        await _lastSave;
         if (undo is not null)
             await ApplyAsync(undo, focus: byKeyboard ? focus : null, scrollsIntoView: true);
     }
 
-    /// <summary>Shows a change on the page at once, then saves it.</summary>
+    /// <summary>Shows a change on the page while it is being saved.</summary>
     private async Task ApplyAsync(Func<AiChange?> apply, string? focus = null, bool scrollsIntoView = false, bool focusesUndo = false,
         Func<(string Leave, string Undo)>? focusAfterMessage = null, AiModelKey? moved = null, AiModelKey? addedToOrder = null)
     {
@@ -314,13 +314,13 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     private async Task SaveAndTellAsync(AiChange change, AiModelKey? addedToOrder = null, AiModelKey? addedToProvider = null,
         (string Leave, string Undo)? focusAfterMessage = null)
     {
+        // The save goes on after the user left the page, but there is nothing left to show it on.
+        if (_isDisposed) return;
         if (change.Message is not null) ShowMessage(change.Message, change.Undo, focusAfterMessage);
         (_addedToOrder, _addedToProvider) = (addedToOrder, addedToProvider);
         StateHasChanged();
 
-        var save = change.SaveAsync();
-        _lastSave = save;
-        if (await save is not string problem) return;
+        if (await change.Saved is not string problem || _isDisposed) return;
 
         await RememberAsync();
         ShowError(problem);
@@ -416,7 +416,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     // Notes where everything is, so it can slide from there once the change is drawn.
     private async Task RememberAsync()
     {
-        if (_module is null) return;
+        if (_module is null || _isDisposed) return;
         await _module.InvokeVoidAsync("remember", _root);
         _slideAfterRender = true;
     }

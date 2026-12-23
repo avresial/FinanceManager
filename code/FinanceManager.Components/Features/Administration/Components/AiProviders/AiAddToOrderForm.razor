@@ -65,9 +65,9 @@
                 {
                     <p class="fm-add-wide fm-add-warning" role="status">@warning</p>
                 }
-                @if (form.HasFailed)
+                @if (form.Problem is not null)
                 {
-                    <p class="fm-add-wide fm-ai-error" role="alert">Not saved. The order has not changed. Try again.</p>
+                    <p class="fm-add-wide fm-ai-error" role="alert">@form.Problem</p>
                 }
                 <div class="fm-add-wide fm-ai-actions">
                     @if (free.Count > 0)
