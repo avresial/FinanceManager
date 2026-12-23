@@ -22,6 +22,7 @@ public partial class AdminUsers : ComponentBase
 
     [Inject] required public AdministrationUsersHttpClient AdministrationUsersHttpClient { get; set; }
     [Inject] required public IUserService UserService { get; set; }
+    [Inject] required public IDialogService DialogService { get; set; }
 
     public int SelectedPage { get; set; } = 1;
     public MudTable<UserDetails>? Table { get; set; }
@@ -90,16 +91,21 @@ public partial class AdminUsers : ComponentBase
     }
 
 
-    private async Task RemoveUser(int userId)
+    private async Task RemoveUser(UserDetails user)
     {
-        var result = await UserService.Delete(userId);
+        var confirmed = await DialogService.ShowMessageBoxAsync("Remove user",
+            $"Remove user \"{user.Login}\"? This permanently deletes the account and its transactions, dividends, alerts, insights, transaction rules and subscriptions. This cannot be undone.",
+            yesText: "Remove", cancelText: "Cancel", options: new DialogOptions { CloseOnEscapeKey = true });
+        if (confirmed != true) return;
+
+        var result = await UserService.Delete(user.UserId);
         if (!result)
         {
-            _errors.Add($"Failed to delete user {userId}");
+            _errors.Add($"Failed to delete user {user.UserId}");
             return;
         }
 
-        _allElements = _allElements.Where(user => user.UserId != userId).ToList();
+        _allElements = _allElements.Where(item => item.UserId != user.UserId).ToList();
         ApplyFilter();
         await LoadUsersAsync();
     }
