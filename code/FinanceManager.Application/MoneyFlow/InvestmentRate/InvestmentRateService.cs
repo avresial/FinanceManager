@@ -22,13 +22,18 @@ public class InvestmentRateService(
     public async IAsyncEnumerable<Domain.MoneyFlow.Entities.InvestmentRate> GetInvestmentRate(int userId, Currency currency, DateTime start, DateTime end)
     {
         var labels = await financialLabelsRepository.GetLabels().ToListAsync();
-        var salaryLabel = labels.FirstOrDefault(x => WellKnownFinancialLabels.IsSalary(x.Name));
+        // None in a database without the label; several in an older one with duplicates.
+        var salaryLabelIds = labels.Where(x => WellKnownFinancialLabels.IsSalary(x.Name)).Select(x => x.Id).ToList();
 
         // Only salary that actually landed inside the window counts. Borrowing an earlier month's
         // salary would report a rate against income the user has not received yet.
-        var salary = salaryLabel is null
-            ? 0m
-            : (await cashTransactionReader.GetLabeledEntries(userId, start, end, endInclusive: true, labelId: salaryLabel.Id)).Sum(entry => entry.ValueChange);
+        decimal salary = 0;
+        foreach (var labelId in salaryLabelIds)
+        {
+            var entries = await cashTransactionReader.GetLabeledEntries(userId, start, end, endInclusive: true, labelId: labelId);
+            // An entry with several salary labels counts once, under the first of them.
+            salary += entries.Where(entry => salaryLabelIds.First(id => entry.LabelIds.Contains(id)) == labelId).Sum(entry => entry.ValueChange);
+        }
 
         decimal investmentsChange = 0;
         var transactions = await investmentTransactionRepository.GetByUser(userId, DateOnly.FromDateTime(start), DateOnly.FromDateTime(end));

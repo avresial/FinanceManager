@@ -112,6 +112,18 @@ public class InvestmentRateServiceTests
     }
 
     [Fact]
+    public async Task GetInvestmentRate_DuplicateSalaryLabels_CountsEachEntryOnce()
+    {
+        _financialLabelsRepositoryMock.Setup(repo => repo.GetLabels(It.IsAny<CancellationToken>()))
+            .Returns(new[] { new FinancialLabel { Id = 1, Name = "Salary" }, new FinancialLabel { Id = 2, Name = "salary" } }.ToAsyncEnumerable());
+        _ledger.Add(DefaultCurrency.PLN.Id, _startDate, 1000m, [1]).Add(DefaultCurrency.PLN.Id, _startDate, 200m, [2]).Add(DefaultCurrency.PLN.Id, _startDate, 30m, [1, 2]);
+
+        var result = await _investmentRateService.GetInvestmentRate(1, DefaultCurrency.PLN, _startDate, _endDate).ToListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1230m, Assert.Single(result).Salary);
+    }
+
+    [Fact]
     public async Task GetInvestmentRate_NoSalaryFound_StillReportsInvestmentChange()
     {
         // No salary anywhere (window or lookback), but the investments did change — the change must
