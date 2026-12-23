@@ -204,10 +204,14 @@ public sealed class AdminUsersTests : IAsyncDisposable
         page.WaitForAssertion(() => Assert.Empty(page.FindAll(".fm-users-panel--open")));
     }
 
-    [Fact]
-    public void Link_ToAUserWhoIsGone_LeadsToTheList()
+    [Theory]
+    [InlineData("99")]
+    [InlineData("oops")]
+    [InlineData("99999999999")]
+    [InlineData("")]
+    public void Link_ToNobody_LeadsToTheList(string user)
     {
-        var page = Render("?user=99");
+        var page = Render($"?user={user}");
         Assert.EndsWith("Admin/Users", Navigation.Uri);
         Assert.Empty(page.FindAll(".fm-users-panel--open"));
     }
@@ -569,6 +573,100 @@ public sealed class AdminUsersTests : IAsyncDisposable
         Assert.DoesNotContain(2, Rows(page));
     }
 
+    [Fact]
+    public async Task Remove_GoingBack_ClosesTheQuestionAndRemovesNothing()
+    {
+        var page = Render("?user=2");
+        var (dialogs, pressed) = AskToRemove(page, 2);
+
+        Navigation.NavigateTo("Admin/Users");
+
+        dialogs.WaitForAssertion(() => Assert.Empty(dialogs.FindAll(".mud-dialog")));
+        await pressed;
+        Assert.DoesNotContain(_api.Requests, x => x.StartsWith("DELETE", StringComparison.Ordinal));
+        Assert.Contains(2, Rows(page));
+    }
+
+    [Fact]
+    public async Task Remove_AnsweredWhenThePersonIsNoLongerOpen_RemovesNothing()
+    {
+        // The question closes with the card; this answer comes from one that did not.
+        var answer = new TaskCompletionSource<DialogResult?>();
+        var question = new Mock<IDialogReference>();
+        question.Setup(x => x.Result).Returns(answer.Task);
+        var dialogs = new Mock<IDialogService>();
+        dialogs.Setup(x => x.ShowAsync<RemoveUserDialog>(It.IsAny<string?>(), It.IsAny<DialogParameters>(), It.IsAny<DialogOptions>())).ReturnsAsync(question.Object);
+        _context.Services.AddSingleton(dialogs.Object);
+        var page = Render("?user=2");
+        var pressed = Action(page, "remove-2").ClickAsync(new());
+
+        await Row(page, 3).ClickAsync(new());
+        answer.SetResult(DialogResult.Ok(true));
+        await pressed;
+
+        Assert.DoesNotContain(_api.Requests, x => x.StartsWith("DELETE", StringComparison.Ordinal));
+    }
+
+    // ---- Results that come late
+
+    [Theory]
+    [InlineData("password", true, "New password saved for nora.lind@example.test.")]
+    [InlineData("password", false, "nora.lind@example.test: " + _notSaved)]
+    [InlineData("role", true, "nora.lind@example.test is now an administrator.")]
+    [InlineData("role", false, "nora.lind@example.test: " + _notSaved)]
+    [InlineData("gift", true, "nora.lind@example.test: Gift code for Basic created.")]
+    [InlineData("gift", false, "nora.lind@example.test: " + _notSaved)]
+    [InlineData("remove", true, "nora.lind@example.test removed.")]
+    [InlineData("remove", false, "nora.lind@example.test: " + _notSaved)]
+    public async Task LateResult_NamesItsUser_AndLeavesTheOpenCardAlone(string action, bool isSaved, string message)
+    {
+        var path = action switch { "password" => "UpdatePassword", "role" => "UpdateUserRole", "gift" => "gift-codes", _ => "Delete" };
+        var answer = _api.Hold(path);
+        if (!isSaved) _api.Fail(path);
+        var page = Render("?user=2");
+        var pressed = action switch
+        {
+            "password" => TypePassword(page, "Invented123"),
+            "role" => Action(page, "role-2").ClickAsync(new()),
+            "gift" => page.Find(".fm-user-button").ClickAsync(new()),
+            _ => ConfirmRemoval(),
+        };
+        page.WaitForAssertion(() => Assert.Contains(_api.Requests, x => x.Contains(path, StringComparison.Ordinal)));
+        await Row(page, 3).ClickAsync(new());
+        await Action(page, "password-3").ClickAsync(new());
+        var focused = Focused();
+
+        answer.SetResult();
+        await pressed;
+
+        page.WaitForAssertion(() => Assert.Equal(message, page.Find("[data-message] span").TextContent));
+        Assert.Equal([null, null, null], Last("settle"));
+        Assert.Equal(focused, Focused());
+        Assert.EndsWith("?user=3", Navigation.Uri);
+        Assert.Equal("true", Action(page, "password-3").GetAttribute("aria-expanded"));
+
+        async Task ConfirmRemoval()
+        {
+            var (dialogs, asked) = AskToRemove(page, 2);
+            await DialogButton(dialogs, "Remove").ClickAsync(new());
+            await asked;
+        }
+    }
+
+    [Fact]
+    public async Task Message_NamesItsUser_AsSoonAsAnotherCardIsOpen()
+    {
+        var page = Render("?user=2");
+        await page.Find(".fm-user-button").ClickAsync(new());
+        Assert.Equal("Gift code for Basic created.", page.Find("[data-message] span").TextContent);
+
+        await Row(page, 3).ClickAsync(new());
+
+        Assert.Equal("nora.lind@example.test: Gift code for Basic created.", page.Find("[data-message] span").TextContent);
+        await Escape(page, "message");
+        Assert.Equal(["person", false], Last("focus"));
+    }
+
     // ---- Helpers
 
     private void Add(int id, string login, int used, int? daysAgo, PricingLevel plan = PricingLevel.Free, UserRole role = UserRole.User) => _api.Users.Add(new()
@@ -597,6 +695,8 @@ public sealed class AdminUsersTests : IAsyncDisposable
     private static string Message(IRenderedComponent<AdminUsers> page) => page.Find("[data-message]").TextContent;
     private static Task Escape(IRenderedComponent<AdminUsers> page, string from) => page.InvokeAsync(() => page.Instance.OnEscapeAsync(from));
     private IReadOnlyList<object?> Last(string function) => _page.Invocations[function][^1].Arguments;
+
+    private int Focused() => _page.Invocations["focus"].Count + _page.Invocations["focusForm"].Count;
 
     private static async Task TypePassword(IRenderedComponent<AdminUsers> page, string password)
     {

@@ -43,7 +43,7 @@ else
         <div role="status">
             @if (_notice is not null)
             {
-                <UsersMessage @key="_notice" Notice="_notice" OnClose="() => _notice = null" />
+                <UsersMessage @key="_notice" Notice="_notice" OpenUser="_open" OnClose="() => _notice = null" />
             }
         </div>
     </div>

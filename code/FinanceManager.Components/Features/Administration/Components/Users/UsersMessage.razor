@@ -1,11 +1,12 @@
 @using FinanceManager.Components.Features.Administration.Models
+@using FinanceManager.Domain.Identity.Entities
 @implements IDisposable
 
 @* One message, for as long as it is on the page. It waits while it is hovered or focused. The page's script places it, so that
    it never covers the button just used. *@
 <div class="fm-users-message" data-message @onpointerenter="() => _isHovered = true" @onpointerleave="LeaveAsync"
      @onfocusin="() => _isFocused = true" @onfocusout="BlurAsync">
-    <span>@Notice.Text</span>
+    <span>@Notice.TextBeside(OpenUser)</span>
     @if (Notice.Undo is not null)
     {
         <button type="button" data-guard @onclick="Notice.Undo">Undo</button>
@@ -16,6 +17,7 @@
     private static readonly TimeSpan _time = TimeSpan.FromSeconds(7);
 
     [Parameter, EditorRequired] public UsersNotice Notice { get; set; } = default!;
+    [Parameter] public UserDetails? OpenUser { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
 
     [Inject] public required TimeProvider Clock { get; set; }

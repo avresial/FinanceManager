@@ -79,9 +79,11 @@ export function attach(root, page) {
     history.scrollRestoration = "manual";
 
     const focus = (name, scrolls = false) => {
-        const target = spot(name);
+        // The search or the filter can hide the row the focus belongs to.
+        const isHidden = name?.startsWith("user-") && !spot(name);
+        const target = spot(isHidden ? "search" : name);
         const control = target?.matches("div, form") ? target.querySelector("button, input") : target;
-        control?.focus({ preventScroll: !scrolls });
+        control?.focus({ preventScroll: !scrolls || isHidden });
     };
 
     // ---- The message starts at the bottom and goes above or below what it would cover: always the part just used, and
@@ -108,6 +110,8 @@ export function attach(root, page) {
         placed(userId, previousId, next) {
             const wasInside = panel.contains(document.activeElement);
             cover();
+            // The message can stay, but what it was about is gone.
+            used = next;
             if (userId !== null) {
                 const person = panel.querySelector(".fm-user");
                 panel.querySelector(".fm-users-person").scrollTop = 0;
@@ -129,17 +133,17 @@ export function attach(root, page) {
             }
             place();
         },
-        // A change was saved, or not.
+        // A change was saved, or not; null when it was about somebody whose card is no longer open.
         settle(isSaved, usedSpot, focusSpot) {
             // After a failure the same button works again at once. Only the button of a closed question is gone, so the second
             // half of a double click would hit what lies below.
             if (last && isSaved) last.at = performance.now();
-            else if (last) last = last.isConfirm ? { ...last, time: 500 } : null;
+            else if (last && isSaved === false) last = last.isConfirm ? { ...last, time: 500 } : null;
             used = usedSpot;
             if (focusSpot) focus(focusSpot, true);
             place();
         },
-        focus: name => focus(name, true),
+        focus: (name, scrolls = true) => focus(name, scrolls),
         // Once more when the form has unfolded.
         focusForm() {
             const form = spot("password-form");

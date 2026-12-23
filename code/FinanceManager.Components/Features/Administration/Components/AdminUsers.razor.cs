@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using MudBlazor;
+using System.Globalization;
 using System.Net;
 
 namespace FinanceManager.Components.Features.Administration.Components;
@@ -57,7 +58,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     private readonly Queue<(string Function, object?[] Args)> _afterRender = [];
     private string? _focusAfterClosing;
 
-    [SupplyParameterFromQuery(Name = "user")] public int? UserId { get; set; }
+    [SupplyParameterFromQuery(Name = "user")] public string? User { get; set; }
 
     [Inject] public required AdministrationUsersHttpClient Users { get; set; }
     [Inject] public required GiftCodeHttpClient GiftCodes { get; set; }
@@ -89,9 +90,9 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         _isClosing = false;
         if (_users is null) return;
 
-        var user = _users.Find(user => user.UserId == UserId);
-        // A link to a user who is gone leads to the list.
-        if (user is null && UserId is not null) Navigation.NavigateTo(_route, replace: true);
+        var user = int.TryParse(User, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? _users.Find(user => user.UserId == id) : null;
+        // A link to a user who is gone, or to nothing that can be a user, leads to the list.
+        if (user is null && User is not null) Navigation.NavigateTo(_route, replace: true);
         if (user == _open) return;
 
         var previous = _open;
@@ -200,7 +201,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         if (from == "message" && _notice is UsersNotice notice)
         {
             _notice = null;
-            AfterRender("focus", notice.Spot);
+            FocusOn(notice.User, notice.Spot);
         }
         else if (from == "password" && _isPasswordOpen) TogglePassword();
         else if (from == "search" && _search.Length > 0) ClearSearch();
@@ -231,12 +232,12 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
 
         if (code is null)
         {
-            Tell(false, new(_notSaved, spot));
+            Tell(user, false, _notSaved, spot);
             return;
         }
 
         _codes[(user.UserId, plan)] = code;
-        Tell(true, new($"Gift code for {plan} created.", spot, () => RevokeCodeAsync(user, plan, code)), focus: spot);
+        Tell(user, true, $"Gift code for {plan} created.", spot, () => RevokeCodeAsync(user, plan, code), focus: spot);
     });
 
     private Task RevokeCodeAsync(UserDetails user, PricingLevel plan, GeneratedGiftCode code) => OnceAsync(UserPerson.GiftSpot(user, plan), async spot =>
@@ -255,9 +256,10 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         var isRevoked = status is HttpStatusCode.OK or HttpStatusCode.NoContent;
         // In both cases nobody can use the code any more.
         if (isRevoked || status == HttpStatusCode.Conflict) _codes.Remove((user.UserId, plan));
-        Tell(isRevoked, isRevoked ? null : status == HttpStatusCode.Conflict
-            ? new("The code is no longer active, for example because it was already used. It cannot be undone.", spot)
-            : new("The code was not revoked and still works. Try again.", spot, () => RevokeCodeAsync(user, plan, code)), focus: spot);
+        if (isRevoked) Tell(user, true, null, spot, focus: spot);
+        else if (status == HttpStatusCode.Conflict)
+            Tell(user, false, "The code is no longer active, for example because it was already used. It cannot be undone.", spot, focus: spot);
+        else Tell(user, false, "The code was not revoked and still works. Try again.", spot, () => RevokeCodeAsync(user, plan, code), focus: spot);
     });
 
     private async Task CopyCodeAsync(UserDetails user, PricingLevel plan)
@@ -273,7 +275,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
             text = "The code could not be copied. Select it and copy it yourself.";
         }
 
-        Tell(true, new(text, UserPerson.GiftSpot(user, plan)));
+        Tell(user, true, text, UserPerson.GiftSpot(user, plan));
     }
 
     private Task ToggleRoleAsync(UserDetails user) => ChangeRoleAsync(user, user.UserRole == UserRole.Admin ? UserRole.User : UserRole.Admin);
@@ -283,9 +285,10 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         var previous = user.UserRole;
         var result = await Users.UpdateRole(user.UserId, role);
         if (result.IsSaved) user.UserRole = role;
-        Tell(result.IsSaved, !result.IsSaved ? new(result.Reason ?? _notSaved, spot) : isUndo ? null
-            : new($"{user.Login} is {(role == UserRole.Admin ? "now" : "no longer")} an administrator.", spot,
-                () => ChangeRoleAsync(user, previous, isUndo: true)), focus: isUndo ? spot : null);
+        if (!result.IsSaved) Tell(user, false, result.Reason ?? _notSaved, spot, focus: isUndo ? spot : null);
+        else if (isUndo) Tell(user, true, null, spot, focus: spot);
+        else Tell(user, true, $"{user.Login} is {(role == UserRole.Admin ? "now" : "no longer")} an administrator.", spot,
+            () => ChangeRoleAsync(user, previous, isUndo: true));
     });
 
     private void TogglePassword()
@@ -301,10 +304,10 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     {
         var result = await Users.UpdatePassword(user.UserId, password);
         if (result.IsSaved && user == _open) _isPasswordOpen = false;
-        if (result.IsSaved) Tell(true, new($"New password saved for {user.Login}.", spot), focus: spot);
+        if (result.IsSaved) Tell(user, true, $"New password saved for {user.Login}.", spot, focus: spot);
         else
         {
-            Tell(false, new(result.Reason ?? _notSaved, "password-form"));
+            Tell(user, false, result.Reason ?? _notSaved, "password-form");
             if (user == _open && _isPasswordOpen) FocusPassword();
         }
     });
@@ -313,17 +316,17 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     {
         // A user cannot be brought back, so this one asks.
         var dialog = await Dialogs.ShowAsync<RemoveUserDialog>(null, new DialogParameters<RemoveUserDialog> { { x => x.User, user } },
-            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.ExtraSmall });
-        if (await dialog.Result is not { Canceled: false })
+            new DialogOptions { CloseOnEscapeKey = true, CloseOnNavigation = true, MaxWidth = MaxWidth.ExtraSmall });
+        if (await dialog.Result is not { Canceled: false } || user != _open || _isDisposed)
         {
-            AfterRender("focus", spot);
+            FocusOn(user, spot);
             return;
         }
 
         var result = await Users.Remove(user.UserId);
         if (!result.IsSaved)
         {
-            Tell(false, new(result.Reason ?? _notSaved, spot), focus: spot);
+            Tell(user, false, result.Reason ?? _notSaved, spot, focus: spot);
             return;
         }
 
@@ -331,7 +334,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         _users!.Remove(user);
         List();
         var next = _listed.Count == 0 ? "search" : $"user-{_listed[Math.Clamp(place, 0, Math.Min(_listed.Count, _limit) - 1)].UserId}";
-        Tell(true, new($"{user.Login} removed.", next));
+        Tell(user, true, $"{user.Login} removed.", next);
         if (user != _open) return;
         _focusAfterClosing = next;
         await CloseAsync();
@@ -353,11 +356,20 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         }
     }
 
-    // Shows the change first, then moves the focus, and only then places the message, so it cannot cover either.
-    private void Tell(bool isSaved, UsersNotice? notice, string? focus = null)
+    // Shows the change first, then moves the focus, and only then places the message, so it cannot cover either. A result that
+    // comes when the card of its user is no longer open touches nothing on the page: the message only names the user.
+    private void Tell(UserDetails user, bool isSaved, string? text, string spot, Func<Task>? undo = null, string? focus = null)
     {
-        _notice = notice;
-        AfterRender("settle", isSaved, notice?.Spot, focus);
+        _notice = text is null ? null : new(user, text, spot, undo);
+        if (user == _open) AfterRender("settle", isSaved, spot, focus);
+        else AfterRender("settle", null, null, null);
+    }
+
+    // Without the card of this user: whatever is open now, or the row. Nothing scrolls for that.
+    private void FocusOn(UserDetails user, string spot)
+    {
+        if (user == _open) AfterRender("focus", spot);
+        else AfterRender("focus", _open is null ? $"user-{user.UserId}" : "person", false);
     }
 
     public async ValueTask DisposeAsync()
