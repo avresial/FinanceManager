@@ -115,6 +115,8 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
             if (module is null || _isDisposed) return;
             _self = DotNetObjectReference.Create(this);
             _script = await module.InvokeAsync<IJSObjectReference>("attach", _root, _self);
+            // The page was left while the script attached itself.
+            if (_isDisposed) await DetachAsync();
         }
 
         while (!_isDisposed && _script is not null && _afterRender.TryDequeue(out var call)) await _script.InvokeVoidAsync(call.Function, call.Args);
@@ -361,6 +363,12 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _isDisposed = true;
+        await DetachAsync();
+        _self?.Dispose();
+    }
+
+    private async Task DetachAsync()
+    {
         try
         {
             if (_script is not null)
@@ -373,7 +381,5 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         {
             // The browser is gone, and its listeners with it.
         }
-
-        _self?.Dispose();
     }
 }

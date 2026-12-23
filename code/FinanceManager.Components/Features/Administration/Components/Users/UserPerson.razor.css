@@ -204,7 +204,13 @@ h2 .fm-user-dim {
 /* Only a slow save shows that it is running. */
 [aria-busy="true"] {
     opacity: .6;
-    transition: opacity var(--fm-motion-appear) var(--fm-ease) 400ms;
+    transition: opacity 0s 400ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    [aria-busy="true"] {
+        transition: opacity var(--fm-motion-appear) var(--fm-ease) 400ms;
+    }
 }
 
 @media (hover: hover) {

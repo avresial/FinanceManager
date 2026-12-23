@@ -1,6 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using FinanceManager.Components.Features.Administration.Components;
+using FinanceManager.Components.Features.Administration.Components.Users;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Identity.HttpClients;
 using FinanceManager.Domain.Identity.Entities;
@@ -11,6 +12,7 @@ using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using Moq;
 using MudBlazor;
 using MudBlazor.Extensions;
@@ -32,7 +34,6 @@ public sealed class AdminUsersTests : IAsyncDisposable
     private readonly Api _api = new();
     private readonly BunitJSInterop _page;
     private readonly Mock<IUserService> _profiles = new();
-    private readonly NavigationManager _navigation;
 
     public AdminUsersTests()
     {
@@ -56,7 +57,6 @@ public sealed class AdminUsersTests : IAsyncDisposable
             LastName = $"Number {id}",
             CreationDate = new(2025, 3, 2),
         });
-        _navigation = _context.Services.GetRequiredService<NavigationManager>();
 
         Add(1, "admin@example.test", 10, daysAgo: 0, role: UserRole.Admin);
         Add(2, "nora.lind@example.test", 990, daysAgo: 3);
@@ -64,6 +64,9 @@ public sealed class AdminUsersTests : IAsyncDisposable
         Add(4, "zoe.never@example.test", 0, daysAgo: null);
         Add(5, "ida.pro@example.test", 0, daysAgo: 40, plan: PricingLevel.Premium);
     }
+
+    // Asked for late: after the first request no service can be added.
+    private NavigationManager Navigation => _context.Services.GetRequiredService<NavigationManager>();
 
     public ValueTask DisposeAsync() => _context.DisposeAsync();
 
@@ -151,7 +154,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
 
         await Row(page, 2).ClickAsync(new());
 
-        Assert.EndsWith("Admin/Users?user=2", _navigation.Uri);
+        Assert.EndsWith("Admin/Users?user=2", Navigation.Uri);
         Assert.Equal("true", Row(page, 2).GetAttribute("aria-expanded"));
         Assert.Contains("fm-users-panel--open", page.Find(".fm-users-panel").ClassName);
         Assert.Contains("nora.lind@example.test", page.Find(".fm-user h2").TextContent);
@@ -181,7 +184,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
         var page = Render("?user=2");
         Assert.Single(page.FindAll(".fm-users-panel--open"));
 
-        _navigation.NavigateTo("Admin/Users");
+        Navigation.NavigateTo("Admin/Users");
 
         page.WaitForAssertion(() => Assert.Empty(page.FindAll(".fm-users-panel--open")));
         Assert.True(page.Find(".fm-users-panel").HasAttribute("inert"));
@@ -196,7 +199,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
 
         await Row(page, 3).ClickAsync(new());
 
-        Assert.EndsWith("Admin/Users", _navigation.Uri);
+        Assert.EndsWith("Admin/Users", Navigation.Uri);
         Assert.Empty(_context.JSInterop.Invocations["history.back"]);
         page.WaitForAssertion(() => Assert.Empty(page.FindAll(".fm-users-panel--open")));
     }
@@ -205,7 +208,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
     public void Link_ToAUserWhoIsGone_LeadsToTheList()
     {
         var page = Render("?user=99");
-        Assert.EndsWith("Admin/Users", _navigation.Uri);
+        Assert.EndsWith("Admin/Users", Navigation.Uri);
         Assert.Empty(page.FindAll(".fm-users-panel--open"));
     }
 
@@ -237,11 +240,11 @@ public sealed class AdminUsersTests : IAsyncDisposable
         Assert.Equal("search", Last("focus")[0]);
         await Row(page, 4).KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
         Assert.Equal("user-4", Last("focus")[0]);
-        Assert.DoesNotContain("user=", _navigation.Uri);
+        Assert.DoesNotContain("user=", Navigation.Uri);
 
         await Row(page, 3).ClickAsync(new());
         await Row(page, 3).KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
-        Assert.EndsWith("?user=2", _navigation.Uri);
+        Assert.EndsWith("?user=2", Navigation.Uri);
     }
 
     [Fact]
@@ -249,9 +252,9 @@ public sealed class AdminUsersTests : IAsyncDisposable
     {
         var page = Render("?user=1");
         await Row(page, 1).KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown", Repeat = true });
-        Assert.EndsWith("?user=1", _navigation.Uri);
+        Assert.EndsWith("?user=1", Navigation.Uri);
         await Row(page, 3).KeyUpAsync(new KeyboardEventArgs { Key = "ArrowDown" });
-        Assert.EndsWith("?user=3", _navigation.Uri);
+        Assert.EndsWith("?user=3", Navigation.Uri);
     }
 
     [Fact]
@@ -260,7 +263,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
         var page = Render();
         page.Find(".fm-users-search input").Input("krol");
         await page.Find(".fm-users-search input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        Assert.EndsWith("?user=3", _navigation.Uri);
+        Assert.EndsWith("?user=3", Navigation.Uri);
     }
 
     [Fact]
@@ -281,7 +284,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
         Assert.Equal(5, Rows(page).Length);
         Assert.Single(page.FindAll(".fm-users-panel--open"));
         await Escape(page, "");
-        Assert.EndsWith("Admin/Users", _navigation.Uri);
+        Assert.EndsWith("Admin/Users", Navigation.Uri);
     }
 
     // ---- Gift codes
@@ -474,6 +477,41 @@ public sealed class AdminUsersTests : IAsyncDisposable
         Assert.Contains("New password saved", Message(page));
     }
 
+    [Fact]
+    public async Task Message_ToldAgain_IsANewMessageWithItsOwnTime()
+    {
+        _api.Fail("UpdatePassword");
+        var page = Render("?user=2");
+        await TypePassword(page, "Invented123");
+        var first = page.FindComponent<UsersMessage>().Instance;
+
+        await page.Find(".fm-user-password").SubmitAsync();
+
+        Assert.Contains(_notSaved, Message(page));
+        Assert.NotSame(first, page.FindComponent<UsersMessage>().Instance);
+    }
+
+    [Fact]
+    public async Task Leaving_WhileTheScriptAttaches_DetachesIt()
+    {
+        // bUnit cannot hold back a module, so this one is a plain mock.
+        var attaching = new TaskCompletionSource<IJSObjectReference>();
+        var module = new Mock<IJSObjectReference>();
+        module.Setup(x => x.InvokeAsync<IJSObjectReference>("attach", It.IsAny<object?[]?>())).Returns(new ValueTask<IJSObjectReference>(attaching.Task));
+        var js = new Mock<IJSRuntime>();
+        js.Setup(x => x.InvokeAsync<IJSObjectReference>("import", It.IsAny<object?[]?>())).ReturnsAsync(module.Object);
+        _context.Services.AddSingleton(js.Object);
+        var page = Render();
+        page.WaitForAssertion(() => Assert.Contains(module.Invocations, x => x.Arguments[0] is "attach"));
+
+        await page.InvokeAsync(async () => await page.Instance.DisposeAsync());
+        var script = new Mock<IJSObjectReference>();
+        attaching.SetResult(script.Object);
+
+        page.WaitForAssertion(() => Assert.Contains(script.Invocations, x => x.Arguments[0] is "detach"));
+        script.Verify(x => x.DisposeAsync(), Times.Once);
+    }
+
     // ---- Removing
 
     [Fact]
@@ -504,7 +542,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
         Assert.Single(_api.Requests, "DELETE /api/User/Delete/2");
         Assert.Equal([1, 3, 5, 4], Rows(page));
         Assert.Contains("nora.lind@example.test removed.", Message(page));
-        Assert.EndsWith("Admin/Users", _navigation.Uri);
+        Assert.EndsWith("Admin/Users", Navigation.Uri);
         // The focus goes to whoever took the place in the list.
         page.WaitForAssertion(() => Assert.Equal([null, 2, "user-5"], Last("placed")));
     }
@@ -545,7 +583,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
 
     private IRenderedComponent<AdminUsers> Render(string query = "")
     {
-        _navigation.NavigateTo("Admin/Users" + query);
+        Navigation.NavigateTo("Admin/Users" + query);
         var page = _context.Render<AdminUsers>();
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll(".fm-users-row")));
         return page;
