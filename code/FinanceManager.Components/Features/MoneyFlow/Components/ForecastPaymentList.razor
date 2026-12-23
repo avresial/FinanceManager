@@ -18,7 +18,7 @@
                 var payment = month.Payments[i];
                 var isFirstOfDay = i == 0 || month.Payments[i - 1].Offset != payment.Offset;
                 <li @key="(payment.PatternId, payment.Date)">
-                    <button type="button" class="@RowClass(payment)" aria-label="@PaymentText.Spoken(payment, Timeline.Currency)"
+                    <button type="button" class="@RowClass(payment)" aria-label="@_names[payment]"
                             aria-pressed="@(payment.Offset == Chosen?.Offset ? "true" : "false")" @onclick="() => OnChoose.InvokeAsync(payment)">
                         <i>@(isFirstOfDay ? payment.Date.Day : null)</i>
                         <span>@payment.Name@if (payment.Cadence != RecurringCadence.Monthly) {@(" ")<small>@payment.Cadence</small>}</span>
@@ -34,6 +34,21 @@
     [Parameter, EditorRequired] public required ForecastTimeline Timeline { get; set; }
     [Parameter] public ForecastDay? Chosen { get; set; }
     [Parameter] public EventCallback<ForecastPayment> OnChoose { get; set; }
+
+    private (ForecastTimeline? Timeline, ForecastDay? Chosen) _shown;
+    private bool _hasChanged;
+    private Dictionary<ForecastPayment, string> _names = [];
+
+    protected override void OnParametersSet()
+    {
+        _hasChanged = !ReferenceEquals(Timeline, _shown.Timeline) || !ReferenceEquals(Chosen, _shown.Chosen);
+        if (!ReferenceEquals(Timeline, _shown.Timeline))
+            _names = Timeline.Payments.ToDictionary(payment => payment, payment => PaymentText.Spoken(payment, Timeline.Currency));
+        _shown = (Timeline, Chosen);
+    }
+
+    // Every key press renders the page several times; the list only changes with the chosen day.
+    protected override bool ShouldRender() => _hasChanged;
 
     private string RowClass(ForecastPayment payment) =>
         $"fm-fclist-row{(payment.IsRepeat ? " fm-fclist-row--repeat" : null)}{(payment.Offset == Chosen?.Offset ? " fm-fclist-row--chosen" : null)}";

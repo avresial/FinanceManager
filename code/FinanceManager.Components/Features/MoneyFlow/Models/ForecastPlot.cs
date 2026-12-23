@@ -18,16 +18,18 @@ public sealed class ForecastPlot
 
     private ForecastPlot(ForecastTimeline timeline, ForecastPlotLayout layout)
     {
-        // Only days that can be seen set the scale.
-        var seen = Math.Min(29, layout.PastWidth / layout.DayWidth(timeline.HorizonDays));
-        var highest = (double)timeline.History.Where(day => day.Offset > -seen).Concat(timeline.Days).Max(day => day.Balance);
-        var lowest = Math.Min(0, (double)timeline.Lowest.First.Balance);
+        // Only days that can be seen set the scale, the past ones included.
+        var seenDays = layout.PastWidth / layout.DayWidth(timeline.HorizonDays);
+        var seen = timeline.History.Where(day => day.Offset > -seenDays).Concat(timeline.Days).Select(day => (double)day.Balance).ToList();
+        var highest = seen.Max();
+        var lowest = Math.Min(0, seen.Min());
         _top = Math.Max(0, highest) * 1.02;
         if (_top == 0 && lowest == 0) _top = 1;
         var room = layout.RoomBelowZero / layout.Height;
         _bottom = lowest < 0 ? lowest - (_top - lowest) * room / (1 - room) : 0;
 
         Zero = Y(0);
+        HasZeroLine = lowest < 0;
         HasBelowZero = timeline.BelowZero.Count > 0;
         PastDays = timeline.History.Count + 1;
         Marked = HasBelowZero ? timeline.BelowZero[0].First : timeline.Lowest.First;
@@ -50,6 +52,11 @@ public sealed class ForecastPlot
 
     /// <summary>Height of the zero line.</summary>
     public double Zero { get; }
+
+    /// <summary>Whether a balance below zero is drawn, past ones included, so zero is not the bottom of the chart.</summary>
+    public bool HasZeroLine { get; }
+
+    /// <summary>Whether the forecast itself falls below zero. Only this is a warning.</summary>
     public bool HasBelowZero { get; }
 
     /// <summary>The first day below zero or else the first day of the lowest balance.</summary>
@@ -76,7 +83,6 @@ public sealed class ForecastPlot
         List<ForecastPlotLabel> labels = [];
         List<(double Left, double Right, double Top, double Bottom)> used = [];
         var dayWidth = layout.DayWidth(timeline.HorizonDays);
-        var hasNegative = timeline.Lowest.First.Balance < 0m;
         double PixelY(decimal balance) => Y(balance) * layout.Height / 100;
         var zero = PixelY(0);
 
@@ -85,7 +91,7 @@ public sealed class ForecastPlot
         used.Add((markX - 8, markX + 8, markY - 6, markY + 6));
 
         var startY = PixelY(timeline.Start.Balance);
-        var floor = hasNegative && startY < zero ? zero : layout.Height;
+        var floor = HasZeroLine && startY < zero ? zero : layout.Height;
         var recent = timeline.History.TakeLast((int)Math.Ceiling(50 / dayWidth));
         if (startY + 23 < floor && recent.All(day => PixelY(day.Balance) < startY + 7))
             labels.Add(new ForecastPlotLabel(timeline.StartName, 0, true, 0, Y(timeline.Start.Balance), 7, false, false));
@@ -127,7 +133,7 @@ public sealed class ForecastPlot
         bool IsFree(double left, double right, double top, double bottom)
         {
             if (left < 2 || right > layout.Width - layout.PastWidth || bottom > layout.Height - 1 || top < -8) return false;
-            if (hasNegative && top < zero + 1 && bottom > zero - 1) return false;
+            if (HasZeroLine && top < zero + 1 && bottom > zero - 1) return false;
             var first = (int)Math.Floor(left / dayWidth) + 1;
             var line = timeline.Days.Skip(first).Take((int)Math.Ceiling(right / dayWidth) + 1 - first).Select(day => PixelY(day.Balance)).ToList();
             if (line.Max() > top - 1 && line.Min() < bottom + 1) return false;

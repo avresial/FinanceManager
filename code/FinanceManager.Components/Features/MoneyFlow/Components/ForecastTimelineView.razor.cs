@@ -35,7 +35,8 @@ public partial class ForecastTimelineView : ComponentBase
     protected override void OnParametersSet()
     {
         if (ReferenceEquals(Timeline, _shownTimeline)) return;
-        if (Timeline is null || (_shownTimeline is not null && _shownTimeline.HorizonDays != Timeline.HorizonDays)) _chosenDate = null;
+        // Without payments there is no slider to choose a day with, nor to go back to.
+        if (Timeline is null or { Payments.Count: 0 } || (_shownTimeline is not null && _shownTimeline.HorizonDays != Timeline.HorizonDays)) _chosenDate = null;
 
         _shownTimeline = Timeline;
         _announcement = string.Empty;
@@ -64,6 +65,9 @@ public partial class ForecastTimelineView : ComponentBase
         Choose(null);
         await FocusSliderAsync();
     }
+
+    // Escape takes the button away, so the focus must not stay on it.
+    private Task OnBackKeyDown(KeyboardEventArgs args) => args.Key == "Escape" ? BackToStart() : Task.CompletedTask;
 
     // The arrow keys then go on from the day just chosen.
     private ValueTask FocusSliderAsync() => _slider.FocusAsync(preventScroll: true);

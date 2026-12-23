@@ -51,7 +51,7 @@
             </div>
             @if (Timeline is not null && Chosen is not null)
             {
-                <button type="button" class="fm-fc-back" aria-label="Back to @(Timeline.StartsToday ? "today" : Timeline.StartName)" @onclick="BackToStart">@Timeline.StartName</button>
+                <button type="button" class="fm-fc-back" aria-label="Back to @(Timeline.StartsToday ? "today" : Timeline.StartName)" @onclick="BackToStart" @onkeydown="OnBackKeyDown">@Timeline.StartName</button>
             }
         </section>
 
@@ -123,7 +123,7 @@
                 {
                     <div class="fm-fc-empty">
                         <TransactionsState Icon="@Icons.Material.Outlined.EventRepeat" data-testid="forecast-empty"
-                                           Title="@($"No recurring income or payments in the next {Timeline.HorizonDays} days")"
+                                           Title="@($"No recurring income or payments {(Timeline.StartsToday ? $"in the next {Timeline.HorizonDays} days" : $"until {DateFormatter.FormatDayMonth(Timeline.Days[^1].Date)}")}")"
                                            Text="@(Timeline.HorizonDays < CashFlowForecastHorizons.All.Max()
                                                      ? "Choose a longer period to look further ahead."
                                                      : "A payment appears here once it repeats on a regular schedule, such as every month.")" />

@@ -87,6 +87,7 @@ public partial class CashFlowForecastPage : ComponentBase, IDisposable
                     && forecast.UserId == user.UserId
                     && forecast.CurrencyId == currency.Id
                     && forecast.HorizonDays == horizonDays
+                    && ForecastTimeline.CanCreate(forecast)
                     && !string.IsNullOrWhiteSpace(snapshot.Model.Currency)
                     ? snapshot.Model
                     : null,
@@ -94,6 +95,8 @@ public partial class CashFlowForecastPage : ComponentBase, IDisposable
                 {
                     var forecast = await CashFlowForecastHttpClient.GetAsync(user.UserId, currency.Id, horizonDays, cancellationToken)
                         ?? throw new HttpRequestException("Cash-flow forecast response was empty.");
+                    if (!ForecastTimeline.CanCreate(forecast))
+                        throw new InvalidOperationException("Cash-flow forecast response has no balance for its first day.");
                     return new CashFlowForecastPageModel(forecast, currency.ShortName);
                 },
                 ToSnapshot = model => new CashFlowForecastPageSnapshot

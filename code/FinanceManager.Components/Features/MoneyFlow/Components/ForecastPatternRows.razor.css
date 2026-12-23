@@ -100,6 +100,8 @@
     border-radius: 6px;
     background: none;
     cursor: pointer;
+    /* Reached with Tab, a mark stops below the app bar. */
+    scroll-margin-top: calc(var(--appbar) + .5rem);
     -webkit-tap-highlight-color: transparent;
 }
 

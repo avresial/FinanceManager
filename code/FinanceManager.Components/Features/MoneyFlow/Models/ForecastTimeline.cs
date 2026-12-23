@@ -55,8 +55,14 @@ public sealed class ForecastTimeline
     public string StartName => StartsToday ? "Today" : DateFormatter.FormatDayMonth(Start.Date);
     public int HorizonDays => Days.Count - 1;
 
+    /// <summary>False when the balance of the first day is missing: there is then nothing true to show.</summary>
+    public static bool CanCreate(CashFlowForecast forecast) =>
+        forecast.ForecastSeries.Any(point => DateOnly.FromDateTime(point.DateTime) == DateOnly.FromDateTime(forecast.AsOfDate));
+
     public static ForecastTimeline Create(CashFlowForecast forecast, DateOnly today)
     {
+        if (!CanCreate(forecast)) throw new ArgumentException("The forecast has no balance for its first day.", nameof(forecast));
+
         var start = DateOnly.FromDateTime(forecast.AsOfDate);
         var past = Balances(forecast.HistoricalSeries);
         var future = Balances(forecast.ForecastSeries);
@@ -72,7 +78,6 @@ public sealed class ForecastTimeline
             history.Add(new ForecastDay(date.DayNumber - start.DayNumber, date, balance, []));
         }
 
-        balance = past.GetValueOrDefault(start, balance);
         List<ForecastDay> days = [];
         for (var offset = 0; offset <= forecast.HorizonDays; offset++)
         {

@@ -458,6 +458,24 @@ public class CashFlowForecastPageTests
     }
 
     [Fact]
+    public async Task ChosenDay_IsClearedWhenARefreshLeavesNoPayments()
+    {
+        var handler = new DeferredForecastHandler();
+        await using var context = CreateContext(handler, Snapshots(Payments()));
+        var cut = context.Render<CashFlowForecastPage>();
+        await handler.Started(90);
+        await cut.InvokeAsync(() => cut.FindAll(".fm-fc-days rect")[2].ClickAsync(new()));
+
+        var refreshed = Payments();
+        refreshed.ExpectedTransactions = [];
+        handler.Complete(refreshed);
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='forecast-empty']")));
+        Assert.Empty(cut.FindAll(".fm-fc-back"));
+        Assert.Equal("Today, 16 Sep", Caption(cut));
+    }
+
+    [Fact]
     public async Task Marks_SayWhatTheyAre()
     {
         await using var context = CreateContext(new DeferredForecastHandler(), Snapshots(Payments()));
@@ -481,6 +499,65 @@ public class CashFlowForecastPageTests
         await cut.InvokeAsync(() => cut.FindAll(".fm-fc-days rect")[2].ClickAsync(new()));
         Assert.Equal("Fri, 18 Sep", Caption(cut));
         Assert.Equal("16 Sep", cut.Find(".fm-fc-back").TextContent);
+    }
+
+    [Fact]
+    public async Task SavedForecastWithoutPayments_NamesItsOwnLastDay()
+    {
+        var forecast = Forecast("PLN", 90);
+        forecast.ExpectedTransactions = [];
+        await using var context = CreateContext(new DeferredForecastHandler(), Snapshots(forecast), new DateTime(2026, 12, 31, 8, 0, 0, DateTimeKind.Utc));
+        var cut = context.Render<CashFlowForecastPage>();
+
+        Assert.Equal("No recurring income or payments until 15 Dec", cut.Find("[data-testid='forecast-empty'] h2").TextContent);
+    }
+
+    [Fact]
+    public async Task ForecastWithoutBalances_IsNeverShown()
+    {
+        var unusable = Forecast("UNUSABLE", 90);
+        unusable.ForecastSeries = [];
+        var snapshots = Snapshots(unusable);
+        var handler = new DeferredForecastHandler();
+        await using var context = CreateContext(handler, snapshots);
+        var cut = context.Render<CashFlowForecastPage>();
+        await handler.Started(90);
+        Assert.Contains("Loading the forecast", cut.Markup);
+        Assert.DoesNotContain("UNUSABLE", cut.Markup);
+
+        handler.Complete(unusable);
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='forecast-error']")));
+        Assert.Empty(cut.FindAll("[data-testid='forecast-balance']"));
+        snapshots.Verify(service => service.SetAsync(It.IsAny<string>(), It.IsAny<CashFlowForecastPageSnapshot>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RefreshWithoutBalances_KeepsTheSavedForecast()
+    {
+        var handler = new DeferredForecastHandler();
+        await using var context = CreateContext(handler, Snapshots(Forecast("CACHED", 90)));
+        var cut = context.Render<CashFlowForecastPage>();
+        await handler.Started(90);
+
+        var unusable = Forecast("UNUSABLE", 90);
+        unusable.ForecastSeries = [];
+        handler.Complete(unusable);
+
+        cut.WaitForAssertion(() => Assert.Contains("Couldn't refresh", cut.Markup));
+        Assert.Equal("100.00 CACHED", Balance(cut));
+    }
+
+    [Fact]
+    public async Task EscapeOnTheStartButton_MovesTheFocusToTheSlider()
+    {
+        await using var context = CreateContext(new DeferredForecastHandler(), Snapshots(Payments()));
+        var cut = context.Render<CashFlowForecastPage>();
+        await cut.InvokeAsync(() => cut.Find(".fm-fcrows-mark").ClickAsync(new()));
+
+        await cut.InvokeAsync(() => cut.Find(".fm-fc-back").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
+
+        context.JSInterop.VerifyFocusAsyncInvoke();
+        Assert.Empty(cut.FindAll(".fm-fc-back"));
     }
 
     private static string Caption(IRenderedComponent<CashFlowForecastPage> cut) => cut.Find(".fm-fc-now p").TextContent;

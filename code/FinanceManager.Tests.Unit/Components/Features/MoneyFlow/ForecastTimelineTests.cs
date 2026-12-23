@@ -222,6 +222,37 @@ public class ForecastTimelineTests
     }
 
     [Fact]
+    public void Plot_OfAPastBelowZero_ShowsAllOfItWithoutAWarning()
+    {
+        var forecast = Forecast(_start, 100m, 90, Monthly("Refund", 20m, 24));
+        forecast.HistoricalSeries = [new(At(_start.AddDays(-30)), -300m), new(At(_start.AddDays(-29)), 50m), new(At(_start.AddDays(-1)), -200m)];
+        var timeline = ForecastTimeline.Create(forecast, _start);
+
+        foreach (var (layout, lowest) in new[] { (ForecastPlotLayout.Wide, -300m), (ForecastPlotLayout.Narrow, -200m) })
+        {
+            var plot = ForecastPlot.Create(timeline, layout);
+            Assert.InRange(plot.Y(lowest), 0, 100);
+            Assert.True(plot.HasZeroLine);
+            Assert.False(plot.HasBelowZero);
+        }
+
+        Assert.Equal("Stays above zero until 23 Mar.", timeline.Answer?.Headline);
+        Assert.False(timeline.Answer?.IsBelowZero);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WithoutABalanceForTheFirstDay_ThereIsNoTimeline(bool hasLaterPoint)
+    {
+        var forecast = Forecast(_start, 100m, 30, Monthly("Salary", 10m, 24));
+        forecast.ForecastSeries = hasLaterPoint ? [new(At(_start.AddDays(3)), 40m)] : [];
+
+        Assert.False(ForecastTimeline.CanCreate(forecast));
+        Assert.Throws<ArgumentException>(() => ForecastTimeline.Create(forecast, _start));
+    }
+
+    [Fact]
     public void Plot_WritesTodayTheLowestAndTheMonthEnds()
     {
         var plot = ForecastPlot.Create(
