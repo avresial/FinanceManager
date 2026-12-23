@@ -1,5 +1,6 @@
 using BenchmarkDotNet.Running;
 using FinanceManager.Benchmarks.Configuration;
+using FinanceManager.Benchmarks.Postgres;
 using FinanceManager.Benchmarks.Validation;
 
 namespace FinanceManager.Benchmarks;
@@ -12,6 +13,12 @@ internal static class Program
         {
             if (args.Contains("--validate-long-bond", StringComparer.OrdinalIgnoreCase))
                 return await LongBondFixtureValidator.Run(args) ? 0 : 1;
+
+            if (args.Contains("--apply-rules", StringComparer.OrdinalIgnoreCase))
+            {
+                await ApplyRulesComparison.Run(args);
+                return 0;
+            }
 
             if (args.Contains("--validate", StringComparer.OrdinalIgnoreCase))
                 return await EndpointValidator.Run() ? 0 : 1;

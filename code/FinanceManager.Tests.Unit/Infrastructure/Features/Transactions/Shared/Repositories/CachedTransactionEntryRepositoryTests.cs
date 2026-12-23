@@ -54,6 +54,23 @@ public class CachedTransactionEntryRepositoryTests
     }
 
     [Fact]
+    public async Task UpdateBatch_InvalidatesOwnersCache_Once_EvenWhenTheSaveFails()
+    {
+        var inner = new Mock<ITransactionEntryRepository<CashEntry>>();
+        inner.SetupSequence(r => r.UpdateByOwner(_userId, It.IsAny<IReadOnlyCollection<CashEntry>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(2)
+            .ThrowsAsync(new InvalidOperationException());
+        var invalidator = new Mock<ICacheInvalidator>();
+        var sut = new CachedTransactionEntryRepository<CashEntry>(inner.Object, invalidator.Object);
+
+        Assert.Equal(2, await sut.UpdateByOwner(_userId, [Entry(1), Entry(2)], TestContext.Current.CancellationToken));
+        invalidator.Verify(i => i.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.UpdateByOwner(_userId, [Entry(1)], TestContext.Current.CancellationToken));
+        invalidator.Verify(i => i.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
     public async Task AddLabels_InvalidatesTheOwnerDirectly_ForLinkedAndUnlinkedEntries()
     {
         var inner = new Mock<ITransactionEntryRepository<CashEntry>>();

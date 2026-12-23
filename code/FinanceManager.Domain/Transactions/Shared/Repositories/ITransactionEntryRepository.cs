@@ -44,6 +44,12 @@ public interface ITransactionEntryRepository<T>
     /// </summary>
     Task<bool> UpdateByOwner(int userId, T entry, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Updates the editable fields and labels of the owner's entries, as the single-entry overload does for each one, and
+    /// returns how many were found and updated. Entries that are missing or belong to someone else are skipped.
+    /// </summary>
+    Task<int> UpdateByOwner(int userId, IReadOnlyCollection<T> entries, CancellationToken cancellationToken = default);
+
     /// <summary>Deletes the owner's entry. Returns false when the entry is missing or belongs to someone else.</summary>
     Task<bool> DeleteByOwner(int userId, long entryId, CancellationToken cancellationToken = default);
 

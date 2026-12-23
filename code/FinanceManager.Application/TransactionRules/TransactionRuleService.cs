@@ -208,12 +208,12 @@ public sealed class TransactionRuleService(
                 cancellationToken.ThrowIfCancellationRequested();
                 var page = await cashTransactionReader.GetHistory(userId,
                     new OwnerHistoryQuery(null, null, _historyPageSize, boundary, IncludeDetails: false), cancellationToken);
-                foreach (var entry in await entryRepository.GetByIds(userId, [.. page.Select(row => row.EntryId)], cancellationToken))
-                {
-                    examined++;
-                    if (application.ApplyTo(entry) && await entryRepository.UpdateByOwner(userId, entry, cancellationToken))
-                        updated++;
-                }
+                var entries = await entryRepository.GetByIds(userId, [.. page.Select(row => row.EntryId)], cancellationToken);
+                examined += entries.Count;
+                // One write per page: a write per entry costs three round trips each and dominates a long history.
+                var changed = entries.Where(application.ApplyTo).ToList();
+                if (changed.Count > 0)
+                    updated += await entryRepository.UpdateByOwner(userId, changed, cancellationToken);
 
                 if (page.Count < _historyPageSize)
                     break;

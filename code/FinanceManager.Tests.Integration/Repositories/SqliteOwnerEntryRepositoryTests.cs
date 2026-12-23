@@ -180,6 +180,26 @@ public sealed class SqliteOwnerEntryRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Bonds_UpdateByOwner_Batch_UpdatesTheOwnersRowsInOrder()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var label = new FinancialLabel { Name = "Savings" };
+        _context.FinancialLabels.Add(label);
+        await _context.SaveChangesAsync(ct);
+        BondEntry[] rows = [Bond(_jan1, 1), Bond(_jan1, 2), Bond(_jan1, 3, owner: _other)];
+        await _bonds.Add(rows, ct);
+        BondEntry Edit(BondEntry row, decimal change) => new(row.EntryId, _jan1, change, _bondA) { Description = "edited", Labels = [label] };
+
+        Assert.Equal(2, await _bonds.UpdateByOwner(_owner, [Edit(rows[0], 10), Edit(rows[1], 20), Edit(rows[2], 30)], ct));
+
+        _context.ChangeTracker.Clear();
+        var stored = await _context.BondEntries.AsNoTracking().Include(e => e.Labels).OrderBy(e => e.EntryId).ToListAsync(ct);
+        Assert.Equal([10m, 20m, 3m], stored.Select(e => e.ValueChange));
+        // A label belongs to one bond entry, so the last entry that names it keeps it.
+        Assert.Equal([0, 1, 0], stored.Select(e => e.Labels.Count));
+    }
+
+    [Fact]
     public async Task Bonds_GetByOwner_FiltersByOwnerAndDefinitionInRange()
     {
         var ct = TestContext.Current.CancellationToken;
