@@ -304,7 +304,9 @@ public class FinancialAlertServiceTests
         Assert.Equal(500m, Assert.Single(snapshot!.CashPositions).Value);
         Assert.Equal("PLN", snapshot.CurrencyCodes[0]);
 
-        _alertRepositoryMock.Verify(r => r.Update(alert, It.IsAny<CancellationToken>()), Times.Once);
+        _alertRepositoryMock.Verify(
+            r => r.TrySaveTriggerState(alert, new AlertTriggerState(AlertTriggerStatus.Healthy, null, null), It.IsAny<CancellationToken>()), Times.Once);
+        _alertRepositoryMock.Verify(r => r.Update(It.IsAny<FinancialAlert>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -508,7 +510,8 @@ public class FinancialAlertServiceTests
         Assert.Equal(AlertTriggerStatus.Error, results.Single().Status);
         Assert.Equal(AlertTriggerStatus.Triggered, alert.LastStatus);
         Assert.Equal("previous", alert.LastTriggeredConditionFingerprint);
-        _alertRepositoryMock.Verify(r => r.Update(It.IsAny<FinancialAlert>(), It.IsAny<CancellationToken>()), Times.Never);
+        _alertRepositoryMock.Verify(
+            r => r.TrySaveTriggerState(It.IsAny<FinancialAlert>(), It.IsAny<AlertTriggerState>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private static CashLogEntry Entry(long id, DateTime postingDate) =>

@@ -1,10 +1,13 @@
 using FinanceManager.Domain.Alerts.Commands;
 using FinanceManager.Domain.Alerts.Enums;
+using FinanceManager.Domain.Alerts.Models;
 
 namespace FinanceManager.Domain.Alerts.Entities;
 
 public class FinancialAlert
 {
+    public const int FingerprintMaxLength = 1000;
+
     public Guid Id { get; set; } = Guid.NewGuid();
     public int UserId { get; set; }
     public string Title { get; set; } = string.Empty;
@@ -23,6 +26,11 @@ public class FinancialAlert
     public AlertTriggerStatus LastStatus { get; set; } = AlertTriggerStatus.Healthy;
     public DateTime? LastTriggeredAt { get; set; }
     public decimal? LastTriggeredValue { get; set; }
+
+    /// <summary>
+    /// The condition that triggered last; null once it ended. A <see cref="AlertType.SubscriptionPriceChange"/> alert keeps here
+    /// which payments it has already checked, also while nothing is triggered.
+    /// </summary>
     public string? LastTriggeredConditionFingerprint { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -79,6 +87,10 @@ public class FinancialAlert
 
     public void UpdateFrom(UpdateFinancialAlert command)
     {
+        // Threshold and operator only change how a price change is judged, so what was checked stays valid for them.
+        if (command.AlertType != AlertType || command.IsEnabled != IsEnabled || command.SubscriptionId != SubscriptionId)
+            ForgetCheckedPayments(command.AlertType);
+
         Title = command.Title;
         IsEnabled = command.IsEnabled;
         ComparisonOperator = command.ComparisonOperator;
@@ -93,6 +105,15 @@ public class FinancialAlert
         UpdatedAt = DateTime.UtcNow;
     }
 
+    public void SetEnabled(bool isEnabled, DateTime updatedAt)
+    {
+        if (isEnabled != IsEnabled) ForgetCheckedPayments(AlertType);
+        IsEnabled = isEnabled;
+        UpdatedAt = updatedAt;
+    }
+
+    public AlertTriggerState GetTriggerState() => new(LastStatus, LastTriggeredConditionFingerprint, UpdatedAt);
+
     public void RecordTrigger(decimal observedValue, string conditionFingerprint, DateTime triggeredAt)
     {
         LastStatus = AlertTriggerStatus.Triggered;
@@ -102,11 +123,22 @@ public class FinancialAlert
         UpdatedAt = triggeredAt;
     }
 
-    public void RecordResolved(DateTime evaluatedAt)
+    /// <param name="conditionFingerprint">What an alert that remembers its checks keeps; null for every other alert.</param>
+    public void RecordResolved(DateTime evaluatedAt, string? conditionFingerprint = null)
     {
         LastStatus = AlertTriggerStatus.Healthy;
-        LastTriggeredConditionFingerprint = null;
+        LastTriggeredConditionFingerprint = conditionFingerprint;
         UpdatedAt = evaluatedAt;
+    }
+
+    // A price alert that watches something else, or was off, starts like a new one: what it checked before says nothing about
+    // the payments it did not look at.
+    private void ForgetCheckedPayments(AlertType newType)
+    {
+        if (AlertType != AlertType.SubscriptionPriceChange && newType != AlertType.SubscriptionPriceChange) return;
+
+        LastStatus = AlertTriggerStatus.Healthy;
+        LastTriggeredConditionFingerprint = null;
     }
 
     public bool IsUnchangedTrigger(string conditionFingerprint)

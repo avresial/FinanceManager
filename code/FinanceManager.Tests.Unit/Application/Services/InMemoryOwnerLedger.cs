@@ -33,6 +33,8 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
         return this;
     }
 
+    public void RemoveLast() => _rows.RemoveAt(_rows.Count - 1);
+
     public Task<bool> HasAnyEntries(int userId, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
