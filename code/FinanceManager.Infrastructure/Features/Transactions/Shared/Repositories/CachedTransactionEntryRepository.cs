@@ -62,6 +62,18 @@ public class CachedTransactionEntryRepository<T>(
         }
     }
 
+    public async Task<int> UpdateByOwner(int userId, IReadOnlyCollection<T> entries, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await inner.UpdateByOwner(userId, entries, cancellationToken);
+        }
+        finally
+        {
+            await InvalidateOwner(userId);
+        }
+    }
+
     public async Task<bool> DeleteByOwner(int userId, long entryId, CancellationToken cancellationToken = default)
     {
         try

@@ -150,6 +150,16 @@ public class BondEntryRepository(AppDbContext context) : ITransactionEntryReposi
         return true;
     }
 
+    public async Task<int> UpdateByOwner(int userId, IReadOnlyCollection<BondEntry> entries, CancellationToken cancellationToken = default)
+    {
+        // A label belongs to one bond entry at a time, so entries that share a label must be saved in order.
+        var updated = 0;
+        foreach (var entry in entries)
+            if (await UpdateByOwner(userId, entry, cancellationToken))
+                updated++;
+        return updated;
+    }
+
     public async Task<int> AddLabels(int userId, IEnumerable<(long entryId, int labelId)> labelAssignments, CancellationToken cancellationToken = default)
     {
         if (userId == 0) return 0;

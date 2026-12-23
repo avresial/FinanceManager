@@ -166,3 +166,7 @@ call it from `Prime()` to keep first-call costs out of the measurement, and re-r
 ## Request-local bond history evidence
 
 [Issue #1028 cold comparison](../../performance/1028-bond-history/README.md) records one sequential baseline/candidate pair on a frozen synthetic long-held-bond fixture, complete overview response parity, every daily fixture contribution, source/seed hashes and full timing/allocation artifacts. It includes the safe fixture builder and `--validate-long-bond` functional validator. Its in-process SQLite stress results do not establish typical-user, browser or production database performance.
+
+## Applying rules on PostgreSQL
+
+`dotnet run -c Release -- --apply-rules` is separate from the SQLite suite. It starts a disposable PostgreSQL container (Docker required) and times the whole `POST api/TransactionRules/apply` request with per-entry and with batched saves, alternating the two and checking that both leave the same rows. The [results and method](../../performance/apply-rules-batched-save/README.md) list the data sizes, the options and the limits.
