@@ -134,7 +134,7 @@ sequenceDiagram
 
 Evidence: [typed client](../../code/FinanceManager.Components/Features/Portfolio/HttpClients/InvestmentValuationHttpClient.cs), [controller](../../code/FinanceManager.Api/Features/Portfolio/Controllers/InvestmentValuationController.cs), [valuation](../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentValuationService.cs), [price provider](../../code/FinanceManager.Application/Assets/Pricing/InvestmentPriceProvider.cs), [quote ingestion](../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteIngestionService.cs), [quote repository](../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/PriceQuoteRepository.cs).
 
-Capital (remaining cost basis) and benchmark series are separate services alongside portfolio valuation: [capital series](../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentCapitalSeriesService.cs) and [contribution-matched benchmark](../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentBenchmarkService.cs).
+Capital (remaining cost basis) and benchmark series are separate services alongside portfolio valuation: [capital series](../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentCapitalSeriesService.cs) and [benchmark that invests the same money](../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentBenchmarkService.cs).
 
 Historical purchase valuation follows a separate currency boundary: [transaction valuation](../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentTransactionValuationService.cs), remaining-buy cost and capital flows convert the recorded transaction amounts using their transaction currency. Filling an incomplete listing's currency later changes quote metadata, not historical trade denominations. The investment transaction list, history page and holding metadata endpoints, and each page of the `/Transactions` feed (`TransactionLog/ItemsPage`), await missing-price recovery before returning their responses; the feed recovers only the trades on the returned page, so the page size bounds provider calls. The operation requests a price in the recorded transaction currency and saves only that price, in one conditional write that applies while the stored trade is still unpriced and has the same listing, currency and date, so an edit saved during the provider call is never reverted. [Price recovery](../../code/FinanceManager.Application/Transactions/Investments/InvestmentTransactionPriceRecoveryService.cs). [Financial semantics](08-crosscutting-concepts.md#81-domain-and-financial-semantics).
 
@@ -388,7 +388,8 @@ flowchart TB
     SAME -->|no| C1
     subgraph Chain["ICurrencyExchangeRateSource decorators (direct pair)"]
         C1["CachedCurrencyExchangeRateSource<br/>reuses exact successes; point lookups<br/>also reuse cached misses (15 min)<br/>hit keeps original source"] -->|not reusable| C2["StoredCurrencyExchangeRateSource<br/>ExchangeRates (direct or inverse) → Stored"]
-        C2 -->|missing dates| C3["CurrencyExchangeRateProviderSource"]
+        C2 -->|missing dates| CM["ConfirmedMissCurrencyExchangeRateSource<br/>past days with a confirmed NotFound<br/>are not requested again for 24 h"]
+        CM -->|not remembered| C3["CurrencyExchangeRateProviderSource"]
         C3 --> N["NBP (PLN pairs)"] -->|no usable rate| E["ECB (EUR & crosses)"] -->|no usable rate| F["Fawaz currency API<br/>(≥ 2024-03-02)"]
         C3 -. "provider successes persisted" .-> C2
     end
@@ -399,7 +400,7 @@ flowchart TB
     USD -->|"a leg fails"| UN["Combined failure result<br/>provenance Unavailable"]
 ```
 
-For a historical range, the [provider source](../../code/FinanceManager.Application/Currencies/ExchangeRates/CurrencyExchangeRateProviderSource.cs) sends each provider the unresolved dates in sequential windows of up to 60 requested dates spanning at most 180 calendar days. It finishes all windows in one load and checks for cancellation between calls. The same rule applies to each USD leg. [CurrencyRateSeries](../../code/FinanceManager.Application/Currencies/ExchangeRates/CurrencyRateSeries.cs) fills gaps such as non-publishing days after resolution.
+For a historical range, the [provider source](../../code/FinanceManager.Application/Currencies/ExchangeRates/CurrencyExchangeRateProviderSource.cs) sends each provider the unresolved dates in sequential windows of up to 60 requested dates spanning at most 180 calendar days. NBP and ECB declare that they never publish at weekends (`NeverPublishesOn`), so those days go straight to the next provider. Fawaz needs one request per day (`RequestsEachDaySeparately`), so it is asked only for the unresolved days of a window. The source finishes all windows in one load and checks for cancellation between calls. The same rule applies to each USD leg. [CurrencyRateSeries](../../code/FinanceManager.Application/Currencies/ExchangeRates/CurrencyRateSeries.cs) fills gaps such as non-publishing days after resolution.
 
 Evidence: [Currencies registration](../../code/FinanceManager.Application/Currencies/Registration.cs), [CurrencyExchangeService](../../code/FinanceManager.Application/Currencies/ExchangeRates/CurrencyExchangeService.cs), [provider order](../../code/FinanceManager.Infrastructure/ServiceCollectionExtension.cs). Daily FX *series* for price conversion use a separate Alpha Vantage → Twelve Data `FallbackFxDailySource`.
 

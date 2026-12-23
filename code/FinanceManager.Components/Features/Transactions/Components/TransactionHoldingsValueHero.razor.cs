@@ -74,7 +74,7 @@ public partial class TransactionHoldingsValueHero : ComponentBase, IAsyncDisposa
 
         var result = await RefreshCoordinator.RunAsync(new SnapshotRefreshRequest<TransactionHoldingsValueSnapshot, TransactionHoldingsValueDto>
         {
-            Key = $"transactions-holdings-value:v2:{userId}:{kind}",
+            Key = $"transactions-holdings-value:v3:{userId}:{kind}",
             Gate = _gate,
             ClaimedVersion = version,
             ToModel = snapshot => snapshot.UserId == userId && snapshot.Scope == scope ? snapshot.Value : null,

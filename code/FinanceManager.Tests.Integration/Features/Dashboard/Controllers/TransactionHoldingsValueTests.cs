@@ -128,8 +128,8 @@ public class TransactionHoldingsValueTests(OptionsProvider optionsProvider) : Co
         Assert.NotEmpty(Points(result, "USD"));
         Assert.Equal(_nowUtc.Date, Points(result, "USD")[^1].Date.Date);
         Assert.Equal(450m, Points(result, "USD")[^1].Capital);
-        // The benchmark buys at the market price of the trade day (the only quote, 120) and the flat index keeps it there.
-        Assert.Equal(600m, Points(result, "USD")[^1].Benchmark);
+        // The benchmark receives the purchase cost, not the market value of 600, and the flat index keeps it there.
+        Assert.Equal(450m, Points(result, "USD")[^1].Benchmark);
         Assert.Equal(_nowUtc.AddDays(-5).Date, Points(result, "USD")[0].Date.Date);
     }
 
@@ -186,7 +186,7 @@ public class TransactionHoldingsValueTests(OptionsProvider optionsProvider) : Co
             var last = Points(result, group.Currency!)[^1];
             Assert.Equal(group.CapitalValue, last.Capital);
             Assert.Equal(group.CurrentValue, last.Value);
-            Assert.Equal(600m, last.Benchmark);
+            Assert.Equal(last.Capital, last.Benchmark);
         });
         Assert.Equal(_nowUtc.AddDays(-15).Date, Points(result, "EUR")[0].Date.Date);
     }

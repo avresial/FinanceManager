@@ -79,7 +79,7 @@
             }
             @if (_value?.Series.FirstOrDefault(series => series.Currency == row.Currency) is HoldingsValueSeriesDto series)
             {
-                <TransactionHoldingsValueChart @key="series.Currency" Series="series.Points" Currency="@series.Currency" BenchmarkName="@_value.BenchmarkName" />
+                <TransactionHoldingsValueChart @key="series.Currency" Series="series.Points" Currency="@series.Currency" BenchmarkName="@_value.BenchmarkName" BenchmarkUnavailable="@series.BenchmarkUnavailable" />
             }
             else
             {

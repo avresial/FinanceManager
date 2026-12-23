@@ -22,7 +22,7 @@
 </div>
 @if (BenchmarkName is not null && !HasBenchmark)
 {
-    <MudText Typo="Typo.caption" HtmlTag="p" Class="fm-muted" data-testid="transaction-holdings-value-benchmark-unavailable">Benchmark unavailable</MudText>
+    <MudText Typo="Typo.caption" HtmlTag="p" Class="fm-muted" data-testid="transaction-holdings-value-benchmark-unavailable">@(BenchmarkUnavailable ?? "Benchmark unavailable")</MudText>
 }
 
 @code {
@@ -30,6 +30,8 @@
     [Parameter, EditorRequired] public string Currency { get; set; } = string.Empty;
     /// <summary>Null for bonds, which have no benchmark line.</summary>
     [Parameter] public string? BenchmarkName { get; set; }
+    /// <summary>Why the points have no benchmark, when it could not be calculated.</summary>
+    [Parameter] public string? BenchmarkUnavailable { get; set; }
     [CascadingParameter(Name = "IsDarkMode")] public bool IsDarkMode { get; set; }
 
     private ApexChart<HoldingsValuePointDto>? _chart;

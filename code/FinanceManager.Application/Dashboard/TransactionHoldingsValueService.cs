@@ -80,7 +80,8 @@ public sealed class TransactionHoldingsValueService(
     private async Task<TransactionHoldingsValueDto> GetInvestmentsAsync(List<AssetAppreciationGroupDto> groups, Func<string?, bool> isVisible, int userId,
         DateTime start, DateTime end, DateTime chartEnd, CancellationToken ct)
     {
-        var held = (await GetListingsByCurrencyAsync(userId, start, end, ct)).Where(listing => isVisible(listing.Key)).ToList();
+        var traded = await GetListingsByCurrencyAsync(userId, start, end, ct);
+        var held = traded.Where(listing => isVisible(listing.Key) && listing.Any(position => position.Held)).ToList();
         var charted = held.Where(listing => CanChart(groups, listing.Key)).ToList();
         if (charted.Count == 0) return new(WithClosedCurrencies(groups, held.Select(listing => listing.Key)), [], null);
 
@@ -92,12 +93,14 @@ public sealed class TransactionHoldingsValueService(
         List<HoldingsValueSeriesDto> series = [];
         foreach (var listing in charted)
         {
-            var ids = listing.ToHashSet();
+            var ids = listing.Where(position => position.Held).Select(position => position.Id).ToHashSet();
             var currency = await GetCurrencyAsync(listing.Key, ct);
             var value = await valuation.GetUserValueSeriesAsync(userId, currency, start, end, ids, ct);
             var invested = await capital.GetCapitalSeriesAsync(userId, currency, start, end, ids, ct);
-            var shadow = await benchmark.GetBenchmarkSeriesAsync(benchmarkId, userId, currency, start, end, ids, ct);
-            AddSeries(series, listing.Key, HoldingsValueTimeline.Build(value, invested, shadow, chartEnd));
+            // Every listing traded in the currency, so the purchase the benchmark must reach back to is the same in every range.
+            var shadow = await benchmark.GetBenchmarkSeriesAsync(benchmarkId, userId, currency, start, end,
+                listing.Select(position => position.Id).ToHashSet(), ct);
+            AddSeries(series, listing.Key, HoldingsValueTimeline.Build(value, invested, shadow.Values, chartEnd), shadow.UnavailableReason);
         }
         return new(WithClosedCurrencies(groups, held.Select(listing => listing.Key)), series, name ?? DefaultBenchmarkName);
     }
@@ -113,15 +116,19 @@ public sealed class TransactionHoldingsValueService(
         return GroupByCurrency(ids, id => CurrencyCode(details.GetValueOrDefault(id)?.Currency?.ShortName));
     }
 
-    private async Task<List<IGrouping<string, long>>> GetListingsByCurrencyAsync(int userId, DateTime start, DateTime end, CancellationToken ct)
+    // Every listing traded up to the range end, marked when it was held in the range.
+    private async Task<List<IGrouping<string, (long Id, bool Held)>>> GetListingsByCurrencyAsync(int userId, DateTime start, DateTime end, CancellationToken ct)
     {
         var inputs = await trades.GetValuationInputsByUser(userId, DateOnly.FromDateTime(start), DateOnly.FromDateTime(end), ct);
-        var ids = inputs.OpeningPositions.Where(p => p.Quantity != 0m).Select(p => p.AssetListingId)
-            .Concat(inputs.InWindowTrades.Select(t => t.AssetListingId)).Distinct().ToList();
-        if (ids.Count == 0) return [];
+        var held = inputs.OpeningPositions.Where(p => p.Quantity != 0m).Select(p => p.AssetListingId)
+            .Concat(inputs.InWindowTrades.Select(t => t.AssetListingId)).ToHashSet();
+        if (held.Count == 0) return [];
+
+        var history = await trades.GetCapitalFlowInputsByUser(userId, DateOnly.FromDateTime(end), ct);
+        var ids = held.Union(history.Select(trade => trade.AssetListingId)).ToList();
 
         var byId = (await listings.GetByIds(ids, ct)).ToDictionary(listing => listing.Id, listing => ListingCurrencyCode(listing.TradingCurrency));
-        return GroupByCurrency(ids, id => byId.GetValueOrDefault(id));
+        return GroupByCurrency(ids.Select(id => (Id: id, Held: held.Contains(id))), position => byId.GetValueOrDefault(position.Id));
     }
 
     private static List<IGrouping<string, TId>> GroupByCurrency<TId>(IEnumerable<TId> ids, Func<TId, string?> currencyOf) =>
@@ -134,9 +141,10 @@ public sealed class TransactionHoldingsValueService(
     private static bool CanChart(List<AssetAppreciationGroupDto> groups, string currency) =>
         groups.FirstOrDefault(group => group.Currency == currency) is not { ValuedPositions: 0, UnavailablePositions: > 0 };
 
-    private static void AddSeries(List<HoldingsValueSeriesDto> series, string currency, List<HoldingsValuePointDto> points)
+    private static void AddSeries(List<HoldingsValueSeriesDto> series, string currency, List<HoldingsValuePointDto> points,
+        string? benchmarkUnavailable = null)
     {
-        if (points.Count > 0) series.Add(new(currency, points));
+        if (points.Count > 0) series.Add(new(currency, points, benchmarkUnavailable));
     }
 
     private static List<AssetAppreciationGroupDto> WithClosedCurrencies(List<AssetAppreciationGroupDto> groups, IEnumerable<string> held) =>
