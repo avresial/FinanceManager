@@ -161,6 +161,21 @@ public class CashEntryRepository(AppDbContext context) : ITransactionEntryReposi
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         if (entries.Count == 0) return 0;
 
+        try
+        {
+            return await SaveBatch(userId, entries, cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // An entry deleted between the read and the save fails the whole batch. The second attempt reads the entries again
+            // and so skips it like any other missing entry. Any other cause fails again and reaches the caller.
+            context.ChangeTracker.Clear();
+            return await SaveBatch(userId, entries, cancellationToken);
+        }
+    }
+
+    private async Task<int> SaveBatch(int userId, IReadOnlyCollection<CashEntry> entries, CancellationToken cancellationToken)
+    {
         var entryIds = entries.Select(entry => entry.EntryId).ToList();
         var labelIds = entries.SelectMany(entry => entry.Labels).Select(label => label.Id).Distinct().ToList();
         var storedById = await context.CurrencyEntries

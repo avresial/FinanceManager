@@ -134,6 +134,30 @@ public sealed class ApplyTransactionRulesBatchTests
         Assert.Equal(before.Where(OutsideFirstPage), (await database.Rows(ct)).Where(OutsideFirstPage));
     }
 
+    [Theory]
+    [InlineData("""{"type":"NormalizeDescription","value":"tidy"}""")]
+    [InlineData("""{"type":"SetLabels","labels":["Salary"],"replaceExisting":true}""")]
+    public async Task ApplyToHistory_WhenAnEntryIsDeletedDuringTheSave_SkipsIt_AndUpdatesTheRest(string action)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var database = new Database(5, [Rule("""[{"type":"Description","pattern":"payment"}]""", $"[{action}]")]);
+        var deleted = await database.Context.CurrencyEntries.Where(e => e.Description == "payment 2").Select(e => e.EntryId).SingleAsync(ct);
+        var saves = 0;
+        database.Context.SavingChanges += (_, _) =>
+        {
+            // After the batch was read, before it is written.
+            if (saves++ == 0) database.Context.CurrencyEntries.Where(e => e.EntryId == deleted).ExecuteDelete();
+        };
+
+        var result = await Service(database.Context).ApplyRetroactivelyAsync(_owner, new ApplyTransactionRules(true), ct);
+
+        Assert.Equal((5, 4), (result.Examined, result.Updated));
+        Assert.Equal(2, saves);
+        var left = await database.Context.CurrencyEntries.AsNoTracking().Include(e => e.Labels).Where(e => e.UserId == _owner).ToListAsync(ct);
+        Assert.Equal(4, left.Count);
+        Assert.All(left, entry => Assert.True(entry.Description == "tidy" || entry.Labels.Any(label => label.Name == "Salary") && entry.Labels.Count == 1));
+    }
+
     [Fact]
     public async Task UpdateByOwner_ReplacesFieldsAndLabels_AndSkipsForeignAndMissingEntries()
     {

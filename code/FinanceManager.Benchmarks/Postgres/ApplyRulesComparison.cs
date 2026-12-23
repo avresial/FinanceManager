@@ -2,6 +2,7 @@ using FinanceManager.Api.Features.Identity.Services;
 using FinanceManager.Benchmarks.Configuration;
 using FinanceManager.Benchmarks.Hosting;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.TransactionRules.Commands;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Shared.Repositories;
@@ -36,9 +37,12 @@ internal static class ApplyRulesComparison
     public static async Task Run(string[] args)
     {
         await using var server = await PostgresContainer.Start();
-        using var beforeHost = new BenchmarkApiHost(server.ConnectionString, usePostgres: true, services =>
-            services.AddScoped<ITransactionEntryRepository<CashEntry>, PerEntryUpdateRepository>());
-        using var afterHost = new BenchmarkApiHost(server.ConnectionString, usePostgres: true);
+        var clock = new FixedDateTimeProvider(DateTime.UtcNow);
+        using var beforeHost = new BenchmarkApiHost(server.ConnectionString, usePostgres: true, services => services
+            .AddSingleton<IDateTimeProvider>(clock)
+            .AddScoped<ITransactionEntryRepository<CashEntry>, PerEntryUpdateRepository>());
+        using var afterHost = new BenchmarkApiHost(server.ConnectionString, usePostgres: true, services => services
+            .AddSingleton<IDateTimeProvider>(clock));
         using var before = CreateClient(beforeHost);
         using var after = CreateClient(afterHost);
 
@@ -47,7 +51,7 @@ internal static class ApplyRulesComparison
         await context.Database.MigrateAsync();
         // Materialises the default currencies outside the measured requests.
         _ = await context.Currencies.CountAsync();
-        var dataset = new ApplyRulesDataset(server);
+        var dataset = new ApplyRulesDataset(server, clock.UtcNow);
 
         Console.WriteLine($"{await server.Scalar("SELECT version()")}, {Environment.ProcessorCount} logical CPUs, .NET {Environment.Version}");
         Console.WriteLine("| Entries | Changed | Runs | Before median (min–max) | After median (min–max) | Before memory | After memory | Before commands | After commands | Speed-up | Speed-up per pair (min–max) |");

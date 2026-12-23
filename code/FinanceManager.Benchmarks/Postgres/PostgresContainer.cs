@@ -16,10 +16,11 @@ internal sealed class PostgresContainer : IAsyncDisposable
     public static async Task<PostgresContainer> Start()
     {
         var container = new PostgresContainer($"fm-bench-{Guid.NewGuid():N}");
+        var password = Guid.NewGuid().ToString("N");
         try
         {
             await Docker("run", "--detach", "--rm", "--name", container._name,
-                "--env", "POSTGRES_HOST_AUTH_METHOD=trust", "--publish", "127.0.0.1::5432", _image);
+                "--env", $"POSTGRES_PASSWORD={password}", "--publish", "127.0.0.1::5432", _image);
             var port = int.Parse((await Docker("port", container._name, "5432/tcp")).Trim().Split(':').Last());
             container.ConnectionString = new NpgsqlConnectionStringBuilder
             {
@@ -27,6 +28,7 @@ internal sealed class PostgresContainer : IAsyncDisposable
                 Port = port,
                 Database = "postgres",
                 Username = "postgres",
+                Password = password,
                 CommandTimeout = 600
             }.ConnectionString;
             await container.WaitUntilReady();
@@ -42,7 +44,15 @@ internal sealed class PostgresContainer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         NpgsqlConnection.ClearAllPools();
-        await Process.RunAndCaptureTextAsync("docker", ["rm", "--force", _name]);
+        try
+        {
+            await Docker("rm", "--force", _name);
+        }
+        catch (InvalidOperationException exception)
+        {
+            // Not rethrown, because that would hide the error that ended the run.
+            Console.Error.WriteLine($"The container {_name} may still be running: {exception.Message}");
+        }
     }
 
     public async Task Execute(string sql)

@@ -15,7 +15,7 @@ namespace FinanceManager.Benchmarks.Postgres;
 /// Generated cash history, labels, rules and alerts of one owner. Everything is synthetic and seeded with a fixed random
 /// seed. A pristine copy is kept in the database, so every run starts from the same rows.
 /// </summary>
-internal sealed class ApplyRulesDataset(PostgresContainer server)
+internal sealed class ApplyRulesDataset(PostgresContainer server, DateTime utcNow)
 {
     private const int _merchants = 40;
     private const double _entriesPerDay = 2.7;
@@ -37,14 +37,14 @@ internal sealed class ApplyRulesDataset(PostgresContainer server)
             Id = BenchmarkOptions.UserId,
             Login = BenchmarkOptions.UserName,
             Password = "unused",
-            CreationDate = DateTime.UtcNow,
+            CreationDate = utcNow,
             PricingLevel = PricingLevel.Premium
         });
         var labels = Enumerable.Range(1, 15).Select(index => new FinancialLabel { Name = $"Label {index:00}" }).ToList();
         context.FinancialLabels.AddRange(labels);
 
         var random = new Random(20_261_223);
-        var today = DateTime.UtcNow.Date;
+        var today = utcNow.Date;
         for (var index = 0; index < entryCount; index++)
         {
             var merchant = random.Next(_merchants);

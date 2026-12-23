@@ -36,7 +36,7 @@ Every changed entry was saved on its own: read the entry, read its labels, save.
 
 The service now hands the changed entries of each 200-entry page to a batched `UpdateByOwner`, which reads them and their labels in two queries, saves them together and clears the tracker.
 
-A page is now saved completely or not at all. If a request fails midway, the pages before it stay saved, where previously the individual entries before it did.
+A page is now saved completely or not at all. If a request fails midway, the pages before it stay saved, where previously the individual entries before it did. An entry the owner deletes during the save does not fail its page: the page is read and saved once more without it.
 
 ## Repeat it
 
@@ -55,7 +55,7 @@ The command starts and removes its own PostgreSQL container, applies the real mi
 - After every request a hash of all entries, label links and alert states must match, or the run stops.
 - As a cross-check, the untouched baseline commit ran the same harness. It sent the same number of commands (710 and 4,386), allocated the same memory (52.5 MB and 1,407 MB) and took a similar time.
 
-`ApplyTransactionRulesBatchTests` compares the rows left by both ways of saving for empty, single-entry, page-boundary and multi-page histories, and the alert states. It also checks that a page that fails to save changes nothing while earlier pages stay. [raw-output.txt](raw-output.txt) holds the unedited tables, including the noisy ones.
+`ApplyTransactionRulesBatchTests` compares the rows left by both ways of saving for empty, single-entry, page-boundary and multi-page histories, and the alert states. It also checks that a page that fails to save changes nothing while earlier pages stay, and that an entry deleted during the save is skipped. [raw-output.txt](raw-output.txt) holds the unedited tables, including the noisy ones.
 
 ## Limits
 
