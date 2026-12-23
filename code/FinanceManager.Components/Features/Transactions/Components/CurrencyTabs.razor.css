@@ -58,6 +58,6 @@
 
 @media (prefers-reduced-motion: no-preference) {
     .fm-currency-tab {
-        transition: border-color 350ms var(--fm-tx-ease), color 350ms var(--fm-tx-ease);
+        transition: border-color var(--fm-motion-glide) var(--fm-ease), color var(--fm-motion-glide) var(--fm-ease);
     }
 }

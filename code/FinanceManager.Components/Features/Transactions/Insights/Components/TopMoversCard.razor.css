@@ -108,6 +108,6 @@
 
 @media (prefers-reduced-motion: no-preference) {
     .fm-mover-tabs::after {
-        transition: transform 350ms cubic-bezier(.32,.72,0,1);
+        transition: transform var(--fm-motion-glide) var(--fm-ease);
     }
 }

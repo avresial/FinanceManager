@@ -38,6 +38,22 @@
     font-weight: 500;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+    .fm-bottom-nav > * {
+        transition: color var(--fm-motion-glide) var(--fm-ease);
+    }
+
+    /* The icon gives way under the finger, so a tap shows before the page changes. */
+    .fm-bottom-nav > * > ::deep .mud-icon-root {
+        transition: transform var(--fm-motion-close) var(--fm-ease);
+    }
+
+    .fm-bottom-nav > :active > ::deep .mud-icon-root {
+        transform: scale(.86);
+        transition-duration: 80ms;
+    }
+}
+
 .fm-bottom-nav > :focus-visible {
     outline: 2px solid var(--mud-palette-text-primary);
     outline-offset: -3px;
