@@ -50,7 +50,7 @@ internal sealed class CurrencyExchangeRateProviderSource(
         foreach (var provider in providers)
         {
             ct.ThrowIfCancellationRequested();
-            if (context.GetOutOfRangeProviders(date).Contains(provider))
+            if (provider.NeverPublishesOn(date) || context.GetOutOfRangeProviders(date).Contains(provider))
                 continue;
 
             var result = ct.CanBeCanceled
@@ -93,7 +93,7 @@ internal sealed class CurrencyExchangeRateProviderSource(
         {
             ct.ThrowIfCancellationRequested();
             var unresolvedDates = dates
-                .Where(date => !results.ContainsKey(date) && !context.GetOutOfRangeProviders(date).Contains(provider))
+                .Where(date => !results.ContainsKey(date) && !provider.NeverPublishesOn(date) && !context.GetOutOfRangeProviders(date).Contains(provider))
                 .ToList();
 
             for (var offset = 0; offset < unresolvedDates.Count;)
@@ -109,7 +109,9 @@ internal sealed class CurrencyExchangeRateProviderSource(
 
                 var windowStartDate = unresolvedDates[offset];
                 var windowEndDate = unresolvedDates[windowEnd];
-                var providerResults = ct.CanBeCanceled
+                var providerResults = provider.RequestsEachDaySeparately
+                    ? await ResolveDaysAsync(provider, fromCurrency, toCurrency, unresolvedDates[offset..(windowEnd + 1)], ct)
+                    : ct.CanBeCanceled
                     ? await provider.GetExchangeRateAsync(
                         fromCurrency,
                         toCurrency,
@@ -158,6 +160,10 @@ internal sealed class CurrencyExchangeRateProviderSource(
 
         return results;
     }
+
+    private static async Task<List<(DateTime Date, CurrencyExchangeRateProviderResult Result)>> ResolveDaysAsync(
+        ICurrencyExchangeRateProvider provider, Currency fromCurrency, Currency toCurrency, List<DateTime> days, CancellationToken ct) =>
+        [.. await Task.WhenAll(days.Select(async day => (day, await provider.GetExchangeRateAsync(fromCurrency, toCurrency, day, ct))))];
 
     private static DateTime NormalizeDate(DateTime date) =>
         DateTime.SpecifyKind(date.Date, DateTimeKind.Utc);

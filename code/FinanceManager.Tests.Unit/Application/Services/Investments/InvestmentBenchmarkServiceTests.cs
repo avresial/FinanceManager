@@ -262,18 +262,37 @@ public sealed class InvestmentBenchmarkServiceTests : IDisposable
         Assert.Equal(oneDay[today], month[today]);
     }
 
-    [Theory]
-    [InlineData(7, null)]
-    [InlineData(8, InvestmentBenchmarkService.ExchangeRateMissing)]
-    public async Task TodayWithoutARateForAWeek_HasNoLineInAnyRange(int daysSinceLastRate, string? reason)
+    [Fact]
+    public async Task AShownDayWithoutARateForAWeek_IsLeftOutInEveryRange()
     {
-        var today = DateTime.UtcNow.Date;
-        Trades(Buy(1, $"{today.AddDays(-400):yyyy-MM-dd}", 10m, 100m));
-        Prices("PLN", today.AddDays(-420), _ => 40m);
-        Rates(day => day > today.AddDays(-daysSinceLastRate) ? null : 0.20m);
+        // The last rate before the gap is from 1 June and stands until the 8th; the next one comes on the 11th.
+        Trades(Buy(1, "2024-01-05", 10m, 100m));
+        Prices("PLN", new(2023, 12, 1), _ => 40m);
+        Rates(day => day > Date("2024-06-01") && day < Date("2024-06-11") ? null : 0.20m);
+        DateTime[] missing = [Date("2024-06-09"), Date("2024-06-10")];
 
-        foreach (var days in new[] { 0, 5, 30, 400 })
-            Assert.Equal(reason, (await ReadSeriesAsync(_benchmarkId, $"{today.AddDays(-days):yyyy-MM-dd}", $"{today:yyyy-MM-dd}")).UnavailableReason);
+        var month = await ReadAsync(_benchmarkId, "2024-06-01", "2024-06-30");
+
+        Assert.Equal(28, month.Count);
+        Assert.All(missing, day => Assert.DoesNotContain(day, month.Keys));
+        foreach (var (start, end) in new[] { ("2024-06-05", "2024-06-08"), ("2024-06-08", "2024-06-12") })
+        {
+            var range = await ReadAsync(_benchmarkId, start, end);
+            Assert.Equal(month.Where(point => point.Key >= Date(start) && point.Key <= Date(end)), range);
+        }
+        AssertUnavailable(InvestmentBenchmarkService.ExchangeRateMissing, await ReadSeriesAsync(_benchmarkId, "2024-06-09", "2024-06-10"));
+    }
+
+    [Fact]
+    public async Task TheRatesOfPastPurchases_AreReadWithTheRequestsCancellationToken()
+    {
+        Trades(Buy(1, "2024-01-05", 10m, 100m, currency: "PLN"));
+        Inflation(new(2022, 1, 1), 40, _ => 100m);
+        Rates(_ => 0.25m);
+
+        await ReadAsync(null, "2024-06-01", "2024-06-30");
+
+        _exchange.Verify(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), Date("2024-01-05"), Date("2024-06-30"), TestContext.Current.CancellationToken), Times.Once);
     }
 
     [Fact]

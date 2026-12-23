@@ -80,6 +80,8 @@ public class InvestmentValuationServiceTests
             .ReturnsAsync([Holding(10, 2m)]);
         _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), _usd, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
             .ReturnsAsync([]);
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), _usd, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), _usd, asOf))
             .ReturnsAsync(rateAvailable ? 3m : null);
 
@@ -465,7 +467,8 @@ public class InvestmentValuationServiceTests
                 It.Is<Currency>(currency => currency.ShortName == "EUR"),
                 It.Is<Currency>(currency => currency.ShortName == "PLN"),
                 start,
-                end))
+                end,
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 (start, (decimal?)2m),
                 (end, (decimal?)3m)
@@ -481,7 +484,8 @@ public class InvestmentValuationServiceTests
                 It.Is<Currency>(currency => currency.ShortName == "EUR"),
                 It.Is<Currency>(currency => currency.ShortName == "PLN"),
                 start,
-                end),
+                end,
+                TestContext.Current.CancellationToken),
             Times.Once);
     }
 
@@ -493,7 +497,7 @@ public class InvestmentValuationServiceTests
         var yen = Tx(2, InvestmentTransactionType.Buy, 1m, new DateOnly(2024, 1, 2), unitPrice: 1000m);
         yen.Currency = "JPY";
         SetupTransactions([Tx(1, InvestmentTransactionType.Buy, 10m, new DateOnly(2024, 1, 1), unitPrice: 10m), yen]);
-        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((decimal?)null);

@@ -8,7 +8,7 @@ internal static class HoldingsValueTimeline
     /// <summary>
     /// Every date of any series becomes a point, and value and capital carry their latest value across dates they do not have,
     /// except that a day with no capital and no value point is a closed position: value 0.
-    /// The benchmark covers every day or none, so it is never carried. Capital stays null before its first point. Leading days with neither value nor capital are trimmed, so the
+    /// The benchmark leaves out days it cannot price, so it is never carried. Capital stays null before its first point. Leading days with neither value nor capital are trimmed, so the
     /// chart starts at the first holding, and the last point is carried to <paramref name="end"/>'s date.
     /// </summary>
     public static List<HoldingsValuePointDto> Build(IReadOnlyDictionary<DateTime, decimal> value,

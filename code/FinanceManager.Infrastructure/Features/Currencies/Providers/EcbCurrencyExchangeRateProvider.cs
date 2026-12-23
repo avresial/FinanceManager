@@ -23,6 +23,9 @@ internal sealed class EcbCurrencyExchangeRateProvider(
 {
     private const string _eur = "EUR";
 
+    // ECB reference rates come out on working days only.
+    public bool NeverPublishesOn(DateTime date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+
     public Task<CurrencyExchangeRateProviderResult> GetExchangeRateAsync(
         Currency fromCurrency,
         Currency toCurrency,

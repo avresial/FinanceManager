@@ -73,6 +73,15 @@ public sealed class InvestmentCapitalSeriesRegressionTests(OptionsProvider _opti
                 It.IsAny<DateTime>()))
             .Returns((Currency from, Currency to, DateTime start, DateTime end) =>
                 Task.FromResult(CreateRates(from, to, start, end)));
+        _currencyExchangeService
+            .Setup(x => x.GetExchangeRateAsync(
+                It.IsAny<Currency>(),
+                It.IsAny<Currency>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((Currency from, Currency to, DateTime start, DateTime end, CancellationToken _) =>
+                Task.FromResult(CreateRates(from, to, start, end)));
         services.RemoveAll<ICurrencyExchangeService>();
         services.AddSingleton(_currencyExchangeService.Object);
     }

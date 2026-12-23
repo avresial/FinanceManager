@@ -96,7 +96,7 @@ internal class InvestmentCapitalSeriesService(
             var source = new Currency(0, group.Key, group.Key);
             var dates = group.Select(flow => flow.Date).Distinct().ToList();
             // Load the history once and carry rates across non-publishing days.
-            var rates = await CurrencyRateSeries.LoadAsync(currencyExchangeService, source, targetCurrency, dates.Min(), endDate);
+            var rates = await CurrencyRateSeries.LoadAsync(currencyExchangeService, source, targetCurrency, dates.Min(), endDate, ct);
             // When the range has no rate, resolve the purchase dates and the closing date
             // just as point valuation does, once per currency/date, never once per chart day.
             // A buy without its trade-date rate is converted at each day's rate (the as-of fallback).
@@ -121,6 +121,7 @@ internal class InvestmentCapitalSeriesService(
     }
 
     // With levels, costs are kept in units of the level on their trade date and each day's total is priced at that day's level.
+    // A day without a level is left out.
     private static Dictionary<DateTime, decimal> BuildCapitalSeries(
         IEnumerable<InvestmentCapitalFlow> flows,
         Currency targetCurrency,
@@ -169,7 +170,9 @@ internal class InvestmentCapitalSeriesService(
             decimal? total = 0m;
             foreach (var position in positions.Values)
                 total += position.CostAsOf(day, ratesByCurrency) ?? (skipUnconvertible ? position.CostBasis : null);
-            if (total.HasValue) result[day] = levels is null || total.Value == 0m ? total.Value : total.Value * levels[day];
+            if (total is not decimal dayCost) continue;
+            if (levels is null || dayCost == 0m) result[day] = dayCost;
+            else if (levels.TryGetValue(day, out var level)) result[day] = dayCost * level;
         }
 
         return result;

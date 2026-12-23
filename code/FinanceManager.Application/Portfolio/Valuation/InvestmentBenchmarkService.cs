@@ -62,6 +62,7 @@ internal class InvestmentBenchmarkService(
         if (days.Count == 0) return InvestmentBenchmarkSeries.Empty;
 
         var firstPurchase = days.Min;
+        HashSet<DateTime> purchaseDays = [.. days];
         for (var day = start.Date > firstPurchase ? start.Date : firstPurchase; day <= end.Date; day = day.AddDays(1))
             days.Add(day);
 
@@ -70,7 +71,7 @@ internal class InvestmentBenchmarkService(
         var today = DateTime.UtcNow.Date;
         var readUntil = end.Date > today ? end.Date : today;
         var (levels, unavailable) = assetListingId is long listingId
-            ? await GetPriceLevelsAsync(listingId, userId, targetCurrency, days, start.Date, readUntil, today, ct)
+            ? await GetPriceLevelsAsync(listingId, userId, targetCurrency, days, purchaseDays, start.Date, readUntil, today, ct)
             : GetInflationLevels(await inflationIndexProvider.GetIndexSeriesAsync(firstPurchase, readUntil, ct), days);
         if (unavailable is not null) return InvestmentBenchmarkSeries.Unavailable(unavailable);
 
@@ -79,7 +80,8 @@ internal class InvestmentBenchmarkService(
 
     // A listing has no price between trading days, so its latest price stands until the next one.
     private async Task<(Dictionary<DateTime, decimal> Levels, string? Unavailable)> GetPriceLevelsAsync(long listingId, int userId,
-        Currency targetCurrency, SortedSet<DateTime> days, DateTime rangeStart, DateTime readUntil, DateTime today, CancellationToken ct)
+        Currency targetCurrency, SortedSet<DateTime> days, HashSet<DateTime> purchaseDays, DateTime rangeStart, DateTime readUntil,
+        DateTime today, CancellationToken ct)
     {
         var firstPurchase = days.Min;
         // A history that starts too late looks incomplete to the price provider, which would download it again for every chart.
@@ -107,9 +109,11 @@ internal class InvestmentBenchmarkService(
             var quote = QuoteOn(day);
             if (!ratesByCurrency.TryGetValue(quote.Currency, out var rates)) levels[day] = quote.Price;
             else if (rates.TryGetValue(day, out var rate)) levels[day] = quote.Price * rate;
-            else return ([], ExchangeRateMissing);
+            // Without its level a purchase would distort every later day. A day that is only shown is just left out, so a longer range
+            // never loses the days a shorter one can show.
+            else if (purchaseDays.Contains(day)) return ([], ExchangeRateMissing);
         }
-        return (levels, null);
+        return levels.Keys.Any(day => day >= rangeStart) ? (levels, null) : ([], ExchangeRateMissing);
 
         // The first purchase has a usable quote, so there is always one to go back to.
         PriceQuote QuoteOn(DateTime day)
