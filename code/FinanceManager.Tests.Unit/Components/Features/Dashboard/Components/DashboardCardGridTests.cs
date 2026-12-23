@@ -31,10 +31,10 @@ public class DashboardCardGridTests
         await visibility.SetHiddenAsync("hidden", true, "assets");
         DashboardGridCard[] cards =
         [
-            new("history", "History", new(12, 12), DashboardCardPreview.Area),
-            new("distribution", "Distribution", new(4, 6), DashboardCardPreview.Donut),
-            new("hidden", "Hidden", new(6, 12), DashboardCardPreview.Lines),
-            new("empty", "Empty", new(4, 6), DashboardCardPreview.List),
+            new("history", "History", new(12, 12), [], DashboardCardPreview.Area),
+            new("distribution", "Distribution", new(4, 6), [], DashboardCardPreview.Donut),
+            new("hidden", "Hidden", new(6, 12), [], DashboardCardPreview.Lines),
+            new("empty", "Empty", new(4, 6), [], DashboardCardPreview.List),
         ];
         RenderFragment<string> content = id => builder => builder.AddContent(0, id);
         var cut = context.Render<DashboardCardGrid>(parameters => parameters
@@ -65,7 +65,7 @@ public class DashboardCardGridTests
         await visibility.SetHiddenAsync("history", true, "liabilities");
         var cut = context.Render<DashboardCardGrid>(parameters => parameters
             .Add(c => c.Page, "liabilities")
-            .Add(c => c.Cards, [new DashboardGridCard("history", "History", new(12, 12), DashboardCardPreview.Area)])
+            .Add(c => c.Cards, [new DashboardGridCard("history", "History", new(12, 12), [], DashboardCardPreview.Area)])
             .Add(c => c.CardContent, id => builder => builder.AddContent(0, id)));
         Assert.Contains("All cards are hidden", cut.Markup);
         Assert.Empty(cut.FindComponents<MudItem>());
@@ -181,6 +181,106 @@ public class DashboardCardGridTests
         Assert.True(actions.Find("[data-testid=arrange-reset]").HasAttribute("disabled"));
     }
 
+    [Theory]
+    [InlineData(DashboardCardWidth.Third, 4, 6)]
+    [InlineData(DashboardCardWidth.Half, 6, 6)]
+    [InlineData(DashboardCardWidth.TwoThirds, 8, 8)]
+    [InlineData(DashboardCardWidth.Full, 12, 12)]
+    public async Task ChosenWidth_IsExactOnLargeScreensAndClosestSupportedOnMedium(DashboardCardWidth width, int large, int medium)
+    {
+        await using var context = CreateContext();
+        await context.Services.GetRequiredService<DashboardCardVisibilityService>().SetWidthAsync("a", width, "assets");
+
+        var (_, cut) = RenderGrid(context);
+
+        Assert.Equal((12, medium, large), Spans(cut, "a"));
+    }
+
+    [Fact]
+    public async Task TwoThirds_SharesAFullRowAtHalfOnMediumScreens()
+    {
+        await using var context = CreateContext();
+        var visibility = context.Services.GetRequiredService<DashboardCardVisibilityService>();
+        await visibility.SetWidthAsync("a", DashboardCardWidth.TwoThirds, "assets");
+        await visibility.SetHiddenAsync("c", true, "assets");
+
+        var (_, cut) = RenderGrid(context);
+
+        Assert.Equal((12, 6, 8), Spans(cut, "a"));
+        Assert.Equal((12, 6, 6), Spans(cut, "b"));
+    }
+
+    [Fact]
+    public async Task WidthTheCardDoesNotOffer_LaysOutLikeAuto()
+    {
+        await using var context = CreateContext();
+        var visibility = context.Services.GetRequiredService<DashboardCardVisibilityService>();
+        await visibility.SetWidthAsync("b", DashboardCardWidth.Full, "assets");
+        await visibility.SetWidthAsync("a", (DashboardCardWidth)5, "assets");
+
+        var (actions, cut) = RenderGrid(context);
+        actions.Find("[data-testid=arrange-start]").Click();
+
+        Assert.Equal((12, 6, 6), Spans(cut, "a"));
+        Assert.Equal((12, 6, 6), Spans(cut, "b"));
+        Assert.True(actions.Find("[data-testid=arrange-reset]").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task WidthMenu_OffersAutoAndTheCardsWidths_AndAppliesTheChoice()
+    {
+        await using var context = CreateContext();
+        var popovers = context.Render<MudPopoverProvider>();
+        var (actions, cut) = RenderGrid(context);
+        actions.Find("[data-testid=arrange-start]").Click();
+
+        await cut.Find("[aria-label='Width of A: Auto']").ClickAsync(new());
+        var options = popovers.WaitForElements("[role=menuitemradio]");
+        Assert.Equal(["Auto", "One third", "Half", "Two thirds", "Full"], options.Select(option => option.TextContent.Trim()));
+        Assert.Equal("Auto", options.Single(option => option.GetAttribute("aria-checked") == "true").TextContent.Trim());
+
+        await options[3].ClickAsync(new());
+
+        cut.WaitForAssertion(() => Assert.Equal("2/3", cut.Find("[aria-label='Width of A: Two thirds']").TextContent.Trim()));
+        Assert.Equal("A width is set to Two thirds", cut.Find("[role=status]").TextContent);
+        Assert.Equal((12, 8, 8), Spans(cut, "a"));
+        Assert.Equal(["a", "b", "c"], TileIds(cut));
+
+        actions.Find("[data-testid=arrange-reset]").Click();
+
+        Assert.Single(cut.FindAll("[aria-label='Width of A: Auto']"));
+        Assert.Equal((12, 6, 6), Spans(cut, "a"));
+        Assert.True(actions.Find("[data-testid=arrange-reset]").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task CardWithOneWidth_ShowsNoWidthChoice()
+    {
+        await using var context = CreateContext();
+        var (actions, cut) = RenderGrid(context);
+
+        actions.Find("[data-testid=arrange-start]").Click();
+
+        Assert.Single(cut.FindAll("[data-card-id=a] [data-arrange-width]"));
+        Assert.Empty(cut.FindAll("[data-card-id=b] [data-arrange-width]"));
+    }
+
+    [Fact]
+    public async Task ChosenWidth_SurvivesHidingShowingAndMoving()
+    {
+        await using var context = CreateContext();
+        await context.Services.GetRequiredService<DashboardCardVisibilityService>().SetWidthAsync("a", DashboardCardWidth.Third, "assets");
+        var (actions, cut) = RenderGrid(context);
+        actions.Find("[data-testid=arrange-start]").Click();
+
+        cut.Find("[aria-label='Hide A']").Click();
+        cut.Find("[aria-label='Show A']").Click();
+        await cut.InvokeAsync(() => cut.Instance.PlaceCardAsync("a", "c"));
+
+        Assert.Equal(["b", "c", "a"], TileIds(cut));
+        Assert.Equal((12, 6, 4), Spans(cut, "a"));
+    }
+
     [Fact]
     public async Task CardWithoutData_IsListedButHasNoTileOrShowButton()
     {
@@ -225,9 +325,10 @@ public class DashboardCardGridTests
     {
         DashboardGridCard[] cards =
         [
-            new("a", "A", new(6, 6), DashboardCardPreview.Area),
-            new("b", "B", new(6, 6), DashboardCardPreview.Bars),
-            new("c", "C", new(6, 6), DashboardCardPreview.Donut),
+            new("a", "A", new(6, 6),
+                [DashboardCardWidth.Third, DashboardCardWidth.Half, DashboardCardWidth.TwoThirds, DashboardCardWidth.Full], DashboardCardPreview.Area),
+            new("b", "B", new(6, 6), [DashboardCardWidth.Half], DashboardCardPreview.Bars),
+            new("c", "C", new(6, 6), [], DashboardCardPreview.Donut),
         ];
         var actions = context.Render<SectionOutlet>(parameters => parameters.Add(section => section.SectionName, "page-actions"));
         var grid = context.Render<DashboardCardGrid>(parameters => parameters
@@ -242,6 +343,14 @@ public class DashboardCardGridTests
                 builder.CloseComponent();
             }));
         return (actions, grid);
+    }
+
+    private static (int Phone, int Medium, int Large) Spans(IRenderedComponent<DashboardCardGrid> grid, string cardId)
+    {
+        var item = grid.FindComponents<MudItem>()
+            .Single(item => item.FindComponents<DashboardArrangeTile>().Any(tile => tile.Instance.Card.Id == cardId)
+                || item.FindComponents<CardProbe>().Any(card => card.Instance.Id == cardId)).Instance;
+        return (item.xs, item.md, item.lg);
     }
 
     private static IEnumerable<string?> TileIds(IRenderedComponent<DashboardCardGrid> grid) =>

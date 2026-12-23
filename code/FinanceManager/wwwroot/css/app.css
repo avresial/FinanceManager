@@ -409,6 +409,13 @@ code {
     }
 }
 
+/* The card width menu of arrange mode opens outside its tile, out of reach of the tile's own styles. */
+@media (pointer: coarse) {
+    .fm-card-width-menu .mud-menu-item {
+        min-height: 44px;
+    }
+}
+
 /* Kind pickers are the dialogs' primary control, so they keep a 40px target on every viewport and pointer. */
 .fm-view-toggle--block .mud-toggle-group .mud-toggle-item {
     min-height: 40px;

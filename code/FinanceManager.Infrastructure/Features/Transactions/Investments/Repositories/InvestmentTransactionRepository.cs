@@ -206,6 +206,23 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
         return transaction;
     }
 
+    public async Task Add(IReadOnlyCollection<InvestmentTransaction> transactions, CancellationToken cancellationToken = default)
+    {
+        if (transactions.Count == 0) return;
+
+        var now = DateTimeOffset.UtcNow;
+        var labelsById = (await ResolveLabels([.. transactions.SelectMany(x => x.Labels)], cancellationToken)).ToDictionary(x => x.Id);
+        foreach (var transaction in transactions)
+        {
+            if (transaction.CreatedAt == default) transaction.CreatedAt = now;
+            transaction.UpdatedAt = now;
+            transaction.Labels = [.. transaction.Labels.Select(x => x.Id).Distinct().Where(labelsById.ContainsKey).Select(id => labelsById[id])];
+        }
+
+        context.InvestmentTransactions.AddRange(transactions);
+        await context.SaveBatchAsync(cancellationToken);
+    }
+
     public async Task<bool> Update(InvestmentTransaction transaction, CancellationToken cancellationToken = default)
     {
         var existing = await context.InvestmentTransactions.FirstOrDefaultAsync(x => x.EntryId == transaction.EntryId, cancellationToken);

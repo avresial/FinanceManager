@@ -37,6 +37,30 @@
     cursor: pointer;
 }
 
+/* Quiet while the page picks the width; a chosen width stands out. */
+.arrange-tile-width {
+    flex: none;
+}
+
+.arrange-tile-width ::deep .mud-button-root {
+    min-width: 44px;
+    height: 44px;
+    padding: 0 4px 0 8px;
+    color: var(--mud-palette-text-secondary);
+    font-weight: 400;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+.arrange-tile-width ::deep .mud-button-icon-end {
+    margin-left: 0;
+}
+
+.arrange-tile-width-chosen ::deep .mud-button-root {
+    color: var(--mud-palette-text-primary);
+    font-weight: 600;
+}
+
 /* A finger drags by the grip only, so the rest of the page still scrolls. */
 .arrange-tile-grip {
     cursor: grab;
@@ -44,6 +68,7 @@
 }
 
 .arrange-tile-grip:focus-visible,
+.arrange-tile-width ::deep .mud-button-root:focus-visible,
 .arrange-tile-hide:focus-visible {
     outline: 2px solid var(--mud-palette-primary);
     outline-offset: -2px;
@@ -84,5 +109,10 @@
     .arrange-tile-grip,
     .arrange-tile-hide {
         width: 44px;
+    }
+
+    /* Every card is full width here, so a choice would change nothing. */
+    .arrange-tile-width {
+        display: none;
     }
 }

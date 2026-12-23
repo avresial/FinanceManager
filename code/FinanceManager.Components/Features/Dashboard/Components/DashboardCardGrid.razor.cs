@@ -8,8 +8,8 @@ namespace FinanceManager.Components.Features.Dashboard.Components;
 
 /// <summary>
 /// The card grid of an overview page. It places the cards in the user's order and has an arrange mode in
-/// which cards shrink to tiles that can be dragged, moved with the arrow keys and hidden. This component
-/// owns the order and the row layout; <c>DashboardCardGrid.razor.js</c> only tracks the pointer and keys,
+/// which cards shrink to tiles that can be dragged, moved with the arrow keys, given a width and hidden. This
+/// component owns the order and the row layout; <c>DashboardCardGrid.razor.js</c> only tracks the pointer and keys,
 /// reports which card takes which place, and animates the outcome.
 /// </summary>
 public partial class DashboardCardGrid : ComponentBase, IAsyncDisposable
@@ -143,11 +143,20 @@ public partial class DashboardCardGrid : ComponentBase, IAsyncDisposable
         SlideAfterRender(cardId);
     }
 
+    private async Task SetWidthAsync(DashboardGridCard card, DashboardCardWidth? width)
+    {
+        await RememberPlacesAsync();
+        await CardVisibility.SetWidthAsync(card.Id, width, Page);
+        _status = $"{card.Title} width is set to {width.ToName()}";
+        // The menu gives the focus back to its button, which stays on the tile.
+        SlideAfterRender(null);
+    }
+
     private async Task ResetAsync()
     {
         await RememberPlacesAsync();
         await CardVisibility.ResetAsync(Page);
-        _status = "All cards are shown in the default order";
+        _status = "All cards are shown in the default order and width";
         SlideAfterRender(null);
         // Reset is disabled now, so it cannot keep the focus.
         if (_doneButton is not null)
@@ -183,10 +192,24 @@ public partial class DashboardCardGrid : ComponentBase, IAsyncDisposable
     private List<(DashboardGridCard Card, DashboardCardPlacement Medium, DashboardCardPlacement Large)> ArrangeCards()
     {
         var visible = VisibleCards();
-        var large = DashboardCardLayout.Arrange([.. visible.Select(card => card.LargeSpan)]);
-        var medium = DashboardCardLayout.Arrange([.. visible.Select(card =>
-            new DashboardCardSpan(Math.Max(card.LargeSpan.Preferred, 6), Math.Max(card.LargeSpan.Max, 6)))]);
+        var large = DashboardCardLayout.Arrange([.. visible.Select(LargeSpan)]);
+        var medium = DashboardCardLayout.Arrange([.. visible.Select(MediumSpan)]);
         return [.. visible.Select((card, i) => (card, medium[i], large[i]))];
+    }
+
+    // A chosen width is exact: the card may not be widened to fill its row.
+    private DashboardCardSpan LargeSpan(DashboardGridCard card) =>
+        CardVisibility.GetWidth(card, Page) is DashboardCardWidth width ? new((int)width, (int)width) : card.LargeSpan;
+
+    // No card is narrower than half here, so nothing fits beside two thirds. Such a card shares a row at half
+    // width and takes its two thirds only when it has the row to itself.
+    private DashboardCardSpan MediumSpan(DashboardGridCard card)
+    {
+        if (CardVisibility.GetWidth(card, Page) is DashboardCardWidth.TwoThirds)
+            return new(6, 8);
+
+        var large = LargeSpan(card);
+        return new(Math.Max(large.Preferred, 6), Math.Max(large.Max, 6));
     }
 
     public async ValueTask DisposeAsync()

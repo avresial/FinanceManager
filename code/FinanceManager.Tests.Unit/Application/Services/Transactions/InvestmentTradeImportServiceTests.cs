@@ -22,7 +22,10 @@ public class InvestmentTradeImportServiceTests
     private readonly Mock<IInvestmentTransactionRepository> _trades = new();
     private readonly Mock<IInvestmentTransactionService> _writer = new();
     private readonly Mock<IUserPlanVerifier> _plan = new();
+    private readonly Mock<IAssetListingRepository> _listings = new();
     private readonly List<InvestmentTransaction> _existing = [];
+    private readonly List<IReadOnlyList<CreateInvestmentTradeRequest>> _batches = [];
+    private readonly List<CreateInvestmentTradeRequest> _saved = [];
 
     public InvestmentTradeImportServiceTests()
     {
@@ -31,15 +34,23 @@ public class InvestmentTradeImportServiceTests
         _trades.Setup(x => x.GetByUser(7, It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _existing);
         _plan.Setup(x => x.CanAddMoreEntries(7, It.IsAny<int>())).ReturnsAsync(true);
-        _writer.Setup(x => x.AddOwnerAsync(It.IsAny<CreateInvestmentTradeRequest>(), 7, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((CreateInvestmentTradeRequest row, long user, CancellationToken _) =>
-                new InvestmentTransactionDto(1, user, row.AssetListingId ?? 17, row.Type, row.Quantity,
-                    row.UnitPrice, row.Currency, row.TradeDate, row.Fee, row.Notes));
+        _writer.Setup(x => x.AddOwnerBatchAsync(It.IsAny<IReadOnlyList<CreateInvestmentTradeRequest>>(), 7, It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyList<CreateInvestmentTradeRequest> requests, long _, CancellationToken _) =>
+            {
+                _batches.Add(requests);
+                var failures = requests.Select(Failure).ToList();
+                _saved.AddRange(requests.Where((_, index) => failures[index] is null));
+                return Task.FromResult<IReadOnlyList<Exception?>>(failures);
+            });
         _writer.Setup(x => x.AddDiscoveredOwnerAsync(It.IsAny<CreateInvestmentTradeRequest>(), 7,
                 It.IsAny<InstrumentDiscoveryResultDto>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((CreateInvestmentTradeRequest row, long user, InstrumentDiscoveryResultDto _, CancellationToken _) =>
-                new InvestmentTransactionDto(1, user, 17, row.Type, row.Quantity,
-                    row.UnitPrice, row.Currency, row.TradeDate, row.Fee, row.Notes));
+            {
+                if (Failure(row) is Exception failure) throw failure;
+                _saved.Add(row);
+                return new InvestmentTransactionDto(1, user, 17, row.Type, row.Quantity,
+                    row.UnitPrice, row.Currency, row.TradeDate, row.Fee, row.Notes);
+            });
     }
 
     [Fact]
@@ -57,15 +68,14 @@ public class InvestmentTradeImportServiceTests
         Assert.Equal(2, result.Imported);
         Assert.Equal(new[] { 3, 4 }, result.Conflicts.Select(x => x.Trade.Row.RowNumber));
         Assert.Empty(result.Errors);
-        _writer.Verify(x => x.AddOwnerAsync(It.Is<CreateInvestmentTradeRequest>(r => r.AssetListingId == 16), 7, ct), Times.Once);
+        Assert.Single(_saved, x => x.AssetListingId == 16);
 
         // A second occurrence added after the initial review satisfies the selected duplicate.
         _existing.Add(Existing());
         var completed = await service.ResolveAsync(7, result, new HashSet<int> { 3, 4 }, ct);
         Assert.Equal(3, completed.Imported);
         Assert.Empty(completed.Conflicts);
-        _writer.Verify(x => x.AddOwnerAsync(It.Is<CreateInvestmentTradeRequest>(r =>
-            r.AssetListingId == 15 && r.Type == InvestmentTransactionTypeDto.Sell), 7, ct), Times.Once);
+        Assert.Single(_saved, x => x.AssetListingId == 15 && x.Type == InvestmentTransactionTypeDto.Sell);
     }
 
     [Fact]
@@ -83,7 +93,7 @@ public class InvestmentTradeImportServiceTests
         Assert.Empty(result.Conflicts);
         Assert.Contains("CSV row 3 (SPY): Several listings matched", result.Errors[0]);
         Assert.Contains("CSV row 4 (MISSING): No active listing matched", result.Errors[1]);
-        _writer.Verify(x => x.AddOwnerAsync(It.IsAny<CreateInvestmentTradeRequest>(), 7, ct), Times.Once);
+        Assert.Single(_saved);
     }
 
     [Fact]
@@ -134,8 +144,8 @@ public class InvestmentTradeImportServiceTests
         _search.Verify(x => x.SearchAsync("EXT", It.IsAny<int>(), ct), Times.Once);
         _writer.Verify(x => x.AddDiscoveredOwnerAsync(It.Is<CreateInvestmentTradeRequest>(r =>
             r.ExternalInstrumentResultId == "discovery-id" && r.AssetListingId == null), 7, option.ExternalInstrument!, ct), Times.Once);
-        _writer.Verify(x => x.AddOwnerAsync(It.Is<CreateInvestmentTradeRequest>(r =>
-            r.ExternalInstrumentResultId == null && r.AssetListingId == 17), 7, ct), Times.Once);
+        var reused = Assert.Single(Assert.Single(_batches));
+        Assert.Equal((17L, null), (reused.AssetListingId, reused.ExternalInstrumentResultId));
     }
 
     [Fact]
@@ -177,8 +187,139 @@ public class InvestmentTradeImportServiceTests
         Assert.Empty(_search.Invocations);
     }
 
+    [Fact]
+    public async Task TradesOfManyDaysAndOneInstrumentAreSavedTogether_WithOneSearch()
+    {
+        var rows = Enumerable.Range(2, 501).Select(number => Row(number) with { TradeDate = _date.AddDays(number) }).ToList();
+
+        var result = await Service().ImportAsync(7, rows, TestContext.Current.CancellationToken);
+
+        Assert.Equal((501, 0), (result.Imported, result.Failed));
+        Assert.Equal([500, 1], _batches.Select(x => x.Count));
+        Assert.Equal(rows.Select(x => x.TradeDate), _saved.Select(x => x.TradeDate));
+        _search.Verify(x => x.SearchAsync("SPY", It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AListingIdUsedByManyTradesIsReadOnce_AndAnInactiveOneFailsEveryRow()
+    {
+        _listings.Setup(x => x.Get(15, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AssetListing { Id = 15, Ticker = "SPY", ExchangeMic = "XNAS", TradingCurrency = "USD" });
+        _listings.Setup(x => x.Get(16, It.IsAny<CancellationToken>())).ReturnsAsync(new AssetListing { Id = 16, Ticker = "OLD", IsActive = false });
+
+        var result = await Service().ImportAsync(7, [Row(2) with { Instrument = "listing:15" }, Row(3) with { Instrument = "listing:16" },
+            Row(4) with { Instrument = "LISTING:15" }, Row(5) with { Instrument = "listing:16" }], TestContext.Current.CancellationToken);
+
+        Assert.Equal((2, 2), (result.Imported, result.Failed));
+        Assert.Equal(["CSV row 3 (listing:16): Listing ID is invalid or inactive. Check the listing ID.",
+            "CSV row 5 (listing:16): Listing ID is invalid or inactive. Check the listing ID."], result.Errors);
+        _listings.Verify(x => x.Get(15, It.IsAny<CancellationToken>()), Times.Once);
+        _listings.Verify(x => x.Get(16, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task FailedTradesAreNamedByTheirOwnRow_AndTheOthersAreCounted()
+    {
+        var result = await Service().ImportAsync(7,
+            [Row(2), Row(3) with { Notes = "refused" }, Row(4), Row(5) with { Notes = "broken" }], TestContext.Current.CancellationToken);
+
+        Assert.Equal((2, 2), (result.Imported, result.Failed));
+        Assert.Equal(["CSV row 3 (SPY): refused", "CSV row 5 (SPY): The trade could not be saved. Try importing it again."], result.Errors);
+    }
+
+    [Fact]
+    public async Task UnconfirmedTradesAreReportedInOneMessageAtTheEnd()
+    {
+        var many = await Service().ImportAsync(7,
+            [Row(2) with { Notes = "unconfirmed" }, Row(3) with { Notes = "refused" }, Row(4) with { Notes = "unconfirmed" }, Row(5)], TestContext.Current.CancellationToken);
+        var one = await Service().ImportAsync(7, [Row(2) with { Notes = "unconfirmed" }], TestContext.Current.CancellationToken);
+        var refused = await Service().ImportAsync(7, [Row(2) with { Notes = "refused" }], TestContext.Current.CancellationToken);
+
+        Assert.Equal((1, 3), (many.Imported, many.Failed));
+        Assert.Equal(["CSV row 3 (SPY): refused", "2 trades between CSV rows 2 and 4 may have been saved, but this could not be confirmed. "
+            + "Import the file again to check: trades already saved are not added twice."], many.Errors);
+        Assert.Equal("CSV row 2 (SPY): The trade may have been saved, but this could not be confirmed. "
+            + "Import the file again to check: trades already saved are not added twice.", Assert.Single(one.Errors));
+        Assert.Equal((true, true, false), (many.SaveUnconfirmed, one.SaveUnconfirmed, refused.SaveUnconfirmed));
+    }
+
+    [Fact]
+    public async Task WhenAWholeBatchThrows_EveryRowOfItIsReported()
+    {
+        _writer.Setup(x => x.AddOwnerBatchAsync(It.IsAny<IReadOnlyList<CreateInvestmentTradeRequest>>(), 7, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var result = await Service().ImportAsync(7, [Row(2), Row(3)], TestContext.Current.CancellationToken);
+
+        Assert.Equal((0, 2), (result.Imported, result.Failed));
+        Assert.Equal(["CSV row 2 (SPY): The trade could not be saved. Try importing it again.",
+            "CSV row 3 (SPY): The trade could not be saved. Try importing it again."], result.Errors);
+    }
+
+    [Fact]
+    public async Task ANewInstrumentIsSavedInFileOrder_AndIsTriedAgainAfterAFailure()
+    {
+        _search.Setup(x => x.SearchAsync("EXT", It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync([new InvestmentInstrumentOptionDto
+        {
+            ResultId = "discovery-id",
+            Ticker = "EXT",
+            ExchangeMic = "XNAS",
+            TradingCurrency = "USD",
+            Source = InstrumentOptionSource.External,
+            ExternalInstrument = new()
+        }]);
+        InvestmentTradeImportRow Ext(int number, string? notes = null) => Row(number) with { Instrument = "EXT", Notes = notes ?? $"{number}" };
+
+        var result = await Service().ImportAsync(7,
+            [Row(2) with { Notes = "2" }, Ext(3, "refused"), Row(4) with { Notes = "4", TradeDate = _date.AddDays(1) }, Ext(5), Ext(6)],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((4, 1), (result.Imported, result.Failed));
+        Assert.Equal("CSV row 3 (EXT): refused", Assert.Single(result.Errors));
+        // Trades of one listing and day are grouped before saving, so row 4 comes after the other instrument's group.
+        Assert.Equal(["2", "5", "6", "4"], _saved.Select(x => x.Notes));
+    }
+
+    [Fact]
+    public async Task CancellingBetweenBatches_StopsTheImport()
+    {
+        using var cancellation = new CancellationTokenSource();
+        _writer.Setup(x => x.AddOwnerBatchAsync(It.IsAny<IReadOnlyList<CreateInvestmentTradeRequest>>(), 7, It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyList<CreateInvestmentTradeRequest> requests, long _, CancellationToken _) =>
+            {
+                _batches.Add(requests);
+                cancellation.Cancel();
+                return Task.FromResult<IReadOnlyList<Exception?>>(new Exception?[requests.Count]);
+            });
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            Service().ImportAsync(7, [.. Enumerable.Range(2, 501).Select(Row)], cancellation.Token));
+
+        Assert.Single(_batches);
+    }
+
+    [Fact]
+    public async Task ThePlanLimitIsCheckedAgainForTheTradesToSave()
+    {
+        _plan.SetupSequence(x => x.CanAddMoreEntries(7, 2)).ReturnsAsync(true).ReturnsAsync(false);
+
+        var result = await Service().ImportAsync(7, [Row(2), Row(3)], TestContext.Current.CancellationToken);
+
+        Assert.Equal((0, 2), (result.Imported, result.Failed));
+        Assert.Equal(ImportEntryLimitValidator.LimitExceededMessage, Assert.Single(result.Errors));
+        Assert.Empty(_writer.Invocations);
+    }
+
+    private static Exception? Failure(CreateInvestmentTradeRequest request) => request.Notes switch
+    {
+        "refused" => new InvestmentTransactionCommandException("transaction_creation_failed", "refused"),
+        "unconfirmed" => new InvestmentTransactionCommandException(InvestmentTransactionCommandException.SaveUnconfirmedCode, "unconfirmed"),
+        "broken" => new InvalidOperationException("internal detail"),
+        _ => null
+    };
+
     private InvestmentTradeImportService Service() =>
-        new(_search.Object, _instrumentImport.Object, Mock.Of<IAssetListingRepository>(), _trades.Object,
+        new(_search.Object, _instrumentImport.Object, _listings.Object, _trades.Object,
             _writer.Object, new ImportEntryLimitValidator(_plan.Object), NullLogger<InvestmentTradeImportService>.Instance);
 
     private static InvestmentTradeImportRow Row(int number) =>

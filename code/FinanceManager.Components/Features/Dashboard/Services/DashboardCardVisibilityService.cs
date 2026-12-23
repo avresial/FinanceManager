@@ -6,10 +6,10 @@ using Microsoft.Extensions.Logging;
 namespace FinanceManager.Components.Features.Dashboard.Services;
 
 /// <summary>
-/// Holds which page cards the logged-in user has hidden and the order they put the cards in, backed by
+/// Holds which page cards the logged-in user has hidden, the order they put the cards in and the widths they chose, backed by
 /// <see cref="ISnapshotService"/> (browser local storage). Preferences are loaded once per
-/// circuit and written through on every change, so <see cref="IsHidden"/> and <see cref="GetOrder"/>
-/// can be queried synchronously while the card grid renders.
+/// circuit and written through on every change, so <see cref="IsHidden"/>, <see cref="GetOrder"/>
+/// and <see cref="GetWidth"/> can be queried synchronously while the card grid renders.
 /// </summary>
 public class DashboardCardVisibilityService(
     ISnapshotService snapshotService,
@@ -18,6 +18,7 @@ public class DashboardCardVisibilityService(
 {
     private readonly Dictionary<string, HashSet<string>> _hiddenByPage = [];
     private readonly Dictionary<string, IReadOnlyList<string>> _orderByPage = [];
+    private readonly Dictionary<string, Dictionary<string, DashboardCardWidth>> _widthsByPage = [];
     private readonly HashSet<string> _loadedPages = [];
 
     /// <summary>Loads the persisted preferences once per page; safe to call repeatedly.</summary>
@@ -34,6 +35,7 @@ public class DashboardCardVisibilityService(
             {
                 GetHiddenCards(page).UnionWith(snapshot.HiddenCardIds);
                 _orderByPage[page] = snapshot.CardOrder;
+                _widthsByPage[page] = snapshot.CardWidths;
             }
         }
         catch (Exception ex)
@@ -79,17 +81,48 @@ public class DashboardCardVisibilityService(
         await SaveAsync(page);
     }
 
-    /// <summary>True when no card is hidden and the cards are in their default order.</summary>
-    public bool IsDefault(IReadOnlyList<string> defaultIds, string page) =>
-        GetHiddenCards(page).Count == 0 && GetOrder(defaultIds, page).SequenceEqual(defaultIds);
+    /// <summary>The width the user chose for the card, or null (Auto) without a choice the card still offers.</summary>
+    public DashboardCardWidth? GetWidth(DashboardGridCard card, string page) =>
+        GetWidths(page).TryGetValue(card.Id, out var width) && card.Widths.Contains(width) ? width : null;
 
-    /// <summary>Shows every card of the page again, in the default order.</summary>
+    /// <summary>Records and persists the width of a card; null puts it back to Auto.</summary>
+    public async Task SetWidthAsync(string cardId, DashboardCardWidth? width, string page)
+    {
+        await EnsureLoadedAsync(page);
+
+        var widths = GetWidths(page);
+        if (width is DashboardCardWidth chosen)
+        {
+            if (widths.TryGetValue(cardId, out var current) && current == chosen)
+                return;
+
+            widths[cardId] = chosen;
+        }
+        else if (!widths.Remove(cardId))
+        {
+            return;
+        }
+
+        await SaveAsync(page);
+    }
+
+    /// <summary>True when no card is hidden, the cards are in their default order and every width is Auto.</summary>
+    public bool IsDefault(IReadOnlyList<DashboardGridCard> cards, string page)
+    {
+        string[] defaultIds = [.. cards.Select(card => card.Id)];
+        return GetHiddenCards(page).Count == 0
+            && GetOrder(defaultIds, page).SequenceEqual(defaultIds)
+            && cards.All(card => GetWidth(card, page) is null);
+    }
+
+    /// <summary>Shows every card of the page again, in the default order and at automatic widths.</summary>
     public async Task ResetAsync(string page)
     {
         await EnsureLoadedAsync(page);
 
         GetHiddenCards(page).Clear();
         _orderByPage.Remove(page);
+        _widthsByPage.Remove(page);
         await SaveAsync(page);
     }
 
@@ -102,6 +135,7 @@ public class DashboardCardVisibilityService(
             {
                 HiddenCardIds = [.. GetHiddenCards(page)],
                 CardOrder = [.. _orderByPage.GetValueOrDefault(page, [])],
+                CardWidths = new(GetWidths(page)),
             });
         }
         catch (Exception ex)
@@ -115,6 +149,13 @@ public class DashboardCardVisibilityService(
         if (!_hiddenByPage.TryGetValue(page, out var cards))
             _hiddenByPage[page] = cards = [];
         return cards;
+    }
+
+    private Dictionary<string, DashboardCardWidth> GetWidths(string page)
+    {
+        if (!_widthsByPage.TryGetValue(page, out var widths))
+            _widthsByPage[page] = widths = [];
+        return widths;
     }
 
     // Keep the original Dashboard key so existing preferences survive this extraction.

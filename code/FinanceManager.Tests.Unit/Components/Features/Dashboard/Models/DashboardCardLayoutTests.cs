@@ -55,6 +55,22 @@ public class DashboardCardLayoutTests
         Assert.Equal([(12, 0)], Arrange(_wide));
 
     [Fact]
+    public void FixedWidth_StaysExactWhileOthersFillAroundIt() =>
+        Assert.Equal([(8, 0), (4, 0), (6, 0), (6, 0)], Arrange(new(8, 8), _narrow, _narrow, _narrow));
+
+    [Fact]
+    public void FixedWidth_ThatNothingFitsBeside_LeavesFiller() =>
+        Assert.Equal([(8, 4), (12, 0)], Arrange(new(8, 8), _wide));
+
+    [Fact]
+    public void FixedNarrowCards_AreNotWidened() =>
+        Assert.Equal([(4, 0), (4, 4), (12, 0)], Arrange(new(4, 4), new(4, 4), _full));
+
+    [Fact]
+    public void AutoWideCard_TakesTheRowBesideAFixedThird() =>
+        Assert.Equal([(4, 0), (8, 0)], Arrange(new(4, 4), _wide));
+
+    [Fact]
     public void PreferredWiderThanMax_Throws() =>
         Assert.Throws<ArgumentException>(() => DashboardCardLayout.Arrange([new DashboardCardSpan(6, 4)]));
 }

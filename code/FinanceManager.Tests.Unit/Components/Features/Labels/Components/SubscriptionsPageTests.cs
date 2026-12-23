@@ -26,6 +26,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Labels.Components;
 public class SubscriptionsPageTests
 {
     private readonly List<string> _requests = [];
+    private bool _fails;
     private readonly FakeDateTimeProvider _time = new(new DateTime(2026, 7, 15, 12, 0, 0));
 
     [Fact]
@@ -223,11 +224,83 @@ public class SubscriptionsPageTests
     }
 
     [Fact]
-    public async Task NoSubscriptions_ExplainsHowToGetSome()
+    public async Task NoSubscriptions_ExplainsWhyAndLinksToTheImport()
     {
         await using var context = CreateContext();
 
-        Assert.Contains("No subscriptions to show.", RenderLoaded(context).Markup);
+        var state = RenderLoaded(context).Find("[data-testid=subscriptions-empty]");
+
+        Assert.Equal("No subscriptions found yet", Text(state.QuerySelector(".fm-subempty-message h2")!));
+        Assert.Equal("/Transactions/Import/cash", state.QuerySelector(".fm-subempty-message a")!.GetAttribute("href"));
+        // The calendar behind the message is only a backdrop.
+        Assert.True(state.QuerySelector(".fm-subempty-calendar")!.HasAttribute("inert"));
+    }
+
+    [Fact]
+    public async Task OnlyMutedAndCancelledSubscriptions_OffersToShowThem()
+    {
+        var muted = Netflix();
+        muted.IsMuted = true;
+        var cancelled = Rent();
+        cancelled.IsCancelled = true;
+        await using var context = CreateContext(muted, cancelled);
+        var cut = RenderLoaded(context);
+        Assert.Contains("All your subscriptions are muted or cancelled", cut.Markup);
+
+        await Button(cut, "Show muted and cancelled").ClickAsync(new());
+
+        Assert.Empty(cut.FindAll("[data-testid=subscriptions-empty]"));
+        Assert.Equal(["Netflix"], Names(cut));
+    }
+
+    [Fact]
+    public async Task CadenceFilterThatHidesEverything_CanBeCleared()
+    {
+        await using var context = CreateContext(Netflix());
+        var appBar = context.Render<SectionOutlet>(parameters => parameters.Add(x => x.SectionName, "page-actions"));
+        var cut = RenderLoaded(context);
+
+        await cut.InvokeAsync(() => appBar.FindComponent<SubscriptionsFilterMenu>().Instance.CadenceChanged.InvokeAsync(RecurringCadence.Weekly));
+        Assert.Contains("No weekly subscriptions", cut.Markup);
+        await Button(cut, "Show every cadence").ClickAsync(new());
+
+        Assert.Equal(["Netflix"], Names(cut));
+    }
+
+    [Fact]
+    public async Task FailedLoad_IsNotReportedAsHavingNoSubscriptionsAndCanBeRetried()
+    {
+        await using var context = CreateContext(Netflix());
+        _fails = true;
+        var cut = RenderLoaded(context);
+        Assert.Contains("Couldn't load subscriptions", cut.Markup);
+        Assert.DoesNotContain("No subscriptions found yet", cut.Markup);
+
+        _fails = false;
+        await Button(cut, "Try again").ClickAsync(new());
+
+        cut.WaitForAssertion(() => Assert.Equal(["Netflix"], Names(cut)));
+    }
+
+    [Fact]
+    public async Task DayWithManyPayments_ListsTheLargestAndCountsTheRestForEveryNumberThatCanFit()
+    {
+        var subscriptions = Enumerable.Range(1, 6).Select(amount =>
+        {
+            var subscription = Netflix();
+            subscription.Name = $"Service {amount}";
+            subscription.LastAmount = amount;
+            return subscription;
+        }).ToArray();
+        subscriptions[5].Currency = "USD";
+        await using var context = CreateContext(subscriptions);
+
+        var day = Day(RenderLoaded(context), 29);
+
+        Assert.Equal(["Service 6", "Service 5", "Service 4", "Service 3"], day.QuerySelectorAll(".fm-subcal-name").Select(Text));
+        Assert.Equal(["6.00 USD", "5.00", "4.00", "3.00"], day.QuerySelectorAll(".fm-subcal-amount").Select(Text));
+        Assert.Equal(["+5 more", "+4 more", "+3 more", "+2 more"], day.QuerySelectorAll(".fm-subcal-more").Select(Text));
+        Assert.Contains("Service 1", day.GetAttribute("aria-label"));
     }
 
     private static RecurringTransactionResult Netflix() => new("Netflix", 67m)
@@ -301,17 +374,18 @@ public class SubscriptionsPageTests
         context.Services.AddSingleton(new SubscriptionsSnapshotStore(new SnapshotRefreshCoordinator(
             new Mock<ISnapshotService>().Object, NullLogger<SnapshotRefreshCoordinator>.Instance)));
         context.Services.AddSingleton(new RecurringTransactionDetectorHttpClient(
-            new HttpClient(new SubscriptionsHandler(subscriptions, _requests)) { BaseAddress = new Uri("http://localhost/") }));
+            new HttpClient(new SubscriptionsHandler(subscriptions, _requests, () => _fails)) { BaseAddress = new Uri("http://localhost/") }));
         return context;
     }
 
-    private sealed class SubscriptionsHandler(RecurringTransactionResult[] subscriptions, List<string> requests) : HttpMessageHandler
+    private sealed class SubscriptionsHandler(RecurringTransactionResult[] subscriptions, List<string> requests, Func<bool> fails) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.Method != HttpMethod.Get) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
 
             requests.Add(request.RequestUri!.PathAndQuery);
+            if (fails()) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(subscriptions) });
         }
     }

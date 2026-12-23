@@ -78,7 +78,7 @@ async function apply(state, change) {
 
 function press(state, event) {
     const tile = event.target.closest("[data-card-id]");
-    if (state.drag || !tile || event.button !== 0 || event.target.closest("[data-arrange-action]")) return;
+    if (state.drag || !tile || event.button !== 0 || event.target.closest("[data-arrange-action], [data-arrange-width]")) return;
     // A finger drags by the grip (or a hidden card's name) only; anywhere else it scrolls the page.
     if (event.pointerType === "touch" && !event.target.closest("[data-arrange-grip]")) return;
     const box = tile.getBoundingClientRect();
