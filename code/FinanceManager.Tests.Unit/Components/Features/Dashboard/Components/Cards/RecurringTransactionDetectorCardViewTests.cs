@@ -72,7 +72,7 @@ public sealed class RecurringTransactionDetectorCardViewTests
         cloudbox.Currency = "USD";
         cloudbox.PreviousAmount = 9m;
 
-        var cut = Render(context, Item("Netflix", 67m, new(2026, 6, 28)), cloudbox);
+        var cut = Render(context, Item("Streambox", 67m, new(2026, 6, 28)), cloudbox);
 
         Assert.Equal("67.00 PLN", Text(cut.Find(".fm-subtotal-amount")));
         Assert.Equal("Without payments in USD: no exchange rate", Text(cut.Find("[data-testid=subscriptions-total-left-out]")));

@@ -2,7 +2,7 @@ namespace FinanceManager.Application.Labels.RecurringTransactions;
 
 /// <summary>
 /// What <see cref="Domain.Labels.Entities.RecurringSubscription.MerchantKey"/> holds: the normalised merchant and, after
-/// <c>@</c>, the currency of the payments (<c>netflix@USD</c>). A normalised merchant has only letters and digits, so
+/// <c>@</c>, the currency of the payments (<c>streambox@USD</c>). A normalised merchant has only letters and digits, so
 /// the two never mix. Keys saved before the currency was recorded have none.
 /// </summary>
 internal sealed record SubscriptionKey(string Merchant, string? Currency)
