@@ -251,7 +251,8 @@ public class AiProvidersEditorTests
         _api.Change("GitHub", dto => dto with { Models = [new(1, "hub-one", false), new(2, "Hub-One", true)] });
         _api.Fails = request => request == "PUT GitHub/models/2";
 
-        Assert.NotNull(await Editor.TurnModelOn(_hub).Saved);
+        // The other one was on already, so everything is stored as wanted.
+        Assert.Null(await Editor.TurnModelOn(_hub).Saved);
 
         Assert.False(Board.IsModelOff(_hub));
     }
@@ -287,6 +288,59 @@ public class AiProvidersEditorTests
         Assert.Null(await Editor.Move(_hub, 0)!.Saved);
 
         AssertSavedOrder(_hub, _local);
+    }
+
+    [Fact]
+    public async Task Undo_OfARefusedChange_ChangesNothing()
+    {
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+        _api.Fails = _ => _api.Requests.Count == 1;
+
+        var removal = Editor.RemoveFromOrder(_alpha)!;
+        var add = Editor.AddToOrder(_alpha);
+        var undo = add.Undo!()!;
+        gate.SetResult();
+
+        Assert.NotNull(await removal.Saved);
+        Assert.Equal("vendor/alpha is already in the order.", await add.Saved);
+        Assert.Null(await undo.Saved);
+        Assert.Equal([_saveOrder], _api.Requests);
+        AssertSavedOrder(_local, _alpha, _hub);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Removal_OfTheOnlySavedModel_IsRefused(bool fromProvider)
+    {
+        _api.Order = [_hub.Id];
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+        _api.Fails = _ => _api.Requests.Count == 1;
+
+        var add = Editor.AddToOrder(_alpha);
+        var removal = (fromProvider ? Editor.RemoveFromProvider(_hub) : Editor.RemoveFromOrder(_hub))!;
+        gate.SetResult();
+
+        Assert.NotNull(await add.Saved);
+        Assert.Equal("Not saved. The only model in the order has to stay.", await removal.Saved);
+        Assert.Equal([_saveOrder], _api.Requests);
+        AssertSavedOrder(_hub);
+    }
+
+    [Fact]
+    public async Task LostAnswer_ToAChangeThatWasSaved_IsNoFailure()
+    {
+        _api.LosesAnswer = _ => true;
+        var openRouter = Board.FindProvider("OpenRouter")!;
+
+        Assert.Null(await Editor.Move(_hub, 0)!.Saved);
+        Assert.Null(await Editor.AddModel(new("Ollama", "tiny:1b")).Saved);
+        // Nobody can see whether a new key arrived.
+        Assert.NotNull(await Editor.SaveSettings(openRouter, new(openRouter.BaseUrl, "invented-key", 180)).Saved);
+
+        AssertSavedOrder(_hub, _local, _alpha);
     }
 
     [Fact]

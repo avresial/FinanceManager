@@ -26,20 +26,20 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         var from = board.PlaceOf(key);
         if (from < 0 || Math.Clamp(place, 0, board.Order.Count - 1) == from) return null;
 
-        var saved = MoveTo(place);
+        var change = Change("", MoveTo(place), MoveTo(from));
         var message = board.NumberOf(key) is int number ? $"{key.Model} moved to place {number}." : $"{key.Model} moved.";
-        return new(message, saved, () => new(null, MoveTo(from)));
+        return change with { Message = message };
 
-        Task<string?> MoveTo(int target) => Save(new(
+        AiOperation MoveTo(int target) => new(
             state => state with { Order = AiProvidersBoard.Move(state.Order, key, target) }, _ => _orderRestored)
-        { IsMove = true });
+        { IsMove = true };
     }
 
     /// <summary>Puts a model at the end of the order. One that is switched off is turned on, or it would be skipped.</summary>
     public AiChange AddToOrder(AiModelKey key, bool showsAtOnce = true)
     {
         var wasOff = board.IsModelOff(key);
-        var saved = Save(new(
+        return Change($"{key.Model} added to the order.", new(
             state => state.WithEnabled(key, true).InOrder(key),
             state => wasOff && !state.IsOff(key) ? $"{key.Model} is on now, but it was not added to the order. Try again."
                 : showsAtOnce ? _orderRestored : "Not saved. The order has not changed. Try again.")
@@ -48,10 +48,9 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
             Refuse = state => state.Order.Contains(key) ? $"{key.Model} is already in the order."
                 : !state.Has(key) ? $"{board.DisplayNameOf(key)} no longer has {key.Model}."
                 : null,
-        });
-        return new($"{key.Model} added to the order.", saved, () => new(null, Save(new(
+        }, new(
             state => (wasOff ? state.WithEnabled(key, false) : state).OutOfOrder(key),
-            state => state.Order.Contains(key) ? _orderRestored : $"{key.Model} left the order, but it is still on."))));
+            state => state.Order.Contains(key) ? _orderRestored : $"{key.Model} left the order, but it is still on."));
     }
 
     /// <summary>Takes a model out of the order. Its provider keeps it. Null for the only model.</summary>
@@ -61,9 +60,9 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         if (place < 0 || board.IsOnlyModelInOrder(key)) return null;
 
         // A model from the app settings is stored with its provider first, or it would be gone.
-        var saved = Save(new(state => state.WithModel(key, true).OutOfOrder(key), _ => _orderRestored));
-        return new($"{key.Model} removed from the order.", saved,
-            () => new(null, Save(new(state => state.InOrder(key, place), _ => _orderRestored))));
+        return Change($"{key.Model} removed from the order.",
+            new(state => state.WithModel(key, true).OutOfOrder(key), _ => _orderRestored) { Refuse = state => RefuseOnly(state, key) },
+            new(state => state.InOrder(key, place), _ => _orderRestored));
     }
 
     /// <summary>Removes a model from its provider and from the order. Null for the only model in the order.</summary>
@@ -76,11 +75,11 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         var wasStored = board.State.Has(key);
         var wasOff = board.IsModelOff(key);
         var position = board.State.Find(key.Provider)?.Models.ToList().FindIndex(model => AiProvidersState.Is(model, key)) ?? -1;
-        var saved = Save(new(
+        return Change($"{key.Model} removed from {provider}{(place >= 0 ? " and from the order" : null)}.", new(
             state => state.OutOfOrder(key).WithoutModel(key),
             state => place < 0 || state.Order.Contains(key) ? _nothingChanged
-                : $"{key.Model} left the order, but it is still with {provider}. Try to remove it again."));
-        return new($"{key.Model} removed from {provider}{(place >= 0 ? " and from the order" : null)}.", saved, () => new(null, Save(new(
+                : $"{key.Model} left the order, but it is still with {provider}. Try to remove it again.")
+        { Refuse = state => RefuseOnly(state, key) }, new(
             state =>
             {
                 if (wasStored) state = state.WithModel(key, !wasOff, position);
@@ -88,7 +87,7 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
             },
             state => wasStored && !state.Has(key) ? $"Not saved. {key.Model} is still removed. Try again."
                 : place >= 0 && !state.Order.Contains(key) ? $"{key.Model} is back with {provider}, but not in the order. Add it to the order again."
-                : $"{key.Model} is back, but it is on now."))));
+                : $"{key.Model} is back, but it is on now."));
     }
 
     /// <summary>Stores a new model with its provider; it is not in the order yet.</summary>
@@ -99,17 +98,19 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
     /// <summary>Turns on a model that is in the order but switched off.</summary>
     public AiChange TurnModelOn(AiModelKey key)
     {
-        return new($"{key.Model} is on.", Turn(true), () => new(null, Turn(false)));
+        return Change($"{key.Model} is on.", Turn(true), Turn(false));
 
-        Task<string?> Turn(bool isEnabled) => Save(new(state => state.WithEnabled(key, isEnabled), _ => _nothingChanged));
+        AiOperation Turn(bool isEnabled) => new(state => state.WithEnabled(key, isEnabled), _ => _nothingChanged);
     }
 
-    public AiChange SetProviderEnabled(AiProviderEntry provider, bool isEnabled) => new(
-        $"{provider.DisplayName} is {(isEnabled ? "on" : "off")}.",
-        Save(new(
-            state => state.With(provider.Name, dto => dto with { IsEnabled = isEnabled }),
-            _ => $"Not saved. {provider.DisplayName} is still {(isEnabled ? "off" : "on")}. Try again.")),
-        () => Silent(SetProviderEnabled(provider, !isEnabled)));
+    public AiChange SetProviderEnabled(AiProviderEntry provider, bool isEnabled)
+    {
+        return Change($"{provider.DisplayName} is {(isEnabled ? "on" : "off")}.", Turn(isEnabled), Turn(!isEnabled));
+
+        AiOperation Turn(bool isOn) => new(
+            state => state.With(provider.Name, dto => dto with { IsEnabled = isOn }),
+            _ => $"Not saved. {provider.DisplayName} is still {(isOn ? "off" : "on")}. Try again.");
+    }
 
     public AiChange SaveSettings(AiProviderEntry provider, AiProviderSettingsInput input)
     {
@@ -127,6 +128,13 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
             state => state.With(provider.Name, dto => dto with { BaseUrl = url, RequestTimeoutSeconds = seconds }), _ => problem);
     }
 
+    // The API refuses an empty order.
+    private static string? RefuseOnly(AiProvidersState state, AiModelKey key) =>
+        state.Order.Count == 1 && state.Order[0] == key ? "Not saved. The only model in the order has to stay." : null;
+
+    private AiChange Change(string message, AiOperation operation, AiOperation inverse) =>
+        new(message, Save(operation), () => new(null, Save(inverse with { Undoes = operation })));
+
     // Undoing needs no message: the page shows the old state again.
     private static AiChange? Silent(AiChange? change) => change is null ? null : change with { Message = null };
 
@@ -139,7 +147,10 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         return save;
     }
 
-    private void Show() => board.State = _pending.Where(operation => operation.ShowsAtOnce).Aggregate(_saved, (state, next) => next.Apply(state));
+    private void Show() => board.State = ApplyTo(_saved, _pending.Where(operation => operation.ShowsAtOnce));
+
+    private static AiProvidersState ApplyTo(AiProvidersState saved, IEnumerable<AiOperation> operations) =>
+        operations.Where(operation => operation.Undoes is not { HasFailed: true }).Aggregate(saved, (state, next) => next.Apply(state));
 
     private async Task<string?> SaveAfterAsync(Task previous, AiOperation operation)
     {
@@ -151,13 +162,14 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         if (_mustReload) await ReloadAsync();
         var problem = operation.Refuse?.Invoke(_saved);
         // Nothing is sent while it is unknown what is stored.
-        if (problem is null && (_mustReload || !await TrySendAsync(_pending[..count].Aggregate(_saved, (state, next) => next.Apply(state)), operation.NewApiKey)))
+        if (problem is null && (_mustReload || !await TrySendAsync(ApplyTo(_saved, _pending[..count]), operation.NewApiKey)))
         {
             // Another move arrived meanwhile. It tries again, and tells whether that worked.
             if (IsFollowedByMove()) return null;
             problem = operation.Explain(_saved);
         }
 
+        foreach (var done in _pending[..count]) done.HasFailed = problem is not null;
         _pending.RemoveRange(0, count);
         Show();
         return problem;
@@ -209,11 +221,18 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         }
         catch (Exception)
         {
-            // Part of it may have been saved, or all of it when only the answer got lost.
+            // Part of it may have been saved, or all of it when only the answer got lost. A new key cannot be checked.
             await ReloadAsync();
-            return false;
+            return !_mustReload && newApiKey is null && IsSame(_saved, target);
         }
     }
+
+    // Ids and the position of a model do not count: the server decides them.
+    private static bool IsSame(AiProvidersState saved, AiProvidersState target) =>
+        saved.Order.SequenceEqual(target.Order)
+        && saved.Providers.All(dto => target.Find(dto.ProviderName) is AiProviderDto wanted && wanted with { Models = dto.Models } == dto)
+        && ModelsOf(saved).Select(stored => (stored.Key, stored.Model.IsEnabled)).ToHashSet()
+            .SetEquals(ModelsOf(target).Select(wanted => (wanted.Key, wanted.Model.IsEnabled)));
 
     private async Task ReloadAsync()
     {

@@ -15,6 +15,11 @@ public sealed record AiOperation(Func<AiProvidersState, AiProvidersState> Apply,
     /// <summary>Returns why it is no longer possible when its turn comes, or null.</summary>
     public Func<AiProvidersState, string?>? Refuse { get; init; }
 
+    /// <summary>The change this one undoes. If that one was not saved, there is nothing to undo.</summary>
+    public AiOperation? Undoes { get; init; }
+
+    public bool HasFailed { get; set; }
+
     /// <summary>A provider's new key. The page only knows whether there is one, so the state cannot carry it.</summary>
     public (string Provider, string Value)? NewApiKey { get; init; }
 }
