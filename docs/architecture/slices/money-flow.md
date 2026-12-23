@@ -96,6 +96,7 @@ The forecast converts its balances with the same code as net worth ([HeldBalance
 flowchart LR
     C["Cash entries of the last 25 months<br/>with their currency"] --> G["Detect series<br/>separately per currency"]
     G --> P["Join a new price<br/>to the series it continues"]
+    H["One more year and 5 days"] -.->|"only to keep a yearly series<br/>that changed its price"| P
     P --> S["Match stored subscriptions<br/>(id, muted, cancelled, flagged)"]
     S -->|"no currency asked"| A["Original amounts<br/>(price alerts)"]
     S -->|"currencyId"| R{"Rate known?"}
@@ -127,9 +128,20 @@ The joined series keeps the stored row, id and choices of the old price, and the
 - a row already saved at the current price, from before this rule existed, keeps the series with its own id and choices; rows at older prices stay as they are;
 - the exception is a row made at that price while the series has had fewer charges there than a new subscription needs. It belongs to another plan that ended, so the older row follows the change. The unique index allows one row per merchant, amount and currency, so the other row moves by 0.01.
 
-Two cases stay unsolved: once the new price has enough charges, an ended plan's row and one from before this rule look the same, and the row at the current price keeps the series; and a yearly subscription with two charges at the old price and one at the new disappears when the oldest charge leaves the 25-month history, until the next charge.
+One case stays unsolved: once the new price has enough charges, an ended plan's row and one from before this rule look the same, and the row at the current price keeps the series.
 
 If a joined charge turns out to be a one-off, because the old price is charged again, the series finds its row by the id made from its original price.
+
+### A yearly price change and older history
+
+Every series is judged on 25 months, which hold two yearly charges. A price change needs two charges at the old price and one at the new, so a yearly one would be lost a month after it was found. [RecurringYearlyHistory.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringYearlyHistory.cs) therefore loads one more year and the five days of schedule tolerance (about 37 months), analyses the 25 months exactly as before, and looks at the older charges only for merchants with charges three years in a row. A series from that second look is added only when all of this holds:
+
+- it is a yearly expense that changed its price, and the 25 months hold fewer than two charges at the old price;
+- the 25 months before the first charge at the new price already showed the change, so older history keeps a series but never finds one;
+- its last two charges are in the current 25 months, so an overdue one ends when a yearly subscription without a price change does;
+- none of its charges belongs to another series. The one exception is a yearly series at the new price that is part of it, which it replaces, so a stored row that still has the old price is found.
+
+Income and all other series never see the older charges.
 
 ## Rules that must hold
 
@@ -139,7 +151,7 @@ If a joined charge turns out to be a one-off, because the old price is charged a
 | M2 | Classifications come from the shared label catalog; entries carry label ids only | [SavingsRateService.cs](../../../code/FinanceManager.Application/MoneyFlow/SavingsRate/SavingsRateService.cs) |
 | M3 | Savings rate: no rate without salary; negative savings stay negative | savings-rate service |
 | M4 | Reads include entries through the UTC as-of instant; daily chart dates are bucket labels | [CurrencyBalanceService.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/CurrencyBalanceService.cs) |
-| M5 | Both read the owner's pooled cash regardless of former accounts: the forecast seeds from the full balance, recurring detection reads non-zero entries from the last 25 months | [CashFlowForecastService.cs](../../../code/FinanceManager.Application/MoneyFlow/CashFlowForecast/CashFlowForecastService.cs) |
+| M5 | Both read the owner's pooled cash regardless of former accounts: the forecast seeds from the full balance, recurring detection judges non-zero entries of the last 25 months, and older ones, up to about 37 months, only for yearly price changes | [CashFlowForecastService.cs](../../../code/FinanceManager.Application/MoneyFlow/CashFlowForecast/CashFlowForecastService.cs) |
 | M6 | Plan levels cap only the entry count (cash, bond and trades) | `UserPlanVerifier` |
 | M7 | Inflow, outflow and net cash flow convert every cash and bond flow at its posting-date rate into the requested currency, so a same-currency purchase funded from cash nets to zero | [MoneyFlowConversion.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs) |
 | M8 | Subscription totals add amounts in the preferred currency only, and an exchange rate alone is never a price change | [SubscriptionMonth.cs](../../../code/FinanceManager.Components/Features/Labels/Models/SubscriptionMonth.cs), [RecurringTransactionResult.cs](../../../code/FinanceManager.Domain/Labels/Entities/RecurringTransactionResult.cs) |
@@ -180,4 +192,4 @@ If a joined charge turns out to be a one-off, because the old price is charged a
 
 ## Detailed rules
 
-The money-flow services read the owner's cash through `ICashTransactionReader` instead of accounts: `GetLabelTotals` (one grouped SQL sum per label, for the labels value card), `GetLabeledEntries` (entries with their label ids, optionally filtered to outflows or one label, with an explicit `endInclusive` so no tick arithmetic is needed on PostgreSQL) and `GetRecurringCandidates` (non-zero entries with description, contractor, currency code and entry id). Savings rate, expense distribution and essential spending resolve classifications from the shared label catalog; the investment rate and the paycheck estimator's salary average select entries by the `Salary` label only (the investment rate takes its investment side from trades). Entries carry label ids only. Recurring-payment detection reads its candidates (non-zero entries from 25 months before the as-of date) once per call, and the cash-flow forecast seeds its balance by walking the whole pooled cash ledger with `OwnerLedgerWalk`; neither is limited to a former account. `RecurringTransactionEntryReference` carries only the entry id; the browser client does not load these entries. `UserPlanVerifier` limits only the entry count (cash, bond and trades, each counted by the owner key in grouped SQL); plan levels no longer cap accounts, and the account endpoints have no cap. The administration total tracked money values each user's pooled cash and bond positions plus their pooled investments; the accounts-count metric is gone.
+The money-flow services read the owner's cash through `ICashTransactionReader` instead of accounts: `GetLabelTotals` (one grouped SQL sum per label, for the labels value card), `GetLabeledEntries` (entries with their label ids, optionally filtered to outflows or one label, with an explicit `endInclusive` so no tick arithmetic is needed on PostgreSQL) and `GetRecurringCandidates` (non-zero entries with description, contractor, currency code and entry id). Savings rate, expense distribution and essential spending resolve classifications from the shared label catalog; the investment rate and the paycheck estimator's salary average select entries by the `Salary` label only (the investment rate takes its investment side from trades). Entries carry label ids only. Recurring-payment detection reads its candidates (non-zero entries from about 37 months before the as-of date) once per call, and the cash-flow forecast seeds its balance by walking the whole pooled cash ledger with `OwnerLedgerWalk`; neither is limited to a former account. `RecurringTransactionEntryReference` carries only the entry id; the browser client does not load these entries. `UserPlanVerifier` limits only the entry count (cash, bond and trades, each counted by the owner key in grouped SQL); plan levels no longer cap accounts, and the account endpoints have no cap. The administration total tracked money values each user's pooled cash and bond positions plus their pooled investments; the accounts-count metric is gone.

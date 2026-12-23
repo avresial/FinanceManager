@@ -128,10 +128,14 @@ public class RecurringTransactionDetectorService(
             Guid[] IdsFor(decimal amount) =>
                 [CreatePatternId(userId, pattern.MerchantKey, amount), CreatePatternId(userId, pattern.MerchantKey, amount, result.Currency)];
 
+            // A series known only from older history must not take a row without an amount from another one, nor make it unclear.
+            List<RecurringPattern> SeriesToChooseFrom() =>
+                allSeries.Value.Where(x => pattern.UsesOlderHistory || !x.UsesOlderHistory).ToList();
+
             var match = ((pattern.PreviousReferenceAmounts.Count > 0
                     ? SavedSubscription.FindForChangedPrice(pattern, available, others, IdsFor)
                     : null)
-                ?? SavedSubscription.FindFor(pattern, available, () => allSeries.Value)
+                ?? SavedSubscription.FindFor(pattern, available, SeriesToChooseFrom)
                 ?? SavedSubscription.FindByOriginalId(pattern, available, others, IdsFor))?.Row;
             if (match is not null)
             {
@@ -199,9 +203,10 @@ public class RecurringTransactionDetectorService(
         CancellationToken cancellationToken = default) =>
         subscriptionRepository.Update(userId, patternId, command, cancellationToken);
 
-    // One read serves both the expense and the income pass; the recurrence analysis itself lives in RecurringPatternDetector.
+    // One read serves both the expense and the income pass; the recurrence analysis itself lives in RecurringPatternDetector,
+    // and RecurringYearlyHistory decides which series the charges older than 25 months are used for.
     private Task<IReadOnlyList<RecurringCashCandidate>> LoadCandidates(int userId, DateTime today, CancellationToken cancellationToken) =>
-        cashTransactionReader.GetRecurringCandidates(userId, today.AddMonths(-25), today.AddDays(1), cancellationToken);
+        cashTransactionReader.GetRecurringCandidates(userId, RecurringYearlyHistory.LoadFrom(today), today.AddDays(1), cancellationToken);
 
     // Payments in different currencies are never one series, however similar their merchants and amounts are.
     private static List<RecurringPattern> DetectPerCurrency(DateTime today, IReadOnlyList<RecurringCashCandidate> candidates, bool isIncome) =>
@@ -234,7 +239,7 @@ public class RecurringTransactionDetectorService(
             });
         }
 
-        return RecurringPatternDetector.DetectCandidates(rawEntries, today, isIncome, currency);
+        return RecurringYearlyHistory.DetectCandidates(rawEntries, today, isIncome, currency);
     }
 
     // Merchant, amount and currency are unique per user. When a series reaches the amount of a row that is not its own, that row
