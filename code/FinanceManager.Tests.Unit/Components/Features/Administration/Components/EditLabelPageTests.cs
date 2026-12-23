@@ -37,6 +37,24 @@ public class EditLabelPageTests
         Assert.Equal("Salary", page.Find("h4").TextContent);
     }
 
+    [Fact]
+    public async Task UpdateName_Saved_ShowsTheNameWithoutSurroundingSpaces()
+    {
+        using var handler = new Handler(HttpStatusCode.OK);
+        await using var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddMudServices();
+        context.Services.AddSingleton(new FinancialLabelHttpClient(new HttpClient(handler) { BaseAddress = new("http://localhost/") }));
+        context.Render<MudPopoverProvider>();
+        var page = context.Render<EditLabelPage>(parameters => parameters.Add(x => x.LabelId, 5));
+        page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("input")));
+
+        await page.Find("input").ChangeAsync(new() { Value = " SALARY " });
+        await page.FindAll("button").Single(x => x.TextContent.Trim() == "Update name").ClickAsync(new MouseEventArgs());
+
+        page.WaitForAssertion(() => Assert.Equal("SALARY", page.Find("h4").TextContent));
+    }
+
     private sealed class Handler(HttpStatusCode updateStatus) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

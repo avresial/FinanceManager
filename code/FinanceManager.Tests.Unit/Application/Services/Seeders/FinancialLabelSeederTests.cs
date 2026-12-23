@@ -94,6 +94,16 @@ public class FinancialLabelSeederTests
     }
 
     [Fact]
+    public async Task Seed_NoMatchLabelInAnotherLetterCase_AddsNoDuplicate()
+    {
+        _existingLabels.Single(l => l.Name == WellKnownFinancialLabels.NoMatch).Name = "NO MATCHING LABEL";
+
+        await _seeder.Seed(TestContext.Current.CancellationToken);
+
+        _labelsRepository.Verify(r => r.Add(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task Seed_DoesNotOverwriteLabelsThatAlreadyHaveASpendingNecessityClassification()
     {
         // An admin has already classified Rent as a Want; the seeder must leave that choice untouched.

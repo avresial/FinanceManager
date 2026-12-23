@@ -9,5 +9,5 @@ public static class WellKnownFinancialLabels
     // Income of the savings rate and the investment rate, which find it by name, so it cannot be renamed or deleted.
     public const string Salary = "Salary";
 
-    public static bool IsSalary(string name) => name.Equals(Salary, StringComparison.OrdinalIgnoreCase);
+    public static bool IsSalary(string name) => FinancialLabelNames.Comparer.Equals(name, Salary);
 }

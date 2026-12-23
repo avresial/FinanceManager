@@ -209,16 +209,14 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
         Assert.Equal([storedName], await LabelNames());
     }
 
-    [Theory]
-    [InlineData("Income")]
-    [InlineData("Salary ")]
-    public async Task UpdateName_SalaryLabelToAnotherName_IsRefusedWithReason(string newName)
+    [Fact]
+    public async Task UpdateName_SalaryLabelToAnotherName_IsRefusedWithReason()
     {
         var id = await AddLabel("Salary");
         Authorize("Admin", 1, UserRole.Admin);
 
         using var response = await Client.PostAsync(
-            $"api/FinancialLabel/update-name?id={id}&name={Uri.EscapeDataString(newName)}", null, TestContext.Current.CancellationToken);
+            $"api/FinancialLabel/update-name?id={id}&name=Income", null, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains("cannot be renamed", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
@@ -226,31 +224,61 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
     }
 
     [Theory]
-    [InlineData("Salary")]
-    [InlineData("SALARY")]
-    public async Task UpdateName_SalaryLabelKeepingItsName_IsAllowed(string newName)
+    [InlineData("Salary", "Salary", "Salary")]
+    [InlineData("Salary", " SALARY ", "SALARY")]
+    [InlineData("Groceries", "groceries", "groceries")]
+    [InlineData("Groceries ", "Groceries", "Groceries")]
+    public async Task UpdateName_KeepingItsOwnName_IsAllowed(string storedName, string newName, string expected)
     {
-        var id = await AddLabel("Salary");
+        var id = await AddLabel(storedName);
         Authorize("Admin", 1, UserRole.Admin);
 
         Assert.True(await new FinancialLabelHttpClient(Client).UpdateName(id, newName, TestContext.Current.CancellationToken));
-        Assert.Equal([newName], await LabelNames());
+        Assert.Equal([expected], await LabelNames());
     }
 
-    [Fact]
-    public async Task SecondSalaryLabel_IsRefusedByRenameAndAdd()
+    [Theory]
+    [InlineData("Salary", "salary")]
+    [InlineData("Groceries", "Groceries")]
+    [InlineData("Groceries", " gROCERIES ")]
+    [InlineData("Groceries ", "groceries")]
+    public async Task NameOfAnotherLabel_IsRefusedByRenameAndAdd(string storedName, string newName)
     {
-        await AddLabel("Salary");
+        await AddLabel(storedName);
         var otherId = await AddLabel("Bonus");
         Authorize("Admin", 1, UserRole.Admin);
         var client = new FinancialLabelHttpClient(Client);
 
-        var rename = await Assert.ThrowsAsync<InvalidOperationException>(() => client.UpdateName(otherId, "salary", TestContext.Current.CancellationToken));
-        var add = await Assert.ThrowsAsync<InvalidOperationException>(() => client.Add(new AddFinancialLabel("salary"), TestContext.Current.CancellationToken));
+        var rename = await Assert.ThrowsAsync<InvalidOperationException>(() => client.UpdateName(otherId, newName, TestContext.Current.CancellationToken));
+        var add = await Assert.ThrowsAsync<InvalidOperationException>(() => client.Add(new AddFinancialLabel(newName), TestContext.Current.CancellationToken));
 
-        Assert.StartsWith("A \"Salary\" label already exists.", rename.Message);
+        Assert.Equal($"A label named \"{storedName}\" already exists.", rename.Message);
         Assert.Equal(rename.Message, add.Message);
-        Assert.Equal(["Bonus", "Salary"], await LabelNames());
+        Assert.Equal(["Bonus", storedName], await LabelNames());
+    }
+
+    [Fact]
+    public async Task Add_StoresTheNameWithoutSurroundingSpaces()
+    {
+        Authorize("Admin", 1, UserRole.Admin);
+
+        Assert.True(await new FinancialLabelHttpClient(Client).Add(new AddFinancialLabel("  Pet care "), TestContext.Current.CancellationToken));
+        Assert.Equal(["Pet care"], await LabelNames());
+    }
+
+    [Fact]
+    public async Task ExistingDuplicates_CanBeRenamedAndRemoved()
+    {
+        await AddLabel("Groceries");
+        var secondId = await AddLabel("Groceries");
+        var thirdId = await AddLabel("groceries");
+        Authorize("Admin", 1, UserRole.Admin);
+        var client = new FinancialLabelHttpClient(Client);
+
+        Assert.True(await client.UpdateName(secondId, "Pet care", TestContext.Current.CancellationToken));
+        Assert.True(await client.Delete(thirdId, TestContext.Current.CancellationToken));
+
+        Assert.Equal(["Groceries", "Pet care"], await LabelNames());
     }
 
     [Fact]

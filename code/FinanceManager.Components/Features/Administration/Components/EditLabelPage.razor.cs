@@ -89,7 +89,7 @@ public partial class EditLabelPage : ComponentBase
             await _nameForm.Validate();
             if (_nameForm.IsValid)
             {
-                var submittedName = NameField;
+                var submittedName = NameField.Trim();
                 var submittedLabelId = _labelData.Id;
                 var failure = "Failed to change name.";
                 var result = false;
@@ -104,6 +104,8 @@ public partial class EditLabelPage : ComponentBase
 
                 // The page may have navigated to another label while the request ran.
                 if (_labelData is null || _labelData.Id != submittedLabelId) return;
+                _errors.Clear();
+                _info.Clear();
                 if (!result)
                 {
                     _errors.Insert(0, failure);
@@ -111,7 +113,6 @@ public partial class EditLabelPage : ComponentBase
                 }
                 else
                 {
-                    _errors.Clear();
                     _labelData.Name = submittedName;
                     _info.Insert(0, "Name changed successfully.");
                 }

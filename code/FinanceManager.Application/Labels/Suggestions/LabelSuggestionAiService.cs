@@ -34,7 +34,7 @@ internal sealed class LabelSuggestionAiService(
 
         var existingLabels = await financialLabelsRepository.GetLabels(cancellationToken).ToListAsync(cancellationToken);
         var existingNames = string.Join(", ", existingLabels.Select(l => l.Name));
-        var existingNameSet = new HashSet<string>(existingLabels.Select(l => l.Name), StringComparer.OrdinalIgnoreCase);
+        var existingNameSet = new HashSet<string>(existingLabels.Select(l => l.Name), FinancialLabelNames.Comparer);
 
         var csv = AiEntryCsvBuilder.BuildForLabelSuggestion(entries);
         var prompt = await promptProvider.BuildPromptAsync(existingNames, csv, maxSuggestions, cancellationToken);
@@ -71,7 +71,7 @@ internal sealed class LabelSuggestionAiService(
                 var name = item.LabelName?.Trim();
                 if (string.IsNullOrWhiteSpace(name)) continue;
                 if (existingNameSet.Contains(name)) continue;
-                if (result.Any(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))) continue;
+                if (result.Any(s => FinancialLabelNames.Comparer.Equals(s.Name, name))) continue;
 
                 var examples = (item.ExampleDescriptions ?? [])
                     .Where(s => !string.IsNullOrWhiteSpace(s))
