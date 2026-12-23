@@ -103,7 +103,8 @@ public partial class ImportCurrencyEntriesComponent :
     private async Task OnTrackingChangedAsync()
     {
         // The job commits entries while it runs; once it has finished, tell the menu about them (once per job).
-        if (ActiveJobStatus is { IsCompleted: true, Imported: > 0 } status && _publishedJobId != status.JobId)
+        // A failed entry counts too, because an unconfirmed save may have stored it.
+        if (ActiveJobStatus is { IsCompleted: true } status && status.Imported + status.Failed > 0 && _publishedJobId != status.JobId)
         {
             _publishedJobId = status.JobId;
             await PublishCommittedImportAsync();
