@@ -156,7 +156,7 @@ public class RecurringTransactionDetectorService(
         DateTime asOfDate,
         CancellationToken cancellationToken = default)
     {
-        // The same series and states as on the Subscriptions page; only the amounts are read as one currency.
+        // The same series and states as on the Subscriptions page; each amount stays in its own currency.
         var candidates = await LoadCandidates(userId, asOfDate, cancellationToken);
         var expenses = (await MatchSubscriptions(userId, asOfDate, candidates, cancellationToken)).Matched
             .Select(x => x.Pattern.Result)
@@ -170,6 +170,7 @@ public class RecurringTransactionDetectorService(
                 Name = expense.Name,
                 MonthlyAmount = -expense.MonthlyCost,
                 OccurrenceAmount = -expense.LastAmount,
+                Currency = expense.Currency,
                 Cadence = expense.Cadence,
                 NextExpectedDate = expense.NextExpectedChargeDate,
                 PatternId = expense.PatternId,
@@ -181,6 +182,7 @@ public class RecurringTransactionDetectorService(
                 Name = income.Result.Name,
                 MonthlyAmount = income.Result.MonthlyCost,
                 OccurrenceAmount = income.Result.LastAmount,
+                Currency = income.Result.Currency,
                 Cadence = income.Result.Cadence,
                 NextExpectedDate = income.Result.NextExpectedChargeDate,
                 PatternId = CreatePatternId(userId, income.MerchantKey, income.ReferenceAmount)
