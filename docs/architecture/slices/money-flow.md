@@ -90,6 +90,23 @@ flowchart LR
 
 The forecast converts its balances with the same code as net worth ([HeldBalanceAmounts.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/HeldBalanceAmounts.cs), [MoneyFlowConversion.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs)), so its starting balance is the converted cash total of that day. Expected payments use the latest known rate like the Subscriptions page, including its stored-rate fallback and provider time limit ([RecurringAmountConverter.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringAmountConverter.cs)). Amounts are converted first and rounded after. A currency whose balance is left out is left out of the expected payments too.
 
+#### The Cash flow forecast page
+
+```mermaid
+flowchart LR
+    R["Forecast response<br/>or saved snapshot"] --> T["ForecastTimeline<br/>days, answer, months, rows"]
+    T --> P["ForecastPlot<br/>step line, texts that fit"]
+    T & P --> V["ForecastTimelineView<br/>keeps the chosen day"]
+    V --> W["Content from 952px:<br/>one row per PatternId,<br/>a mark per payment day"]
+    V --> N["Narrower:<br/>payments by date under months"]
+```
+
+[ForecastTimeline.cs](../../../code/FinanceManager.Components/Features/MoneyFlow/Models/ForecastTimeline.cs) works out everything the page says, without UI: periods below zero, the lowest days, the income that ends them, months and rows. Balances are the points of the forecast series and are never added up again in the browser. Rows are per `PatternId`, so two payments with one name stay apart; the row shows the first amount, because the service forecasts one amount per pattern. A saved forecast of an earlier day does not call its first day today.
+
+[ForecastPlot.cs](../../../code/FinanceManager.Components/Features/MoneyFlow/Models/ForecastPlot.cs) draws the step line and decides which balances are written on it. It does so once, for the narrowest wide layout ([ForecastPlotLayout.cs](../../../code/FinanceManager.Components/Features/MoneyFlow/Models/ForecastPlotLayout.cs)): what fits there also fits wider, so the browser measures nothing. The styles repeat those sizes in rem; change both together.
+
+Both layouts are in the page and a container query on the content width shows one of them. The day is chosen with one native slider, a click on a day of the chart, or a payment. The page has no JavaScript of its own.
+
 ### Recurring payments and their currency
 
 ```mermaid
@@ -206,7 +223,7 @@ Income and all other series never see the older charges.
 
 - `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `MoneyFlowConversionTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
 - `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
-- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `AddRecurringSubscriptionCurrencyMigrationTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`, `RecurringPriceChangesTests`, `SimilarMerchantsTests`, `SubscriptionPriceChangeTests`, `SubscriptionPriceAlertTests`.
+- `ForecastTimelineTests`, `CashFlowForecastPageTests`, `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `AddRecurringSubscriptionCurrencyMigrationTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`, `RecurringPriceChangesTests`, `SimilarMerchantsTests`, `SubscriptionPriceChangeTests`, `SubscriptionPriceAlertTests`.
 
 ## Detailed rules
 

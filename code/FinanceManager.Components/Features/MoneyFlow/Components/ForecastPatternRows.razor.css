@@ -1,0 +1,204 @@
+/* --names, --stroke and the other colours come from ForecastTimelineView. The markup goes month by month; the grid puts each
+   payment on the row of its pattern. */
+.fm-fcrows {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 2.75rem;
+    grid-auto-rows: minmax(max(28px, 2.125rem), auto);
+}
+
+.fm-fcrows-month, .fm-fcrows ul, .fm-fcrows li {
+    display: contents;
+}
+
+.fm-fcrows-tick {
+    position: absolute;
+    top: 0;
+    left: calc(var(--names) + (100% - var(--names)) * var(--f));
+    width: 1px;
+    height: 8px;
+    background: var(--muted);
+    opacity: .7;
+}
+
+.fm-fcrows h2 {
+    grid-area: 1 / 1;
+    place-self: start;
+    margin: .75rem 0 0 calc(var(--names) + (100% - var(--names)) * var(--f));
+    padding-inline: 6px;
+    color: var(--strong);
+    font-size: .875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    white-space: nowrap;
+}
+
+/* The thin line runs from the amount through the marks. */
+.fm-fcrows-row {
+    display: flex;
+    grid-column: 1;
+    align-items: flex-start;
+    gap: .625rem;
+    padding-block: calc((max(28px, 2.125rem) - 1.125rem - 2px) / 2);
+    border-block: 1px solid transparent;
+    border-radius: 7px;
+    background: linear-gradient(var(--line), var(--line)) no-repeat right calc((max(28px, 2.125rem) - 2px) / 2 - 1px) / calc(100% - var(--names) - 6px) 1px;
+    color: var(--strong);
+    font-size: .875rem;
+    line-height: 1.125rem;
+}
+
+.fm-fcrows-row--chosen {
+    background-color: var(--fm-tx-accent-tint);
+}
+
+.fm-fcrows-row i {
+    flex: none;
+    width: 1.125rem;
+    color: var(--muted);
+    font-style: normal;
+    text-align: end;
+}
+
+.fm-fcrows-row span {
+    flex: 1;
+    max-width: calc(var(--names) - 3.375rem - var(--amount));
+    overflow-wrap: anywhere;
+}
+
+.fm-fcrows-row small {
+    color: var(--muted);
+    font-size: .75rem;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.fm-fcrows-row b {
+    flex: none;
+    width: var(--amount);
+    font-weight: 500;
+    text-align: end;
+}
+
+.fm-fcrows-row .fm-fcrows-income {
+    color: var(--income);
+}
+
+.fm-fcrows-mark {
+    position: relative;
+    display: grid;
+    grid-column: 1;
+    place-self: start;
+    place-items: center;
+    width: 24px;
+    height: max(28px, 2.125rem);
+    margin: 0 0 0 calc(var(--names) + (100% - var(--names)) * var(--f) - 12px);
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+    /* Reached with Tab, a mark stops below the app bar. */
+    scroll-margin-top: calc(var(--appbar) + .5rem);
+    -webkit-tap-highlight-color: transparent;
+}
+
+.fm-fcrows-mark i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--mark);
+}
+
+.fm-fcrows-mark--income i {
+    width: 12px;
+    height: 11px;
+    border-radius: 0;
+    background: var(--income);
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.fm-fcrows-mark--chosen i {
+    background: var(--stroke);
+    transform: scale(1.5);
+}
+
+.fm-fcrows-mark--income.fm-fcrows-mark--chosen i {
+    background: var(--income);
+}
+
+.fm-fcrows-mark:focus-visible {
+    outline: 2px solid var(--strong);
+    outline-offset: -2px;
+}
+
+/* The tooltip: only text, and the same is in the accessible name. */
+.fm-fcrows-mark::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 2px);
+    left: 50%;
+    z-index: 1;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: var(--tip);
+    color: #fff;
+    font-size: .75rem;
+    line-height: 1.125rem;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateX(-50%);
+    visibility: hidden;
+}
+
+.fm-fcrows-mark--late::after {
+    right: 0;
+    left: auto;
+    transform: none;
+}
+
+.fm-fcrows-mark:focus-visible::after {
+    visibility: visible;
+}
+
+/* Not on touch screens, where a tap would leave it open; the tap chooses the day, which says the same. */
+@media (hover: hover) {
+    .fm-fcrows-mark:hover {
+        background: var(--mud-palette-action-default-hover);
+    }
+
+    .fm-fcrows-mark:hover::after {
+        visibility: visible;
+    }
+}
+
+/* Taller rows for fingers. */
+@media (pointer: coarse) {
+    .fm-fcrows {
+        --row: max(44px, 2.75rem);
+        grid-auto-rows: minmax(var(--row), auto);
+    }
+
+    .fm-fcrows-row {
+        padding-block: calc((var(--row) - 1.125rem - 2px) / 2);
+        background-position-y: calc((var(--row) - 2px) / 2 - 1px);
+    }
+
+    .fm-fcrows-mark {
+        height: var(--row);
+    }
+
+    .fm-fcrows-mark::before {
+        content: "";
+        position: absolute;
+        inset: 0 -10px;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-fcrows-row, .fm-fcrows-mark {
+        transition: background-color var(--fm-motion-appear) var(--fm-ease);
+    }
+}

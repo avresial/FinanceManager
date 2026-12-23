@@ -34,9 +34,9 @@ Every cash, bond and investment entry in one list grouped by day, with text sear
 ![Transactions page listing cash, bond and investment entries grouped by day](ReadmeElements/Imgs/Transactions.png)
 
 ### Cash flow forecast
-A deterministic 30, 60 or 90-day projection of your cash balance from recurring income, expenses and subscriptions.
+Says whether your cash lasts for the next 30, 60 or 90 days, when it is lowest and which income comes next, from recurring income and payments.
 
-![Cash flow forecast with projected balance chart and expected activity](ReadmeElements/Imgs/CashFlowForecast.png)
+![Cash flow forecast with the answer, a step chart of the balance and one row per recurring payment](ReadmeElements/Imgs/CashFlowForecast.png)
 
 ---
 
@@ -77,7 +77,7 @@ New users start from a welcome page that offers to add a first transaction or im
 ### Money management
 - **Transactions** — all cash, bond and investment entries with search and filters
 - **Subscriptions** — detected recurring charges with monthly and annual cost; flag them for review, mute them or mark them as cancelled
-- **Cash flow forecast** — projected balance and expected activity by month
+- **Cash flow forecast** — whether the balance stays above zero, its lowest days, and when each recurring payment is due
 - **Alerts and watchlists** — notify on balances, category or merchant spending, large transactions and subscription price changes
 - **Automation** — ordered rules that label and normalize new, imported or existing transactions, with a before/after test
 

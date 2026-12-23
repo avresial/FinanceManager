@@ -1,0 +1,36 @@
+@using FinanceManager.Components.Features.MoneyFlow.Models
+@using FinanceManager.Components.Shared.Helpers
+
+@* The payments of a day, as many as there is room for, or the next ones when it has none. *@
+@if (Day.Payments.Count == 0)
+{
+    <i>No payments.@(Next is null ? null : ForecastText.KeepDates($" Next: {Next.Payments[0].Name}, {DateFormatter.FormatDayMonth(Next.Date)}"))</i>
+}
+else
+{
+    var shown = Shown();
+    @foreach (var payment in shown)
+    {
+        @if (payment != shown[0]) {<i>@(", ")</i>}
+        <b>@payment.Name@(" ")<span class="@(payment.IsIncome ? "fm-fcday-income" : null)">@MoneyFormatter.FormatSigned(payment.Amount)</span></b>
+    }
+    @if (shown.Count < Day.Payments.Count) {<i>@($" and {Day.Payments.Count - shown.Count}\u00a0more")</i>}
+}
+
+@code {
+    [Parameter, EditorRequired] public required ForecastDay Day { get; set; }
+    /// <summary>The next day with payments, if there is one.</summary>
+    [Parameter] public ForecastDay? Next { get; set; }
+    /// <summary>How many characters fit. The first payment is shown however long it is.</summary>
+    [Parameter] public int Characters { get; set; }
+
+    private List<ForecastPayment> Shown()
+    {
+        var used = 0;
+        return [.. Day.Payments.TakeWhile((payment, index) =>
+        {
+            used += payment.Name.Length + MoneyFormatter.FormatSigned(payment.Amount).Length + 3;
+            return index == 0 || used <= Characters;
+        })];
+    }
+}

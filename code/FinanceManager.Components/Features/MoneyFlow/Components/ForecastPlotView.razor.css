@@ -1,0 +1,140 @@
+/* --names, --stroke, --muted and the other colours come from ForecastTimelineView. */
+.fm-fcplot {
+    position: relative;
+    height: var(--plot-height);
+    border-bottom: 1px solid var(--axis);
+}
+
+.fm-fcplot--zero {
+    border-bottom-color: var(--line);
+}
+
+.fm-fcplot svg {
+    position: absolute;
+    top: 0;
+    left: var(--names);
+    width: calc(100% - var(--names));
+    height: 100%;
+    overflow: visible;
+}
+
+/* The past fades in from its first day, or from the edge when it starts further left. */
+.fm-fcplot-past {
+    --from: max(0px, calc(var(--names) - (100% - var(--names)) / var(--days) * var(--past-days)));
+    --fade: linear-gradient(90deg, transparent var(--from), #000 calc(var(--from) + var(--past-fade)));
+    position: absolute;
+    inset: -4px 0 0;
+    overflow: hidden;
+    -webkit-mask: var(--fade);
+    mask: var(--fade);
+}
+
+.fm-fcplot-past svg {
+    top: 4px;
+    height: calc(100% - 4px);
+}
+
+.fm-fcplot-line {
+    fill: none;
+    stroke: var(--stroke);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+.fm-fcplot-line--past {
+    stroke: var(--muted);
+}
+
+.fm-fcplot-line--below {
+    stroke: var(--bad);
+}
+
+.fm-fcplot-fill {
+    fill: var(--stroke);
+    opacity: .08;
+}
+
+.fm-fcplot-fill--below {
+    fill: var(--bad);
+    opacity: .16;
+}
+
+.fm-fcplot-past-fill {
+    fill: var(--muted);
+    opacity: .08;
+}
+
+.fm-fcplot-zero {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: var(--muted);
+    opacity: .6;
+}
+
+/* Without payments, the message takes the place of the forecast. */
+.fm-fcplot-zero--past {
+    right: auto;
+    width: var(--names);
+}
+
+.fm-fcplot-zero-label {
+    position: absolute;
+    left: 0;
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: .75rem;
+    line-height: .875rem;
+}
+
+.fm-fcplot-dot {
+    position: absolute;
+    left: calc(var(--names) + (100% - var(--names)) * var(--f));
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--page);
+    border-radius: 50%;
+    background: var(--stroke);
+    transform: translate(-50%, -50%);
+}
+
+.fm-fcplot-dot--negative {
+    background: var(--bad);
+}
+
+.fm-fcplot-dot--low {
+    width: 11px;
+    height: 11px;
+    border-color: var(--stroke);
+    background: var(--page);
+}
+
+.fm-fcplot--below .fm-fcplot-dot--low {
+    border-color: var(--bad);
+}
+
+.fm-fcplot-label {
+    position: absolute;
+    left: calc(var(--names) + (100% - var(--names)) * var(--f) + var(--gap));
+    color: var(--muted);
+    font-size: .8125rem;
+    line-height: 1rem;
+    white-space: nowrap;
+    text-shadow: 0 0 3px var(--page), 0 0 3px var(--page);
+}
+
+.fm-fcplot-label--end {
+    right: calc((100% - var(--names)) * (1 - var(--f)) + var(--gap));
+    left: auto;
+}
+
+.fm-fcplot-label--strong {
+    color: var(--strong);
+    font-weight: 500;
+}
+
+.fm-fcplot-label--negative {
+    color: var(--bad);
+}

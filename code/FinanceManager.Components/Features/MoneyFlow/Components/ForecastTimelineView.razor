@@ -1,0 +1,137 @@
+@using FinanceManager.Components.Features.MoneyFlow.Models
+@using FinanceManager.Components.Features.Transactions.Components
+@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Domain.MoneyFlow.Entities
+
+@* The answer, the chart and the payments, which share one chosen day. Both layouts are rendered and the width of the content
+   picks one (container query), so nothing is measured in the browser. *@
+<div class="fm-fc-page">
+    <div class="fm-fc" aria-busy="@(Timeline is null ? "true" : null)" @onkeydown="OnKeyDown">
+        <section class="fm-fc-say" aria-label="Summary">
+            <div class="fm-fc-lines">
+                @if (Timeline is null)
+                {
+                    <p><span class="fm-fc-bone fm-fc-bone--answer"></span><span class="fm-fc-bone fm-fc-bone--answer fm-fc-narrow"></span></p>
+                }
+                else if (Timeline.Answer is ForecastAnswer answer)
+                {
+                    @* Stays in place, unseen, while a day is chosen: the chart below never moves under the pointer. *@
+                    <p class="@(Chosen is null ? null : "fm-fc-unseen")" data-testid="forecast-answer">
+                        <b class="@(answer.IsBelowZero ? "fm-fc-negative" : null)">@ForecastText.KeepDates(answer.Headline)</b> @ForecastText.KeepDates(answer.Detail)
+                    </p>
+                    @if (Chosen is ForecastDay day)
+                    {
+                        <p class="fm-fc-wide" data-testid="forecast-day-payments"><ForecastDayPayments Day="day" Next="Timeline.PaymentDayAfter(day.Offset)" Characters="_wideCharacters" /></p>
+                        <p class="fm-fc-narrow"><ForecastDayPayments Day="day" Next="Timeline.PaymentDayAfter(day.Offset)" Characters="_narrowCharacters" /></p>
+                    }
+                }
+            </div>
+            <p class="fm-fc-scope">
+                Recurring income and payments only. Everyday spending is not included.
+                @if (Timeline?.SkippedCurrencies is { Count: > 0 } skipped)
+                {
+                    <span data-testid="skipped-currencies">Skipped @string.Join(", ", skipped) · No exchange rate</span>
+                }
+            </p>
+        </section>
+
+        <section class="fm-fc-balance" aria-label="Balance">
+            <div class="fm-fc-now">
+                @if (Timeline is null)
+                {
+                    <p><span class="fm-fc-bone fm-fc-bone--day"></span></p>
+                    <p><span class="fm-fc-bone fm-fc-bone--balance"></span></p>
+                }
+                else
+                {
+                    var shown = Chosen ?? Timeline.Start;
+                    <p>@DayCaption(shown)</p>
+                    <p class="@(shown.Balance < 0m ? "fm-fc-negative" : null)" data-testid="forecast-balance">@MoneyFormatter.FormatNumber(shown.Balance) <small>@Timeline.Currency</small></p>
+                }
+            </div>
+            @if (Timeline is not null && Chosen is not null)
+            {
+                <button type="button" class="fm-fc-back" aria-label="Back to @(Timeline.StartsToday ? "today" : Timeline.StartName)" @onclick="BackToStart" @onkeydown="OnBackKeyDown">@Timeline.StartName</button>
+            }
+        </section>
+
+        <section class="fm-fc-time" aria-label="Forecast by day">
+            @if (Timeline is null)
+            {
+                <div class="fm-fc-loading" aria-hidden="true">
+                    <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="@_loadingPath" /></svg>
+                    <svg class="fm-fc-pulse" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="@_loadingPath" /></svg>
+                </div>
+                <div class="fm-fc-loading-rows" aria-hidden="true">
+                    @foreach (var width in _loadingRows)
+                    {
+                        <div><span class="fm-fc-bone" style="width:@(width)rem"></span><span class="fm-fc-bone"></span></div>
+                    }
+                </div>
+            }
+            else
+            {
+                var hasPayments = Timeline.Payments.Count > 0;
+                @if (Chosen is not null)
+                {
+                    <i class="fm-fc-cursor fm-fc-wide" style="@ForecastPosition.Middle(Chosen.Offset, Timeline.HorizonDays)"></i>
+                }
+                <div class="fm-fc-chart @(_isPointed ? "fm-fc-chart--pointed" : null)">
+                    @if (hasPayments)
+                    {
+                        @* The browser's own slider gives the arrow keys, Home and End, and swipes in screen readers. *@
+                        <input @ref="_slider" type="range" class="fm-fc-slider" min="0" max="@Timeline.HorizonDays" step="1"
+                               aria-label="Forecast day" aria-valuetext="@SpokenDay(Chosen ?? Timeline.Start)"
+                               @bind:get="ChosenOffset" @bind:set="OnSliderInput" @bind:event="oninput"
+                               @onkeydown="OnSliderKeyDown" @onkeyup="() => _ignoreInput = false" @onblur="() => _isPointed = false" />
+                    }
+                    <div class="fm-fc-wide"><ForecastPlotView Timeline="Timeline" Plot="_widePlot!" Chosen="Chosen" /></div>
+                    <div class="fm-fc-narrow">
+                        <ForecastPlotView Timeline="Timeline" Plot="_narrowPlot!" Chosen="Chosen" />
+                        @if (hasPayments)
+                        {
+                            <div class="fm-fc-months" aria-hidden="true">
+                                @foreach (var month in Timeline.Months.Where(HasRoomForName))
+                                {
+                                    <span style="@ForecastPosition.Start(month.First.Offset, Timeline.HorizonDays)">@month.First.Date.ToString("MMM", DateFormatter.Culture)</span>
+                                }
+                            </div>
+                            @if (Chosen is not null)
+                            {
+                                <i class="fm-fc-cursor" style="@ForecastPosition.Middle(Chosen.Offset, Timeline.HorizonDays)"></i>
+                            }
+                        }
+                    </div>
+                    @if (hasPayments)
+                    {
+                        @* One strip per day takes the click, so no pointer position has to be read. A day is 100 units wide because Chromium
+                           rounds the pointer to whole units: with one unit per day, a click could land on the day beside it. *@
+                        <svg class="fm-fc-days" viewBox="0 0 @(Timeline.HorizonDays * 100) 100" preserveAspectRatio="none" aria-hidden="true">
+                            @foreach (var day in Timeline.Days)
+                            {
+                                <rect @key="day.Offset" x="@((day.Offset - 1) * 100)" width="100" height="100" @onclick="() => ChooseOnChartAsync(day)" />
+                            }
+                        </svg>
+                    }
+                </div>
+                @if (hasPayments)
+                {
+                    <div class="fm-fc-wide"><ForecastPatternRows Timeline="Timeline" Chosen="Chosen" OnChoose="payment => ChoosePayment(payment)" /></div>
+                    <div class="fm-fc-narrow"><ForecastPaymentList Timeline="Timeline" Chosen="Chosen" OnChoose="payment => ChoosePayment(payment)" /></div>
+                }
+                else
+                {
+                    <div class="fm-fc-empty">
+                        <TransactionsState Icon="@Icons.Material.Outlined.EventRepeat" data-testid="forecast-empty"
+                                           Title="@($"No recurring income or payments {(Timeline.StartsToday ? $"in the next {Timeline.HorizonDays} days" : $"until {DateFormatter.FormatDayMonth(Timeline.Days[^1].Date)}")}")"
+                                           Text="@(Timeline.HorizonDays < CashFlowForecastHorizons.All.Max()
+                                                     ? "Choose a longer period to look further ahead."
+                                                     : "A payment appears here once it repeats on a regular schedule, such as every month.")" />
+                    </div>
+                }
+            }
+        </section>
+
+        <p class="visually-hidden" role="status">@(Timeline is null ? "Loading the forecast" : _announcement)</p>
+    </div>
+</div>

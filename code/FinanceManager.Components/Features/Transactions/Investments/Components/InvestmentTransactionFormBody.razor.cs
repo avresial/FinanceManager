@@ -30,6 +30,12 @@ public partial class InvestmentTransactionFormBody : ComponentBase
     [Parameter] public EventCallback<InvestmentTransactionDto> OnAdded { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
 
+    /// <summary>Raised when a save starts and ends, before <see cref="OnSaved"/>, so the host can hold its dialog open and on this form.</summary>
+    [Parameter] public EventCallback<bool> IsSavingChanged { get; set; }
+
+    /// <summary>Set by a host that keeps the form mounted while another one is shown.</summary>
+    [Parameter] public bool Hidden { get; set; }
+
     [Inject] public required InstrumentSearchHttpClient InstrumentSearch { get; set; }
     [Inject] public required InvestmentTradesHttpClient TradesHttpClient { get; set; }
     [Inject] public required CurrencyHttpClient CurrencyHttpClient { get; set; }
@@ -52,6 +58,8 @@ public partial class InvestmentTransactionFormBody : ComponentBase
     private decimal? _formFee;
     private string? _formNotes;
     private bool _saving;
+    private MudAutocomplete<InvestmentInstrumentOptionDto>? _instrumentField;
+    private bool _wasHidden;
     private bool _initializing;
     private int _priceRequestVersion;
     private bool _isPriceLoading;
@@ -76,6 +84,14 @@ public partial class InvestmentTransactionFormBody : ComponentBase
         {
             _initializing = false;
         }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var justHidden = Hidden && !_wasHidden;
+        _wasHidden = Hidden;
+        // Cancels a search that is still pending: its result list renders outside the form and would open over the form shown instead.
+        if (justHidden && _instrumentField is not null) await _instrumentField.CloseMenuAsync();
     }
 
     private async Task LoadLabelsAsync()
@@ -322,7 +338,7 @@ public partial class InvestmentTransactionFormBody : ComponentBase
         }
 
         if (_saving || !CanSave) return;
-        _saving = true;
+        await SetSavingAsync(true);
         _error = null;
         try
         {
@@ -355,6 +371,7 @@ public partial class InvestmentTransactionFormBody : ComponentBase
                 await OnAdded.InvokeAsync(added);
             }
 
+            await SetSavingAsync(false);
             await OnSaved.InvokeAsync();
         }
         catch (HttpRequestException ex) when (!string.IsNullOrWhiteSpace(ex.Message))
@@ -371,8 +388,15 @@ public partial class InvestmentTransactionFormBody : ComponentBase
         }
         finally
         {
-            _saving = false;
+            await SetSavingAsync(false);
         }
+    }
+
+    private async Task SetSavingAsync(bool saving)
+    {
+        if (_saving == saving) return;
+        _saving = saving;
+        await IsSavingChanged.InvokeAsync(saving);
     }
 
     private string GetDefaultCurrencyCode()
