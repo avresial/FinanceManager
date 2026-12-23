@@ -14,7 +14,7 @@ public partial class Home : ComponentBase
     [Inject] public required ILogger<Home> Logger { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required NavigationManager Navigation { get; set; }
-    [Inject] public required NavMenuStateCacheService NavMenuStateCache { get; set; }
+    [Inject] public required TransactionPresenceCacheService TransactionPresence { get; set; }
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -34,11 +34,11 @@ public partial class Home : ComponentBase
                 return;
             }
 
-            // A cached "has transactions" skips the request: it only goes stale once the user deletes every transaction,
-            // which just leaves the dashboard on screen. Anything else is re-checked, so a first add shows the dashboard.
-            var cached = await NavMenuStateCache.GetCachedSnapshotAsync(loggedUser.UserId);
+            // A cached "has transactions" skips the request: changes in this browser drop it, and one made elsewhere just
+            // leaves the dashboard on screen for up to a day. Anything else is re-checked, so a first add shows the dashboard.
+            var cached = await TransactionPresence.GetCachedSnapshotAsync(loggedUser.UserId);
             var hasTransactions = cached?.HasTransactions == true
-                || (await NavMenuStateCache.RefreshAsync(loggedUser)).HasTransactions;
+                || (await TransactionPresence.RefreshAsync(loggedUser)).HasTransactions;
             _showWelcome = !hasTransactions;
         }
         catch (Exception ex)

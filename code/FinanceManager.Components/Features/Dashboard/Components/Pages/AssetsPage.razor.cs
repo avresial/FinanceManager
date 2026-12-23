@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Dashboard.Models;
+using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
@@ -33,6 +34,7 @@ public partial class AssetsPage : ComponentBase
     private string _displayCurrency = string.Empty;
 
     [Inject] public required ISettingsService Settings { get; set; }
+    [Inject] public required AssetsHttpClient AssetsHttpClient { get; set; }
 
     public DateTime StartDate { get; set; }
     public DateTime EndDate { get; set; } = DateTime.UtcNow;
@@ -58,6 +60,14 @@ public partial class AssetsPage : ComponentBase
         EndDate = End;
 
         base.OnInitialized();
+    }
+
+    // Someone who sold everything still has a history to look at, so only a user without one sees the empty state.
+    private async Task<bool> HasAssetsAsync(int userId)
+    {
+        if (await AssetsHttpClient.HasAssets(userId)) return true;
+        var (start, end) = DateRangeHelper.GetHistoryRange(DateTime.UtcNow);
+        return (await AssetsHttpClient.GetAssetsTimeSeries(userId, await Settings.GetCurrencyAsync(), start, end)).Any(point => point.Value != 0);
     }
 
     public void DateChanged((DateTime Start, DateTime End) changed)

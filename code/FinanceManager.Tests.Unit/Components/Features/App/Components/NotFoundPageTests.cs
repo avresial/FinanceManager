@@ -1,3 +1,4 @@
+using Blazored.LocalStorage;
 using Bunit;
 using Bunit.TestDoubles;
 using FinanceManager.Components.Features.App.Components;
@@ -151,6 +152,7 @@ public class NotFoundPageTests
         context.Services.AddSingleton(Mock.Of<IUserService>());
         context.Services.AddSingleton(Mock.Of<ISettingsService>());
         context.Services.AddSingleton(new PageActivityTracker());
+        context.Services.AddSingleton(Mock.Of<ILocalStorageService>());
         context.ComponentFactories.AddStub<NavMenu>();
 
         var viewport = new Mock<IBrowserViewportService>();

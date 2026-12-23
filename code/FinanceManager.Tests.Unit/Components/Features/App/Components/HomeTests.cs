@@ -19,7 +19,7 @@ public class HomeTests
     [Fact]
     public async Task GuestWithTransactions_OpensTheDashboard()
     {
-        var backend = new NavMenuTestBackend(transactionCount: 1);
+        var backend = new TransactionPresenceTestBackend(transactionCount: 1);
         await using var context = CreateContext(backend, userId: -5);
 
         var cut = context.Render<Home>();
@@ -32,7 +32,7 @@ public class HomeTests
     [Fact]
     public async Task UserWithNoTransactions_OpensTheWelcomePage()
     {
-        await using var context = CreateContext(new NavMenuTestBackend(transactionCount: 0), userId: 3);
+        await using var context = CreateContext(new TransactionPresenceTestBackend(transactionCount: 0), userId: 3);
 
         var cut = context.Render<Home>();
 
@@ -43,8 +43,8 @@ public class HomeTests
     [Fact]
     public async Task CachedHasTransactions_OpensTheDashboardWithoutAnyRequest()
     {
-        var backend = new NavMenuTestBackend(transactionCount: 0);
-        CacheSnapshot(backend, new NavMenuCacheSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = true });
+        var backend = new TransactionPresenceTestBackend(transactionCount: 0);
+        CacheSnapshot(backend, new TransactionPresenceSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = true });
         await using var context = CreateContext(backend, userId: 3);
 
         var cut = context.Render<Home>();
@@ -56,8 +56,8 @@ public class HomeTests
     [Fact]
     public async Task CachedNoTransactions_IsCheckedAgain_SoTheFirstAddShowsTheDashboard()
     {
-        var backend = new NavMenuTestBackend(transactionCount: 1);
-        CacheSnapshot(backend, new NavMenuCacheSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = false });
+        var backend = new TransactionPresenceTestBackend(transactionCount: 1);
+        CacheSnapshot(backend, new TransactionPresenceSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = false });
         await using var context = CreateContext(backend, userId: 3);
 
         var cut = context.Render<Home>();
@@ -69,7 +69,7 @@ public class HomeTests
     [Fact]
     public async Task FailedCheck_ShowsARetryAlertThatReloads()
     {
-        var backend = new NavMenuTestBackend(failTransactions: true);
+        var backend = new TransactionPresenceTestBackend(failTransactions: true);
         await using var context = CreateContext(backend, userId: 3);
 
         var cut = context.Render<Home>();
@@ -84,11 +84,11 @@ public class HomeTests
         cut.WaitForAssertion(() => Assert.Equal(2, backend.TransactionRequests));
     }
 
-    private static void CacheSnapshot(NavMenuTestBackend backend, NavMenuCacheSnapshot snapshot) =>
-        backend.Storage.Setup(x => x.GetItemAsync<NavMenuCacheSnapshot>(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(new ValueTask<NavMenuCacheSnapshot?>(snapshot));
+    private static void CacheSnapshot(TransactionPresenceTestBackend backend, TransactionPresenceSnapshot snapshot) =>
+        backend.Storage.Setup(x => x.GetItemAsync<TransactionPresenceSnapshot>(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<TransactionPresenceSnapshot?>(snapshot));
 
-    private static BunitContext CreateContext(NavMenuTestBackend backend, int userId)
+    private static BunitContext CreateContext(TransactionPresenceTestBackend backend, int userId)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;

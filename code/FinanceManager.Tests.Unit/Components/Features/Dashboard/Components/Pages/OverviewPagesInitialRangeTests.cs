@@ -78,6 +78,11 @@ public class OverviewPagesInitialRangeTests
             Mock.Of<ILoginService>(), NullLogger<DashboardCardVisibilityService>.Instance));
         context.Services.AddSingleton(new AssetsPageCardsRequestCoordinator(new AssetsHttpClient(new HttpClient(returnsHandler ?? new HttpClientHandler()) { BaseAddress = new Uri("http://localhost/") }),
             NullLogger<AssetsPageCardsRequestCoordinator>.Instance));
+        // Its own handler: the empty-state check must not count among the requests of the cards under test.
+        HttpClient PresenceClient() => new(new OverviewPresenceHandler()) { BaseAddress = new Uri("http://localhost/") };
+        context.Services.AddSingleton(new AssetsHttpClient(PresenceClient()));
+        context.Services.AddSingleton(new LiabilitiesHttpClient(PresenceClient()));
+        context.Services.AddSingleton(Mock.Of<ILoginService>());
         context.ComponentFactories.AddStub<InvestmentsValueCardContainer>();
         context.ComponentFactories.AddStub<InvestmentHoldingsCardContainer>();
         context.ComponentFactories.AddStub<DividendPaymentHistory>();

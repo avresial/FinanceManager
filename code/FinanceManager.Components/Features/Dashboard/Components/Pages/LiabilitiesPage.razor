@@ -8,25 +8,34 @@
 
 <MudContainer Class="py-6">
     <PageHeader Title="Liabilities" />
-    <DashboardCardGrid Page="liabilities" Cards="_cards">
-        <Actions>
-            <DashboardDatePicker DateChanged=DateChanged StartingOption="@DateRangeHelper.CustomRangeKey"
-                                 InitialCustomStart="@StartDate" InitialCustomEnd="@EndDate" />
-        </Actions>
-        <CardContent Context="cardId">
-            <RefreshingCardFrame IsRefreshing="@_refreshingCards.Contains(cardId)">
-            @switch (cardId)
-            {
-                case "liabilities-history":
-                    <LiabilitiesTimeSeriesCard StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
-                                               RefreshingChanged="SetHistoryRefreshing" />
-                    break;
-                case "liabilities-distribution":
-                    <LiabilitiesDistributionOverviewCard StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
-                                                         RefreshingChanged="SetDistributionRefreshing" />
-                    break;
-            }
-            </RefreshingCardFrame>
-        </CardContent>
-    </DashboardCardGrid>
+    <OverviewDataGate HasData="HasLiabilitiesAsync">
+        <ChildContent>
+            <DashboardCardGrid Page="liabilities" Cards="_cards">
+                <Actions>
+                    <DashboardDatePicker DateChanged=DateChanged StartingOption="@DateRangeHelper.CustomRangeKey"
+                                         InitialCustomStart="@StartDate" InitialCustomEnd="@EndDate" />
+                </Actions>
+                <CardContent Context="cardId">
+                    <RefreshingCardFrame IsRefreshing="@_refreshingCards.Contains(cardId)">
+                    @switch (cardId)
+                    {
+                        case "liabilities-history":
+                            <LiabilitiesTimeSeriesCard StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
+                                                       RefreshingChanged="SetHistoryRefreshing" />
+                            break;
+                        case "liabilities-distribution":
+                            <LiabilitiesDistributionOverviewCard StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
+                                                                 RefreshingChanged="SetDistributionRefreshing" />
+                            break;
+                    }
+                    </RefreshingCardFrame>
+                </CardContent>
+            </DashboardCardGrid>
+        </ChildContent>
+        <EmptyContent>
+            <EmptyState Icon="@Icons.Material.Filled.CreditCard" Title="No liabilities" TitleHtmlTag="h2"
+                        Description="Money you owe appears here. A currency counts as a liability when its cash balance is below zero, for example after you add a loan or card debt."
+                        ActionLabel="Add transaction" Href="/Transactions?dialog=add-entry&amp;kind=cash" data-testid="liabilities-empty" />
+        </EmptyContent>
+    </OverviewDataGate>
 </MudContainer>

@@ -1,4 +1,5 @@
-﻿@inherits LayoutComponentBase
+@using Blazored.LocalStorage
+@inherits LayoutComponentBase
 @implements IAsyncDisposable
 
 <AuthorizeView>
@@ -6,32 +7,31 @@
         <RedirectToLogin />
     </NotAuthorized>
     <Authorized>
+        @if (_menuOpen is not null)
+        {
         <MudLayout>
-            <MudAppBar Dense Elevation="0">
-                <MudIconButton Icon="@Icons.Material.Filled.Menu" Edge="Edge.Start" OnClick="@DrawerToggle" aria-label="Toggle navigation menu" />
+            <MudAppBar Dense Elevation="0" inert="@_overlayOpen">
+                @if (!_isMobile)
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.Menu" Edge="Edge.Start" OnClick="ToggleMenuAsync"
+                                   aria-label="Toggle navigation menu" aria-expanded="@(DrawerOpen ? "true" : "false")" />
+                }
                 <div class="fm-appbar-title"><SectionOutlet SectionName="page-title" /></div>
                 <MudSpacer />
                 <div class="fm-appbar-actions"><SectionOutlet SectionName="page-actions" /></div>
             </MudAppBar>
 
-            <MudDrawer @bind-Open="_drawerOpen" Variant="@_drawerVariant" Elevation="0">
-                <NavMenu DrawerIsOpen=_drawerOpen />
-                <MudSpacer />
-                @if (_drawerOpen && !string.IsNullOrWhiteSpace(_greeting))
-                {
-                    <MudText Typo="Typo.body2" Class="px-4 py-1" Style="color: var(--mud-palette-text-secondary);">@_greeting</MudText>
-                    <MudText Typo="Typo.caption" Class="px-4 pb-2" Style="color: var(--mud-palette-text-secondary);">Lifetime @_pricingLevel</MudText>
-                }
-                <MudNavMenu aria-label="Account">
-                    <AuthorizeView Roles="Admin" Context="adminContext">
-                        <MudNavLink Icon="@Icons.Material.Filled.AdminPanelSettings" Href="Admin/Dashboard" data-testid="nav-admin">Admin</MudNavLink>
-                    </AuthorizeView>
-                    <MudNavLink Icon="@Icons.Material.Filled.Settings" Href="UserSettings" data-testid="nav-settings">Settings</MudNavLink>
-                    <MudNavLink Icon="@Icons.Material.Filled.Logout" @onclick=LogOut data-testid="nav-logout">Log out</MudNavLink>
-                </MudNavMenu>
+            @* A new drawer per mode, so neither carries the other's open state across the breakpoint. *@
+            <MudDrawer @key="_isMobile" Open="DrawerOpen" OpenChanged="OnDrawerOpenChanged" Elevation="0"
+                       Variant="@(_isMobile ? DrawerVariant.Temporary : DrawerVariant.Mini)" Class="fm-menu-drawer"
+                       role="@(_isMobile ? "dialog" : null)" aria-modal="@(_isMobile ? "true" : null)" aria-label="Menu"
+                       inert="@(_isMobile && !_overlayOpen)" @onkeydown="OnDrawerKeyDown">
+                <NavMenu @ref="_navMenu" DrawerIsOpen="@(_isMobile || DrawerOpen)" />
+                <UserMenu DrawerIsOpen="@(_isMobile || DrawerOpen)" Name="@_displayName" Plan="@(_pricingLevel is PricingLevel level ? $"{level} plan" : string.Empty)"
+                          OnLogOut="LogOut" />
             </MudDrawer>
 
-            <MudMainContent>
+            <MudMainContent Class="fm-main" inert="@_overlayOpen">
                 <ErrorBoundary @ref="_errorBoundary">
                     <ChildContent>
                         @Body
@@ -44,7 +44,13 @@
                 </ErrorBoundary>
                 <PageReadinessSignal />
             </MudMainContent>
+
+            @if (_isMobile)
+            {
+                <BottomNavigation @ref="_bottomNavigation" CurrentPath="@CurrentPath" MenuIsOpen="_overlayOpen" OnMore="OpenOverlay" />
+            }
         </MudLayout>
+        }
     </Authorized>
 </AuthorizeView>
 
@@ -54,24 +60,46 @@
     [Inject] public IUserService UserService { get; set; } = default!;
     [Inject] public IBrowserViewportService BrowserViewportService { get; set; } = default!;
     [Inject] public ISettingsService SettingsService { get; set; } = default!;
+    [Inject] public ILocalStorageService LocalStorage { get; set; } = default!;
+    [Inject] public ILogger<MainLayout> Logger { get; set; } = default!;
 
+    private const string _menuCollapsedKey = "navMenuCollapsed";
     private readonly Guid _viewportSubscriptionId = Guid.NewGuid();
-    private string? _greeting;
-    private PricingLevel _pricingLevel = PricingLevel.Free;
+    private string _displayName = string.Empty;
+    private PricingLevel? _pricingLevel;
     private int? _currentUserId;
-    private bool _drawerOpen = true;
+    // The desktop choice, null until it is read from the browser; the phone overlay has its own state so neither changes the other.
+    private bool? _menuOpen;
+    private bool _overlayOpen;
+    private bool _wasOverlayOpen;
+    private bool _returnFocusToMore;
     private bool _isMobile;
-    private DrawerVariant _drawerVariant = DrawerVariant.Mini;
+    private bool _isSubscribedToViewport;
+    private NavMenu? _navMenu;
+    private BottomNavigation? _bottomNavigation;
+    private IDisposable? _navigationRegistration;
     private ErrorBoundary? _errorBoundary;
+
+    private bool DrawerOpen => _isMobile ? _overlayOpen : _menuOpen == true;
+    private string CurrentPath => Navigation.ToBaseRelativePath(Navigation.Uri);
 
     protected override void OnInitialized()
     {
         Navigation.LocationChanged += OnLocationChanged;
+        // Before the page changes, so the new page's heading is not inert when it receives focus.
+        _navigationRegistration = Navigation.RegisterLocationChangingHandler(_ =>
+        {
+            CloseOverlay(returnFocus: false);
+            return ValueTask.CompletedTask;
+        });
         UserService.OnUserChangeEvent += OnUserChanged;
     }
 
     protected override async Task OnInitializedAsync()
     {
+        _menuOpen = !await ReadMenuCollapsedAsync();
+        StateHasChanged();
+
         var loggedUser = await LoginService.GetLoggedUser();
         if (loggedUser is null) return;
         _currentUserId = loggedUser.UserId;
@@ -83,15 +111,18 @@
         var user = await UserService.GetUser(loggedUser.UserId);
         await currencyWarmup;
 
-        if (user is not null)
-            _pricingLevel = user.PricingLevel;
-        var displayName = user is null ? loggedUser.UserName : UserDisplayName.From(user);
-        _greeting = string.IsNullOrWhiteSpace(displayName) ? null : $"Hello, {displayName}";
+        _pricingLevel = user?.PricingLevel;
+        _displayName = user is null ? loggedUser.UserName : UserDisplayName.From(user);
     }
 
     // The ErrorBoundary latches its error state; recover on navigation so a failure on one page
     // doesn't leave every subsequent page stuck on the fallback message.
-    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _errorBoundary?.Recover();
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _errorBoundary?.Recover();
+        // Marks the new page in the bottom bar and the user button.
+        _ = InvokeAsync(StateHasChanged);
+    }
 
     private void OnUserChanged(User user)
     {
@@ -99,19 +130,34 @@
         _ = InvokeAsync(() =>
         {
             _pricingLevel = user.PricingLevel;
+            _displayName = UserDisplayName.From(user);
             StateHasChanged();
         });
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
-
-        await BrowserViewportService.SubscribeAsync(_viewportSubscriptionId, async args =>
+        if (!_isSubscribedToViewport)
         {
-            ApplyBreakpoint(args.Breakpoint);
-            await InvokeAsync(StateHasChanged);
-        }, fireImmediately: true);
+            _isSubscribedToViewport = true;
+            await BrowserViewportService.SubscribeAsync(_viewportSubscriptionId, async args =>
+            {
+                ApplyBreakpoint(args.Breakpoint);
+                await InvokeAsync(StateHasChanged);
+            }, fireImmediately: true);
+        }
+
+        if (_overlayOpen == _wasOverlayOpen) return;
+        _wasOverlayOpen = _overlayOpen;
+        if (_overlayOpen && _navMenu is not null)
+        {
+            await _navMenu.FocusAsync();
+        }
+        else if (_returnFocusToMore && _bottomNavigation is not null)
+        {
+            _returnFocusToMore = false;
+            await _bottomNavigation.FocusMoreAsync();
+        }
     }
 
     private void ApplyBreakpoint(Breakpoint breakpoint)
@@ -120,11 +166,55 @@
         if (isMobile == _isMobile) return;
 
         _isMobile = isMobile;
-        _drawerVariant = isMobile ? DrawerVariant.Temporary : DrawerVariant.Mini;
-        _drawerOpen = !isMobile;
+        _overlayOpen = false;
     }
 
-    private void DrawerToggle() => _drawerOpen = !_drawerOpen;
+    private async Task ToggleMenuAsync()
+    {
+        _menuOpen = _menuOpen != true;
+        try
+        {
+            await LocalStorage.SetItemAsync(_menuCollapsedKey, _menuOpen == false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The menu state could not be remembered in this browser.");
+        }
+    }
+
+    private async Task<bool> ReadMenuCollapsedAsync()
+    {
+        try
+        {
+            return await LocalStorage.GetItemAsync<bool>(_menuCollapsedKey);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The menu state could not be read from this browser.");
+            return false;
+        }
+    }
+
+    private void OpenOverlay() => _overlayOpen = true;
+
+    private void CloseOverlay(bool returnFocus)
+    {
+        if (!_overlayOpen) return;
+        _overlayOpen = false;
+        _returnFocusToMore = returnFocus;
+        StateHasChanged();
+    }
+
+    // Only the phone overlay closes itself, on a tap beside it; the desktop menu follows its button.
+    private void OnDrawerOpenChanged(bool open)
+    {
+        if (_isMobile && !open) CloseOverlay(returnFocus: true);
+    }
+
+    private void OnDrawerKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape") CloseOverlay(returnFocus: true);
+    }
 
     private async Task LogOut()
     {
@@ -135,6 +225,7 @@
     public async ValueTask DisposeAsync()
     {
         Navigation.LocationChanged -= OnLocationChanged;
+        _navigationRegistration?.Dispose();
         UserService.OnUserChangeEvent -= OnUserChanged;
         await BrowserViewportService.UnsubscribeAsync(_viewportSubscriptionId);
     }

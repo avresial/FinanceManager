@@ -15,6 +15,7 @@
     right: 0;
     bottom: 0;
     width: min(360px, 90vw);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
     background: var(--mud-palette-surface);
     overflow-y: auto;
     /* MudBlazor raises the backdrop above its 1300 when a menu item opens the drawer. */

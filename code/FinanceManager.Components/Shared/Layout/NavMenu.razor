@@ -1,33 +1,42 @@
-﻿@using FinanceManager.Domain.Identity.Entities
-<MudNavMenu Class="pt-2" aria-label="Primary">
-    <MudTooltip Text="@($"Version {ApplicationVersion.Version}")" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">
-        <MudText Typo="Typo.h6" Class="px-4 fm-brand" Color="Color.Primary" aria-label="@($"FinanceManager, version {ApplicationVersion.Version}")"
-                 tabindex="0" data-testid="nav-brand">@(DrawerIsOpen ? "FinanceManager" : "FM")</MudText>
-    </MudTooltip>
-    <MudDivider Class="my-2" />
-    <MudNavLink Icon="@Icons.Material.Filled.Dashboard" Href="" Match="NavLinkMatch.All" data-testid="nav-dashboard">Dashboard</MudNavLink>
+<div @ref="_root" class="fm-nav @(DrawerIsOpen ? null : "fm-nav--collapsed")" tabindex="-1">
+    <MudNavMenu aria-label="Primary">
+        <MudTooltip Text="@($"Version {ApplicationVersion.Version}")" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">
+            <div class="mud-typography mud-typography-h6 mud-primary-text fm-brand" role="img" tabindex="0" data-testid="nav-brand"
+                 aria-label="@($"FinanceManager, version {ApplicationVersion.Version}")">@(DrawerIsOpen ? "FinanceManager" : "FM")</div>
+        </MudTooltip>
 
-    @if (_displayAssetsLink)
-    {
-        <MudNavLink Icon="@Icons.Material.Filled.TrendingUp" Href="Assets" data-testid="nav-assets">Assets</MudNavLink>
-    }
+        @Link(NavDestinations.Dashboard)
 
-    @if (_displayLiabilitiesLink)
-    {
-        <MudNavLink Icon="@Icons.Material.Filled.TrendingDown" Href="Liabilities" data-testid="nav-liabilities">Liabilities</MudNavLink>
-    }
+        @foreach (var (title, items) in NavDestinations.Groups)
+        {
+            <div @key="title" role="group" aria-label="@title">
+                @if (DrawerIsOpen)
+                {
+                    <div class="fm-nav-heading" aria-hidden="true">@title</div>
+                }
+                else
+                {
+                    <MudDivider Class="my-1" />
+                }
+                @foreach (var item in items)
+                {
+                    @Link(item)
+                }
+            </div>
+        }
+    </MudNavMenu>
+</div>
 
-    <MudNavLink Icon="@Icons.Material.Filled.ReceiptLong" Href="Transactions" data-testid="nav-transactions">Transactions</MudNavLink>
-    <MudNavLink Icon="@Icons.Material.Filled.Subscriptions" Href="Subscriptions" data-testid="nav-subscriptions">Subscriptions</MudNavLink>
-    <MudNavLink Icon="@Icons.Material.Filled.Timeline" Href="CashFlowForecast" data-testid="nav-cash-flow-forecast">Cash flow forecast</MudNavLink>
-    <MudNavLink Icon="@Icons.Material.Filled.Notifications" Href="Alerts" data-testid="nav-alerts">Alerts</MudNavLink>
-    <MudNavLink Icon="@Icons.Material.Filled.AutoFixHigh" Href="TransactionRules" data-testid="nav-transaction-rules">Automation</MudNavLink>
+@code {
+    private ElementReference _root;
 
-    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
-    {
-        <MudAlert Severity="Severity.Error" Dense="true" Class="mx-2">
-            @ErrorMessage
-            <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="_isRetrying" OnClick="RetryAsync">Retry</MudButton>
-        </MudAlert>
-    }
-</MudNavMenu>
+    [Parameter] public bool DrawerIsOpen { get; set; }
+
+    public ValueTask FocusAsync() => _root.FocusAsync(preventScroll: true);
+
+    private RenderFragment Link(NavDestination item) =>
+        @<MudTooltip @key="item.TestId" Text="@item.Title" Disabled="DrawerIsOpen" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">
+            <MudNavLink Icon="@item.Icon" Href="@item.Href" Match="@(item.Href.Length == 0 ? NavLinkMatch.All : NavLinkMatch.Prefix)"
+                        data-testid="@item.TestId">@item.Title</MudNavLink>
+        </MudTooltip>;
+}

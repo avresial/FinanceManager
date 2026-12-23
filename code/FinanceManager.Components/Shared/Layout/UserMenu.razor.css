@@ -1,0 +1,69 @@
+.fm-user {
+    flex: 0 0 auto;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--mud-palette-divider);
+}
+
+.fm-user ::deep .mud-menu {
+    display: block;
+}
+
+.fm-user-button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 60px;
+    padding: 8px 12px;
+    border: 0;
+    background: none;
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.fm-user-button:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.fm-user-button--active {
+    background: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
+}
+
+.fm-user-button:focus-visible {
+    outline: 2px solid var(--mud-palette-text-primary);
+    outline-offset: -2px;
+}
+
+.fm-user-initial {
+    display: grid;
+    place-items: center;
+    flex: 0 0 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+    font-weight: 700;
+}
+
+.fm-user-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    line-height: 1.3;
+}
+
+.fm-user-name,
+.fm-user-plan {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fm-user-plan {
+    /* Keeps its row while the plan is loading. */
+    min-height: 1.3em;
+    color: var(--mud-palette-text-secondary);
+    font-size: .75rem;
+}
