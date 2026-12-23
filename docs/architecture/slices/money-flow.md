@@ -78,27 +78,30 @@ The dashboard's year-to-date figure weights rated months by salary and omits mon
 
 ```mermaid
 flowchart LR
-    H["Last 30 days of pooled cash<br/>(GetValueRange + OwnerLedgerWalk)"] --> HS["Historical series"]
+    H["Last 30 days of pooled cash<br/>(GetValueRange + OwnerLedgerWalk)"] -->|"each currency at<br/>the rate of the day"| HS["Historical series"]
     HS -->|"last point"| CB["Current balance"]
     RD["Recurring detector flows"] --> FL{"Muted, cancelled, or next<br/>date not after today?"}
     FL -->|yes| DROP["Excluded"]
-    FL -->|no| EX["Expected occurrences up to the horizon<br/>at today's carried FX rate"]
+    FL -->|no| EX["Expected occurrences up to the horizon<br/>each currency at the latest known rate"]
     CB --> FS["Forecast = current balance<br/>+ expected occurrences, for 30 / 60 / 90 days"]
     EX --> FS
-    PLN["Summed cash treated as PLN, converted to the requested currency;<br/>no PLN rate in the window → error (unless PLN requested)"] -.-> HS & EX
+    NR["Currency without a rate:<br/>left out and named in SkippedCurrencies"] -.-> HS & EX
 ```
+
+The forecast converts its balances with the same code as net worth ([HeldBalanceAmounts.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/HeldBalanceAmounts.cs), [MoneyFlowConversion.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs)), so its starting balance is the converted cash total of that day. Expected payments use the latest known rate like the Subscriptions page, including its stored-rate fallback and provider time limit ([RecurringAmountConverter.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringAmountConverter.cs)). Amounts are converted first and rounded after. A currency whose balance is left out is left out of the expected payments too.
 
 ### Recurring payments and their currency
 
 ```mermaid
 flowchart LR
     C["Cash entries of the last 25 months<br/>with their currency"] --> G["Detect series<br/>separately per currency"]
-    G --> S["Match stored subscriptions<br/>(id, muted, cancelled, flagged)"]
+    G --> P["Join a new price<br/>to the series it continues"]
+    P --> S["Match stored subscriptions<br/>(id, muted, cancelled, flagged)"]
     S -->|"no currency asked"| A["Original amounts<br/>(price alerts)"]
     S -->|"currencyId"| R{"Rate known?"}
     R -->|yes| V["Charge: rate of its day<br/>Expected, monthly, yearly: latest rate<br/>Price change: found first, then converted"]
     R -->|no| O["Keeps its own currency,<br/>left out of the totals and named"]
-    S --> F["Forecast: same series and states,<br/>stores nothing, reads all as PLN"]
+    S --> F["Forecast: same series and states,<br/>stores nothing, latest known rate"]
 ```
 
 Payments in different currencies never form one subscription. [RecurringAmountConverter.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringAmountConverter.cs) loads one rate series per currency, from seven days before its first charge to today, and none for the requested currency itself. A day without a rate uses the last one before it; a charge from before the first known rate keeps its original currency. Every amount in the response carries its currency, and a converted one also its original amount, so the browser never labels an amount itself.
@@ -106,6 +109,27 @@ Payments in different currencies never form one subscription. [RecurringAmountCo
 A provider that does not answer must not hold up the page or the card. Stored rates come first, and provider lookups of one request share an [ExchangeRateLookupLimit.cs](../../../code/FinanceManager.Domain/Currencies/Services/ExchangeRateLookupLimit.cs) of five seconds over all currencies: each provider gets half of what is left, newest days first, and what arrives is stored, so the next load continues from there. [RecentProviderFailures.cs](../../../code/FinanceManager.Application/Currencies/ExchangeRates/RecentProviderFailures.cs) keeps a failed provider out of such lookups for three minutes, after a timeout for every pair and after an error for that pair. It is separate from the 24-hour memory of confirmed missing rates and sits below the stored rates. Lookups without a limit neither read nor write it. If the whole range has no rate, the newest stored one is used, however old. A cancelled request stays a cancellation. The browser asks with `includeIncome=false`, so no rate is requested for a currency that only income has.
 
 A stored subscription has its currency in `RecurringSubscriptions.Currency`, next to the merchant key and the amount, and all three are part of its unique key per user. Null means the row was saved before currencies were told apart: it matches any currency, gets the currency of its longest-running series on the first read, and passes its muted, cancelled and flagged state to a second series it had covered. A second, filtered unique index keeps rows without a currency as unique as before ([RecurringSubscriptionConfiguration.cs](../../../code/FinanceManager.Infrastructure/Persistence/Configurations/RecurringSubscriptionConfiguration.cs), [migration](../operations/migrations.md#subscription-currency-1319)). Ids never change; a new id includes the currency only when the usual one is taken.
+
+### A subscription that changes its price
+
+Grouping keeps amounts within 5% of each other, so a larger price change splits a subscription into an old series that ends and a new one that starts. [RecurringPriceChanges.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringPriceChanges.cs) joins the two as a separate step after grouping, for expenses only. The first charge at the new price is enough. All of this must hold:
+
+- the old series is steady and on schedule, and the new charge is in the same currency, between half and double the old price;
+- it lands where the next charge was expected, within the tolerance of the schedule, and is the merchant's only charge there that belongs to no other running subscription;
+- the new price was not charged alongside the old one, and no other subscription of the merchant, including one that already changed its price, is waiting for a charge there;
+- the old price is not charged later. The one exception is a return to it, a second price change: the new price was charged at least twice, then ended, and the old one came exactly where the next charge was expected;
+- at least 75% of what the merchant charged in that price range since the series began is regular. Without this, an unrelated purchase at a shop often lands on the expected date of a subscription that has ended.
+
+Anything else stays apart. A joined series reports the old price as previous and the new one as last. Its monthly and yearly cost, its expected payments and the forecast use the new price only. A series without such a change is not touched.
+
+The joined series keeps the stored row, id and choices of the old price, and the row then takes the new amount. No stored row is ever deleted or merged ([SavedSubscription.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/SavedSubscription.cs)):
+
+- a row already saved at the current price, from before this rule existed, keeps the series with its own id and choices; rows at older prices stay as they are;
+- the exception is a row made at that price while the series has had fewer charges there than a new subscription needs. It belongs to another plan that ended, so the older row follows the change. The unique index allows one row per merchant, amount and currency, so the other row moves by 0.01.
+
+Two cases stay unsolved: once the new price has enough charges, an ended plan's row and one from before this rule look the same, and the row at the current price keeps the series; and a yearly subscription with two charges at the old price and one at the new disappears when the oldest charge leaves the 25-month history, until the next charge.
+
+If a joined charge turns out to be a one-off, because the old price is charged again, the series finds its row by the id made from its original price.
 
 ## Rules that must hold
 
@@ -125,11 +149,13 @@ A stored subscription has its currency in `RecurringSubscriptions.Currency`, nex
 | Situation | Behaviour |
 | --- | --- |
 | Loan repayments without a recorded disbursement | Cash in that currency can go negative and shows as a liability |
-| Owner holds several cash currencies | Net worth and Closing balance convert each balance at the valuation date. The separate forecast still treats the sum as PLN ([R7](../11-risks-and-technical-debt.md)) |
+| Owner holds several cash currencies | Net worth and Closing balance convert each balance at the valuation date, and so does each day of the forecast's history |
 | A currency has no rate in the selected range | Omit and log affected amounts. The overview identifies the currencies separately in `NetWorthSkippedCurrencies`, `ClosingBalanceSkippedCurrencies` and `NetCashFlowSkippedCurrencies`. A held currency may affect the first two without any flow. Standalone series keep their JSON arrays and carry codes in the optional `X-Skipped-Currencies` header. The cards cache these codes with each series and clear the note when rates return. |
-| No PLN → requested-currency rate for the forecast window | Forecast fails with an explicit error instead of a zero forecast |
+| A currency has no rate in the forecast's 30-day history | Its balance and payments are left out, `CashFlowForecast.SkippedCurrencies` lists it, and the card and page name it. The rest of the forecast still shows. A currency that only payments have falls back to its newest stored rate first |
+| Cash whose currency is unknown | Left out of net worth, the forecast and the subscription totals, and logged by the first two. It has no code to name |
 | A subscription's currency has no rate to the preferred one | It is shown in its own currency, and the Subscriptions page and dashboard card name the currency their totals leave out |
-| One merchant charges similar amounts in two currencies | Two subscriptions, also in the forecast, which counts each by its own state and reads both amounts as PLN |
+| One merchant charges similar amounts in two currencies | Two subscriptions, also in the forecast, which counts each by its own state and converts each from its own currency |
+| A subscription's price changes by more than 5% | One subscription at the new price from its first charge, and a price alert for that charge only. While it is ambiguous whether a charge is the new price, the old series stays as it is and expects its next payment until it expires |
 | Rate providers do not answer | Amounts convert at the last stored rate, without a note that it is old. Only a currency without any stored rate keeps its original amounts |
 | Irregular purchases at one merchant that happen to have similar amounts | Not recurring. A steady amount (at least half of consecutive charges identical) on schedule (at least 70% of dates within 5 days of the expected date, for weekly 2 days, or 1 when the amount varies) is enough alone. A steady amount off schedule also needs a merchant whose purchases are at least 75% regular; a varying amount must keep the schedule and needs either such a merchant or twice the minimum occurrences. Income skips these checks ([RecurringPatternDetector.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringPatternDetector.cs)) |
 | Subscriptions calendar, a past day without an imported charge | Stays empty even when the cadence expected a payment: past days show recorded charges only, and expected ones start today ([SubscriptionMonth.cs](../../../code/FinanceManager.Components/Features/Labels/Models/SubscriptionMonth.cs)) |
@@ -150,7 +176,7 @@ A stored subscription has its currency in `RecurringSubscriptions.Currency`, nex
 
 - `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `MoneyFlowConversionTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
 - `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
-- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `AddRecurringSubscriptionCurrencyMigrationTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`.
+- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `AddRecurringSubscriptionCurrencyMigrationTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`, `RecurringPriceChangesTests`, `SubscriptionPriceChangeTests`.
 
 ## Detailed rules
 

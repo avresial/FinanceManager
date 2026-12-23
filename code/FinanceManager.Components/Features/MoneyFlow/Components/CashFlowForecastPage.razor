@@ -44,6 +44,12 @@
                     As of @DateFormatter.Format(_forecast.AsOfDate) · @_forecast.Currency
                 </MudText>
             </div>
+            @if (_forecast.SkippedCurrencies is { Count: > 0 } skipped)
+            {
+                <MudText Class="mud-text-secondary mb-2" Typo="Typo.body2" data-testid="skipped-currencies">
+                    Skipped @string.Join(", ", skipped) · No exchange rate
+                </MudText>
+            }
             <div class="cash-flow-forecast-chart">
                 <ApexChart @key="(_forecast, ChartAccent)" TItem="TimeSeriesModel" Options="_chartOptions" Height="360">
                     @if (_forecast.HistoricalSeries.Count > 0)
