@@ -6,6 +6,7 @@ using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Infrastructure.Features.Currencies.Providers;
 using FinanceManager.Tests.Unit.Shared.Time;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -811,7 +812,7 @@ public class CurrencyExchangeServiceTests : IDisposable
         var posting = start.AddDays(94);
         var provider = new RecordingRangeProvider(day =>
             new(CurrencyExchangeRateProviderStatus.Success, day == posting ? 4.25m : 3m));
-        var cache = new MoneyFlowRateCache(new CurrencyExchangeService(new CurrencyExchangeRateProviderSource([provider])));
+        var cache = new MoneyFlowRateCache(new CurrencyExchangeService(new CurrencyExchangeRateProviderSource([provider], new(new MemoryCache(new MemoryCacheOptions())))));
 
         Task<Dictionary<DateTime, decimal>> Convert(decimal usd) => MoneyFlowConversion.SumByDayAsync(
             [new(posting, usd, DefaultCurrency.USD)], DefaultCurrency.PLN, start, posting, cache, NullLogger.Instance);
@@ -835,7 +836,7 @@ public class CurrencyExchangeServiceTests : IDisposable
             ("USD", "PLN") => new(CurrencyExchangeRateProviderStatus.Success, day == last ? 4m : 3m),
             _ => new(CurrencyExchangeRateProviderStatus.NotFound),
         });
-        var service = new CurrencyExchangeService(new CurrencyExchangeRateProviderSource([unsupported, fallback]));
+        var service = new CurrencyExchangeService(new CurrencyExchangeRateProviderSource([unsupported, fallback], new(new MemoryCache(new MemoryCacheOptions()))));
 
         var series = await CurrencyRateSeries.LoadAsync(service, new Currency(2, "GBP", "£"), DefaultCurrency.PLN, start, last,
             TestContext.Current.CancellationToken);
@@ -858,7 +859,7 @@ public class CurrencyExchangeServiceTests : IDisposable
             if (day == start.AddDays(59)) cancellation.Cancel();
             return new(CurrencyExchangeRateProviderStatus.Success, 1m);
         });
-        var source = new CurrencyExchangeRateProviderSource([provider]);
+        var source = new CurrencyExchangeRateProviderSource([provider], new(new MemoryCache(new MemoryCacheOptions())));
         var dates = Enumerable.Range(0, 61).Select(index => start.AddDays(index)).ToList();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -979,7 +980,7 @@ public class CurrencyExchangeServiceTests : IDisposable
     private ICurrencyExchangeRateSource CreateSource(ICurrencyExchangeRateProvider[] providers) =>
         new StoredCurrencyExchangeRateSource(
             _exchangeRateRepositoryMock.Object,
-            new CurrencyExchangeRateProviderSource(providers));
+            new CurrencyExchangeRateProviderSource(providers, new(new MemoryCache(new MemoryCacheOptions()))));
 
     private FawazAhmedCurrencyApiClient CreateProvider() => new(_httpClient, _logger, _dateTimeProvider);
 

@@ -56,7 +56,7 @@ public class RecurringTransactionDetectorControllerTests(OptionsProvider options
     {
         Authorize("user", _testUserId, UserRole.User);
         _serviceMock
-            .Setup(x => x.GetRecurringTransactions(_testUserId, It.Is<Currency>(currency => currency.ShortName == "USD"), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetRecurringTransactions(_testUserId, It.Is<Currency>(currency => currency.ShortName == "USD"), false, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new RecurringTransactionResult("Cloudbox", 10m)
             {
                 Currency = "USD",

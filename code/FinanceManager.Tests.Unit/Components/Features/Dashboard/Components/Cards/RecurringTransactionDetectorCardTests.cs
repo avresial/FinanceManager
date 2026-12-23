@@ -139,7 +139,7 @@ public class RecurringTransactionDetectorCardTests
 
         cut.WaitForAssertion(() => Assert.Contains("Unable to load subscriptions.", cut.Markup));
         Assert.DoesNotContain("Stored", cut.Markup);
-        Assert.Equal($"/api/RecurringTransactionDetector/Get/1?currencyId={DefaultCurrency.USD.Id}", _handler.LastRequest);
+        Assert.Equal($"/api/RecurringTransactionDetector/Get/1?currencyId={DefaultCurrency.USD.Id}&includeIncome=false", _handler.LastRequest);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using FinanceManager.Application.Currencies.ExchangeRates;
 using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Labels.Entities;
 
@@ -15,14 +16,22 @@ internal static class RecurringAmountConverter
     // A first charge on a weekend or a holiday needs the last rate published before it.
     private const int _rateLookBackDays = 7;
 
-    /// <summary>Converts in place, loading rates once per currency. A payment whose currency has no rate is left as it is.</summary>
+    // The page and the card wait for this, so a provider that does not answer may not take its own, longer timeout.
+    private static readonly TimeSpan _providerTimeLimit = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Converts in place, loading rates once per currency. When providers do not answer in time, the stored rates are used,
+    /// however old. A payment whose currency has no rate at all is left as it is.
+    /// </summary>
     public static async Task ConvertAsync(
         IReadOnlyCollection<RecurringTransactionResult> results,
         Currency target,
         DateTime asOf,
         ICurrencyExchangeService exchangeService,
+        IExchangeRateRepository exchangeRateRepository,
         CancellationToken cancellationToken)
     {
+        var limit = new ExchangeRateLookupLimit(_providerTimeLimit);
         var (targetMajor, targetMultiplier) = MoneyFlowConversion.ToMajor(target);
         var foreign = results
             .Where(x => x.Charges.Count > 0 && !string.IsNullOrEmpty(x.Currency))
@@ -33,11 +42,14 @@ internal static class RecurringAmountConverter
         foreach (var group in foreign)
         {
             var start = group.Min(x => x.Result.Charges.Min(charge => charge.Date)).AddDays(-_rateLookBackDays);
+            var source = group.First().Source.Major;
             var rates = await CurrencyRateSeries.LoadAsync(
-                exchangeService, group.First().Source.Major, targetMajor, start, asOf, cancellationToken, fillBeforeFirstRate: false);
+                exchangeService, source, targetMajor, start, asOf, cancellationToken, fillBeforeFirstRate: false, limit);
+            if (rates.Count == 0 && await LatestStoredRate.FindAsync(exchangeRateRepository, source, targetMajor, cancellationToken) is decimal lastKnown)
+                rates = Enumerable.Range(0, (asOf.Date - start.Date).Days + 1).ToDictionary(day => start.Date.AddDays(day), _ => lastKnown);
 
-            foreach (var (result, source) in group)
-                Convert(result, CodeOf(target.ShortName), rates, asOf, source.Multiplier / targetMultiplier);
+            foreach (var (result, unit) in group)
+                Convert(result, CodeOf(target.ShortName), rates, asOf, unit.Multiplier / targetMultiplier);
         }
     }
 

@@ -1,12 +1,17 @@
+using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Application.Alerts.Services.Conditions;
 using FinanceManager.Application.Labels.RecurringTransactions;
 using FinanceManager.Domain.Alerts.Entities;
 using FinanceManager.Domain.Alerts.Enums;
+using FinanceManager.Domain.Alerts.Repositories;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
+using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Tests.Unit.Shared.Time;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
@@ -34,8 +39,8 @@ public class RecurringTransactionCurrencyTests
         _subscriptions.Setup(x => x.Save(It.IsAny<IEnumerable<RecurringSubscription>>(), It.IsAny<CancellationToken>()))
             .Callback((IEnumerable<RecurringSubscription> added, CancellationToken _) => _stored.AddRange(added))
             .Returns(Task.CompletedTask);
-        _exchange.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Returns((Currency from, Currency to, DateTime start, DateTime end, CancellationToken _) =>
+        _exchange.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ExchangeRateLookupLimit>(), It.IsAny<CancellationToken>()))
+            .Returns((Currency from, Currency to, DateTime start, DateTime end, ExchangeRateLookupLimit _, CancellationToken _) =>
             {
                 _rateRequests.Add((from.ShortName, to.ShortName, start, end));
                 return Task.FromResult(_rates.GetValueOrDefault(from.ShortName, []).Where(x => x.Date >= start && x.Date <= end).ToList());
@@ -196,17 +201,28 @@ public class RecurringTransactionCurrencyTests
 
     // ---- alerts ----
 
-    [Fact]
-    public async Task AlertsReadOriginalAmounts_SoAMovingRateTriggersNothing()
+    [Theory]
+    [InlineData(-10, false)]
+    [InlineData(-10.50, true)]
+    public async Task APriceAlert_IgnoresAMovingRateAndStillSeesARealPriceChange(decimal lastAmount, bool triggers)
     {
-        AddMonthly("Cloudbox", -10m, _usd, day: 15);
-        SetRates("USD", (new(2026, 5, 15), 3m), (new(2026, 7, 15), 5m));
-        var alert = new FinancialAlert { AlertType = AlertType.SubscriptionPriceChange, ComparisonOperator = AlertComparisonOperator.NotEqual, Threshold = 0m };
+        Add("Cloudbox", -10m, _usd, new(2026, 5, 15), new(2026, 6, 15));
+        Add("Cloudbox", lastAmount, _usd, new DateTime(2026, 7, 15));
+        SetRates("USD", (new(2026, 5, 15), 3m), (new(2026, 6, 15), 4m), (new(2026, 7, 15), 5m));
+        // The page shows the same subscription with three different amounts.
+        Assert.Equal(3, Assert.Single(await Get(DefaultCurrency.PLN)).Charges.Select(x => x.Amount).Distinct().Count());
+        _rateRequests.Clear();
+        var alert = new FinancialAlert(_userId, "Price", AlertType.SubscriptionPriceChange, AlertComparisonOperator.NotEqual, 0m);
+        var alerts = new Mock<IFinancialAlertRepository>();
+        alerts.Setup(x => x.GetAlertsByUserId(_userId, It.IsAny<CancellationToken>())).ReturnsAsync([alert]);
+        var service = new FinancialAlertService(
+            alerts.Object, _ledger, Mock.Of<ICurrencyRepository>(), CreateService(),
+            new FinancialAlertEvaluator([new SubscriptionPriceChangeConditionEvaluator()]),
+            new FakeDateTimeProvider(_today), NullLogger<FinancialAlertService>.Instance);
 
-        // The overload without a currency is the one FinancialAlertService uses.
-        var outcome = new SubscriptionPriceChangeConditionEvaluator().Evaluate(alert, new() { Subscriptions = await Get() });
+        var outcome = Assert.Single(await service.EvaluateAlertsAsync(_userId, TestContext.Current.CancellationToken));
 
-        Assert.False(outcome.ConditionMet);
+        Assert.Equal((triggers, triggers ? 0.50m : 0m), (outcome.IsTriggered, outcome.CurrentValue));
         Assert.Empty(_rateRequests);
     }
 
@@ -289,66 +305,87 @@ public class RecurringTransactionCurrencyTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TheForecast_TreatsEveryCurrencyAsOne_AlsoAfterThePageStoredSubscriptionsPerCurrency(bool pageVisited)
+    public async Task TheForecast_CountsEachCurrencysSeriesAsPln_BeforeAndAfterThePageStoredThem(bool pageVisited)
     {
-        // Two currencies at one merchant are still one series here, and the similar bill in EUR stays a series of its own.
-        Add("Cloudbox", -10m, _pln, new(2026, 4, 9), new(2026, 5, 9), new(2026, 6, 9), new(2026, 7, 9));
-        Add("Cloudbox", -10m, _usd, new(2026, 4, 9), new(2026, 5, 9), new(2026, 6, 9), new(2026, 7, 9));
+        AddMonthly("Cloudbox", -10m, _pln);
+        AddMonthly("Cloudbox", -10m, _usd);
         AddMonthly("Streambox", -20m, _eur, day: 12);
         AddMonthly("Salary", 900m, _usd, day: 1);
         if (pageVisited) await Get();
+        var stored = _stored.ToList();
 
-        var flows = await CreateService().GetRecurringCashFlows(_userId, _today, TestContext.Current.CancellationToken);
+        var flows = await GetForecast();
 
         Assert.Equal(
             [
                 ("Salary", 900m, 900m, new DateTime(2026, 8, 1)),
-                ("Cloudbox", -20m, -20m, new DateTime(2026, 8, 9)),
+                ("Cloudbox", -10m, -10m, new DateTime(2026, 8, 9)),
+                ("Cloudbox", -10m, -10m, new DateTime(2026, 8, 9)),
                 ("Streambox", -20m, -20m, new DateTime(2026, 8, 12))
             ],
             flows.Select(x => (x.Name, x.MonthlyAmount, x.OccurrenceAmount, x.NextExpectedDate)));
         Assert.All(flows, x => Assert.False(x.IsMuted || x.IsCancelled));
+        Assert.Equal(stored, _stored);
         Assert.Empty(_rateRequests);
+        // The forecast and the page name the same subscriptions by the same ids.
+        var expenseIds = flows.Where(x => x.OccurrenceAmount < 0).Select(x => x.PatternId).Order().ToList();
+        Assert.Equal(expenseIds, (await Get()).Where(x => !x.IsIncome).Select(x => x.PatternId).Order());
     }
 
     [Fact]
     public async Task TheForecast_KeepsTheIdAndStateOfAStoredSubscription()
     {
         AddMonthly("Cloudbox", -10m, _usd);
-        var before = Assert.Single(await CreateService().GetRecurringCashFlows(_userId, _today, TestContext.Current.CancellationToken));
+        var before = Assert.Single(await GetForecast());
         await Get();
         Assert.Single(_stored).IsCancelled = true;
 
-        var after = Assert.Single(await CreateService().GetRecurringCashFlows(_userId, _today, TestContext.Current.CancellationToken));
+        var after = Assert.Single(await GetForecast());
 
         Assert.Equal(before.PatternId, after.PatternId);
         Assert.True(after.IsCancelled);
     }
 
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task TheForecast_LeavesASharedSeriesOutOnlyWhenEveryCurrencyIsMuted(bool usdMuted, bool plnMuted)
+    [Fact]
+    public async Task TheForecast_LeavesOutOnlyTheMutedCurrency_AlsoWhenTheAmountsAreNearlyEqual()
     {
         AddMonthly("Cloudbox", -10m, _pln);
-        AddMonthly("Cloudbox", -10m, _usd);
+        AddMonthly("Cloudbox", -10.40m, _usd);
         await Get();
-        _stored.Single(x => x.MerchantKey.EndsWith("USD")).IsMuted = usdMuted;
-        _stored.Single(x => x.MerchantKey.EndsWith("PLN")).IsMuted = plnMuted;
+        _stored.Single(x => x.MerchantKey.EndsWith("PLN")).IsMuted = true;
 
-        var flow = Assert.Single(await CreateService().GetRecurringCashFlows(_userId, _today, TestContext.Current.CancellationToken));
+        var flows = await GetForecast();
 
-        Assert.Equal(usdMuted && plnMuted, flow.IsMuted);
+        Assert.Equal([(-10.40m, false), (-10m, true)], flows.Select(x => (x.OccurrenceAmount, x.IsMuted)).Order());
+    }
+
+    [Fact]
+    public async Task TheForecast_ReadsASubscriptionSavedWithoutACurrencyAndLeavesTheRowAsItIs()
+    {
+        var saved = Store("cloudbox", 10m, muted: true);
+        AddMonthly("Cloudbox", -10m, _pln);
+        AddMonthly("Cloudbox", -10m, _usd);
+
+        var flows = await GetForecast();
+
+        Assert.Equal(2, flows.Count);
+        Assert.All(flows, x => Assert.True(x.IsMuted));
+        Assert.Same(saved, Assert.Single(_stored));
+        Assert.Equal("cloudbox", saved.MerchantKey);
+        _subscriptions.Verify(x => x.Save(It.IsAny<IEnumerable<RecurringSubscription>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private RecurringTransactionDetectorService CreateService() =>
-        new(_ledger, _subscriptions.Object, _exchange.Object, new FakeDateTimeProvider(_today));
+        new(_ledger, _subscriptions.Object, _exchange.Object, Mock.Of<IExchangeRateRepository>(), new FakeDateTimeProvider(_today));
+
+    private Task<List<RecurringCashFlow>> GetForecast() =>
+        CreateService().GetRecurringCashFlows(_userId, _today, TestContext.Current.CancellationToken);
 
     private Task<List<RecurringTransactionResult>> Get() =>
         CreateService().GetRecurringTransactions(_userId, TestContext.Current.CancellationToken);
 
     private Task<List<RecurringTransactionResult>> Get(Currency currency) =>
-        CreateService().GetRecurringTransactions(_userId, currency, TestContext.Current.CancellationToken);
+        CreateService().GetRecurringTransactions(_userId, currency, cancellationToken: TestContext.Current.CancellationToken);
 
     private void AddMonthly(string merchant, decimal amount, int currencyId, int day = 9) =>
         Add(merchant, amount, currencyId, new(2026, 5, day), new(2026, 6, day), new(2026, 7, day));

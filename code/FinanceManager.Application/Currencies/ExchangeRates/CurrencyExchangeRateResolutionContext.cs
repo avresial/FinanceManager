@@ -6,9 +6,12 @@ namespace FinanceManager.Application.Currencies.ExchangeRates;
 /// Carries request-scoped provider state across direct and USD-cross lookups without sharing state
 /// between unrelated requests.
 /// </summary>
-public sealed class CurrencyExchangeRateResolutionContext
+public sealed class CurrencyExchangeRateResolutionContext(ExchangeRateLookupLimit? limit = null)
 {
     private readonly Dictionary<DateTime, HashSet<ICurrencyExchangeRateProvider>> _outOfRangeProviders = [];
+
+    /// <summary>The time providers may still take, or null when only their own timeouts apply.</summary>
+    public ExchangeRateLookupLimit? Limit { get; } = limit;
 
     public HashSet<ICurrencyExchangeRateProvider> GetOutOfRangeProviders(DateTime date)
     {

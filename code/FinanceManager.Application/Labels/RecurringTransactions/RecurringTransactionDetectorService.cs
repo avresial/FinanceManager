@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Labels.Commands;
 using FinanceManager.Domain.Labels.Entities;
@@ -18,6 +19,7 @@ public class RecurringTransactionDetectorService(
     ICashTransactionReader cashTransactionReader,
     IRecurringSubscriptionRepository subscriptionRepository,
     ICurrencyExchangeService currencyExchangeService,
+    IExchangeRateRepository exchangeRateRepository,
     IDateTimeProvider dateTimeProvider) : IRecurringTransactionDetectorService
 {
     public async Task<List<RecurringTransactionResult>> GetRecurringTransactions(
@@ -41,16 +43,57 @@ public class RecurringTransactionDetectorService(
     public async Task<List<RecurringTransactionResult>> GetRecurringTransactions(
         int userId,
         Currency targetCurrency,
+        bool includeIncome = true,
         CancellationToken cancellationToken = default)
     {
         var results = await GetRecurringTransactions(userId, cancellationToken);
+        if (!includeIncome) results.RemoveAll(x => x.IsIncome);
         await RecurringAmountConverter.ConvertAsync(
-            results, targetCurrency, dateTimeProvider.TodayUtc, currencyExchangeService, cancellationToken);
+            results, targetCurrency, dateTimeProvider.TodayUtc, currencyExchangeService, exchangeRateRepository, cancellationToken);
         return results;
     }
 
-    /// <summary>The reported expense series, matched to their stored subscriptions; new ones are stored.</summary>
+    /// <summary>The reported expense series with the state of their stored subscriptions; new ones are stored.</summary>
     private async Task<List<RecurringPattern>> GetSubscriptions(
+        int userId,
+        DateTime asOfDate,
+        IReadOnlyList<RecurringCashCandidate> candidates,
+        CancellationToken cancellationToken)
+    {
+        var matched = await MatchSubscriptions(userId, asOfDate, candidates, cancellationToken);
+        var added = new List<RecurringSubscription>();
+
+        foreach (var (pattern, stored) in matched)
+        {
+            var result = pattern.Result;
+            var subscription = stored;
+            if (subscription is null)
+            {
+                subscription = new RecurringSubscription
+                {
+                    Id = result.PatternId,
+                    UserId = userId,
+                    IsMuted = result.IsMuted,
+                    IsCancelled = result.IsCancelled,
+                    IsFlaggedForReview = result.IsFlaggedForReview
+                };
+                added.Add(subscription);
+            }
+
+            subscription.MerchantKey = new SubscriptionKey(pattern.MerchantKey, result.Currency).ToString();
+            subscription.Name = result.Name;
+            subscription.ReferenceAmount = pattern.ReferenceAmount;
+        }
+
+        await subscriptionRepository.Save(added, cancellationToken);
+        return matched.Select(x => x.Pattern).ToList();
+    }
+
+    /// <summary>
+    /// The reported expense series, each given the id and state of its subscription, and the stored row it keeps, if any.
+    /// Changes no row.
+    /// </summary>
+    private async Task<List<(RecurringPattern Pattern, RecurringSubscription? Stored)>> MatchSubscriptions(
         int userId,
         DateTime asOfDate,
         IReadOnlyList<RecurringCashCandidate> candidates,
@@ -66,43 +109,33 @@ public class RecurringTransactionDetectorService(
         // Subscriptions saved without an amount were saved when every currency was analysed together.
         var allSeries = new Lazy<IReadOnlyList<RecurringPattern>>(() => Detect(asOfDate, candidates, isIncome: false));
         var usedIds = saved.Select(x => x.Row.Id).ToHashSet();
-        var added = new List<RecurringSubscription>();
         var matched = new HashSet<(Guid Id, string Currency)>();
         var kept = new HashSet<Guid>();
+        var results = new List<(RecurringPattern Pattern, RecurringSubscription? Stored)>();
 
         foreach (var pattern in detected)
         {
-            var currency = pattern.Result.Currency;
+            var result = pattern.Result;
             var match = SavedSubscription.FindFor(
                 pattern,
-                saved.Where(x => (x.Key.Currency is null || x.Key.Currency == currency) && !matched.Contains((x.Row.Id, currency))),
-                () => allSeries.Value);
-            if (match is not null) matched.Add((match.Row.Id, currency));
+                saved.Where(x => (x.Key.Currency is null || x.Key.Currency == result.Currency) && !matched.Contains((x.Row.Id, result.Currency))),
+                () => allSeries.Value)?.Row;
+            if (match is not null)
+            {
+                matched.Add((match.Id, result.Currency));
+                result.IsMuted = match.IsMuted;
+                result.IsCancelled = match.IsCancelled;
+                result.IsFlaggedForReview = match.IsFlaggedForReview;
+            }
 
             // A subscription saved without a currency may have covered payments in several. The first series keeps it and
             // every other one starts from its state, so nothing muted or cancelled comes back.
-            var subscription = match is not null && kept.Add(match.Row.Id) ? match.Row : null;
-            if (subscription is null)
-            {
-                subscription = new RecurringSubscription
-                {
-                    Id = CreateUnusedId(userId, pattern, usedIds),
-                    UserId = userId,
-                    IsMuted = match?.Row.IsMuted ?? false,
-                    IsCancelled = match?.Row.IsCancelled ?? false,
-                    IsFlaggedForReview = match?.Row.IsFlaggedForReview ?? false
-                };
-                added.Add(subscription);
-            }
-
-            subscription.MerchantKey = new SubscriptionKey(pattern.MerchantKey, currency).ToString();
-            subscription.Name = pattern.Result.Name;
-            subscription.ReferenceAmount = pattern.ReferenceAmount;
-            CopyState(subscription, pattern.Result);
+            var stored = match is not null && kept.Add(match.Id) ? match : null;
+            result.PatternId = stored?.Id ?? CreateUnusedId(userId, pattern, usedIds);
+            results.Add((pattern, stored));
         }
 
-        await subscriptionRepository.Save(added, cancellationToken);
-        return detected;
+        return results;
     }
 
     public async Task<List<RecurringCashFlow>> GetRecurringCashFlows(
@@ -110,10 +143,13 @@ public class RecurringTransactionDetectorService(
         DateTime asOfDate,
         CancellationToken cancellationToken = default)
     {
-        // The forecast sums every currency as one, so its series are detected the same way, across currencies.
+        // The same series and states as on the Subscriptions page; only the amounts are read as one currency.
         var candidates = await LoadCandidates(userId, asOfDate, cancellationToken);
-        var expenses = await GetForecastExpenses(userId, asOfDate, candidates, cancellationToken);
-        var incomes = Detect(asOfDate, candidates, isIncome: true);
+        var expenses = (await MatchSubscriptions(userId, asOfDate, candidates, cancellationToken))
+            .Select(x => x.Pattern.Result)
+            .OrderByDescending(x => x.IsFlaggedForReview)
+            .ThenBy(x => x.IsMuted || x.IsCancelled);
+        var incomes = DetectPerCurrency(asOfDate, candidates, isIncome: true);
 
         return expenses
             .Select(expense => new RecurringCashFlow
@@ -141,58 +177,12 @@ public class RecurringTransactionDetectorService(
             .ToList();
     }
 
-    /// <summary>The reported expense series across currencies with the state of their stored subscriptions; stores nothing.</summary>
-    private async Task<List<RecurringTransactionResult>> GetForecastExpenses(
-        int userId,
-        DateTime asOfDate,
-        IReadOnlyList<RecurringCashCandidate> candidates,
-        CancellationToken cancellationToken)
-    {
-        var series = Detect(asOfDate, candidates, isIncome: false);
-        // One series here can be stored once per currency. It is left out only when every one of them is muted or cancelled.
-        var saved = (await subscriptionRepository.GetAll(userId, cancellationToken))
-            .Select(SavedSubscription.From)
-            .GroupBy(x => (x.Key.Merchant, x.ReferenceAmount))
-            .Select(group => group.MinBy(x => x.Row.IsMuted || x.Row.IsCancelled)!)
-            .ToList();
-        var results = new List<RecurringTransactionResult>();
-
-        foreach (var pattern in series.Where(x => x.HasEnoughEvidence))
-        {
-            if (SavedSubscription.FindFor(pattern, saved, () => series) is SavedSubscription match)
-            {
-                saved.Remove(match);
-                CopyState(match.Row, pattern.Result);
-            }
-            else
-            {
-                pattern.Result.PatternId = CreatePatternId(userId, pattern.MerchantKey, pattern.ReferenceAmount);
-            }
-
-            results.Add(pattern.Result);
-        }
-
-        return results
-            .OrderByDescending(x => x.IsFlaggedForReview)
-            .ThenBy(x => x.IsMuted || x.IsCancelled)
-            .ThenBy(x => x.NextExpectedChargeDate)
-            .ToList();
-    }
-
     public Task<bool> UpdateSubscription(
         int userId,
         Guid patternId,
         UpdateRecurringSubscription command,
         CancellationToken cancellationToken = default) =>
         subscriptionRepository.Update(userId, patternId, command, cancellationToken);
-
-    private static void CopyState(RecurringSubscription subscription, RecurringTransactionResult result)
-    {
-        result.PatternId = subscription.Id;
-        result.IsMuted = subscription.IsMuted;
-        result.IsCancelled = subscription.IsCancelled;
-        result.IsFlaggedForReview = subscription.IsFlaggedForReview;
-    }
 
     // One read serves both the expense and the income pass; the recurrence analysis itself lives in RecurringPatternDetector.
     private Task<IReadOnlyList<RecurringCashCandidate>> LoadCandidates(int userId, DateTime today, CancellationToken cancellationToken) =>

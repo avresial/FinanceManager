@@ -44,7 +44,7 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
 
     private CurrencyExchangeService CreateSut()
     {
-        ICurrencyExchangeRateSource source = new CurrencyExchangeRateProviderSource([_provider.Object]);
+        ICurrencyExchangeRateSource source = new CurrencyExchangeRateProviderSource([_provider.Object], new(new MemoryCache(new MemoryCacheOptions())));
         source = new StoredCurrencyExchangeRateSource(_repository.Object, source);
         source = new CachedCurrencyExchangeRateSource(source, _cache);
         return new(source);

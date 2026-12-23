@@ -116,7 +116,7 @@ public sealed class ConfirmedMissCurrencyExchangeRateSourceTests : IDisposable
 
     // The same chain as the application registers.
     private CurrencyExchangeService CreateSut() => new(new CachedCurrencyExchangeRateSource(new StoredCurrencyExchangeRateSource(_repository.Object,
-        new ConfirmedMissCurrencyExchangeRateSource(new CurrencyExchangeRateProviderSource([_provider.Object]), _cache)), _cache));
+        new ConfirmedMissCurrencyExchangeRateSource(new CurrencyExchangeRateProviderSource([_provider.Object], new(_cache)), _cache)), _cache));
 
     private sealed class TestClock : ISystemClock
     {

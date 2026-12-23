@@ -11,7 +11,7 @@ public interface IRecurringTransactionDetectorService
     Task<List<RecurringTransactionResult>> GetRecurringTransactions(int userId, CancellationToken cancellationToken = default);
 
     /// <summary>The recurring payments converted into <paramref name="targetCurrency"/>. One without an exchange rate keeps its own currency.</summary>
-    Task<List<RecurringTransactionResult>> GetRecurringTransactions(int userId, Currency targetCurrency, CancellationToken cancellationToken = default);
+    Task<List<RecurringTransactionResult>> GetRecurringTransactions(int userId, Currency targetCurrency, bool includeIncome = true, CancellationToken cancellationToken = default);
 
     /// <summary>The cash flows of the forecast, which reads every amount as if it were in one currency.</summary>
     Task<List<RecurringCashFlow>> GetRecurringCashFlows(

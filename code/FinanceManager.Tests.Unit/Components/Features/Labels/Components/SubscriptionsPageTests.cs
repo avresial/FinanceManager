@@ -219,7 +219,7 @@ public class SubscriptionsPageTests
 
         RenderLoaded(context);
 
-        Assert.Equal([$"/api/RecurringTransactionDetector/Get/7?currencyId={DefaultCurrency.PLN.Id}"], _requests);
+        Assert.Equal([$"/api/RecurringTransactionDetector/Get/7?currencyId={DefaultCurrency.PLN.Id}&includeIncome=false"], _requests);
     }
 
     [Fact]

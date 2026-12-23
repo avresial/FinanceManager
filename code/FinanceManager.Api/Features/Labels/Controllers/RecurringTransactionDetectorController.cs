@@ -21,13 +21,18 @@ public class RecurringTransactionDetectorController(
     /// <summary>Returns the recurring payments, converted when a currency is given and otherwise as they were charged.</summary>
     /// <param name="userId">Owner of the payments; must be the caller.</param>
     /// <param name="currencyId">Currency to convert into. A payment without an exchange rate keeps its own currency.</param>
+    /// <param name="includeIncome">Whether to convert and return income too; only used together with a currency.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     [HttpGet("Get/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<RecurringTransactionResult>))]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Get(int userId, [FromQuery] int? currencyId = null, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> Get(
+        int userId,
+        [FromQuery] int? currencyId = null,
+        [FromQuery] bool includeIncome = true,
+        CancellationToken cancellationToken = default)
     {
         if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId))
             return Forbid();
@@ -38,7 +43,7 @@ public class RecurringTransactionDetectorController(
         var currency = await currencyRepository.GetCurrency(id, cancellationToken);
         if (currency is null) return NotFound("Currency not found.");
 
-        return Ok(await recurringTransactionDetectorService.GetRecurringTransactions(userId, currency, cancellationToken));
+        return Ok(await recurringTransactionDetectorService.GetRecurringTransactions(userId, currency, includeIncome, cancellationToken));
     }
 
     [HttpPut("{userId:int}/{patternId:guid}")]

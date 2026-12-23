@@ -98,10 +98,12 @@ flowchart LR
     S -->|"currencyId"| R{"Rate known?"}
     R -->|yes| V["Charge: rate of its day<br/>Expected, monthly, yearly: latest rate<br/>Price change: found first, then converted"]
     R -->|no| O["Keeps its own currency,<br/>left out of the totals and named"]
-    C --> F["Detect across currencies<br/>(forecast only, reads all as PLN)"]
+    S --> F["Forecast: same series and states,<br/>stores nothing, reads all as PLN"]
 ```
 
 Payments in different currencies never form one subscription. [RecurringAmountConverter.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringAmountConverter.cs) loads one rate series per currency, from seven days before its first charge to today, and none for the requested currency itself. A day without a rate uses the last one before it; a charge from before the first known rate keeps its original currency. Every amount in the response carries its currency, and a converted one also its original amount, so the browser never labels an amount itself.
+
+A provider that does not answer must not hold up the page or the card. Stored rates come first, and provider lookups of one request share an [ExchangeRateLookupLimit.cs](../../../code/FinanceManager.Domain/Currencies/Services/ExchangeRateLookupLimit.cs) of five seconds over all currencies: each provider gets half of what is left, newest days first, and what arrives is stored, so the next load continues from there. [RecentProviderFailures.cs](../../../code/FinanceManager.Application/Currencies/ExchangeRates/RecentProviderFailures.cs) keeps a failed provider out of such lookups for three minutes, after a timeout for every pair and after an error for that pair. It is separate from the 24-hour memory of confirmed missing rates and sits below the stored rates. Lookups without a limit neither read nor write it. If the whole range has no rate, the newest stored one is used, however old. A cancelled request stays a cancellation. The browser asks with `includeIncome=false`, so no rate is requested for a currency that only income has.
 
 A stored subscription records its currency inside `MerchantKey` as `merchant@CODE` ([SubscriptionKey.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/SubscriptionKey.cs)), which also keeps the unique index on user, merchant key and amount valid for two currencies. A key without a currency was saved earlier: it matches any currency, gets the currency of its longest-running series, and passes its muted, cancelled and flagged state to a second series it had covered. Ids never change; a new id includes the currency only when the usual one is taken.
 
@@ -127,7 +129,8 @@ A stored subscription records its currency inside `MerchantKey` as `merchant@COD
 | A currency has no rate in the selected range | Omit and log affected amounts. The overview identifies the currencies separately in `NetWorthSkippedCurrencies`, `ClosingBalanceSkippedCurrencies` and `NetCashFlowSkippedCurrencies`. A held currency may affect the first two without any flow. Standalone series keep their JSON arrays and carry codes in the optional `X-Skipped-Currencies` header. The cards cache these codes with each series and clear the note when rates return. |
 | No PLN → requested-currency rate for the forecast window | Forecast fails with an explicit error instead of a zero forecast |
 | A subscription's currency has no rate to the preferred one | It is shown in its own currency, and the Subscriptions page and dashboard card name the currency their totals leave out |
-| One merchant charges similar amounts in two currencies | Two subscriptions, but the forecast still sees one series. It is left out only when both are muted or cancelled |
+| One merchant charges similar amounts in two currencies | Two subscriptions, also in the forecast, which counts each by its own state and reads both amounts as PLN |
+| Rate providers do not answer | Amounts convert at the last stored rate, without a note that it is old. Only a currency without any stored rate keeps its original amounts |
 | Irregular purchases at one merchant that happen to have similar amounts | Not recurring. A steady amount (at least half of consecutive charges identical) on schedule (at least 70% of dates within 5 days of the expected date, for weekly 2 days, or 1 when the amount varies) is enough alone. A steady amount off schedule also needs a merchant whose purchases are at least 75% regular; a varying amount must keep the schedule and needs either such a merchant or twice the minimum occurrences. Income skips these checks ([RecurringPatternDetector.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringPatternDetector.cs)) |
 | Subscriptions calendar, a past day without an imported charge | Stays empty even when the cadence expected a payment: past days show recorded charges only, and expected ones start today ([SubscriptionMonth.cs](../../../code/FinanceManager.Components/Features/Labels/Models/SubscriptionMonth.cs)) |
 | Outgoing transfer to own savings or a broker | Counted as spending unless labelled with an Investment classification |
@@ -147,7 +150,7 @@ A stored subscription records its currency inside `MerchantKey` as `merchant@COD
 
 - `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `MoneyFlowConversionTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
 - `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
-- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `SqliteRecurringSubscriptionTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`.
+- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`.
 
 ## Detailed rules
 

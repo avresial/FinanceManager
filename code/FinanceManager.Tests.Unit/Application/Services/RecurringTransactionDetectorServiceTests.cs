@@ -1,5 +1,6 @@
 using FinanceManager.Application.Labels.RecurringTransactions;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
@@ -506,7 +507,7 @@ public class RecurringTransactionDetectorServiceTests
     }
 
     private RecurringTransactionDetectorService CreateService() =>
-        new(_ledger, _subscriptions.Object, Mock.Of<ICurrencyExchangeService>(MockBehavior.Strict), _clock);
+        new(_ledger, _subscriptions.Object, Mock.Of<ICurrencyExchangeService>(MockBehavior.Strict), Mock.Of<IExchangeRateRepository>(MockBehavior.Strict), _clock);
 
     private void Setup(IReadOnlyCollection<EntryRow> rows, List<RecurringSubscription> subscriptions, int userId = 7)
     {

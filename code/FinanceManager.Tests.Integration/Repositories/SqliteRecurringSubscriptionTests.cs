@@ -1,5 +1,6 @@
 using FinanceManager.Application.Labels.RecurringTransactions;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Identity.Dtos;
 using FinanceManager.Domain.Labels.Commands;
@@ -85,7 +86,7 @@ public sealed class SqliteRecurringSubscriptionTests : IDisposable
         clock.Setup(x => x.TodayUtc).Returns(_today);
         clock.Setup(x => x.UtcNow).Returns(_today);
         return await new RecurringTransactionDetectorService(
-                new CashTransactionRepository(context), new RecurringSubscriptionRepository(context), Mock.Of<ICurrencyExchangeService>(), clock.Object)
+                new CashTransactionRepository(context), new RecurringSubscriptionRepository(context), Mock.Of<ICurrencyExchangeService>(), Mock.Of<IExchangeRateRepository>(), clock.Object)
             .GetRecurringTransactions(_userId, TestContext.Current.CancellationToken);
     }
 
