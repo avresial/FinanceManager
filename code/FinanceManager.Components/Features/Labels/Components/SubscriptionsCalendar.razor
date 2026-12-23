@@ -1,10 +1,7 @@
 @using FinanceManager.Components.Features.Labels.Models
 
 <section aria-label="Payments calendar">
-    <div class="fm-subcal-hero">
-        <p class="fm-subcal-hero-amount fm-tabular">@MoneyFormatter.FormatNumber(HeroAmount) <small>@Currency</small></p>
-        <p class="fm-subcal-hero-caption">@HeroCaption</p>
-    </div>
+    <SubscriptionsTotal Model="Model" Currency="@Currency" />
 
     <div class="fm-subcal-pad">
         <div class="fm-subcal-rings" aria-hidden="true">
@@ -54,21 +51,6 @@
     private SubscriptionMonth? _previous;
     private bool _forward;
     private int _turns;
-
-    private decimal HeroAmount => Model.IsCurrent ? Model.UpcomingTotal : Model.Total;
-
-    private string HeroCaption
-    {
-        get
-        {
-            var month = Model.Month.FirstDay.ToString("MMMM", DateFormatter.Culture);
-            if (Model.IsPast) return $"charged in {month}";
-            if (!Model.IsCurrent) return $"due in {month}";
-            return Model.ChargedTotal > 0m
-                ? $"still to pay in {month}, out of {MoneyFormatter.Format(Model.Total, Currency)}"
-                : $"still to pay in {month}";
-        }
-    }
 
     protected override void OnParametersSet()
     {

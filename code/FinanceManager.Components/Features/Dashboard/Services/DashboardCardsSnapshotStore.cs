@@ -3,12 +3,13 @@ using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Insights.Entities;
+using FinanceManager.Domain.Labels.Entities;
 
 namespace FinanceManager.Components.Features.Dashboard.Services;
 
 /// <summary>
 /// Runs the stale-while-revalidate workflow for the dashboard cards that own their own request —
-/// Financial insights, Recurring transactions and Transaction log: paints the stored render model,
+/// Financial insights, Subscriptions and Transaction log: paints the stored render model,
 /// always re-fetches, and re-persists only when the rendered content changed. Owns the snapshot key
 /// shapes so each card scopes them identically. Each card keeps its own existing API call.
 /// </summary>
@@ -66,40 +67,42 @@ public sealed class DashboardCardsSnapshotStore(ISnapshotRefreshCoordinator coor
             OnRefreshed = onRefreshed
         });
 
-    /// <summary>Stale-while-revalidate for the Recurring transactions card, scoped to user.</summary>
+    /// <summary>Stale-while-revalidate for the Subscriptions card, scoped to user + preferred currency.</summary>
     /// <param name="userId">Owner of the data; scopes the snapshot key.</param>
+    /// <param name="currency">Preferred currency short name; scopes the snapshot key.</param>
     /// <param name="gate">Race protection shared with the card's other reloads.</param>
     /// <param name="claimedVersion">
     /// The version the caller already claimed from <paramref name="gate"/> before this call. See
     /// <see cref="RefreshInsightsAsync"/> for why it has to be forwarded.
     /// </param>
-    /// <param name="fetchAsync">Loads the detected recurring transactions fresh from the API, together with their monthly total.</param>
+    /// <param name="fetchAsync">Loads the active subscriptions fresh from the API. Returns an empty list when there is nothing to render.</param>
     /// <param name="onSnapshotPainted">Renders the stored list before the fresh request completes.</param>
     /// <param name="onSnapshotMissing">Runs instead of <paramref name="onSnapshotPainted"/> when no usable snapshot exists.</param>
     /// <param name="onRefreshed">Renders the fresh list; only invoked when it differs from what was painted.</param>
-    public Task<SnapshotRefreshResult<RecurringTransactionsCardModel>> RefreshRecurringTransactionsAsync(
+    public Task<SnapshotRefreshResult<List<RecurringTransactionResult>>> RefreshRecurringTransactionsAsync(
         int userId,
+        string currency,
         RefreshVersionGate gate,
         int? claimedVersion,
-        Func<Task<RecurringTransactionsCardModel?>> fetchAsync,
-        Func<RecurringTransactionsCardModel, Task>? onSnapshotPainted = null,
+        Func<Task<List<RecurringTransactionResult>?>> fetchAsync,
+        Func<List<RecurringTransactionResult>, Task>? onSnapshotPainted = null,
         Func<Task>? onSnapshotMissing = null,
-        Func<RecurringTransactionsCardModel, Task>? onRefreshed = null) =>
-        coordinator.RunAsync(new SnapshotRefreshRequest<RecurringTransactionsSnapshot, RecurringTransactionsCardModel>
+        Func<List<RecurringTransactionResult>, Task>? onRefreshed = null) =>
+        coordinator.RunAsync(new SnapshotRefreshRequest<RecurringTransactionsSnapshot, List<RecurringTransactionResult>>
         {
-            Key = BuildRecurringTransactionsKey(userId),
+            Key = BuildRecurringTransactionsKey(userId, currency),
             Gate = gate,
             ClaimedVersion = claimedVersion,
 
-            ToModel = snapshot => snapshot.UserId == userId
-                ? new(snapshot.Data, snapshot.TotalMonthlySpend)
+            ToModel = snapshot => snapshot.UserId == userId && snapshot.Currency == currency
+                ? snapshot.Data
                 : null,
             FetchAsync = fetchAsync,
             ToSnapshot = model => new RecurringTransactionsSnapshot
             {
                 UserId = userId,
-                Data = model.Data,
-                TotalMonthlySpend = model.TotalMonthlySpend
+                Currency = currency,
+                Data = model
             },
             OnSnapshotPainted = onSnapshotPainted,
             OnSnapshotMissing = onSnapshotMissing,
@@ -153,7 +156,8 @@ public sealed class DashboardCardsSnapshotStore(ISnapshotRefreshCoordinator coor
     private static string BuildInsightsKey(int userId, int count) =>
         $"financial-insights:v2:{userId}:{count}";
 
-    private static string BuildRecurringTransactionsKey(int userId) => $"recurring-transactions:v2:{userId}";
+    private static string BuildRecurringTransactionsKey(int userId, string currency) =>
+        $"recurring-transactions:v3:{userId}:{currency}";
 
     private static string BuildTransactionLogKey(int userId, int count) => $"transaction-log:v2:{userId}:{count}";
 }

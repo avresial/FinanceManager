@@ -19,7 +19,7 @@
 ## Screenshots
 
 ### Dashboard
-Net worth, cash flow, savings rate, cash flow forecast, distributions, AI insights, alerts, recurring transactions and recent activity on one customizable page.
+Net worth, cash flow, savings rate, cash flow forecast, distributions, AI insights, alerts, subscriptions and recent activity on one customizable page.
 
 ![Dashboard with net worth, cash flow, savings rate and distribution cards](ReadmeElements/Imgs/Dashboard.png)
 
@@ -51,7 +51,7 @@ A customizable grid of cards for the selected date range:
 - **Money by label and expense distribution** — where income comes from and where spending goes
 - **Assets and liabilities distribution** — by type or by currency, bond or instrument
 - **Insights (AI)** — a carousel of generated observations about your finances
-- **Alerts, recurring transactions and transaction log** — what needs attention and what happened recently
+- **Alerts, subscriptions and transaction log** — what needs attention and what happened recently
 
 Every card has an info tooltip that explains what it shows.
 

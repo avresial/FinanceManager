@@ -143,6 +143,24 @@ public class SubscriptionMonthTests
     }
 
     [Fact]
+    public void NextPayments_GivesEachSubscriptionItsFirstExpectedDateFromTodayOn()
+    {
+        var dueToday = Subscription("iCloud", RecurringCadence.Monthly, last: new(2026, 6, 15));
+        var chargedToday = Subscription("Veg box", RecurringCadence.Weekly, charges: [new(new(2026, 7, 15), 59m)]);
+        var monthsAway = Subscription("Insurance", RecurringCadence.Annual, last: new(2026, 7, 1));
+        var cancelled = Subscription("Gym", RecurringCadence.Monthly, last: new(2026, 6, 20));
+        cancelled.IsCancelled = true;
+        var unknown = Subscription("Unknown", (RecurringCadence)99, last: new(2026, 6, 20));
+
+        var payments = SubscriptionMonth.NextPayments([monthsAway, chargedToday, cancelled, unknown, dueToday], _today);
+
+        Assert.Equal(
+            [("iCloud", _today), ("Veg box", new DateOnly(2026, 7, 22)), ("Insurance", new DateOnly(2027, 7, 1))],
+            payments.Select(x => (x.Subscription.Name, x.Date)));
+        Assert.All(payments, x => Assert.False(x.IsCharged));
+    }
+
+    [Fact]
     public void Earliest_IsTheMonthOfTheOldestCharge()
     {
         var subscription = Subscription("Netflix", RecurringCadence.Monthly, charges: [new(new(2025, 11, 28), 60m), new(new(2026, 6, 28), 67m)]);

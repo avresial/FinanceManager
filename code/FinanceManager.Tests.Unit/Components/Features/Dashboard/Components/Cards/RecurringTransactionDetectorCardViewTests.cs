@@ -1,9 +1,7 @@
+using AngleSharp.Dom;
 using Bunit;
 using FinanceManager.Components.Features.Dashboard.Components.Cards;
-using FinanceManager.Components.Shared.Components.Loading;
-using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Labels.Entities;
-using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components.Cards;
@@ -11,236 +9,116 @@ namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components.Car
 [Trait("Category", "Unit")]
 public sealed class RecurringTransactionDetectorCardViewTests
 {
+    private static readonly DateOnly _today = new(2026, 7, 15);
+
     [Fact]
-    public async Task Overview_GroupsIncomeAndOutgoingWithSignedTotalsAndNetSubtitle()
+    public async Task Total_ShowsWhatIsLeftToPayOutOfTheMonth()
     {
         await using var context = CreateContext();
-        var salary = Item("Salary", 5_000m, isIncome: true);
-        var bonus = Item("Bonus", 500m, isIncome: true);
-        var rent = Item("Rent", 1_500m);
-        var groceries = Item("Groceries", 300m);
 
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.Currency, "PLN")
-            .Add(x => x.TotalMonthlySpend, 999_999m)
-            .Add(x => x.Data, [groceries, bonus, rent, salary]));
+        var cut = Render(context, Item("Netflix", 67m, new(2026, 6, 28)), Item("Rent", 1_000m, new(2026, 7, 4)));
 
-        var card = cut.Find("[data-testid=recurring-transactions-card]");
-        Assert.Equal("Net +3,700.00 PLN/mo · 5,500.00 PLN in · 1,800.00 PLN out", card.QuerySelector("[data-testid=recurring-subtitle]")!.TextContent.Trim());
-
-        var income = card.QuerySelector("[data-testid=recurring-income-group]")!;
-        Assert.Contains("Income", income.TextContent);
-        Assert.Contains("+5,500.00 PLN/mo", income.TextContent);
-        Assert.Equal(["Salary", "Bonus"], income.QuerySelectorAll("[title]").Select(x => x.GetAttribute("title")));
-        Assert.All(income.QuerySelectorAll(".mud-progress-linear"), bar => Assert.Contains("mud-progress-linear-color-success", bar.ClassList));
-        Assert.All(income.QuerySelectorAll("button .mud-typography:last-child"), amount => Assert.Contains("mud-success-text", amount.ClassList));
-
-        var outgoing = card.QuerySelector("[data-testid=recurring-outgoing-group]")!;
-        Assert.Contains("Outgoing", outgoing.TextContent);
-        Assert.Contains("-1,800.00 PLN/mo", outgoing.TextContent);
-        Assert.Equal(["Rent", "Groceries"], outgoing.QuerySelectorAll("[title]").Select(x => x.GetAttribute("title")));
-        Assert.All(outgoing.QuerySelectorAll(".mud-progress-linear"), bar => Assert.Contains("mud-progress-linear-color-error", bar.ClassList));
-        Assert.All(outgoing.QuerySelectorAll("button .mud-typography:last-child"), amount => Assert.Contains("mud-error-text", amount.ClassList));
-        Assert.Empty(card.QuerySelectorAll("section svg"));
-        Assert.Empty(card.QuerySelectorAll(".mud-warning-text, .mud-progress-linear-color-warning"));
-        Assert.Contains("+5,000.00 PLN/mo", income.QuerySelector("button")!.TextContent);
-        Assert.Contains("-1,500.00 PLN/mo", outgoing.QuerySelector("button")!.TextContent);
+        Assert.Equal("67.00 PLN", Text(cut.Find(".fm-subtotal-amount")));
+        Assert.Equal("still to pay in July, out of 1,067.00 PLN", Text(cut.Find(".fm-subtotal-caption")));
     }
 
     [Fact]
-    public async Task Overview_SubtitleShowsCustomCurrencyForIncomeAndOutgoingTotals()
+    public async Task Rows_ShowEachSubscriptionOnceWithItsNextPaymentInDateOrder()
     {
         await using var context = CreateContext();
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.Currency, "EUR")
-            .Add(x => x.Data, [Item("Salary", 5_500m, isIncome: true), Item("Rent", 1_800m)]));
 
-        Assert.Equal("Net +3,700.00 EUR/mo · 5,500.00 EUR in · 1,800.00 EUR out",
-            cut.Find("[data-testid=recurring-subtitle]").TextContent.Trim());
+        var cut = Render(context,
+            Item("Insurance", 300m, new(2026, 3, 10), RecurringCadence.Annual),
+            Item("Veg box", 59m, new(2026, 7, 10), RecurringCadence.Weekly),
+            Item("iCloud", 15m, new(2026, 6, 15)));
+
+        Assert.Equal(["iCloud", "Veg box", "Insurance"], Names(cut));
+        Assert.Equal(["Today · Monthly", "Friday, 17 Jul · Weekly", "Wednesday, 10 Mar · Annual"], cut.FindAll(".fm-subpay-when").Select(Text));
     }
 
-    [Theory]
-    [InlineData(1000, 100, "+900.00 PLN/mo")]
-    [InlineData(100, 1000, "-900.00 PLN/mo")]
-    [InlineData(500, 500, "0.00 PLN/mo")]
-    public async Task Overview_ShowsSignedNetWithDirectionColor(decimal income, decimal outgoing, string expectedNet)
+    [Fact]
+    public async Task EverythingPaid_ShowsZeroAndNextMonthsPayments()
     {
         await using var context = CreateContext();
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.Currency, "PLN")
-            .Add(x => x.Data, [Item("Income", income, true), Item("Out", outgoing)]));
 
-        var subtitle = cut.Find("[data-testid=recurring-transactions-card]");
-        Assert.Contains(expectedNet, subtitle.TextContent);
-        var net = subtitle.QuerySelector("[data-testid=recurring-net]")!;
-        if (income == outgoing)
+        var cut = Render(context, Item("Netflix", 67m, new(2026, 7, 5)));
+
+        Assert.Equal("0.00 PLN", Text(cut.Find(".fm-subtotal-amount")));
+        Assert.Equal("still to pay in July, out of 67.00 PLN", Text(cut.Find(".fm-subtotal-caption")));
+        Assert.Equal("Wednesday, 5 Aug · Monthly", Text(cut.Find(".fm-subpay-when")));
+    }
+
+    [Fact]
+    public async Task Row_IsALinkToThePage_AndShowsAPriceIncrease()
+    {
+        await using var context = CreateContext();
+        var netflix = Item("Netflix", 67m, new(2026, 6, 28));
+        netflix.PreviousAmount = 64m;
+
+        var cut = Render(context, netflix);
+
+        var row = cut.Find("a.fm-subpay-row");
+        Assert.Equal("/Subscriptions", row.GetAttribute("href"));
+        Assert.Contains("Netflix", row.TextContent);
+        Assert.Equal("+3.00 PLN", Text(row.QuerySelector(".fm-subpay-increase")!));
+        Assert.Empty(cut.FindAll("button.fm-subpay-row"));
+    }
+
+    [Fact]
+    public async Task Header_IsCalledSubscriptionsAndLinksToThePage()
+    {
+        await using var context = CreateContext();
+
+        var header = Render(context, Item("Netflix", 67m, new(2026, 6, 28))).Find("[data-testid=card-header]");
+
+        Assert.Equal("Subscriptions", Text(header.QuerySelector("h2")!));
+        var viewAll = header.QuerySelector("a[href='/Subscriptions']")!;
+        Assert.Equal("View all", Text(viewAll));
+        Assert.Equal("View all subscriptions", viewAll.GetAttribute("aria-label"));
+    }
+
+    [Fact]
+    public async Task LoadingErrorAndEmptyStates_KeepTheCardHeight()
+    {
+        await using var context = CreateContext();
+        var retried = false;
+
+        var loading = context.Render<RecurringTransactionDetectorCardView>(p => p.Add(x => x.Height, "390px").Add(x => x.IsLoading, true));
+        var error = context.Render<RecurringTransactionDetectorCardView>(p => p
+            .Add(x => x.Height, "390px").Add(x => x.HasError, true).Add(x => x.OnRetry, () => retried = true));
+        var empty = context.Render<RecurringTransactionDetectorCardView>(p => p.Add(x => x.Height, "390px"));
+        await error.FindAll("button").Single(x => Text(x) == "Retry").ClickAsync(new());
+
+        Assert.NotNull(loading.Find("[data-testid=subscriptions-card-loading]"));
+        Assert.Contains("Unable to load subscriptions.", error.Markup);
+        Assert.True(retried);
+        Assert.Contains("No active subscriptions", empty.Markup);
+        Assert.All([loading, error, empty], x =>
+            Assert.Contains("height:390px", x.Find("[data-testid=recurring-transactions-card]").GetAttribute("style")));
+    }
+
+    private static IRenderedComponent<RecurringTransactionDetectorCardView> Render(BunitContext context, params RecurringTransactionResult[] items) =>
+        context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
+            .Add(x => x.Subscriptions, [.. items])
+            .Add(x => x.Today, _today)
+            .Add(x => x.Currency, "PLN"));
+
+    private static List<string> Names(IRenderedComponent<RecurringTransactionDetectorCardView> cut) =>
+        cut.FindAll(".fm-subpay-name").Select(Text).ToList();
+
+    private static string Text(IElement element) => element.TextContent.Trim();
+
+    private static RecurringTransactionResult Item(
+        string name, decimal amount, DateTime lastCharge, RecurringCadence cadence = RecurringCadence.Monthly) =>
+        new(name, amount)
         {
-            Assert.DoesNotContain("mud-success-text", net.ClassList);
-            Assert.DoesNotContain("mud-error-text", net.ClassList);
-        }
-        else
-        {
-            Assert.Contains(income > outgoing ? "mud-success-text" : "mud-error-text", net.ClassList);
-        }
-    }
-
-    [Fact]
-    public async Task Overview_WithNoIncomeShowsOnlyOutgoingUnsignedSubtitleAndHidesEmptyGroup()
-    {
-        await using var context = CreateContext();
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.Currency, "PLN")
-            .Add(x => x.Data, [Item("Rent", 1_250m)]));
-
-        var card = cut.Find("[data-testid=recurring-transactions-card]");
-        Assert.Equal("Outgoing 1,250.00 PLN/mo", card.QuerySelector("[data-testid=recurring-subtitle]")!.TextContent.Trim());
-        Assert.Empty(card.QuerySelectorAll("[data-testid=recurring-income-group]"));
-        Assert.NotNull(card.QuerySelector("[data-testid=recurring-outgoing-group]"));
-        Assert.Contains("1,250.00 PLN/mo", card.TextContent);
-    }
-
-    [Fact]
-    public async Task Overview_WithIncomeOnlyHidesOutgoingGroup()
-    {
-        await using var context = CreateContext();
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.Currency, "PLN")
-            .Add(x => x.Data, [Item("Salary", 3_000m, true)]));
-
-        Assert.NotNull(cut.Find("[data-testid=recurring-income-group]"));
-        Assert.Empty(cut.FindAll("[data-testid=recurring-outgoing-group]"));
-    }
-
-    [Fact]
-    public async Task Overview_ProgressBarsAreScaledIndependentlyPerGroupIncludingZeroValues()
-    {
-        await using var context = CreateContext();
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.Data, [Item("Salary", 2_000m, true), Item("Small income", 500m, true), Item("Rent", 1_000m), Item("Coffee", 250m)]));
-
-        Assert.Equal("100", ProgressFor(cut, "Salary"));
-        Assert.Equal("25", ProgressFor(cut, "Small income"));
-        Assert.Equal("100", ProgressFor(cut, "Rent"));
-        Assert.Equal("25", ProgressFor(cut, "Coffee"));
-
-        var zeroes = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.Data, [Item("Zero income", 0, true), Item("Zero expense", 0)]));
-        Assert.All(zeroes.FindAll("[role=progressbar]"), bar => Assert.Equal("0", bar.GetAttribute("aria-valuenow")));
-    }
-
-    [Fact]
-    public async Task Overview_ItemSelectionReturnsSelectedItem()
-    {
-        await using var context = CreateContext();
-        RecurringTransactionResult? selected = null;
-        var salary = Item("Salary", 2_000m, true);
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.Data, [salary])
-            .Add(x => x.OnItemSelected, item => selected = item));
-
-        await cut.Find("[data-testid=recurring-income-group] button").ClickAsync();
-
-        Assert.Same(salary, selected);
-    }
-
-    [Theory]
-    [InlineData(true, "+200.00 PLN", "mud-success-text")]
-    [InlineData(false, "-200.00 PLN", "mud-error-text")]
-    public async Task DetailView_ShowsSignedAmountsAndInvokesBackCallback(bool isIncome, string amount, string color)
-    {
-        await using var context = CreateContext();
-        var backInvoked = false;
-        var selected = Item("Selected", 2_000m, isIncome);
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.Currency, "PLN")
-            .Add(x => x.SelectedItem, selected)
-            .Add(x => x.DetailEntries, [new CurrencyTransactionLogItemDto(1, new DateTime(2026, 1, 1), -200m, "Rent", 1, "PLN", null, [])])
-            .Add(x => x.OnBack, () => backInvoked = true));
-
-        Assert.Contains(amount, cut.Markup);
-        Assert.Contains(color, cut.Markup);
-        await cut.Find("button[aria-label='Back to recurring transactions']").ClickAsync();
-        Assert.True(backInvoked);
-        Assert.Empty(cut.FindAll("a[href='/Subscriptions']"));
-    }
-
-    [Fact]
-    public async Task Overview_RetryButtonInvokesCallbackOnError()
-    {
-        await using var context = CreateContext();
-        var retryInvoked = false;
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.HasError, true)
-            .Add(x => x.OnRetry, () => retryInvoked = true));
-
-        await cut.FindAll("button").Single(button => button.TextContent.Contains("Retry", StringComparison.Ordinal)).ClickAsync();
-        Assert.True(retryInvoked);
-    }
-
-    [Fact]
-    public async Task DetailView_RetryButtonInvokesCallbackOnError()
-    {
-        await using var context = CreateContext();
-        var retryInvoked = false;
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.SelectedItem, Item("Salary", 2_000m, true))
-            .Add(x => x.HasDetailError, true)
-            .Add(x => x.OnRetryDetail, () => retryInvoked = true));
-
-        await cut.FindAll("button").Single(button => button.TextContent.Contains("Retry", StringComparison.Ordinal)).ClickAsync();
-        Assert.True(retryInvoked);
-    }
-
-    [Fact]
-    public async Task LoadingAndEmptyStatesRemainVisible()
-    {
-        await using var context = CreateContext();
-        var loading = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters.Add(x => x.IsLoading, true));
-        Assert.Single(loading.FindComponents<ChartSpinner>());
-
-        var empty = context.Render<RecurringTransactionDetectorCardView>();
-        Assert.Contains("No recurring transactions", empty.Markup);
-    }
-
-    [Fact]
-    public async Task ListView_LinksToSubscriptionsPage()
-    {
-        await using var context = CreateContext();
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.Data, [Item("Rent", 1_000m)]));
-
-        var viewAll = cut.Find("a[href='/Subscriptions']");
-        Assert.Equal("View all", viewAll.TextContent.Trim());
-        Assert.Single(cut.FindAll("[data-testid=scroll-fade-area]"));
-    }
-
-    [Fact]
-    public async Task ListView_ViewAllButtonLivesInCardHeader()
-    {
-        await using var context = CreateContext();
-        var cut = context.Render<RecurringTransactionDetectorCardView>(parameters => parameters
-            .Add(x => x.Data, [Item("Rent", 1_000m)]));
-
-        // The "View all" control must live in the header action slot (top-right), not in the body.
-        var card = cut.Find("[data-testid=recurring-transactions-card]");
-        var header = card.QuerySelector("[data-testid=card-header]")!;
-        // Stacking the aside keeps the actions beside the title even on narrow cards.
-        Assert.Contains("fm-card-header--stacked-aside", header.ClassList);
-        // The link lives in the header action slot, not anywhere in the card body.
-        var viewAll = header
-            .QuerySelector(".fm-card-header-aside .fm-card-header-actions")!
-            .QuerySelector("a[href='/Subscriptions']")!;
-        Assert.Equal("View all", viewAll.TextContent.Trim());
-        Assert.Equal("See all recurring transactions", viewAll.GetAttribute("aria-label"));
-        Assert.Null(card.QuerySelector("[data-testid=scroll-fade-area] a[href='/Subscriptions']"));
-    }
-
-    private static string? ProgressFor(IRenderedComponent<RecurringTransactionDetectorCardView> cut, string title) =>
-        cut.FindAll("[title]").Single(element => element.GetAttribute("title") == title)
-            .ParentElement!.ParentElement!.QuerySelector("[role=progressbar]")!.GetAttribute("aria-valuenow");
-
-    private static RecurringTransactionResult Item(string name, decimal value, bool isIncome = false) =>
-        new(name, value) { IsIncome = isIncome };
+            PatternId = Guid.NewGuid(),
+            Cadence = cadence,
+            LastChargeDate = lastCharge,
+            LastAmount = amount,
+            PreviousAmount = amount,
+            Charges = [new(lastCharge, amount)]
+        };
 
     private static BunitContext CreateContext()
     {
