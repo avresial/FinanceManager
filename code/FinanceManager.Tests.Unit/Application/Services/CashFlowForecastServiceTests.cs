@@ -1,3 +1,4 @@
+using FinanceManager.Application.Labels.RecurringTransactions;
 using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.MoneyFlow.CashFlowForecast;
 using FinanceManager.Application.MoneyFlow.NetWorth;
@@ -8,6 +9,7 @@ using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.Labels.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
@@ -130,6 +132,28 @@ public class CashFlowForecastServiceTests
 
         Assert.Equal(1180.64m, result.ForecastSeries[0].Value);
         Assert.Equal(expected.Single(x => x.DateTime == _today).Value, result.ForecastSeries[0].Value);
+    }
+
+    [Fact]
+    public async Task GetForecast_ForeignSubscriptionThatGetsMoreExpensive_UsesTheNewPriceConverted()
+    {
+        foreach (var month in new[] { 6, 7, 8 }) _ledger.Add(_eur.Id, new DateTime(2026, month, 10), -10m, [], "Cloudbox", "Cloudbox");
+        _ledger.Add(_eur.Id, new DateTime(2026, 9, 10), -12m, [], "Cloudbox", "Cloudbox");
+        SetRate("EUR", "PLN", (_historyStart, 4m));
+        var subscriptions = new Mock<IRecurringSubscriptionRepository>();
+        subscriptions.Setup(x => x.GetAll(7, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var detector = new RecurringTransactionDetectorService(
+            _ledger, subscriptions.Object, _currencyExchange.Object, _storedRates.Object, _clock);
+        _recurring
+            .Setup(x => x.GetRecurringCashFlows(7, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns((int userId, DateTime asOf, CancellationToken ct) => detector.GetRecurringCashFlows(userId, asOf, ct));
+
+        var result = await GetForecast(DefaultCurrency.PLN);
+
+        var payment = Assert.Single(result.ExpectedTransactions);
+        Assert.Equal((new DateTime(2026, 10, 10), -48m), (payment.Date, payment.Amount));
+        Assert.Equal(-168m, result.ForecastSeries[0].Value);
+        Assert.Equal(-216m, result.ForecastSeries[^1].Value);
     }
 
     [Fact]
