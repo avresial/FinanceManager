@@ -1,4 +1,3 @@
-@using FinanceManager.Domain.Dashboard.Dtos
 <MudCard Outlined Class="rounded-lg d-flex flex-column fm-txlog-card fm-txlog-scope" Style="@($"height:{Height};")">
     <CardHeader Title="Transaction log"
                 InfoText="Your latest transactions, newest first."
@@ -11,26 +10,12 @@
         </Actions>
     </CardHeader>
 
-    <ScrollFadeArea Class="mud-card-content flex-grow-1 overflow-y-auto py-0 px-2" Style="min-height:0;">
+    <ScrollFadeArea Class="mud-card-content flex-grow-1 overflow-y-auto py-0 px-4" Style="min-height:0;">
         @if (_isLoading)
         {
-            <MudList T="string" Dense ReadOnly DisablePadding Class="pt-2">
-                @for (var i = 0; i < 6; i++)
-                {
-                    <MudListItem Class="py-1">
-                        <div class="d-flex align-center fm-row">
-                            <MudSkeleton SkeletonType="SkeletonType.Rectangle" Width="34px" Height="34px" Class="rounded" />
-                            <div class="flex-grow-1" style="min-width:0;">
-                                <div class="d-flex justify-space-between align-center gap-2">
-                                    <MudSkeleton SkeletonType="SkeletonType.Text" Width="45%" />
-                                    <MudSkeleton SkeletonType="SkeletonType.Text" Width="20%" />
-                                </div>
-                                <MudSkeleton SkeletonType="SkeletonType.Text" Width="30%" />
-                            </div>
-                        </div>
-                    </MudListItem>
-                }
-            </MudList>
+            <div class="feed-fit" aria-busy="true" aria-label="Loading transactions" data-testid="transaction-log-loading">
+                <TransactionListSkeleton />
+            </div>
         }
         else if (_hasError)
         {
@@ -44,14 +29,16 @@
                            Class="mt-2" OnClick="LoadData">Try again</MudButton>
             </div>
         }
-        else if (_data.Count != 0)
+        else if (_dayGroups.Count != 0)
         {
-            <div class="fm-txlog-list py-1">
-                @foreach (var entry in _data)
+            <TransactionTrendScope>
+                @foreach (var group in _dayGroups)
                 {
-                    <TransactionLogRow Entry="entry" />
+                    <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsPartial="@group.IsPartial"
+                                                    FitsContainer ReadOnly LoadedItems="_entries" UserId="_userId"
+                                                    BondDetails="_enrichment.BondDetails" Valuations="_enrichment.Valuations" />
                 }
-            </div>
+            </TransactionTrendScope>
         }
         else
         {

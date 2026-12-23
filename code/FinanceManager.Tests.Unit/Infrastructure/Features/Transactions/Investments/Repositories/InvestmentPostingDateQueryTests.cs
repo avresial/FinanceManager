@@ -44,7 +44,7 @@ public class InvestmentPostingDateQueryTests
         await context.SaveChangesAsync(ct);
         context.ChangeTracker.Clear();
         await repository.GetByUserAndIds(1081, [1081], ct);
-        await repository.GetHistoryByUser(1081, new(null, null, 10, IncludeDetails: false), ct);
+        await repository.GetHistoryByUser(1081, new(null, null, 10), ct);
         await repository.GetByUser(1081, start, end, ct);
         var latest = Assert.Single(await repository.GetLatestPricesByUserAsOf(1081, end, [1081], ct));
         Assert.Equal(("USD", 10m), (latest.Currency, latest.UnitPrice));

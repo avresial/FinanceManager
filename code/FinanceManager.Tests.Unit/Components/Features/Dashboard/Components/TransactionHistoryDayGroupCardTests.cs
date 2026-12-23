@@ -62,6 +62,21 @@ public sealed class TransactionHistoryDayGroupCardTests
     }
 
     [Fact]
+    public async Task InsideACard_BothNetFormsAreRendered_ForTheStylesheetToPickByWidth()
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<TransactionHistoryDayGroupCard>(parameters => parameters
+            .Add(x => x.Day, _day.Date).Add(x => x.Items, _mixedDay).Add(x => x.FitsContainer, true));
+
+        var net = cut.Find("[data-testid='transactions-day-net']");
+        // Exact text: the figures keep white space as written, so a stray line break would wrap the wide form.
+        Assert.Equal(" · +3 units", net.QuerySelector(".feed-fit-wide")!.TextContent);
+        Assert.Equal(" +1", net.QuerySelector(".feed-fit-narrow")!.TextContent);
+        Assert.Equal("Day net: -300.00 PLN · +107.18 USD · +3 units", net.QuerySelector(".visually-hidden")!.TextContent);
+    }
+
+    [Fact]
     public async Task Tooltip_AlwaysCarriesTheFullNet_AndOpensOnHoverOrFocusForTouch()
     {
         await using var context = CreateContext();

@@ -125,36 +125,6 @@ public class TransactionLogControllerTests
     }
 
     [Fact]
-    public async Task Get_ReturnsOk_ForAuthenticatedUser()
-    {
-        // Arrange
-        List<TransactionLogEntryDto> transactions =
-        [
-            new(TransactionKind.Cash, 1, new DateTime(2024, 3, 5), -50, "Groceries"),
-        ];
-        _transactionLogService.Setup(s => s.GetLastTransactions(_testUserId, 10, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(transactions);
-
-        // Act
-        var result = await _controller.Get(_testUserId, 10, TestContext.Current.CancellationToken);
-
-        // Assert
-        var okResult = Assert.IsType<OkObjectResult>(result);
-        Assert.Same(transactions, okResult.Value);
-    }
-
-    [Fact]
-    public async Task Get_ReturnsForbid_WhenRequestingAnotherUsersData()
-    {
-        // Act
-        var result = await _controller.Get(_testUserId + 1, 10, TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.IsType<ForbidResult>(result);
-        _transactionLogService.Verify(s => s.GetLastTransactions(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
     public async Task Page_ForOwner_PassesRangeCursorAndCancellation()
     {
         var day = new DateTime(2024, 3, 5);

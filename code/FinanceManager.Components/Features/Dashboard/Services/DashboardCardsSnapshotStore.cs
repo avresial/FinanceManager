@@ -1,7 +1,7 @@
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
-using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Insights.Entities;
 using FinanceManager.Domain.Labels.Entities;
 
@@ -117,34 +117,34 @@ public sealed class DashboardCardsSnapshotStore(ISnapshotRefreshCoordinator coor
     /// The version the caller already claimed from <paramref name="gate"/> before this call. See
     /// <see cref="RefreshInsightsAsync"/> for why it has to be forwarded.
     /// </param>
-    /// <param name="fetchAsync">Loads the latest transactions fresh from the API. Returns an empty list when there is nothing to render.</param>
+    /// <param name="fetchAsync">Loads the latest transactions fresh from the API. Returns an empty page when there is nothing to render.</param>
     /// <param name="onSnapshotPainted">Renders the stored rows before the fresh request completes.</param>
     /// <param name="onSnapshotMissing">Runs instead of <paramref name="onSnapshotPainted"/> when no usable snapshot exists.</param>
     /// <param name="onRefreshed">Renders the fresh rows; only invoked when they differ from what was painted.</param>
-    public Task<SnapshotRefreshResult<List<TransactionLogEntryDto>>> RefreshTransactionLogAsync(
+    public Task<SnapshotRefreshResult<TransactionLogItemsPageDto>> RefreshTransactionLogAsync(
         int userId,
         int count,
         RefreshVersionGate gate,
         int? claimedVersion,
-        Func<Task<List<TransactionLogEntryDto>?>> fetchAsync,
-        Func<List<TransactionLogEntryDto>, Task>? onSnapshotPainted = null,
+        Func<Task<TransactionLogItemsPageDto?>> fetchAsync,
+        Func<TransactionLogItemsPageDto, Task>? onSnapshotPainted = null,
         Func<Task>? onSnapshotMissing = null,
-        Func<List<TransactionLogEntryDto>, Task>? onRefreshed = null) =>
-        coordinator.RunAsync(new SnapshotRefreshRequest<TransactionLogSnapshot, List<TransactionLogEntryDto>>
+        Func<TransactionLogItemsPageDto, Task>? onRefreshed = null) =>
+        coordinator.RunAsync(new SnapshotRefreshRequest<TransactionLogSnapshot, TransactionLogItemsPageDto>
         {
             Key = BuildTransactionLogKey(userId, count),
             Gate = gate,
             ClaimedVersion = claimedVersion,
 
             ToModel = snapshot => snapshot.UserId == userId && snapshot.Count == count
-                ? snapshot.Data
+                ? snapshot.Page
                 : null,
             FetchAsync = fetchAsync,
             ToSnapshot = model => new TransactionLogSnapshot
             {
                 UserId = userId,
                 Count = count,
-                Data = model
+                Page = model
             },
             OnSnapshotPainted = onSnapshotPainted,
             OnSnapshotMissing = onSnapshotMissing,
@@ -160,5 +160,6 @@ public sealed class DashboardCardsSnapshotStore(ISnapshotRefreshCoordinator coor
     private static string BuildRecurringTransactionsKey(int userId, string currency) =>
         $"recurring-transactions:v4:{userId}:{currency}";
 
-    private static string BuildTransactionLogKey(int userId, int count) => $"transaction-log:v2:{userId}:{count}";
+    // v3 retires the compact rows stored before the card showed the Transactions page's rows.
+    private static string BuildTransactionLogKey(int userId, int count) => $"transaction-log:v3:{userId}:{count}";
 }

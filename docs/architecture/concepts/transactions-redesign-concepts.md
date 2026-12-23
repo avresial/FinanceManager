@@ -8,7 +8,7 @@ Baseline: `develop` at `dd933e70` (2026-10-22), guest demo data. The issue asked
 
 ## Current page
 
-Sources: [`TransactionsPage.razor`](../../../code/FinanceManager.Components/Features/Transactions/Components/Pages/TransactionsPage.razor), [`TransactionLogToolbar.razor`](../../../code/FinanceManager.Components/Features/Dashboard/Components/TransactionLogToolbar.razor), [`TransactionLogRow.razor`](../../../code/FinanceManager.Components/Features/Dashboard/Components/TransactionLogRow.razor), [`transaction-log-card.css`](../../../code/FinanceManager.Components/wwwroot/css/transaction-log-card.css).
+Sources: [`TransactionsPage.razor`](../../../code/FinanceManager.Components/Features/Transactions/Components/Pages/TransactionsPage.razor), [`TransactionLogToolbar.razor`](../../../code/FinanceManager.Components/Features/Dashboard/Components/TransactionLogToolbar.razor), `TransactionLogRow.razor` (since removed), [`transaction-log-card.css`](../../../code/FinanceManager.Components/wwwroot/css/transaction-log-card.css).
 
 The audit in #993 found these problems. The tables below refer to them by number:
 
@@ -25,7 +25,7 @@ The audit in #993 found these problems. The tables below refer to them by number
 
 ### Endpoint at the time of the design study
 
-`GET api/TransactionLog/Page/{userId}` ([controller](../../../code/FinanceManager.Api/Features/Dashboard/Controllers/TransactionLogController.cs)) returned a `TransactionLogPage`: the items and a next cursor. It returns no total count and no totals. Each [`TransactionLogEntryDto`](../../../code/FinanceManager.Domain/Dashboard/Dtos/TransactionLogEntryDto.cs) has `AccountId, AccountName, AccountType, EntryId, Date, ValueChange, Description`.
+`GET api/TransactionLog/Page/{userId}` ([controller](../../../code/FinanceManager.Api/Features/Dashboard/Controllers/TransactionLogController.cs)) returned a `TransactionLogPage`: the items and a next cursor. It returns no total count and no totals. Each `TransactionLogEntryDto` (since removed) has `AccountId, AccountName, AccountType, EntryId, Date, ValueChange, Description`.
 
 Two facts the tables rely on:
 

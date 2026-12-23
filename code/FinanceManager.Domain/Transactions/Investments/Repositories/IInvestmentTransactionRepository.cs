@@ -7,6 +7,7 @@ namespace FinanceManager.Domain.Transactions.Investments.Repositories;
 
 public interface IInvestmentTransactionRepository
 {
+    /// <summary>One page of the owner's trades, newest first. Always read with labels and listing, so <c>IncludeDetails</c> is ignored.</summary>
     Task<IReadOnlyList<InvestmentTransaction>> GetHistoryByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default);
 
     /// <summary>

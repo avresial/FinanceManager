@@ -104,6 +104,19 @@ public class TransactionLogPriceRecoveryTests(OptionsProvider optionsProvider) :
     }
 
     [Fact]
+    public async Task WithoutRecovery_TheStoredPricesAreReturned_AndTheProviderIsNeverAsked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedAsync(ct);
+
+        var page = TransactionLogHttpClient.ToHistoryPage(
+            await new TransactionLogHttpClient(Client).GetItemsPageDto(_owner, TransactionLogQuery.Latest(10), ct, recoverPrices: false));
+
+        Assert.Equal([0m, 0m, 40m], new[] { 1L, 2L, 3L }.Select(id => PriceOf(page, id)));
+        _priceProvider.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task RereadingARecoveredPage_DoesNotCallTheProviderAgain()
     {
         var ct = TestContext.Current.CancellationToken;
