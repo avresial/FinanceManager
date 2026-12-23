@@ -8,6 +8,7 @@ using FinanceManager.Domain.Portfolio.Valuation.Dtos;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Internal;
 using Moq;
 using static FinanceManager.Domain.Transactions.Investments.Repositories.IInvestmentTransactionRepository;
 
@@ -24,8 +25,11 @@ public sealed class InvestmentBenchmarkServiceTests : IDisposable
     private readonly Mock<IInvestmentPriceProvider> _prices = new();
     private readonly Mock<IInflationIndexProvider> _inflation = new();
     private readonly Mock<ICurrencyExchangeService> _exchange = new();
-    private readonly MemoryCache _cache = new(new MemoryCacheOptions());
+    private readonly TestClock _clock = new();
+    private readonly MemoryCache _cache;
     private long _nextId;
+
+    public InvestmentBenchmarkServiceTests() => _cache = new(new MemoryCacheOptions { Clock = _clock });
 
     [Theory]
     [InlineData(null)]
@@ -244,6 +248,49 @@ public sealed class InvestmentBenchmarkServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TodayWithoutAPublishedRate_UsesTodaysPriceAtTheLatestRateInEveryRange()
+    {
+        var today = DateTime.UtcNow.Date;
+        Trades(Buy(1, $"{today.AddDays(-400):yyyy-MM-dd}", 10m, 100m));
+        Prices("PLN", today.AddDays(-420), day => day == 420 ? 60m : 40m); // Up by half today.
+        Rates(day => day == today ? null : day < today.AddDays(-100) ? 0.20m : 0.22m);
+
+        var oneDay = await ReadAsync(_benchmarkId, $"{today:yyyy-MM-dd}", $"{today:yyyy-MM-dd}");
+        var month = await ReadAsync(_benchmarkId, $"{today.AddDays(-30):yyyy-MM-dd}", $"{today:yyyy-MM-dd}");
+
+        Assert.Equal(1_650m, oneDay[today], 6); // 1,000 × 60/40 × 0.22/0.20
+        Assert.Equal(oneDay[today], month[today]);
+    }
+
+    [Theory]
+    [InlineData(7, null)]
+    [InlineData(8, InvestmentBenchmarkService.ExchangeRateMissing)]
+    public async Task TodayWithoutARateForAWeek_HasNoLineInAnyRange(int daysSinceLastRate, string? reason)
+    {
+        var today = DateTime.UtcNow.Date;
+        Trades(Buy(1, $"{today.AddDays(-400):yyyy-MM-dd}", 10m, 100m));
+        Prices("PLN", today.AddDays(-420), _ => 40m);
+        Rates(day => day > today.AddDays(-daysSinceLastRate) ? null : 0.20m);
+
+        foreach (var days in new[] { 0, 5, 30, 400 })
+            Assert.Equal(reason, (await ReadSeriesAsync(_benchmarkId, $"{today.AddDays(-days):yyyy-MM-dd}", $"{today:yyyy-MM-dd}")).UnavailableReason);
+    }
+
+    [Fact]
+    public async Task AHistoryThatLookedTooShort_IsReadAgainAfterAFewMinutes()
+    {
+        // The older prices could not be downloaded the first time, only the recent ones were there.
+        Trades(Buy(1, "2024-01-05", 10m, 100m));
+        Prices("USD", new(2024, 6, 1), _ => 50m);
+        AssertUnavailable(InvestmentBenchmarkService.PriceHistoryTooShort, await ReadSeriesAsync(_benchmarkId, "2024-06-01", "2024-06-30"));
+        Prices("USD", new(2023, 12, 1), _ => 50m);
+
+        _clock.UtcNow += TimeSpan.FromMinutes(6);
+
+        Assert.Equal(1_000m, (await ReadAsync(_benchmarkId, "2024-06-01", "2024-06-30"))[Date("2024-06-30")]);
+    }
+
+    [Fact]
     public async Task WithoutPurchases_ThereIsNothingToExplain()
     {
         Trades();
@@ -318,5 +365,10 @@ public sealed class InvestmentBenchmarkServiceTests : IDisposable
 
         List<(DateTime, decimal?)> Range(DateTime start, DateTime end) =>
             [.. Enumerable.Range(0, (end - start).Days + 1).Select(day => (start.AddDays(day), rate(start.AddDays(day))))];
+    }
+
+    private sealed class TestClock : ISystemClock
+    {
+        public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
     }
 }

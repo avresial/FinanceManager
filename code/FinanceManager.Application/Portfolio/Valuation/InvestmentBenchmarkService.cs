@@ -1,3 +1,4 @@
+using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
@@ -30,7 +31,8 @@ internal class InvestmentBenchmarkService(
 
     // Markets and rate providers close over weekends and holidays, so a day can take its level from up to this many days before.
     private const int _closedDays = 7;
-    private static readonly TimeSpan _shortHistoryTtl = TimeSpan.FromHours(1);
+    // Short, because a download that failed for now looks the same as a history that really starts late.
+    private static readonly TimeSpan _shortHistoryTtl = TimeSpan.FromMinutes(5);
 
     public Task<InvestmentBenchmarkSeries> GetBenchmarkSeriesAsync(
         long? assetListingId,
@@ -65,9 +67,10 @@ internal class InvestmentBenchmarkService(
 
         // Every range reads the levels up to today at least, so a range in the past sees the same published months and stored
         // prices as one that ends now, and gives its days the same values.
-        var readUntil = end.Date > DateTime.UtcNow.Date ? end.Date : DateTime.UtcNow.Date;
+        var today = DateTime.UtcNow.Date;
+        var readUntil = end.Date > today ? end.Date : today;
         var (levels, unavailable) = assetListingId is long listingId
-            ? await GetPriceLevelsAsync(listingId, userId, targetCurrency, days, start.Date, readUntil, ct)
+            ? await GetPriceLevelsAsync(listingId, userId, targetCurrency, days, start.Date, readUntil, today, ct)
             : GetInflationLevels(await inflationIndexProvider.GetIndexSeriesAsync(firstPurchase, readUntil, ct), days);
         if (unavailable is not null) return InvestmentBenchmarkSeries.Unavailable(unavailable);
 
@@ -76,7 +79,7 @@ internal class InvestmentBenchmarkService(
 
     // A listing has no price between trading days, so its latest price stands until the next one.
     private async Task<(Dictionary<DateTime, decimal> Levels, string? Unavailable)> GetPriceLevelsAsync(long listingId, int userId,
-        Currency targetCurrency, SortedSet<DateTime> days, DateTime rangeStart, DateTime readUntil, CancellationToken ct)
+        Currency targetCurrency, SortedSet<DateTime> days, DateTime rangeStart, DateTime readUntil, DateTime today, CancellationToken ct)
     {
         var firstPurchase = days.Min;
         // A history that starts too late looks incomplete to the price provider, which would download it again for every chart.
@@ -92,52 +95,58 @@ internal class InvestmentBenchmarkService(
         }
 
         Dictionary<string, Dictionary<DateTime, decimal>> ratesByCurrency = new(StringComparer.OrdinalIgnoreCase);
-        foreach (var currency in days.Select(day => quotes.GetValueOrDefault(day)?.Currency).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var currency in days.Select(day => QuoteOn(day).Currency).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (string.Equals(currency, targetCurrency.ShortName, StringComparison.OrdinalIgnoreCase)) continue;
-            ratesByCurrency[currency] = await LoadRatesAsync(new Currency(0, currency, currency), targetCurrency, days, rangeStart, ct);
+            ratesByCurrency[currency] = await LoadRatesAsync(new Currency(0, currency, currency), targetCurrency, days, rangeStart, today, ct);
         }
 
         Dictionary<DateTime, decimal> levels = [];
-        var level = 0m;
         foreach (var day in days)
         {
-            if (quotes.GetValueOrDefault(day) is { Price: > 0m } quote)
-            {
-                if (!ratesByCurrency.TryGetValue(quote.Currency, out var rates)) level = quote.Price;
-                else if (rates.TryGetValue(day, out var rate)) level = quote.Price * rate;
-                // Only today's rate can still be on its way; the last level stands until it is published.
-                else if (day < DateTime.UtcNow.Date) return ([], ExchangeRateMissing);
-            }
-            if (level == 0m) return ([], ExchangeRateMissing);
-            levels[day] = level;
+            var quote = QuoteOn(day);
+            if (!ratesByCurrency.TryGetValue(quote.Currency, out var rates)) levels[day] = quote.Price;
+            else if (rates.TryGetValue(day, out var rate)) levels[day] = quote.Price * rate;
+            else return ([], ExchangeRateMissing);
         }
         return (levels, null);
+
+        // The first purchase has a usable quote, so there is always one to go back to.
+        PriceQuote QuoteOn(DateTime day)
+        {
+            while (true)
+            {
+                if (quotes.GetValueOrDefault(day) is { Price: > 0m } quote) return quote;
+                day = day.AddDays(-1);
+            }
+        }
     }
 
+    // The rate for each day is the latest one published on it or in the closed days before it. That depends on the day alone, never on
+    // the other days asked for, so it is the same in every range; a day without one is left out. Days after today use today's rate.
     // One read covers the days shown. Purchases before them are looked up one by one: reading every day back to the first purchase
     // would ask the providers again, for every chart, for all the weekends on which they never publish a rate.
     private async Task<Dictionary<DateTime, decimal>> LoadRatesAsync(Currency from, Currency to, SortedSet<DateTime> days, DateTime rangeStart,
-        CancellationToken ct)
+        DateTime today, CancellationToken ct)
     {
-        Dictionary<DateTime, decimal> rates = [];
-        var shown = days.Where(day => day >= rangeStart).ToList();
+        Dictionary<DateTime, decimal?> published = [];
+        var shown = days.Where(day => day >= rangeStart && day <= today).ToList();
         if (shown.Count > 0)
         {
+            foreach (var day in shown) published[day] = null;
             foreach (var (date, value) in await currencyExchangeService.GetExchangeRateAsync(from, to, shown[0], shown[^1], ct))
-            {
-                if (value is > 0m) rates[date.Date] = value.Value;
-            }
+                published[date.Date] = value;
         }
 
-        foreach (var day in days.Where(day => day < DateTime.UtcNow.Date && !rates.ContainsKey(day)))
+        Dictionary<DateTime, decimal> rates = [];
+        foreach (var day in days)
         {
+            var asOf = day > today ? today : day;
             for (var back = 0; back <= _closedDays; back++)
             {
-                var date = day.AddDays(-back);
-                decimal? rate = rates.TryGetValue(date, out var known) ? known
-                    : shown.Count > 0 && date >= shown[0] ? null // The read above already found none.
-                    : await currencyExchangeService.GetExchangeRateAsync(from, to, date, ct);
+                var date = asOf.AddDays(-back);
+                if (!published.TryGetValue(date, out var rate))
+                    published[date] = rate = await currencyExchangeService.GetExchangeRateAsync(from, to, date, ct);
                 if (rate is not > 0m) continue;
                 rates[day] = rate.Value;
                 break;
