@@ -82,7 +82,7 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
         await SeedCashEntries();
         Authorize("TestUser", 1, UserRole.User);
 
-        var result = await new AssetsHttpClient(Client).HasAssets(1);
+        var result = await Client.GetFromJsonAsync<bool>("api/Assets/HasAssets/1", TestContext.Current.CancellationToken);
 
         Assert.True(result);
     }

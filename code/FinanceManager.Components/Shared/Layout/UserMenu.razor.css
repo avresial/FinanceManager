@@ -1,0 +1,69 @@
+.fm-user {
+    position: relative;
+    flex: 0 0 auto;
+    border-top: 1px solid var(--mud-palette-divider);
+}
+
+.fm-user ::deep .mud-menu {
+    display: block;
+}
+
+/* An empty surface: its label is the accessible name, and the face lies over it. */
+.fm-user ::deep .mud-menu-button-activator {
+    width: 100%;
+    height: 60px;
+    border-radius: 0;
+    font-size: 0;
+}
+
+.fm-user ::deep .fm-user-menu--active .mud-menu-button-activator {
+    background: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
+}
+
+.fm-user ::deep .mud-menu-button-activator:focus-visible {
+    outline: 2px solid var(--mud-palette-text-primary);
+    outline-offset: -2px;
+}
+
+.fm-user-face {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    color: var(--mud-palette-text-primary);
+    pointer-events: none;
+}
+
+.fm-user-initial {
+    display: grid;
+    place-items: center;
+    flex: 0 0 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+    font-weight: 700;
+}
+
+.fm-user-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    line-height: 1.3;
+}
+
+.fm-user-name,
+.fm-user-plan {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fm-user-plan {
+    /* Keeps its row while the plan is loading. */
+    min-height: 1.3em;
+    color: var(--mud-palette-text-secondary);
+    font-size: .75rem;
+}

@@ -7,6 +7,7 @@ using FinanceManager.Tests.Integration.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net;
+using System.Net.Http.Json;
 using Xunit;
 
 namespace FinanceManager.Tests.Integration.Features.MoneyFlow.Controllers;
@@ -56,7 +57,7 @@ public class LiabilitiesControllerTests(OptionsProvider optionsProvider) : Contr
         await SeedCashEntries();
         Authorize("TestUser", 1, UserRole.User);
 
-        var result = await new LiabilitiesHttpClient(Client).HasLiabilities(1);
+        var result = await Client.GetFromJsonAsync<bool>("api/Liabilities/HasLiabilities/1", TestContext.Current.CancellationToken);
 
         Assert.True(result);
     }

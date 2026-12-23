@@ -43,7 +43,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     /* Fills the screen below the stuck search bar, so a short result never pulls back the scroll position and moves the bar. */
-    min-height: calc(100vh - var(--mud-appbar-height, 64px) * .75);
+    min-height: calc(100vh - var(--mud-appbar-height, 64px) * .75 - var(--fm-safe-top));
 }
 
 .fm-tx-layout--with-insights {

@@ -139,12 +139,12 @@ cd /tmp/pw-scratch && PORT=$PORT TARGET='Transactions' node ui-shot.mjs
 
 - Preferred trigger: **`/DevelopLogin/guest`** (optionally `/DevelopLogin/guest/{page}` to deep-link), the develop-only auto test login documented in `AGENTS.md`. It is disabled (404) in Production/Release.
 - Manual fallback: the **"Check out demo"** link/button on the landing and login pages. Equivalent to `POST /api/Login` with `{"userName":"guest","password":"GuestPassword"}`. Either way the JWT is stored under `localStorage["userSession"]`.
-- After login you land on the dashboard (`/`) unless you deep-linked. The demo is pooled (no accounts): the left nav lists Dashboard, Assets, Liabilities, Transactions and the rest of the main pages. Old account links such as `/AccountDetails/{id}` redirect to `/Transactions`.
+- After login you land on the dashboard (`/`) unless you deep-linked. The demo is pooled (no accounts): the menu lists Dashboard and the Money, Wealth and Tools groups; Settings and Log out are behind the account button at its foot (the button inside `nav-user-menu`). Old account links such as `/AccountDetails/{id}` redirect to `/Transactions`.
 
 ## Gotchas (these will bite you)
 
 - **Deep-link through `/DevelopLogin/guest/{page}`, not by hard URL.** A `page.goto()` straight to an authenticated route (e.g. `/Transactions`) reloads the WASM app and bounces to `/login` — the auth state lives in the running app. Going to `/DevelopLogin/guest/Transactions` instead authenticates first and then navigates within the SPA. In-SPA clicks after login also work.
-- **Mobile drawer is collapsed.** On viewports `< 700px` the nav is a temporary overlay; if you need to click nav links, open the app-bar hamburger (`header button`) first.
+- **Phones have a bottom bar.** Below 960px there is no menu button: Home, Transactions, Subscriptions and Assets are in the bar (`bottom-nav-*`), and the other pages are in the menu that More (`nav-more`) opens. Anything fixed to the bottom of the screen must add `var(--fm-bottom-bar-space)`.
 - **Cloud sandbox only: charts render blank + a red "An unhandled error has occurred" bar appears.** The chart script CDN is blocked there (`Chart is not defined`). This is a **sandbox artifact, not a regression** — ignore it. Filter these from logs: `grep -vE "ERR_CERT|Chart is not defined|WebAssemblyRenderer|Unhandled exception"`. Locally, charts must render; a blank chart is a real failure.
 - **Playwright renders the light theme unless you set `colorScheme: 'dark'`.** Capture both. Use palette variables like `color: var(--mud-palette-text-primary);` so text contrasts in both themes, rather than relying on an inherited color that only happens to work in one.
 - **Simulate latency for loading states.** The local in-memory API answers too fast to show refresh indicators; add `page.route('**/api/**', r => setTimeout(() => r.continue(), 2500))` to capture in-flight states.

@@ -1,4 +1,5 @@
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
@@ -14,7 +15,7 @@ public partial class Home : ComponentBase
     [Inject] public required ILogger<Home> Logger { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required NavigationManager Navigation { get; set; }
-    [Inject] public required NavMenuStateCacheService NavMenuStateCache { get; set; }
+    [Inject] public required TransactionPresenceCacheService TransactionPresence { get; set; }
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -34,12 +35,16 @@ public partial class Home : ComponentBase
                 return;
             }
 
-            // A cached "has transactions" skips the request: it only goes stale once the user deletes every transaction,
-            // which just leaves the dashboard on screen. Anything else is re-checked, so a first add shows the dashboard.
-            var cached = await NavMenuStateCache.GetCachedSnapshotAsync(loggedUser.UserId);
-            var hasTransactions = cached?.HasTransactions == true
-                || (await NavMenuStateCache.RefreshAsync(loggedUser)).HasTransactions;
-            _showWelcome = !hasTransactions;
+            // A cached "has transactions" paints at once and is refreshed for the next visit, in case the last one was deleted
+            // elsewhere. Anything else is checked first, so a first add shows the dashboard.
+            if ((await TransactionPresence.GetCachedSnapshotAsync(loggedUser.UserId))?.HasTransactions == true)
+            {
+                _showWelcome = false;
+                _ = RefreshForNextVisitAsync(loggedUser);
+                return;
+            }
+
+            _showWelcome = !(await TransactionPresence.RefreshAsync(loggedUser)).HasTransactions;
         }
         catch (Exception ex)
         {
@@ -49,6 +54,19 @@ public partial class Home : ComponentBase
         finally
         {
             _isLoading = false;
+        }
+    }
+
+    // Never changes what is on screen, whatever it finds.
+    private async Task RefreshForNextVisitAsync(UserSession user)
+    {
+        try
+        {
+            await TransactionPresence.RefreshAsync(user);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not refresh whether the user has transactions");
         }
     }
 }

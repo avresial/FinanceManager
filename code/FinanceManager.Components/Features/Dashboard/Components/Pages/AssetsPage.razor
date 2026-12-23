@@ -8,55 +8,64 @@
 <PageTitle>Assets</PageTitle>
 <MudContainer Class="py-6">
     <PageHeader Title="Assets" />
-    <DashboardCardGrid Page="assets" Cards="_cards">
-        <Actions>
-            <DashboardDatePicker DateChanged=DateChanged StartingOption="@DateRangeHelper.CustomRangeKey"
-                                 InitialCustomStart="@StartDate" InitialCustomEnd="@EndDate" />
-        </Actions>
-        <CardContent Context="cardId">
-            <RefreshingCardFrame IsRefreshing="@_refreshingCards.Contains(cardId)">
-            @switch (cardId)
-            {
-                case "assets-history":
-                    <AssetsTimeSeriesCardContainer StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
-                                                   RefreshingChanged="SetHistoryRefreshing" />
-                    break;
-                case "assets-distribution":
-                    <AssetsDistributionOverviewCard StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
-                                                    RefreshingChanged="SetDistributionRefreshing" />
-                    break;
-                case "investments-value":
-                    <InvestmentsValueCardContainer StartDateTime="@StartDate" EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
-                                                   RefreshingChanged="SetInvestmentsValueRefreshing" />
-                    break;
-                case "holdings":
-                    <InvestmentHoldingsCardContainer AsOf="@EndDate" Height="@DashboardCardGrid.CardHeight" RefreshingChanged="SetHoldingsRefreshing" />
-                    break;
-                case "dividends":
-                    <DividendPaymentHistory Height="@DashboardCardGrid.CardHeight" DefaultCurrency="@_displayCurrency" />
-                    break;
-                case "portfolio-return":
-                    <PortfolioReturnCardContainer StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
-                                                  RefreshingChanged="SetPortfolioReturnRefreshing" />
-                    break;
-                case "return-attribution":
-                    <PortfolioReturnAttributionCardContainer StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
-                                                             RefreshingChanged="SetReturnAttributionRefreshing" />
-                    break;
-                case "investment-paycheck":
-                    <InvestmentPaycheckEstimatorCard Height="@DashboardCardGrid.CardHeight" />
-                    break;
-                case "investment-rate":
-                    <InvestmentRateCard Height="@DashboardCardGrid.CardHeight" />
-                    break;
-                case "diversification":
-                    <DiversificationProxyCard Height="@DashboardCardGrid.CardHeight" />
-                    break;
-                case "fee-drag":
-                    <FeeDragCard AsOfDate="@EndDate" Height="@DashboardCardGrid.CardHeight" />
-                    break;
-            }
-            </RefreshingCardFrame>
-        </CardContent>
-    </DashboardCardGrid>
+    <OverviewDataGate>
+        <ChildContent>
+            <DashboardCardGrid Page="assets" Cards="_cards">
+                <Actions>
+                    <DashboardDatePicker DateChanged=DateChanged StartingOption="@DateRangeHelper.CustomRangeKey"
+                                         InitialCustomStart="@StartDate" InitialCustomEnd="@EndDate" />
+                </Actions>
+                <CardContent Context="cardId">
+                    <RefreshingCardFrame IsRefreshing="@_refreshingCards.Contains(cardId)">
+                    @switch (cardId)
+                    {
+                        case "assets-history":
+                            <AssetsTimeSeriesCardContainer StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
+                                                           RefreshingChanged="SetHistoryRefreshing" />
+                            break;
+                        case "assets-distribution":
+                            <AssetsDistributionOverviewCard StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
+                                                            RefreshingChanged="SetDistributionRefreshing" />
+                            break;
+                        case "investments-value":
+                            <InvestmentsValueCardContainer StartDateTime="@StartDate" EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
+                                                           RefreshingChanged="SetInvestmentsValueRefreshing" />
+                            break;
+                        case "holdings":
+                            <InvestmentHoldingsCardContainer AsOf="@EndDate" Height="@DashboardCardGrid.CardHeight" RefreshingChanged="SetHoldingsRefreshing" />
+                            break;
+                        case "dividends":
+                            <DividendPaymentHistory Height="@DashboardCardGrid.CardHeight" DefaultCurrency="@_displayCurrency" />
+                            break;
+                        case "portfolio-return":
+                            <PortfolioReturnCardContainer StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
+                                                          RefreshingChanged="SetPortfolioReturnRefreshing" />
+                            break;
+                        case "return-attribution":
+                            <PortfolioReturnAttributionCardContainer StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
+                                                                     RefreshingChanged="SetReturnAttributionRefreshing" />
+                            break;
+                        case "investment-paycheck":
+                            <InvestmentPaycheckEstimatorCard Height="@DashboardCardGrid.CardHeight" />
+                            break;
+                        case "investment-rate":
+                            <InvestmentRateCard Height="@DashboardCardGrid.CardHeight" />
+                            break;
+                        case "diversification":
+                            <DiversificationProxyCard Height="@DashboardCardGrid.CardHeight" />
+                            break;
+                        case "fee-drag":
+                            <FeeDragCard AsOfDate="@EndDate" Height="@DashboardCardGrid.CardHeight" />
+                            break;
+                    }
+                    </RefreshingCardFrame>
+                </CardContent>
+            </DashboardCardGrid>
+        </ChildContent>
+        <EmptyContent>
+            <EmptyState Icon="@Icons.Material.Filled.PieChart" Title="No assets yet" TitleHtmlTag="h2"
+                        Description="Cash, bonds and investments you hold appear here, with their value over time. Add a transaction to start."
+                        ActionLabel="Add transaction" Href="/Transactions?dialog=add-entry" data-testid="assets-empty" />
+        </EmptyContent>
+    </OverviewDataGate>
 </MudContainer>
