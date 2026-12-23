@@ -232,7 +232,8 @@ public class SubscriptionsPageTests
 
     private static RecurringTransactionResult Netflix() => new("Netflix", 67m)
     {
-        PatternId = Guid.NewGuid(), Currency = "PLN",
+        PatternId = Guid.NewGuid(),
+        Currency = "PLN",
         LastChargeDate = new DateTime(2026, 6, 29),
         NextExpectedChargeDate = new DateTime(2026, 7, 29),
         LastAmount = 67m,
@@ -243,7 +244,8 @@ public class SubscriptionsPageTests
 
     private static RecurringTransactionResult Rent() => new("Rent", 1_000m)
     {
-        PatternId = Guid.NewGuid(), Currency = "PLN",
+        PatternId = Guid.NewGuid(),
+        Currency = "PLN",
         LastChargeDate = new DateTime(2026, 7, 4),
         NextExpectedChargeDate = new DateTime(2026, 8, 4),
         LastAmount = 1_000m,
