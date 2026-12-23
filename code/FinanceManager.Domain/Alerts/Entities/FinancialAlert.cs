@@ -1,5 +1,6 @@
 using FinanceManager.Domain.Alerts.Commands;
 using FinanceManager.Domain.Alerts.Enums;
+using FinanceManager.Domain.Alerts.Models;
 
 namespace FinanceManager.Domain.Alerts.Entities;
 
@@ -86,6 +87,10 @@ public class FinancialAlert
 
     public void UpdateFrom(UpdateFinancialAlert command)
     {
+        // Threshold and operator only change how a price change is judged, so what was checked stays valid for them.
+        if (command.AlertType != AlertType || command.IsEnabled != IsEnabled || command.SubscriptionId != SubscriptionId)
+            ForgetCheckedPayments(command.AlertType);
+
         Title = command.Title;
         IsEnabled = command.IsEnabled;
         ComparisonOperator = command.ComparisonOperator;
@@ -99,6 +104,15 @@ public class FinancialAlert
         AlertType = command.AlertType;
         UpdatedAt = DateTime.UtcNow;
     }
+
+    public void SetEnabled(bool isEnabled, DateTime updatedAt)
+    {
+        if (isEnabled != IsEnabled) ForgetCheckedPayments(AlertType);
+        IsEnabled = isEnabled;
+        UpdatedAt = updatedAt;
+    }
+
+    public AlertTriggerState GetTriggerState() => new(LastStatus, LastTriggeredConditionFingerprint, UpdatedAt);
 
     public void RecordTrigger(decimal observedValue, string conditionFingerprint, DateTime triggeredAt)
     {
@@ -115,6 +129,16 @@ public class FinancialAlert
         LastStatus = AlertTriggerStatus.Healthy;
         LastTriggeredConditionFingerprint = conditionFingerprint;
         UpdatedAt = evaluatedAt;
+    }
+
+    // A price alert that watches something else, or was off, starts like a new one: what it checked before says nothing about
+    // the payments it did not look at.
+    private void ForgetCheckedPayments(AlertType newType)
+    {
+        if (AlertType != AlertType.SubscriptionPriceChange && newType != AlertType.SubscriptionPriceChange) return;
+
+        LastStatus = AlertTriggerStatus.Healthy;
+        LastTriggeredConditionFingerprint = null;
     }
 
     public bool IsUnchangedTrigger(string conditionFingerprint)

@@ -2,8 +2,10 @@ using FinanceManager.Application.Alerts.Models;
 using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Application.Alerts.Services.Conditions;
 using FinanceManager.Application.Labels.RecurringTransactions;
+using FinanceManager.Domain.Alerts.Commands;
 using FinanceManager.Domain.Alerts.Entities;
 using FinanceManager.Domain.Alerts.Enums;
+using FinanceManager.Domain.Alerts.Models;
 using FinanceManager.Domain.Alerts.Repositories;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
@@ -37,6 +39,7 @@ public class SubscriptionPriceAlertTests
             .Callback((IEnumerable<RecurringSubscription> added, CancellationToken _) => _stored.AddRange(added))
             .Returns(Task.CompletedTask);
         _alerts.Setup(x => x.GetAlertsByUserId(_userId, It.IsAny<CancellationToken>())).ReturnsAsync(() => [_alert]);
+        _alerts.Setup(x => x.GetById(_userId, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _alert);
     }
 
     // ---- several payments in one import ----
@@ -335,17 +338,77 @@ public class SubscriptionPriceAlertTests
         AssertAlreadyReported(await EvaluateOn("2026-12-18"), 6m);
     }
 
-    [Fact]
-    public async Task AChangeWhileTheAlertWasOff_DoesNotFireWhenItIsTurnedOn()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AChangeWhileTheAlertWasOff_DoesNotFireWhenItIsTurnedOn(bool evaluatedWhileOff, bool throughTheForm)
     {
         await CheckedAt40();
-        _alert.IsEnabled = false;
+        await SetEnabled(false);
         Charge("Streambox", 46m, "2026-11-15", "2026-12-15");
-        Assert.Equal(AlertTriggerStatus.Disabled, (await EvaluateOn("2026-12-16")).Status);
+        if (evaluatedWhileOff) Assert.Equal(AlertTriggerStatus.Disabled, (await EvaluateOn("2026-12-16")).Status);
 
-        _alert.IsEnabled = true;
+        await SetEnabled(true);
 
         Assert.False((await EvaluateOn("2026-12-17")).IsTriggered);
+
+        async Task SetEnabled(bool isEnabled)
+        {
+            if (throughTheForm) Edit(isEnabled: isEnabled);
+            else await CreateService(Date("2026-12-16")).SetEnabledAsync(_userId, _alert.Id, isEnabled, TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task AnotherThresholdOrOperator_DoesNotRepeatAReportedChange_AndSeesOneThatDidNotMatch()
+    {
+        _alert = NewAlert(AlertComparisonOperator.GreaterThan, 5m);
+        await CheckedAt40();
+        Charge("Example Gym", 100m, "2026-08-10", "2026-09-10", "2026-10-10");
+        await EvaluateOn("2026-10-17");
+        Charge("Streambox", 46m, "2026-11-15", "2026-12-15");
+        Charge("Example Gym", 80m, "2026-11-10", "2026-12-10");
+        AssertFired(await EvaluateOn("2026-12-16"), "Streambox", 40m, 46m);
+
+        Edit(threshold: 20m);
+        Assert.False((await EvaluateOn("2026-12-17")).IsTriggered);
+        Edit(threshold: 3m);
+        AssertAlreadyReported(await EvaluateOn("2026-12-18"), 6m);
+        Edit(comparison: AlertComparisonOperator.NotEqual);
+        AssertFired(await EvaluateOn("2026-12-19"), "Example Gym", 100m, 80m);
+    }
+
+    [Fact]
+    public async Task AnotherSubscription_StartsLikeANewAlert()
+    {
+        Charge("Example Gym", 100m, "2026-07-20", "2026-08-20", "2026-09-20", "2026-10-20");
+        var gym = await PatternIdOn("2026-10-21");
+        await CheckedAt40();
+        await EvaluateOn("2026-10-21");
+        Charge("Example Gym", 120m, "2026-11-20", "2026-12-20");
+
+        // Not evaluated in between, so the change would still be new to the old memory.
+        Edit(subscriptionId: gym);
+        Assert.False((await EvaluateOn("2026-12-21")).IsTriggered);
+
+        Charge("Example Gym", 130m, "2027-01-20", "2027-02-20");
+        AssertFired(await EvaluateOn("2027-02-21"), "Example Gym", 120m, 130m);
+    }
+
+    [Theory]
+    [InlineData(41)]
+    [InlineData(46)]
+    public async Task AMissingEarlierPaymentAddedLater_DoesNotFire(decimal amount)
+    {
+        Charge("Streambox", 40m, "2026-05-15", "2026-06-15", "2026-07-15", "2026-08-15", "2026-10-15");
+        Assert.False((await EvaluateOn("2026-10-16")).IsTriggered);
+
+        Charge("Streambox", amount, "2026-09-15");
+
+        Assert.False((await EvaluateOn("2026-10-17")).IsTriggered);
+        Assert.False((await EvaluateOn("2026-10-18")).IsTriggered);
     }
 
     [Fact]
@@ -370,48 +433,108 @@ public class SubscriptionPriceAlertTests
         await CheckedAt40();
         await EvaluateOn("2026-10-17");
         await EvaluateOn("2026-10-18");
-        _alerts.Verify(x => x.Update(_alert, It.IsAny<CancellationToken>()), Times.Once);
+        _alerts.Verify(x => x.TrySaveTriggerState(_alert, It.IsAny<AlertTriggerState>(), It.IsAny<CancellationToken>()), Times.Once);
 
         Charge("Streambox", 40m, "2026-11-15");
         await EvaluateOn("2026-11-16");
         await EvaluateOn("2026-11-17");
-        _alerts.Verify(x => x.Update(_alert, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _alerts.Verify(x => x.TrySaveTriggerState(_alert, It.IsAny<AlertTriggerState>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
         Assert.Null(_alert.UpdatedAt);
     }
 
-    [Fact]
-    public void ManySubscriptions_FitTheColumn_AndChangesAlreadyReportedAreKeptFirst()
+    // Prices up to 466.55 take three characters, and the ids and dates are always equally long.
+    [Theory]
+    [InlineData(36, 35)]
+    [InlineData(70, 28)]
+    public void ReportedChanges_StayStored_WhenNewerOnesDoNotMatch(int subscriptions, int notMatching)
     {
-        var evaluator = new SubscriptionPriceChangeConditionEvaluator();
-        var subscriptions = Enumerable.Range(0, 200)
-            .Select(i => new RecurringTransactionResult($"Subscription {i}", 40m)
-            {
-                PatternId = Guid.NewGuid(),
-                PreviousAmount = 40m,
-                LastAmount = i == 0 ? 46m : 40m,
-                LastChargeDate = new DateTime(2026, 7, 1).AddDays(i % 20)
-            })
-            .ToList();
-        var snapshot = new AlertEvaluationSnapshot { Subscriptions = subscriptions, EvaluationDate = new DateTime(2026, 7, 25) };
+        _alert = NewAlert(AlertComparisonOperator.GreaterThan, 5m);
+        var reported = Subscriptions(subscriptions, 40m, 46m, new DateTime(2026, 7, 1));
+        Assert.True(EvaluateAndStore(reported).IsNew);
 
-        var first = evaluator.Evaluate(_alert, snapshot);
-        Assert.Equal((true, true), (first.ConditionMet, first.IsNew));
-        Assert.InRange(first.Fingerprint.Length, 900, FinancialAlert.FingerprintMaxLength);
+        List<RecurringTransactionResult> all = [.. reported, .. Subscriptions(notMatching, 40m, 41m, new DateTime(2026, 7, 20))];
 
-        _alert.RecordTrigger(first.ObservedValue, first.Fingerprint, snapshot.EvaluationDate);
-        var second = evaluator.Evaluate(_alert, snapshot);
-        Assert.Equal((true, false, first.Fingerprint), (second.ConditionMet, second.IsNew, second.Fingerprint));
+        for (var i = 0; i < 3; i++)
+        {
+            var result = EvaluateAndStore(all);
+            Assert.Equal((true, false, subscriptions), (result.ConditionMet, result.IsNew, result.OccurrenceCount));
+        }
+    }
+
+    [Theory]
+    [InlineData(35, 35)]
+    [InlineData(70, 70)]
+    [InlineData(71, 70)]
+    [InlineData(300, 70)]
+    public void ManyMatchingChangesAtOnce_FireOnce_AndTheOnesThatFitStayVisible(int subscriptions, int visible)
+    {
+        var changes = Subscriptions(subscriptions, 40m, 46m, new DateTime(2026, 7, 1));
+
+        var first = EvaluateAndStore(changes);
+        Assert.Equal((true, subscriptions), (first.IsNew, first.OccurrenceCount));
+
+        for (var i = 0; i < 3; i++)
+        {
+            var result = EvaluateAndStore(changes);
+            Assert.Equal((true, false, visible), (result.ConditionMet, result.IsNew, result.OccurrenceCount));
+        }
+    }
+
+    [Theory]
+    [InlineData(98, 98)]
+    [InlineData(99, 98)]
+    [InlineData(300, 98)]
+    public void AsManySubscriptionsAsFit_AreRemembered(int subscriptions, int remembered)
+    {
+        EvaluateAndStore(Subscriptions(subscriptions, 40m, 40m, new DateTime(2026, 7, 1)));
+
+        var memory = CheckedSubscriptions.Read(_alert.LastTriggeredConditionFingerprint);
+
+        Assert.Equal((remembered, subscriptions > remembered), (memory.ById.Count, memory.IsIncomplete));
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(46_655, true)]
+    [InlineData(1_234_567_890, true)]
+    public void ACheckedSubscription_IsReadAsItWasWritten(int cents, bool isReported)
+    {
+        var entry = new CheckedSubscription(CheckedSubscription.IdOf(Guid.NewGuid()), new DateTime(2026, 7, 15), new(cents / 100m, isReported));
+
+        Assert.Equal(entry, CheckedSubscription.Parse(entry.ToString()));
+        Assert.Equal(entry with { Comparison = null }, CheckedSubscription.Parse(entry.ToShortString()));
     }
 
     [Fact]
     public void AFingerprintThatCannotBeRead_IsTreatedAsNothingChecked()
     {
-        _alert.LastTriggeredConditionFingerprint = "SubscriptionPriceChange:Checked=,broken,12345678:2026,:20260715:1>2,12345678:20260715:x>y";
+        _alert.LastTriggeredConditionFingerprint = "PriceChecks=,broken,ABCDEF7a!,ABCDEF7MM!!x,ABCDEF7MMZZZZZZZZZZZZZZZ";
 
         var result = new SubscriptionPriceChangeConditionEvaluator().Evaluate(_alert, new AlertEvaluationSnapshot());
 
         Assert.False(result.ConditionMet);
-        Assert.Equal("SubscriptionPriceChange:Checked=", result.Fingerprint);
+        Assert.Equal("PriceChecks=", result.Fingerprint);
+    }
+
+    private static List<RecurringTransactionResult> Subscriptions(int count, decimal previous, decimal last, DateTime charged) =>
+        Enumerable.Range(0, count)
+            .Select(i => new RecurringTransactionResult($"Subscription {i}", last)
+            {
+                PatternId = Guid.NewGuid(),
+                PreviousAmount = previous,
+                LastAmount = last,
+                LastChargeDate = charged.AddDays(i % 5)
+            })
+            .ToList();
+
+    private AlertConditionResult EvaluateAndStore(IReadOnlyList<RecurringTransactionResult> subscriptions)
+    {
+        var today = new DateTime(2026, 7, 25);
+        var result = new SubscriptionPriceChangeConditionEvaluator().Evaluate(
+            _alert, new AlertEvaluationSnapshot { Subscriptions = subscriptions, EvaluationDate = today });
+        Assert.InRange(result.Fingerprint.Length, 0, FinancialAlert.FingerprintMaxLength);
+        _alert.LastTriggeredConditionFingerprint = result.Fingerprint;
+        return result;
     }
 
     private static void AssertFired(AlertEvaluationOutcome outcome, string subscription, decimal from, decimal to)
@@ -442,14 +565,18 @@ public class SubscriptionPriceAlertTests
 
     private Task<AlertEvaluationOutcome> EvaluateOn(string today) => EvaluateOn(Date(today));
 
-    private async Task<AlertEvaluationOutcome> EvaluateOn(DateTime today)
-    {
-        var service = new FinancialAlertService(
-            _alerts.Object, _ledger, Mock.Of<ICurrencyRepository>(), CreateDetector(today),
-            new FinancialAlertEvaluator([new SubscriptionPriceChangeConditionEvaluator()]),
-            new FakeDateTimeProvider(today), NullLogger<FinancialAlertService>.Instance);
-        return Assert.Single(await service.EvaluateAlertsAsync(_userId, TestContext.Current.CancellationToken));
-    }
+    private async Task<AlertEvaluationOutcome> EvaluateOn(DateTime today) =>
+        Assert.Single(await CreateService(today).EvaluateAlertsAsync(_userId, TestContext.Current.CancellationToken));
+
+    private FinancialAlertService CreateService(DateTime today) => new(
+        _alerts.Object, _ledger, Mock.Of<ICurrencyRepository>(), CreateDetector(today),
+        new FinancialAlertEvaluator([new SubscriptionPriceChangeConditionEvaluator()]),
+        new FakeDateTimeProvider(today), NullLogger<FinancialAlertService>.Instance);
+
+    private void Edit(bool? isEnabled = null, decimal? threshold = null, AlertComparisonOperator? comparison = null, Guid? subscriptionId = null) =>
+        _alert.UpdateFrom(new UpdateFinancialAlert(
+            _alert.Title, _alert.AlertType, isEnabled ?? _alert.IsEnabled, comparison ?? _alert.ComparisonOperator,
+            threshold ?? _alert.Threshold, SubscriptionId: subscriptionId ?? _alert.SubscriptionId));
 
     private async Task<Guid> PatternIdOn(string today) =>
         Assert.Single(await CreateDetector(Date(today)).GetRecurringTransactions(_userId, TestContext.Current.CancellationToken)).PatternId;

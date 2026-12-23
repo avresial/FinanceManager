@@ -94,8 +94,7 @@ public class FinancialAlertService(
                 return SetAlertEnabledStatus.CurrencyInvalid;
         }
 
-        alert.IsEnabled = isEnabled;
-        alert.UpdatedAt = dateTimeProvider.UtcNow;
+        alert.SetEnabled(isEnabled, dateTimeProvider.UtcNow);
         await alertRepository.Update(alert, cancellationToken);
 
         return SetAlertEnabledStatus.Updated;
@@ -159,6 +158,7 @@ public class FinancialAlertService(
 
     private async Task RecordOutcomeAsync(FinancialAlert alert, AlertEvaluationOutcome outcome, CancellationToken cancellationToken)
     {
+        var evaluated = alert.GetTriggerState();
         if (outcome.TriggeredAt is DateTime triggeredAt)
             alert.RecordTrigger(outcome.CurrentValue, outcome.ConditionFingerprint, triggeredAt);
         else if (outcome.Status != AlertTriggerStatus.Error
@@ -168,13 +168,11 @@ public class FinancialAlertService(
             alert.RecordResolved(outcome.EvaluatedAt, outcome.KeepsFingerprint ? outcome.ConditionFingerprint : null);
         else if (outcome.KeepsFingerprint && outcome.ConditionFingerprint != alert.LastTriggeredConditionFingerprint)
             alert.LastTriggeredConditionFingerprint = outcome.ConditionFingerprint;
-        // Turned on again, an alert starts like a new one instead of reporting what changed while it was off.
-        else if (outcome.Status == AlertTriggerStatus.Disabled && alert.LastTriggeredConditionFingerprint is not null)
-            alert.LastTriggeredConditionFingerprint = null;
         else
             return;
 
-        await alertRepository.Update(alert, cancellationToken);
+        // Not saved when an edit or another evaluation came first; the next evaluation starts from what that one stored.
+        await alertRepository.TrySaveTriggerState(alert, evaluated, cancellationToken);
     }
 
     private async Task<AlertEvaluationSnapshot> BuildSnapshotAsync(

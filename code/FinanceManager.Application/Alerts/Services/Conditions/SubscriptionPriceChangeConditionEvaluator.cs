@@ -26,22 +26,20 @@ public sealed class SubscriptionPriceChangeConditionEvaluator : IAlertConditionE
             if (sub.PreviousAmount <= 0m) continue;
 
             var id = CheckedSubscription.IdOf(sub.PatternId);
-            var lastCheck = remembered.GetValueOrDefault(id);
-            var from = GetPriceToCompareWith(sub, lastCheck, snapshot.EvaluationDate);
+            var lastCheck = remembered.ById.GetValueOrDefault(id);
+            // With an incomplete memory, a forgotten subscription may have been reported already: better to miss a change than to repeat it.
+            var from = lastCheck is null && remembered.IsIncomplete
+                ? sub.LastAmount
+                : GetPriceToCompareWith(sub, lastCheck, snapshot.EvaluationDate);
             var delta = sub.LastAmount - from;
             var matches = delta != 0m && Matches(alert, delta);
-            var wasReported = lastCheck?.Comparison is { IsReported: true } comparison
-                && lastCheck.LastChargeDate == sub.LastChargeDate
-                && comparison.From == from
-                && comparison.To == sub.LastAmount;
+            var wasReported = lastCheck?.Comparison is { IsReported: true } && lastCheck.LastChargeDate == sub.LastChargeDate;
             if (matches) changes.Add((sub, from, delta, !wasReported));
-
-            // Without any difference between the prices there is nothing a later check could see differently.
-            var isPlain = from == sub.LastAmount && sub.PreviousAmount == sub.LastAmount;
-            current[id] = new(id, sub.LastChargeDate, isPlain ? null : new(from, sub.LastAmount, wasReported || matches));
+            // A change that did not match is kept too: a threshold that is changed later is compared with it.
+            current[id] = new(id, sub.LastChargeDate, delta == 0m ? null : new(from, wasReported || matches));
         }
 
-        var absent = remembered.Values.Where(x => !current.ContainsKey(x.Id) && IsTarget(alert, x.Id));
+        var absent = remembered.ById.Values.Where(x => !current.ContainsKey(x.Id) && IsTarget(alert, x.Id));
         var fingerprint = CheckedSubscriptions.Write(current.Values, absent);
 
         if (changes.Count == 0)
@@ -76,13 +74,11 @@ public sealed class SubscriptionPriceChangeConditionEvaluator : IAlertConditionE
         if (lastCheck is null)
             return sub.LastChargeDate >= today.Date.AddMonths(-1) ? sub.PreviousAmount : sub.LastAmount;
 
-        if (lastCheck.Comparison is CheckedPrice comparison
-            && lastCheck.LastChargeDate == sub.LastChargeDate
-            && comparison.To == sub.LastAmount)
-            return comparison.From;
-
-        // A payment was deleted, so what is last now was checked before.
-        if (sub.LastChargeDate < lastCheck.LastChargeDate) return sub.LastAmount;
+        // The last payment was checked before, so nothing in it is new: an older one was added, or a later one deleted.
+        if (sub.LastChargeDate <= lastCheck.LastChargeDate)
+            return sub.LastChargeDate == lastCheck.LastChargeDate && lastCheck.Comparison is CheckedPrice comparison
+                ? comparison.From
+                : sub.LastAmount;
 
         if (sub.CurrentPriceSince > lastCheck.LastChargeDate)
             return sub.Charges.LastOrDefault(x => x.Date <= lastCheck.LastChargeDate)?.Amount ?? sub.PreviousAmount;

@@ -138,10 +138,15 @@ A price alert remembers, for every subscription it covers, the date of the last 
 
 - a joined price change compares the last price with the price at the last checked payment. Two changes in one import give one alert with the whole change (40 → 46 → 52 is 40 → 52), and a price that went up and back gives none;
 - amounts within 5% are not joined, so only the last two payments are compared;
-- a subscription without a remembered payment (a new alert, one turned on again, the first check after the update) also compares the last two payments, and only when the last one is at most a month old;
-- a reported change stays triggered until the subscription's next payment and never fires again.
+- a last payment that was already checked has nothing new, so adding a missing older payment does not fire;
+- a subscription without a remembered payment (a new alert, the first check after the update) also compares the last two payments, and only when the last one is at most a month old;
+- a reported change stays triggered until the subscription's next payment and does not fire again.
 
-Amounts are compared in the currency of the charges. The memory is kept in the alert's existing `LastTriggeredConditionFingerprint` column ([CheckedSubscriptions.cs](../../../code/FinanceManager.Application/Alerts/Services/Conditions/CheckedSubscriptions.cs)), also while the alert is healthy. It holds about 50 subscriptions; beyond that, the ones with the oldest payments count as not remembered. Subscriptions that are not listed at the moment, for example because their payments are not imported yet, stay remembered.
+Turning the alert on or off, or choosing another subscription, clears the memory when the alert is saved, so it starts like a new one. Another threshold or operator keeps it: a reported change is not repeated, and one that did not match is compared with the new condition.
+
+Amounts are compared in the currency of the charges. The memory is kept in the alert's existing `LastTriggeredConditionFingerprint` column ([CheckedSubscriptions.cs](../../../code/FinanceManager.Application/Alerts/Services/Conditions/CheckedSubscriptions.cs)), also while the alert is healthy. Its 1,000 characters hold 98 subscriptions, or 61 to 70 reported changes for prices below 604,661.76, which are stored first. When some do not fit, the alert does not fire for subscriptions it does not remember, as it may have reported them already. Subscriptions that are not listed at the moment, for example because their payments are not imported yet, stay remembered.
+
+An evaluation of any alert type saves only the trigger columns, and only while the stored status, fingerprint and `UpdatedAt` are the ones it read ([FinancialAlertRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Alerts/Repositories/FinancialAlertRepository.cs)). A slow evaluation therefore cannot undo an edit or a newer trigger; what it saw is found again by the next one.
 
 ### A yearly price change and older history
 

@@ -48,6 +48,43 @@ internal sealed class FinancialAlertRepository(AppDbContext context) : IFinancia
         await context.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task<bool> TrySaveTriggerState(
+        FinancialAlert alert,
+        AlertTriggerState evaluated,
+        CancellationToken cancellationToken = default)
+    {
+        // A later save in this scope must not write the evaluated alert as a whole.
+        context.Entry(alert).State = EntityState.Detached;
+
+        if (context.Database.IsRelational())
+            return await context.FinancialAlerts
+                .Where(x => x.Id == alert.Id
+                    && x.UserId == alert.UserId
+                    && x.LastStatus == evaluated.Status
+                    && x.LastTriggeredConditionFingerprint == evaluated.ConditionFingerprint
+                    && x.UpdatedAt == evaluated.UpdatedAt)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.LastStatus, alert.LastStatus)
+                    .SetProperty(x => x.LastTriggeredAt, alert.LastTriggeredAt)
+                    .SetProperty(x => x.LastTriggeredValue, alert.LastTriggeredValue)
+                    .SetProperty(x => x.LastTriggeredConditionFingerprint, alert.LastTriggeredConditionFingerprint)
+                    .SetProperty(x => x.UpdatedAt, alert.UpdatedAt), cancellationToken) > 0;
+
+        // The in-memory provider does not support ExecuteUpdate.
+        var stored = await context.FinancialAlerts.SingleOrDefaultAsync(x => x.UserId == alert.UserId && x.Id == alert.Id, cancellationToken);
+        if (stored is null) return false;
+        await context.Entry(stored).ReloadAsync(cancellationToken);
+        if (stored.GetTriggerState() != evaluated) return false;
+
+        stored.LastStatus = alert.LastStatus;
+        stored.LastTriggeredAt = alert.LastTriggeredAt;
+        stored.LastTriggeredValue = alert.LastTriggeredValue;
+        stored.LastTriggeredConditionFingerprint = alert.LastTriggeredConditionFingerprint;
+        stored.UpdatedAt = alert.UpdatedAt;
+        await context.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     public async Task<bool> Delete(
         int userId,
         Guid alertId,
