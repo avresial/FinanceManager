@@ -48,14 +48,13 @@ public class CashEntryRepository(AppDbContext context) : ITransactionEntryReposi
             context.CurrencyEntries.Add(newEntry);
         }
 
-        await context.SaveChangesAsync(cancellationToken);
+        await context.SaveBatchAsync(cancellationToken);
         foreach (var (source, target) in pairs)
         {
             if (source.EntryId == 0 && target.EntryId != 0)
                 _entryIdProperty?.SetValue(source, target.EntryId);
         }
 
-        context.ChangeTracker.Clear();
         return true;
     }
 

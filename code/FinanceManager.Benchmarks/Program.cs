@@ -20,6 +20,12 @@ internal static class Program
                 return 0;
             }
 
+            if (args.Contains("--imports", StringComparer.OrdinalIgnoreCase))
+            {
+                await ImportComparison.Run();
+                return 0;
+            }
+
             if (args.Contains("--validate", StringComparer.OrdinalIgnoreCase))
                 return await EndpointValidator.Run() ? 0 : 1;
 

@@ -101,7 +101,7 @@ public sealed class InvestmentImportJobs(
                     ? await service.ImportAsync(job.Owner, work.Rows, stoppingToken)
                     : await service.ResolveAsync(job.Owner, work.Previous!, work.SelectedRows!, stoppingToken);
 
-                if (result.Imported > (work.Previous?.Imported ?? 0))
+                if (result.SaveUnconfirmed || result.Imported > (work.Previous?.Imported ?? 0))
                     await EvaluateAlertsAsync(scope.ServiceProvider, job.Owner, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

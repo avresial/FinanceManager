@@ -20,6 +20,8 @@ public sealed class EfAtomicOperation(AppDbContext context) : IAtomicOperation
         }
         catch
         {
+            // Whatever is still tracked describes the rolled-back rows, and the next save would write it again.
+            context.ChangeTracker.Clear();
             await transaction.RollbackAsync(CancellationToken.None);
             throw;
         }
