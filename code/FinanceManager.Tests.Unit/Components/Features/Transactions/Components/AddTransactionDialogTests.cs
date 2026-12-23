@@ -13,7 +13,10 @@ using FinanceManager.Components.Features.Transactions.Components;
 using FinanceManager.Components.Features.Transactions.Investments.Components;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Contracts.Transactions.Investments;
+using FinanceManager.Domain.Assets.Discovery;
+using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
@@ -23,6 +26,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MudBlazor;
+using MudBlazor.Extensions;
 using MudBlazor.Services;
 using System.Net;
 using System.Net.Http.Json;
@@ -39,33 +43,204 @@ public class AddTransactionDialogTests
         await using var context = CreateContext();
         var cut = context.Render<AddTransactionDialog>(p => p.Add(x => x.Visible, true).Add(x => x.InitialKind, AddTransactionKind.Bond));
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<AddBondEntry>()));
-        Assert.Empty(cut.FindComponents<AddCurrencyEntry>());
+        AssertShown(cut, "bond");
 
         await Select(cut, "Cash");
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<AddCurrencyEntry>()));
-        Assert.Empty(cut.FindComponents<AddBondEntry>());
+        AssertShown(cut, "cash");
 
         await Select(cut, "Investment");
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<InvestmentTransactionFormBody>()));
-        Assert.Empty(cut.FindComponents<AddCurrencyEntry>());
+        AssertShown(cut, "investment");
 
         await Select(cut, "Dividend");
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<DividendPaymentFormBody>()));
-        Assert.Empty(cut.FindComponents<InvestmentTransactionFormBody>());
+        AssertShown(cut, "dividend");
+
+        await Select(cut, "Bond");
+        AssertShown(cut, "bond");
+        Assert.Single(cut.FindComponents<AddBondEntry>());
     }
 
     [Fact]
-    public async Task ChangingTheKind_DiscardsWhatWasTyped()
+    public async Task SwitchingTheKindAndBack_KeepsWhatWasTypedInEveryForm()
     {
         await using var context = CreateContext();
         var cut = context.Render<AddTransactionDialog>(p => p.Add(x => x.Visible, true));
-        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<AddCurrencyEntry>()));
-        cut.FindComponent<AddCurrencyEntry>().Instance.Description = "half typed";
-
+        await cut.InvokeAsync(() => TextField<AddCurrencyEntry>(cut, "Description").ValueChanged.InvokeAsync("half typed cash"));
         await Select(cut, "Bond");
-        await Select(cut, "Cash");
+        await cut.InvokeAsync(() => TextField<AddBondEntry>(cut, "Description (optional)").ValueChanged.InvokeAsync("half typed bond"));
+        await Select(cut, "Investment");
+        await cut.InvokeAsync(() => TextField<InvestmentTransactionFormBody>(cut, "Notes (optional)").ValueChanged.InvokeAsync("half typed trade"));
+        await Select(cut, "Dividend");
+        await cut.InvokeAsync(() => TextField<DividendPaymentFormBody>(cut, "Notes (optional)").ValueChanged.InvokeAsync("half typed dividend"));
 
-        cut.WaitForAssertion(() => Assert.Equal(string.Empty, cut.FindComponent<AddCurrencyEntry>().Instance.Description));
+        await Select(cut, "Cash");
+        Assert.Equal("half typed cash", TextField<AddCurrencyEntry>(cut, "Description").GetState(x => x.Value));
+        await Select(cut, "Bond");
+        Assert.Equal("half typed bond", TextField<AddBondEntry>(cut, "Description (optional)").GetState(x => x.Value));
+        await Select(cut, "Investment");
+        Assert.Equal("half typed trade", TextField<InvestmentTransactionFormBody>(cut, "Notes (optional)").GetState(x => x.Value));
+        await Select(cut, "Dividend");
+        Assert.Equal("half typed dividend", TextField<DividendPaymentFormBody>(cut, "Notes (optional)").GetState(x => x.Value));
+    }
+
+    [Theory]
+    [InlineData("Cancel")]
+    [InlineData("Escape")]
+    [InlineData("Save")]
+    public async Task ReopeningTheDialog_StartsWithEmptyForms(string closeBy)
+    {
+        await using var context = CreateContext();
+        var visible = true;
+        var cut = context.Render<AddTransactionDialog>(p => p.Add(x => x.Visible, true).Add(x => x.VisibleChanged, value => visible = value));
+        cut.FindComponent<AddCurrencyEntry>().Instance.Description = "half typed cash";
+        await Select(cut, "Investment");
+        await cut.InvokeAsync(() => TextField<InvestmentTransactionFormBody>(cut, "Notes (optional)").ValueChanged.InvokeAsync("half typed trade"));
+
+        await (closeBy switch
+        {
+            "Cancel" => cut.InvokeAsync(() => cut.Find("[data-testid=add-transaction-form-investment]").QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Cancel").Click()),
+            "Escape" => cut.Find("[data-testid=add-transaction-dialog]").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" }),
+            _ => AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Buy))
+        });
+        Assert.False(visible);
+        cut.Render(p => p.Add(x => x.Visible, false));
+        cut.Render(p => p.Add(x => x.Visible, true));
+
+        AssertShown(cut, "cash");
+        Assert.Empty(cut.FindComponents<InvestmentTransactionFormBody>());
+        Assert.Equal(string.Empty, cut.FindComponent<AddCurrencyEntry>().Instance.Description);
+        await Select(cut, "Investment");
+        Assert.True(string.IsNullOrEmpty(TextField<InvestmentTransactionFormBody>(cut, "Notes (optional)").GetState(x => x.Value)));
+    }
+
+    [Fact]
+    public async Task AFormLoadsItsDataWhenItIsFirstChosen_AndNotAgain()
+    {
+        var http = RecordingHttpHandler.ForEntryForms();
+        await using var context = CreateContext(http);
+        var cut = context.Render<AddTransactionDialog>(p => p.Add(x => x.Visible, true));
+        cut.WaitForAssertion(() => Assert.Contains(http.Requests, r => r.PathAndQuery.Contains("/api/Currency/GetAll")));
+        Assert.DoesNotContain(http.Requests, r => r.PathAndQuery.Contains("/api/dividends"));
+        Assert.Empty(cut.FindComponents<AddBondEntry>());
+        Assert.Empty(cut.FindComponents<InvestmentTransactionFormBody>());
+        Assert.Empty(cut.FindComponents<DividendPaymentFormBody>());
+
+        await Select(cut, "Dividend");
+        cut.WaitForAssertion(() => Assert.Single(http.Requests, r => r.PathAndQuery == "/api/dividends/holdings"));
+        await Select(cut, "Cash");
+        await Select(cut, "Dividend");
+
+        Assert.Single(http.Requests, r => r.PathAndQuery == "/api/dividends/holdings");
+    }
+
+    [Fact]
+    public async Task SavingTheShownForm_DoesNotSaveAHiddenOne()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms(
+            holdings: [new DividendHoldingOption(42, "Example World ETF", "EXWD", "XLON", "USD")]);
+        await using var context = CreateContext(handler);
+        bool? visible = null;
+        var cut = context.Render<AddTransactionDialog>(p => p.Add(x => x.Visible, true).Add(x => x.VisibleChanged, value => visible = value));
+        // Complete enough to be saved, had it been the shown form.
+        await cut.InvokeAsync(() => TextField<AddCurrencyEntry>(cut, "Description").ValueChanged.InvokeAsync("Groceries"));
+        await cut.InvokeAsync(() => cut.FindComponent<AddCurrencyEntry>().FindComponent<MudNumericField<decimal?>>().Instance.ValueChanged.InvokeAsync(-12m));
+        await Select(cut, "Dividend");
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<MudSelect<long>>()));
+        await cut.InvokeAsync(() => cut.FindComponent<DividendPaymentFormBody>().FindComponent<MudNumericField<decimal?>>().Instance.ValueChanged.InvokeAsync(50m));
+
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+
+        cut.WaitForAssertion(() => Assert.False(visible));
+        Assert.Equal("/api/dividends", Assert.Single(handler.Requests, r => r.Method == HttpMethod.Post).PathAndQuery);
+    }
+
+    [Theory]
+    [InlineData(AddTransactionKind.Cash)]
+    [InlineData(AddTransactionKind.Bond)]
+    [InlineData(AddTransactionKind.Investment)]
+    public async Task WhileAFormIsSaving_TheDialogStaysOpenOnIt(AddTransactionKind kind)
+    {
+        await using var context = CreateContext();
+        bool? visible = null;
+        var cut = context.Render<AddTransactionDialog>(p => p
+            .Add(x => x.Visible, true).Add(x => x.InitialKind, kind).Add(x => x.VisibleChanged, value => visible = value));
+        var savingChanged = kind switch
+        {
+            AddTransactionKind.Bond => cut.FindComponent<AddBondEntry>().Instance.IsSavingChanged,
+            AddTransactionKind.Investment => cut.FindComponent<InvestmentTransactionFormBody>().Instance.IsSavingChanged,
+            _ => cut.FindComponent<AddCurrencyEntry>().Instance.IsSavingChanged
+        };
+
+        await cut.InvokeAsync(() => savingChanged.InvokeAsync(true));
+
+        Assert.True(cut.FindComponent<MudToggleGroup<AddTransactionKind>>().Instance.Disabled);
+        await cut.Find("[data-testid=add-transaction-dialog]").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        Assert.Null(visible);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACashSave_HoldsTheDialogWhileItRuns_AndClosesItOnlyWhenItSucceeds(bool succeeds)
+    {
+        var postStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var postResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new DelayedSaveHandler(postStarted, postResponse, () => { }, "/api/transactions/cash");
+        await using var context = CreateContext(handler);
+        bool? visible = null;
+        var cut = context.Render<AddTransactionDialog>(p => p.Add(x => x.Visible, true).Add(x => x.VisibleChanged, value => visible = value));
+        await cut.InvokeAsync(() => TextField<AddCurrencyEntry>(cut, "Description").ValueChanged.InvokeAsync("Groceries"));
+        await cut.InvokeAsync(() => cut.FindComponent<MudNumericField<decimal?>>().Instance.ValueChanged.InvokeAsync(-12m));
+
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").Click());
+        await postStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        cut.WaitForAssertion(() => Assert.True(cut.FindComponent<MudToggleGroup<AddTransactionKind>>().Instance.Disabled));
+        Assert.Null(visible);
+
+        postResponse.SetResult(succeeds
+            ? new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new CurrencyTransactionLogItemDto(1, new DateTime(2026, 11, 20), -12m, "Groceries", 0, "PLN", null, []))
+            }
+            : new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        cut.WaitForAssertion(() => Assert.False(cut.FindComponent<MudToggleGroup<AddTransactionKind>>().Instance.Disabled));
+        cut.WaitForAssertion(() => Assert.Equal(succeeds ? false : null, visible));
+    }
+
+    [Fact]
+    public async Task AcceptingThePromptWhileAnotherFormIsSaving_OffersItAgain()
+    {
+        await using var context = CreateContext();
+        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var provider = context.Render<MudSnackbarProvider>();
+        var cut = RenderOnInvestment(context);
+        await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell));
+        var first = Assert.Single(snackbar.ShownSnackbars);
+        await cut.InvokeAsync(() => cut.FindComponent<InvestmentTransactionFormBody>().Instance.IsSavingChanged.InvokeAsync(true));
+
+        await provider.InvokeAsync(() => provider.FindAll("button").Single(button => button.TextContent.Trim() == "Record cash").Click());
+
+        Assert.NotSame(first, Assert.Single(snackbar.ShownSnackbars));
+        AssertShown(cut, "investment");
+        Assert.Empty(cut.FindComponents<AddCurrencyEntry>());
+    }
+
+    [Fact]
+    public async Task LeavingTheInvestmentForm_CancelsAPendingInstrumentSearch()
+    {
+        var http = RecordingHttpHandler.ForEntryForms();
+        await using var context = CreateContext(http);
+        var cut = RenderOnInvestment(context);
+        var instrument = cut.FindComponent<MudAutocomplete<InvestmentInstrumentOptionDto>>();
+        await instrument.Find("input").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "EXWD" });
+
+        await Select(cut, "Cash");
+        await Task.Delay(500, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.False(instrument.Instance.Open);
+        Assert.DoesNotContain(http.Requests, r => r.PathAndQuery.Contains("EXWD"));
     }
 
     [Fact]
@@ -393,11 +568,13 @@ public class AddTransactionDialogTests
         await Select(cut, "Dividend");
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<MudSelect<long>>(), s => s.Instance.Label == "Holding"));
 
-        var datePicker = cut.FindComponent<MudDatePicker>();
+        // The cash form the dialog opened on is still mounted, so the fields are looked up in the dividend form.
+        var form = cut.FindComponent<DividendPaymentFormBody>();
+        var datePicker = form.FindComponent<MudDatePicker>();
         await cut.InvokeAsync(() => datePicker.Instance.DateChanged.InvokeAsync(new DateTime(2026, 9, 15)));
         var cashField = cut.FindComponents<MudNumericField<decimal?>>().Single(f => f.Instance.Label == "Cash received");
         await cut.InvokeAsync(() => cashField.Instance.ValueChanged.InvokeAsync(125.50m));
-        var notesField = cut.FindComponents<MudTextField<string>>().Single(f => f.Instance.Label == "Notes (optional)");
+        var notesField = form.FindComponents<MudTextField<string>>().Single(f => f.Instance.Label == "Notes (optional)");
         await cut.InvokeAsync(() => notesField.Instance.ValueChanged.InvokeAsync("Quarterly payout"));
 
         var saveButton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save");
@@ -423,7 +600,7 @@ public class AddTransactionDialogTests
         var postStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var postResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var postCancelled = false;
-        using var handler = new DelayedDividendSaveHandler(postStarted, postResponse, () => postCancelled = true);
+        using var handler = new DelayedSaveHandler(postStarted, postResponse, () => postCancelled = true);
         await using var context = CreateContext(handler);
         var snackbar = context.Services.GetRequiredService<ISnackbar>();
         var saved = 0;
@@ -491,6 +668,21 @@ public class AddTransactionDialogTests
         Assert.DoesNotContain("Could not load holdings", cut.Markup);
     }
 
+    // One form is shown, and it is the last one: MudFocusTrap wraps Shift+Tab to the last field without skipping hidden ones.
+    private static void AssertShown(IRenderedComponent<AddTransactionDialog> cut, string kind)
+    {
+        var forms = cut.FindAll("[data-testid^=add-transaction-form-]");
+        Assert.Equal($"add-transaction-form-{kind}", Assert.Single(forms, form => !form.HasAttribute("hidden")).GetAttribute("data-testid"));
+        Assert.False(forms[^1].HasAttribute("hidden"));
+    }
+
+    private static MudTextField<string> TextField<TForm>(IRenderedComponent<AddTransactionDialog> cut, string label)
+        where TForm : Microsoft.AspNetCore.Components.ComponentBase
+    {
+        cut.WaitForAssertion(() => Assert.Single(((IRenderedComponent<Microsoft.AspNetCore.Components.IComponent>)cut.FindComponent<TForm>()).FindComponents<MudTextField<string>>(), f => f.Instance.Label == label));
+        return ((IRenderedComponent<Microsoft.AspNetCore.Components.IComponent>)cut.FindComponent<TForm>()).FindComponents<MudTextField<string>>().Single(f => f.Instance.Label == label).Instance;
+    }
+
     private static Task Select(IRenderedComponent<AddTransactionDialog> cut, string text) =>
         cut.InvokeAsync(() => cut.FindComponents<MudToggleItem<AddTransactionKind>>().Single(item => item.Instance.Text == text).Find("button, .mud-toggle-item").Click());
 
@@ -519,19 +711,22 @@ public class AddTransactionDialogTests
         return context;
     }
 
-    private sealed class DelayedDividendSaveHandler(
+    private sealed class DelayedSaveHandler(
         TaskCompletionSource postStarted,
         TaskCompletionSource<HttpResponseMessage> postResponse,
-        Action onPostCancelled) : HttpMessageHandler
+        Action onPostCancelled,
+        string savePath = "/api/dividends") : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
+            if (path == "/api/FinancialLabel/get-count")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(0) };
             if (path == "/api/Currency/GetAll")
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new List<Currency> { DefaultCurrency.PLN, DefaultCurrency.USD }) };
             if (path == "/api/dividends/holdings")
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new DividendHoldingOption(42, "Vanguard FTSE All-World", "VWCE", "XLON", "USD") }) };
-            if (path == "/api/dividends" && request.Method == HttpMethod.Post)
+            if (path == savePath && request.Method == HttpMethod.Post)
             {
                 using var registration = cancellationToken.Register(onPostCancelled);
                 postStarted.TrySetResult();

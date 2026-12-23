@@ -45,7 +45,7 @@
         <MudTd DataLabel="Action">
             <MudMenu Label="Action" Variant="Variant.Text">
                 <MudMenuItem Label="Edit" Href=@($"Admin/EditUser/{context.UserId}") />
-                <MudMenuItem Label="Remove" OnClick="@(() => RemoveUser(context.UserId))" />
+                <MudMenuItem Label="Remove" OnClick="@(() => RemoveUser(context))" />
             </MudMenu>
         </MudTd>
     </RowTemplate>

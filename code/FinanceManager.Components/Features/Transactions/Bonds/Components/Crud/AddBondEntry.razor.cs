@@ -38,6 +38,10 @@ public partial class AddBondEntry : ComponentBase
     private List<FinancialLabel> _possibleLabels = [];
     [Parameter] public RenderFragment? CustomButton { get; set; }
     [Parameter] public EventCallback ActionCompleted { get; set; }
+
+    /// <summary>Raised when a save starts and ends, before <see cref="ActionCompleted"/>, so the host can hold its dialog open and on this form.</summary>
+    [Parameter] public EventCallback<bool> IsSavingChanged { get; set; }
+
     [Parameter] public MaturedBondHoldingDto? Redemption { get; set; }
 
     [Inject] public required BondTransactionsHttpClient BondTransactionsHttpClient { get; set; }
@@ -73,7 +77,7 @@ public partial class AddBondEntry : ComponentBase
     public async Task Add()
     {
         if (_isAdding) return;
-        _isAdding = true;
+        await SetSavingAsync(true);
         _errors = [];
         try
         {
@@ -128,13 +132,21 @@ public partial class AddBondEntry : ComponentBase
             if (_errors.Length == 0)
             {
                 _ = TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
+                await SetSavingAsync(false);
                 await ActionCompleted.InvokeAsync();
             }
         }
         finally
         {
-            _isAdding = false;
+            await SetSavingAsync(false);
         }
+    }
+
+    private async Task SetSavingAsync(bool saving)
+    {
+        if (_isAdding == saving) return;
+        _isAdding = saving;
+        await IsSavingChanged.InvokeAsync(saving);
     }
 
     public IEnumerable<FinancialLabel> GetLabels()
