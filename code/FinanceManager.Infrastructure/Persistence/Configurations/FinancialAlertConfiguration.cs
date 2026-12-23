@@ -22,7 +22,7 @@ internal sealed class FinancialAlertConfiguration : IEntityTypeConfiguration<Fin
             .HasMaxLength(200);
 
         builder.Property(x => x.LastTriggeredConditionFingerprint)
-            .HasMaxLength(1000);
+            .HasMaxLength(FinancialAlert.FingerprintMaxLength);
 
         builder.Property(x => x.Threshold)
             .HasPrecision(18, 2);

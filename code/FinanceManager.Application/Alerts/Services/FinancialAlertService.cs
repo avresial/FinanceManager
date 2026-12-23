@@ -94,8 +94,7 @@ public class FinancialAlertService(
                 return SetAlertEnabledStatus.CurrencyInvalid;
         }
 
-        alert.IsEnabled = isEnabled;
-        alert.UpdatedAt = dateTimeProvider.UtcNow;
+        alert.SetEnabled(isEnabled, dateTimeProvider.UtcNow);
         await alertRepository.Update(alert, cancellationToken);
 
         return SetAlertEnabledStatus.Updated;
@@ -118,19 +117,7 @@ public class FinancialAlertService(
                 var alert = alerts.FirstOrDefault(a => a.Id == outcome.AlertId);
                 if (alert is null) continue;
 
-                if (outcome.TriggeredAt is DateTime triggeredAt)
-                {
-                    alert.RecordTrigger(outcome.CurrentValue, outcome.ConditionFingerprint, triggeredAt);
-                    await alertRepository.Update(alert, cancellationToken);
-                }
-                else if (outcome.Status != AlertTriggerStatus.Error
-                    && outcome.ErrorMessage is null
-                    && !outcome.IsTriggered
-                    && alert.LastStatus == AlertTriggerStatus.Triggered)
-                {
-                    alert.RecordResolved(outcome.EvaluatedAt);
-                    await alertRepository.Update(alert, cancellationToken);
-                }
+                await RecordOutcomeAsync(alert, outcome, cancellationToken);
             }
 
             return outcomes;
@@ -159,20 +146,7 @@ public class FinancialAlertService(
             var snapshot = await BuildSnapshotAsync(userId, [alert], cancellationToken, includeAllMatchingTransactions);
             var outcome = evaluator.Evaluate(alert, snapshot);
 
-            if (outcome.TriggeredAt is DateTime triggeredAt)
-            {
-                alert.RecordTrigger(outcome.CurrentValue, outcome.ConditionFingerprint, triggeredAt);
-                await alertRepository.Update(alert, cancellationToken);
-            }
-            else if (outcome.Status != AlertTriggerStatus.Error
-                && outcome.ErrorMessage is null
-                && !outcome.IsTriggered
-                && alert.LastStatus == AlertTriggerStatus.Triggered)
-            {
-                alert.RecordResolved(outcome.EvaluatedAt);
-                await alertRepository.Update(alert, cancellationToken);
-            }
-
+            await RecordOutcomeAsync(alert, outcome, cancellationToken);
             return outcome;
         }
         catch (Exception ex)
@@ -180,6 +154,29 @@ public class FinancialAlertService(
             logger.LogError(ex, "Failed to evaluate financial alert {AlertId} for user {UserId}", alertId, userId);
             return null;
         }
+    }
+
+    private async Task RecordOutcomeAsync(FinancialAlert alert, AlertEvaluationOutcome outcome, CancellationToken cancellationToken)
+    {
+        var evaluated = alert.GetTriggerState();
+        if (outcome.TriggeredAt is DateTime triggeredAt)
+            alert.RecordTrigger(outcome.CurrentValue, outcome.ConditionFingerprint, triggeredAt);
+        else if (outcome.Status != AlertTriggerStatus.Error
+            && outcome.ErrorMessage is null
+            && !outcome.IsTriggered
+            && alert.LastStatus == AlertTriggerStatus.Triggered)
+            alert.RecordResolved(outcome.EvaluatedAt, outcome.KeepsFingerprint ? outcome.ConditionFingerprint : null);
+        else if (outcome.KeepsFingerprint)
+        {
+            alert.LastTriggeredConditionFingerprint = outcome.ConditionFingerprint;
+            // A reported change can match again after the threshold was changed twice; it is shown, not reported anew.
+            if (outcome.IsTriggered) alert.LastStatus = AlertTriggerStatus.Triggered;
+        }
+
+        if (alert.GetTriggerState() == evaluated && outcome.TriggeredAt is null) return;
+
+        // Not saved when an edit or another evaluation came first; the next evaluation starts from what that one stored.
+        await alertRepository.TrySaveTriggerState(alert, evaluated, cancellationToken);
     }
 
     private async Task<AlertEvaluationSnapshot> BuildSnapshotAsync(
