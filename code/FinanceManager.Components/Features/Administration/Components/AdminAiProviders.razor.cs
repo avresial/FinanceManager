@@ -1,109 +1,65 @@
+using FinanceManager.Components.Features.Administration.Components.AiProviders;
 using FinanceManager.Components.Features.Administration.HttpClients;
+using FinanceManager.Components.Features.Administration.Models;
+using FinanceManager.Components.Features.Administration.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 using MudBlazor;
 
 namespace FinanceManager.Components.Features.Administration.Components;
 
-public partial class AdminAiProviders : ComponentBase
+/// <summary>
+/// The answer order and the providers. This page connects the parts: it turns presses into changes, shows one message at
+/// a time with Undo, and decides where the focus goes. <see cref="AiProvidersBoard"/> holds the rules and
+/// <see cref="AiProvidersEditor"/> saves.
+/// </summary>
+public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
 {
-    private sealed class ProviderModel
-    {
-        public string ProviderName { get; set; } = string.Empty;
-        public string DisplayName { get; set; } = string.Empty;
-        public string Description { get; set; } = string.Empty;
-        public string DocsUrl { get; set; } = string.Empty;
-        public string BaseUrl { get; set; } = string.Empty;
-        public bool HasApiKey { get; set; }
-        public string NewApiKey { get; set; } = string.Empty;
-        public int RequestTimeoutSeconds { get; set; } = 180;
-        public bool IsEnabled { get; set; } = true;
-        public List<ModelEntry> Models { get; set; } = [];
-        public string NewModelName { get; set; } = string.Empty;
+    private const string _messageKey = "ai-providers";
 
-        private string _savedBaseUrl = string.Empty;
-        private int _savedTimeout = 180;
-        private bool _savedIsEnabled = true;
-
-        public bool IsDirty =>
-            BaseUrl != _savedBaseUrl
-            || RequestTimeoutSeconds != _savedTimeout
-            || IsEnabled != _savedIsEnabled
-            || !string.IsNullOrEmpty(NewApiKey);
-
-        public void CaptureSnapshot()
-        {
-            _savedBaseUrl = BaseUrl;
-            _savedTimeout = RequestTimeoutSeconds;
-            _savedIsEnabled = IsEnabled;
-        }
-    }
-
-    private sealed class ModelEntry
-    {
-        public int Id { get; set; }
-        public string ModelName { get; set; } = string.Empty;
-        public bool IsEnabled { get; set; } = true;
-    }
-
-    private sealed class FallbackEntryModel
-    {
-        public string ProviderName { get; set; } = string.Empty;
-        public string Model { get; set; } = string.Empty;
-    }
-
-    [Inject] public AdminAiProvidersHttpClient ApiClient { get; set; } = default!;
-    [Inject] public ISnackbar Snackbar { get; set; } = default!;
-
+    private ElementReference _root;
+    private IJSObjectReference? _module;
     private bool _isLoading = true;
-    private bool _savingFallback;
-    private readonly HashSet<string> _savingProviders = [];
-    private readonly HashSet<string> _addingModel = [];
-    private readonly HashSet<int> _togglingModel = [];
-    private readonly HashSet<int> _deletingModel = [];
-    private readonly List<string> _errors = [];
-    private readonly List<ProviderModel> _providers = [];
-    private readonly List<FallbackEntryModel> _fallbackEntries = [];
-    private readonly Dictionary<string, bool> _showApiKey = [];
-    private string _savedFallbackSignature = string.Empty;
+    private bool _isDisposed;
+    private AiProvidersEditor? _editor;
+    private RepeatedPress _repeatedPress = default!;
+    private AiPress? _pressed;
 
-    private bool FallbackDirty => FallbackSignature() != _savedFallbackSignature;
+    private readonly HashSet<string> _openProviders = [];
+    private AiAddForm? _addForm;
+    private AiNewModelForm? _newModelForm;
+    private AiModelKey? _addedToOrder;
+    private AiModelKey? _addedToProvider;
+
+    private Snackbar? _message;
+    private bool _isMessageFocused;
+    private Func<AiChange?>? _undo;
+    private Task _lastSave = Task.CompletedTask;
+    // After removing with the keyboard: where the focus goes from the message, without and with Undo.
+    private (string? Leave, string? Undo) _focusAfterMessage;
+
+    // Applied after the next render, when the page shows the change.
+    private bool _slideAfterRender;
+    private string? _movedModel;
+    private (string Id, bool ScrollsIntoView)? _focusAfterRender;
+
+    [Inject] public required AdminAiProvidersHttpClient ApiClient { get; set; }
+    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required IJSRuntime JS { get; set; }
+    [Inject] public required TimeProvider Clock { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadAsync();
-    }
-
-    private async Task LoadAsync()
-    {
-        _isLoading = true;
-        _errors.Clear();
+        _repeatedPress = new(Clock);
         try
         {
-            var config = await ApiClient.GetConfigurationAsync();
-            if (config is null) return;
-
-            _providers.Clear();
-            _showApiKey.Clear();
-            foreach (var p in config.Providers)
-            {
-                _providers.Add(ToProviderModel(p));
-                _showApiKey[p.ProviderName] = false;
-            }
-
-            _fallbackEntries.Clear();
-            foreach (var e in config.FallbackEntries.OrderBy(x => x.Order))
-            {
-                _fallbackEntries.Add(new FallbackEntryModel
-                {
-                    ProviderName = e.ProviderName,
-                    Model = e.Model,
-                });
-            }
-            _savedFallbackSignature = FallbackSignature();
+            if (await ApiClient.GetConfigurationAsync() is AiConfigurationResponse configuration)
+                _editor = new(ApiClient, new(configuration));
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _errors.Add($"Failed to load configuration: {ex.Message}");
+            // The page shows that nothing was loaded.
         }
         finally
         {
@@ -111,203 +67,376 @@ public partial class AdminAiProviders : ComponentBase
         }
     }
 
-    // Replaces just one provider's model list from the server (e.g. after adding a model) without
-    // rebuilding any card, so dirty edits everywhere survive.
-    private async Task RefreshProviderModelsAsync(ProviderModel provider)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var config = await ApiClient.GetConfigurationAsync();
-        var dto = config?.Providers.FirstOrDefault(p => p.ProviderName.Equals(provider.ProviderName, StringComparison.OrdinalIgnoreCase));
-        if (dto is null) return;
-        provider.Models = dto.Models.Select(ToModelEntry).ToList();
-    }
-
-    private static ProviderModel ToProviderModel(AiProviderDto p)
-    {
-        var provider = new ProviderModel
+        if (_editor is not null && _module is null)
         {
-            ProviderName = p.ProviderName,
-            DisplayName = p.DisplayName,
-            Description = p.Description,
-            DocsUrl = p.DocsUrl,
-            BaseUrl = p.BaseUrl,
-            HasApiKey = p.HasApiKey,
-            RequestTimeoutSeconds = p.RequestTimeoutSeconds,
-            IsEnabled = p.IsEnabled,
-            Models = p.Models.Select(ToModelEntry).ToList(),
-        };
-        provider.CaptureSnapshot();
-        return provider;
+            _module = await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/FinanceManager.Components/Features/Administration/Components/AdminAiProviders.razor.js");
+            if (_module is null || _isDisposed) return;
+            await _module.InvokeVoidAsync("attach", _root);
+        }
+
+        if (_module is null) return;
+        if (_slideAfterRender)
+        {
+            _slideAfterRender = false;
+            await _module.InvokeVoidAsync("slide", _root, _movedModel);
+        }
+
+        if (_focusAfterRender is (string id, bool scrollsIntoView))
+        {
+            _focusAfterRender = null;
+            await _module.InvokeVoidAsync("focus", _root, id, scrollsIntoView);
+        }
     }
 
-    private static ModelEntry ToModelEntry(AiProviderModelDto m) => new()
+    private void NotePress(AiPress press) => _pressed = press;
+
+    // Runs after the pressed button has noted what it is.
+    private Task OnClickAsync(MouseEventArgs click)
     {
-        Id = m.Id,
-        ModelName = m.ModelName,
-        IsEnabled = m.IsEnabled,
+        var press = _repeatedPress.Resolve(_pressed, click);
+        _pressed = null;
+        return press is null ? Task.CompletedTask : ActAsync(press, byKeyboard: click.Detail == 0);
+    }
+
+    private Task OnUndoClickAsync(MouseEventArgs click)
+    {
+        // On a phone the message can appear under the finger, so a quick second tap is not an Undo.
+        var press = _repeatedPress.Resolve(new(AiPressKind.Undo), click);
+        return press is null ? Task.CompletedTask : ActAsync(press, byKeyboard: click.Detail == 0);
+    }
+
+    private Task ActAsync(AiPress press, bool byKeyboard) => press switch
+    {
+        { Kind: AiPressKind.MoveUp, Key: AiModelKey key } => MoveAsync(key, -1),
+        { Kind: AiPressKind.MoveDown, Key: AiModelKey key } => MoveAsync(key, 1),
+        { Kind: AiPressKind.RemoveFromOrder, Key: AiModelKey key } => RemoveFromOrderAsync(key, byKeyboard),
+        { Kind: AiPressKind.RemoveFromProvider, Key: AiModelKey key } => RemoveFromProviderAsync(key, byKeyboard),
+        { Kind: AiPressKind.TurnModelOn, Key: AiModelKey key } => ApplyAsync(() => _editor!.TurnModelOn(key), focus: $"up:{key.Id}"),
+        { Kind: AiPressKind.AddToOrder, Key: AiModelKey key } => ApplyAsync(() => _editor!.AddToOrder(key), focus: $"model:{key.Id}", addedToOrder: key),
+        { Kind: AiPressKind.OpenAddForm } => OpenAddFormAsync(),
+        { Kind: AiPressKind.OpenNewModelForm, Provider: string provider } => OpenNewModelFormAsync(provider),
+        { Kind: AiPressKind.OpenApiKey, Provider: string provider } => OpenApiKeyAsync(provider),
+        { Kind: AiPressKind.ToggleProvider, Provider: string provider } => ToggleProviderAsync(provider),
+        { Kind: AiPressKind.Undo } => UndoAsync(byKeyboard),
+        _ => Task.CompletedTask,
     };
 
-    private async Task SaveProviderAsync(ProviderModel provider)
+    private Task MoveAsync(AiModelKey key, int step)
     {
-        if (!_savingProviders.Add(provider.ProviderName)) return;
-        try
-        {
-            string? apiKey = string.IsNullOrEmpty(provider.NewApiKey) ? null : provider.NewApiKey;
-
-            await ApiClient.UpdateProviderAsync(provider.ProviderName, new UpdateProviderRequest(
-                provider.BaseUrl,
-                apiKey,
-                provider.RequestTimeoutSeconds,
-                provider.IsEnabled));
-
-            provider.HasApiKey = provider.HasApiKey || !string.IsNullOrEmpty(provider.NewApiKey);
-            provider.NewApiKey = string.Empty;
-            provider.CaptureSnapshot();
-            Snackbar.Add($"{provider.DisplayName} saved.", Severity.Success);
-        }
-        catch (Exception)
-        {
-            _errors.Add($"Unable to save {provider.DisplayName}. Please try again.");
-        }
-        finally
-        {
-            _savingProviders.Remove(provider.ProviderName);
-        }
+        var button = $"{(step < 0 ? "up" : "down")}:{key.Id}";
+        // A repeated click can land on another button; the focus belongs to the one that is acting, also at the ends.
+        var place = _editor!.Board.PlaceOf(key) + step;
+        return ApplyAsync(() => place < 0 ? null : _editor.Move(key, place), focus: button, moved: key);
     }
 
-    private async Task AddModelAsync(ProviderModel provider)
+    // A dropped row, or an arrow key on its handle. The script has already slid the rows.
+    private async Task PlaceAsync((AiModelKey Key, int Place) target)
     {
-        if (string.IsNullOrWhiteSpace(provider.NewModelName)) return;
-        _addingModel.Add(provider.ProviderName);
-        try
-        {
-            await ApiClient.AddModelAsync(provider.ProviderName, new AddModelRequest(provider.NewModelName.Trim()));
-            provider.NewModelName = string.Empty;
-            // Re-pull just this provider's models (to get the new model's id) without rebuilding every
-            // card, so unsaved edits and dirty state on other cards — and this one — are preserved.
-            await RefreshProviderModelsAsync(provider);
-            Snackbar.Add("Model added.", Severity.Success);
-        }
-        catch (Exception ex)
-        {
-            _errors.Add($"Failed to add model: {ex.Message}");
-        }
-        finally
-        {
-            _addingModel.Remove(provider.ProviderName);
-        }
+        _repeatedPress.Reset();
+        var change = _editor!.Move(target.Key, target.Place);
+        StateHasChanged();
+        // Not awaited: the script waits for this call before it shows the row in its new place.
+        if (change is not null) _ = SaveAndTellAsync(change);
+        await Task.CompletedTask;
     }
 
-    private async Task ToggleModelAsync(ProviderModel provider, ModelEntry model)
+    private Task RemoveFromOrderAsync(AiModelKey key, bool byKeyboard)
     {
-        _togglingModel.Add(model.Id);
-        try
+        var place = _editor!.Board.PlaceOf(key);
+        return ApplyAsync(() => _editor.RemoveFromOrder(key), focusesUndo: byKeyboard, focusAfterMessage: () =>
         {
-            model.IsEnabled = !model.IsEnabled;
-            await ApiClient.UpdateModelAsync(provider.ProviderName, model.Id,
-                new UpdateModelRequest(model.ModelName, model.IsEnabled));
-        }
-        catch (Exception ex)
-        {
-            model.IsEnabled = !model.IsEnabled;
-            _errors.Add($"Failed to update model: {ex.Message}");
-        }
-        finally
-        {
-            _togglingModel.Remove(model.Id);
-        }
-    }
-
-    private async Task DeleteModelAsync(ProviderModel provider, ModelEntry model)
-    {
-        _deletingModel.Add(model.Id);
-        try
-        {
-            await ApiClient.DeleteModelAsync(provider.ProviderName, model.Id);
-            provider.Models.Remove(model);
-            Snackbar.Add("Model removed.", Severity.Success);
-        }
-        catch (Exception ex)
-        {
-            _errors.Add($"Failed to remove model: {ex.Message}");
-        }
-        finally
-        {
-            _deletingModel.Remove(model.Id);
-        }
-    }
-
-    private async Task SaveFallbackAsync()
-    {
-        if (_savingFallback) return;
-        _savingFallback = true;
-        try
-        {
-            var entries = _fallbackEntries
-                .Select((e, i) => new AiFallbackEntryDto(e.ProviderName, e.Model, i))
-                .ToList();
-
-            var submittedSignature = FallbackSignature();
-            await ApiClient.UpdateFallbackAsync(new UpdateFallbackRequest(entries));
-            _savedFallbackSignature = submittedSignature;
-            Snackbar.Add("Fallback strategy saved.", Severity.Success);
-        }
-        catch (Exception)
-        {
-            _errors.Add("Unable to save the fallback strategy. Please try again.");
-        }
-        finally
-        {
-            _savingFallback = false;
-        }
-    }
-
-    private void AddFallbackEntry()
-    {
-        var provider = _providers.FirstOrDefault();
-        _fallbackEntries.Add(new FallbackEntryModel
-        {
-            ProviderName = provider?.ProviderName ?? string.Empty,
-            Model = provider?.Models.FirstOrDefault()?.ModelName ?? string.Empty,
+            var order = _editor.Board.Order;
+            return ($"remove:{order[Math.Min(place, order.Count - 1)].Id}", $"remove:{key.Id}");
         });
     }
 
-    private void MoveFallbackEntry(FallbackEntryModel entry, int direction)
+    private Task RemoveFromProviderAsync(AiModelKey key, bool byKeyboard)
     {
-        var index = _fallbackEntries.IndexOf(entry);
-        var newIndex = index + direction;
-        if (newIndex < 0 || newIndex >= _fallbackEntries.Count) return;
-        _fallbackEntries.RemoveAt(index);
-        _fallbackEntries.Insert(newIndex, entry);
+        var board = _editor!.Board;
+        if (board.ProviderOf(key) is not AiProviderEntry provider) return Task.CompletedTask;
+        var position = board.ModelsOf(provider).ToList().IndexOf(key);
+        return ApplyAsync(() => _editor.RemoveFromProvider(key), focusesUndo: byKeyboard, focusAfterMessage: () =>
+        {
+            var left = board.ModelsOf(provider);
+            if (left.Count == 0) return ($"new:{provider.Name}", $"delete:{key.Id}");
+            var next = left[Math.Min(position, left.Count - 1)];
+            // The only model in the order has no button.
+            return ($"{(board.IsOnlyModelInOrder(next) ? "model" : "delete")}:{next.Id}", $"delete:{key.Id}");
+        });
     }
 
-    private void OnFallbackProviderChanged(FallbackEntryModel entry, string providerName)
+    private async Task OpenAddFormAsync()
     {
-        entry.ProviderName = providerName;
-        var models = ModelsForProvider(providerName).ToList();
-        if (!models.Any(m => m.ModelName.Equals(entry.Model, StringComparison.OrdinalIgnoreCase)))
-            entry.Model = models.FirstOrDefault()?.ModelName ?? string.Empty;
+        await RememberAsync();
+        _addForm = new();
+        _addForm.Choose(_editor!.Board.SuggestProvider(), _editor.Board);
+        ClearHighlight();
+        ShowAfterRender("add-provider", scrollsIntoView: true);
     }
 
-    private IEnumerable<ModelEntry> ModelsForProvider(string providerName) =>
-        _providers.FirstOrDefault(p => p.ProviderName.Equals(providerName, StringComparison.OrdinalIgnoreCase))?.Models
-        ?? Enumerable.Empty<ModelEntry>();
-
-    private string FallbackSignature() =>
-        string.Join("|", _fallbackEntries.Select(e => $"{e.ProviderName}>{e.Model}"));
-
-    private void ToggleApiKeyVisibility(string providerName)
+    private async Task CancelAddForm()
     {
-        _showApiKey[providerName] = !_showApiKey[providerName];
+        await RememberAsync();
+        _addForm = null;
+        ShowAfterRender("add");
     }
 
-    private bool IsProviderDisabledInFallback(string providerName) =>
-        _providers.FirstOrDefault(p => p.ProviderName.Equals(providerName, StringComparison.OrdinalIgnoreCase)) is { IsEnabled: false };
-
-    private bool IsModelDisabledInFallback(string providerName, string modelName)
+    private async Task SubmitAddFormAsync()
     {
-        var provider = _providers.FirstOrDefault(p => p.ProviderName.Equals(providerName, StringComparison.OrdinalIgnoreCase));
-        if (provider is null) return false;
-        var model = provider.Models.FirstOrDefault(m => m.ModelName.Equals(modelName, StringComparison.OrdinalIgnoreCase));
-        return model is { IsEnabled: false };
+        if (_addForm is not AiAddForm form) return;
+        form.HasFailed = false;
+        if (form.Model is not AiModelKey key)
+        {
+            form.Error = "Choose a model.";
+            ShowAfterRender("add-model");
+            return;
+        }
+
+        form.IsSaving = true;
+        var change = await _editor!.SaveToOrderAsync(key);
+        form.IsSaving = false;
+        if (change is null)
+        {
+            form.HasFailed = true;
+            ShowAfterRender("add-submit", scrollsIntoView: true);
+            return;
+        }
+
+        await RememberAsync();
+        _addForm = null;
+        // The board already has the row, but nothing has been drawn since the page was measured.
+        ShowAfterRender($"up:{key.Id}", scrollsIntoView: true);
+        await SaveAndTellAsync(change, addedToOrder: key);
+    }
+
+    private async Task OpenNewModelFormAsync(string providerName)
+    {
+        if (_editor!.Board.FindProvider(providerName) is not AiProviderEntry provider) return;
+        await RememberAsync();
+        _newModelForm = new(provider);
+        _openProviders.Add(provider.Name);
+        ClearHighlight();
+        ShowAfterRender($"new-name:{provider.Name}", scrollsIntoView: true);
+    }
+
+    private async Task CancelNewModel()
+    {
+        if (_newModelForm is not AiNewModelForm form) return;
+        await RememberAsync();
+        _newModelForm = null;
+        ShowAfterRender($"new:{form.Provider.Name}");
+    }
+
+    private async Task SubmitNewModelAsync()
+    {
+        if (_newModelForm is not AiNewModelForm form) return;
+        var nameField = $"new-name:{form.Provider.Name}";
+        form.HasFailed = false;
+        if (form.Validate(_editor!.Board) is not AiModelKey key)
+        {
+            ShowAfterRender(nameField);
+            return;
+        }
+
+        form.IsSaving = true;
+        var change = await _editor.AddModelAsync(key);
+        form.IsSaving = false;
+        if (change is null)
+        {
+            form.HasFailed = true;
+            ShowAfterRender(nameField, scrollsIntoView: true);
+            return;
+        }
+
+        await RememberAsync();
+        _newModelForm = null;
+        if (_addForm is { Model: null } addForm && addForm.Provider == form.Provider) addForm.Choose(key);
+        ShowAfterRender($"to-order:{key.Id}", scrollsIntoView: true);
+        await SaveAndTellAsync(change, addedToProvider: key);
+    }
+
+    private async Task OpenApiKeyAsync(string providerName)
+    {
+        await RememberAsync();
+        _openProviders.Add(providerName);
+        ShowAfterRender($"key:{providerName}", scrollsIntoView: true);
+    }
+
+    private async Task ToggleProviderAsync(string providerName)
+    {
+        await RememberAsync();
+        if (!_openProviders.Remove(providerName)) _openProviders.Add(providerName);
+        StateHasChanged();
+    }
+
+    private async Task<bool> SaveSettingsAsync(AiProviderEntry provider, AiProviderSettingsInput input)
+    {
+        var change = await _editor!.SaveSettingsAsync(provider, input.BaseUrl, input.NewApiKey, input.TimeoutSeconds);
+        if (change is null)
+        {
+            ShowError($"{provider.DisplayName} was not saved. Try again.");
+            return false;
+        }
+
+        // The note "No key saved" may leave the rows above.
+        StateHasChanged();
+        await SaveAndTellAsync(change);
+        return true;
+    }
+
+    private async Task UndoAsync(bool byKeyboard)
+    {
+        var undo = _undo;
+        var focus = _focusAfterMessage.Undo;
+        CloseMessage();
+        // The change may still be on its way. Only what was really saved can be taken back.
+        await _lastSave;
+        if (undo is not null)
+            await ApplyAsync(undo, focus: byKeyboard ? focus : null, scrollsIntoView: true);
+    }
+
+    /// <summary>Shows a change on the page at once, then saves it.</summary>
+    private async Task ApplyAsync(Func<AiChange?> apply, string? focus = null, bool scrollsIntoView = false, bool focusesUndo = false,
+        Func<(string Leave, string Undo)>? focusAfterMessage = null, AiModelKey? moved = null, AiModelKey? addedToOrder = null)
+    {
+        await RememberAsync();
+        var change = apply();
+        _movedModel = moved?.Id;
+        if (focus is not null) ShowAfterRender(focus, scrollsIntoView);
+        else StateHasChanged();
+        if (change is not null)
+            await SaveAndTellAsync(change, addedToOrder, focusAfterMessage: focusesUndo ? focusAfterMessage?.Invoke() : null);
+    }
+
+    private async Task SaveAndTellAsync(AiChange change, AiModelKey? addedToOrder = null, AiModelKey? addedToProvider = null,
+        (string Leave, string Undo)? focusAfterMessage = null)
+    {
+        if (change.Message is not null) ShowMessage(change.Message, change.Undo, focusAfterMessage);
+        (_addedToOrder, _addedToProvider) = (addedToOrder, addedToProvider);
+        StateHasChanged();
+
+        var save = change.SaveAsync();
+        _lastSave = save;
+        if (await save is not string problem) return;
+
+        await RememberAsync();
+        ShowError(problem);
+        StateHasChanged();
+    }
+
+    private void ShowMessage(string text, Func<AiChange?>? undo, (string Leave, string Undo)? focusAfterMessage)
+    {
+        var replaces = _message is not null;
+        CloseMessage();
+        _undo = undo;
+        if (focusAfterMessage is (string leave, string back)) _focusAfterMessage = (leave, back);
+        var parameters = new Dictionary<string, object>
+        {
+            [nameof(AiProviderMessage.Text)] = text,
+            [nameof(AiProviderMessage.TakesFocus)] = focusAfterMessage is not null,
+            [nameof(AiProviderMessage.OnUndo)] = undo is null ? default : EventCallback.Factory.Create<MouseEventArgs>(this, OnUndoClickAsync),
+            [nameof(AiProviderMessage.OnLeave)] = EventCallback.Factory.Create(this, LeaveMessage),
+            [nameof(AiProviderMessage.OnClose)] = EventCallback.Factory.Create(this, LeaveAndCloseMessage),
+            [nameof(AiProviderMessage.OnFocusChanged)] = EventCallback.Factory.Create<bool>(this, OnMessageFocusChanged),
+        };
+        _message = Snackbar.Add<AiProviderMessage>(parameters, Severity.Normal, options =>
+        {
+            Configure(options);
+            options.HideIcon = true;
+            options.ShowCloseIcon = false;
+            // The next message only changes the text, so it does not fade in again.
+            options.ShowTransitionDuration = replaces ? 0 : 220;
+        }, _messageKey);
+        if (_message is not null) _message.OnClose += OnMessageTimedOut;
+    }
+
+    private void ShowError(string text)
+    {
+        // The row that was removed is back, so the focus returns to it.
+        if (_isMessageFocused) _focusAfterRender = (_focusAfterMessage.Undo ?? "add", false);
+        CloseMessage();
+        _message = Snackbar.Add(text, Severity.Error, Configure, _messageKey);
+        if (_message is not null) _message.OnClose += OnMessageTimedOut;
+    }
+
+    private static void Configure(SnackbarOptions options)
+    {
+        options.VisibleStateDuration = 7000;
+        options.HideTransitionDuration = 220;
+        options.CloseAfterNavigation = true;
+    }
+
+    // The highlight of a new model leaves with its message.
+    private void CloseMessage()
+    {
+        if (_message is not null) Snackbar.Remove(_message);
+        _message = null;
+        _undo = null;
+        _isMessageFocused = false;
+        _focusAfterMessage = default;
+        ClearHighlight();
+    }
+
+    private void OnMessageTimedOut(Snackbar message) => InvokeAsync(() =>
+    {
+        if (_message != message) return;
+        CloseMessage();
+        StateHasChanged();
+    });
+
+    private void OnMessageFocusChanged(bool isFocused)
+    {
+        _isMessageFocused = isFocused;
+        // MudBlazor pauses a message under the pointer, but not one with the focus.
+        _message?.PauseTransitions(isFocused);
+    }
+
+    private void LeaveMessage()
+    {
+        if (_focusAfterMessage.Leave is string id) ShowAfterRender(id, scrollsIntoView: true);
+    }
+
+    private void LeaveAndCloseMessage()
+    {
+        LeaveMessage();
+        CloseMessage();
+    }
+
+    private void ClearHighlight() => (_addedToOrder, _addedToProvider) = (null, null);
+
+    private void ShowAfterRender(string focus, bool scrollsIntoView = false)
+    {
+        _focusAfterRender = (focus, scrollsIntoView);
+        StateHasChanged();
+    }
+
+    // Notes where everything is, so it can slide from there once the change is drawn.
+    private async Task RememberAsync()
+    {
+        if (_module is null) return;
+        await _module.InvokeVoidAsync("remember", _root);
+        _slideAfterRender = true;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _isDisposed = true;
+        // Undo belongs to this page.
+        if (_message is not null) Snackbar.Remove(_message);
+        try
+        {
+            if (_module is not null)
+            {
+                await _module.InvokeVoidAsync("detach", _root);
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The browser is gone, and its listeners with it.
+        }
     }
 }

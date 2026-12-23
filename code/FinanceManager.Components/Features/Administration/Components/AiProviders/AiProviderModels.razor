@@ -1,0 +1,113 @@
+@using FinanceManager.Components.Features.Administration.Models
+
+@* The models of a provider, each with its place or a link that puts it at the end of the order. *@
+<div class="fm-models">
+    <ul aria-label="@($"Models of {Provider.DisplayName}")">
+        @foreach (var key in Board.ModelsOf(Provider))
+        {
+            var isInOrder = Board.PlaceOf(key) >= 0;
+            var number = Board.NumberOf(key);
+            var isOnly = Board.IsOnlyModelInOrder(key);
+            <li @key="key" class="fm-model @(key == Added ? "fm-model--new" : null)" tabindex="-1"
+                data-flip="@($"model:{key.Id}")" data-focus="@($"model:{key.Id}")">
+                @if (isInOrder)
+                {
+                    <AiPlaceBadge Number="number" Small />
+                }
+                <span class="fm-model-text">
+                    <span class="fm-model-name">@key.Model</span>
+                    @if (isOnly)
+                    {
+                        <span class="fm-model-note">The only model in the order, so it can't be removed</span>
+                    }
+                    else if (!isInOrder)
+                    {
+                        <button type="button" class="fm-model-link" aria-label="@($"Add {key.Model} to the order")" data-focus="@($"to-order:{key.Id}")"
+                                @onclick="() => PressAsync(AiPressKind.AddToOrder, key)"><span>Add to order</span></button>
+                    }
+                    else if (number is null)
+                    {
+                        <span class="fm-model-note">In the order, skipped</span>
+                    }
+                </span>
+                @if (!isOnly)
+                {
+                    <AiIconButton Icon="@Icons.Material.Filled.Delete" Tip="Remove" FocusId="@($"delete:{key.Id}")"
+                                  Label="@($"Remove {key.Model} from {Provider.DisplayName}{(isInOrder ? " and from the order" : null)}")"
+                                  OnPress="() => PressAsync(AiPressKind.RemoveFromProvider, key)" />
+                }
+            </li>
+        }
+    </ul>
+    <div data-flip="@($"new:{Provider.Name}")">
+        <Fold Expanded="Form is null">
+            <MudButton Class="fm-ai-wide-button fm-model-open" Ripple="false" ClickPropagation="true" data-focus="@($"new:{Provider.Name}")"
+                       OnClick="() => PressAsync(AiPressKind.OpenNewModelForm, null)">
+                <MudIcon Icon="@Icons.Material.Filled.Add" />
+                <span>New model</span>
+            </MudButton>
+        </Fold>
+        <Fold Expanded="Form is not null">
+            @if (_form is AiNewModelForm form)
+            {
+                <form class="fm-model-form" aria-label="@($"New model for {Provider.DisplayName}")" novalidate data-focus-area="@($"new-form:{Provider.Name}")"
+                      @onsubmit="SubmitAsync" @onkeydown="OnKeyDownAsync">
+                    <label class="fm-ai-label" for="@NameId">Model name</label>
+                    <MudTextField T="string" InputId="@NameId" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate
+                                  Value="@form.Name" ValueChanged="SetName" Placeholder="@Example" MaxLength="200" data-focus="@($"new-name:{Provider.Name}")"
+                                  Error="@(form.Error is not null)" ErrorText="@form.Error" HelperText="@($"Copy it from {Provider.DisplayName}. It is not checked.")"
+                                  autocomplete="off" autocapitalize="none" spellcheck="false" />
+                    @if (form.HasFailed)
+                    {
+                        <p class="fm-ai-error" role="alert">Not saved. Try again.</p>
+                    }
+                    <div class="fm-ai-actions">
+                        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
+                                   aria-disabled="@(form.IsSaving ? "true" : null)">@(form.IsSaving ? "Adding…" : "Add")</MudButton>
+                        <MudButton Class="fm-ai-quiet-button" OnClick="CancelAsync" aria-disabled="@(form.IsSaving ? "true" : null)">Cancel</MudButton>
+                    </div>
+                </form>
+            }
+        </Fold>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AiProvidersBoard Board { get; set; } = default!;
+    [Parameter, EditorRequired] public AiProviderEntry Provider { get; set; } = default!;
+    [Parameter] public AiModelKey? Added { get; set; }
+    /// <summary>Null while the form is closed.</summary>
+    [Parameter] public AiNewModelForm? Form { get; set; }
+    [Parameter] public EventCallback<AiPress> OnPress { get; set; }
+    [Parameter] public EventCallback OnSubmit { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    // The content stays while the form folds shut.
+    private AiNewModelForm? _form;
+
+    private string NameId => $"fm-new-model-{Provider.Name}";
+
+    private string Example => Provider.Name switch
+    {
+        "OpenRouter" => "vendor/model-name",
+        "Ollama" => "model:tag",
+        _ => "model-name",
+    };
+
+    protected override void OnParametersSet() => _form = Form ?? _form;
+
+    private void SetName(string? name)
+    {
+        if (_form is null) return;
+        _form.Name = name ?? string.Empty;
+        _form.Error = null;
+    }
+
+    private Task PressAsync(AiPressKind kind, AiModelKey? key) => OnPress.InvokeAsync(new(kind, Provider.Name, key));
+
+    private Task SubmitAsync() => Form is { IsSaving: false } ? OnSubmit.InvokeAsync() : Task.CompletedTask;
+
+    private Task CancelAsync() => Form is { IsSaving: false } ? OnCancel.InvokeAsync() : Task.CompletedTask;
+
+    private Task OnKeyDownAsync(KeyboardEventArgs args) => args.Key == "Escape" ? CancelAsync() : Task.CompletedTask;
+}

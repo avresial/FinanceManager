@@ -1,0 +1,30 @@
+.fm-settings {
+    position: relative;
+    margin-left: 34px;
+    padding: 14px 0;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.fm-settings ::deep .fm-settings-docs {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    color: var(--mud-palette-text-secondary);
+    font-size: 13px;
+}
+
+.fm-settings ::deep .fm-settings-docs .mud-icon-root {
+    font-size: 16px;
+}
+
+.fm-settings-field + .fm-settings-field {
+    margin-top: 12px;
+}
+
+.fm-settings-save .fm-ai-actions {
+    padding: 12px 0 4px;
+}

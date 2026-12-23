@@ -1,0 +1,74 @@
+.fm-ai-icon {
+    position: relative;
+    display: inline-flex;
+}
+
+.fm-ai-icon ::deep .mud-icon-button {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 8px;
+    color: var(--mud-palette-text-secondary);
+}
+
+.fm-ai-icon ::deep .mud-icon-root {
+    font-size: 22px;
+}
+
+.fm-ai-icon ::deep .mud-icon-button:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}
+
+.fm-ai-icon--disabled ::deep .mud-icon-button {
+    background: none;
+    cursor: default;
+}
+
+.fm-ai-icon--disabled ::deep .mud-icon-root {
+    opacity: .35;
+}
+
+/* A finger drags by the handle, so the rest of the page still scrolls. */
+.fm-ai-icon--grip ::deep .mud-icon-button {
+    cursor: grab;
+    touch-action: none;
+}
+
+.fm-ai-icon::after {
+    content: attr(data-tip);
+    position: absolute;
+    top: calc(100% - 2px);
+    left: 50%;
+    z-index: 1;
+    display: none;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--mud-palette-gray-darker);
+    color: #fff;
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: nowrap;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.fm-ai-icon:has(:focus-visible)::after {
+    display: block;
+}
+
+@media (hover: hover) {
+    .fm-ai-icon:hover::after {
+        display: block;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-ai-icon ::deep .mud-icon-root {
+        transition: transform var(--fm-motion-close) var(--fm-ease);
+    }
+
+    .fm-ai-icon:not(.fm-ai-icon--disabled) ::deep .mud-icon-button:active .mud-icon-root {
+        transform: scale(.86);
+    }
+}

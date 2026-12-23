@@ -1,0 +1,318 @@
+using FinanceManager.Components.Features.Administration.Models;
+using FinanceManager.Components.Features.Administration.Services;
+
+namespace FinanceManager.Tests.Unit.Components.Features.Administration.Services;
+
+[Trait("Category", "Unit")]
+public class AiProvidersEditorTests
+{
+    private const string _saveOrder = "PUT fallback";
+
+    private static readonly AiModelKey _local = new("LmStudio", "local-one");
+    private static readonly AiModelKey _alpha = new("OpenRouter", "vendor/alpha");
+    private static readonly AiModelKey _beta = new("OpenRouter", "vendor/beta");
+    private static readonly AiModelKey _hub = new("GitHub", "hub-one");
+
+    private readonly AiProvidersTestApi _api = new();
+    private readonly Lazy<AiProvidersEditor> _lazyEditor;
+
+    public AiProvidersEditorTests() => _lazyEditor = new(() => new(_api.CreateClient(), new(_api.Configuration)));
+
+    private AiProvidersEditor Editor => _lazyEditor.Value;
+    private AiProvidersBoard Board => Editor.Board;
+
+    [Fact]
+    public async Task Move_SavesTheOrderAndUndoRestoresIt()
+    {
+        var change = Editor.Move(_hub, 0)!;
+        Assert.Equal("hub-one moved to place 1.", change.Message);
+        Assert.Equal([_hub, _local, _alpha], Board.Order);
+
+        Assert.Null(await change.SaveAsync());
+        AssertSavedOrder(_hub, _local, _alpha);
+
+        await Undo(change);
+        AssertSavedOrder(_local, _alpha, _hub);
+    }
+
+    [Fact]
+    public void Move_ToTheSamePlace_IsNoChange() => Assert.Null(Editor.Move(_hub, 5));
+
+    [Fact]
+    public async Task QuickMoves_AreSentOneAfterAnotherAndTheNewestOrderWins()
+    {
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+
+        var first = Editor.Move(_hub, 1)!.SaveAsync();
+        var second = Editor.Move(_hub, 0)!.SaveAsync();
+        var third = Editor.Move(_alpha, 1)!.SaveAsync();
+        Assert.Single(_api.Requests);
+        gate.SetResult();
+
+        Assert.All(await Task.WhenAll(first, second, third), Assert.Null);
+        // The one in the middle was already out of date.
+        Assert.Equal([_saveOrder, _saveOrder], _api.Requests);
+        AssertSavedOrder(_hub, _alpha, _local);
+    }
+
+    [Fact]
+    public async Task Move_ThatFails_PutsBackTheLastSavedOrder()
+    {
+        await Editor.Move(_hub, 1)!.SaveAsync();
+        _api.Fails = _ => true;
+
+        Assert.Equal("Not saved. The last saved order is back. Try again.", await Editor.Move(_hub, 0)!.SaveAsync());
+        AssertSavedOrder(_local, _hub, _alpha);
+    }
+
+    [Fact]
+    public async Task FailedMove_FollowedByOneThatWorks_KeepsTheNewestOrder()
+    {
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+        _api.Fails = _ => _api.Requests.Count == 1;
+
+        var first = Editor.Move(_hub, 1)!.SaveAsync();
+        var second = Editor.Move(_hub, 0)!.SaveAsync();
+        gate.SetResult();
+
+        Assert.All(await Task.WhenAll(first, second), Assert.Null);
+        AssertSavedOrder(_hub, _local, _alpha);
+    }
+
+    [Fact]
+    public async Task AddToOrder_PutsTheModelAtTheEndAndTurnsItOn()
+    {
+        _api.Change("OpenRouter", dto => dto with { Models = [dto.Models[0], dto.Models[1] with { IsEnabled = false }] });
+
+        var change = Editor.AddToOrder(_beta)!;
+        Assert.Null(await change.SaveAsync());
+
+        AssertSavedOrder(_local, _alpha, _hub, _beta);
+        Assert.True(_api.Providers["OpenRouter"].Models[1].IsEnabled);
+
+        await Undo(change);
+        AssertSavedOrder(_local, _alpha, _hub);
+        Assert.False(_api.Providers["OpenRouter"].Models[1].IsEnabled);
+    }
+
+    [Fact]
+    public async Task AddToOrder_ThatFails_LeavesTheOrder()
+    {
+        _api.Fails = _ => true;
+
+        Assert.NotNull(await Editor.AddToOrder(_beta)!.SaveAsync());
+        AssertSavedOrder(_local, _alpha, _hub);
+    }
+
+    [Fact]
+    public async Task SaveToOrder_ShowsTheModelOnlyWhenItIsSaved()
+    {
+        _api.Fails = _ => true;
+        Assert.Null(await Editor.SaveToOrderAsync(_beta));
+        AssertSavedOrder(_local, _alpha, _hub);
+
+        _api.Fails = _ => false;
+        Assert.NotNull(await Editor.SaveToOrderAsync(_beta));
+        AssertSavedOrder(_local, _alpha, _hub, _beta);
+    }
+
+    [Fact]
+    public async Task RemoveFromOrder_KeepsTheModelWithItsProvider()
+    {
+        var change = Editor.RemoveFromOrder(_alpha)!;
+        await change.SaveAsync();
+
+        AssertSavedOrder(_local, _hub);
+        Assert.Contains(_alpha.Model, _api.ModelsOf("OpenRouter"));
+        Assert.Contains(_alpha, Board.ModelsOf(Board.ProviderOf(_alpha)!));
+
+        await Undo(change);
+        AssertSavedOrder(_local, _alpha, _hub);
+    }
+
+    [Fact]
+    public async Task RemoveFromOrder_ModelFromTheAppSettings_IsStoredWithItsProviderFirst()
+    {
+        _api.Order = ["Ollama>from-settings", _alpha.Id];
+
+        Assert.Null(await Editor.RemoveFromOrder(new("Ollama", "from-settings"))!.SaveAsync());
+
+        Assert.Equal(["POST Ollama/models", _saveOrder], _api.Requests);
+        Assert.Equal(["from-settings"], _api.ModelsOf("Ollama"));
+        AssertSavedOrder(_alpha);
+    }
+
+    [Fact]
+    public void OnlyModelInTheOrder_CannotBeRemoved()
+    {
+        _api.Order = [_alpha.Id];
+
+        Assert.Null(Editor.RemoveFromOrder(_alpha));
+        Assert.Null(Editor.RemoveFromProvider(_alpha));
+        Assert.Equal([_alpha], Board.Order);
+    }
+
+    [Fact]
+    public async Task RemoveFromProvider_SavesTheOrderFirstAndUndoRestoresBoth()
+    {
+        var change = Editor.RemoveFromProvider(_alpha)!;
+        Assert.Equal("vendor/alpha removed from OpenRouter and from the order.", change.Message);
+        Assert.Null(await change.SaveAsync());
+
+        Assert.Equal(_saveOrder, _api.Requests[0]);
+        Assert.StartsWith("DELETE OpenRouter/models/", _api.Requests[1]);
+        AssertSavedOrder(_local, _hub);
+        Assert.DoesNotContain(_alpha.Model, _api.ModelsOf("OpenRouter"));
+
+        await Undo(change);
+        AssertSavedOrder(_local, _alpha, _hub);
+        Assert.Contains(_alpha.Model, _api.ModelsOf("OpenRouter"));
+        Assert.Equal("vendor/alpha", Board.ProviderOf(_alpha)!.Models[0].Name);
+    }
+
+    [Fact]
+    public async Task RemoveFromProvider_WhenTheOrderIsNotSaved_ChangesNothing()
+    {
+        _api.Fails = request => request == _saveOrder;
+
+        Assert.Equal("Not saved. Nothing has changed. Try again.", await Editor.RemoveFromProvider(_alpha)!.SaveAsync());
+
+        Assert.Equal([_saveOrder], _api.Requests);
+        AssertSavedOrder(_local, _alpha, _hub);
+        Assert.Contains(_alpha.Model, Board.ProviderOf(_alpha)!.Models.Select(model => model.Name));
+    }
+
+    [Fact]
+    public async Task RemoveFromProvider_WhenOnlyTheOrderIsSaved_SaysSo()
+    {
+        _api.Fails = request => request.StartsWith("DELETE", StringComparison.Ordinal);
+
+        Assert.Equal("vendor/alpha left the order, but it is still with OpenRouter. Try to remove it again.",
+            await Editor.RemoveFromProvider(_alpha)!.SaveAsync());
+
+        AssertSavedOrder(_local, _hub);
+        Assert.Contains(_alpha, Board.FreeModelsOf(Board.ProviderOf(_alpha)!));
+    }
+
+    [Theory]
+    [InlineData("POST OpenRouter/models", "Not saved. vendor/alpha is still removed. Try again.", false)]
+    [InlineData(_saveOrder, "vendor/alpha is back with OpenRouter, but not in the order. Add it to the order again.", true)]
+    public async Task UndoOfARemoval_ThatFails_SaysWhatIsBack(string failing, string problem, bool isBackWithProvider)
+    {
+        var change = Editor.RemoveFromProvider(_alpha)!;
+        await change.SaveAsync();
+        _api.Fails = request => request == failing;
+
+        Assert.Equal(problem, await change.Undo!()!.SaveAsync());
+
+        AssertSavedOrder(_local, _hub);
+        Assert.Equal(isBackWithProvider, Board.ModelsOf(Board.ProviderOf(_alpha)!).Contains(_alpha));
+        Assert.Equal(isBackWithProvider, _api.ModelsOf("OpenRouter").Contains(_alpha.Model));
+    }
+
+    [Fact]
+    public async Task UndoOfARemoval_KeepsAModelThatWasOffSwitchedOff()
+    {
+        _api.Change("OpenRouter", dto => dto with { Models = [.. dto.Models.Select(model => model with { IsEnabled = model.ModelName != _beta.Model })] });
+        var change = Editor.RemoveFromProvider(_beta)!;
+        await change.SaveAsync();
+
+        await Undo(change);
+
+        Assert.False(_api.Providers["OpenRouter"].Models.Single(model => model.ModelName == _beta.Model).IsEnabled);
+    }
+
+    [Fact]
+    public async Task RemoveFromProvider_ModelStoredTwice_RemovesBoth()
+    {
+        _api.Change("GitHub", dto => dto with { Models = [new(1, "hub-one", true), new(2, "Hub-One", true)] });
+
+        Assert.Null(await Editor.RemoveFromProvider(_hub)!.SaveAsync());
+
+        Assert.Empty(_api.ModelsOf("GitHub"));
+    }
+
+    [Fact]
+    public async Task AddModel_StoresItWithoutTouchingTheOrderAndCanBeUndone()
+    {
+        var change = (await Editor.AddModelAsync(new("Ollama", "tiny:1b")))!;
+        Assert.Equal(["tiny:1b"], _api.ModelsOf("Ollama"));
+        AssertSavedOrder(_local, _alpha, _hub);
+
+        // The API does not return the new id, so it is looked up.
+        await Undo(change);
+        Assert.Empty(_api.ModelsOf("Ollama"));
+    }
+
+    [Fact]
+    public async Task AddModel_ThatFails_AddsNothing()
+    {
+        _api.Fails = _ => true;
+
+        Assert.Null(await Editor.AddModelAsync(new("Ollama", "tiny:1b")));
+        Assert.Empty(Board.FindProvider("Ollama")!.Models);
+    }
+
+    [Fact]
+    public async Task SetProviderEnabled_SendsTheOtherSettingsUnchangedAndNoKey()
+    {
+        var gitHub = Board.FindProvider("GitHub")!;
+        var change = Editor.SetProviderEnabled(gitHub, false);
+
+        Assert.Null(await change.SaveAsync());
+
+        Assert.Equal(new("https://github.example.test/v1", null, 180, false), _api.LastProviderRequest);
+        await Undo(change);
+        Assert.True(_api.Providers["GitHub"].IsEnabled);
+    }
+
+    [Fact]
+    public async Task SetProviderEnabled_ThatFails_SwitchesBack()
+    {
+        _api.Fails = _ => true;
+        var openRouter = Board.FindProvider("OpenRouter")!;
+
+        Assert.Equal("Not saved. OpenRouter is still on. Try again.", await Editor.SetProviderEnabled(openRouter, false).SaveAsync());
+        Assert.True(openRouter.IsEnabled);
+    }
+
+    [Fact]
+    public async Task TurnModelOn_SavesIt()
+    {
+        _api.Change("GitHub", dto => dto with { Models = [dto.Models[0] with { IsEnabled = false }] });
+
+        Assert.Null(await Editor.TurnModelOn(_hub)!.SaveAsync());
+
+        Assert.True(_api.Providers["GitHub"].Models[0].IsEnabled);
+        Assert.False(Board.IsSkipped(_hub));
+    }
+
+    [Fact]
+    public async Task SaveSettings_CanBeUndoneUnlessAKeyWasReplaced()
+    {
+        var openRouter = Board.FindProvider("OpenRouter")!;
+        var change = (await Editor.SaveSettingsAsync(openRouter, "https://other.example.test", null, 60))!;
+        Assert.Equal(60, _api.Providers["OpenRouter"].RequestTimeoutSeconds);
+
+        await Undo(change);
+        Assert.Equal(180, _api.Providers["OpenRouter"].RequestTimeoutSeconds);
+        Assert.Equal("https://openrouter.example.test/v1", openRouter.BaseUrl);
+
+        Assert.Null((await Editor.SaveSettingsAsync(openRouter, openRouter.BaseUrl, "invented-key", 180))!.Undo);
+    }
+
+    private static async Task Undo(AiChange change)
+    {
+        var undone = change.Undo!()!;
+        Assert.Null(undone.Message);
+        Assert.Null(await undone.SaveAsync());
+    }
+
+    private void AssertSavedOrder(params AiModelKey[] expected)
+    {
+        Assert.Equal(expected, Board.Order);
+        Assert.Equal(expected.Select(key => key.Id), _api.Order);
+    }
+}

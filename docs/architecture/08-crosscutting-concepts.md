@@ -274,6 +274,7 @@ Both themes must keep muted text readable; production renders dark, local sandbo
 - **No replay:** cards show saved data and then refresh ([UI snapshots](concepts/ui-snapshots.md)), so tie an animation to the user's action, never to a component or card being mounted. Charts built on `TimeSeriesValueCard` draw without animation for this reason.
 - **Expandable sections** use [`Fold`](../../code/FinanceManager.Components/Shared/Components/Fold.razor). It keeps closed content mounted but inert. Its content renders after the surrounding markup, so copy a `for` index into a local first.
 - **View switches** in `.fm-view-toggle` get the gliding highlight from `app.css` without further work.
+- **Dragging to reorder** uses [`DashboardCardGrid.razor.js`](../../code/FinanceManager.Components/Features/Dashboard/Components/DashboardCardGrid.razor.js), which also scrolls the page and handles the arrow keys. A single column of rows sets `data-arrange-list`, as the answer order of the AI providers does.
 - **MudBlazor** menus, dialogs, drawers and expansion panels keep their own animations; do not add a second one. Scoped CSS does not reach popover and dialog content, so style those from a global stylesheet.
 
 ### Historical cash dividends
