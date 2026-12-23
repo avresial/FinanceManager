@@ -132,6 +132,17 @@ One case stays unsolved: once the new price has enough charges, an ended plan's 
 
 If a joined charge turns out to be a one-off, because the old price is charged again, the series finds its row by the id made from its original price.
 
+### When a price alert fires
+
+A price alert remembers, for every subscription it covers, the date of the last payment it has checked. The comparison starts there, so a change is new when its first charge is later than that payment, no matter how old the charge was when it was imported ([SubscriptionPriceChangeConditionEvaluator.cs](../../../code/FinanceManager.Application/Alerts/Services/Conditions/SubscriptionPriceChangeConditionEvaluator.cs)):
+
+- a joined price change compares the last price with the price at the last checked payment. Two changes in one import give one alert with the whole change (40 → 46 → 52 is 40 → 52), and a price that went up and back gives none;
+- amounts within 5% are not joined, so only the last two payments are compared;
+- a subscription without a remembered payment (a new alert, one turned on again, the first check after the update) also compares the last two payments, and only when the last one is at most a month old;
+- a reported change stays triggered until the subscription's next payment and never fires again.
+
+Amounts are compared in the currency of the charges. The memory is kept in the alert's existing `LastTriggeredConditionFingerprint` column ([CheckedSubscriptions.cs](../../../code/FinanceManager.Application/Alerts/Services/Conditions/CheckedSubscriptions.cs)), also while the alert is healthy. It holds about 50 subscriptions; beyond that, the ones with the oldest payments count as not remembered. Subscriptions that are not listed at the moment, for example because their payments are not imported yet, stay remembered.
+
 ### A yearly price change and older history
 
 Every series is judged on 25 months, which hold two yearly charges. A price change needs two charges at the old price and one at the new, so a yearly one would be lost a month after it was found. [RecurringYearlyHistory.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringYearlyHistory.cs) therefore loads one more year and the five days of schedule tolerance (about 37 months), analyses the 25 months exactly as before, and looks at the older charges only for merchants with charges three years in a row. A series from that second look is added only when all of this holds:
@@ -167,7 +178,7 @@ Income and all other series never see the older charges.
 | Cash whose currency is unknown | Left out of net worth, the forecast and the subscription totals, and logged by the first two. It has no code to name |
 | A subscription's currency has no rate to the preferred one | It is shown in its own currency, and the Subscriptions page and dashboard card name the currency their totals leave out |
 | One merchant charges similar amounts in two currencies | Two subscriptions, also in the forecast, which counts each by its own state and converts each from its own currency |
-| A subscription's price changes by more than 5% | One subscription at the new price from its first charge, and a price alert for that charge only. While it is ambiguous whether a charge is the new price, the old series stays as it is and expects its next payment until it expires |
+| A subscription's price changes by more than 5% | One subscription at the new price from its first charge, and one price alert, also when an import brings several charges at the new price ([when it fires](#when-a-price-alert-fires)). While it is ambiguous whether a charge is the new price, the old series stays as it is and expects its next payment until it expires |
 | Rate providers do not answer | Amounts convert at the last stored rate, without a note that it is old. Only a currency without any stored rate keeps its original amounts |
 | Irregular purchases at one merchant that happen to have similar amounts | Not recurring. A steady amount (at least half of consecutive charges identical) on schedule (at least 70% of dates within 5 days of the expected date, for weekly 2 days, or 1 when the amount varies) is enough alone. A steady amount off schedule also needs a merchant whose purchases are at least 75% regular; a varying amount must keep the schedule and needs either such a merchant or twice the minimum occurrences. Income skips these checks ([RecurringPatternDetector.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringPatternDetector.cs)) |
 | Subscriptions calendar, a past day without an imported charge | Stays empty even when the cadence expected a payment: past days show recorded charges only, and expected ones start today ([SubscriptionMonth.cs](../../../code/FinanceManager.Components/Features/Labels/Models/SubscriptionMonth.cs)) |
@@ -188,7 +199,7 @@ Income and all other series never see the older charges.
 
 - `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `MoneyFlowConversionTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
 - `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
-- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `AddRecurringSubscriptionCurrencyMigrationTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`, `RecurringPriceChangesTests`, `SubscriptionPriceChangeTests`.
+- `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `AddRecurringSubscriptionCurrencyMigrationTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`, `RecurringPriceChangesTests`, `SubscriptionPriceChangeTests`, `SubscriptionPriceAlertTests`.
 
 ## Detailed rules
 

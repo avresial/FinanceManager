@@ -118,19 +118,7 @@ public class FinancialAlertService(
                 var alert = alerts.FirstOrDefault(a => a.Id == outcome.AlertId);
                 if (alert is null) continue;
 
-                if (outcome.TriggeredAt is DateTime triggeredAt)
-                {
-                    alert.RecordTrigger(outcome.CurrentValue, outcome.ConditionFingerprint, triggeredAt);
-                    await alertRepository.Update(alert, cancellationToken);
-                }
-                else if (outcome.Status != AlertTriggerStatus.Error
-                    && outcome.ErrorMessage is null
-                    && !outcome.IsTriggered
-                    && alert.LastStatus == AlertTriggerStatus.Triggered)
-                {
-                    alert.RecordResolved(outcome.EvaluatedAt);
-                    await alertRepository.Update(alert, cancellationToken);
-                }
+                await RecordOutcomeAsync(alert, outcome, cancellationToken);
             }
 
             return outcomes;
@@ -159,20 +147,7 @@ public class FinancialAlertService(
             var snapshot = await BuildSnapshotAsync(userId, [alert], cancellationToken, includeAllMatchingTransactions);
             var outcome = evaluator.Evaluate(alert, snapshot);
 
-            if (outcome.TriggeredAt is DateTime triggeredAt)
-            {
-                alert.RecordTrigger(outcome.CurrentValue, outcome.ConditionFingerprint, triggeredAt);
-                await alertRepository.Update(alert, cancellationToken);
-            }
-            else if (outcome.Status != AlertTriggerStatus.Error
-                && outcome.ErrorMessage is null
-                && !outcome.IsTriggered
-                && alert.LastStatus == AlertTriggerStatus.Triggered)
-            {
-                alert.RecordResolved(outcome.EvaluatedAt);
-                await alertRepository.Update(alert, cancellationToken);
-            }
-
+            await RecordOutcomeAsync(alert, outcome, cancellationToken);
             return outcome;
         }
         catch (Exception ex)
@@ -180,6 +155,26 @@ public class FinancialAlertService(
             logger.LogError(ex, "Failed to evaluate financial alert {AlertId} for user {UserId}", alertId, userId);
             return null;
         }
+    }
+
+    private async Task RecordOutcomeAsync(FinancialAlert alert, AlertEvaluationOutcome outcome, CancellationToken cancellationToken)
+    {
+        if (outcome.TriggeredAt is DateTime triggeredAt)
+            alert.RecordTrigger(outcome.CurrentValue, outcome.ConditionFingerprint, triggeredAt);
+        else if (outcome.Status != AlertTriggerStatus.Error
+            && outcome.ErrorMessage is null
+            && !outcome.IsTriggered
+            && alert.LastStatus == AlertTriggerStatus.Triggered)
+            alert.RecordResolved(outcome.EvaluatedAt, outcome.KeepsFingerprint ? outcome.ConditionFingerprint : null);
+        else if (outcome.KeepsFingerprint && outcome.ConditionFingerprint != alert.LastTriggeredConditionFingerprint)
+            alert.LastTriggeredConditionFingerprint = outcome.ConditionFingerprint;
+        // Turned on again, an alert starts like a new one instead of reporting what changed while it was off.
+        else if (outcome.Status == AlertTriggerStatus.Disabled && alert.LastTriggeredConditionFingerprint is not null)
+            alert.LastTriggeredConditionFingerprint = null;
+        else
+            return;
+
+        await alertRepository.Update(alert, cancellationToken);
     }
 
     private async Task<AlertEvaluationSnapshot> BuildSnapshotAsync(

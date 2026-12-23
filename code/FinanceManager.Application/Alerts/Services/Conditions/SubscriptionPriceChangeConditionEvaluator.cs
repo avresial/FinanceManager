@@ -6,82 +6,98 @@ using System.Globalization;
 
 namespace FinanceManager.Application.Alerts.Services.Conditions;
 
+/// <summary>
+/// Matches subscriptions whose price changed since the last payment the alert has checked. The alert remembers that payment for
+/// every subscription, so a change is new when it was not there at the last check, however late its payments were imported.
+/// </summary>
 public sealed class SubscriptionPriceChangeConditionEvaluator : IAlertConditionEvaluator
 {
-    private const string _fingerprintPrefix = "SubscriptionPriceChange:Subs=";
-
     public AlertType AlertType => AlertType.SubscriptionPriceChange;
 
     public AlertConditionResult Evaluate(FinancialAlert alert, AlertEvaluationSnapshot snapshot)
     {
         var inv = CultureInfo.InvariantCulture;
-        var targetSubs = snapshot.Subscriptions.AsEnumerable();
-        if (alert.SubscriptionId is Guid subId)
+        var remembered = CheckedSubscriptions.Read(alert.LastTriggeredConditionFingerprint);
+        var current = new Dictionary<string, CheckedSubscription>();
+        var changes = new List<(RecurringTransactionResult Sub, decimal From, decimal Delta, bool IsNew)>();
+
+        foreach (var sub in snapshot.Subscriptions.Where(x => alert.SubscriptionId is not Guid target || x.PatternId == target))
         {
-            targetSubs = targetSubs.Where(s => s.PatternId == subId);
+            if (sub.PreviousAmount <= 0m) continue;
+
+            var id = CheckedSubscription.IdOf(sub.PatternId);
+            var lastCheck = remembered.GetValueOrDefault(id);
+            var from = GetPriceToCompareWith(sub, lastCheck, snapshot.EvaluationDate);
+            var delta = sub.LastAmount - from;
+            var matches = delta != 0m && Matches(alert, delta);
+            var wasReported = lastCheck?.Comparison is { IsReported: true } comparison
+                && lastCheck.LastChargeDate == sub.LastChargeDate
+                && comparison.From == from
+                && comparison.To == sub.LastAmount;
+            if (matches) changes.Add((sub, from, delta, !wasReported));
+
+            // Without any difference between the prices there is nothing a later check could see differently.
+            var isPlain = from == sub.LastAmount && sub.PreviousAmount == sub.LastAmount;
+            current[id] = new(id, sub.LastChargeDate, isPlain ? null : new(from, sub.LastAmount, wasReported || matches));
         }
 
-        var qualifyingSubs = new List<(RecurringTransactionResult Sub, decimal PriceDelta)>();
+        var absent = remembered.Values.Where(x => !current.ContainsKey(x.Id) && IsTarget(alert, x.Id));
+        var fingerprint = CheckedSubscriptions.Write(current.Values, absent);
 
-        foreach (var sub in targetSubs)
+        if (changes.Count == 0)
         {
-            if (sub.PreviousAmount <= 0m || sub.LastAmount == sub.PreviousAmount)
-                continue;
-
-            var delta = sub.PriceDelta;
-
-            var matches = alert.Threshold switch
+            return new AlertConditionResult(
+                false, 0m, fingerprint, "No subscription price change currently matches the condition.", new Dictionary<string, string>())
             {
-                0m when alert.ComparisonOperator == AlertComparisonOperator.GreaterThan => delta > 0m,
-                0m when alert.ComparisonOperator == AlertComparisonOperator.NotEqual => delta != 0m,
-                _ => AlertComparison.Matches(delta, alert.ComparisonOperator, alert.Threshold)
+                IsNew = false
             };
-
-            if (matches)
-            {
-                qualifyingSubs.Add((sub, delta));
-            }
         }
 
-        if (qualifyingSubs.Count > 0)
+        // The alert names what is new: a change that was already reported may be larger.
+        var top = changes.OrderByDescending(x => x.IsNew).ThenByDescending(x => Math.Abs(x.Delta)).First();
+        var message = $"Subscription '{top.Sub.Name}' price changed from {top.From.ToString("N2", inv)} to {top.Sub.LastAmount.ToString("N2", inv)}";
+        var context = new Dictionary<string, string>
         {
-            var reportedChanges = GetReportedChanges(alert.LastTriggeredConditionFingerprint);
-            var newSubs = qualifyingSubs.Where(x => !reportedChanges.Contains(GetChangeKey(x.Sub))).ToList();
-            // The alert names what is new: a change that was already reported may be larger.
-            var (topSub, delta) = (newSubs.Count > 0 ? newSubs : qualifyingSubs)
-                .OrderByDescending(x => Math.Abs(x.PriceDelta))
-                .First();
+            ["PatternId"] = top.Sub.PatternId.ToString(),
+            ["SubscriptionName"] = top.Sub.Name,
+            ["PreviousAmount"] = top.From.ToString("F2", inv),
+            ["LastAmount"] = top.Sub.LastAmount.ToString("F2", inv),
+            ["PriceDelta"] = top.Delta.ToString("F2", inv),
+            ["LastChargeDate"] = top.Sub.LastChargeDate.ToString("yyyy-MM-dd", inv)
+        };
 
-            // When one of several changes ends, the rest were already reported: keeping the fingerprint keeps the alert quiet.
-            var fingerprint = newSubs.Count == 0 && alert.LastTriggeredConditionFingerprint is string reported
-                ? reported
-                : _fingerprintPrefix + string.Join(",", qualifyingSubs.Select(x => GetChangeKey(x.Sub)).Order());
-            var message = $"Subscription '{topSub.Name}' price changed from {topSub.PreviousAmount.ToString("N2", inv)} to {topSub.LastAmount.ToString("N2", inv)}";
-
-            var context = new Dictionary<string, string>
-            {
-                ["PatternId"] = topSub.PatternId.ToString(),
-                ["SubscriptionName"] = topSub.Name,
-                ["PreviousAmount"] = topSub.PreviousAmount.ToString("F2", inv),
-                ["LastAmount"] = topSub.LastAmount.ToString("F2", inv),
-                ["PriceDelta"] = delta.ToString("F2", inv),
-                ["LastChargeDate"] = topSub.LastChargeDate.ToString("yyyy-MM-dd")
-            };
-
-            return new AlertConditionResult(true, delta, fingerprint, message, context, OccurrenceCount: qualifyingSubs.Count);
-        }
-
-        var defaultFingerprint = $"SubscriptionPriceChange:NoMatch:Op={alert.ComparisonOperator}:Threshold={alert.Threshold.ToString("F2", inv)}";
-        var defaultMessage = "No subscription price change currently matches the condition.";
-
-        return new AlertConditionResult(false, 0m, defaultFingerprint, defaultMessage, new Dictionary<string, string>());
+        return new AlertConditionResult(true, top.Delta, fingerprint, message, context, OccurrenceCount: changes.Count) { IsNew = top.IsNew };
     }
 
-    private static string GetChangeKey(RecurringTransactionResult sub) =>
-        string.Create(CultureInfo.InvariantCulture, $"{sub.PatternId}:{sub.PreviousAmount:F2}->{sub.LastAmount:F2}:{sub.LastChargeDate:yyyyMMdd}");
+    /// <summary>The price the last payment is compared with; the last price itself when nothing in it is new.</summary>
+    private static decimal GetPriceToCompareWith(RecurringTransactionResult sub, CheckedSubscription? lastCheck, DateTime today)
+    {
+        // Never checked, as with a new alert: only a change in the latest payment counts, and only a recent one.
+        if (lastCheck is null)
+            return sub.LastChargeDate >= today.Date.AddMonths(-1) ? sub.PreviousAmount : sub.LastAmount;
 
-    private static HashSet<string> GetReportedChanges(string? fingerprint) =>
-        fingerprint is not null && fingerprint.StartsWith(_fingerprintPrefix, StringComparison.Ordinal)
-            ? [.. fingerprint[_fingerprintPrefix.Length..].Split(',')]
-            : [];
+        if (lastCheck.Comparison is CheckedPrice comparison
+            && lastCheck.LastChargeDate == sub.LastChargeDate
+            && comparison.To == sub.LastAmount)
+            return comparison.From;
+
+        // A payment was deleted, so what is last now was checked before.
+        if (sub.LastChargeDate < lastCheck.LastChargeDate) return sub.LastAmount;
+
+        if (sub.CurrentPriceSince > lastCheck.LastChargeDate)
+            return sub.Charges.LastOrDefault(x => x.Date <= lastCheck.LastChargeDate)?.Amount ?? sub.PreviousAmount;
+
+        // Amounts that vary a little are not a changed price: only the last two payments are compared.
+        return sub.PreviousAmount;
+    }
+
+    private static bool IsTarget(FinancialAlert alert, string id) =>
+        alert.SubscriptionId is not Guid target || CheckedSubscription.IdOf(target) == id;
+
+    private static bool Matches(FinancialAlert alert, decimal delta) => alert.Threshold switch
+    {
+        0m when alert.ComparisonOperator == AlertComparisonOperator.GreaterThan => delta > 0m,
+        0m when alert.ComparisonOperator == AlertComparisonOperator.NotEqual => delta != 0m,
+        _ => AlertComparison.Matches(delta, alert.ComparisonOperator, alert.Threshold)
+    };
 }

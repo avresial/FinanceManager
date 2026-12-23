@@ -5,6 +5,8 @@ namespace FinanceManager.Domain.Alerts.Entities;
 
 public class FinancialAlert
 {
+    public const int FingerprintMaxLength = 1000;
+
     public Guid Id { get; set; } = Guid.NewGuid();
     public int UserId { get; set; }
     public string Title { get; set; } = string.Empty;
@@ -23,6 +25,11 @@ public class FinancialAlert
     public AlertTriggerStatus LastStatus { get; set; } = AlertTriggerStatus.Healthy;
     public DateTime? LastTriggeredAt { get; set; }
     public decimal? LastTriggeredValue { get; set; }
+
+    /// <summary>
+    /// The condition that triggered last; null once it ended. A <see cref="AlertType.SubscriptionPriceChange"/> alert keeps here
+    /// which payments it has already checked, also while nothing is triggered.
+    /// </summary>
     public string? LastTriggeredConditionFingerprint { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -102,10 +109,11 @@ public class FinancialAlert
         UpdatedAt = triggeredAt;
     }
 
-    public void RecordResolved(DateTime evaluatedAt)
+    /// <param name="conditionFingerprint">What an alert that remembers its checks keeps; null for every other alert.</param>
+    public void RecordResolved(DateTime evaluatedAt, string? conditionFingerprint = null)
     {
         LastStatus = AlertTriggerStatus.Healthy;
-        LastTriggeredConditionFingerprint = null;
+        LastTriggeredConditionFingerprint = conditionFingerprint;
         UpdatedAt = evaluatedAt;
     }
 
