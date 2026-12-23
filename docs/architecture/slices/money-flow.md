@@ -78,15 +78,17 @@ The dashboard's year-to-date figure weights rated months by salary and omits mon
 
 ```mermaid
 flowchart LR
-    H["Last 30 days of pooled cash<br/>(GetValueRange + OwnerLedgerWalk)"] --> HS["Historical series"]
+    H["Last 30 days of pooled cash<br/>(GetValueRange + OwnerLedgerWalk)"] -->|"each currency at<br/>the rate of the day"| HS["Historical series"]
     HS -->|"last point"| CB["Current balance"]
     RD["Recurring detector flows"] --> FL{"Muted, cancelled, or next<br/>date not after today?"}
     FL -->|yes| DROP["Excluded"]
-    FL -->|no| EX["Expected occurrences up to the horizon<br/>at today's carried FX rate"]
+    FL -->|no| EX["Expected occurrences up to the horizon<br/>each currency at the latest known rate"]
     CB --> FS["Forecast = current balance<br/>+ expected occurrences, for 30 / 60 / 90 days"]
     EX --> FS
-    PLN["Summed cash treated as PLN, converted to the requested currency;<br/>no PLN rate in the window → error (unless PLN requested)"] -.-> HS & EX
+    NR["Currency without a rate:<br/>left out and named in SkippedCurrencies"] -.-> HS & EX
 ```
+
+The forecast converts its balances with the same code as net worth ([HeldBalanceAmounts.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/HeldBalanceAmounts.cs), [MoneyFlowConversion.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs)), so its starting balance is the converted cash total of that day. Expected payments use the latest known rate like the Subscriptions page, including its stored-rate fallback and provider time limit ([RecurringAmountConverter.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringAmountConverter.cs)). Amounts are converted first and rounded after. A currency whose balance is left out is left out of the expected payments too.
 
 ### Recurring payments and their currency
 
@@ -100,7 +102,7 @@ flowchart LR
     S -->|"currencyId"| R{"Rate known?"}
     R -->|yes| V["Charge: rate of its day<br/>Expected, monthly, yearly: latest rate<br/>Price change: found first, then converted"]
     R -->|no| O["Keeps its own currency,<br/>left out of the totals and named"]
-    S --> F["Forecast: same series and states,<br/>stores nothing, reads all as PLN"]
+    S --> F["Forecast: same series and states,<br/>stores nothing, latest known rate"]
 ```
 
 Payments in different currencies never form one subscription. [RecurringAmountConverter.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringAmountConverter.cs) loads one rate series per currency, from seven days before its first charge to today, and none for the requested currency itself. A day without a rate uses the last one before it; a charge from before the first known rate keeps its original currency. Every amount in the response carries its currency, and a converted one also its original amount, so the browser never labels an amount itself.
@@ -159,11 +161,12 @@ Income and all other series never see the older charges.
 | Situation | Behaviour |
 | --- | --- |
 | Loan repayments without a recorded disbursement | Cash in that currency can go negative and shows as a liability |
-| Owner holds several cash currencies | Net worth and Closing balance convert each balance at the valuation date. The separate forecast still treats the sum as PLN ([R7](../11-risks-and-technical-debt.md)) |
+| Owner holds several cash currencies | Net worth and Closing balance convert each balance at the valuation date, and so does each day of the forecast's history |
 | A currency has no rate in the selected range | Omit and log affected amounts. The overview identifies the currencies separately in `NetWorthSkippedCurrencies`, `ClosingBalanceSkippedCurrencies` and `NetCashFlowSkippedCurrencies`. A held currency may affect the first two without any flow. Standalone series keep their JSON arrays and carry codes in the optional `X-Skipped-Currencies` header. The cards cache these codes with each series and clear the note when rates return. |
-| No PLN → requested-currency rate for the forecast window | Forecast fails with an explicit error instead of a zero forecast |
+| A currency has no rate in the forecast's 30-day history | Its balance and payments are left out, `CashFlowForecast.SkippedCurrencies` lists it, and the card and page name it. The rest of the forecast still shows. A currency that only payments have falls back to its newest stored rate first |
+| Cash whose currency is unknown | Left out of net worth, the forecast and the subscription totals, and logged by the first two. It has no code to name |
 | A subscription's currency has no rate to the preferred one | It is shown in its own currency, and the Subscriptions page and dashboard card name the currency their totals leave out |
-| One merchant charges similar amounts in two currencies | Two subscriptions, also in the forecast, which counts each by its own state and reads both amounts as PLN |
+| One merchant charges similar amounts in two currencies | Two subscriptions, also in the forecast, which counts each by its own state and converts each from its own currency |
 | A subscription's price changes by more than 5% | One subscription at the new price from its first charge, and a price alert for that charge only. While it is ambiguous whether a charge is the new price, the old series stays as it is and expects its next payment until it expires |
 | Rate providers do not answer | Amounts convert at the last stored rate, without a note that it is old. Only a currency without any stored rate keeps its original amounts |
 | Irregular purchases at one merchant that happen to have similar amounts | Not recurring. A steady amount (at least half of consecutive charges identical) on schedule (at least 70% of dates within 5 days of the expected date, for weekly 2 days, or 1 when the amount varies) is enough alone. A steady amount off schedule also needs a merchant whose purchases are at least 75% regular; a varying amount must keep the schedule and needs either such a merchant or twice the minimum occurrences. Income skips these checks ([RecurringPatternDetector.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringPatternDetector.cs)) |

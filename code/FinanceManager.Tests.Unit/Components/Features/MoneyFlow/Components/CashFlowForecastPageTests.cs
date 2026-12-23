@@ -86,6 +86,23 @@ public class CashFlowForecastPageTests
     }
 
     [Fact]
+    public async Task SkippedCurrencies_AreNamed()
+    {
+        var forecast = Forecast("CACHED", 90);
+        forecast.SkippedCurrencies = ["EUR"];
+        var handler = new DeferredForecastHandler();
+        await using var context = CreateContext(handler, Snapshots(Forecast("CACHED", 90)));
+        var cut = context.Render<CashFlowForecastPage>();
+        await handler.Started(90);
+        Assert.Empty(cut.FindAll("[data-testid='skipped-currencies']"));
+
+        handler.Complete(forecast);
+
+        cut.WaitForAssertion(() => Assert.Equal(
+            "Skipped EUR · No exchange rate", cut.Find("[data-testid='skipped-currencies']").TextContent.Trim()));
+    }
+
+    [Fact]
     public async Task SnapshotMiss_ShowsSkeletonThenPersistsCompleteForecast()
     {
         var snapshots = new Mock<ISnapshotService>();

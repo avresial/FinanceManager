@@ -11,6 +11,9 @@ public sealed class RecurringCashFlow
     public string Name { get; set; } = string.Empty;
     public decimal MonthlyAmount { get; set; }
     public decimal OccurrenceAmount { get; set; }
+
+    /// <summary>Code of the currency both amounts are in; empty when the entries have no known currency.</summary>
+    public string Currency { get; set; } = string.Empty;
     public RecurringCadence Cadence { get; set; }
     public DateTime NextExpectedDate { get; set; }
     public Guid PatternId { get; set; }

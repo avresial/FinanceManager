@@ -14,4 +14,7 @@ public sealed class CashFlowForecast
     public List<TimeSeriesModel> HistoricalSeries { get; set; } = [];
     public List<TimeSeriesModel> ForecastSeries { get; set; } = [];
     public List<CashFlowForecastTransaction> ExpectedTransactions { get; set; } = [];
+
+    /// <summary>Codes of the currencies left out of every series because they have no exchange rate.</summary>
+    public List<string> SkippedCurrencies { get; set; } = [];
 }

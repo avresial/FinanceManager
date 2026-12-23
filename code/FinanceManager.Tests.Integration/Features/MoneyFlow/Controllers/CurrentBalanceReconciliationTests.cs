@@ -75,6 +75,44 @@ public class CurrentBalanceReconciliationTests(OptionsProvider optionsProvider) 
         await AssertCurrentBalances(624m);
     }
 
+    [Fact]
+    public async Task Forecast_WithTwoCurrencies_StartsFromTheSameConvertedCashAsNetWorth()
+    {
+        const int eurId = 986;
+        var context = _database!.Context;
+        context.Currencies.AddRange(new Currency(_currencyId, "PLN", "PLN"), new Currency(eurId, "EUR", "EUR"));
+        context.CurrencyEntries.AddRange(
+            new CashEntry(1, _asOf.Date.AddDays(-2), 1000m) { UserId = _userId, CurrencyId = _currencyId },
+            new CashEntry(2, _asOf.Date.AddDays(-2), 100m) { UserId = _userId, CurrencyId = eurId });
+        // Stored for every day, so no provider is asked. Each day has its own rate: 4.00 today, 0.01 less for every day back.
+        for (var daysBack = 0; daysBack <= 40; daysBack++)
+            context.ExchangeRates.Add(new ExchangeRate { FromCurrency = "EUR", ToCurrency = "PLN", Date = _asOf.Date.AddDays(-daysBack), Rate = 4m - daysBack * 0.01m });
+        // A monthly 10 EUR subscription and the inflow that pays for its past charges.
+        for (var month = 1; month <= 3; month++)
+        {
+            context.CurrencyEntries.AddRange(
+                new CashEntry(10 + month, _asOf.Date.AddMonths(-month).AddDays(5), -10m) { UserId = _userId, CurrencyId = eurId, Description = "Cloudbox" },
+                new CashEntry(20 + month, _asOf.Date.AddMonths(-month).AddDays(4), 10m) { UserId = _userId, CurrencyId = eurId, Description = $"Refill {month}" });
+        }
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        Authorize("current-balances", _userId, UserRole.User);
+
+        var start = _asOf.Date.AddDays(-2);
+        var overview = await Client.GetFromJsonAsync<DashboardOverviewDto>(
+            $"api/Dashboard/overview?userId={_userId}&currencyId={_currencyId}&start={start:O}&end={_asOf:O}",
+            TestContext.Current.CancellationToken);
+        var forecast = await Client.GetFromJsonAsync<CashFlowForecast>(
+            $"api/CashFlowForecast?userId={_userId}&currencyId={_currencyId}&horizonDays=30",
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal([1398m, 1399m, 1400m], forecast!.HistoricalSeries.TakeLast(3).Select(x => x.Value));
+        Assert.Equal(1400m, forecast.ForecastSeries[0].Value);
+        Assert.Equal(overview!.NetWorthSeries[^1].Value, forecast.ForecastSeries[0].Value);
+        Assert.Equal(-40m, Assert.Single(forecast.ExpectedTransactions, x => x.Description == "Cloudbox").Amount);
+        Assert.Empty(forecast.SkippedCurrencies);
+        Assert.Empty(context.RecurringSubscriptions);
+    }
+
     private async Task AssertCurrentBalances(decimal expectedCash)
     {
         var start = _asOf.Date.AddDays(-2);
