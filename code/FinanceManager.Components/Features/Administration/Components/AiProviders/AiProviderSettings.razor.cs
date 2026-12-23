@@ -91,10 +91,7 @@ public partial class AiProviderSettings : ComponentBase, IAsyncDisposable
         if (changed is not null) await changed.FocusAsync();
     }
 
-    private void OnKeyDown(KeyboardEventArgs args)
-    {
-        if (args.Key == "Escape" && !_isSaving) Reset();
-    }
+    private Task OnKeyDownAsync(KeyboardEventArgs args) => args.Key == "Escape" ? CancelAsync() : Task.CompletedTask;
 
     private MudTextField<string>? FirstChanged() =>
         _baseUrl is not null ? _baseUrlField : _apiKey.Length > 0 ? _apiKeyField : _timeout is not null ? _timeoutField : null;

@@ -206,7 +206,22 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         }
         catch (Exception)
         {
+            // Part of it may have been saved, or all of it when only the answer got lost.
+            await ReloadAsync();
             return false;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            if (await api.GetConfigurationAsync() is AiConfigurationResponse configuration)
+                _saved = new AiProvidersBoard(configuration).State;
+        }
+        catch (Exception)
+        {
+            // Without a connection, what is known to be saved has to do.
         }
     }
 

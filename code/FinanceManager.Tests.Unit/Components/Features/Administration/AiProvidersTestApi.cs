@@ -27,6 +27,9 @@ internal sealed class AiProvidersTestApi : HttpMessageHandler
     /// <summary>Requests that fail, by "METHOD path".</summary>
     public Func<string, bool> Fails { get; set; } = _ => false;
 
+    /// <summary>Requests that are saved although their answer gets lost, by "METHOD path".</summary>
+    public Func<string, bool> LosesAnswer { get; set; } = _ => false;
+
     /// <summary>What every saving request waits for.</summary>
     public Task Gate { get; set; } = Task.CompletedTask;
 
@@ -54,7 +57,7 @@ internal sealed class AiProvidersTestApi : HttpMessageHandler
         if (Fails(name)) return new(HttpStatusCode.InternalServerError);
 
         await SaveAsync(request, path.Split('/'), cancellationToken);
-        return new(HttpStatusCode.NoContent);
+        return new(LosesAnswer(name) ? HttpStatusCode.GatewayTimeout : HttpStatusCode.NoContent);
     }
 
     private async Task SaveAsync(HttpRequestMessage request, string[] path, CancellationToken cancellationToken)

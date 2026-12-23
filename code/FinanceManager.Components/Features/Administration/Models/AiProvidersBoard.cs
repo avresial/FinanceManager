@@ -6,7 +6,7 @@ namespace FinanceManager.Components.Features.Administration.Models;
 /// </summary>
 public sealed class AiProvidersBoard
 {
-    private IReadOnlyList<AiModelKey>? _preview;
+    private (AiModelKey Key, int Place)? _dragged;
 
     public AiProvidersBoard(AiConfigurationResponse configuration)
     {
@@ -37,7 +37,7 @@ public sealed class AiProvidersBoard
     public IReadOnlyList<AiModelKey> Order => State.Order;
 
     /// <summary>The order on the page: while a row is dragged, the one a drop would give.</summary>
-    public IReadOnlyList<AiModelKey> Shown => _preview ?? Order;
+    public IReadOnlyList<AiModelKey> Shown => _dragged is (AiModelKey key, int place) ? Move(Order, key, place) : Order;
 
     public bool HasAnswer => Order.Any(CanAnswer);
 
@@ -102,13 +102,13 @@ public sealed class AiProvidersBoard
     }
 
     /// <summary>Shows a dragged model in the place it would get, without changing the order.</summary>
-    public void Preview(AiModelKey key, int place) => _preview = Move(Shown, key, place);
+    public void Preview(AiModelKey key, int place) => _dragged = (key, place);
 
     /// <summary>Ends a drag and returns the place of the dropped model.</summary>
     public int EndPreview(AiModelKey key)
     {
         var place = PlaceOf(key);
-        _preview = null;
+        _dragged = null;
         return place;
     }
 

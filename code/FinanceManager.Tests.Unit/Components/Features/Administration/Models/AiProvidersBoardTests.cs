@@ -49,6 +49,18 @@ public class AiProvidersBoardTests
     }
 
     [Fact]
+    public void Preview_FollowsAnOrderThatChangesDuringTheDrag()
+    {
+        var board = Board;
+        board.Preview(_alpha, 2);
+
+        board.State = board.State with { Order = [_hub, _local, _alpha] };
+        Assert.Equal([_hub, _local, _alpha], board.Shown);
+        board.State = board.State with { Order = [_alpha, _hub, _local] };
+        Assert.Equal([_hub, _local, _alpha], board.Shown);
+    }
+
+    [Fact]
     public void SkippedModel_HasNoNumberAndTheOthersMoveUp()
     {
         _api.Change("LmStudio", dto => dto with { IsEnabled = false });

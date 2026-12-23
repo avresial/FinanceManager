@@ -246,6 +246,32 @@ public class AiProvidersEditorTests
     }
 
     [Fact]
+    public async Task ModelStoredTwice_WhenTheSecondRequestFails_ShowsWhatWasSaved()
+    {
+        _api.Change("GitHub", dto => dto with { Models = [new(1, "hub-one", false), new(2, "Hub-One", true)] });
+        _api.Fails = request => request == "PUT GitHub/models/2";
+
+        Assert.NotNull(await Editor.TurnModelOn(_hub).Saved);
+
+        Assert.False(Board.IsModelOff(_hub));
+    }
+
+    [Fact]
+    public async Task Undo_OfARemovalWhoseAnswerWasLost_IsStillSaved()
+    {
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+        _api.LosesAnswer = _ => _api.Requests.Count == 1;
+
+        var removal = Editor.RemoveFromOrder(_alpha)!;
+        var undo = removal.Undo!()!;
+        gate.SetResult();
+        await Task.WhenAll(removal.Saved, undo.Saved);
+
+        AssertSavedOrder(_local, _alpha, _hub);
+    }
+
+    [Fact]
     public async Task FailedChange_IsDroppedWithoutTouchingTheOthers()
     {
         var gate = new TaskCompletionSource();

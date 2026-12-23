@@ -18,7 +18,7 @@
                 <span aria-hidden="true"><AiPlaceBadge Number="Board.NextNumberFor(provider)" /></span>
                 <div>
                     <span class="fm-ai-label" id="fm-add-provider">Provider</span>
-                    <MudSelect T="string" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" aria-labelledby="fm-add-provider" data-focus="add-provider" RelativeWidth="DropdownWidth.Adaptive"
+                    <MudSelect T="string" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" aria-labelledby="fm-add-provider" data-focus="add-provider" ReadOnly="form.IsSaving" RelativeWidth="DropdownWidth.Adaptive"
                                Value="@provider.Name" ValueChanged="ChooseProvider" ToStringFunc="@(name => Board.FindProvider(name ?? "")?.DisplayName ?? name)">
                         @foreach (var option in Board.Providers)
                         {
@@ -35,7 +35,7 @@
                     <span class="fm-ai-label" id="fm-add-model">Model</span>
                     @if (free.Count > 0)
                     {
-                        <MudSelect @key="provider.Name" T="string" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" aria-labelledby="fm-add-model" data-focus="add-model"
+                        <MudSelect @key="provider.Name" T="string" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" aria-labelledby="fm-add-model" data-focus="add-model" ReadOnly="form.IsSaving"
                                    Placeholder="Choose a model" Value="@form.Model?.Model" ValueChanged="ChooseModel" ToStringFunc="@(name => name)"
                                    Error="@(form.Error is not null)" ErrorText="@form.Error">
                             @* Models in the order come last and cannot be chosen; leaving them out would look like an error. *@

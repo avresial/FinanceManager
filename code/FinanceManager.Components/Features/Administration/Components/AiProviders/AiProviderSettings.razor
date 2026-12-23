@@ -1,5 +1,5 @@
 @* The settings of a provider. Save and Cancel show only while something differs from what is saved. *@
-<form @ref="_element" class="fm-settings" data-flip="@($"settings:{Provider.Name}")" novalidate @onsubmit="SaveAsync" @onkeydown="OnKeyDown">
+<form @ref="_element" class="fm-settings" data-flip="@($"settings:{Provider.Name}")" novalidate @onsubmit="SaveAsync" @onkeydown="OnKeyDownAsync">
     <MudLink Class="fm-settings-docs" Href="@Provider.DocsUrl" Target="_blank" rel="noreferrer" Color="Color.Inherit">
         Documentation <MudIcon Icon="@Icons.Material.Filled.OpenInNew" />
     </MudLink>
@@ -7,7 +7,7 @@
     {
         <div class="fm-settings-field">
             <label class="fm-ai-label" for="@FieldId("url")">Base URL</label>
-            <MudTextField @ref="_baseUrlField" T="string" InputId="@FieldId("url")" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate
+            <MudTextField @ref="_baseUrlField" T="string" InputId="@FieldId("url")" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate ReadOnly="_isSaving"
                           Value="@(_baseUrl ?? Provider.BaseUrl)" ValueChanged="value => _baseUrl = value == Provider.BaseUrl ? null : value ?? string.Empty"
                           InputMode="InputMode.url" MaxLength="2048" Error="@(_baseUrlError is not null)" ErrorText="@_baseUrlError"
                           autocomplete="off" spellcheck="false" />
@@ -17,7 +17,7 @@
     {
         <div class="fm-settings-field" data-focus-area="@($"key:{Provider.Name}")">
             <label class="fm-ai-label" for="@FieldId("key")">API key</label>
-            <MudTextField @ref="_apiKeyField" T="string" InputId="@FieldId("key")" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate
+            <MudTextField @ref="_apiKeyField" T="string" InputId="@FieldId("key")" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate ReadOnly="_isSaving"
                           Value="@_apiKey" ValueChanged="value => _apiKey = value ?? string.Empty"
                           InputType="@(_showsApiKey ? InputType.Text : InputType.Password)" MaxLength="4096"
                           Placeholder="@(Provider.HasApiKey ? "Set. Type to replace" : "Not saved here")"
@@ -30,7 +30,7 @@
     }
     <div class="fm-settings-field">
         <label class="fm-ai-label" for="@FieldId("timeout")">Timeout, seconds</label>
-        <MudTextField @ref="_timeoutField" T="string" InputId="@FieldId("timeout")" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate
+        <MudTextField @ref="_timeoutField" T="string" InputId="@FieldId("timeout")" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate ReadOnly="_isSaving"
                       Value="@(_timeout ?? SavedTimeout)" ValueChanged="value => _timeout = value == SavedTimeout ? null : value ?? string.Empty"
                       InputMode="InputMode.numeric" Error="@(_timeoutError is not null)" ErrorText="@_timeoutError" autocomplete="off" />
     </div>

@@ -364,6 +364,64 @@ public class AdminAiProvidersTests : BunitContext
         Assert.Equal(scriptCalls, JSInterop.Invocations.Count);
     }
 
+    [Fact]
+    public async Task FailedSave_KeepsTheUndoOfANewerChange()
+    {
+        var page = Open();
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+        _api.Fails = _ => _api.Requests.Count == 1;
+
+        Task[] presses = [Press(page, "Move hub-one up"), Press(page, "Remove vendor/alpha from the order", x: 500)];
+        gate.SetResult();
+        await Task.WhenAll(presses);
+
+        Assert.Contains("Not saved. The last saved order is back. Try again.", _messages.Markup);
+        AssertOrder(page, "local-one", "hub-one");
+        await PressUndo();
+        // Back in the place it was removed from, after the move that failed.
+        AssertOrder(page, "local-one", "hub-one", "vendor/alpha");
+    }
+
+    [Fact]
+    public async Task NewModel_SavedWhileAnotherFormIsOpen_LeavesThatFormOpen()
+    {
+        var page = Open();
+        await Toggle(page, "Ollama");
+        await Toggle(page, "GitHub");
+        await page.Find("[data-focus='new:Ollama']").ClickAsync(Pointer());
+        await page.Find("#fm-new-model-Ollama").InputAsync("tiny:1b");
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+
+        var submit = page.Find("#provider-Ollama .fm-model-form").SubmitAsync();
+        await page.Find("[data-focus='new:GitHub']").ClickAsync(Pointer());
+        await page.Find("#fm-new-model-GitHub").InputAsync("draft");
+        gate.SetResult();
+        await submit;
+
+        Assert.Equal(["tiny:1b"], _api.ModelsOf("Ollama"));
+        var form = page.FindComponents<AiProviderModels>().Single(models => models.Instance.Provider.Name == "GitHub").Instance.Form;
+        Assert.Equal("draft", form?.Name);
+    }
+
+    [Fact]
+    public async Task Fields_CannotBeChangedWhileTheyAreBeingSaved()
+    {
+        var page = Open();
+        await Toggle(page, "GitHub");
+        await page.Find("#fm-timeout-GitHub").InputAsync("120");
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+
+        var submit = page.Find("#provider-GitHub .fm-settings").SubmitAsync();
+        Assert.True(page.Find("#fm-timeout-GitHub").HasAttribute("readonly"));
+        gate.SetResult();
+        await submit;
+
+        Assert.False(page.Find("#fm-timeout-GitHub").HasAttribute("readonly"));
+    }
+
     private void SwitchOff(string model) => _api.Change("OpenRouter",
         dto => dto with { Models = [.. dto.Models.Select(stored => stored.ModelName == model ? stored with { IsEnabled = false } : stored)] });
 

@@ -34,7 +34,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
 
     private Snackbar? _message;
     private bool _isMessageFocused;
-    private Func<AiChange?>? _undo;
+    private AiChange? _told;
     // After removing with the keyboard: where the focus goes from the message, without and with Undo.
     private (string? Leave, string? Undo) _focusAfterMessage;
 
@@ -70,9 +70,16 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     {
         if (_editor is not null && _module is null)
         {
-            _module = await JS.InvokeAsync<IJSObjectReference>("import",
+            var module = await JS.InvokeAsync<IJSObjectReference>("import",
                 "./_content/FinanceManager.Components/Features/Administration/Components/AdminAiProviders.razor.js");
-            if (_module is null || _isDisposed) return;
+            if (module is null) return;
+            if (_isDisposed)
+            {
+                await module.DisposeAsync();
+                return;
+            }
+
+            _module = module;
             await _module.InvokeVoidAsync("attach", _root);
         }
 
@@ -127,8 +134,12 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     {
         var button = $"{(step < 0 ? "up" : "down")}:{key.Id}";
         // A repeated click can land on another button; the focus belongs to the one that is acting, also at the ends.
-        var place = _editor!.Board.PlaceOf(key) + step;
-        return ApplyAsync(() => place < 0 ? null : _editor.Move(key, place), focus: button, moved: key);
+        return ApplyAsync(() =>
+        {
+            // Read only now: another quick click may have moved the model since this one.
+            var place = _editor!.Board.PlaceOf(key) + step;
+            return place < 0 ? null : _editor.Move(key, place);
+        }, focus: button, moved: key);
     }
 
     // A dropped row, or an arrow key on its handle. The script has already slid the rows.
@@ -252,9 +263,14 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         }
 
         await RememberAsync();
-        _newModelForm = null;
         if (_addForm is { Model: null } addForm && addForm.Provider == form.Provider) addForm.Choose(key);
-        ShowAfterRender($"to-order:{key.Id}", scrollsIntoView: true);
+        // The form of another provider can have been opened meanwhile.
+        if (_newModelForm == form)
+        {
+            _newModelForm = null;
+            ShowAfterRender($"to-order:{key.Id}", scrollsIntoView: true);
+        }
+
         await SaveAndTellAsync(change, addedToProvider: key);
     }
 
@@ -291,7 +307,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
 
     private async Task UndoAsync(bool byKeyboard)
     {
-        var undo = _undo;
+        var undo = _told?.Undo;
         var focus = _focusAfterMessage.Undo;
         CloseMessage();
         if (undo is not null)
@@ -316,28 +332,30 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     {
         // The save goes on after the user left the page, but there is nothing left to show it on.
         if (_isDisposed) return;
-        if (change.Message is not null) ShowMessage(change.Message, change.Undo, focusAfterMessage);
+        if (change.Message is not null) ShowMessage(change, focusAfterMessage);
         (_addedToOrder, _addedToProvider) = (addedToOrder, addedToProvider);
         StateHasChanged();
 
         if (await change.Saved is not string problem || _isDisposed) return;
 
         await RememberAsync();
-        ShowError(problem);
+        // A newer change keeps its message, because Undo is on it.
+        if (_told is null || ReferenceEquals(_told, change)) ShowError(problem);
+        else Snackbar.Add(problem, Severity.Error, Configure);
         StateHasChanged();
     }
 
-    private void ShowMessage(string text, Func<AiChange?>? undo, (string Leave, string Undo)? focusAfterMessage)
+    private void ShowMessage(AiChange change, (string Leave, string Undo)? focusAfterMessage)
     {
         var replaces = _message is not null;
         CloseMessage();
-        _undo = undo;
+        _told = change;
         if (focusAfterMessage is (string leave, string back)) _focusAfterMessage = (leave, back);
         var parameters = new Dictionary<string, object>
         {
-            [nameof(AiProviderMessage.Text)] = text,
+            [nameof(AiProviderMessage.Text)] = change.Message!,
             [nameof(AiProviderMessage.TakesFocus)] = focusAfterMessage is not null,
-            [nameof(AiProviderMessage.OnUndo)] = undo is null ? default : EventCallback.Factory.Create<MouseEventArgs>(this, OnUndoClickAsync),
+            [nameof(AiProviderMessage.OnUndo)] = change.Undo is null ? default : EventCallback.Factory.Create<MouseEventArgs>(this, OnUndoClickAsync),
             [nameof(AiProviderMessage.OnLeave)] = EventCallback.Factory.Create(this, LeaveMessage),
             [nameof(AiProviderMessage.OnClose)] = EventCallback.Factory.Create(this, LeaveAndCloseMessage),
             [nameof(AiProviderMessage.OnFocusChanged)] = EventCallback.Factory.Create<bool>(this, OnMessageFocusChanged),
@@ -374,7 +392,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     {
         if (_message is not null) Snackbar.Remove(_message);
         _message = null;
-        _undo = null;
+        _told = null;
         _isMessageFocused = false;
         _focusAfterMessage = default;
         ClearHighlight();

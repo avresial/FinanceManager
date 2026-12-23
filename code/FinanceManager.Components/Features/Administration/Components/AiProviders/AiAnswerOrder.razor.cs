@@ -29,11 +29,17 @@ public partial class AiAnswerOrder : ComponentBase, IAsyncDisposable
     {
         if (!firstRender) return;
 
-        _module = await JS.InvokeAsync<IJSObjectReference>("import",
+        var module = await JS.InvokeAsync<IJSObjectReference>("import",
             "./_content/FinanceManager.Components/Features/Dashboard/Components/DashboardCardGrid.razor.js");
+        if (module is null) return;
         // The user may have left the page while the module was loading.
-        if (_module is null || _isDisposed) return;
+        if (_isDisposed)
+        {
+            await module.DisposeAsync();
+            return;
+        }
 
+        _module = module;
         _selfReference = DotNetObjectReference.Create(this);
         await _module.InvokeVoidAsync("attach", _list, _selfReference);
     }
