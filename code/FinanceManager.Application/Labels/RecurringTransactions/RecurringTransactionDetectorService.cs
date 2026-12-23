@@ -80,7 +80,8 @@ public class RecurringTransactionDetectorService(
                 added.Add(subscription);
             }
 
-            subscription.MerchantKey = new SubscriptionKey(pattern.MerchantKey, result.Currency).ToString();
+            subscription.MerchantKey = pattern.MerchantKey;
+            subscription.Currency = result.Currency.Length == 0 ? null : result.Currency;
             subscription.Name = result.Name;
             subscription.ReferenceAmount = pattern.ReferenceAmount;
         }
@@ -118,7 +119,7 @@ public class RecurringTransactionDetectorService(
             var result = pattern.Result;
             var match = SavedSubscription.FindFor(
                 pattern,
-                saved.Where(x => (x.Key.Currency is null || x.Key.Currency == result.Currency) && !matched.Contains((x.Row.Id, result.Currency))),
+                saved.Where(x => (x.Currency is null || x.Currency == result.Currency) && !matched.Contains((x.Row.Id, result.Currency))),
                 () => allSeries.Value)?.Row;
             if (match is not null)
             {
@@ -225,15 +226,17 @@ public class RecurringTransactionDetectorService(
         var id = CreatePatternId(userId, pattern.MerchantKey, pattern.ReferenceAmount);
         if (usedIds.Add(id)) return id;
 
-        id = CreatePatternId(userId, new SubscriptionKey(pattern.MerchantKey, pattern.Result.Currency).ToString(), pattern.ReferenceAmount);
+        id = CreatePatternId(userId, pattern.MerchantKey, pattern.ReferenceAmount, pattern.Result.Currency);
         usedIds.Add(id);
         return id;
     }
 
-    private static Guid CreatePatternId(int userId, string merchantKey, decimal referenceAmount)
+    private static Guid CreatePatternId(int userId, string merchantKey, decimal referenceAmount, string? currency = null)
     {
         var amountKey = referenceAmount.ToString("F2", CultureInfo.InvariantCulture);
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{userId}:{merchantKey}:{amountKey}"));
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(currency is null
+            ? $"{userId}:{merchantKey}:{amountKey}"
+            : $"{userId}:{merchantKey}:{amountKey}:{currency}"));
         return new Guid(hash.AsSpan(0, 16));
     }
 }

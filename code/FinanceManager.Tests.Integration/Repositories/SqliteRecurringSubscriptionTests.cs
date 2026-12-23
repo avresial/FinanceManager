@@ -17,7 +17,7 @@ using Xunit;
 
 namespace FinanceManager.Tests.Integration.Repositories;
 
-/// <summary>Subscriptions per currency against a real schema, whose unique index covers user, merchant key and amount.</summary>
+/// <summary>Subscriptions per currency against a real schema, whose unique index covers user, merchant key, amount and currency.</summary>
 [Trait("Category", "Integration")]
 public sealed class SqliteRecurringSubscriptionTests : IDisposable
 {
@@ -74,8 +74,8 @@ public sealed class SqliteRecurringSubscriptionTests : IDisposable
         Assert.Equal(first.ToDictionary(x => x.Currency, x => x.PatternId), second.ToDictionary(x => x.Currency, x => x.PatternId));
         Assert.Equal(unmuted.Currency, Assert.Single(second, x => !x.IsMuted).Currency);
         await using var check = CreateContext();
-        Assert.Equal(["cloudbox@PLN", "cloudbox@USD"],
-            (await check.RecurringSubscriptions.Select(x => x.MerchantKey).ToListAsync(TestContext.Current.CancellationToken)).Order());
+        Assert.Equal([("cloudbox", "PLN"), ("cloudbox", "USD")],
+            (await check.RecurringSubscriptions.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken)).Select(x => (x.MerchantKey, x.Currency!)).Order());
     }
 
     // Each call has its own context, as each request does.

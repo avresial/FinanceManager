@@ -3,10 +3,10 @@ using FinanceManager.Domain.Labels.Entities;
 namespace FinanceManager.Application.Labels.RecurringTransactions;
 
 /// <summary>A stored subscription as it was read, so updating the row while matching cannot change what later series match.</summary>
-internal sealed record SavedSubscription(RecurringSubscription Row, SubscriptionKey Key, decimal? ReferenceAmount)
+internal sealed record SavedSubscription(RecurringSubscription Row, string MerchantKey, string? Currency, decimal? ReferenceAmount)
 {
     public static SavedSubscription From(RecurringSubscription row) =>
-        new(row, SubscriptionKey.Parse(row.MerchantKey), row.ReferenceAmount);
+        new(row, row.MerchantKey, row.Currency, row.ReferenceAmount);
 
     /// <summary>
     /// The stored subscription this series belongs to: a similar merchant with an amount within tolerance, closest first.
@@ -20,16 +20,16 @@ internal sealed record SavedSubscription(RecurringSubscription Row, Subscription
         IEnumerable<SavedSubscription> saved,
         Func<IReadOnlyList<RecurringPattern>> allSeries) =>
         saved
-            .Select(x => (Saved: x, Similarity: MerchantSimilarity.Calculate(x.Key.Merchant, pattern.MerchantKey)))
+            .Select(x => (Saved: x, Similarity: MerchantSimilarity.Calculate(x.MerchantKey, pattern.MerchantKey)))
             .Where(x => x.Similarity >= MerchantSimilarity.Threshold)
             .Where(x => x.Saved.ReferenceAmount is decimal referenceAmount
                 ? RecurringAmounts.AreSimilar(referenceAmount, pattern.ReferenceAmount)
-                : allSeries().Count(candidate => MerchantSimilarity.IsSameMerchant(x.Saved.Key.Merchant, candidate.MerchantKey)) == 1)
+                : allSeries().Count(candidate => MerchantSimilarity.IsSameMerchant(x.Saved.MerchantKey, candidate.MerchantKey)) == 1)
             .OrderByDescending(x => x.Similarity)
             .ThenBy(x => x.Saved.ReferenceAmount is decimal referenceAmount
                 ? Math.Abs(referenceAmount - pattern.ReferenceAmount)
                 : decimal.MaxValue)
-            .ThenBy(x => x.Saved.Key.Currency is null)
+            .ThenBy(x => x.Saved.Currency is null)
             .Select(x => x.Saved)
             .FirstOrDefault();
 }

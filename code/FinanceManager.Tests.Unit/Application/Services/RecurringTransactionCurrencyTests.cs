@@ -65,7 +65,7 @@ public class RecurringTransactionCurrencyTests
             Assert.Null(x.Original);
         });
         Assert.Equal(2, results.Select(x => x.PatternId).Distinct().Count());
-        Assert.Equal(["cloudbox@PLN", "cloudbox@USD"], _stored.Select(x => x.MerchantKey).Order());
+        Assert.Equal([("cloudbox", "PLN"), ("cloudbox", "USD")], _stored.Select(x => (x.MerchantKey, x.Currency!)).Order());
     }
 
     // ---- conversion ----
@@ -237,7 +237,7 @@ public class RecurringTransactionCurrencyTests
         var result = Assert.Single(await Get());
 
         Assert.Equal((saved.Id, true, true, true), (result.PatternId, result.IsMuted, result.IsCancelled, result.IsFlaggedForReview));
-        Assert.Equal("cloudbox@USD", Assert.Single(_stored).MerchantKey);
+        Assert.Equal(("cloudbox", "USD"), Assert.Single(_stored.Select(x => (x.MerchantKey, x.Currency))));
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public class RecurringTransactionCurrencyTests
     [Fact]
     public async Task ACancelledSubscriptionInOneCurrency_DoesNotCancelALaterOneInAnother()
     {
-        Store("cloudbox@PLN", 10m, cancelled: true);
+        Store("cloudbox", 10m, cancelled: true, currency: "PLN");
         AddMonthly("Cloudbox", -10m, _usd);
 
         Assert.False(Assert.Single(await Get()).IsCancelled);
@@ -291,13 +291,20 @@ public class RecurringTransactionCurrencyTests
     }
 
     [Fact]
-    public async Task ALongMerchantName_StillFitsTheStoredKey()
+    public async Task AMerchantNameOfTheMaximumLength_KeepsMatchingItsSubscription()
     {
-        AddMonthly(new string('a', 300), -10m, _usd);
+        var merchant = new string('a', 300);
+        AddMonthly(merchant, -10m, _pln);
+        AddMonthly(merchant, -10m, _usd);
+        var ids = (await Get()).ToDictionary(x => x.Currency, x => x.PatternId);
+        _stored.Single(x => x.Currency == "USD").IsMuted = true;
 
-        await Get();
+        var results = await Get();
 
-        Assert.Equal(300, Assert.Single(_stored).MerchantKey.Length);
+        Assert.Equal(ids, results.ToDictionary(x => x.Currency, x => x.PatternId));
+        Assert.Equal("USD", Assert.Single(results, x => x.IsMuted).Currency);
+        Assert.All(_stored, x => Assert.Equal(merchant, x.MerchantKey));
+        Assert.Equal(2, _stored.Count);
     }
 
     // ---- forecast ----
@@ -352,7 +359,7 @@ public class RecurringTransactionCurrencyTests
         AddMonthly("Cloudbox", -10m, _pln);
         AddMonthly("Cloudbox", -10.40m, _usd);
         await Get();
-        _stored.Single(x => x.MerchantKey.EndsWith("PLN")).IsMuted = true;
+        _stored.Single(x => x.Currency == "PLN").IsMuted = true;
 
         var flows = await GetForecast();
 
@@ -371,7 +378,7 @@ public class RecurringTransactionCurrencyTests
         Assert.Equal(2, flows.Count);
         Assert.All(flows, x => Assert.True(x.IsMuted));
         Assert.Same(saved, Assert.Single(_stored));
-        Assert.Equal("cloudbox", saved.MerchantKey);
+        Assert.Null(saved.Currency);
         _subscriptions.Verify(x => x.Save(It.IsAny<IEnumerable<RecurringSubscription>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -398,12 +405,13 @@ public class RecurringTransactionCurrencyTests
 
     private void SetRates(string currency, params (DateTime Date, decimal? Value)[] rates) => _rates[currency] = [.. rates];
 
-    private RecurringSubscription Store(string key, decimal? amount, bool muted = false, bool cancelled = false, bool flagged = false)
+    private RecurringSubscription Store(string key, decimal? amount, bool muted = false, bool cancelled = false, bool flagged = false, string? currency = null)
     {
         var subscription = new RecurringSubscription
         {
             UserId = _userId,
             MerchantKey = key,
+            Currency = currency,
             Name = "Cloudbox",
             ReferenceAmount = amount,
             IsMuted = muted,
