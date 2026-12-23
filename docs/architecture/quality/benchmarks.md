@@ -170,3 +170,7 @@ call it from `Prime()` to keep first-call costs out of the measurement, and re-r
 ## Applying rules on PostgreSQL
 
 `dotnet run -c Release -- --apply-rules` is separate from the SQLite suite. It starts a disposable PostgreSQL container (Docker required) and times the whole `POST api/TransactionRules/apply` request with per-entry and with batched saves, alternating the two and checking that both leave the same rows. The [results and method](../../performance/apply-rules-batched-save/README.md) list the data sizes, the options and the limits.
+
+## Finding subscriptions in memory
+
+`dotnet run -c Release -- --recurring-detection` times subscription detection against the code from before #1332 on generated histories, without a database. Adding `--check` compares the results of both instead. See the [results and method](../../performance/recurring-detection/README.md).

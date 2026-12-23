@@ -20,15 +20,27 @@ internal static class RecurringPatternDetector
     public static List<RecurringPattern> DetectCandidates(IEnumerable<RecurringEntry> entries, DateTime asOf, bool isIncome, string currency = "")
     {
         var allEntries = entries.ToList();
-        var clusters = Cluster(allEntries)
+        return DetectCandidates(allEntries, new SimilarMerchants(allEntries.Select(x => x.Merchant)), asOf, isIncome, currency);
+    }
+
+    /// <inheritdoc cref="DetectCandidates(IEnumerable{RecurringEntry}, DateTime, bool, string)"/>
+    /// <param name="merchants">Covers at least the merchants of <paramref name="allEntries"/>.</param>
+    public static List<RecurringPattern> DetectCandidates(
+        List<RecurringEntry> allEntries,
+        SimilarMerchants merchants,
+        DateTime asOf,
+        bool isIncome,
+        string currency = "")
+    {
+        var clusters = Cluster(allEntries, merchants)
             .Select(cluster => new RecurringCluster(cluster))
             .ToList();
         var groups = clusters.Select(x => x.Group).OfType<RecurringGroup>().ToList();
         // Judged against the groups as they are before any join, so a price change never alters another series.
-        bool IsReported(RecurringGroup group) => isIncome || HasEnoughEvidence(group, groups, allEntries);
+        bool IsReported(RecurringGroup group) => isIncome || HasEnoughEvidence(group, groups, allEntries, merchants);
 
         // Income has no price: a changed salary is not a changed subscription.
-        var results = isIncome ? groups : RecurringPriceChanges.Join(clusters, IsReported);
+        var results = isIncome ? groups : RecurringPriceChanges.Join(clusters, merchants, IsReported);
 
         return results
             .Where(group => asOf.Date - group.Occurrences[^1].Date <= RecurringCadenceRules.MaximumAge(group.Cadence))
@@ -39,17 +51,16 @@ internal static class RecurringPatternDetector
 
     // Entries join the first cluster with a similar merchant whose amounts all stay within tolerance
     // of the cluster's median once the entry is added.
-    private static List<List<RecurringEntry>> Cluster(IEnumerable<RecurringEntry> entries)
+    private static List<List<RecurringEntry>> Cluster(IEnumerable<RecurringEntry> entries, SimilarMerchants merchants)
     {
         var result = new List<List<RecurringEntry>>();
+        // By the merchant that started the cluster: a later one can be similar to it and still differ from the others.
+        var byMerchant = new SimilarMerchantLookup<List<RecurringEntry>>(merchants);
 
         foreach (var entry in entries.OrderBy(x => x.Date))
         {
-            var cluster = result.FirstOrDefault(candidate =>
+            var cluster = byMerchant.Find(entry.Merchant).FirstOrDefault(candidate =>
             {
-                if (!MerchantSimilarity.IsSameMerchant(candidate[0].Merchant, entry.Merchant))
-                    return false;
-
                 List<RecurringEntry> prospective = [.. candidate, entry];
                 var referenceAmount = RecurringAmounts.Median(prospective.Select(x => x.Amount));
                 return prospective.All(item => RecurringAmounts.AreSimilar(referenceAmount, item.Amount));
@@ -57,8 +68,9 @@ internal static class RecurringPatternDetector
 
             if (cluster is null)
             {
-                result.Add([entry]);
-                continue;
+                cluster = [];
+                result.Add(cluster);
+                byMerchant.Add(entry.Merchant, cluster);
             }
 
             cluster.Add(entry);
@@ -75,14 +87,15 @@ internal static class RecurringPatternDetector
     private static bool HasEnoughEvidence(
         RecurringGroup group,
         List<RecurringGroup> groups,
-        List<RecurringEntry> allEntries)
+        List<RecurringEntry> allEntries,
+        SimilarMerchants merchants)
     {
         if (!group.IsOnSchedule)
-            return group.HasSteadyAmount && IsMostlyRegularMerchant(group, groups, allEntries);
+            return group.HasSteadyAmount && IsMostlyRegularMerchant(group, groups, allEntries, merchants);
 
         return group.HasSteadyAmount
             || group.Occurrences.Count >= RecurringCadenceRules.MinimumOccurrences(group.Cadence) * 2
-            || IsMostlyRegularMerchant(group, groups, allEntries);
+            || IsMostlyRegularMerchant(group, groups, allEntries, merchants);
     }
 
     // At least 75% of the merchant's purchases belong to this group or to another scheduled group,
@@ -90,10 +103,11 @@ internal static class RecurringPatternDetector
     private static bool IsMostlyRegularMerchant(
         RecurringGroup group,
         List<RecurringGroup> groups,
-        List<RecurringEntry> allEntries)
+        List<RecurringEntry> allEntries,
+        SimilarMerchants merchants)
     {
         var merchant = group.Entries[0].Merchant;
-        var purchases = allEntries.Where(x => MerchantSimilarity.IsSameMerchant(merchant, x.Merchant)).ToList();
+        var purchases = allEntries.Where(x => merchants.AreSame(merchant, x.Merchant)).ToList();
         var regularEntries = groups
             .Where(x => x == group || x.IsOnSchedule)
             .SelectMany(x => x.Entries)

@@ -143,6 +143,27 @@ public class RecurringPatternDetectorTests
             ("2026-02-05", 30m), ("2026-03-05", 30m), ("2026-04-05", 30m), ("2026-05-05", 30m),
             ("2026-06-18", 30m), ("2026-07-18", 30m))));
 
+    [Fact]
+    public void MerchantSimilarToTwoOthers_JoinsTheOneChargedFirst()
+    {
+        // The middle name is similar to both others, which are not similar to each other.
+        const string first = "abcdefgh", middle = "abcdefxy", last = "abcdzwxy";
+        Assert.False(MerchantSimilarity.IsSameMerchant(first, last));
+        RecurringEntry[] entries =
+        [
+            new(middle, Date("2026-07-10"), 30m, 1),
+            new(last, Date("2026-04-12"), 30m, 2),
+            new(first, Date("2026-04-10"), 30m, 3),
+            new(middle, Date("2026-05-10"), 30m, 4),
+            new(middle, Date("2026-06-10"), 30m, 5)
+        ];
+
+        var pattern = Assert.Single(Detect(entries));
+
+        Assert.Equal(first, pattern.Result.Name);
+        Assert.Equal([3L, 4L, 5L, 1L], pattern.Result.Entries.Select(x => x.EntryId));
+    }
+
     private static List<RecurringPattern> Detect(RecurringEntry[] entries, bool isIncome = false) =>
         RecurringPatternDetector.Detect(entries, _asOf, isIncome);
 
