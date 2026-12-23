@@ -1,12 +1,11 @@
-using ApexCharts;
 using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.MoneyFlow.Models;
-using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
+using FinanceManager.Domain.Shared.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 
@@ -14,43 +13,22 @@ namespace FinanceManager.Components.Features.MoneyFlow.Components;
 
 public partial class CashFlowForecastPage : ComponentBase, IDisposable
 {
-    private readonly ApexChartOptions<TimeSeriesModel> _chartOptions = BuildChartOptions();
     private CancellationTokenSource? _loadCancellationTokenSource;
-    private CashFlowForecast? _forecast;
+    private ForecastTimeline? _timeline;
     private readonly RefreshVersionGate _gate = new();
     private string? _paintedKey;
     private int _horizonDays = CashFlowForecastHorizons.NinetyDays;
-    private string _currency = "PLN";
     private bool _isLoading = true;
     private bool _hasError;
-    private IReadOnlyList<ForecastActivityMonth> _activityMonths = [];
-
-    [CascadingParameter(Name = "IsDarkMode")] public bool IsDarkMode { get; set; }
-    private string ChartAccent => BalanceChartColors.Accent(IsDarkMode);
-
-    protected override void OnParametersSet() => ApplyChartTheme();
-
-    private void ApplyChartTheme()
-    {
-        _chartOptions.Colors = [ChartAccent, ChartAccent];
-        _chartOptions.Fill!.Gradient!.GradientToColors = [ChartAccent, ChartAccent];
-    }
 
     [Inject] public required CashFlowForecastHttpClient CashFlowForecastHttpClient { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required ISnapshotRefreshCoordinator SnapshotRefreshCoordinator { get; set; }
+    [Inject] public required IDateTimeProvider DateTimeProvider { get; set; }
     [Inject] public required ILogger<CashFlowForecastPage> Logger { get; set; }
 
-    public IReadOnlyList<int> Horizons => CashFlowForecastHorizons.All;
-
-    protected override Task OnInitializedAsync()
-    {
-        // A cached forecast can paint while the initial refresh is still awaiting the network,
-        // before OnParametersSet runs. Apply the theme before either snapshot or fresh data paints.
-        ApplyChartTheme();
-        return LoadData();
-    }
+    protected override Task OnInitializedAsync() => LoadData();
 
     private async Task SelectHorizon(int horizonDays)
     {
@@ -69,12 +47,12 @@ public partial class CashFlowForecastPage : ComponentBase, IDisposable
         previousRequest?.Cancel();
         previousRequest?.Dispose();
 
-        if (_forecast?.HorizonDays != horizonDays)
+        if (_timeline?.HorizonDays != horizonDays)
         {
-            _forecast = null;
+            _timeline = null;
             _paintedKey = null;
         }
-        _isLoading = _forecast is null;
+        _isLoading = _timeline is null;
         _hasError = false;
 
         try
@@ -84,7 +62,7 @@ public partial class CashFlowForecastPage : ComponentBase, IDisposable
 
             if (user is null)
             {
-                _forecast = null;
+                _timeline = null;
                 _paintedKey = null;
                 return;
             }
@@ -94,8 +72,8 @@ public partial class CashFlowForecastPage : ComponentBase, IDisposable
 
             var key = $"cash-flow-forecast-page:{user.UserId}:{currency.Id}:{horizonDays}";
             if (_paintedKey != key)
-                _forecast = null;
-            _isLoading = _forecast is null;
+                _timeline = null;
+            _isLoading = _timeline is null;
 
             var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<CashFlowForecastPageSnapshot, CashFlowForecastPageModel>
             {
@@ -128,7 +106,7 @@ public partial class CashFlowForecastPage : ComponentBase, IDisposable
                 OnSnapshotPainted = model => ShowData(model, key),
                 OnSnapshotMissing = () =>
                 {
-                    _isLoading = _forecast is null;
+                    _isLoading = _timeline is null;
                     StateHasChanged();
                     return Task.CompletedTask;
                 },
@@ -168,19 +146,7 @@ public partial class CashFlowForecastPage : ComponentBase, IDisposable
 
     private Task ShowData(CashFlowForecastPageModel model, string key)
     {
-        _forecast = model.Forecast;
-        _activityMonths = ForecastActivityGrouper.Group(
-            model.Forecast.ExpectedTransactions,
-            ForecastActivityGrouper.StartingBalance(model.Forecast));
-        _currency = model.Currency;
-        // The chart is re-keyed on each forecast, so it picks up the currency for this model.
-        if (_chartOptions.Tooltip is Tooltip tooltip)
-            tooltip.Y = new TooltipY { Formatter = ChartHelper.GetCurrencyFormatter(model.Currency) };
-        // A flat series (e.g. no accounts yet) gives ApexCharts a zero range, which it labels
-        // "0.0k" over "0" on top of the line; the scale says nothing then, so hide it.
-        var values = model.Forecast.HistoricalSeries.Concat(model.Forecast.ForecastSeries).Select(point => point.Value).ToList();
-        if (_chartOptions.Yaxis?.FirstOrDefault()?.Labels is YAxisLabels labels)
-            labels.Show = values.Count > 0 && values.Max() != values.Min();
+        _timeline = ForecastTimeline.Create(model.Forecast, DateOnly.FromDateTime(DateTimeProvider.UtcNow));
         _paintedKey = key;
         _isLoading = false;
         _hasError = false;
@@ -195,76 +161,4 @@ public partial class CashFlowForecastPage : ComponentBase, IDisposable
         request?.Cancel();
         request?.Dispose();
     }
-
-    private string FormatAmount(decimal amount) => MoneyFormatter.FormatSigned(amount, _currency);
-
-    private static ApexChartOptions<TimeSeriesModel> BuildChartOptions() => new()
-    {
-        Chart = new Chart
-        {
-            Background = "transparent",
-            Toolbar = new Toolbar { Show = false },
-            Zoom = new Zoom { Enabled = false },
-            FontFamily = "Roboto, sans-serif"
-        },
-        // Same encoding as the dashboard forecast card: the balance is amber, solid for history and dashed for
-        // the forecast (the dash is set on the forecast series).
-        Colors = [BalanceChartColors.DarkAccent, BalanceChartColors.DarkAccent],
-        Stroke = new Stroke { Curve = Curve.Stepline, Width = 2, LineCap = LineCap.Round },
-        DataLabels = new DataLabels { Enabled = false },
-        // ApexCharts' default 2px white marker stroke draws a stray dot at the plot origin even
-        // with zero-size markers. A sub-pixel stroke (non-zero so it serializes) hides it while
-        // the hover marker still appears.
-        Markers = new Markers { Size = 0.1, StrokeWidth = 0.1, Hover = new MarkersHover { Size = 5 } },
-        // Both series are amber and differ only by dash, which legend dots cannot show; the caption under the chart
-        // names the line styles instead, as on the dashboard forecast card.
-        Legend = new Legend { Show = false },
-        Fill = new Fill
-        {
-            Type = [FillType.Gradient, FillType.Solid],
-            // Both gradient ends are the accent so only the opacity fades; the default dark shade turned it grey.
-            Gradient = new FillGradient { GradientToColors = [BalanceChartColors.DarkAccent, BalanceChartColors.DarkAccent], OpacityFrom = 0.45, OpacityTo = 0d, Stops = [0, 100] },
-            Opacity = [1d, 1d]
-        },
-        Grid = new Grid
-        {
-            BorderColor = "rgba(128,128,128,0.18)",
-            StrokeDashArray = 0,
-            Xaxis = new GridXAxis { Lines = new Lines { Show = false } },
-            Yaxis = new GridYAxis { Lines = new Lines { Show = true } }
-        },
-        Xaxis = new XAxis
-        {
-            Type = XAxisType.Datetime,
-            AxisBorder = new AxisBorder { Show = false },
-            AxisTicks = new AxisTicks { Show = false },
-            Labels = new XAxisLabels
-            {
-                Style = new AxisLabelStyle { Colors = "rgba(130,130,130,0.95)", FontSize = "12px" },
-                // A horizon that crosses New Year made ApexCharts print the year on every tick ("12 Oct 2026"); the
-                // fixed format matches the other charts, and the tooltip still shows the full date.
-                Format = "dd MMM",
-            }
-        },
-        Yaxis =
-        [
-            new YAxis
-            {
-                AxisBorder = new AxisBorder { Show = false },
-                AxisTicks = new AxisTicks { Show = false },
-                Labels = new YAxisLabels
-                {
-                    Style = new AxisLabelStyle { Colors = "rgba(130,130,130,0.95)", FontSize = "12px" },
-                    Formatter = ChartHelper.CompactCurrencyTickFormatter
-                }
-            }
-        ],
-        Tooltip = new Tooltip
-        {
-            Enabled = true,
-            Shared = true,
-            Intersect = false,
-            X = new TooltipX { Format = "dd MMM yyyy" }
-        }
-    };
 }

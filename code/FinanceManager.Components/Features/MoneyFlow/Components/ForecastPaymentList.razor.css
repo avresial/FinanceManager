@@ -1,0 +1,111 @@
+/* The colours come from ForecastTimelineView. */
+.fm-fclist-month h2 {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0;
+    padding: 20px 0 8px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: .8125rem;
+    font-weight: 400;
+    line-height: 1.43;
+}
+
+.fm-fclist-month:first-child h2 {
+    padding-top: 12px;
+}
+
+.fm-fclist-month h2 b {
+    color: var(--strong);
+    font-size: .9375rem;
+    font-weight: 600;
+}
+
+.fm-fclist-month h2 .fm-fclist-negative {
+    color: var(--bad);
+}
+
+.fm-fclist-month ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.fm-fclist-month li {
+    border-bottom: 1px solid var(--line);
+}
+
+.fm-fclist-row {
+    display: grid;
+    grid-template-columns: 1.625rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    width: calc(100% + 16px);
+    min-height: 44px;
+    margin-inline: -8px;
+    padding: 6px 8px;
+    border: 0;
+    background: none;
+    color: var(--strong);
+    font: inherit;
+    font-size: .9375rem;
+    line-height: 1.25rem;
+    text-align: start;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    /* Keeps a row focused from the keyboard clear of the chart, which stays at the top. */
+    scroll-margin-block: calc(var(--dock) + 12px) 12px;
+}
+
+.fm-fclist-row i {
+    color: var(--muted);
+    font-style: normal;
+    text-align: end;
+}
+
+.fm-fclist-row span {
+    overflow-wrap: anywhere;
+}
+
+.fm-fclist-row small {
+    color: var(--muted);
+    font-size: .75rem;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.fm-fclist-row b {
+    font-weight: 500;
+}
+
+/* An amount already seen the time before is quieter than a first one. */
+.fm-fclist-row--repeat, .fm-fclist-row--repeat b {
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.fm-fclist-row--chosen, .fm-fclist-row--chosen b {
+    color: var(--strong);
+}
+
+.fm-fclist-row--chosen {
+    background: var(--fm-tx-accent-tint);
+    box-shadow: inset 3px 0 0 var(--stroke);
+}
+
+.fm-fclist-row .fm-fclist-income {
+    color: var(--income);
+}
+
+.fm-fclist-row:focus-visible {
+    outline: 2px solid var(--strong);
+    outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-fclist-row {
+        transition: background-color var(--fm-motion-appear) var(--fm-ease);
+    }
+}

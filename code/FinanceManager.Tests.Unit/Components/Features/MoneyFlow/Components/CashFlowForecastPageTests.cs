@@ -1,6 +1,4 @@
-using ApexCharts;
 using Bunit;
-using Bunit.TestDoubles;
 using FinanceManager.Components.Features.MoneyFlow.Components;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.MoneyFlow.Models;
@@ -10,7 +8,9 @@ using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.MoneyFlow.Entities;
-using Microsoft.AspNetCore.Components;
+using FinanceManager.Domain.Shared.Services;
+using Microsoft.AspNetCore.Components.Sections;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -29,37 +29,6 @@ public class CashFlowForecastPageTests
     private const string _key = "cash-flow-forecast-page:7:0:90";
 
     [Fact]
-    public async Task ThemeOnlyChangeRecoloursForecastAndGradientWithoutReloadingData()
-    {
-        var snapshots = Snapshots(Forecast("CACHED", 90));
-        var handler = new DeferredForecastHandler();
-        await using var context = CreateContext(handler, snapshots, stubChart: false);
-        var cut = context.Render<CascadingValue<bool>>(p => p.Add(x => x.Name, "IsDarkMode")
-            .Add(x => x.Value, false).AddChildContent<CashFlowForecastPage>());
-        await handler.Started(90);
-
-        var content = Assert.IsType<RenderFragment>(cut.Instance.ChildContent);
-        foreach (var (dark, expected) in new[] { (false, "#D38D00"), (true, "#FFAB00"), (false, "#D38D00") })
-        {
-            var previous = cut.FindComponent<ApexChart<TimeSeriesModel>>().Instance;
-            var changed = cut.Instance.Value != dark;
-            cut.Render(p => p.Add(x => x.Name, "IsDarkMode").Add(x => x.Value, dark).AddChildContent(content));
-            cut.WaitForAssertion(() =>
-            {
-                var chart = cut.FindComponent<ApexChart<TimeSeriesModel>>().Instance;
-                if (changed) Assert.NotSame(previous, chart);
-                var options = chart.Options;
-                Assert.All(cut.FindComponents<ApexPointSeries<TimeSeriesModel>>(),
-                    series => Assert.Equal(expected, series.Instance.Stroke.Color));
-                Assert.Equal(new[] { expected, expected }, options.Colors);
-                Assert.Equal(new[] { expected, expected }, options.Fill.Gradient.GradientToColors);
-            });
-        }
-        snapshots.Verify(service => service.GetAsync<CashFlowForecastPageSnapshot>(_key), Times.Once);
-        handler.Complete(Forecast("CACHED", 90));
-    }
-
-    [Fact]
     public async Task SnapshotHit_PaintsFullForecastBeforeFetching_AndUnchangedRefreshDoesNotWrite()
     {
         var snapshots = Snapshots(Forecast("CACHED", 90));
@@ -71,17 +40,14 @@ public class CashFlowForecastPageTests
         cut.WaitForAssertion(() =>
         {
             Assert.Contains("CACHED", cut.Markup);
-            Assert.Contains("Expected activity", cut.Markup);
             Assert.Contains("Salary", cut.Markup);
-            Assert.Contains("+100.00 PLN", cut.Markup);
-            Assert.DoesNotContain("mud-skeleton", cut.Markup);
+            Assert.Contains("+100.00", cut.Markup);
+            Assert.DoesNotContain("Loading the forecast", cut.Markup);
         });
 
         var renderCount = cut.RenderCount;
-        var chart = cut.FindComponent<Stub<ApexChart<TimeSeriesModel>>>().Instance;
         handler.Complete(Forecast("CACHED", 90));
         cut.WaitForState(() => cut.RenderCount > renderCount);
-        Assert.Same(chart, cut.FindComponent<Stub<ApexChart<TimeSeriesModel>>>().Instance);
         snapshots.Verify(service => service.SetAsync(It.IsAny<string>(), It.IsAny<CashFlowForecastPageSnapshot>()), Times.Never);
     }
 
@@ -111,13 +77,13 @@ public class CashFlowForecastPageTests
 
         var cut = context.Render<CashFlowForecastPage>();
         await handler.Started(90);
-        Assert.Contains("mud-skeleton", cut.Markup);
+        Assert.Contains("Loading the forecast", cut.Markup);
 
         handler.Complete(Forecast("FRESH", 90));
         cut.WaitForAssertion(() =>
         {
             Assert.Contains("FRESH", cut.Markup);
-            Assert.DoesNotContain("mud-skeleton", cut.Markup);
+            Assert.DoesNotContain("Loading the forecast", cut.Markup);
             snapshots.Verify(service => service.SetAsync(_key, It.Is<CashFlowForecastPageSnapshot>(snapshot =>
                 snapshot.UserId == 7 && snapshot.CurrencyId == 0 && snapshot.HorizonDays == 90
                 && snapshot.Model != null && snapshot.Model.Currency == "PLN"
@@ -149,7 +115,7 @@ public class CashFlowForecastPageTests
         var cut = context.Render<CashFlowForecastPage>();
         await handler.Started(90);
         Assert.DoesNotContain("WRONG", cut.Markup);
-        Assert.Contains("mud-skeleton", cut.Markup);
+        Assert.Contains("Loading the forecast", cut.Markup);
         handler.Complete(Forecast("FRESH", 90));
         cut.WaitForAssertion(() => Assert.Contains("FRESH", cut.Markup));
     }
@@ -164,7 +130,6 @@ public class CashFlowForecastPageTests
         var cut = context.Render<CashFlowForecastPage>();
         await handler.Started(90);
         Assert.Contains("CACHED", cut.Markup);
-        var chart = cut.FindComponent<Stub<ApexChart<TimeSeriesModel>>>().Instance;
 
         var fresh = Forecast("FRESH", 90);
         fresh.ExpectedTransactions[0].Description = "Updated salary";
@@ -174,7 +139,6 @@ public class CashFlowForecastPageTests
             Assert.Contains("FRESH", cut.Markup);
             Assert.Contains("Updated salary", cut.Markup);
             Assert.DoesNotContain("CACHED", cut.Markup);
-            Assert.NotSame(chart, cut.FindComponent<Stub<ApexChart<TimeSeriesModel>>>().Instance);
             snapshots.Verify(service => service.SetAsync(_key, It.Is<CashFlowForecastPageSnapshot>(snapshot =>
                 snapshot.Model != null && snapshot.Model.Forecast.Currency == "FRESH")), Times.Once);
         });
@@ -197,8 +161,8 @@ public class CashFlowForecastPageTests
         {
             Assert.Contains("CACHED", cut.Markup);
             Assert.Contains("Salary", cut.Markup);
-            Assert.Contains("Unable to refresh", cut.Markup);
-            Assert.DoesNotContain("mud-skeleton", cut.Markup);
+            Assert.Contains("Couldn't refresh", cut.Markup);
+            Assert.DoesNotContain("Loading the forecast", cut.Markup);
         });
         snapshots.Verify(service => service.SetAsync(It.IsAny<string>(), It.IsAny<CashFlowForecastPageSnapshot>()), Times.Never);
 
@@ -208,11 +172,11 @@ public class CashFlowForecastPageTests
         var retry = cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Contains("Retry", StringComparison.Ordinal)).ClickAsync(new()));
         await handler.Started(90);
         Assert.Contains("CACHED", cut.Markup);
-        Assert.DoesNotContain("mud-skeleton", cut.Markup);
+        Assert.DoesNotContain("Loading the forecast", cut.Markup);
         handler.Complete(Forecast("RECOVERED", 90));
         await retry;
         Assert.Contains("RECOVERED", cut.Markup);
-        Assert.DoesNotContain("Unable to refresh", cut.Markup);
+        Assert.DoesNotContain("Couldn't refresh", cut.Markup);
     }
 
     [Theory]
@@ -232,7 +196,7 @@ public class CashFlowForecastPageTests
         await using var context = CreateContext(handler, snapshots);
         var cut = context.Render<CashFlowForecastPage>();
         await handler.Started(90);
-        Assert.Contains("mud-skeleton", cut.Markup);
+        Assert.Contains("Loading the forecast", cut.Markup);
         Assert.DoesNotContain("INCOMPLETE", cut.Markup);
         handler.Complete(Forecast("FRESH", 90));
         cut.WaitForAssertion(() => Assert.Contains("FRESH", cut.Markup));
@@ -248,9 +212,9 @@ public class CashFlowForecastPageTests
         await handler.Started(90);
         handler.Complete(Forecast("INITIAL", 90));
 
-        var staleSelection = ClickHorizon(cut, 60);
+        var staleSelection = ClickHorizon(context, 60);
         await handler.Started(60);
-        var latestSelection = ClickHorizon(cut, 30);
+        var latestSelection = ClickHorizon(context, 30);
         await handler.Started(30);
         handler.Complete(Forecast("LATEST", 30));
         await latestSelection;
@@ -259,7 +223,7 @@ public class CashFlowForecastPageTests
         await staleSelection;
         Assert.Contains("LATEST", cut.Markup);
         Assert.DoesNotContain("STALE", cut.Markup);
-        Assert.DoesNotContain("Unable to", cut.Markup);
+        Assert.DoesNotContain("Couldn", cut.Markup);
         snapshots.Verify(service => service.SetAsync("cash-flow-forecast-page:7:0:60", It.IsAny<CashFlowForecastPageSnapshot>()), Times.Never);
     }
 
@@ -274,9 +238,9 @@ public class CashFlowForecastPageTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("Unable to load", cut.Markup);
-            Assert.DoesNotContain("mud-skeleton", cut.Markup);
-            Assert.DoesNotContain("Projected cash balance", cut.Markup);
+            Assert.Equal("Couldn't load the forecast", cut.Find("[data-testid='forecast-error'] h2").TextContent);
+            Assert.DoesNotContain("Loading the forecast", cut.Markup);
+            Assert.Empty(cut.FindAll("[data-testid='forecast-balance']"));
         });
     }
 
@@ -296,13 +260,13 @@ public class CashFlowForecastPageTests
         handler.Complete(Forecast("INITIAL", 90));
         cut.WaitForState(() => cut.RenderCount >= 3);
 
-        var selection = ClickHorizon(cut, horizonDays);
+        var selection = ClickHorizon(context, horizonDays);
         await handler.Started(horizonDays);
         cut.WaitForAssertion(() =>
         {
             Assert.Contains("MATCHING", cut.Markup);
             Assert.DoesNotContain("INITIAL", cut.Markup);
-            Assert.DoesNotContain("mud-skeleton", cut.Markup);
+            Assert.DoesNotContain("Loading the forecast", cut.Markup);
         });
 
         handler.Complete(Forecast("REFRESHED", horizonDays));
@@ -322,12 +286,12 @@ public class CashFlowForecastPageTests
         await handler.Started(90);
         handler.Complete(Forecast("INITIAL", 90));
 
-        var selection = ClickHorizon(cut, 30);
+        var selection = ClickHorizon(context, 30);
         await handler.Started(30);
         cut.WaitForAssertion(() =>
         {
             Assert.DoesNotContain("INITIAL", cut.Markup);
-            Assert.Contains("mud-skeleton", cut.Markup);
+            Assert.Contains("Loading the forecast", cut.Markup);
         });
         handler.Complete(Forecast("LATEST", 30));
         await selection;
@@ -349,9 +313,9 @@ public class CashFlowForecastPageTests
         await handler.Started(90);
         handler.Complete(Forecast("INITIAL", 90));
 
-        var staleSelection = ClickHorizon(cut, 60);
+        var staleSelection = ClickHorizon(context, 60);
         cut.WaitForAssertion(() => snapshots.Verify(service => service.GetAsync<CashFlowForecastPageSnapshot>("cash-flow-forecast-page:7:0:60"), Times.Once));
-        var latestSelection = ClickHorizon(cut, 30);
+        var latestSelection = ClickHorizon(context, 30);
         await handler.Started(30);
         // The fetch can start before the renderer flushes the snapshot paint when the click is
         // dispatched while the 90-day completion still holds the renderer, so wait for the paint.
@@ -382,9 +346,9 @@ public class CashFlowForecastPageTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("No recurring activity", cut.Markup);
-            Assert.Contains("Projected cash balance", cut.Markup);
-            Assert.DoesNotContain("Expected activity", cut.Markup);
+            Assert.Contains("No recurring income or payments in the next 90 days", cut.Markup);
+            Assert.Equal("100.00 EMPTY", cut.Find("[data-testid='forecast-balance']").TextContent);
+            Assert.Empty(cut.FindAll("[data-testid='forecast-answer'], input[type='range'], .fm-fc-days"));
             Assert.DoesNotContain("Salary", cut.Markup);
             snapshots.Verify(service => service.SetAsync(_key, It.Is<CashFlowForecastPageSnapshot>(snapshot =>
                 snapshot.Model != null && !snapshot.Model.Forecast.HasForecastableActivity
@@ -400,37 +364,152 @@ public class CashFlowForecastPageTests
         var cut = context.Render<CashFlowForecastPage>();
         cut.WaitForAssertion(() => Assert.Contains("INITIAL", cut.Markup));
 
-        var staleSelection = ClickHorizon(cut, 60);
+        var staleSelection = ClickHorizon(context, 60);
         await handler.SixtyDayRequestStarted.Task.WaitAsync(
             TimeSpan.FromSeconds(1),
             Xunit.TestContext.Current.CancellationToken);
 
-        await ClickHorizon(cut, 30);
+        await ClickHorizon(context, 30);
         await staleSelection.WaitAsync(TimeSpan.FromSeconds(1), Xunit.TestContext.Current.CancellationToken);
 
         cut.WaitForAssertion(() =>
         {
             Assert.Contains("LATEST", cut.Markup);
             Assert.DoesNotContain("STALE", cut.Markup);
-            Assert.DoesNotContain("mud-skeleton", cut.Markup);
+            Assert.DoesNotContain("Loading the forecast", cut.Markup);
         });
         Assert.True(handler.SixtyDayRequestCancelled.Task.IsCompletedSuccessfully);
-        var header = cut.FindComponent<FinanceManager.Components.Shared.Components.PageHeader>();
-        Assert.Equal("Cash flow forecast", header.Instance.Title);
-        Assert.Equal(30, header.FindComponent<MudToggleGroup<int>>().Instance.GetState(group => group.Value));
+        Assert.Equal("Cash flow forecast", cut.FindComponent<FinanceManager.Components.Shared.Components.PageHeader>().Instance.Title);
+        Assert.Equal(30, context.Actions.FindComponent<MudToggleGroup<int>>().Instance.GetState(group => group.Value));
     }
 
-    private static AngleSharp.Dom.IElement FindHorizon(IRenderedComponent<CashFlowForecastPage> cut, int horizonDays) =>
-        cut.FindAll("button").Single(button => button.TextContent.Contains($"{horizonDays} days", StringComparison.Ordinal));
-
-    private static Task ClickHorizon(IRenderedComponent<CashFlowForecastPage> cut, int horizonDays) =>
-        cut.InvokeAsync(() => FindHorizon(cut, horizonDays).ClickAsync(new()));
-
-    private static BunitContext CreateContext(HttpMessageHandler handler, Mock<ISnapshotService>? snapshots = null, bool stubChart = true)
+    [Fact]
+    public async Task ChoosingADay_ShowsItsBalanceAndPayments_UntilEscapeOrTheStartButton()
     {
-        var context = new BunitContext();
+        await using var context = CreateContext(new DeferredForecastHandler(), Snapshots(Payments()));
+        var cut = context.Render<CashFlowForecastPage>();
+        Assert.Equal("Today, 16 Sep", Caption(cut));
+
+        await cut.InvokeAsync(() => cut.FindAll(".fm-fc-days rect")[2].ClickAsync(new()));
+        Assert.Equal("Fri, 18 Sep, in 2 days", Caption(cut));
+        Assert.Equal("170.00 PLN", Balance(cut));
+        Assert.Equal("Rent -20.00, Water -10.00", cut.Find("[data-testid='forecast-day-payments']").TextContent.Trim());
+        Assert.Equal(["Rent", "Water"], cut.FindAll(".fm-fcrows-row--chosen span").Select(name => name.TextContent.Split(' ')[0]));
+        Assert.Equal(2, cut.FindAll(".fm-fcrows-mark[aria-pressed='true']").Count);
+        Assert.Equal(2, cut.FindAll(".fm-fclist-row[aria-pressed='true']").Count);
+        Assert.Contains("Friday 18 September, in 2 days, balance 170.00 PLN. Rent -20.00, Water -10.00", Slider(cut).GetAttribute("aria-valuetext"));
+
+        await cut.InvokeAsync(() => cut.Find(".fm-fc-back").ClickAsync(new()));
+        Assert.Equal("100.00 PLN", Balance(cut));
+        Assert.Empty(cut.FindAll(".fm-fc-back, [aria-pressed='true'], .fm-fc-cursor"));
+
+        await cut.InvokeAsync(() => cut.Find(".fm-fcrows-mark").ClickAsync(new()));
+        Assert.Equal("200.00 PLN", Balance(cut));
+        await cut.InvokeAsync(() => cut.Find(".fm-fcrows-mark").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
+        Assert.Equal("100.00 PLN", Balance(cut));
+    }
+
+    [Fact]
+    public async Task Slider_MovesByDayAndByPaymentDay()
+    {
+        await using var context = CreateContext(new DeferredForecastHandler(), Snapshots(Payments()));
+        var cut = context.Render<CashFlowForecastPage>();
+
+        await cut.InvokeAsync(() => Slider(cut).InputAsync("5"));
+        Assert.Equal("Mon, 21 Sep, in 5 days", Caption(cut));
+        Assert.Contains("No payments. Next: Rent, 18\u00a0Oct", cut.Find("[data-testid='forecast-day-payments']").TextContent);
+
+        // The browser moves its slider as well; that input must not count.
+        await PressAsync("PageDown", "14");
+        Assert.Equal("Sun, 18 Oct, in 32 days", Caption(cut));
+        await PressAsync("PageUp", "23");
+        Assert.Equal("Fri, 18 Sep, in 2 days", Caption(cut));
+        await PressAsync("PageUp", null);
+        Assert.Equal("Thu, 17 Sep, tomorrow", Caption(cut));
+        await PressAsync("PageUp", null);
+        Assert.Equal("Today, 16 Sep", Caption(cut));
+
+        async Task PressAsync(string key, string? browserValue)
+        {
+            await cut.InvokeAsync(() => Slider(cut).KeyDownAsync(new KeyboardEventArgs { Key = key }));
+            if (browserValue is not null) await cut.InvokeAsync(() => Slider(cut).InputAsync(browserValue));
+        }
+    }
+
+    [Fact]
+    public async Task ChosenDay_SurvivesARefreshButNotAnotherPeriod()
+    {
+        var handler = new DeferredForecastHandler();
+        await using var context = CreateContext(handler, Snapshots(Payments()));
+        var cut = context.Render<CashFlowForecastPage>();
+        await handler.Started(90);
+        await cut.InvokeAsync(() => cut.FindAll(".fm-fc-days rect")[2].ClickAsync(new()));
+
+        var refreshed = Payments();
+        refreshed.ExpectedTransactions[1].Description = "New rent";
+        handler.Complete(refreshed);
+        cut.WaitForAssertion(() => Assert.Contains("New rent", cut.Find("[data-testid='forecast-day-payments']").TextContent));
+
+        var selection = ClickHorizon(context, 30);
+        await handler.Started(30);
+        handler.Complete(Forecast("PLN", 30));
+        await selection;
+        Assert.Equal("Today, 16 Sep", Caption(cut));
+    }
+
+    [Fact]
+    public async Task Marks_SayWhatTheyAre()
+    {
+        await using var context = CreateContext(new DeferredForecastHandler(), Snapshots(Payments()));
+        var cut = context.Render<CashFlowForecastPage>();
+
+        var income = cut.Find(".fm-fcrows-mark--income");
+        Assert.Equal("Salary, income, Thursday 17 September, +100.00 PLN", income.GetAttribute("aria-label"));
+        Assert.Equal("Income · Thu, 17 Sep · +100.00 PLN", income.GetAttribute("data-tip"));
+        var payment = cut.Find(".fm-fcrows-mark[aria-label^='Water']");
+        Assert.Equal("Water, quarterly payment, Friday 18 September, -10.00 PLN", payment.GetAttribute("aria-label"));
+        Assert.Equal("Payment · Fri, 18 Sep · -10.00 PLN", payment.GetAttribute("data-tip"));
+    }
+
+    [Fact]
+    public async Task SavedForecastOfAnEarlierDay_IsNotCalledToday()
+    {
+        await using var context = CreateContext(new DeferredForecastHandler(), Snapshots(Payments()), new DateTime(2026, 9, 18, 8, 0, 0, DateTimeKind.Utc));
+        var cut = context.Render<CashFlowForecastPage>();
+
+        Assert.Equal("As of 16 Sep", Caption(cut));
+        await cut.InvokeAsync(() => cut.FindAll(".fm-fc-days rect")[2].ClickAsync(new()));
+        Assert.Equal("Fri, 18 Sep", Caption(cut));
+        Assert.Equal("16 Sep", cut.Find(".fm-fc-back").TextContent);
+    }
+
+    private static string Caption(IRenderedComponent<CashFlowForecastPage> cut) => cut.Find(".fm-fc-now p").TextContent;
+    private static string Balance(IRenderedComponent<CashFlowForecastPage> cut) => cut.Find("[data-testid='forecast-balance']").TextContent;
+    private static AngleSharp.Dom.IElement Slider(IRenderedComponent<CashFlowForecastPage> cut) => Assert.Single(cut.FindAll("input[aria-label='Forecast day']"));
+
+    private static CashFlowForecast Payments()
+    {
+        var start = new DateTime(2026, 9, 16, 0, 0, 0, DateTimeKind.Utc);
+        var (salary, rent, water) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var forecast = Forecast("PLN", 90);
+        forecast.ForecastSeries = [new(start, 100m), new(start.AddDays(1), 200m), new(start.AddDays(2), 170m), new(start.AddDays(32), 150m)];
+        forecast.ExpectedTransactions =
+        [
+            new() { PatternId = salary, Description = "Salary", Date = start.AddDays(1), Amount = 100m, Cadence = RecurringCadence.Monthly },
+            new() { PatternId = rent, Description = "Rent", Date = start.AddDays(2), Amount = -20m, Cadence = RecurringCadence.Monthly },
+            new() { PatternId = water, Description = "Water", Date = start.AddDays(2), Amount = -10m, Cadence = RecurringCadence.Quarterly },
+            new() { PatternId = rent, Description = "Rent", Date = start.AddDays(32), Amount = -20m, Cadence = RecurringCadence.Monthly }
+        ];
+        return forecast;
+    }
+
+    private static Task ClickHorizon(ForecastContext context, int horizonDays) =>
+        context.Actions.InvokeAsync(() => context.Actions.Find($"[aria-label='{horizonDays} days']").ClickAsync(new()));
+
+    private static ForecastContext CreateContext(HttpMessageHandler handler, Mock<ISnapshotService>? snapshots = null, DateTime? utcNow = null)
+    {
+        var context = new ForecastContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        if (stubChart) context.ComponentFactories.AddStub<ApexChart<TimeSeriesModel>>();
         context.Services.AddLogging();
         context.Services.AddMudServices();
 
@@ -450,8 +529,13 @@ public class CashFlowForecastPageTests
         context.Services.AddSingleton<ISnapshotRefreshCoordinator>(new SnapshotRefreshCoordinator(
             (snapshots ?? new Mock<ISnapshotService>()).Object, NullLogger<SnapshotRefreshCoordinator>.Instance));
 
+        var clock = new Mock<IDateTimeProvider>();
+        clock.Setup(service => service.UtcNow).Returns(utcNow ?? new DateTime(2026, 9, 16, 12, 0, 0, DateTimeKind.Utc));
+        context.Services.AddSingleton(clock.Object);
+
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         context.Services.AddSingleton(new CashFlowForecastHttpClient(httpClient));
+        context.Actions = context.Render<SectionOutlet>(parameters => parameters.Add(outlet => outlet.SectionName, "page-actions"));
         return context;
     }
 
@@ -482,6 +566,12 @@ public class CashFlowForecastPageTests
         ForecastSeries = [new TimeSeriesModel(new DateTime(2026, 9, 16), 100m), new TimeSeriesModel(new DateTime(2026, 9, 16).AddDays(horizonDays), 200m)],
         ExpectedTransactions = [new CashFlowForecastTransaction { Description = "Salary", Date = new DateTime(2026, 9, 17), Amount = 100m, Cadence = RecurringCadence.Monthly }]
     };
+
+    /// <summary>The period buttons are in the app bar, which is not part of the page.</summary>
+    private sealed class ForecastContext : BunitContext
+    {
+        public IRenderedComponent<SectionOutlet> Actions { get; set; } = null!;
+    }
 
     private sealed class DeferredForecastHandler : HttpMessageHandler
     {
