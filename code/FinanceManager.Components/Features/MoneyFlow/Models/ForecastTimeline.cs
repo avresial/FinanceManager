@@ -10,6 +10,7 @@ namespace FinanceManager.Components.Features.MoneyFlow.Models;
 /// </summary>
 public sealed class ForecastTimeline
 {
+    // No primary constructor: the later values are worked out from the earlier ones, in this order.
     private ForecastTimeline(CashFlowForecast forecast, DateOnly today, IReadOnlyList<ForecastDay> history, IReadOnlyList<ForecastDay> days)
     {
         StartsToday = days[0].Date == today;

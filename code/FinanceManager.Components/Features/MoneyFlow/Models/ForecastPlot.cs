@@ -16,6 +16,7 @@ public sealed class ForecastPlot
     private readonly double _top;
     private readonly double _bottom;
 
+    // No primary constructor: the scale must be known before anything is drawn with it.
     private ForecastPlot(ForecastTimeline timeline, ForecastPlotLayout layout)
     {
         // Only days that can be seen set the scale, the past ones included.
