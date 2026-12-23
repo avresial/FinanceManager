@@ -1,122 +1,43 @@
 @page "/CashFlowForecast"
-@using ApexCharts
-@using FinanceManager.Components.Features.MoneyFlow.Models
-@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Components.Features.Transactions.Components
 @using FinanceManager.Domain.MoneyFlow.Entities
 
 <PageTitle>Cash flow forecast</PageTitle>
 
-<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
-    <PageHeader Title="Cash flow forecast"
-                Subtitle="A deterministic projection from your current cash balances and recurring activity.">
-        <Actions>
-            <div class="fm-view-toggle">
-                <MudToggleGroup T="int" Value="_horizonDays" ValueChanged="SelectHorizon"
-                                SelectionMode="SelectionMode.SingleSelection" Dense="true" Size="MudBlazor.Size.Small" Color="MudBlazor.Color.Default"
-                                aria-label="Forecast horizon">
-                    @foreach (var horizon in Horizons)
-                    {
-                        <MudToggleItem Value="@horizon" Text="@($"{horizon} days")" />
-                    }
-                </MudToggleGroup>
-            </div>
-        </Actions>
-    </PageHeader>
-
-    @if (_hasError)
-    {
-        <MudAlert Severity="Severity.Error" Class="mb-4">
-            @(_forecast is null ? "Unable to load the cash-flow forecast." : "Unable to refresh the cash-flow forecast. Showing the last available forecast.")
-            <MudButton Variant="Variant.Text" Color="MudBlazor.Color.Inherit" OnClick="LoadData">Retry</MudButton>
-        </MudAlert>
-    }
-
-    @if (_isLoading)
-    {
-        <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="380px" Class="mb-4" />
-    }
-    else if (_forecast is not null)
-    {
-        <MudPaper Outlined Class="pa-4 mb-4">
-            <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-2">
-                <MudText Typo="Typo.h6">Projected cash balance</MudText>
-                <MudText Class="mud-text-secondary" Typo="Typo.body2">
-                    As of @DateFormatter.Format(_forecast.AsOfDate) · @_forecast.Currency
-                </MudText>
-            </div>
-            @if (_forecast.SkippedCurrencies is { Count: > 0 } skipped)
-            {
-                <MudText Class="mud-text-secondary mb-2" Typo="Typo.body2" data-testid="skipped-currencies">
-                    Skipped @string.Join(", ", skipped) · No exchange rate
-                </MudText>
-            }
-            <div class="cash-flow-forecast-chart">
-                <ApexChart @key="(_forecast, ChartAccent)" TItem="TimeSeriesModel" Options="_chartOptions" Height="360">
-                    @if (_forecast.HistoricalSeries.Count > 0)
-                    {
-                        <ApexPointSeries TItem="TimeSeriesModel" Items="_forecast.HistoricalSeries"
-                                         Name="Historical balance" SeriesType="SeriesType.Area"
-                                         XValue="@(point => point.DateTime.ToLocalTime())"
-                                         YValue="@(point => point.Value)"
-                                         Stroke="@(new SeriesStroke { Width = 2, DashSpace = 0, Color = ChartAccent })" />
-                    }
-                    @if (_forecast.ForecastSeries.Count > 0)
-                    {
-                        <ApexPointSeries TItem="TimeSeriesModel" Items="_forecast.ForecastSeries"
-                                         Name="Forecast balance" SeriesType="SeriesType.Line"
-                                         XValue="@(point => point.DateTime.ToLocalTime())"
-                                         YValue="@(point => point.Value)"
-                                         Stroke="@(new SeriesStroke { Width = 2, DashSpace = 5, Color = ChartAccent })" />
-                    }
-                </ApexChart>
-            </div>
-            <MudText Class="mud-text-secondary" Typo="Typo.caption">
-                Solid shaded line: historical balance. Dashed line: forecast, starting from today's balance.
-            </MudText>
-        </MudPaper>
-
-        @if (!_forecast.HasForecastableActivity)
-        {
-            <MudAlert Severity="Severity.Info" Class="mb-4">
-                No recurring activity is expected in this horizon. The projection remains at the latest known balance.
-            </MudAlert>
-        }
-        else
-        {
-            <MudPaper Outlined Class="pa-4">
-                <MudText Typo="Typo.h6" Class="mb-2">Expected activity</MudText>
-                @foreach (var month in _activityMonths)
+<MudContainer MaxWidth="MaxWidth.False" Class="py-4">
+    <PageHeader Title="Cash flow forecast" />
+    <SectionContent SectionName="page-actions">
+        <div class="fm-view-toggle">
+            <MudToggleGroup T="int" Value="_horizonDays" ValueChanged="SelectHorizon"
+                            SelectionMode="SelectionMode.SingleSelection" Dense="true" Size="Size.Small" Color="Color.Default"
+                            aria-label="Forecast period">
+                @foreach (var horizon in CashFlowForecastHorizons.All)
                 {
-                    <div class="d-flex justify-space-between align-baseline gap-3 mt-3 pb-1 cash-flow-month-heading">
-                        <MudText Typo="Typo.subtitle2" HtmlTag="h3">@month.Month.ToString("MMMM yyyy", DateFormatter.Culture)</MudText>
-                        <MudText Typo="Typo.caption" Color="@AmountSign.ColorFor(month.Net)" Class="fm-tabular">
-                            Net @FormatAmount(month.Net)
-                        </MudText>
-                    </div>
-                    @foreach (var row in month.Rows)
-                    {
-                        <div class="d-flex justify-space-between align-start gap-3 py-2 cash-flow-row">
-                            <div class="cash-flow-row-name">
-                                <MudText Typo="Typo.body2" title="@row.Transaction.Description" Style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;">@row.Transaction.Description</MudText>
-                                <MudText Typo="Typo.caption" Color="MudBlazor.Color.Default">
-                                    @DateFormatter.FormatDayMonth(row.Transaction.Date) · @row.Transaction.Cadence
-                                </MudText>
-                            </div>
-                            <div class="cash-flow-row-amounts">
-                                <MudText Typo="Typo.body2" Color="@AmountSign.ColorFor(row.Transaction.Amount)" Class="fm-tabular cash-flow-amount">
-                                    @FormatAmount(row.Transaction.Amount)
-                                </MudText>
-                                @if (row.RunningBalance is decimal runningBalance)
-                                {
-                                    <MudText Typo="Typo.caption" Color="MudBlazor.Color.Default" Class="fm-tabular cash-flow-amount">
-                                        Balance @MoneyFormatter.Format(runningBalance, _currency)
-                                    </MudText>
-                                }
-                            </div>
-                        </div>
-                    }
+                    <MudToggleItem Value="@horizon" UserAttributes="@(new Dictionary<string, object?> { ["aria-label"] = $"{horizon} days" })">@horizon<span class="fm-fcpage-long">@("\u00a0days")</span><span class="fm-fcpage-short">d</span></MudToggleItem>
                 }
-            </MudPaper>
+            </MudToggleGroup>
+        </div>
+    </SectionContent>
+
+    @if (_hasError && _timeline is null)
+    {
+        <div class="fm-fcpage-error">
+            <TransactionsState Icon="@Icons.Material.Outlined.CloudOff" Title="Couldn't load the forecast"
+                               Text="Something went wrong fetching your forecast." role="alert" data-testid="forecast-error">
+                <MudButton OnClick="LoadData">Try again</MudButton>
+            </TransactionsState>
+        </div>
+    }
+    else if (_isLoading || _timeline is not null)
+    {
+        @if (_hasError)
+        {
+            <div class="fm-fcpage-stale" role="status" data-testid="forecast-refresh-error">
+                <MudIcon Icon="@Icons.Material.Outlined.WarningAmber" Size="Size.Small" />
+                <span>Couldn't refresh. Showing your last visit.</span>
+                <button type="button" @onclick="LoadData">Retry</button>
+            </div>
         }
+        <ForecastTimelineView Timeline="_timeline" />
     }
 </MudContainer>

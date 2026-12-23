@@ -1,0 +1,436 @@
+/* Sizes that belong to text are in rem, so the page keeps its proportions at every text size. ForecastPlotLayout has the same
+   widths and heights in pixels and decides with them which texts fit on the chart. */
+.fm-fc-page {
+    container: fm-forecast / inline-size;
+    max-width: 1650px;
+    margin-inline: auto;
+}
+
+/* Narrow: the answer, then the balance and the chart, which stay at the top while the payments scroll. */
+.fm-fc {
+    /* The part of the day scale before the forecast: the past above, and the names below it in the wide layout. */
+    --names: 2.75rem;
+    --plot-height: 7rem;
+    --past-fade: 1.5rem;
+    --appbar: calc(var(--mud-appbar-height, 64px) * .75 + var(--fm-safe-top));
+    --balance-height: 4rem;
+    --months-height: 1.875rem;
+    --dock: calc(var(--appbar) + var(--balance-height) + var(--plot-height) + var(--months-height) + 5px);
+    --page: var(--mud-palette-background);
+    --line: var(--mud-palette-lines-default);
+    --income: var(--mud-palette-success);
+    --bad: var(--mud-palette-error);
+    /* Darker than the chart amber elsewhere: this line has 3.5:1 on white. */
+    --stroke: #bd7b00;
+    --strong: #212121;
+    --muted: rgba(0, 0, 0, .6);
+    --mark: rgba(0, 0, 0, .6);
+    --axis: rgba(0, 0, 0, .26);
+    --tip: #424242;
+    /* The accent of TransactionsState. */
+    --fm-tx-accent-tint: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
+    --fm-tx-accent-text: color-mix(in srgb, var(--mud-palette-primary) 43%, var(--mud-palette-text-primary));
+    color: var(--strong);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: normal;
+}
+
+@media (prefers-color-scheme: dark) {
+    .fm-fc {
+        --stroke: #ffab00;
+        --strong: rgba(255, 255, 255, .92);
+        --muted: rgba(255, 255, 255, .62);
+        --mark: rgba(255, 255, 255, .7);
+        --axis: var(--line);
+        --tip: #616161;
+    }
+}
+
+.fm-fc p {
+    margin: 0;
+}
+
+.fm-fc-wide {
+    display: none;
+}
+
+.fm-fc-say {
+    padding: 4px 0 8px;
+    font-size: .9375rem;
+    line-height: 1.375rem;
+    text-wrap: pretty;
+}
+
+.fm-fc-lines {
+    display: grid;
+}
+
+.fm-fc-lines > p {
+    grid-area: 1 / 1;
+}
+
+.fm-fc-lines b {
+    font-weight: 500;
+}
+
+.fm-fc-lines .fm-fc-negative {
+    color: var(--bad);
+    font-weight: 600;
+}
+
+.fm-fc-unseen {
+    visibility: hidden;
+}
+
+.fm-fc-say .fm-fc-scope {
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: .8125rem;
+    line-height: 1.125rem;
+}
+
+.fm-fc-balance {
+    position: sticky;
+    top: var(--appbar);
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--balance-height);
+    background: var(--page);
+}
+
+.fm-fc-now {
+    white-space: nowrap;
+}
+
+.fm-fc-now p {
+    color: var(--muted);
+    font-size: .8125rem;
+    line-height: 1.1875rem;
+}
+
+.fm-fc-now p + p {
+    color: var(--strong);
+    font-size: 1.625rem;
+    font-weight: 500;
+    letter-spacing: -.015em;
+    line-height: 1.9375rem;
+}
+
+.fm-fc-now .fm-fc-negative {
+    color: var(--bad);
+}
+
+.fm-fc-now small {
+    color: var(--muted);
+    font-size: .875rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    /* The line keeps the height of the balance. */
+    line-height: 1;
+}
+
+.fm-fc-back {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--mud-palette-action-default-hover);
+    color: var(--strong);
+    font: inherit;
+    font-size: .875rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.fm-fc-back:hover {
+    background: var(--line);
+}
+
+.fm-fc-back:focus-visible {
+    outline: 2px solid var(--strong);
+    outline-offset: 2px;
+}
+
+.fm-fc-time {
+    position: relative;
+}
+
+.fm-fc-chart {
+    position: sticky;
+    top: calc(var(--appbar) + var(--balance-height));
+    z-index: 2;
+    padding-top: 4px;
+    border-radius: 4px;
+    background: var(--page);
+}
+
+.fm-fc-chart:not(.fm-fc-chart--pointed):has(.fm-fc-slider:focus-visible) {
+    outline: 2px solid var(--strong);
+    outline-offset: 2px;
+}
+
+/* Covers the chart for the focus of a screen reader; the day strips take the pointer. */
+.fm-fc-slider {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.fm-fc-days {
+    position: absolute;
+    top: 0;
+    left: var(--names);
+    width: calc(100% - var(--names));
+    height: 100%;
+    overflow: visible;
+}
+
+.fm-fc-days rect {
+    fill: transparent;
+    cursor: pointer;
+    pointer-events: all;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.fm-fc-months {
+    position: relative;
+    height: var(--months-height);
+    color: var(--muted);
+    font-size: .8125rem;
+    font-weight: 500;
+}
+
+.fm-fc-months span {
+    position: absolute;
+    top: 5px;
+    left: calc(var(--names) + (100% - var(--names)) * var(--f));
+    padding-inline-start: 3px;
+}
+
+.fm-fc-cursor {
+    position: absolute;
+    top: 0;
+    bottom: var(--months-height);
+    left: calc(var(--names) + (100% - var(--names)) * var(--f));
+    width: 1px;
+    background: var(--stroke);
+    pointer-events: none;
+}
+
+/* A low screen has no room for a chart that stays. */
+@media (max-height: 480px) {
+    .fm-fc {
+        --dock: var(--appbar);
+    }
+
+    .fm-fc-balance, .fm-fc-chart {
+        position: static;
+    }
+
+    .fm-fc-chart {
+        position: relative;
+        top: auto;
+    }
+}
+
+.fm-fc-bone {
+    display: block;
+    width: 4rem;
+    height: .8125rem;
+    border-radius: 4px;
+    background: var(--line);
+}
+
+.fm-fc-bone--answer {
+    width: min(27.5rem, 100%);
+    height: .9375rem;
+    margin: .21875rem 0;
+}
+
+.fm-fc-bone--answer.fm-fc-narrow {
+    width: 60%;
+    margin-top: .4375rem;
+}
+
+.fm-fc-bone--day {
+    width: 5.25rem;
+    margin: .1875rem 0;
+}
+
+.fm-fc-bone--balance {
+    width: 10.625rem;
+    height: 1.375rem;
+    margin: .28125rem 0;
+}
+
+/* Keeps the margins of the placeholders inside their line. */
+.fm-fc p:has(> .fm-fc-bone) {
+    display: flow-root;
+}
+
+.fm-fc-loading {
+    position: relative;
+    height: calc(var(--plot-height) + var(--months-height) + 5px);
+}
+
+.fm-fc-loading svg {
+    position: absolute;
+    top: 4px;
+    left: 0;
+    width: 100%;
+    height: var(--plot-height);
+    border-bottom: 1px solid var(--axis);
+}
+
+.fm-fc-loading path {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+    opacity: .4;
+}
+
+/* Hidden until it moves, so reduced motion shows only the still line. */
+.fm-fc-loading .fm-fc-pulse {
+    display: none;
+    border-color: transparent;
+}
+
+.fm-fc-pulse path {
+    stroke: var(--stroke);
+    opacity: 1;
+}
+
+.fm-fc-loading-rows > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 45px;
+    padding-left: 2.25rem;
+    border-top: 1px solid var(--line);
+}
+
+/* Wide: one row per payment under the chart, on the same day scale. The second width counts when the text is enlarged. */
+@container fm-forecast (min-width: 952px) and (min-width: 59.5rem) {
+    .fm-fc {
+        --names: clamp(18.75rem, 26%, 21.25rem);
+        --plot-height: 14.375rem;
+        --past-fade: 5.625rem;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 1.75rem;
+    }
+
+    .fm-fc-wide {
+        display: revert;
+    }
+
+    .fm-fc-narrow, .fm-fc-bone--answer.fm-fc-narrow {
+        display: none;
+    }
+
+    .fm-fc-say {
+        grid-area: 1 / 2;
+        padding: 12px 0 22px;
+        font-size: 1rem;
+    }
+
+    .fm-fc-say .fm-fc-scope {
+        margin-top: 0;
+    }
+
+    .fm-fc-balance {
+        display: contents;
+    }
+
+    .fm-fc-now {
+        grid-area: 1 / 1;
+        min-width: 12.8125rem;
+        padding: 12px 0 22px;
+    }
+
+    .fm-fc-now p + p {
+        font-size: 2.125rem;
+        line-height: 2.6875rem;
+    }
+
+    .fm-fc-now small {
+        font-size: 1rem;
+    }
+
+    .fm-fc-back {
+        grid-area: 1 / 3;
+    }
+
+    .fm-fc-time {
+        grid-area: 2 / 1 / 3 / -1;
+    }
+
+    .fm-fc-chart {
+        position: relative;
+        top: auto;
+        z-index: auto;
+        padding-top: 0;
+        background: none;
+    }
+
+    /* Strong beside the chart, faint through the rows. */
+    .fm-fc-cursor {
+        bottom: 0;
+        background: linear-gradient(var(--stroke) var(--plot-height), color-mix(in srgb, var(--stroke) 45%, transparent) var(--plot-height));
+    }
+
+    .fm-fc-empty {
+        position: absolute;
+        top: 0;
+        right: 0;
+        left: var(--names);
+    }
+
+    .fm-fc-bone--balance {
+        height: 1.875rem;
+        margin: .40625rem 0;
+    }
+
+    .fm-fc-loading {
+        height: calc(var(--plot-height) + 1px + 2.75rem);
+    }
+
+    .fm-fc-loading svg {
+        top: 0;
+    }
+
+    .fm-fc-loading-rows > div {
+        justify-content: flex-start;
+        height: max(28px, 2.125rem);
+        padding-left: 1.75rem;
+    }
+
+    .fm-fc-loading-rows span + span {
+        position: absolute;
+        left: calc(var(--names) - 4.875rem);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-fc-loading .fm-fc-pulse {
+        --pulse: linear-gradient(90deg, transparent, #000, transparent) no-repeat 0 / 24% 100%;
+        display: block;
+        -webkit-mask: var(--pulse);
+        mask: var(--pulse);
+        animation: fm-fc-pulse 1.4s ease-in-out infinite;
+    }
+
+    @keyframes fm-fc-pulse {
+        from { -webkit-mask-position: -32% 0; mask-position: -32% 0; }
+        to { -webkit-mask-position: 132% 0; mask-position: 132% 0; }
+    }
+}
