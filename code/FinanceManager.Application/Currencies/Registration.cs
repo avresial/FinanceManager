@@ -12,6 +12,7 @@ internal static class Registration
     {
         services.AddScoped<ICurrencyExchangeRateProvider, CsvCurrencyExchangeProvider>()
                 .AddScoped<ICurrencyExchangeRateSource, CurrencyExchangeRateProviderSource>()
+                .Decorate<ICurrencyExchangeRateSource, ConfirmedMissCurrencyExchangeRateSource>()
                 .Decorate<ICurrencyExchangeRateSource, StoredCurrencyExchangeRateSource>()
                 .Decorate<ICurrencyExchangeRateSource, CachedCurrencyExchangeRateSource>()
                 .AddScoped<ICurrencyExchangeService, CurrencyExchangeService>()

@@ -37,17 +37,27 @@ internal class InvestmentCapitalSeriesService(
         var endDateOnly = DateOnly.FromDateTime(endDate);
 
         var capitalFlowInputs = await transactionRepository.GetCapitalFlowInputsByUser(userId, endDateOnly, ct);
-        var capitalFlows = capitalFlowInputs
-            .Where(input => listingIds is null || listingIds.Contains(input.AssetListingId))
-            .Select(ToCapitalFlow)
-            .ToList();
+        return await BuildPooledSeriesAsync(
+            capitalFlowInputs.Where(input => listingIds is null || listingIds.Contains(input.AssetListingId)), targetCurrency, start.Date, endDate, levels: null, ct);
+    }
+
+    public Task<IReadOnlyDictionary<DateTime, decimal>> GetIndexedCapitalSeriesAsync(
+        IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> capitalInputs, Currency targetCurrency, DateTime start,
+        DateTime end, IReadOnlyDictionary<DateTime, decimal> levels, CancellationToken ct) =>
+        BuildPooledSeriesAsync(capitalInputs, targetCurrency, start.Date, end.Date, levels, ct);
+
+    private async Task<IReadOnlyDictionary<DateTime, decimal>> BuildPooledSeriesAsync(
+        IEnumerable<IInvestmentTransactionRepository.UserCapitalFlowInput> capitalInputs, Currency targetCurrency, DateTime startDate,
+        DateTime endDate, IReadOnlyDictionary<DateTime, decimal>? levels, CancellationToken ct)
+    {
+        var capitalFlows = capitalInputs.Select(ToCapitalFlow).ToList();
         if (!capitalFlows.Any(flow => flow.Type == InvestmentTransactionType.Buy))
             return new Dictionary<DateTime, decimal>();
 
         var ratesByCurrency = await LoadCapitalRatesAsync(
             capitalFlows.Where(flow => flow.Type == InvestmentTransactionType.Buy).ToList(), targetCurrency, endDate, ct);
 
-        return BuildCapitalSeries(capitalFlows, targetCurrency, ratesByCurrency, start.Date, endDate, skipUnconvertible: true);
+        return BuildCapitalSeries(capitalFlows, targetCurrency, ratesByCurrency, startDate, endDate, skipUnconvertible: true, levels);
     }
 
     public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetListingCapitalSeriesAsync(
@@ -86,7 +96,7 @@ internal class InvestmentCapitalSeriesService(
             var source = new Currency(0, group.Key, group.Key);
             var dates = group.Select(flow => flow.Date).Distinct().ToList();
             // Load the history once and carry rates across non-publishing days.
-            var rates = await CurrencyRateSeries.LoadAsync(currencyExchangeService, source, targetCurrency, dates.Min(), endDate);
+            var rates = await CurrencyRateSeries.LoadAsync(currencyExchangeService, source, targetCurrency, dates.Min(), endDate, ct);
             // When the range has no rate, resolve the purchase dates and the closing date
             // just as point valuation does, once per currency/date, never once per chart day.
             // A buy without its trade-date rate is converted at each day's rate (the as-of fallback).
@@ -110,13 +120,16 @@ internal class InvestmentCapitalSeriesService(
         return ratesByCurrency;
     }
 
+    // With levels, costs are kept in units of the level on their trade date and each day's total is priced at that day's level.
+    // A day without a level is left out.
     private static Dictionary<DateTime, decimal> BuildCapitalSeries(
         IEnumerable<InvestmentCapitalFlow> flows,
         Currency targetCurrency,
         IReadOnlyDictionary<string, IReadOnlyDictionary<DateTime, decimal>> ratesByCurrency,
         DateTime startDate,
         DateTime endDate,
-        bool skipUnconvertible)
+        bool skipUnconvertible,
+        IReadOnlyDictionary<DateTime, decimal>? levels = null)
     {
         Dictionary<long, InvestmentPositionCost> positions = [];
         using var trades = flows.OrderBy(flow => flow.Date).ThenBy(flow => flow.TransactionId).GetEnumerator();
@@ -133,6 +146,7 @@ internal class InvestmentCapitalSeriesService(
                         positions[flow.AssetListingId] = position = new();
                     position.Quantity += flow.Quantity;
                     var cost = (flow.Quantity * flow.UnitPrice + (flow.Fee ?? 0m)) * flow.PriceMultiplier;
+                    if (levels is not null) cost /= levels[flow.Date];
                     if (string.Equals(flow.Currency, targetCurrency.ShortName, StringComparison.OrdinalIgnoreCase))
                         position.CostBasis += cost;
                     else if (ratesByCurrency[flow.Currency].TryGetValue(flow.Date, out var rate))
@@ -156,7 +170,9 @@ internal class InvestmentCapitalSeriesService(
             decimal? total = 0m;
             foreach (var position in positions.Values)
                 total += position.CostAsOf(day, ratesByCurrency) ?? (skipUnconvertible ? position.CostBasis : null);
-            if (total.HasValue) result[day] = total.Value;
+            if (total is not decimal dayCost) continue;
+            if (levels is null || dayCost == 0m) result[day] = dayCost;
+            else if (levels.TryGetValue(day, out var level)) result[day] = dayCost * level;
         }
 
         return result;

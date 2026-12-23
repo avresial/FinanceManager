@@ -1,4 +1,5 @@
 using FinanceManager.Contracts.Portfolio;
+using FinanceManager.Domain.Portfolio.Valuation.Dtos;
 using System.Globalization;
 using System.Net.Http.Json;
 
@@ -33,19 +34,15 @@ public class InvestmentValuationHttpClient(HttpClient httpClient)
     public Task<IReadOnlyDictionary<DateTime, decimal>> GetCapitalSeriesAsync(int currencyId, DateTime start, DateTime end) =>
         ReadSeriesAsync($"api/InvestmentValuation/CapitalSeries/{currencyId}/{Iso(start)}/{Iso(end)}", requireSuccess: true);
 
-    public Task<IReadOnlyDictionary<DateTime, decimal>> GetBenchmarkSeriesAsync(
-        int currencyId,
-        DateTime start,
-        DateTime end,
-        long? listingId,
-        bool requireSuccess = false)
+    /// <summary>A failed request throws, so it is never mistaken for a benchmark that cannot be calculated.</summary>
+    public async Task<InvestmentBenchmarkSeries> GetBenchmarkSeriesAsync(int currencyId, DateTime start, DateTime end, long? listingId)
     {
         var url = $"{httpClient.BaseAddress}api/InvestmentValuation/BenchmarkSeries/"
             + $"{currencyId}/{Iso(start)}/{Iso(end)}";
         if (listingId is long id)
             url += $"?listingId={id}";
 
-        return ReadSeriesAsync(url, requireSuccess);
+        return await httpClient.GetFromJsonAsync<InvestmentBenchmarkSeries>(url) ?? InvestmentBenchmarkSeries.Empty;
     }
 
     private async Task<IReadOnlyDictionary<DateTime, decimal>> ReadSeriesAsync(string url, bool requireSuccess)

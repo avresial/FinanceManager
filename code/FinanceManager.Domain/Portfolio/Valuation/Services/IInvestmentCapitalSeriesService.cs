@@ -36,4 +36,13 @@ public interface IInvestmentCapitalSeriesService
     /// <summary>Same as the overload above, for the given listings only.</summary>
     Task<IReadOnlyDictionary<DateTime, decimal>> GetCapitalSeriesAsync(int userId, Currency targetCurrency, DateTime start, DateTime end,
         IReadOnlySet<long> listingIds, CancellationToken ct);
+
+    /// <summary>
+    /// The pooled capital series of the given inputs, in which every purchase cost has grown with <paramref name="levels"/> since its trade
+    /// date. With an unchanged level it equals the capital series. <paramref name="levels"/> holds a positive level for every purchase date
+    /// and for every day in the range from the first purchase on.
+    /// </summary>
+    Task<IReadOnlyDictionary<DateTime, decimal>> GetIndexedCapitalSeriesAsync(
+        IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> capitalInputs, Currency targetCurrency, DateTime start,
+        DateTime end, IReadOnlyDictionary<DateTime, decimal> levels, CancellationToken ct);
 }

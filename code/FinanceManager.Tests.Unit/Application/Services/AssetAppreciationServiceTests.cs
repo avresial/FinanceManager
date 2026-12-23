@@ -69,7 +69,7 @@ public class AssetAppreciationServiceTests
         var exchange = new Mock<ICurrencyExchangeService>();
         List<(DateTime Date, decimal? Value)> eurToUsd = [(_tradeDate.ToDateTime(TimeOnly.MinValue), 1.2m)];
         exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "EUR"), It.Is<Currency>(c => c.ShortName == "USD"),
-                It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(eurToUsd);
         var service = CreateService(trades, listingRepository, prices, quotes, exchange.Object);
 

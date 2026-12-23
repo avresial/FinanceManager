@@ -13,7 +13,9 @@ flowchart LR
     H --> VAL["Valuation<br/>qty × price (assets slice)"]
     CB --> CAP["Capital series<br/>remaining cost basis"]
     VAL & CAP --> UGL["Unrealized gain/loss<br/>value − remaining cost"]
-    T --> BEN["Benchmark<br/>daily level = chosen listing's price, or monthly inflation<br/>index interpolated between published months and<br/>continued at the last 12 months' average pace<br/>units += (opening market value + signed trade qty<br/>× trade-day price) ÷ level · value = units × level"]
+    T --> LEV["Benchmark level per day, from the first purchase<br/>chosen listing's price, or monthly inflation index<br/>interpolated between published months and continued<br/>at the last 12 months' average pace"]
+    LEV --> BEN["Benchmark<br/>the capital replay in units of the level:<br/>buy: units += cost ÷ level · sell: units −= sold share<br/>value = units × level"]
+    CB --> BEN
     T & BO[("Owner bond entries")] --> LED["PortfolioPeriodLedger<br/>native, typed movements"]
     LED --> MWR["MWR (XIRR)"]
     LED --> ATT["Attribution"]
@@ -63,6 +65,17 @@ stateDiagram-v2
 
 Trade-date FX falls back to the valuation date's rate when the trade-date rate is missing. A first quote changes only the current value, never the cost.
 
+### Benchmark
+
+The benchmark answers "what if the money in the Capital line had gone into X instead", where X is the listing the user chose or, by default, Polish inflation ("Capital + inflation").
+
+- [InvestmentBenchmarkService](../../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentBenchmarkService.cs) supplies the benchmark's level on every purchase date and every shown day. `InvestmentCapitalSeriesService.GetIndexedCapitalSeriesAsync` then runs the same replay as the capital series with each cost divided by the level on its trade date, and prices the remaining units at each day's level. There is one implementation of cost, fees, FX and sales, so with an unchanged level both lines are equal.
+- The replay always starts at the first purchase, and levels are always read up to today. The selected range only decides which days are returned, so a day has the same value in every range. The market value of the holdings plays no part.
+- Only the benchmark listing's stored prices are read over the whole history. Exchange rates for them are read for the shown days and looked up one by one for earlier purchase dates; prices of the owner's holdings are not needed.
+- When the levels do not reach back to the first purchase, or an exchange rate for a purchase date is missing, no value is returned. The response carries the reason (`InvestmentBenchmarkSeries.UnavailableReason`), which both charts show in place of the line. A price history found to be too short is remembered for five minutes: long enough not to download it again for every chart, short enough that a failed download, which looks the same, is soon retried.
+- The exchange rate for a day is the latest one published on that day or in the seven days before it. This also holds for today. A shown day without one is left out of the line; a purchase date without one leaves no line at all. The rule depends on the day alone, so every range gives the same answer.
+- The Transactions chart passes every listing ever traded in the currency, not only those held in the range, so the first purchase does not depend on the range either.
+
 ### Return calculations
 
 | Measure | Inputs | Method | Service |
@@ -76,7 +89,7 @@ Each return service reports `Unavailable` / `InsufficientData` for missing input
 
 The Transactions [Asset appreciation read](../../../code/FinanceManager.Application/MoneyFlow/Assets/AssetAppreciationService.cs) uses the same pooled positions and remaining cost as unrealized gain/loss. It values each group in its listing currency, or the denomination for bonds. Minor quote units use their major currency. A group sums only positions with both a value and a cost basis. The response counts unavailable positions and positions valued at cost. Holdings are valued as of the selected date, and any trade recorded in a different currency still contributes to its listing's pool. The read loads the owner's capital-flow inputs once and shares them across currency groups through the inputs-taking overloads of `IInvestmentCapitalSeriesService` and `IInvestmentValuationService`.
 
-The Transactions [value hero read](../../../code/FinanceManager.Application/Dashboard/TransactionHoldingsValueService.cs) takes its per-currency rows from that read. It adds one chart per visible currency held at any time in the range; a currency sold out by the range end gets an empty row and keeps its chart. Each chart reuses the pooled series, limited to the bonds or listings in that currency so nothing is converted, day by day: `AssetsServiceBond` value and `BondBalanceService.GetDailyCapital` for bonds (not the time-bucketed balance series, which date each bucket at its start), and `IInvestmentValuationService`, `IInvestmentCapitalSeriesService` and `IInvestmentBenchmarkService` for investments. [`HoldingsValueTimeline`](../../../code/FinanceManager.Application/Dashboard/HoldingsValueTimeline.cs) aligns the series by day and carries value and capital across missing days. A day with no capital that the value or benchmark series omit counts as sold out: value 0 and no benchmark. While a position is open, a day the benchmark omits is a benchmark worth nothing, because that series reports every day once it starts. It trims the leading days that have neither value nor capital. Every read stops at the same cutoff as the per-currency rows (now, for a range ending in the future), and the last point is carried to the range end.
+The Transactions [value hero read](../../../code/FinanceManager.Application/Dashboard/TransactionHoldingsValueService.cs) takes its per-currency rows from that read. It adds one chart per visible currency held at any time in the range; a currency sold out by the range end gets an empty row and keeps its chart. Each chart reuses the pooled series, limited to the bonds or listings in that currency so nothing is converted, day by day: `AssetsServiceBond` value and `BondBalanceService.GetDailyCapital` for bonds (not the time-bucketed balance series, which date each bucket at its start), and `IInvestmentValuationService`, `IInvestmentCapitalSeriesService` and `IInvestmentBenchmarkService` for investments. [`HoldingsValueTimeline`](../../../code/FinanceManager.Application/Dashboard/HoldingsValueTimeline.cs) aligns the series by day and carries value and capital across missing days. A day with no capital that the value series omits counts as sold out: value 0. The benchmark reports every day or none, so it is never carried. It trims the leading days that have neither value nor capital. Every read stops at the same cutoff as the per-currency rows (now, for a range ending in the future), and the last point is carried to the range end.
 
 ## Rules that must hold
 
@@ -89,6 +102,7 @@ The Transactions [value hero read](../../../code/FinanceManager.Application/Dash
 | P5 | Return services report a missing price, FX rate or bond definition they detect as `Unavailable`/`InsufficientData`, never as a zero return. Scalar price wrappers and the USD fallback can still mask an FX gap upstream ([8.1](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)) | return result types |
 | P6 | Dividends never change quantities, valuations, returns, cash entries or the paycheck estimate | [DividendPaymentService.cs](../../../code/FinanceManager.Application/Portfolio/Dividends/DividendPaymentService.cs) |
 | P7 | When any listing is held in the window, the valuation series writes the range-end day (even at zero), non-zero days and days valued partly at cost (`IsPriced = false`); a day whose only holding lacks a series price after its first quote can be missing. The Assets chart fills every missing day with zero, so a position sold mid-range drops to zero instead of being carried forward by bucketing | [InvestmentValuationService.cs](../../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentValuationService.cs), [AssetsServiceInvestment.cs](../../../code/FinanceManager.Application/MoneyFlow/Assets/AssetsServiceInvestment.cs) |
+| P8 | A benchmark value depends only on the day, the trades up to it and the benchmark's levels, never on the selected range. Missing levels give no line and a reason, never an estimate from a later first level | [InvestmentBenchmarkService.cs](../../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentBenchmarkService.cs) |
 
 ## Edge cases
 
@@ -97,6 +111,7 @@ The Transactions [value hero read](../../../code/FinanceManager.Application/Dash
 | Holding bought before any quote exists | Valued at remaining cost, marked "Not priced" |
 | Quote exists but today's FX is not yet published | Omitted from Dashboard/Assets totals; Holdings shows qty × last trade price |
 | No series price for a day after the first quote (for example no FX rate) | That position adds nothing to that day's series value |
+| Benchmark listing's prices or the inflation figures start after the first purchase | No benchmark line; the chart says why |
 | Historical FX unknown | A USD fallback amount can enter totals ([R4](../11-risks-and-technical-debt.md)) |
 | Zero-price trade | Quantity change recorded; no principal movement |
 | Bond bought again later | Only the new lot starts at unit value. Earlier lots keep their accrued value, even after maturity ([8.1](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)) |
@@ -117,7 +132,7 @@ The Transactions [value hero read](../../../code/FinanceManager.Application/Dash
 ## Tests that prove it
 
 - Performance: `PortfolioPeriodLedgerTests`, `PortfolioMoneyWeightedReturnServiceTests`, `PortfolioTimeWeightedReturnServiceTests`, `PortfolioReturnAttributionServiceTests`, `PortfolioReturnConsistencyTests`, `XirrCalculatorTests`, `TimeWeightedReturnCalculatorTests`.
-- Valuation: `InvestmentValuationServiceTests`, `InvestmentTransactionValuationServiceTests`, `InvestmentValuationControllerTests`, `InvestmentCapitalSeriesRegressionTests`, `PooledBondValuationTests`, `PooledBondSalesTests`.
+- Valuation: `InvestmentValuationServiceTests`, `InvestmentBenchmarkServiceTests`, `InvestmentTransactionValuationServiceTests`, `InvestmentValuationControllerTests`, `InvestmentCapitalSeriesRegressionTests`, `PooledBondValuationTests`, `PooledBondSalesTests`.
 - Transactions value hero: `TransactionHoldingsValueServiceTests`, `HoldingsValueTimelineTests`, `TransactionHoldingsValueTests`, `TransactionHoldingsValueHeroTests`, `TransactionHoldingsValueChartTests`.
 - Other measures: `FeeDragServiceTests`, `DiversificationServiceTests`, `DividendPaymentServiceTests`, `OwnerDividendsControllerTests`.
 

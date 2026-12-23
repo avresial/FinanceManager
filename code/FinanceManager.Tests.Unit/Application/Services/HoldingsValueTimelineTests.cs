@@ -64,34 +64,20 @@ public class HoldingsValueTimelineTests
     }
 
     [Fact]
-    public void Build_LeavesASoldOutGapEmptyWhereTheValueAndBenchmarkSeriesOmitTheDays()
+    public void Build_LeavesASoldOutGapEmptyWhereTheValueSeriesOmitsTheDays()
     {
-        // Sold everything after day 2 and bought again on day 15. Like the real services, value and benchmark omit days worth
-        // nothing, while capital is daily.
+        // Sold everything after day 2 and bought again on day 15. Like the real services, value omits days worth nothing,
+        // while capital and benchmark are daily.
         var capital = Enumerable.Range(1, 15).ToDictionary(Day, day => day is >= 3 and <= 14 ? 0m : 1_000m);
         var points = HoldingsValueTimeline.Build(
             new Dictionary<DateTime, decimal> { [Day(1)] = 1_000m, [Day(2)] = 1_000m, [Day(15)] = 1_000m },
             capital,
-            new Dictionary<DateTime, decimal> { [Day(1)] = 1_200m, [Day(2)] = 1_200m, [Day(15)] = 1_200m },
+            capital.ToDictionary(day => day.Key, day => day.Value * 1.2m),
             Day(15));
 
         Assert.Equal(15, points.Count);
-        Assert.All(points.Where(p => p.Date >= Day(3) && p.Date <= Day(14)), p => Assert.Equal((0m, 0m, (decimal?)null), (p.Value, p.Capital!.Value, p.Benchmark)));
+        Assert.All(points.Where(p => p.Date >= Day(3) && p.Date <= Day(14)), p => Assert.Equal((0m, 0m, 0m), (p.Value, p.Capital!.Value, p.Benchmark!.Value)));
         Assert.Equal(new HoldingsValuePointDto(Day(15), 1_000m, 1_000m, 1_200m), points[^1]);
-    }
-
-    [Fact]
-    public void Build_DropsTheBenchmarkToZeroOnDaysItOmitsWhileStillHolding()
-    {
-        // Bought 10 at 100, then sold 5 at 200 against a flat benchmark: the withdrawal empties the shadow portfolio, so the
-        // benchmark service omits the later days while the position and its capital stay open.
-        var points = HoldingsValueTimeline.Build(
-            new Dictionary<DateTime, decimal> { [Day(1)] = 1_000m, [Day(2)] = 1_000m, [Day(3)] = 1_000m },
-            new Dictionary<DateTime, decimal> { [Day(1)] = 1_000m, [Day(2)] = 500m, [Day(3)] = 500m },
-            new Dictionary<DateTime, decimal> { [Day(1)] = 1_000m },
-            Day(4));
-
-        Assert.Equal([1_000m, 0m, 0m, 0m], points.Select(p => p.Benchmark));
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Portfolio.HttpClients;
 using FinanceManager.Components.Features.Portfolio.Models;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
+using FinanceManager.Components.Shared.Components.Charts;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using Microsoft.AspNetCore.Components;
@@ -27,24 +28,28 @@ public partial class InvestmentsValueCardContainer
         var currency = await UserSettings.GetCurrencyAsync();
         var benchmark = await UserSettings.GetBenchmarkAsync();
         var benchmarkName = benchmark?.Ticker ?? "Capital + inflation";
-        var key = $"investments-value:v3:{userId}:{currency.Id}:{benchmark?.ListingId.ToString() ?? "inflation"}";
+        var key = $"investments-value:v4:{userId}:{currency.Id}:{benchmark?.ListingId.ToString() ?? "inflation"}";
         return (key, Fetch);
 
         async Task<InvestmentsValueModel> Fetch()
         {
             var value = Valuation.GetValueSeriesAsync(currency.Id, start, end, requireSuccess: true);
-            var benchmarkValues = Valuation.GetBenchmarkSeriesAsync(currency.Id, start, end, benchmark?.ListingId, requireSuccess: true);
+            var benchmarkValues = Valuation.GetBenchmarkSeriesAsync(currency.Id, start, end, benchmark?.ListingId);
             var capital = Valuation.GetCapitalSeriesAsync(currency.Id, start, end);
             var appreciation = AssetsClient.GetInvestmentGainLossAsync(userId, currency, end);
             // The Holdings card's reader: position presence must not depend on whether a price or FX rate exists.
             var holdings = Trades.GetHoldingsAsync(DateOnly.FromDateTime(end));
             await Task.WhenAll(value, benchmarkValues, capital, appreciation, holdings);
             var gain = await appreciation;
+            var shadow = await benchmarkValues;
+            List<TimeSeriesOverlay> overlays = [new("Capital", ChartHelper.EnsureSeriesEndsAt(Ordered(await capital), end), CardChartColors.Capital)];
+            // A line without points would still be named in the legend.
+            if (shadow.Values.Count > 0) overlays.Add(new(benchmarkName, Ordered(shadow.Values), CardChartColors.Benchmark));
             return new InvestmentsValueModel([.. Ordered(await value).SkipWhile(p => p.Value == 0 && gain?.UnpricedInstrumentsCount is not > 0)],
-                [new("Capital", ChartHelper.EnsureSeriesEndsAt(Ordered(await capital), end), CardChartColors.Capital),
-                 new(benchmarkName, Ordered(await benchmarkValues), CardChartColors.Benchmark)],
+                overlays,
                 gain?.CurrentValue ?? 0m, gain?.CostBasis ?? 0m, currency.ShortName, benchmarkName,
-                (await holdings).Count(h => h.Units != 0), gain?.UnpricedInstrumentsCount ?? 0, gain?.ExcludedInstrumentsCount ?? 0);
+                (await holdings).Count(h => h.Units != 0), gain?.UnpricedInstrumentsCount ?? 0, gain?.ExcludedInstrumentsCount ?? 0,
+                shadow.UnavailableReason);
         }
     }
 

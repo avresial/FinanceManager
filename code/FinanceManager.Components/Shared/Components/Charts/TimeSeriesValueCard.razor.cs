@@ -46,6 +46,8 @@ public partial class TimeSeriesValueCard
     [Parameter] public IReadOnlyList<TimeSeriesModel> Data { get; set; } = [];
 
     [Parameter] public IReadOnlyList<TimeSeriesOverlay> Overlays { get; set; } = [];
+    /// <summary>Why an expected overlay is missing, shown under the caption.</summary>
+    [Parameter] public string? OverlayNote { get; set; }
     [Parameter] public decimal? DeltaBaseline { get; set; }
     [Parameter] public string? Description { get; set; }
 

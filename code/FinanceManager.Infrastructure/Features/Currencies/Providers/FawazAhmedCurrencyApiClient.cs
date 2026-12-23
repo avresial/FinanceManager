@@ -16,6 +16,8 @@ internal sealed class FawazAhmedCurrencyApiClient(
     // The npm-backed API has no date-versioned releases before its migration on 2024-03-02.
     private static readonly DateOnly _firstAvailableDate = new(2024, 3, 2);
 
+    public bool RequestsEachDaySeparately => true;
+
     public Task<CurrencyExchangeRateProviderResult> GetExchangeRateAsync(
         Currency fromCurrency,
         Currency toCurrency,

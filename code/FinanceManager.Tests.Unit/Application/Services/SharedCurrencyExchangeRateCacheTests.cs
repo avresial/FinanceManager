@@ -35,6 +35,13 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
 
     public void Dispose() => _cache.Dispose();
 
+    // Asking a provider which days it covers is not a rate request.
+    private void VerifyPublishingCalendarReads()
+    {
+        _provider.Verify(x => x.NeverPublishesOn(It.IsAny<DateTime>()));
+        _provider.VerifyGet(x => x.RequestsEachDaySeparately);
+    }
+
     private CurrencyExchangeService CreateSut()
     {
         ICurrencyExchangeRateSource source = new CurrencyExchangeRateProviderSource([_provider.Object]);
@@ -113,6 +120,7 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
         _repository.Verify(x => x.AddRange("USD", "EUR",
             It.Is<IReadOnlyCollection<(DateTime Date, decimal Rate)>>(rates => rates.Count == 2), default), Times.Once);
         _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(3), start.AddDays(4)), Times.Once);
+        VerifyPublishingCalendarReads();
         _repository.VerifyNoOtherCalls();
         _provider.VerifyNoOtherCalls();
 
@@ -141,6 +149,7 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
             Assert.Equal(i % 2 == 0 ? 0.92m : 0.94m, range[i].Value);
         _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(1), start.AddDays(119)), Times.Once);
         _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(121), start.AddDays(123)), Times.Once);
+        VerifyPublishingCalendarReads();
         _provider.VerifyNoOtherCalls();
         _repository.Verify(x => x.GetRange("USD", "EUR", start.AddDays(1), start.AddDays(123), default), Times.Once);
         _repository.Verify(x => x.AddRange("USD", "EUR",
