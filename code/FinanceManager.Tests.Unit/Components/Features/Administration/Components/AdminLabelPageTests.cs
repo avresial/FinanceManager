@@ -16,6 +16,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Administration.Component
 public class AdminLabelPageTests
 {
     private const string _labelName = "Invented label";
+    private const string _refusal = "Invented reason for the refusal.";
 
     [Fact]
     public async Task Remove_Cancelled_DeletesNothing()
@@ -60,6 +61,19 @@ public class AdminLabelPageTests
         Assert.Contains(_labelName, page.Markup);
     }
 
+    [Fact]
+    public async Task Remove_RefusedByTheServer_ShowsTheReasonAndKeepsLabel()
+    {
+        using var handler = new Handler(HttpStatusCode.Conflict);
+        await using var context = Context(handler);
+        var (page, dialogs) = await OpenRemoveDialog(context);
+
+        await DialogButton(dialogs, "Remove").ClickAsync(new MouseEventArgs());
+
+        page.WaitForAssertion(() => Assert.Equal(_refusal, page.Find(".mud-alert-message").TextContent.Trim()));
+        Assert.Contains(_labelName, page.Markup);
+    }
+
     private static async Task<(IRenderedComponent<AdminLabelPage> Page, IRenderedComponent<MudDialogProvider> Dialogs)> OpenRemoveDialog(BunitContext context)
     {
         var dialogs = context.Render<MudDialogProvider>();
@@ -96,7 +110,10 @@ public class AdminLabelPageTests
             if (request.Method == HttpMethod.Delete)
             {
                 Deletes.Add(request.RequestUri!.PathAndQuery);
-                return Task.FromResult(new HttpResponseMessage(deleteStatus) { Content = JsonContent.Create(true) });
+                return Task.FromResult(new HttpResponseMessage(deleteStatus)
+                {
+                    Content = deleteStatus == HttpStatusCode.Conflict ? new StringContent(_refusal) : JsonContent.Create(true)
+                });
             }
 
             var isCount = request.RequestUri!.AbsolutePath.EndsWith("/get-count", StringComparison.Ordinal);
