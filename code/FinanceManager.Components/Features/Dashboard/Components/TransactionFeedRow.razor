@@ -6,41 +6,36 @@
         <span class="feed-money fm-tabular">@Amount</span>
         <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Class="feed-chevron" Size="Size.Small" />
     </button>
-    <div class="feed-fold" inert="@(!Expanded)">
-        <div>
-            @if (_rendered)
-            {
-                <div class="feed-details">
-                    <div class="feed-figures">
-                        @Figures
-                        <div class="feed-actions">
-                            @if (Edit.HasDelegate)
-                            {
-                                <MudTooltip Text="Edit">
-                                    <button type="button" aria-label="Edit @ActionName" @onclick="Edit">
-                                        <MudIcon Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" />
-                                        <span class="visually-hidden">Edit</span>
-                                    </button>
-                                </MudTooltip>
-                            }
-                            @if (Delete.HasDelegate)
-                            {
-                                <MudTooltip Text="Delete">
-                                    <button type="button" aria-label="Delete @ActionName" @onclick="Delete" class="mud-error-text">
-                                        <MudIcon Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" />
-                                        <span class="visually-hidden">Delete</span>
-                                    </button>
-                                </MudTooltip>
-                            }
-                        </div>
-                    </div>
-                    <button class="feed-more" type="button" aria-expanded="@_more.ToString().ToLowerInvariant()"
-                            @onclick="() => _more = !_more">@(_more ? "Less detail" : "More details")</button>
-                    <div class="feed-extra" hidden="@(!_more)">@Details</div>
+    <Fold Class="feed-fold" Expanded="Expanded">
+        <div class="feed-details">
+            <div class="feed-figures">
+                @Figures
+                <div class="feed-actions">
+                    @if (Edit.HasDelegate)
+                    {
+                        <MudTooltip Text="Edit">
+                            <button type="button" aria-label="Edit @ActionName" @onclick="Edit">
+                                <MudIcon Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" />
+                                <span class="visually-hidden">Edit</span>
+                            </button>
+                        </MudTooltip>
+                    }
+                    @if (Delete.HasDelegate)
+                    {
+                        <MudTooltip Text="Delete">
+                            <button type="button" aria-label="Delete @ActionName" @onclick="Delete" class="mud-error-text">
+                                <MudIcon Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" />
+                                <span class="visually-hidden">Delete</span>
+                            </button>
+                        </MudTooltip>
+                    }
                 </div>
-            }
+            </div>
+            <button class="feed-more" type="button" aria-expanded="@_more.ToString().ToLowerInvariant()"
+                    @onclick="() => _more = !_more">@(_more ? "Less detail" : "More details")</button>
+            <div class="feed-extra" hidden="@(!_more)">@Details</div>
         </div>
-    </div>
+    </Fold>
 </div>
 
 @code {
@@ -57,8 +52,5 @@
     [Parameter] public RenderFragment? Figures { get; set; }
     [Parameter] public RenderFragment? Details { get; set; }
 
-    private bool _rendered;
     private bool _more;
-
-    protected override void OnParametersSet() => _rendered |= Expanded;
 }

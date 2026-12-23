@@ -52,12 +52,13 @@ export function slide(board, focusId) {
 
 function slideFrom(state, before) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const easing = getComputedStyle(state.board).getPropertyValue("--fm-ease").trim() || "ease-out";
     for (const tile of tiles(state.board)) {
         const from = before.get(tile.dataset.cardId);
         const to = tile.getBoundingClientRect();
         if (!from || (from.left === to.left && from.top === to.top)) continue;
         tile.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: "none" }],
-            { duration: slideMs, easing: "ease-out" });
+            { duration: slideMs, easing });
     }
     state.slidingUntil = performance.now() + slideMs;
 }

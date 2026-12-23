@@ -32,6 +32,7 @@ mindmap
     8.7 Conventions
       layer tests
       colour roles
+      shared motion
 ```
 
 This section states concepts shared across feature slices. Detailed implementation guides remain under [concepts](concepts/integrations.md), [operations](operations/deployment.md), and [quality](quality/testing.md); those documents are part of this architecture set rather than competing architecture summaries.
@@ -254,6 +255,26 @@ flowchart LR
 - **Semantic colors (`Success`, `Error`, `Warning`):** gains, losses and alerts only.
 
 Both themes must keep muted text readable; production renders dark, local sandboxes render light.
+
+### Motion
+
+[`motion.css`](../../code/FinanceManager.Components/wwwroot/css/motion.css) holds the one easing (`--fm-ease`) and the durations, all taken from the Transactions page. Use these values instead of writing new ones.
+
+| Value | Use for |
+| --- | --- |
+| `--fm-motion-appear` (220 ms) | New content fading in (`fm-appear`) |
+| `--fm-motion-pop` (240 ms) | A panel opening beside its button |
+| `--fm-motion-glide` (350 ms) | A selection moving to another option |
+| `--fm-motion-open` / `--fm-motion-close` (380 / 300 ms) | A section folding open and shut, a view stepping in (`fm-step-in`) |
+| `--fm-motion-sheet-in` / `--fm-motion-sheet-out` (460 / 280 ms) | A sheet or drawer at a screen edge |
+| `--fm-motion-draw` (650 ms) | A chart line drawing |
+
+- **Animate only** to show what changed, where something came from, or that a tap was registered. Leave everything else alone.
+- **Reduced motion:** movement goes inside `@media (prefers-reduced-motion: no-preference)`; without it the end state shows at once.
+- **No replay:** cards show saved data and then refresh ([UI snapshots](concepts/ui-snapshots.md)), so tie an animation to the user's action, never to a component or card being mounted. Charts built on `TimeSeriesValueCard` draw without animation for this reason.
+- **Expandable sections** use [`Fold`](../../code/FinanceManager.Components/Shared/Components/Fold.razor). It keeps closed content mounted but inert. Its content renders after the surrounding markup, so copy a `for` index into a local first.
+- **View switches** in `.fm-view-toggle` get the gliding highlight from `app.css` without further work.
+- **MudBlazor** menus, dialogs, drawers and expansion panels keep their own animations; do not add a second one. Scoped CSS does not reach popover and dialog content, so style those from a global stylesheet.
 
 ### Historical cash dividends
 

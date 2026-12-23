@@ -11,46 +11,48 @@
         <button type="button" class="fm-subpay-row" aria-expanded="@(IsExpanded ? "true" : "false")" @onclick="OnToggleExpanded">@Content</button>
     }
 
-    @if (IsExpanded)
+    @if (Href is null)
     {
-        <div class="fm-subpay-details">
-            <dl>
-                <div>
-                    <dt>Next expected</dt>
-                    <dd>@(Subscription.IsCancelled ? "—" : DateFormatter.Format(Subscription.NextExpectedChargeDate))</dd>
-                </div>
-                <div>
-                    <dt>Last charge</dt>
-                    <dd>@DateFormatter.Format(Subscription.LastChargeDate)</dd>
-                </div>
-                <div>
-                    <dt>Monthly equivalent</dt>
-                    <dd class="fm-tabular">@MoneyFormatter.Format(Subscription.MonthlyCost, Subscription.Currency)</dd>
-                </div>
-                <div>
-                    <dt>Annual cost</dt>
-                    <dd class="fm-tabular">@MoneyFormatter.Format(Subscription.AnnualCost, Subscription.Currency)</dd>
-                </div>
-                @if (Payment.OriginalAmount is decimal originalAmount)
-                {
+        <Fold Expanded="IsExpanded">
+            <div class="fm-subpay-details">
+                <dl>
                     <div>
-                        <dt>Original amount</dt>
-                        <dd class="fm-tabular">@MoneyFormatter.Format(originalAmount, Subscription.Original?.Currency)</dd>
+                        <dt>Next expected</dt>
+                        <dd>@(Subscription.IsCancelled ? "—" : DateFormatter.Format(Subscription.NextExpectedChargeDate))</dd>
                     </div>
-                }
-            </dl>
-            <div class="d-flex flex-wrap gap-2">
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsUpdating" OnClick="() => OnToggleFlag.InvokeAsync(Subscription)">
-                    @(Subscription.IsFlaggedForReview ? "Remove flag" : "Flag for review")
-                </MudButton>
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsUpdating" OnClick="() => OnToggleMuted.InvokeAsync(Subscription)">
-                    @(Subscription.IsMuted ? "Unmute" : "Mute")
-                </MudButton>
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsUpdating" OnClick="() => OnToggleCancelled.InvokeAsync(Subscription)">
-                    @(Subscription.IsCancelled ? "Mark active" : "Mark cancelled")
-                </MudButton>
+                    <div>
+                        <dt>Last charge</dt>
+                        <dd>@DateFormatter.Format(Subscription.LastChargeDate)</dd>
+                    </div>
+                    <div>
+                        <dt>Monthly equivalent</dt>
+                        <dd class="fm-tabular">@MoneyFormatter.Format(Subscription.MonthlyCost, Subscription.Currency)</dd>
+                    </div>
+                    <div>
+                        <dt>Annual cost</dt>
+                        <dd class="fm-tabular">@MoneyFormatter.Format(Subscription.AnnualCost, Subscription.Currency)</dd>
+                    </div>
+                    @if (Payment.OriginalAmount is decimal originalAmount)
+                    {
+                        <div>
+                            <dt>Original amount</dt>
+                            <dd class="fm-tabular">@MoneyFormatter.Format(originalAmount, Subscription.Original?.Currency)</dd>
+                        </div>
+                    }
+                </dl>
+                <div class="d-flex flex-wrap gap-2">
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsUpdating" OnClick="() => OnToggleFlag.InvokeAsync(Subscription)">
+                        @(Subscription.IsFlaggedForReview ? "Remove flag" : "Flag for review")
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsUpdating" OnClick="() => OnToggleMuted.InvokeAsync(Subscription)">
+                        @(Subscription.IsMuted ? "Unmute" : "Mute")
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsUpdating" OnClick="() => OnToggleCancelled.InvokeAsync(Subscription)">
+                        @(Subscription.IsCancelled ? "Mark active" : "Mark cancelled")
+                    </MudButton>
+                </div>
             </div>
-        </div>
+        </Fold>
     }
 </div>
 

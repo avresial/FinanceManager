@@ -232,8 +232,8 @@ request still runs once on page load; cards fed by it receive the current model 
 every card at once cost several seconds of blocked main thread on slow devices, mostly first-time chart setup.
 
 The 200px margin applies at phone widths too. The cash-flow forecast reserves at least its placeholder
-height while loading so its chart can appear without first collapsing the row. The three dashboard
-time-series cards draw without animation. The dashboard maps card models when it accepts an overview,
+height while loading so its chart can appear without first collapsing the row. Time-series cards draw
+without animation, so a saved card never replays an entrance. The dashboard maps card models when it accepts an overview,
 and the net worth card reuses its prepared series on subsequent renders with the same model.
 
 Full-page screenshots in `scripts/Screenshot.cs` scroll each placeholder into view before capturing.

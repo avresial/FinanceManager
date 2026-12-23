@@ -38,15 +38,22 @@ else
             <p class="fm-subpay-empty">@(_folded.Count > 0 ? "Nothing left to pay this month." : "No payments this month.")</p>
         }
 
-        @foreach (var payment in _showAll ? _open : _open.Take(_collapsedCount))
+        @foreach (var payment in _open.Take(_collapsedCount))
         {
             @Row(payment)
         }
         @if (_open.Count > _collapsedCount)
         {
+            @* Keyed by month: another month starts folded, without the previous one folding away. *@
+            <Fold @key="@(("more", Model.Month))" Expanded="_showAll">
+                @foreach (var payment in _open.Skip(_collapsedCount))
+                {
+                    @Row(payment)
+                }
+            </Fold>
             <button type="button" class="fm-subpay-fold" aria-expanded="@(_showAll ? "true" : "false")" @onclick="() => _showAll = !_showAll">
                 <span>@(_showAll ? "Show fewer" : $"Show all {_open.Count} payments")</span>
-                <MudIcon Icon="@(_showAll ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Size="Size.Small" />
+                <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Class="fm-fold-arrow" Size="Size.Small" />
             </button>
         }
 
@@ -54,16 +61,15 @@ else
         {
             <button type="button" class="fm-subpay-fold" aria-expanded="@(_showCharged ? "true" : "false")" @onclick="() => _showCharged = !_showCharged">
                 <span>@_folded.Count already charged</span>
-                <MudIcon Icon="@(_showCharged ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Size="Size.Small" />
+                <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Class="fm-fold-arrow" Size="Size.Small" />
                 <span class="fm-subpay-fold-total fm-tabular">@Model.FormatTotal(_folded)</span>
             </button>
-            @if (_showCharged)
-            {
+            <Fold @key="@(("charged", Model.Month))" Expanded="_showCharged">
                 @foreach (var payment in _folded)
                 {
                     @Row(payment)
                 }
-            }
+            </Fold>
         }
     </section>
 }

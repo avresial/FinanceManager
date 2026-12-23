@@ -51,6 +51,8 @@ public partial class DiversificationProxyCard
     private int? _userId;
     private DateTime _asOfDate = DateTime.UtcNow;
     private bool _showDetails;
+    // The score slides back in only after the holdings were open, never when the card first shows it.
+    private bool _returned;
     private bool _breakdownLoading;
     private DiversificationBreakdown? _breakdown;
     private readonly RefreshVersionGate _refreshGate = new();
@@ -146,7 +148,11 @@ public partial class DiversificationProxyCard
         }
     }
 
-    private void HideDetails() => _showDetails = false;
+    private void HideDetails()
+    {
+        _showDetails = false;
+        _returned = true;
+    }
 
     private void BuildGauge(int score)
     {

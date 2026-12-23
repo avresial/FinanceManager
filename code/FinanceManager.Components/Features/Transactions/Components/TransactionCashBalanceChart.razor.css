@@ -8,7 +8,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
     .fm-balance-chart ::deep .apexcharts-series {
-        animation: fm-balance-draw 650ms var(--fm-tx-ease, cubic-bezier(.32,.72,0,1));
+        animation: fm-balance-draw var(--fm-motion-draw) var(--fm-ease);
     }
 }
 
