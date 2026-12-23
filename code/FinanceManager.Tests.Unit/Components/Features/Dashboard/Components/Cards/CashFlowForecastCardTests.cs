@@ -148,8 +148,29 @@ public sealed class CashFlowForecastCardTests
             Assert.Contains("+30.00 PLN", cut.Markup);
             Assert.Contains("-40.00 PLN", cut.Markup);
             Assert.Empty(cut.FindAll(".cash-flow-forecast-card__chart"));
+            Assert.Empty(cut.FindAll("[data-testid='skipped-currencies']"));
             Assert.DoesNotContain("Couldn't load forecast", cut.Markup);
         });
+    }
+
+    [Fact]
+    public async Task SkippedCurrencies_AreNamedFromTheSnapshot_AndClearedWhenTheRateReturns()
+    {
+        var cached = Forecast(100m);
+        cached.SkippedCurrencies = ["EUR", "USD"];
+        var snapshots = new Mock<ISnapshotService>();
+        snapshots.Setup(service => service.GetAsync<CashFlowForecastCardSnapshot>(_key)).ReturnsAsync(Snapshot(cached));
+        var handler = new DeferredForecastHandler();
+        await using var context = CreateContext(snapshots, handler);
+
+        var cut = context.Render<CashFlowForecastCard>();
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        cut.WaitForAssertion(() => Assert.Equal(
+            "Skipped EUR, USD · No exchange rate", cut.Find("[data-testid='skipped-currencies']").TextContent));
+
+        handler.Complete(Forecast(100m));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='skipped-currencies']")));
+        Assert.Contains("Next 90 days", cut.Markup);
     }
 
     [Fact]

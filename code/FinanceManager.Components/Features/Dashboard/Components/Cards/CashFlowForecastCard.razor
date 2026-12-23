@@ -6,8 +6,14 @@
 <MudCard Outlined Class="fm-phone-auto-height cash-flow-forecast-card rounded-lg d-flex flex-column" Style="@($"height:{Height};min-height:{Height};")">
     <CardHeader Title="Cash flow forecast"
                 InfoText="Projected cash balances based on recurring income, expenses, and active subscriptions."
-                InfoAriaLabel="About cash flow forecast card"
-                Subtitle="Next 90 days">
+                InfoAriaLabel="About cash flow forecast card">
+        <SubtitleContent>
+            Next 90 days
+            @if (_model?.SkippedCurrencies is { Count: > 0 } skipped)
+            {
+                <div class="fm-tsvc-note fm-tsvc-skipped" data-testid="skipped-currencies">Skipped @string.Join(", ", skipped) · No exchange rate</div>
+            }
+        </SubtitleContent>
         <Actions>
             <MudButton Href="/CashFlowForecast" Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
                        aria-label="See detailed cash flow forecast">

@@ -312,7 +312,7 @@ public class RecurringTransactionCurrencyTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TheForecast_CountsEachCurrencysSeriesAsPln_BeforeAndAfterThePageStoredThem(bool pageVisited)
+    public async Task TheForecast_KeepsEachSeriesInItsCurrency_BeforeAndAfterThePageStoredThem(bool pageVisited)
     {
         AddMonthly("Cloudbox", -10m, _pln);
         AddMonthly("Cloudbox", -10m, _usd);
@@ -325,12 +325,12 @@ public class RecurringTransactionCurrencyTests
 
         Assert.Equal(
             [
-                ("Salary", 900m, 900m, new DateTime(2026, 8, 1)),
-                ("Cloudbox", -10m, -10m, new DateTime(2026, 8, 9)),
-                ("Cloudbox", -10m, -10m, new DateTime(2026, 8, 9)),
-                ("Streambox", -20m, -20m, new DateTime(2026, 8, 12))
+                ("Salary", 900m, 900m, "USD", new DateTime(2026, 8, 1)),
+                ("Cloudbox", -10m, -10m, "PLN", new DateTime(2026, 8, 9)),
+                ("Cloudbox", -10m, -10m, "USD", new DateTime(2026, 8, 9)),
+                ("Streambox", -20m, -20m, "EUR", new DateTime(2026, 8, 12))
             ],
-            flows.Select(x => (x.Name, x.MonthlyAmount, x.OccurrenceAmount, x.NextExpectedDate)));
+            flows.Select(x => (x.Name, x.MonthlyAmount, x.OccurrenceAmount, x.Currency, x.NextExpectedDate)));
         Assert.All(flows, x => Assert.False(x.IsMuted || x.IsCancelled));
         Assert.Equal(stored, _stored);
         Assert.Empty(_rateRequests);
