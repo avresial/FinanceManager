@@ -85,6 +85,8 @@
             await _nameForm.Validate();
             if (_nameForm.IsValid)
             {
+                _errors.Clear();
+                _info.Clear();
                 var result = await FinancialLabelHttpClient.Add(new(_labelData.Name));
                 if (!result)
                 {
@@ -93,7 +95,6 @@
                 }
                 else
                 {
-                    _errors.Clear();
                     _info.Insert(0, "Added new label successfully.");
                 }
             }

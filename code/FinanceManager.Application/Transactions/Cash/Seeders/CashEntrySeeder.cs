@@ -70,7 +70,7 @@ public class CashEntrySeeder(
         if (userId == 0 || await cashTransactionReader.HasAnyEntries(userId, cancellationToken)) return;
 
         var labels = await GetSeedableLabels(cancellationToken);
-        var labelByName = labels.ToDictionary(l => l.Name, StringComparer.OrdinalIgnoreCase);
+        var labelByName = FinancialLabelNames.ByName(labels);
 
         logger.LogTrace("Seeding pooled cash entries.");
         await SeedCash(userId, labelByName, start, end, random, cancellationToken);
@@ -231,6 +231,6 @@ public class CashEntrySeeder(
     {
         var all = await financialLabelsRepository.GetLabels(cancellationToken).ToListAsync(cancellationToken);
         // The NoMatch sentinel is reserved for the AI label setter to mark "no real category fit" — it must never be seeded onto demo data.
-        return all.Where(l => !string.Equals(l.Name, WellKnownFinancialLabels.NoMatch, StringComparison.Ordinal)).ToList();
+        return all.Where(l => !FinancialLabelNames.Comparer.Equals(l.Name, WellKnownFinancialLabels.NoMatch)).ToList();
     }
 }

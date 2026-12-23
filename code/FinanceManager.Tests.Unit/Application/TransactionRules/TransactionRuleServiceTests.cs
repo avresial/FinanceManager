@@ -269,6 +269,18 @@ public sealed class TransactionRuleServiceTests
         Assert.Equal(1, Assert.Single(entry.Labels).Id);
     }
 
+    [Fact]
+    public async Task ApplyToEntry_DuplicateAvailableLabels_UsesTheLowestId()
+    {
+        _labels.Setup(x => x.GetLabels(It.IsAny<CancellationToken>()))
+            .Returns(new[] { new FinancialLabel { Id = 9, Name = "Bills" }, new FinancialLabel { Id = 4, Name = "bills " } }.ToAsyncEnumerable());
+        SetupSingleRule("[{\"type\":\"SetLabels\",\"labels\":[\"Bills\"]}]");
+        var entry = new CashEntry(3, DateTime.UtcNow, -20m) { Description = "Shop" };
+
+        Assert.True(await _service.ApplyToEntryAsync(7, entry, TestContext.Current.CancellationToken));
+        Assert.Equal(4, Assert.Single(entry.Labels).Id);
+    }
+
     private void SetupSingleRule(string actionsJson) =>
         _repository.Setup(x => x.GetByUserId(7, It.IsAny<CancellationToken>()))
             .ReturnsAsync([

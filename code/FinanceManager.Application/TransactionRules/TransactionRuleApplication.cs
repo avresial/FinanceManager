@@ -20,10 +20,8 @@ public sealed class TransactionRuleApplication(
         var result = TransactionRuleEngine.Run(rules, facts);
         if (!result.HasChanges) return false;
 
-        var availableByName = availableLabels
-            .GroupBy(label => label.Name, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-        // Attached labels can differ only by case (Food and FOOD), so each final name claims
+        var availableByName = FinancialLabelNames.ByName(availableLabels);
+        // Attached labels can have the same name (Food and FOOD), so each final name claims
         // an unused attached label, preferring an exact-case match, before falling back to
         // the user's available labels. This keeps both IDs when rules leave labels unchanged.
         var unclaimedAttached = entry.Labels.ToList();
@@ -48,7 +46,7 @@ public sealed class TransactionRuleApplication(
     private static FinancialLabel? ClaimAttached(List<FinancialLabel> unclaimed, string name)
     {
         var label = unclaimed.FirstOrDefault(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal))
-            ?? unclaimed.FirstOrDefault(candidate => string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase));
+            ?? unclaimed.FirstOrDefault(candidate => FinancialLabelNames.Comparer.Equals(candidate.Name, name));
         if (label is not null)
             unclaimed.Remove(label);
         return label;

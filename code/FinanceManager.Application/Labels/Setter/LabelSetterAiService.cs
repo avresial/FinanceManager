@@ -1,3 +1,4 @@
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Shared.Repositories;
@@ -34,7 +35,7 @@ internal sealed class LabelSetterAiService(
         }
 
         var availableLabels = string.Join(", ", allLabels.Select(l => l.Name));
-        var labelNameSet = new HashSet<string>(allLabels.Select(l => l.Name), StringComparer.Ordinal);
+        var labelNameSet = new HashSet<string>(allLabels.Select(l => l.Name), FinancialLabelNames.Comparer);
 
         logger.LogTrace("Retrieving {Count} entries for label assignment.", entryIds.Count);
 

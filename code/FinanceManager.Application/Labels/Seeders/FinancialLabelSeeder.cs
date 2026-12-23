@@ -60,7 +60,7 @@ public class FinancialLabelSeeder(IFinancialLabelsRepository financialLabelsRepo
                 .Select(l => l.Name)
                 .ToListAsync(cancellationToken);
 
-            var existingSet = new HashSet<string>(existing, StringComparer.Ordinal);
+            var existingSet = new HashSet<string>(existing, FinancialLabelNames.Comparer);
 
             // Full seed only for empty DBs; on populated DBs we still backfill the NoMatch sentinel.
             var labelsToAdd = existing.Count == 0

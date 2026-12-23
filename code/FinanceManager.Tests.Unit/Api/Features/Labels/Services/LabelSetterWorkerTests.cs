@@ -54,6 +54,38 @@ public sealed class LabelSetterWorkerTests
     }
 
     [Fact]
+    public async Task Worker_WithDuplicateLabelNames_AssignsTheLowestId()
+    {
+        var ai = new Mock<ILabelSetterAiService>();
+        ai.Setup(service => service.AssignLabels(7, It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<long, string> { [10] = "Food", [11] = "FOOD", [12] = "Rent" });
+        List<(long EntryId, int LabelId)> added = [];
+        var entries = new Mock<ITransactionEntryRepository<CashEntry>>();
+        entries.Setup(repository => repository.AddLabels(7, It.IsAny<IEnumerable<(long, int)>>(), It.IsAny<CancellationToken>()))
+            .Callback((int _, IEnumerable<(long, int)> assignments, CancellationToken _) => added.AddRange(assignments))
+            .ReturnsAsync(3);
+        var tracker = new Mock<ILabelSetterProgressTracker>();
+        var finished = new SemaphoreSlim(0);
+        tracker.Setup(t => t.CompleteJob()).Callback(() => finished.Release());
+        var channel = new LabelSetterChannel(tracker.Object);
+        await using var provider = Services(ai, entries, new Mock<IFinancialAlertService>(),
+        [
+            new FinancialLabel { Id = 5, Name = "Food" },
+            new FinancialLabel { Id = 3, Name = "Food" },
+            new FinancialLabel { Id = 4, Name = "food " },
+            new FinancialLabel { Id = 6, Name = "Rent" }
+        ]);
+        var worker = new LabelSetterBackgroundService(channel, provider.GetRequiredService<IServiceScopeFactory>(), tracker.Object, NullLogger<LabelSetterBackgroundService>.Instance);
+
+        await worker.StartAsync(CancellationToken.None);
+        await channel.QueueEntries(7, [10, 11, 12], TestContext.Current.CancellationToken);
+        Assert.True(await finished.WaitAsync(_timeout, TestContext.Current.CancellationToken));
+        await worker.StopAsync(CancellationToken.None);
+
+        Assert.Equal([(10, 3), (11, 3), (12, 6)], added.OrderBy(x => x.EntryId));
+    }
+
+    [Fact]
     public async Task Worker_AdvancesProgressEvenWhenTheAiReturnsNoAssignments()
     {
         var ai = new Mock<ILabelSetterAiService>();

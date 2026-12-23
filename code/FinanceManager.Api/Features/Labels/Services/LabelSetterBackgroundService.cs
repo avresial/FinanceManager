@@ -1,5 +1,6 @@
 using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Application.Labels.Setter;
+using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Shared.Repositories;
@@ -38,12 +39,12 @@ public sealed class LabelSetterBackgroundService(
                 var financialLabelsRepository = scope.ServiceProvider.GetRequiredService<IFinancialLabelsRepository>();
                 var financialAlertService = scope.ServiceProvider.GetRequiredService<IFinancialAlertService>();
 
-                // Build name → id lookup once
+                // Build name → label lookup once
                 var allLabels = await financialLabelsRepository
                     .GetLabels(stoppingToken)
                     .ToListAsync(stoppingToken);
 
-                var labelsById = allLabels.ToDictionary(l => l.Name, l => l.Id, StringComparer.Ordinal);
+                var labelsByName = FinancialLabelNames.ByName(allLabels);
 
                 progressTracker.StartJob(request.UserId, request.EntryIds.Count);
 
@@ -89,7 +90,7 @@ public sealed class LabelSetterBackgroundService(
                     var validAssignments = new List<(long entryId, int labelId)>();
                     foreach (var (entryId, labelName) in assignments)
                     {
-                        if (!labelsById.TryGetValue(labelName, out var labelId))
+                        if (!labelsByName.TryGetValue(labelName, out var label))
                         {
                             logger.LogTrace(
                                 "Skipping unknown label '{LabelName}' for entry {EntryId} for user {UserId}.",
@@ -99,7 +100,7 @@ public sealed class LabelSetterBackgroundService(
                             continue;
                         }
 
-                        validAssignments.Add((entryId, labelId));
+                        validAssignments.Add((entryId, label.Id));
                     }
 
                     // Persist all labels for this batch at once

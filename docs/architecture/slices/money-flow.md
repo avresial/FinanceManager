@@ -190,13 +190,15 @@ Income and all other series never see the older charges.
 | M6 | Plan levels cap only the entry count (cash, bond and trades) | `UserPlanVerifier` |
 | M7 | Inflow, outflow and net cash flow convert every cash and bond flow at its posting-date rate into the requested currency, so a same-currency purchase funded from cash nets to zero | [MoneyFlowConversion.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs) |
 | M8 | Subscription totals add amounts in the preferred currency only, and an exchange rate alone is never a price change | [SubscriptionMonth.cs](../../../code/FinanceManager.Components/Features/Labels/Models/SubscriptionMonth.cs), [RecurringTransactionResult.cs](../../../code/FinanceManager.Domain/Labels/Entities/RecurringTransactionResult.cs) |
-| M9 | The `Salary` label (any letter case) cannot be renamed or deleted, and a second one cannot be created; the API answers 409 with the reason | [FinancialLabelController.cs](../../../code/FinanceManager.Api/Features/Labels/Controllers/FinancialLabelController.cs), [WellKnownFinancialLabels.cs](../../../code/FinanceManager.Domain/Labels/Entities/WellKnownFinancialLabels.cs) |
+| M9 | The only `Salary` label (any letter case) cannot be renamed or deleted; the API answers 409 with the reason | [FinancialLabelController.cs](../../../code/FinanceManager.Api/Features/Labels/Controllers/FinancialLabelController.cs), [WellKnownFinancialLabels.cs](../../../code/FinanceManager.Domain/Labels/Entities/WellKnownFinancialLabels.cs) |
+| M10 | Two labels cannot get the same name, ignoring letter case and surrounding spaces; the API answers 409 with the reason and stores names trimmed. The database has no unique index | [FinancialLabelNames.cs](../../../code/FinanceManager.Domain/Labels/Entities/FinancialLabelNames.cs), [FinancialLabelController.cs](../../../code/FinanceManager.Api/Features/Labels/Controllers/FinancialLabelController.cs) |
 
 ## Edge cases
 
 | Situation | Behaviour |
 | --- | --- |
 | The `Salary` label is missing from an existing database | Savings and investment rate behave as when no salary was recorded. Adding the label, or renaming another one to `Salary`, restores it |
+| An older database holds labels with the same name | Automatic labelling, transaction rules and the demo data use the one with the lowest id. The duplicates can be renamed or removed |
 | Loan repayments without a recorded disbursement | Cash in that currency can go negative and shows as a liability |
 | Owner holds several cash currencies | Net worth and Closing balance convert each balance at the valuation date, and so does each day of the forecast's history |
 | A currency has no rate in the selected range | Omit and log affected amounts. The overview identifies the currencies separately in `NetWorthSkippedCurrencies`, `ClosingBalanceSkippedCurrencies` and `NetCashFlowSkippedCurrencies`. A held currency may affect the first two without any flow. Standalone series keep their JSON arrays and carry codes in the optional `X-Skipped-Currencies` header. The cards cache these codes with each series and clear the note when rates return. |
