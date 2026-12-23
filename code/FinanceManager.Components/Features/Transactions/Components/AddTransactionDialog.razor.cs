@@ -11,7 +11,9 @@ namespace FinanceManager.Components.Features.Transactions.Components;
 
 public partial class AddTransactionDialog : ComponentBase, IDisposable
 {
-    private AddTransactionKind _kind = AddTransactionKind.Cash;
+    // The kinds chosen since the dialog opened; the last one is shown. The order matters: MudFocusTrap wraps Shift+Tab to the
+    // last field in the DOM without skipping hidden ones, so the shown form must come last.
+    private List<AddTransactionKind> _openedKinds = [AddTransactionKind.Cash];
     private bool _wasVisible;
     private bool _isSaving;
     private CashEntryPrefill? _cashPrefill;
@@ -36,19 +38,18 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
     /// </summary>
     [Parameter] public EventCallback OnSaved { get; set; }
 
+    private AddTransactionKind Kind => _openedKinds[^1];
+
     private string DefaultCurrencyCode => SettingsService.GetCurrency().ShortName;
 
     protected override void OnParametersSet()
     {
         if (Visible && !_wasVisible)
         {
-            if (_openWithPrefill)
-                _openWithPrefill = false;
-            else
-            {
-                _cashPrefill = null;
-                _kind = InitialKind;
-            }
+            // Closing the overlay removed every form; only the kind the dialog opens on is mounted again.
+            _openedKinds = [_openWithPrefill ? AddTransactionKind.Cash : InitialKind];
+            if (!_openWithPrefill) _cashPrefill = null;
+            _openWithPrefill = false;
             _isSaving = false;
         }
         _wasVisible = Visible;
@@ -58,8 +59,16 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
 
     private void OnKindChanged(AddTransactionKind kind)
     {
-        if (!_isSaving) _kind = kind;
+        if (!_isSaving) Show(kind);
     }
+
+    private void Show(AddTransactionKind kind)
+    {
+        _openedKinds.Remove(kind);
+        _openedKinds.Add(kind);
+    }
+
+    private static string FormTestId(AddTransactionKind kind) => $"add-transaction-form-{kind.ToString().ToLowerInvariant()}";
 
     private void OnSavingChanged(bool saving) => _isSaving = saving;
 
@@ -78,21 +87,7 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
     {
         RemoveProceedsPrompt();
         if (InvestmentSaleProceeds.ForSale(trade) is CashEntryPrefill proceeds)
-        {
-            _proceedsPrompt = Snackbar.Add($"Sale added. Record the {proceeds.Amount:N2} {proceeds.CurrencyCode} proceeds as cash?", Severity.Normal, config =>
-            {
-                // Appended: the property already holds MudBlazor's severity classes. Scopes the one-line action style in app.css.
-                config.SnackbarTypeClass += " fm-sale-proceeds-prompt";
-                config.Icon = Icons.Material.Filled.CheckCircle;
-                config.IconColor = Color.Success;
-                config.Action = "Record cash";
-                config.ActionVariant = Variant.Text;
-                config.ActionColor = Color.Inherit;
-                config.ShowCloseIcon = true;
-                config.RequireInteraction = true;
-                config.OnClick = _ => InvokeAsync(() => RecordProceedsAsync(proceeds));
-            });
-        }
+            OfferProceeds(proceeds);
         // The form already said an unpriced instrument was added.
         else if (trade.AutomaticPricesAvailable)
             Snackbar.Add("Transaction added.", Severity.Success);
@@ -100,10 +95,36 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
         return Task.CompletedTask;
     }
 
+    private void OfferProceeds(CashEntryPrefill proceeds)
+    {
+        RemoveProceedsPrompt();
+        _proceedsPrompt = Snackbar.Add($"Sale added. Record the {proceeds.Amount:N2} {proceeds.CurrencyCode} proceeds as cash?", Severity.Normal, config =>
+        {
+            // Appended: the property already holds MudBlazor's severity classes. Scopes the one-line action style in app.css.
+            config.SnackbarTypeClass += " fm-sale-proceeds-prompt";
+            config.Icon = Icons.Material.Filled.CheckCircle;
+            config.IconColor = Color.Success;
+            config.Action = "Record cash";
+            config.ActionVariant = Variant.Text;
+            config.ActionColor = Color.Inherit;
+            config.ShowCloseIcon = true;
+            config.RequireInteraction = true;
+            config.OnClick = _ => InvokeAsync(() => RecordProceedsAsync(proceeds));
+        });
+    }
+
     private async Task RecordProceedsAsync(CashEntryPrefill proceeds)
     {
+        // A form that is saving closes the dialog when it is done, which would take the prefilled form with it.
+        // Accepting dismisses the prompt, so it is offered again.
+        if (Visible && _isSaving)
+        {
+            OfferProceeds(proceeds);
+            return;
+        }
+
         _cashPrefill = proceeds;
-        _kind = AddTransactionKind.Cash;
+        Show(AddTransactionKind.Cash);
         _formVersion++;
         if (Visible)
         {

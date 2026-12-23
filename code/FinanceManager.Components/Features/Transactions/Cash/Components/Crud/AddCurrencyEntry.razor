@@ -50,7 +50,7 @@
                     {
                         @CustomButton
                     }
-                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick=Cancel>Cancel</MudButton>
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick=Cancel Disabled="@_isAdding">Cancel</MudButton>
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick=Add Disabled="@_isAdding">
                         @if (_isAdding)
                         {
