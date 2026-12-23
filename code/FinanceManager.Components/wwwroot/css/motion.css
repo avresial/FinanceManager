@@ -1,0 +1,65 @@
+/* Shared motion: one easing, a few durations, and the folding section, taken from the Transactions page.
+   Global, so scoped component styles and content inside popovers and dialogs can use them too. How and when to use
+   them: docs/architecture/08-crosscutting-concepts.md, "Motion". Set transitions and animations that move something
+   only under prefers-reduced-motion: no-preference. */
+:root {
+    --fm-ease: cubic-bezier(.32,.72,0,1);
+    /* New content fades in. */
+    --fm-motion-appear: 220ms;
+    /* A panel opens beside its button. */
+    --fm-motion-pop: 240ms;
+    /* A selection moves from one option to another. */
+    --fm-motion-glide: 350ms;
+    /* A section folds open and shut. */
+    --fm-motion-open: 380ms;
+    --fm-motion-close: 300ms;
+    /* A sheet or drawer slides in from a screen edge, and out again. */
+    --fm-motion-sheet-in: 460ms;
+    --fm-motion-sheet-out: 280ms;
+    /* A chart line draws. */
+    --fm-motion-draw: 650ms;
+}
+
+/* Fold.razor. Clips only vertically, so a hover surface wider than its text stays whole. */
+.fm-fold {
+    display: grid;
+    grid-template-rows: 0fr;
+}
+
+.fm-fold > div {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: clip;
+}
+
+.fm-fold--open {
+    grid-template-rows: 1fr;
+}
+
+/* The arrow of a button that opens a fold. */
+[aria-expanded="true"] > .fm-fold-arrow {
+    transform: rotate(180deg);
+}
+
+@keyframes fm-appear {
+    from { opacity: 0; }
+}
+
+/* The view a button opened comes from the side its arrow points to. */
+@keyframes fm-step-in {
+    from { opacity: 0; transform: translateX(var(--fm-step-from, 16px)); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-fold {
+        transition: grid-template-rows var(--fm-motion-close) var(--fm-ease);
+    }
+
+    .fm-fold--open {
+        transition-duration: var(--fm-motion-open);
+    }
+
+    .fm-fold-arrow {
+        transition: transform var(--fm-motion-close) var(--fm-ease);
+    }
+}

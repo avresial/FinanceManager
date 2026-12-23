@@ -229,18 +229,18 @@
 
 @media (prefers-reduced-motion: no-preference) {
     .fm-filter-beside[open] {
-        animation: fm-filter-in 240ms var(--fm-tx-ease);
+        animation: fm-filter-in var(--fm-motion-pop) var(--fm-ease);
         transform-origin: top left;
     }
 
     .fm-filter-sheet {
         transform: translateY(100%);
-        transition: transform 280ms var(--fm-tx-ease), display 280ms allow-discrete, overlay 280ms allow-discrete;
+        transition: transform var(--fm-motion-sheet-out) var(--fm-ease), display var(--fm-motion-sheet-out) allow-discrete, overlay var(--fm-motion-sheet-out) allow-discrete;
     }
 
     .fm-filter-sheet[open] {
         transform: none;
-        transition-duration: 460ms;
+        transition-duration: var(--fm-motion-sheet-in);
     }
 
     @starting-style {
@@ -250,7 +250,7 @@
     }
 
     .fm-filter-directions::before {
-        transition: transform 350ms var(--fm-tx-ease);
+        transition: transform var(--fm-motion-glide) var(--fm-ease);
     }
 }
 

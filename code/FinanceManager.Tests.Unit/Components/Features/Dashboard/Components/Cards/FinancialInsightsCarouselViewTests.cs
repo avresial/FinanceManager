@@ -50,6 +50,22 @@ public sealed class FinancialInsightsCarouselViewTests
         Assert.Equal(2, footer.QuerySelectorAll(".ins-arrow").Length);
     }
 
+    [Fact]
+    public async Task Slide_AnimatesOnlyAfterMovingToAnother()
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<FinancialInsightsCarouselView>(parameters => parameters
+            .Add(p => p.Insights, [CreateInsight(1, "cashflow"), CreateInsight(2, "risk")]));
+        Assert.Empty(cut.FindAll(".ins-fade--moved"));
+
+        cut.Find("[aria-label='Next insight']").Click();
+        Assert.Single(cut.FindAll(".ins-fade--moved"));
+
+        // A refresh with new insights starts over without an entrance.
+        cut.Render(parameters => parameters.Add(p => p.Insights, [CreateInsight(3, "cashflow"), CreateInsight(4, "risk")]));
+        Assert.Empty(cut.FindAll(".ins-fade--moved"));
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]

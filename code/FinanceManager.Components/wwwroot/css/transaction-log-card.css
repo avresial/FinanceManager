@@ -128,7 +128,6 @@
     container-type: inline-size;
     --feed-amber: var(--mud-palette-primary);
     --feed-ink: color-mix(in srgb, var(--feed-amber) 55%, var(--mud-palette-text-primary));
-    --feed-ease: cubic-bezier(.32,.72,0,1);
 }
 
 .feed-entry button { color: inherit; font: inherit; cursor: pointer; }
@@ -173,9 +172,7 @@
 .feed-chevron { flex: none; color: var(--mud-palette-text-secondary); }
 .feed-summary[aria-expanded=true] .feed-disc { background: var(--feed-amber); color: var(--mud-palette-primary-text); }
 .feed-summary[aria-expanded=true] .feed-chevron { transform: rotate(180deg); color: var(--feed-ink); }
-.feed-fold { display: grid; grid-template-rows: 0fr; }
-.feed-fold > div { min-height: 0; overflow: hidden; }
-.feed-summary[aria-expanded=true] + .feed-fold { grid-template-rows: 1fr; }
+.feed-fold > div { overflow: hidden; }
 .feed-details { position: relative; padding: 1px 0 6px 42px; font-size: 14px; overflow-wrap: anywhere; }
 .feed-details::before {
     content: "";
@@ -223,17 +220,14 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    @keyframes feed-appear { from { opacity: 0; } to { opacity: 1; } }
-    .feed-entry { animation: feed-appear 220ms var(--feed-ease); }
-    .feed-fold { transition: grid-template-rows 300ms var(--feed-ease); }
-    .feed-summary[aria-expanded=true] + .feed-fold { transition-duration: 380ms; }
-    .feed-chevron { transition: transform 300ms var(--feed-ease); }
-    .feed-disc { transition: background-color 300ms var(--feed-ease), color 300ms var(--feed-ease); }
-    .feed-fold:not([inert]) .feed-trend > svg { animation: feed-appear 500ms ease-out; }
+    .feed-entry { animation: fm-appear var(--fm-motion-appear) var(--fm-ease); }
+    .feed-chevron { transition: transform var(--fm-motion-close) var(--fm-ease); }
+    .feed-disc { transition: background-color var(--fm-motion-close) var(--fm-ease), color var(--fm-motion-close) var(--fm-ease); }
+    .feed-fold:not([inert]) .feed-trend > svg { animation: fm-appear 500ms ease-out; }
     @keyframes feed-trend-pulse { to { stroke-dashoffset: -101; } }
     .feed-trend-pulse { animation: feed-trend-pulse 1.4s ease-in-out infinite; }
     /* A quick answer shows no loading line. */
-    .feed-trend-placeholder { animation: feed-appear 240ms var(--feed-ease) 200ms both; }
+    .feed-trend-placeholder { animation: fm-appear 240ms var(--fm-ease) 200ms both; }
 }
 
 /* The previous selection's content while the new one loads: it keeps the page's height. The delay spares fast loads a flash. */

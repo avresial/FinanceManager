@@ -70,7 +70,7 @@
             }
             else
             {
-                <div class="ins-fade" @key="_currentIndex">
+                <div class="ins-fade @(_hasMoved ? "ins-fade--moved" : null)" @key="_currentIndex">
                     <div class="ins-insight-title">@CurrentInsight!.Title</div>
                     <div class="ins-insight-msg" tabindex="0" role="region" aria-label="Insight message">@CurrentInsight!.Message</div>
                 </div>

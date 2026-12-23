@@ -116,7 +116,6 @@
 
 .diversification-card__seg {
     height: 100%;
-    transition: width 0.45s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .diversification-card__seg + .diversification-card__seg {
@@ -357,6 +356,21 @@
 .diversification-card__emptydetails {
     font-size: 13px;
     color: var(--mud-palette-text-secondary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .diversification-card__seg {
+        transition: width var(--fm-motion-glide) var(--fm-ease);
+    }
+
+    .diversification-card__details,
+    .diversification-card__main--returned {
+        animation: fm-step-in var(--fm-motion-open) var(--fm-ease);
+    }
+
+    .diversification-card__main--returned {
+        --fm-step-from: -16px;
+    }
 }
 
 /* ---- Responsive: row layout once the card itself is wide enough ----

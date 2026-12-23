@@ -51,7 +51,6 @@ public partial class TimeSeriesValueCard
     [Parameter] public decimal? DeltaBaseline { get; set; }
     [Parameter] public string? Description { get; set; }
 
-    [Parameter] public bool AnimateChart { get; set; } = true;
     [Parameter] public bool IsLoading { get; set; }
     [Parameter] public bool HasError { get; set; }
 
@@ -190,8 +189,7 @@ public partial class TimeSeriesValueCard
     {
         _plotted = IsDebt ? [.. Data.Select(point => new TimeSeriesModel(point.DateTime, -point.Value, point.Name))] : Data;
 
-        if (_options is null || _builtForAccent != ChartAccent || _builtForCurrency != CurrencyShortName
-            || _options.Chart.Animations.Enabled != AnimateChart)
+        if (_options is null || _builtForAccent != ChartAccent || _builtForCurrency != CurrencyShortName)
             BuildOptions();
 
         _options!.Colors = [ChartAccent, .. Overlays.Select(o => o.Color)];
@@ -260,7 +258,8 @@ public partial class TimeSeriesValueCard
                 Zoom = new Zoom { Enabled = false },
                 Background = "transparent",
                 FontFamily = "Roboto, sans-serif",
-                Animations = new Animations { Enabled = AnimateChart, Speed = 400 },
+                // The card paints saved data and then refreshes, so an entrance would replay on every visit.
+                Animations = new Animations { Enabled = false },
             },
             Colors = [ChartAccent],
             Stroke = new Stroke { Curve = Curve.Stepline, Width = 2.5, LineCap = LineCap.Round },

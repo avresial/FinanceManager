@@ -91,8 +91,7 @@
                                         @onclick="ToggleOther">
                                     @RowContent(slice)
                                 </button>
-                                @if (_otherExpanded)
-                                {
+                                <Fold Expanded="_otherExpanded">
                                     <div class="fm-distribution-other-members" data-testid="distribution-other-members">
                                         @foreach (var member in slice.Members)
                                         {
@@ -102,7 +101,7 @@
                                             </div>
                                         }
                                     </div>
-                                }
+                                </Fold>
                             }
                             else
                             {
