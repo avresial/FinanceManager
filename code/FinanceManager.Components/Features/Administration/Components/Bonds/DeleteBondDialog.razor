@@ -1,0 +1,23 @@
+<MudDialog>
+    <TitleContent>Delete this bond?</TitleContent>
+    <DialogContent>
+        <p style="overflow-wrap: anywhere"><b>@Name</b></p>
+        <p>This cannot be undone.</p>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog?.Cancel()">Cancel</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" OnClick="Confirm">Delete</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? Dialog { get; set; }
+
+    [Parameter, EditorRequired] public string Name { get; set; } = string.Empty;
+
+    // The second half of a double click on "Delete bond" is not an answer.
+    private void Confirm(MouseEventArgs click)
+    {
+        if (click.Detail <= 1) Dialog?.Close();
+    }
+}

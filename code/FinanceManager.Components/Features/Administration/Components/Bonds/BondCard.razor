@@ -1,0 +1,179 @@
+@using FinanceManager.Components.Features.Administration.Models
+@using FinanceManager.Components.Features.Administration.Services
+@using Microsoft.AspNetCore.Components.Routing
+
+@* Here and not on the page, because only the card is drawn again while somebody types. *@
+<NavigationLock ConfirmExternalNavigation="IsDirty || IsBusy" />
+<div class="fm-bond @(IsUncertain ? "fm-bond--uncertain" : null)" @onkeydown="OnKeyDownAsync">
+    <div class="fm-bond-scroll" data-scroll>
+        <header>
+            <h2 tabindex="-1" data-spot="title">@(_bond?.Name ?? "Add bond")</h2>
+            @if (_bond is not null)
+            {
+                <p>@_bond.Issuer</p>
+            }
+        </header>
+        @if (_view is BondCardView.Add or BondCardView.Details)
+        {
+            <fieldset disabled="@IsLocked">
+                <div class="fm-bond-fields">
+                    <BondField Spot="name" Label="Bond name" MaxLength="200" Value="@_draft.Name" ValueChanged="@(text => Type("name", () => _draft.Name = text))"
+                               Error="@Error("name")" OnEnter="SaveDetailsAsync" />
+                    <BondField Spot="issuer" Label="Issuer" MaxLength="200" List="bond-issuers" Value="@_draft.Issuer" ValueChanged="@(text => Type("issuer", () => _draft.Issuer = text))"
+                               Error="@Error("issuer")" OnEnter="SaveDetailsAsync" />
+                    <datalist id="bond-issuers">
+                        @foreach (var issuer in Issuers)
+                        {
+                            <option value="@issuer"></option>
+                        }
+                    </datalist>
+                    @if (_view == BondCardView.Add)
+                    {
+                        <BondField Spot="start" Label="Emission starts" Type="date" Value="@_draft.Start" ValueChanged="ChangeStart" Error="@Error("start")" />
+                        <BondField Spot="end" Label="Emission ends" Type="date" Value="@_draft.End" ValueChanged="@(text => Type("end", () => _draft.End = text))" Error="@Error("end")" />
+                    }
+                    <BondField Spot="value" Label="@(_bond is null ? "Unit value" : $"Unit value · {_bond.Currency.ShortName}")" InputMode="decimal" Value="@_draft.UnitValue"
+                               ValueChanged="@(text => Type("value", () => _draft.UnitValue = text))" Error="@Error("value")" OnEnter="SaveDetailsAsync" />
+                    @if (_view == BondCardView.Add)
+                    {
+                        <label class="fm-bond-field">
+                            Currency
+                            <select data-spot="currency" value="@_draft.Currency" @onchange="@(args => Type("currency", () => _draft.Currency = args.Value?.ToString() ?? string.Empty))">
+                                @foreach (var currency in _currencies)
+                                {
+                                    <option value="@currency.ShortName">@currency.ShortName</option>
+                                }
+                            </select>
+                            @if (Error("currency") is string problem)
+                            {
+                                <span class="fm-bond-error">@problem</span>
+                            }
+                        </label>
+                    }
+                </div>
+            </fieldset>
+        }
+
+        @if (_bond is null)
+        {
+            <fieldset disabled="@IsLocked">
+                <div class="fm-bond-heading"><h3>Annual rates</h3></div>
+                <div class="fm-bond-rate @(_draft.Rates.Count > 1 ? "fm-bond-rate--removable" : null) fm-bond-rate-head" aria-hidden="true"><span>Last day</span><span>Annual %</span></div>
+                @foreach (var (index, rate) in _draft.Rates.Index())
+                {
+                    <BondRateFields @key="rate.Key" Rate="rate" Place="index + 1" LastDayError="@Error(rate.LastDaySpot)" PercentError="@Error(rate.PercentSpot)"
+                                    OnChanged="ClearError" OnEnter="AddDraftRate"
+                                    OnRemove="@(_draft.Rates.Count > 1 ? EventCallback.Factory.Create(this, () => RemoveDraftRate(rate)) : default)" />
+                }
+                <button type="button" class="fm-bond-more" @onclick="AddDraftRate"><MudIcon Icon="@Icons.Material.Filled.Add" />Add rate</button>
+            </fieldset>
+        }
+        else
+        {
+            <fieldset disabled="@IsLocked">
+                @if (_view == BondCardView.Details)
+                {
+                    @if (AdminBondRates.ParseNumber(_draft.UnitValue) is > 0 and decimal unitValue && unitValue != _bond.UnitValue)
+                    {
+                        @PastValues
+                    }
+                }
+                else
+                {
+                    <div class="fm-bond-fact"><span>Unit value</span><b>@MoneyFormatter.FormatPrecise(_bond.UnitValue, _bond.Currency.ShortName)</b></div>
+                }
+                <div class="fm-bond-fact"><span>Emission</span><b>@DateFormatter.Format(_bond.StartEmissionDate) – @DateFormatter.Format(_bond.EndEmissionDate)</b></div>
+                @if (_view == BondCardView.Read)
+                {
+                    <button type="button" class="fm-bond-edit" data-spot="details" @onclick="() => LeaveInputAsync(EditDetails)">Edit details</button>
+                }
+                <div class="fm-bond-heading">
+                    <h3>Annual rates</h3>
+                    @if (_view == BondCardView.Read)
+                    {
+                        <button type="button" data-spot="add-rate" @onclick="() => EditRate(null)"><MudIcon Icon="@Icons.Material.Filled.Add" />Add rate</button>
+                    }
+                </div>
+                @foreach (var period in _periods)
+                {
+                    if (_view == BondCardView.Rate && period.Rate.Id == _rateId)
+                    {
+                        @RateEditor
+                    }
+                    else
+                    {
+                        <button type="button" class="fm-bond-period" @key="period.Rate.Id" data-spot="rate-@period.Rate.Id" @onclick="() => LeaveInputAsync(() => EditRate(period.Rate))">
+                            <span>
+                                <span class="visually-hidden">Edit rate, </span>@Describe(period)
+                                @if (period == _today)
+                                {
+                                    <span class="fm-bond-today">Today</span>
+                                }
+                                else if (!period.IsUsed)
+                                {
+                                    <span class="fm-bond-unused">Not used</span>
+                                }
+                            </span>
+                            <b>@AdminBondRates.FormatRate(period.Rate.Rate)</b>
+                        </button>
+                    }
+                }
+                @if (_view == BondCardView.Rate && _rateId is null)
+                {
+                    @RateEditor
+                }
+            </fieldset>
+        }
+        @if (LastDayWithInterest is DateOnly last)
+        {
+            <p class="fm-bond-note">No interest after @DateFormatter.Format(last).</p>
+        }
+        @if (_view == BondCardView.Read)
+        {
+            <button type="button" class="fm-bond-delete" data-spot="delete" disabled="@IsLocked" @onclick="DeleteAsync">Delete bond</button>
+        }
+    </div>
+    <div class="fm-bond-message @(_message is null ? null : "fm-bond-message--shown")" role="status">
+        @if (_message is not null)
+        {
+            <span class="@(_message.IsProblem ? "fm-bond-error" : null)">@_message.Text</span>
+            @if (_message.Action is not null)
+            {
+                <button type="button" @onclick="_message.Action">@_message.ActionName</button>
+            }
+            @if (_message.EditAgain is not null)
+            {
+                <button type="button" @onclick="_message.EditAgain">Edit again</button>
+            }
+        }
+    </div>
+    @if (_view is BondCardView.Add or BondCardView.Details)
+    {
+        <footer>
+            <button type="button" disabled="@IsLocked" @onclick="CancelAsync">Cancel</button>
+            <button type="button" class="fm-bond-save" disabled="@IsLocked" @onclick="() => SaveAsync()">@(_view == BondCardView.Add ? "Create bond" : "Save")</button>
+        </footer>
+    }
+</div>
+
+@code {
+    private static readonly RenderFragment PastValues = @<p class="fm-bond-note">Also changes past values for everyone who holds it.</p>;
+
+    private RenderFragment RateEditor => @<div class="fm-bond-editor" @key="@("editor")" data-reveal>
+        <div class="fm-bond-rate fm-bond-rate-head" aria-hidden="true"><span>Last day</span><span>Annual %</span></div>
+        <BondRateFields @key="_draft.Rates[0].Key" Rate="_draft.Rates[0]" LastDayError="@Error(_draft.Rates[0].LastDaySpot)" PercentError="@Error(_draft.Rates[0].PercentSpot)"
+                        OnChanged="ClearError" OnEnter="() => SaveAsync(opensNext: _rateId is null)" />
+        @if (AffectsPastValues)
+        {
+            @PastValues
+        }
+        <div class="fm-bond-actions">
+            @if (_rateId is not null && _bond!.CalculationMethods.Count > 1)
+            {
+                <button type="button" class="fm-bond-remove" @onclick="RemoveRateAsync">Remove</button>
+            }
+            <button type="button" @onclick="CancelAsync">Cancel</button>
+            <button type="button" class="fm-bond-save" @onclick="() => SaveAsync()">Save</button>
+        </div>
+    </div>;
+}

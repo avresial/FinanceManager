@@ -1,11 +1,12 @@
-using FinanceManager.Domain.Identity.Repositories;
-using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Transactions.Bonds.Commands;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Exceptions;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Bonds.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 
 namespace FinanceManager.Api.Features.Transactions.Bonds.Controllers;
 
@@ -14,8 +15,6 @@ namespace FinanceManager.Api.Features.Transactions.Bonds.Controllers;
 [Tags("Bond Details")]
 public class BondDetailsController(IBondDetailsRepository bondDetailsRepository, IBondService bondService) : ControllerBase
 {
-    private const string _unsupportedDateOperator = "Unsupported calculation method date operator.";
-
     [HttpGet("{id:int}")]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(BondDetails))]
@@ -52,8 +51,10 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Add([FromBody] BondDetails bond, CancellationToken cancellationToken)
     {
-        if (bond.CalculationMethods.Any(method => !Enum.IsDefined(method.DateOperator)))
-            return BadRequest(_unsupportedDateOperator);
+        if (bond.CalculationMethods.Count == 0) return BadRequest("A bond needs at least one rate.");
+        if (bond.CalculationMethods.Select(FindProblem).FirstOrDefault(problem => problem is not null) is string problem) return BadRequest(problem);
+        if (bond.CalculationMethods.DistinctBy(method => method.GetLastDay()).Count() != bond.CalculationMethods.Count)
+            return BadRequest("Two rates cannot end on the same day.");
 
         var id = await bondDetailsRepository.AddAsync(bond, cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id }, bond);
@@ -61,61 +62,74 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
 
     [HttpPut]
     [Authorize(Roles = "Admin")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(BondDetails))]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Update([FromBody] UpdateBondDetails updateBondDetails, CancellationToken cancellationToken)
-    {
-        var bond = await bondDetailsRepository.GetByIdAsync(updateBondDetails.Id, cancellationToken);
-        if (bond is null)
-            return NotFound();
-
-        bond.Name = updateBondDetails.NameToUpdate;
-        bond.Issuer = updateBondDetails.IssuerToUpdate;
-        bond.UnitValue = updateBondDetails.UnitValueToUpdate;
-
-        if (!await bondDetailsRepository.UpdateAsync(bond, cancellationToken))
-            return NotFound();
-
-        return NoContent();
-    }
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public Task<IActionResult> Update([FromBody] UpdateBondDetails updateBondDetails, [FromQuery, Required] string version, CancellationToken cancellationToken) =>
+        ChangeBond(null, () => bondService.UpdateDetailsAsync(updateBondDetails, version, cancellationToken));
 
     [HttpDelete("{id:int}")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Delete(int id, [FromQuery, Required] string version, CancellationToken cancellationToken)
     {
-        if (!await bondDetailsRepository.DeleteAsync(id, cancellationToken))
-            return NotFound();
-
-        return NoContent();
+        try
+        {
+            return await bondService.DeleteAsync(id, version, cancellationToken) ? NoContent() : NotFound();
+        }
+        catch (BondChangeRefusedException ex)
+        {
+            return Conflict(ex.Message);
+        }
     }
 
     [HttpPost("{bondDetailsId:int}/calculation-methods")]
     [Authorize(Roles = "Admin")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(BondDetails))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> AddCalculationMethod(int bondDetailsId, [FromBody] BondCalculationMethod calculationMethod, CancellationToken cancellationToken)
-    {
-        if (!Enum.IsDefined(calculationMethod.DateOperator))
-            return BadRequest(_unsupportedDateOperator);
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public Task<IActionResult> AddCalculationMethod(int bondDetailsId, [FromBody] BondCalculationMethod calculationMethod, [FromQuery, Required] string version, CancellationToken cancellationToken) =>
+        ChangeBond(FindProblem(calculationMethod), () => bondService.AddCalculationMethodAsync(bondDetailsId, version, calculationMethod, cancellationToken));
 
-        if (!await bondService.AddCalculationMethodAsync(bondDetailsId, calculationMethod, cancellationToken))
-            return NotFound();
-
-        return NoContent();
-    }
+    [HttpPut("{bondDetailsId:int}/calculation-methods/{calculationMethodId:int}")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(BondDetails))]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public Task<IActionResult> UpdateCalculationMethod(int bondDetailsId, int calculationMethodId, [FromBody] BondCalculationMethod calculationMethod, [FromQuery, Required] string version, CancellationToken cancellationToken) =>
+        ChangeBond(FindProblem(calculationMethod), () => bondService.UpdateCalculationMethodAsync(bondDetailsId, version, calculationMethodId, calculationMethod, cancellationToken));
 
     [HttpDelete("{bondDetailsId:int}/calculation-methods/{calculationMethodId:int}")]
     [Authorize(Roles = "Admin")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(BondDetails))]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> RemoveCalculationMethod(int bondDetailsId, int calculationMethodId, CancellationToken cancellationToken)
-    {
-        if (!await bondService.RemoveCalculationMethodAsync(bondDetailsId, calculationMethodId, cancellationToken))
-            return NotFound();
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public Task<IActionResult> RemoveCalculationMethod(int bondDetailsId, int calculationMethodId, [FromQuery, Required] string version, CancellationToken cancellationToken) =>
+        ChangeBond(null, () => bondService.RemoveCalculationMethodAsync(bondDetailsId, version, calculationMethodId, cancellationToken));
 
-        return NoContent();
+    // Every change names the version of the bond it is based on. The answer is the bond as it is stored, so the page never has to guess what it is now.
+    private async Task<IActionResult> ChangeBond(string? problem, Func<Task<BondDetails?>> change)
+    {
+        if (problem is not null) return BadRequest(problem);
+
+        try
+        {
+            return await change() is BondDetails bond ? Ok(bond) : NotFound();
+        }
+        catch (BondChangeRefusedException ex)
+        {
+            return Conflict(ex.Message);
+        }
+    }
+
+    private static string? FindProblem(BondCalculationMethod method)
+    {
+        if (!Enum.IsDefined(method.DateOperator)) return "Unsupported calculation method date operator.";
+        return DateOnly.TryParseExact(method.DateValue, BondCalculationMethod.DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+            ? null : $"The last day of a rate must be written as {BondCalculationMethod.DateFormat}.";
     }
 }
