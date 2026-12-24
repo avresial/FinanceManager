@@ -146,6 +146,8 @@ internal sealed class AiConfigurationService(
         }
     }
 
+    // What applies to a provider nobody has saved yet. It is off, because only saved providers are asked for an answer
+    // (see FallbackChatClient); turning it on saves it.
     private AiProviderConfiguration BuildDefault(string providerName) => providerName switch
     {
         "OpenRouter" => new AiProviderConfiguration
@@ -154,6 +156,7 @@ internal sealed class AiConfigurationService(
             BaseUrl = openRouterDefaults.Value.BaseUrl,
             ApiKey = openRouterDefaults.Value.ApiKey,
             RequestTimeoutSeconds = openRouterDefaults.Value.RequestTimeoutSeconds,
+            IsEnabled = false,
         },
         "LmStudio" => new AiProviderConfiguration
         {
@@ -161,12 +164,14 @@ internal sealed class AiConfigurationService(
             BaseUrl = lmStudioDefaults.Value.BaseUrl,
             ApiKey = lmStudioDefaults.Value.ApiKey,
             RequestTimeoutSeconds = lmStudioDefaults.Value.RequestTimeoutSeconds,
+            IsEnabled = false,
         },
         "Ollama" => new AiProviderConfiguration
         {
             ProviderName = "Ollama",
             BaseUrl = ollamaDefaults.Value.BaseUrl,
             RequestTimeoutSeconds = 180,
+            IsEnabled = false,
         },
         "GitHub" => new AiProviderConfiguration
         {
@@ -174,7 +179,8 @@ internal sealed class AiConfigurationService(
             BaseUrl = gitHubModelsDefaults.Value.BaseUrl,
             ApiKey = gitHubModelsDefaults.Value.ApiKey,
             RequestTimeoutSeconds = gitHubModelsDefaults.Value.RequestTimeoutSeconds,
+            IsEnabled = false,
         },
-        _ => new AiProviderConfiguration { ProviderName = providerName },
+        _ => new AiProviderConfiguration { ProviderName = providerName, IsEnabled = false },
     };
 }

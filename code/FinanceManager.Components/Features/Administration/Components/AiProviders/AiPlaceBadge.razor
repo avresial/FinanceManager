@@ -1,0 +1,30 @@
+@* The place of a model as a round number; "–" for a model that is skipped. *@
+<span class="fm-place @(Small ? "fm-place--small" : null) @(Number switch { 1 => "fm-place--first", null => "fm-place--none", _ => null })" data-arrange-number>
+    <span @key="Number" class="@(_changed ? "fm-place-changed" : null)" aria-hidden="@(Number is null ? "true" : null)">
+        @if (Number is int number)
+        {
+            <span class="visually-hidden">Place </span>@number
+        }
+        else
+        {
+            @("–")
+        }
+    </span>
+</span>
+
+@code {
+    [Parameter, EditorRequired] public int? Number { get; set; }
+    [Parameter] public bool Small { get; set; }
+
+    private bool _initialized;
+    private bool _changed;
+    private int? _shown;
+
+    // A new number fades in, but only when it changed on the page, not when the page opens.
+    protected override void OnParametersSet()
+    {
+        _changed |= _initialized && Number != _shown;
+        _shown = Number;
+        _initialized = true;
+    }
+}

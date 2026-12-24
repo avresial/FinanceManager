@@ -1,0 +1,63 @@
+@using FinanceManager.Components.Features.Administration.Models
+
+<li class="fm-order-row @(IsNew ? "fm-order-row--new" : null)" data-card-id="@Key.Id" data-flip="@($"order:{Key.Id}")">
+    <div class="fm-order-line">
+        <AiPlaceBadge Number="Board.NumberOf(Key)" />
+        <span class="fm-order-text">
+            <span class="fm-order-name @(IsSkipped ? "fm-order-dim" : null)">@Key.Model</span>
+            <span class="fm-order-provider @(IsSkipped ? "fm-order-warning" : null)">
+                @if (Provider is null)
+                {
+                    <text>Skipped: @Key.Provider is not available</text>
+                }
+                else if (!Provider.IsEnabled)
+                {
+                    <text>Skipped: @Provider.DisplayName is off</text>
+                }
+                else if (IsSkipped)
+                {
+                    <text>Skipped: model is off. </text>
+                    <button type="button" class="fm-order-link" aria-label="@($"Turn on {Key.Model}")" @onclick="() => PressAsync(AiPressKind.TurnModelOn)">Turn on</button>
+                }
+                else if (Provider.LacksApiKey)
+                {
+                    <button type="button" class="fm-order-link fm-order-warning" data-focus="@($"no-key:{Key.Id}")"
+                            aria-label="@($"{Provider.DisplayName} · No key saved. Open its settings")"
+                            @onclick="() => PressAsync(AiPressKind.OpenApiKey)">@Provider.DisplayName · No key saved</button>
+                }
+                else
+                {
+                    @Provider.DisplayName
+                }
+                @if (IsOnly)
+                {
+                    <text>. The only model, so it can't be removed</text>
+                }
+            </span>
+        </span>
+        <span class="fm-order-tools">
+            <AiIconButton Icon="@Icons.Material.Filled.ArrowUpward" Label="@($"Move {Key.Model} up")" Tip="Move up" Disabled="Place == 0"
+                          FocusId="@($"up:{Key.Id}")" OnPress="() => PressAsync(AiPressKind.MoveUp)" />
+            <AiIconButton Icon="@Icons.Material.Filled.ArrowDownward" Label="@($"Move {Key.Model} down")" Tip="Move down" Disabled="Place == Board.Shown.Count - 1"
+                          FocusId="@($"down:{Key.Id}")" OnPress="() => PressAsync(AiPressKind.MoveDown)" />
+            <AiIconButton Icon="@Icons.Material.Filled.Close" Label="@($"Remove {Key.Model} from the order")" Tip="Remove" Disabled="IsOnly"
+                          FocusId="@($"remove:{Key.Id}")" OnPress="() => PressAsync(AiPressKind.RemoveFromOrder)" />
+            <AiIconButton Icon="@Icons.Material.Filled.DragIndicator" Label="@($"Drag {Key.Model}, or use the arrow keys")" Tip="Drag"
+                          IsGrip FocusId="@($"grip:{Key.Id}")" />
+        </span>
+    </div>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public AiProvidersBoard Board { get; set; } = default!;
+    [Parameter, EditorRequired] public AiModelKey Key { get; set; } = default!;
+    [Parameter] public bool IsNew { get; set; }
+    [Parameter] public EventCallback<AiPress> OnPress { get; set; }
+
+    private AiProviderEntry? Provider => Board.ProviderOf(Key);
+    private int Place => Board.PlaceOf(Key);
+    private bool IsOnly => Board.IsOnlyModelInOrder(Key);
+    private bool IsSkipped => Board.IsSkipped(Key);
+
+    private Task PressAsync(AiPressKind kind) => OnPress.InvokeAsync(new(kind, Key.Provider, Key));
+}
