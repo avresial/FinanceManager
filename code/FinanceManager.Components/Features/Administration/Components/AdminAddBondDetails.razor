@@ -7,13 +7,10 @@
 @layout AdminLayout
 
 <PageTitle>Add bond - Admin</PageTitle>
+<PageHeader Title="Add bond" BackHref="Admin/Bonds" BackLabel="Back to bonds" />
 
 <MudForm @ref="_form" @bind-IsValid="_isValid">
     <MudGrid Spacing="4">
-        <MudItem xs="12">
-            <MudText Typo="Typo.h4">Add bond @_name</MudText>
-        </MudItem>
-
         <MudItem xs="12" sm="6">
             <MudTextField Variant="Variant.Outlined" T="string" Label="Name" @bind-Value="_name" Required="true"
                           RequiredError="Name is required" />

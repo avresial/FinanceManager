@@ -112,15 +112,45 @@ public class MainLayoutTests
         Assert.False(IsOpen(cut));
     }
 
+    [Theory]
+    [InlineData("Admin/Users", true, "nav-admin-users")]
+    [InlineData("admin/users?user=3", true, "nav-admin-users")]
+    [InlineData("Admin/Users", false, "nav-transactions")]
+    [InlineData("Transactions", true, "nav-transactions")]
+    public async Task ShowsTheAdminLinks_OnlyToAdministratorsOnAdminPages(string path, bool isAdmin, string expected)
+    {
+        await using var context = CreateContext(Breakpoint.Lg, isAdmin);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo(path);
+
+        var cut = context.Render<MainLayout>();
+
+        Assert.Single(cut.FindAll($"[data-testid='{expected}']"));
+        Assert.Equal(expected.StartsWith("nav-admin"), cut.FindAll("[data-testid^='nav-admin-']").Count > 0);
+    }
+
+    [Fact]
+    public async Task CollapsedMenu_StaysCollapsedBetweenTheAreas()
+    {
+        await using var context = CreateContext(Breakpoint.Lg, isAdmin: true);
+        var cut = context.Render<MainLayout>();
+        cut.Find(_toggle).Click();
+
+        await cut.InvokeAsync(() => context.Services.GetRequiredService<NavigationManager>().NavigateTo("Admin/Dashboard"));
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='nav-admin-dashboard']")));
+        Assert.False(IsOpen(cut));
+    }
+
     private static MudDrawer Drawer(IRenderedComponent<MainLayout> cut) => cut.FindComponent<MudDrawer>().Instance;
 
     private static bool IsOpen(IRenderedComponent<MainLayout> cut) => Drawer(cut).GetState(x => x.Open);
 
-    private BunitContext CreateContext(Breakpoint breakpoint)
+    private BunitContext CreateContext(Breakpoint breakpoint, bool isAdmin = false)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        context.AddAuthorization().SetAuthorized("guest");
+        var authorization = context.AddAuthorization().SetAuthorized("guest");
+        if (isAdmin) authorization.SetRoles("Admin");
         context.Services.AddMudServices();
         context.Services.AddSingleton(Mock.Of<ILoginService>());
         context.Services.AddSingleton(Mock.Of<IUserService>());

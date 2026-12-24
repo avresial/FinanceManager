@@ -2,6 +2,7 @@ using Bunit;
 using FinanceManager.Components.Features.Administration.Components;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Domain.Labels.Entities;
+using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -27,6 +28,7 @@ public class EditLabelPageTests
         context.Services.AddMudServices();
         context.Services.AddSingleton(new FinancialLabelHttpClient(new HttpClient(handler) { BaseAddress = new("http://localhost/") }));
         context.Render<MudPopoverProvider>();
+        var appBar = context.Render<SectionOutlet>(parameters => parameters.Add(x => x.SectionName, "page-title"));
         var page = context.Render<EditLabelPage>(parameters => parameters.Add(x => x.LabelId, 5));
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("input")));
 
@@ -34,7 +36,7 @@ public class EditLabelPageTests
         await page.FindAll("button").Single(x => x.TextContent.Trim() == "Update name").ClickAsync(new MouseEventArgs());
 
         page.WaitForAssertion(() => Assert.Equal(expected, page.Find(".mud-alert-message").TextContent.Trim()));
-        Assert.Equal("Salary", page.Find("h4").TextContent);
+        Assert.Equal("Salary", appBar.Find("h1").TextContent);
     }
 
     [Fact]
@@ -46,13 +48,14 @@ public class EditLabelPageTests
         context.Services.AddMudServices();
         context.Services.AddSingleton(new FinancialLabelHttpClient(new HttpClient(handler) { BaseAddress = new("http://localhost/") }));
         context.Render<MudPopoverProvider>();
+        var appBar = context.Render<SectionOutlet>(parameters => parameters.Add(x => x.SectionName, "page-title"));
         var page = context.Render<EditLabelPage>(parameters => parameters.Add(x => x.LabelId, 5));
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("input")));
 
         await page.Find("input").ChangeAsync(new() { Value = " SALARY " });
         await page.FindAll("button").Single(x => x.TextContent.Trim() == "Update name").ClickAsync(new MouseEventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal("SALARY", page.Find("h4").TextContent));
+        page.WaitForAssertion(() => Assert.Equal("SALARY", appBar.Find("h1").TextContent));
     }
 
     private sealed class Handler(HttpStatusCode updateStatus) : HttpMessageHandler

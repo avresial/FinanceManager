@@ -6,9 +6,10 @@
     <NotAuthorized>
         <RedirectToLogin />
     </NotAuthorized>
-    <Authorized>
+    <Authorized Context="authentication">
         @if (_menuOpen is not null)
         {
+        var area = NavArea.For(CurrentPath, authentication.User);
         <MudLayout>
             <MudAppBar Dense Elevation="0" inert="@_overlayOpen">
                 @if (!_isMobile)
@@ -28,8 +29,8 @@
                        inert="@(_isMobile && !_overlayOpen)" @onkeydown="OnDrawerKeyDown">
                 @* The phone overlay takes the focus when it opens and keeps it, so Escape always reaches it. *@
                 <MudFocusTrap Disabled="@(!_overlayOpen)" DefaultFocus="DefaultFocus.Element">
-                    <NavMenu DrawerIsOpen="@(_isMobile || DrawerOpen)" />
-                    <UserMenu DrawerIsOpen="@(_isMobile || DrawerOpen)" Name="@_displayName" Plan="@(_pricingLevel is PricingLevel level ? $"{level} plan" : string.Empty)"
+                    <NavMenu Area="area" DrawerIsOpen="@(_isMobile || DrawerOpen)" />
+                    <UserMenu Area="area" DrawerIsOpen="@(_isMobile || DrawerOpen)" Name="@_displayName" Plan="@(_pricingLevel is PricingLevel level ? $"{level} plan" : string.Empty)"
                               OnLogOut="LogOut" />
                 </MudFocusTrap>
             </MudDrawer>
@@ -50,7 +51,7 @@
 
             @if (_isMobile)
             {
-                <BottomNavigation @ref="_bottomNavigation" CurrentPath="@CurrentPath" MenuIsOpen="_overlayOpen" OnMore="OpenOverlay" />
+                <BottomNavigation @ref="_bottomNavigation" Area="area" CurrentPath="@CurrentPath" MenuIsOpen="_overlayOpen" OnMore="OpenOverlay" />
             }
         </MudLayout>
         }
@@ -121,7 +122,7 @@
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
         _errorBoundary?.Recover();
-        // Marks the new page in the bottom bar and the user button.
+        // Marks the new page in the bottom bar and the user button, and shows the links of the area it is in.
         _ = InvokeAsync(StateHasChanged);
     }
 

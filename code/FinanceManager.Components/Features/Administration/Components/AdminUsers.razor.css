@@ -2,7 +2,7 @@
    width that leaves room for the card from 1280 px. */
 .fm-users {
     --list-width: 540px;
-    --appbar: calc(var(--mud-appbar-height, 64px) + var(--fm-safe-top));
+    --message-bottom: var(--fm-bottom-bar-space);
     --strong: #333;
     --dim: #666;
     --near: #8a5a00;
@@ -77,10 +77,10 @@
 .fm-users-panel {
     position: fixed;
     z-index: 4;
-    top: calc(var(--appbar) + 12px);
+    top: calc(var(--fm-appbar-space) + 12px);
     display: flex;
     width: 440px;
-    max-height: calc(100dvh - var(--appbar) - 24px);
+    max-height: calc(100dvh - var(--fm-appbar-space) - 24px);
     margin-left: calc(var(--list-width) + 16px);
     border-radius: 16px;
     background: var(--raised);
@@ -137,6 +137,11 @@
 
 /* Under 1280 px there is no room for both: the person covers the whole page. */
 @media (max-width: 1279.98px) {
+    /* It covers the bottom bar as well, so the message does not have to stay above that. */
+    .fm-users:has(.fm-users-panel--open) {
+        --message-bottom: var(--fm-safe-bottom);
+    }
+
     .fm-users-panel {
         z-index: calc(var(--mud-zindex-appbar) + 1);
         inset: 0;
@@ -175,12 +180,6 @@
 
     .fm-users-back ::deep .mud-icon-root {
         font-size: 20px;
-    }
-}
-
-@media (max-width: 599.98px) {
-    .fm-users {
-        --appbar: calc(var(--mud-appbar-height, 64px) * 7 / 8 + var(--fm-safe-top));
     }
 }
 

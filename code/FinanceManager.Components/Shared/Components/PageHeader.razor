@@ -1,5 +1,17 @@
 <SectionContent SectionName="page-title">
-    <MudText Typo="Typo.h6" HtmlTag="h1" Class="fm-page-title" tabindex="-1">@Title</MudText>
+    @if (BackHref is null)
+    {
+        @Heading
+    }
+    else
+    {
+        <div class="fm-page-title-row">
+            <MudTooltip Text="@BackLabel">
+                <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="@BackHref" aria-label="@BackLabel" data-testid="page-back" />
+            </MudTooltip>
+            @Heading
+        </div>
+    }
 </SectionContent>
 
 @if (!string.IsNullOrWhiteSpace(Subtitle) || Actions is not null)
@@ -20,6 +32,11 @@
 
 @code {
     [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    /// <summary>The list a page below it leads back to, with <see cref="BackLabel"/> as the name of that link.</summary>
+    [Parameter] public string? BackHref { get; set; }
+    [Parameter] public string? BackLabel { get; set; }
     [Parameter] public string? Subtitle { get; set; }
     [Parameter] public RenderFragment? Actions { get; set; }
+
+    private RenderFragment Heading => @<MudText Typo="Typo.h6" HtmlTag="h1" Class="fm-page-title" tabindex="-1">@Title</MudText>;
 }

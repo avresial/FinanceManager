@@ -119,7 +119,7 @@ public partial class AdminEditAsset : ComponentBase
                 _asset = created;
                 _isNew = false;
                 _info.Add("Asset and selected listings created.");
-                // Move to the edit route so a refresh or the breadcrumb reflects the created asset
+                // Move to the edit route so a refresh reflects the created asset
                 // instead of reopening an empty Add form. Same component, so state is kept.
                 NavigationManager.NavigateTo($"Admin/EditAsset/{created.Id}", replace: true);
             }

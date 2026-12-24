@@ -25,10 +25,27 @@ public class BottomNavigationTests
     {
         await using var context = CreateContext();
 
-        var cut = context.Render<BottomNavigation>(parameters => parameters.Add(x => x.CurrentPath, path));
+        var cut = context.Render<BottomNavigation>(parameters => parameters.Add(x => x.Area, NavArea.App).Add(x => x.CurrentPath, path));
 
         Assert.Equal(["Home", "Transactions", "Subscriptions", "Assets", "More"], cut.FindAll("nav > *").Select(item => item.TextContent.Trim()));
         Assert.Equal(expected is null ? [] : [expected], cut.FindAll("[aria-current]").Select(item => item.TextContent.Trim()));
+    }
+
+    [Theory]
+    [InlineData("Admin/Dashboard", "Dashboard")]
+    [InlineData("Admin/Users?user=3", "Users")]
+    [InlineData("Admin/Assets", "Assets")]
+    [InlineData("Admin/Logs", "Logs")]
+    [InlineData("Admin/GiftCodes", "More")]
+    [InlineData("Admin/AiProviders", "More")]
+    public async Task AdminArea_HasItsOwnPages(string path, string expected)
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<BottomNavigation>(parameters => parameters.Add(x => x.Area, NavArea.Admin).Add(x => x.CurrentPath, path));
+
+        Assert.Equal(["Dashboard", "Users", "Assets", "Logs", "More"], cut.FindAll("nav > *").Select(item => item.TextContent.Trim()));
+        Assert.Equal(expected, Assert.Single(cut.FindAll("[aria-current]")).TextContent.Trim());
     }
 
     [Fact]
@@ -36,7 +53,7 @@ public class BottomNavigationTests
     {
         await using var context = CreateContext();
         var opened = 0;
-        var cut = context.Render<BottomNavigation>(parameters => parameters.Add(x => x.CurrentPath, "").Add(x => x.OnMore, () => opened++));
+        var cut = context.Render<BottomNavigation>(parameters => parameters.Add(x => x.Area, NavArea.App).Add(x => x.CurrentPath, "").Add(x => x.OnMore, () => opened++));
         Assert.Equal("false", cut.Find("button").GetAttribute("aria-expanded"));
         Assert.False(cut.Find("nav").HasAttribute("inert"));
 
