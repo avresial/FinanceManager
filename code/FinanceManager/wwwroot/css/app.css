@@ -126,6 +126,21 @@ body {
     }
 }
 
+/* The admin Bonds page: the same, and its list starts at the left edge on every screen, with the card beside it. */
+:root:has(.fm-bonds) {
+    scrollbar-gutter: stable;
+}
+
+.mud-main-content .mud-container:has(> .fm-bonds) {
+    max-width: none;
+}
+
+@media (max-width: 1279.98px) {
+    body:has(.fm-bonds-panel--open) {
+        overflow: hidden;
+    }
+}
+
 /* FocusOnNavigate (App.razor) focuses each page's first h1 for screen readers; the heading is
    not interactive, so don't draw a focus ring around it (it showed as a blue box on the landing page). */
 h1:focus {
