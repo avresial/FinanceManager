@@ -22,7 +22,7 @@ public class BondDetailsHttpClientTests
     public async Task Save_TellsHowItEnded(HttpStatusCode status, string body, BondSaveOutcome outcome, string? reason)
     {
         Setup().ReturnsAsync(new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") });
-        var result = await Create().Delete(7, TestContext.Current.CancellationToken);
+        var result = await Create().Delete(7, "v1", TestContext.Current.CancellationToken);
         Assert.Equal((outcome, reason), (result.Outcome, result.Reason));
     }
 
@@ -30,7 +30,7 @@ public class BondDetailsHttpClientTests
     public async Task Save_WithoutAnAnswer_IsUnconfirmed()
     {
         Setup().ThrowsAsync(new HttpRequestException("Unreachable."));
-        var result = await Create().UpdateCalculationMethod(7, 8, new BondCalculationMethod { DateValue = "2027-01-01", Rate = 0.05m }, TestContext.Current.CancellationToken);
+        var result = await Create().UpdateCalculationMethod(7, "v1", 8, new BondCalculationMethod { DateValue = "2027-01-01", Rate = 0.05m }, TestContext.Current.CancellationToken);
         Assert.Equal(BondSaveOutcome.Unconfirmed, result.Outcome);
     }
 

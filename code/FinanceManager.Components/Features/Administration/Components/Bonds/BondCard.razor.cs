@@ -20,12 +20,13 @@ using System.Text.Json;
 namespace FinanceManager.Components.Features.Administration.Components.Bonds;
 
 /// <summary>
-/// One bond: read, changed or added. It keeps what is typed until the API confirms it. When an answer is lost it reads the
-/// bond again, so it only says what is known.
+/// One bond: read, changed or added. It keeps what is typed until the API confirms it. Every change
+/// names the version of the bond it is based on, so it cannot overwrite somebody else's. When an answer is lost the card reads
+/// the bond again and shows it, without claiming whose change it shows.
 /// </summary>
 public partial class BondCard : ComponentBase
 {
-    private const string _notSaved = "Not saved. Nothing has changed.";
+    private const string _notSaved = "Not saved.";
     private const string _tryAgain = "Try again";
     private static readonly TimeSpan _patience = TimeSpan.FromSeconds(30);
 
@@ -409,8 +410,8 @@ public partial class BondCard : ComponentBase
                 await OnListRead.InvokeAsync(bonds);
                 return bonds.Find(x => !known.Contains(x.Id) && string.Equals(x.Name, bond.Name, StringComparison.OrdinalIgnoreCase));
             },
-            stored => stored is not null,
-            async (stored, _) =>
+            _ => false,
+            async stored =>
             {
                 Keep(stored!);
                 ShowRead("title");
@@ -421,70 +422,70 @@ public partial class BondCard : ComponentBase
         { IsCreation = true });
     }
 
-    private Task ChangeDetailsAsync(UpdateBondDetails details, Func<Task> retry, bool isUndo = false)
+    // Undo is based on the bond as the change to be undone has left it, however long ago that was.
+    private Task ChangeDetailsAsync(UpdateBondDetails details, Func<Task> retry, string? undoneVersion = null)
     {
         UpdateBondDetails previous = new(_bond!.Id, _bond.Name, _bond.Issuer, _bond.UnitValue);
+        var version = undoneVersion ?? _bond.Version;
         return MakeAsync(Change(
-            token => Bonds.Update(details, token),
+            token => Bonds.Update(details, version, token),
             stored => (stored.Name, stored.Issuer, stored.UnitValue) == (details.NameToUpdate, details.IssuerToUpdate, details.UnitValueToUpdate),
-            (_, isReloaded) => Finish("details", "Saved.", isReloaded, isUndo, Undo),
+            stored => Finish("details", "Saved.", undoneVersion is not null, () => Undo(stored.Version)),
             retry));
 
-        Task Undo() => ChangeDetailsAsync(previous, Undo, isUndo: true);
+        Task Undo(string saved) => ChangeDetailsAsync(previous, () => Undo(saved), saved);
     }
 
-    private Task ChangeRateAsync(int id, BondCalculationMethod rate, Func<Task> retry, bool isUndo = false)
+    private Task ChangeRateAsync(int id, BondCalculationMethod rate, Func<Task> retry, string? undoneVersion = null)
     {
         var previous = _bond!.CalculationMethods.Find(x => x.Id == id);
+        var version = undoneVersion ?? _bond.Version;
         return MakeAsync(Change(
-            token => Bonds.UpdateCalculationMethod(_bond.Id, id, rate, token),
+            token => Bonds.UpdateCalculationMethod(_bond.Id, version, id, rate, token),
             stored => stored.CalculationMethods.Any(x => x.Id == id && IsSame(x, rate)),
-            (_, isReloaded) => Finish($"rate-{id}", "Saved.", isReloaded, isUndo, CanReturn(previous) ? Undo : null),
+            stored => Finish($"rate-{id}", "Saved.", undoneVersion is not null, CanReturn(previous) ? () => Undo(stored.Version) : null),
             retry));
 
-        Task Undo() => ChangeRateAsync(id, ToReturn(previous!), Undo, isUndo: true);
+        Task Undo(string saved) => ChangeRateAsync(id, ToReturn(previous!), () => Undo(saved), saved);
     }
 
-    private Task AddRateAsync(BondCalculationMethod rate, Func<Task> retry, bool opensNext = false, bool isUndo = false)
+    private Task AddRateAsync(BondCalculationMethod rate, Func<Task> retry, bool opensNext = false, string? undoneVersion = null)
     {
-        // After a lost answer the same rate can be somebody else's.
-        const string rateFound = "Reloaded. The bond has this rate now.";
         var known = _bond!.CalculationMethods.Select(x => x.Id).ToHashSet();
+        var version = undoneVersion ?? _bond.Version;
         return MakeAsync(Change(
-            token => Bonds.AddCalculationMethod(_bond.Id, rate, token),
+            token => Bonds.AddCalculationMethod(_bond.Id, version, rate, token),
             stored => stored.CalculationMethods.Any(x => !known.Contains(x.Id) && IsSame(x, rate)),
-            (stored, isReloaded) =>
+            stored =>
             {
                 if (opensNext)
                 {
                     EditRate(null);
-                    if (isReloaded) Tell(rateFound);
                     return;
                 }
 
-                var added = stored.CalculationMethods.Find(x => !known.Contains(x.Id) && IsSame(x, rate));
-                Finish(added is null ? "title" : $"rate-{added.Id}", "Saved.", isReloaded, isUndo, added is null ? null : () => Undo(added.Id));
-                // Undo would remove it.
-                if (isReloaded) Tell(rateFound);
+                var added = stored.CalculationMethods.Find(x => !known.Contains(x.Id));
+                Finish(added is null ? "title" : $"rate-{added.Id}", "Saved.", undoneVersion is not null, added is null ? null : () => Undo(added.Id, stored.Version));
             },
             retry));
 
-        Task Undo(int id) => RemoveRateAsync(id, () => Undo(id), isUndo: true);
+        Task Undo(int id, string saved) => RemoveRateAsync(id, () => Undo(id, saved), saved);
     }
 
     private Task RemoveRateAsync() => _rateId is int id && !IsLocked ? RemoveRateAsync(id, RemoveRateAsync) : Task.CompletedTask;
 
-    private Task RemoveRateAsync(int id, Func<Task> retry, bool isUndo = false)
+    private Task RemoveRateAsync(int id, Func<Task> retry, string? undoneVersion = null)
     {
         var place = _periods.Index().FirstOrDefault(x => x.Item.Rate.Id == id);
+        var version = undoneVersion ?? _bond!.Version;
         return MakeAsync(Change(
-            token => Bonds.RemoveCalculationMethod(_bond!.Id, id, token),
+            token => Bonds.RemoveCalculationMethod(_bond!.Id, version, id, token),
             stored => stored.CalculationMethods.All(x => x.Id != id),
-            (_, isReloaded) => Finish($"rate-{_periods[Math.Min(place.Index, _periods.Count - 1)].Rate.Id}", DescribeRemoval(place.Item), isReloaded, isUndo,
-                CanReturn(place.Item?.Rate) ? Undo : null),
+            stored => Finish($"rate-{_periods[Math.Min(place.Index, _periods.Count - 1)].Rate.Id}", DescribeRemoval(place.Item), undoneVersion is not null,
+                CanReturn(place.Item?.Rate) ? () => Undo(stored.Version) : null),
             retry));
 
-        Task Undo() => AddRateAsync(ToReturn(place.Item!.Rate), Undo, isUndo: true);
+        Task Undo(string saved) => AddRateAsync(ToReturn(place.Item!.Rate), () => Undo(saved), undoneVersion: saved);
     }
 
     // Old data can hold rates that the API no longer takes: with a date that cannot be read, or with the last day of another.
@@ -504,10 +505,10 @@ public partial class BondCard : ComponentBase
             : $"No interest from {DateFormatter.Format(first)}.";
     }
 
-    private void Finish(string spot, string text, bool isReloaded, bool isUndo, Func<Task>? undo)
+    private void Finish(string spot, string text, bool isUndo, Func<Task>? undo)
     {
         ShowRead(spot);
-        Tell(isReloaded ? "Reloaded. Change confirmed." : isUndo ? "Change undone." : text, actionName: "Undo", action: isUndo ? null : undo);
+        Tell(isUndo ? "Change undone." : text, actionName: "Undo", action: isUndo ? null : undo);
     }
 
     private async Task DeleteAsync()
@@ -516,33 +517,30 @@ public partial class BondCard : ComponentBase
         // A bond cannot be brought back, so this one asks.
         var dialog = await Dialogs.ShowAsync<DeleteBondDialog>(null, new DialogParameters<DeleteBondDialog> { { x => x.Name, _bond.Name } },
             new DialogOptions { CloseOnEscapeKey = true, CloseOnNavigation = true, MaxWidth = MaxWidth.ExtraSmall });
-        if (await dialog.Result is { Canceled: false }) await DeleteConfirmedAsync();
+        if (await dialog.Result is { Canceled: false }) await DeleteConfirmedAsync(_bond);
         else Script("focus", ["delete"]);
     }
 
-    private Task DeleteConfirmedAsync()
-    {
-        var bond = _bond!;
-        return MakeAsync(new(
-            token => Bonds.Delete(bond.Id, token),
-            token => FindAsync(bond.Id, token),
-            stored => stored is null,
-            (_, _) =>
-            {
-                _isGone = true;
-                return OnDeleted.InvokeAsync(bond);
-            },
-            DeleteConfirmedAsync)
-        { IsDeletion = true });
-    }
+    // Trying again deletes the bond that was asked about, not one that has changed since.
+    private Task DeleteConfirmedAsync(BondDetails bond) => MakeAsync(new(
+        token => Bonds.Delete(bond.Id, bond.Version, token),
+        token => FindAsync(bond.Id, token),
+        _ => false,
+        _ =>
+        {
+            _isGone = true;
+            return OnDeleted.InvokeAsync(bond);
+        },
+        () => DeleteConfirmedAsync(bond))
+    { IsDeletion = true });
 
-    private BondChange Change(Func<CancellationToken, Task<BondSaveResult>> send, Func<BondDetails, bool> isMade, Action<BondDetails, bool> onMade, Func<Task> retry)
+    private BondChange Change(Func<CancellationToken, Task<BondSaveResult>> send, Func<BondDetails, bool> isMade, Action<BondDetails> onMade, Func<Task> retry)
     {
         var id = _bond!.Id;
-        return new(send, token => FindAsync(id, token), stored => stored is not null && isMade(stored), async (stored, isReloaded) =>
+        return new(send, token => FindAsync(id, token), isMade, async stored =>
         {
             Keep(stored!);
-            onMade(stored!, isReloaded);
+            onMade(stored!);
             await OnSaved.InvokeAsync(stored);
         }, retry);
     }
@@ -574,7 +572,11 @@ public partial class BondCard : ComponentBase
             return;
         }
 
-        if (result is { Outcome: BondSaveOutcome.Saved } && (result.Bond is not null || change.IsDeletion)) await SettleAsync(change, result.Bond, isReloaded: false);
+        if (result is { Outcome: BondSaveOutcome.Saved } && (result.Bond is not null || change.IsDeletion))
+        {
+            IsBusy = false;
+            await change.OnMade(result.Bond);
+        }
         else await CheckAsync(change);
     }
 
@@ -606,8 +608,35 @@ public partial class BondCard : ComponentBase
         }
 
         IsUncertain = false;
-        if (change.IsMade(stored)) await SettleAsync(change, stored, isReloaded: true);
-        else await TellNotMadeAsync(change, stored, null);
+        await TellReadAgainAsync(change, stored);
+    }
+
+    // The change can still arrive, and what the bond shows can be somebody else's change. So this only tells what is stored now.
+    // Trying again is harmless: whichever of the two requests comes second is refused, because the bond has changed by then.
+    private async Task TellReadAgainAsync(BondChange change, BondDetails? stored)
+    {
+        IsBusy = false;
+        if (stored is null)
+        {
+            await TellGoneAsync();
+            return;
+        }
+
+        KeepWithInput(stored);
+        if (change.IsMade(stored))
+        {
+            ShowRead("title");
+            Tell("No answer came. This is the bond as it is stored now.");
+        }
+        else if (IsRateGone()) Tell("No answer came. This rate is no longer stored. Save to add it again.", true);
+        else
+        {
+            Tell(change.IsDeletion ? "No answer came. The bond is still stored, but may still be deleted." : "No answer came. Your change is not stored now, but may still arrive.",
+                true, _tryAgain, change.Retry);
+            Script(change.IsDeletion ? "focus" : "restore", change.IsDeletion ? ["delete"] : []);
+        }
+
+        await OnSaved.InvokeAsync(stored);
     }
 
     // Trying again at once could add the bond twice, so the input stays locked until the user has decided. What the list has is
@@ -628,12 +657,6 @@ public partial class BondCard : ComponentBase
             Script("focus", ["name"]);
             return Task.CompletedTask;
         }
-    }
-
-    private Task SettleAsync(BondChange change, BondDetails? stored, bool isReloaded)
-    {
-        IsBusy = false;
-        return change.OnMade(stored, isReloaded);
     }
 
     private async Task TellRefusedAsync(BondChange change, string? reason)
@@ -662,29 +685,39 @@ public partial class BondCard : ComponentBase
         IsBusy = false;
         if (stored is null && !change.IsCreation)
         {
-            _isGone = true;
-            Tell("This bond no longer exists.", true);
-            await OnMissing.InvokeAsync(_bond);
+            await TellGoneAsync();
             return;
         }
 
-        if (stored is not null)
-        {
-            if (_bond is not null) KeepOnlyWhatIsTyped(_bond, stored);
-            Keep(stored);
-        }
-
-        if (_view == BondCardView.Rate && _rateId is int id && _bond!.CalculationMethods.All(rate => rate.Id != id))
-        {
-            _rateId = null;
-            Tell("Not saved. This rate was removed in the meantime. Save to add it again.", true);
-        }
+        if (stored is not null) KeepWithInput(stored);
+        if (IsRateGone()) Tell("Not saved. This rate was removed in the meantime. Save to add it again.", true);
         else if (reason is not null) Tell(change.IsDeletion ? reason : $"Not saved. {reason}", true);
         else Tell(_notSaved, true, _tryAgain, change.Retry);
 
         if (change.IsDeletion) Script("focus", ["delete"]);
         else Script("restore", []);
         if (stored is not null) await OnSaved.InvokeAsync(stored);
+    }
+
+    private Task TellGoneAsync()
+    {
+        _isGone = true;
+        Tell("This bond no longer exists.", true);
+        return OnMissing.InvokeAsync(_bond);
+    }
+
+    private void KeepWithInput(BondDetails stored)
+    {
+        KeepOnlyWhatIsTyped(_bond!, stored);
+        Keep(stored);
+    }
+
+    // The rate being changed is not there any more. What is typed can become a new one.
+    private bool IsRateGone()
+    {
+        if (_view != BondCardView.Rate || _rateId is not int id || _bond!.CalculationMethods.Any(rate => rate.Id == id)) return false;
+        _rateId = null;
+        return true;
     }
 
     private static bool IsLostAnswer(Exception ex) => ex is HttpRequestException or OperationCanceledException or JsonException;

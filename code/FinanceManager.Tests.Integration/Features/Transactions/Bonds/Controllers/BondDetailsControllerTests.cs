@@ -213,7 +213,7 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
 
         // Act
         var updateCommand = new UpdateBondDetails(added!.Id, "Updated Name", "Updated Issuer", 250m);
-        var updateResult = await client.Update(updateCommand, TestContext.Current.CancellationToken);
+        var updateResult = await client.Update(updateCommand, added.Version, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(BondSaveOutcome.Saved, updateResult.Outcome);
@@ -245,7 +245,7 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         var added = (await client.Add(bond, TestContext.Current.CancellationToken)).Bond;
 
         // Act
-        var deleteResult = await client.Delete(added!.Id, TestContext.Current.CancellationToken);
+        var deleteResult = await client.Delete(added!.Id, added.Version, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(BondSaveOutcome.Saved, deleteResult.Outcome);
@@ -288,7 +288,7 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         };
 
         // Act
-        var result = await client.AddCalculationMethod(added!.Id, newMethod, TestContext.Current.CancellationToken);
+        var result = await client.AddCalculationMethod(added!.Id, added.Version, newMethod, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(BondSaveOutcome.Saved, result.Outcome);
@@ -333,7 +333,7 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         var methodToRemove = added!.CalculationMethods.First();
 
         // Act
-        var result = await client.RemoveCalculationMethod(added.Id, methodToRemove.Id, TestContext.Current.CancellationToken);
+        var result = await client.RemoveCalculationMethod(added.Id, added.Version, methodToRemove.Id, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(BondSaveOutcome.Saved, result.Outcome);
@@ -353,8 +353,8 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         var bond = await AddBond("2028-01-01");
         var method = new BondCalculationMethod { DateOperator = (DateOperator)dateOperator, DateValue = lastDay, Rate = 0.05m };
 
-        using var addMethod = await Client.PostAsJsonAsync($"api/BondDetails/{bond.Id}/calculation-methods", method, Ct);
-        using var changeMethod = await Client.PutAsJsonAsync($"api/BondDetails/{bond.Id}/calculation-methods/{bond.CalculationMethods[0].Id}", method, Ct);
+        using var addMethod = await Client.PostAsJsonAsync($"api/BondDetails/{bond.Id}/calculation-methods?version={bond.Version}", method, Ct);
+        using var changeMethod = await Client.PutAsJsonAsync($"api/BondDetails/{bond.Id}/calculation-methods/{bond.CalculationMethods[0].Id}?version={bond.Version}", method, Ct);
         using var addBond = await Client.PostAsJsonAsync("api/BondDetails", NewBond([method]), Ct);
 
         Assert.All([addMethod, changeMethod, addBond], response => Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode));
@@ -379,7 +379,7 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         var bond = await AddBond("2027-01-01", "2028-01-01");
         var changed = bond.CalculationMethods[0];
 
-        var result = await Bonds.UpdateCalculationMethod(bond.Id, changed.Id, Rate("2026-06-30", 0.0425m), Ct);
+        var result = await Bonds.UpdateCalculationMethod(bond.Id, bond.Version, changed.Id, Rate("2026-06-30", 0.0425m), Ct);
 
         Assert.Equal(BondSaveOutcome.Saved, result.Outcome);
         foreach (var stored in new[] { result.Bond!, (await Bonds.GetById(bond.Id, Ct))! })
@@ -396,8 +396,8 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         Authorize("TestUser", 1, UserRole.Admin);
         var bond = await AddBond("2027-01-01", "2028-01-01");
 
-        var added = await Bonds.AddCalculationMethod(bond.Id, Rate("2028-01-01", 0.09m), Ct);
-        var changed = await Bonds.UpdateCalculationMethod(bond.Id, bond.CalculationMethods[0].Id, Rate("2028-01-01", 0.09m), Ct);
+        var added = await Bonds.AddCalculationMethod(bond.Id, bond.Version, Rate("2028-01-01", 0.09m), Ct);
+        var changed = await Bonds.UpdateCalculationMethod(bond.Id, bond.Version, bond.CalculationMethods[0].Id, Rate("2028-01-01", 0.09m), Ct);
 
         Assert.All([added, changed], result => Assert.Equal((BondSaveOutcome.Refused, "Another rate already ends on 1 Jan 2028."), (result.Outcome, result.Reason)));
         Assert.Equal([("2027-01-01", 0.05m), ("2028-01-01", 0.05m)],
@@ -410,7 +410,7 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         Authorize("TestUser", 1, UserRole.Admin);
         var bond = await AddBond("2027-01-01", "2028-01-01");
 
-        var result = await Bonds.UpdateCalculationMethod(bond.Id, bond.CalculationMethods[1].Id, Rate("2028-01-01", 0.09m), Ct);
+        var result = await Bonds.UpdateCalculationMethod(bond.Id, bond.Version, bond.CalculationMethods[1].Id, Rate("2028-01-01", 0.09m), Ct);
 
         Assert.Equal(BondSaveOutcome.Saved, result.Outcome);
     }
@@ -421,7 +421,7 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         Authorize("TestUser", 1, UserRole.Admin);
         var bond = await AddBond("2028-01-01");
 
-        var result = await Bonds.RemoveCalculationMethod(bond.Id, bond.CalculationMethods[0].Id, Ct);
+        var result = await Bonds.RemoveCalculationMethod(bond.Id, bond.Version, bond.CalculationMethods[0].Id, Ct);
 
         Assert.Equal((BondSaveOutcome.Refused, "A bond needs at least one rate."), (result.Outcome, result.Reason));
         Assert.Single((await Bonds.GetById(bond.Id, Ct))!.CalculationMethods);
@@ -434,9 +434,9 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         var bond = await AddBond("2027-01-01", "2028-01-01");
         var other = await AddBond("2027-01-01", "2028-01-01");
 
-        Assert.Equal(BondSaveOutcome.Missing, (await Bonds.UpdateCalculationMethod(bond.Id, other.CalculationMethods[0].Id, Rate("2026-01-01", 1m), Ct)).Outcome);
-        Assert.Equal(BondSaveOutcome.Missing, (await Bonds.RemoveCalculationMethod(bond.Id, other.CalculationMethods[0].Id, Ct)).Outcome);
-        Assert.Equal(BondSaveOutcome.Missing, (await Bonds.UpdateCalculationMethod(999, 1, Rate("2026-01-01", 1m), Ct)).Outcome);
+        Assert.Equal(BondSaveOutcome.Missing, (await Bonds.UpdateCalculationMethod(bond.Id, bond.Version, other.CalculationMethods[0].Id, Rate("2026-01-01", 1m), Ct)).Outcome);
+        Assert.Equal(BondSaveOutcome.Missing, (await Bonds.RemoveCalculationMethod(bond.Id, bond.Version, other.CalculationMethods[0].Id, Ct)).Outcome);
+        Assert.Equal(BondSaveOutcome.Missing, (await Bonds.UpdateCalculationMethod(999, "none", 1, Rate("2026-01-01", 1m), Ct)).Outcome);
     }
 
     [Fact]
@@ -448,15 +448,90 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         _testDatabase!.Context.BondEntries.Add(entry);
         await _testDatabase.Context.SaveChangesAsync(Ct);
 
-        var refused = await Bonds.Delete(bond.Id, Ct);
+        var refused = await Bonds.Delete(bond.Id, bond.Version, Ct);
         Assert.Equal((BondSaveOutcome.Refused, "This bond has transactions, so it can't be deleted."), (refused.Outcome, refused.Reason));
         Assert.NotNull(await Bonds.GetById(bond.Id, Ct));
 
         _testDatabase.Context.BondEntries.Remove(entry);
         await _testDatabase.Context.SaveChangesAsync(Ct);
-        Assert.Equal(BondSaveOutcome.Saved, (await Bonds.Delete(bond.Id, Ct)).Outcome);
-        Assert.Equal(BondSaveOutcome.Missing, (await Bonds.Delete(bond.Id, Ct)).Outcome);
+        Assert.Equal(BondSaveOutcome.Saved, (await Bonds.Delete(bond.Id, bond.Version, Ct)).Outcome);
+        Assert.Equal(BondSaveOutcome.Missing, (await Bonds.Delete(bond.Id, bond.Version, Ct)).Outcome);
     }
+
+    [Fact]
+    public async Task TwoAdministrators_ChangingDifferentFields_KeepBothChanges()
+    {
+        Authorize("TestUser", 1, UserRole.Admin);
+        var bond = await AddBond("2027-01-01", "2028-01-01");
+        var first = await Bonds.Update(new(bond.Id, bond.Name, "Elm Works", bond.UnitValue), bond.Version, Ct);
+        Assert.Equal(BondSaveOutcome.Saved, first.Outcome);
+
+        // The other form still has the old issuer.
+        AssertStale(await Bonds.Update(new(bond.Id, bond.Name, bond.Issuer, 130m), bond.Version, Ct));
+        Assert.Equal(BondSaveOutcome.Saved, (await Bonds.Update(new(bond.Id, bond.Name, "Elm Works", 130m), first.Bond!.Version, Ct)).Outcome);
+
+        var stored = (await Bonds.GetById(bond.Id, Ct))!;
+        Assert.Equal(("Elm Works", 130m), (stored.Issuer, stored.UnitValue));
+    }
+
+    [Fact]
+    public async Task RateChange_Undo_AndDeletion_AfterAnotherChange_AreRefused()
+    {
+        Authorize("TestUser", 1, UserRole.Admin);
+        var bond = await AddBond("2027-01-01", "2028-01-01");
+        var rateId = bond.CalculationMethods[0].Id;
+        var moved = (await Bonds.UpdateCalculationMethod(bond.Id, bond.Version, rateId, Rate("2026-06-30", 0.05m), Ct)).Bond!;
+        // A form opened before that would put the old last day back.
+        AssertStale(await Bonds.UpdateCalculationMethod(bond.Id, bond.Version, rateId, Rate("2027-01-01", 0.06m), Ct));
+
+        await Bonds.UpdateCalculationMethod(bond.Id, moved.Version, rateId, Rate("2026-06-30", 0.07m), Ct);
+        AssertStale(await Bonds.UpdateCalculationMethod(bond.Id, moved.Version, rateId, Rate("2027-01-01", 0.05m), Ct));
+        AssertStale(await Bonds.Delete(bond.Id, moved.Version, Ct));
+
+        Assert.Contains((await Bonds.GetById(bond.Id, Ct))!.CalculationMethods, x => x.Id == rateId && x.DateValue == "2026-06-30" && x.Rate == 0.07m);
+    }
+
+    [Fact]
+    public async Task RequestRepeatedAfterSuccess_ChangesNothingMore()
+    {
+        Authorize("TestUser", 1, UserRole.Admin);
+        var bond = await AddBond("2026-01-01", "2027-01-01", "2028-01-01");
+        Func<string, Task<BondSaveResult>>[] requests =
+        [
+            version => Bonds.Update(new(bond.Id, "Larch 39", bond.Issuer, bond.UnitValue), version, Ct),
+            version => Bonds.AddCalculationMethod(bond.Id, version, Rate("2029-01-01", 0.05m), Ct),
+            version => Bonds.UpdateCalculationMethod(bond.Id, version, bond.CalculationMethods[1].Id, Rate("2027-01-01", 0.06m), Ct),
+            version => Bonds.RemoveCalculationMethod(bond.Id, version, bond.CalculationMethods[0].Id, Ct),
+        ];
+        foreach (var request in requests)
+        {
+            var before = (await Bonds.GetById(bond.Id, Ct))!.Version;
+            var saved = await request(before);
+            Assert.Equal(BondSaveOutcome.Saved, saved.Outcome);
+            AssertStale(await request(before));
+            Assert.Equal(saved.Bond!.Version, (await Bonds.GetById(bond.Id, Ct))!.Version);
+        }
+    }
+
+    [Fact]
+    public async Task EveryChange_WithoutAVersion_IsRejected()
+    {
+        Authorize("TestUser", 1, UserRole.Admin);
+        var bond = await AddBond("2027-01-01", "2028-01-01");
+        var (address, method) = ($"api/BondDetails/{bond.Id}", Rate("2030-01-01", 0.05m));
+
+        using var update = await Client.PutAsJsonAsync("api/BondDetails", new UpdateBondDetails(bond.Id, "Larch 39", "Elm Works", 1m), Ct);
+        using var delete = await Client.DeleteAsync(address, Ct);
+        using var addRate = await Client.PostAsJsonAsync($"{address}/calculation-methods", method, Ct);
+        using var changeRate = await Client.PutAsJsonAsync($"{address}/calculation-methods/{bond.CalculationMethods[0].Id}", method, Ct);
+        using var removeRate = await Client.DeleteAsync($"{address}/calculation-methods/{bond.CalculationMethods[0].Id}", Ct);
+
+        Assert.All([update, delete, addRate, changeRate, removeRate], response => Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode));
+        Assert.Equal(bond.Version, (await Bonds.GetById(bond.Id, Ct))!.Version);
+    }
+
+    private static void AssertStale(BondSaveResult result) =>
+        Assert.Equal((BondSaveOutcome.Refused, "This bond was changed in the meantime. Check it and try again."), (result.Outcome, result.Reason));
 
     [Theory]
     [InlineData(false, HttpStatusCode.Unauthorized)]
@@ -489,7 +564,7 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         Assert.Equal(3, bond.CalculationMethods.Count);
 
         // One of the repeated days can be moved away.
-        var result = await Bonds.UpdateCalculationMethod(bond.Id, bond.CalculationMethods[2].Id, Rate("2030-01-01", 0.04m), Ct);
+        var result = await Bonds.UpdateCalculationMethod(bond.Id, bond.Version, bond.CalculationMethods[2].Id, Rate("2030-01-01", 0.04m), Ct);
         Assert.Equal(BondSaveOutcome.Saved, result.Outcome);
     }
 

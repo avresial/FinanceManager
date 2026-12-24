@@ -5,6 +5,7 @@ using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Bonds.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 
 namespace FinanceManager.Api.Features.Transactions.Bonds.Controllers;
@@ -64,30 +65,19 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(BondDetails))]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public Task<IActionResult> Update([FromBody] UpdateBondDetails updateBondDetails, CancellationToken cancellationToken) =>
-        // Saving writes the rates too, so a rate that is changed at the same time must not be written over.
-        ChangeBond(null, () => bondDetailsRepository.InOneStepAsync(async () =>
-        {
-            var bond = await bondDetailsRepository.GetByIdAsync(updateBondDetails.Id, cancellationToken);
-            if (bond is null) return null;
-
-            bond.Name = updateBondDetails.NameToUpdate;
-            bond.Issuer = updateBondDetails.IssuerToUpdate;
-            bond.UnitValue = updateBondDetails.UnitValueToUpdate;
-
-            return await bondDetailsRepository.UpdateAsync(bond, cancellationToken) ? bond : null;
-        }, cancellationToken));
+    public Task<IActionResult> Update([FromBody] UpdateBondDetails updateBondDetails, [FromQuery, Required] string version, CancellationToken cancellationToken) =>
+        ChangeBond(null, () => bondService.UpdateDetailsAsync(updateBondDetails, version, cancellationToken));
 
     [HttpDelete("{id:int}")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Delete(int id, [FromQuery, Required] string version, CancellationToken cancellationToken)
     {
         try
         {
-            return await bondService.DeleteAsync(id, cancellationToken) ? NoContent() : NotFound();
+            return await bondService.DeleteAsync(id, version, cancellationToken) ? NoContent() : NotFound();
         }
         catch (BondChangeRefusedException ex)
         {
@@ -101,8 +91,8 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public Task<IActionResult> AddCalculationMethod(int bondDetailsId, [FromBody] BondCalculationMethod calculationMethod, CancellationToken cancellationToken) =>
-        ChangeBond(FindProblem(calculationMethod), () => bondService.AddCalculationMethodAsync(bondDetailsId, calculationMethod, cancellationToken));
+    public Task<IActionResult> AddCalculationMethod(int bondDetailsId, [FromBody] BondCalculationMethod calculationMethod, [FromQuery, Required] string version, CancellationToken cancellationToken) =>
+        ChangeBond(FindProblem(calculationMethod), () => bondService.AddCalculationMethodAsync(bondDetailsId, version, calculationMethod, cancellationToken));
 
     [HttpPut("{bondDetailsId:int}/calculation-methods/{calculationMethodId:int}")]
     [Authorize(Roles = "Admin")]
@@ -110,18 +100,18 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public Task<IActionResult> UpdateCalculationMethod(int bondDetailsId, int calculationMethodId, [FromBody] BondCalculationMethod calculationMethod, CancellationToken cancellationToken) =>
-        ChangeBond(FindProblem(calculationMethod), () => bondService.UpdateCalculationMethodAsync(bondDetailsId, calculationMethodId, calculationMethod, cancellationToken));
+    public Task<IActionResult> UpdateCalculationMethod(int bondDetailsId, int calculationMethodId, [FromBody] BondCalculationMethod calculationMethod, [FromQuery, Required] string version, CancellationToken cancellationToken) =>
+        ChangeBond(FindProblem(calculationMethod), () => bondService.UpdateCalculationMethodAsync(bondDetailsId, version, calculationMethodId, calculationMethod, cancellationToken));
 
     [HttpDelete("{bondDetailsId:int}/calculation-methods/{calculationMethodId:int}")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(BondDetails))]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public Task<IActionResult> RemoveCalculationMethod(int bondDetailsId, int calculationMethodId, CancellationToken cancellationToken) =>
-        ChangeBond(null, () => bondService.RemoveCalculationMethodAsync(bondDetailsId, calculationMethodId, cancellationToken));
+    public Task<IActionResult> RemoveCalculationMethod(int bondDetailsId, int calculationMethodId, [FromQuery, Required] string version, CancellationToken cancellationToken) =>
+        ChangeBond(null, () => bondService.RemoveCalculationMethodAsync(bondDetailsId, version, calculationMethodId, cancellationToken));
 
-    // The answer is the bond as it is stored, so the page never has to guess what it is now.
+    // Every change names the version of the bond it is based on. The answer is the bond as it is stored, so the page never has to guess what it is now.
     private async Task<IActionResult> ChangeBond(string? problem, Func<Task<BondDetails?>> change)
     {
         if (problem is not null) return BadRequest(problem);

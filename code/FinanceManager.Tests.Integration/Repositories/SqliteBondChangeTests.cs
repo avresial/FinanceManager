@@ -33,12 +33,12 @@ public sealed class SqliteBondChangeTests : IDisposable
         await repository.InOneStepAsync(async () =>
         {
             var bond = (await repository.GetByIdAsync(id, ct))!;
-            var otherRateId = bond.CalculationMethods[1].Id;
+            var (otherRateId, version) = (bond.CalculationMethods[1].Id, bond.Version);
             // Another administrator removes the other rate before this change is saved.
             second = Task.Run(async () =>
             {
                 await using var other = CreateContext();
-                return await new BondService(new BondDetailsRepository(other)).RemoveCalculationMethodAsync(id, otherRateId, ct);
+                return await new BondService(new BondDetailsRepository(other)).RemoveCalculationMethodAsync(id, version, otherRateId, ct);
             }, ct);
             await Task.WhenAny(second, Task.Delay(300, ct));
             bond.CalculationMethods.RemoveAt(0);

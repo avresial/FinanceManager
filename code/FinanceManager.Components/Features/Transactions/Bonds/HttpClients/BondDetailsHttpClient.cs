@@ -28,20 +28,21 @@ public class BondDetailsHttpClient(HttpClient httpClient, ILogger<BondDetailsHtt
     public Task<BondSaveResult> Add(BondDetails bond, CancellationToken cancellationToken = default) =>
         Save(() => httpClient.PostAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails", bond, cancellationToken), cancellationToken);
 
-    public Task<BondSaveResult> Update(UpdateBondDetails updateBondDetails, CancellationToken cancellationToken = default) =>
-        Save(() => httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails", updateBondDetails, cancellationToken), cancellationToken);
+    // Every change to a stored bond names the version it is based on: the API refuses it when the bond has changed since.
+    public Task<BondSaveResult> Update(UpdateBondDetails updateBondDetails, string version, CancellationToken cancellationToken = default) =>
+        Save(() => httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails?version={version}", updateBondDetails, cancellationToken), cancellationToken);
 
-    public Task<BondSaveResult> Delete(int id, CancellationToken cancellationToken = default) =>
-        Save(() => httpClient.DeleteAsync($"{httpClient.BaseAddress}api/BondDetails/{id}", cancellationToken), cancellationToken);
+    public Task<BondSaveResult> Delete(int id, string version, CancellationToken cancellationToken = default) =>
+        Save(() => httpClient.DeleteAsync($"{httpClient.BaseAddress}api/BondDetails/{id}?version={version}", cancellationToken), cancellationToken);
 
-    public Task<BondSaveResult> AddCalculationMethod(int bondDetailsId, BondCalculationMethod calculationMethod, CancellationToken cancellationToken = default) =>
-        Save(() => httpClient.PostAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails/{bondDetailsId}/calculation-methods", calculationMethod, cancellationToken), cancellationToken);
+    public Task<BondSaveResult> AddCalculationMethod(int bondDetailsId, string version, BondCalculationMethod calculationMethod, CancellationToken cancellationToken = default) =>
+        Save(() => httpClient.PostAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails/{bondDetailsId}/calculation-methods?version={version}", calculationMethod, cancellationToken), cancellationToken);
 
-    public Task<BondSaveResult> UpdateCalculationMethod(int bondDetailsId, int calculationMethodId, BondCalculationMethod calculationMethod, CancellationToken cancellationToken = default) =>
-        Save(() => httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails/{bondDetailsId}/calculation-methods/{calculationMethodId}", calculationMethod, cancellationToken), cancellationToken);
+    public Task<BondSaveResult> UpdateCalculationMethod(int bondDetailsId, string version, int calculationMethodId, BondCalculationMethod calculationMethod, CancellationToken cancellationToken = default) =>
+        Save(() => httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails/{bondDetailsId}/calculation-methods/{calculationMethodId}?version={version}", calculationMethod, cancellationToken), cancellationToken);
 
-    public Task<BondSaveResult> RemoveCalculationMethod(int bondDetailsId, int calculationMethodId, CancellationToken cancellationToken = default) =>
-        Save(() => httpClient.DeleteAsync($"{httpClient.BaseAddress}api/BondDetails/{bondDetailsId}/calculation-methods/{calculationMethodId}", cancellationToken), cancellationToken);
+    public Task<BondSaveResult> RemoveCalculationMethod(int bondDetailsId, string version, int calculationMethodId, CancellationToken cancellationToken = default) =>
+        Save(() => httpClient.DeleteAsync($"{httpClient.BaseAddress}api/BondDetails/{bondDetailsId}/calculation-methods/{calculationMethodId}?version={version}", cancellationToken), cancellationToken);
 
     private async Task<BondSaveResult> Save(Func<Task<HttpResponseMessage>> send, CancellationToken cancellationToken)
     {

@@ -39,11 +39,11 @@ public sealed class ConcurrentBondChangeTests
             }
 
             var isPostgres = provider == "PostgreSql";
-            await Collide(isPostgres, (bonds, bond) => bonds.RemoveCalculationMethod(bond.Id, bond.CalculationMethods[1].Id, Ct));
-            await Collide(isPostgres, (bonds, bond) => bonds.AddCalculationMethod(bond.Id, new() { DateValue = "2028-12-31", Rate = 0.03m }, Ct));
-            await Collide(isPostgres, (bonds, bond) => bonds.UpdateCalculationMethod(bond.Id, bond.CalculationMethods[1].Id, new() { DateValue = "2027-12-31", Rate = 0.03m }, Ct));
-            await Collide(isPostgres, (bonds, bond) => bonds.Update(new(bond.Id, "Larch 39", "Alder Basin", 100), Ct));
-            await Collide(isPostgres, (bonds, bond) => bonds.Delete(bond.Id, Ct));
+            await Collide(isPostgres, (bonds, bond) => bonds.RemoveCalculationMethod(bond.Id, bond.CalculationMethods[1].Id, bond.Version, Ct));
+            await Collide(isPostgres, (bonds, bond) => bonds.AddCalculationMethod(bond.Id, new() { DateValue = "2028-12-31", Rate = 0.03m }, bond.Version, Ct));
+            await Collide(isPostgres, (bonds, bond) => bonds.UpdateCalculationMethod(bond.Id, bond.CalculationMethods[1].Id, new() { DateValue = "2027-12-31", Rate = 0.03m }, bond.Version, Ct));
+            await Collide(isPostgres, (bonds, bond) => bonds.Update(new(bond.Id, "Larch 39", "Alder Basin", 100), bond.Version, Ct));
+            await Collide(isPostgres, (bonds, bond) => bonds.Delete(bond.Id, bond.Version, Ct));
         }
         finally
         {
@@ -64,7 +64,7 @@ public sealed class ConcurrentBondChangeTests
         });
         await using var context = CreateContext(async () =>
         {
-            other = Task.Run(() => CreateController(otherContext).RemoveCalculationMethod(bond.Id, bond.CalculationMethods[0].Id, Ct), Ct);
+            other = Task.Run(() => CreateController(otherContext).RemoveCalculationMethod(bond.Id, bond.CalculationMethods[0].Id, bond.Version, Ct), Ct);
             // PostgreSQL lets the other change finish. SQL Server makes both wait for what the other has read, until it sees the deadlock.
             await (isPostgres ? (Task)other : Task.WhenAny(otherHasRead.Task, other));
         });

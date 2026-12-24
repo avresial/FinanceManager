@@ -21,6 +21,8 @@ internal sealed class AdminBondsApi : HttpMessageHandler
     /// <summary>Changes are made, but nobody hears of it.</summary>
     public bool LosesAnswers { get; set; }
     public bool FailsReads { get; set; }
+    /// <summary>What happens right after a bond is read again.</summary>
+    public Action? AfterNextRead { get; set; }
     public TaskCompletionSource? Held { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -31,6 +33,14 @@ internal sealed class AdminBondsApi : HttpMessageHandler
             if (FailsReads) throw new HttpRequestException("Unreachable.");
             if (path.EndsWith("/Currency/GetAll", StringComparison.Ordinal)) return Json(new List<Currency> { DefaultCurrency.PLN, new() { Id = 2, ShortName = "EUR", Symbol = "€" } });
             if (path.EndsWith("/BondDetails", StringComparison.Ordinal)) return Json(Bonds);
+            if (AfterNextRead is Action arrive)
+            {
+                AfterNextRead = null;
+                var early = Json(Bonds.Find(bond => bond.Id == IdIn(path, 3))!);
+                arrive();
+                return early;
+            }
+
             return Bonds.Find(bond => bond.Id == IdIn(path, 3)) is BondDetails found ? Json(found) : new(HttpStatusCode.NotFound);
         }
 
@@ -39,11 +49,11 @@ internal sealed class AdminBondsApi : HttpMessageHandler
         if (Held is not null) await Held.Task;
         if (LosesRequests) throw new HttpRequestException("The request was lost.");
         if (Refusal is (HttpStatusCode status, string reason)) return new(status) { Content = new StringContent(reason) };
-        var answer = Change(request.Method, path, body);
+        var answer = Change(request.Method, path, request.RequestUri.Query, body);
         return LosesAnswers ? throw new HttpRequestException("The answer was lost.") : answer;
     }
 
-    private HttpResponseMessage Change(HttpMethod method, string path, string body)
+    private HttpResponseMessage Change(HttpMethod method, string path, string query, string body)
     {
         if (path.EndsWith("/BondDetails", StringComparison.Ordinal))
         {
@@ -58,11 +68,13 @@ internal sealed class AdminBondsApi : HttpMessageHandler
 
             var update = Read<UpdateBondDetails>(body);
             var changed = Bonds.Find(x => x.Id == update.Id)!;
+            if (IsStale(changed, query)) return Stale();
             (changed.Name, changed.Issuer, changed.UnitValue) = (update.NameToUpdate, update.IssuerToUpdate, update.UnitValueToUpdate);
             return Json(changed);
         }
 
         if (Bonds.Find(x => x.Id == IdIn(path, 3)) is not BondDetails bond) return new(HttpStatusCode.NotFound);
+        if (IsStale(bond, query)) return Stale();
         if (!path.Contains("calculation-methods", StringComparison.Ordinal))
         {
             Bonds.Remove(bond);
@@ -75,6 +87,8 @@ internal sealed class AdminBondsApi : HttpMessageHandler
         return Json(bond);
     }
 
+    private static bool IsStale(BondDetails bond, string query) => query != $"?version={bond.Version}";
+    private static HttpResponseMessage Stale() => new(HttpStatusCode.Conflict) { Content = new StringContent("This bond was changed in the meantime. Check it and try again.") };
     private static int IdIn(string path, int place) => int.Parse(path.Split('/')[place]);
     private static T Read<T>(string body) => JsonSerializer.Deserialize<T>(body, JsonSerializerOptions.Web)!;
     // Written at once, so a later change does not reach an earlier answer.
