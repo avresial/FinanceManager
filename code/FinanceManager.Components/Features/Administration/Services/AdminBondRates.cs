@@ -29,7 +29,8 @@ public static class AdminBondRates
                 continue;
             }
 
-            var start = previous?.AddDays(1) ?? bond.StartEmissionDate;
+            // Old data can hold the last possible day more than once, and no day follows it.
+            DateOnly? start = previous is not DateOnly day ? bond.StartEmissionDate : day < DateOnly.MaxValue ? day.AddDays(1) : null;
             periods.Add(new(rate, start <= lastDay ? start : null, lastDay, previous != lastDay));
             previous = lastDay;
         }

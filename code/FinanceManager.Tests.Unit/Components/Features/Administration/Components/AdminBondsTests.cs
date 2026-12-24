@@ -397,6 +397,35 @@ public sealed class AdminBondsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task OldRate_WithADateWrittenDifferently_ReturnsInTheFormOfTheApi()
+    {
+        Stored(2).CalculationMethods.Add(new() { Id = 24, DateValue = "2029/02/28", Rate = 0.01m });
+        var page = Render("?bond=2");
+        await Spot(page, "rate-24").ClickAsync(new());
+        await Button(page, "Remove").ClickAsync(new());
+        await Button(page, "Undo").ClickAsync(new());
+
+        Assert.Equal("2029-02-28", Stored(2).CalculationMethods[^1].DateValue);
+    }
+
+    [Fact]
+    public async Task ListCannotBeReadAgain_OpenCardStillWorks()
+    {
+        var page = Render("?bond=2");
+        (_api.LosesAnswers, _api.FailsReads) = (true, true);
+        await Delete(page, "Delete");
+        page.WaitForAssertion(() => Assert.StartsWith(_notConfirmed, Message(page)));
+        await Row(page, 3).ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll("button.fm-bonds-row")));
+
+        (_api.LosesAnswers, _api.FailsReads) = (false, false);
+        await Delete(page, "Delete");
+
+        Assert.DoesNotContain(_api.Bonds, bond => bond.Id == 3);
+        Assert.EndsWith("Admin/Bonds", Navigation.Uri);
+    }
+
+    [Fact]
     public async Task WhileSaving_NothingElseHappens()
     {
         var page = Render("?bond=2");
@@ -453,6 +482,25 @@ public sealed class AdminBondsTests : IAsyncDisposable
 
         page.WaitForAssertion(() => Assert.Empty(page.FindAll(".fm-bond-editor")));
         Assert.Empty(dialogs.FindAll(".mud-dialog"));
+    }
+
+    [Fact]
+    public async Task Unsaved_DiscardedForAStepThatWasReplaced_AsksAgain()
+    {
+        var page = Render("?bond=2");
+        var dialogs = _context.Render<MudDialogProvider>();
+        await EditRate(page, 22, "4");
+
+        await page.InvokeAsync(() => Navigation.NavigateTo("Admin/Bonds"));
+        dialogs.WaitForAssertion(() => Assert.Single(dialogs.FindAll(".mud-dialog")));
+        await page.InvokeAsync(() => Navigation.NavigateTo("Admin/Bonds"));
+        await Answer(dialogs, "Discard");
+        Assert.EndsWith("?bond=2", Navigation.Uri);
+
+        var closing = page.InvokeAsync(page.Instance.OnEscapeAsync);
+        await Answer(dialogs, "Keep editing");
+        await closing;
+        Assert.Equal("4", Percent(page).GetAttribute("value"));
     }
 
     [Fact]

@@ -25,7 +25,7 @@ public class BondServiceTests
     [Fact]
     public async Task Update_SavesDateAndRateTogether_InOneStep()
     {
-        await Service.UpdateCalculationMethodAsync(7, 1, new() { Id = 99, DateValue = "2025-12-31", Rate = 0.05m }, _ct);
+        await Service.UpdateCalculationMethodAsync(7, 1, new() { Id = 99, DateValue = "2025-12-31", Rate = 0.05m }, Ct);
 
         Assert.Equal([(1, "2025-12-31", 0.05m), (2, "2027-12-31", 0.02m)], _bond.CalculationMethods.Select(x => (x.Id, x.DateValue, x.Rate)));
         _bonds.Verify(x => x.UpdateAsync(_bond, It.IsAny<CancellationToken>()), Times.Once);
@@ -36,8 +36,8 @@ public class BondServiceTests
     {
         BondCalculationMethod method = new() { DateValue = "2027-12-31", Rate = 0.05m };
 
-        await Assert.ThrowsAsync<BondChangeRefusedException>(() => Service.AddCalculationMethodAsync(7, method, _ct));
-        await Assert.ThrowsAsync<BondChangeRefusedException>(() => Service.UpdateCalculationMethodAsync(7, 1, method, _ct));
+        await Assert.ThrowsAsync<BondChangeRefusedException>(() => Service.AddCalculationMethodAsync(7, method, Ct));
+        await Assert.ThrowsAsync<BondChangeRefusedException>(() => Service.UpdateCalculationMethodAsync(7, 1, method, Ct));
 
         Assert.Equal([0.01m, 0.02m], _bond.CalculationMethods.Select(x => x.Rate));
         _bonds.Verify(x => x.UpdateAsync(It.IsAny<BondDetails>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -46,9 +46,9 @@ public class BondServiceTests
     [Fact]
     public async Task Remove_KeepsTheLastRate()
     {
-        Assert.NotNull(await Service.RemoveCalculationMethodAsync(7, 1, _ct));
+        Assert.NotNull(await Service.RemoveCalculationMethodAsync(7, 1, Ct));
 
-        await Assert.ThrowsAsync<BondChangeRefusedException>(() => Service.RemoveCalculationMethodAsync(7, 2, _ct));
+        await Assert.ThrowsAsync<BondChangeRefusedException>(() => Service.RemoveCalculationMethodAsync(7, 2, Ct));
 
         Assert.Equal(2, Assert.Single(_bond.CalculationMethods).Id);
     }
@@ -58,14 +58,14 @@ public class BondServiceTests
     {
         _bonds.Setup(x => x.HasTransactionsAsync(7, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        await Assert.ThrowsAsync<BondChangeRefusedException>(() => Service.DeleteAsync(7, _ct));
+        await Assert.ThrowsAsync<BondChangeRefusedException>(() => Service.DeleteAsync(7, Ct));
         _bonds.Verify(x => x.DeleteAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
 
         _bonds.Setup(x => x.HasTransactionsAsync(7, It.IsAny<CancellationToken>())).ReturnsAsync(false);
-        Assert.True(await Service.DeleteAsync(7, _ct));
+        Assert.True(await Service.DeleteAsync(7, Ct));
     }
 
-    private static CancellationToken _ct => TestContext.Current.CancellationToken;
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private BondService Service => new(_bonds.Object);
 }

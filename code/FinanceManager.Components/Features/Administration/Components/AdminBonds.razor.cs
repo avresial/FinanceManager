@@ -189,7 +189,8 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
 
     private void AddCreated(BondDetails bond)
     {
-        _bonds!.Insert(0, bond);
+        // The list is missing while it could not be loaded again.
+        _bonds?.Insert(0, bond);
         Find(string.Empty);
         // The same card goes on with the bond it has created.
         _openKey = ToKey(bond.Id);
@@ -200,7 +201,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     private void RemoveMissing(BondDetails bond)
     {
         _focusAfterClosing = FindNeighbour(bond);
-        _bonds!.RemoveAll(x => x.Id == bond.Id);
+        _bonds?.RemoveAll(x => x.Id == bond.Id);
         _listed.RemoveAll(x => x.Id == bond.Id);
     }
 
@@ -258,7 +259,13 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     private async Task OnLeavingAsync(LocationChangingContext context)
     {
         if (_openKey is null || _card is null) return;
-        if (!_card.IsBusy && await _card.MayDiscardAsync()) return;
+        if (!_card.IsBusy && await _card.MayDiscardAsync())
+        {
+            // Another step back while the question was open replaced this one, so the card stays, with what is typed.
+            if (context.CancellationToken.IsCancellationRequested) _card.KeepInput();
+            return;
+        }
+
         context.PreventNavigation();
         _isClosing = false;
     }

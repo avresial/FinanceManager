@@ -318,6 +318,9 @@ public partial class BondCard : ComponentBase
         return false;
     }
 
+    /// <summary>What was to be discarded stays after all, so it is asked about again.</summary>
+    public void KeepInput() => _isDiscarded = false;
+
     private async Task LeaveInputAsync(Action next)
     {
         if (!IsLocked && await MayDiscardAsync()) next();
@@ -413,7 +416,7 @@ public partial class BondCard : ComponentBase
             (_, isReloaded) => Finish($"rate-{id}", "Saved.", isReloaded, isUndo, CanReturn(previous) ? Undo : null),
             retry));
 
-        Task Undo() => ChangeRateAsync(id, previous!, Undo, isUndo: true);
+        Task Undo() => ChangeRateAsync(id, ToReturn(previous!), Undo, isUndo: true);
     }
 
     private Task AddRateAsync(BondCalculationMethod rate, Func<Task> retry, bool opensNext = false, bool isUndo = false)
@@ -450,12 +453,15 @@ public partial class BondCard : ComponentBase
                 CanReturn(place.Item?.Rate) ? Undo : null),
             retry));
 
-        Task Undo() => AddRateAsync(place.Item!.Rate, Undo, isUndo: true);
+        Task Undo() => AddRateAsync(ToReturn(place.Item!.Rate), Undo, isUndo: true);
     }
 
     // Old data can hold rates that the API no longer takes: with a date that cannot be read, or with the last day of another.
     private bool CanReturn([NotNullWhen(true)] BondCalculationMethod? rate) =>
         rate is { DateOperator: DateOperator.UntilDate } && rate.GetLastDay() is DateOnly lastDay && _bond!.CalculationMethods.All(x => x.Id == rate.Id || x.GetLastDay() != lastDay);
+
+    // Old data can hold dates written in a way that the API no longer takes.
+    private static BondCalculationMethod ToReturn(BondCalculationMethod rate) => rate with { DateValue = AdminBondRates.ToInput(rate.GetLastDay()!.Value) };
 
     // What applies on the days of the removed rate now, read from the bond as it is stored.
     private string DescribeRemoval(BondRatePeriod? removed)

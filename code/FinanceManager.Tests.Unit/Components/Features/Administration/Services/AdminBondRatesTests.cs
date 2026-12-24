@@ -29,6 +29,10 @@ public class AdminBondRatesTests
         Assert.Equal(new DateOnly(2027, 3, 1), periods[2].Start);
     }
 
+    [Fact]
+    public void GetPeriods_OfTheLastPossibleDayTwice_MarksTheSecond() =>
+        Assert.Equal([true, false], AdminBondRates.GetPeriods(Bond((1, "9999-12-31"), (2, "9999-12-31"))).Select(period => period.IsUsed));
+
     [Theory]
     [InlineData("2026-07-15", "2025-03-01", "5.00%", true)]
     [InlineData("2026-07-14", "2025-03-01", "Ended", false)]
