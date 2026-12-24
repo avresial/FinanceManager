@@ -145,6 +145,7 @@ public class AssetController(
             return deleted ? NoContent() : NotFound();
         }
         catch (AssetReferenceConflictException ex) { return ReferenceConflict(ex); }
+        catch (AssetChangeRefusedException ex) { return this.ChangeRefused(ex); }
     }
 
     // ----- Market data symbols -----

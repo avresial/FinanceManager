@@ -1,0 +1,275 @@
+using FinanceManager.Api.Features.Assets.Controllers;
+using FinanceManager.Application.Assets.Discovery;
+using FinanceManager.Domain.Assets.Discovery;
+using FinanceManager.Domain.Assets.Dtos;
+using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Exceptions;
+using FinanceManager.Domain.Assets.Repositories;
+using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Portfolio.Dividends.Entities;
+using FinanceManager.Domain.Transactions.Investments.Entities;
+using FinanceManager.Infrastructure.Features.Assets.Repositories;
+using FinanceManager.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Moq;
+using Xunit;
+
+namespace FinanceManager.Tests.Integration.Repositories;
+
+/// <summary>What only a real database can show about the asset catalog: its foreign keys, its delete order and its answer to two changes at once.</summary>
+[Trait("Category", "Integration")]
+public sealed class AssetCatalogDatabaseTests
+{
+    private static readonly DateTimeOffset _now = new(2026, 12, 18, 0, 0, 0, TimeSpan.Zero);
+
+    private DbContextOptions<AppDbContext> _options = null!;
+    private bool _isPostgres;
+    private int _assets;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("PostgreSql")]
+    [InlineData("SqlServer")]
+    public async Task CatalogChanges_HoldOnARealDatabase(string provider)
+    {
+        Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(Ct), $"Docker is required for the {provider} asset test.");
+        var containerName = $"fm-asset-catalog-{Guid.NewGuid():N}";
+        try
+        {
+            _isPostgres = provider == "PostgreSql";
+            var builder = new DbContextOptionsBuilder<AppDbContext>();
+            if (_isPostgres) builder.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, Ct));
+            else builder.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, Ct));
+            _options = builder.Options;
+            await using (AppDbContext context = new(_options))
+                await context.Database.EnsureCreatedAsync(Ct);
+
+            await LateReference_IsNamedByItsForeignKey(AssetReferenceConflictReason.Transactions, (asset, _) => Trade(asset.Listings[0].Id));
+            await LateReference_IsNamedByItsForeignKey(AssetReferenceConflictReason.Dividends, (asset, _) => Dividend(asset.Listings[0].Id));
+            await LateReference_IsNamedByItsForeignKey(AssetReferenceConflictReason.SavedPrices,
+                (asset, other) => Quote(other.Listings[0].Id, asset.Listings[0].MarketDataSymbols[0]));
+            await AssetWithItsOwnHistory_IsDeleted();
+            await ListingWithItsOwnHistory_IsDeleted();
+            await Replacement_IsCommittedAndKeepsOldQuotes();
+            await TwoListingDeletesAtOnce_LeaveOneListing();
+            await TwoReplacementsAtOnce_LeaveOnePrimary("A", "B");
+            await TwoReplacementsAtOnce_LeaveOnePrimary("SAME", "SAME");
+        }
+        finally
+        {
+            await DisposableDatabaseServer.Remove(containerName);
+        }
+    }
+
+    // The reference is saved after the check for references and before the delete.
+    private async Task LateReference_IsNamedByItsForeignKey(AssetReferenceConflictReason expected, Func<Seeded, Seeded, object> reference)
+    {
+        var asset = await AddAsset();
+        var other = await AddAsset();
+        await using var context = CreateContext(() => Save(reference(asset, other)));
+
+        var error = await Assert.ThrowsAsync<AssetReferenceConflictException>(() => new AssetRepository(context).Delete(asset.Id, Ct));
+
+        Assert.Equal(expected, error.Reason);
+        await using AppDbContext reading = new(_options);
+        Assert.Equal(2, await reading.AssetListings.CountAsync(x => x.AssetId == asset.Id, Ct));
+    }
+
+    private async Task AssetWithItsOwnHistory_IsDeleted()
+    {
+        var asset = await AddAsset();
+        await using (AppDbContext context = new(_options))
+            Assert.True(await new AssetRepository(context).Delete(asset.Id, Ct));
+
+        await using AppDbContext reading = new(_options);
+        Assert.False(await reading.Assets.AnyAsync(x => x.Id == asset.Id, Ct));
+        await AssertListingIsGone(reading, asset.Listings[0].Id);
+        await AssertListingIsGone(reading, asset.Listings[1].Id);
+    }
+
+    private async Task ListingWithItsOwnHistory_IsDeleted()
+    {
+        var asset = await AddAsset();
+        await using (AppDbContext context = new(_options))
+            Assert.True(await new AssetListingRepository(context).Delete(asset.Listings[0].Id, Ct));
+
+        await using AppDbContext reading = new(_options);
+        await AssertListingIsGone(reading, asset.Listings[0].Id);
+        Assert.Equal(2, await reading.PriceQuotes.CountAsync(x => x.AssetListingId == asset.Listings[1].Id, Ct));
+    }
+
+    private static async Task AssertListingIsGone(AppDbContext reading, long listingId)
+    {
+        Assert.False(await reading.AssetListings.AnyAsync(x => x.Id == listingId, Ct));
+        Assert.False(await reading.MarketDataSymbols.AnyAsync(x => x.AssetListingId == listingId, Ct));
+        Assert.False(await reading.PriceQuotes.AnyAsync(x => x.AssetListingId == listingId, Ct));
+    }
+
+    private async Task Replacement_IsCommittedAndKeepsOldQuotes()
+    {
+        var listing = (await AddAsset()).Listings[0];
+        var old = listing.MarketDataSymbols[0];
+        await using (AppDbContext context = new(_options))
+            Assert.IsType<OkObjectResult>(await Replace(context, listing.Id, old.Id, $"{old.Symbol}.NEW"));
+
+        await using AppDbContext reading = new(_options);
+        var sources = await reading.MarketDataSymbols.Where(x => x.AssetListingId == listing.Id).ToListAsync(Ct);
+        Assert.Equal(2, sources.Count);
+        Assert.True(sources.Single(x => x.Symbol == $"{old.Symbol}.NEW") is { IsPrimary: true, IsEnabled: true });
+        Assert.True(sources.Single(x => x.Id == old.Id) is { IsPrimary: false, IsEnabled: false });
+        Assert.Equal(1, await reading.PriceQuotes.CountAsync(x => x.MarketDataSymbolId == old.Id, Ct));
+    }
+
+    private async Task TwoListingDeletesAtOnce_LeaveOneListing()
+    {
+        var asset = await AddAsset();
+
+        await Collide(
+            context => CreateController(context).DeleteListing(asset.Listings[0].Id, Ct),
+            context => CreateController(context).DeleteListing(asset.Listings[1].Id, Ct));
+
+        await using AppDbContext reading = new(_options);
+        Assert.Equal(1, await reading.AssetListings.CountAsync(x => x.AssetId == asset.Id, Ct));
+    }
+
+    private async Task TwoReplacementsAtOnce_LeaveOnePrimary(string symbol, string otherSymbol)
+    {
+        var listing = (await AddAsset()).Listings[0];
+        var old = listing.MarketDataSymbols[0];
+
+        await Collide(
+            context => Replace(context, listing.Id, old.Id, $"{old.Symbol}.{symbol}"),
+            context => Replace(context, listing.Id, old.Id, $"{old.Symbol}.{otherSymbol}"));
+
+        await using AppDbContext reading = new(_options);
+        var sources = await reading.MarketDataSymbols.Where(x => x.AssetListingId == listing.Id).ToListAsync(Ct);
+        Assert.Equal(2, sources.Count);
+        Assert.Single(sources, x => x.IsPrimary && x.IsEnabled);
+        Assert.False(sources.Single(x => x.Id == old.Id).IsEnabled);
+    }
+
+    // Both changes have read before either is saved: one succeeds, and the other gets a 409 with a stable reason.
+    private async Task Collide(Func<AppDbContext, Task<IActionResult>> change, Func<AppDbContext, Task<IActionResult>> otherChange)
+    {
+        Task<IActionResult>? other = null;
+        TaskCompletionSource otherHasRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var otherContext = CreateContext(() =>
+        {
+            otherHasRead.TrySetResult();
+            return Task.CompletedTask;
+        });
+        await using var context = CreateContext(async () =>
+        {
+            other = Task.Run(() => otherChange(otherContext), Ct);
+            // PostgreSQL lets the other change finish. SQL Server makes both wait for what the other has read, until it sees the deadlock.
+            await (_isPostgres ? (Task)other : Task.WhenAny(otherHasRead.Task, other));
+        });
+        IActionResult[] results = [await change(context), await other!];
+
+        var refused = Assert.Single(results.OfType<ObjectResult>(), x => x.StatusCode == StatusCodes.Status409Conflict);
+        Assert.Equal("concurrent-change", Assert.IsType<ProblemDetails>(refused.Value).Extensions["reason"]);
+        Assert.Single(results, x => x is NoContentResult or OkObjectResult);
+    }
+
+    private static AssetController CreateController(AppDbContext context) => new(new AssetRepository(context), new AssetListingRepository(context),
+        new MarketDataSymbolRepository(context), Mock.Of<IPriceQuoteRepository>(), Mock.Of<ICurrencyRepository>());
+
+    private static Task<IActionResult> Replace(AppDbContext context, long listingId, long replacedId, string symbol)
+    {
+        var resolver = new Mock<IMarketDataSymbolResolver>();
+        resolver.SetupGet(x => x.Provider).Returns(MarketDataProvider.AlphaVantage);
+        resolver.Setup(x => x.ValidateAsync(It.IsAny<MarketDataSymbolResolution>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var service = new IncompleteAssetQueueService(new AssetRepository(context), new AssetListingRepository(context),
+            new MarketDataSymbolRepository(context), [resolver.Object]);
+        return new IncompleteAssetsController(service)
+            .SaveSymbol(listingId, new() { Provider = MarketDataProvider.AlphaVantage, Symbol = symbol }, replacedId, Ct);
+    }
+
+    // Two listings, each with a primary source, one price from that source and one price entered by hand.
+    private async Task<Seeded> AddAsset()
+    {
+        var number = ++_assets;
+        var asset = new Asset
+        {
+            Name = $"Inkfen Water {number}",
+            Type = AssetType.Stock,
+            Listings = [.. new[] { "A", "B" }.Select(x => new AssetListing
+            {
+                Ticker = $"INK{number}{x}",
+                ExchangeMic = "XINK",
+                ExchangeName = "Ink Exchange",
+                TradingCurrency = "EUR",
+                MarketDataSymbols = [new() { Provider = MarketDataProvider.AlphaVantage, Symbol = $"INK{number}{x}", Currency = "EUR", IsPrimary = true }]
+            })]
+        };
+        await Save(asset);
+        var listings = asset.Listings.ToList();
+        foreach (var listing in listings)
+        {
+            await Save(Quote(listing.Id, listing.MarketDataSymbols.Single().ToDto()));
+            await Save(Quote(listing.Id, null));
+        }
+        return new(asset.Id, [.. listings.Select(x => x.ToDto())]);
+    }
+
+    private async Task Save(object entity)
+    {
+        await using AppDbContext context = new(_options);
+        context.Add(entity);
+        await context.SaveChangesAsync(Ct);
+    }
+
+    private static InvestmentTransaction Trade(long listingId) => new()
+    {
+        AssetListingId = listingId,
+        UserId = 1,
+        Type = InvestmentTransactionType.Buy,
+        Quantity = 1m,
+        UnitPrice = 10m,
+        Currency = "EUR",
+        TradeDate = new(2026, 12, 17),
+        CreatedAt = _now,
+        UpdatedAt = _now
+    };
+
+    private static DividendPayment Dividend(long listingId) => new()
+    {
+        AssetListingId = listingId,
+        UserId = 1,
+        PaymentDate = new(2026, 12, 17),
+        Amount = 1m,
+        Currency = "EUR",
+        CreatedAt = _now,
+        UpdatedAt = _now
+    };
+
+    private static PriceQuote Quote(long listingId, MarketDataSymbolDto? source) => new()
+    {
+        AssetListingId = listingId,
+        MarketDataSymbolId = source?.Id,
+        Provider = source?.Provider ?? MarketDataProvider.Manual,
+        QuoteType = source is null ? PriceQuoteType.Manual : PriceQuoteType.EndOfDay,
+        Price = 10m,
+        Currency = "EUR",
+        PriceTime = source is null || source.AssetListingId == listingId ? _now : _now.AddDays(-1),
+        FetchedAt = _now
+    };
+
+    private AppDbContext CreateContext(Func<Task> beforeSaving) =>
+        new(new DbContextOptionsBuilder<AppDbContext>(_options).AddInterceptors(new BeforeSaving(beforeSaving)).Options);
+
+    private sealed record Seeded(long Id, IReadOnlyList<AssetListingDto> Listings);
+
+    private sealed class BeforeSaving(Func<Task> action) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            await action();
+            return result;
+        }
+    }
+}

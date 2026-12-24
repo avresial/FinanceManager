@@ -2,7 +2,6 @@ using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
-using System.Data;
 
 namespace FinanceManager.Infrastructure.Features.Assets.Repositories;
 
@@ -112,11 +111,8 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
         return true;
     }
 
-    public async Task<MarketDataSymbol> SaveReplacement(MarketDataSymbol replacement, long replacedSymbolId, CancellationToken cancellationToken = default)
+    public Task<MarketDataSymbol> SaveReplacement(MarketDataSymbol replacement, long replacedSymbolId, CancellationToken cancellationToken = default) => context.InOneStepAsync(async () =>
     {
-        await using var transaction = context.Database.IsRelational()
-            ? await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
-            : null;
         var now = DateTimeOffset.UtcNow;
         var replaced = await context.MarketDataSymbols.FirstOrDefaultAsync(
                 x => x.Id == replacedSymbolId && x.AssetListingId == replacement.AssetListingId,
@@ -163,8 +159,6 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
         }
 
         await context.SaveChangesAsync(cancellationToken);
-        if (transaction is not null)
-            await transaction.CommitAsync(cancellationToken);
         return target;
-    }
+    }, cancellationToken);
 }

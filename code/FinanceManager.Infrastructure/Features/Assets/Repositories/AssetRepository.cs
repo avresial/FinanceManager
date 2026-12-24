@@ -172,8 +172,11 @@ public class AssetRepository(AppDbContext context) : IAssetRepository
         var entity = await context.Assets.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (entity is null) return false;
 
-        var listingIds = await context.AssetListings.Where(x => x.AssetId == id).Select(x => x.Id).ToListAsync(cancellationToken);
-        var symbolIds = await context.MarketDataSymbols.Where(x => listingIds.Contains(x.AssetListingId)).Select(x => x.Id).ToListAsync(cancellationToken);
+        // Listings and sources are loaded, not only their ids: that is how the rows are deleted from the quotes up to the asset.
+        var listings = await context.AssetListings.Where(x => x.AssetId == id).ToListAsync(cancellationToken);
+        var listingIds = listings.Select(x => x.Id).ToList();
+        var symbols = await context.MarketDataSymbols.Where(x => listingIds.Contains(x.AssetListingId)).ToListAsync(cancellationToken);
+        var symbolIds = symbols.Select(x => x.Id).ToList();
         await AssetReferenceGuard.EnsureNoTradeOrDividendHistory(context, listingIds, cancellationToken);
         await AssetReferenceGuard.EnsureNoQuotesOutside(context, symbolIds, listingIds, cancellationToken);
         await AssetReferenceGuard.RemoveOwnQuotesReferencing(context, symbolIds, listingIds, cancellationToken);

@@ -33,6 +33,7 @@ public interface IMarketDataSymbolRepository
     /// row is never deleted, so its quote history stays linked. A replacement with the replaced id only updates it.
     /// Throws <see cref="KeyNotFoundException"/> when the replaced symbol is not on the replacement's listing.
     /// </summary>
+    /// <exception cref="Exceptions.AssetChangeRefusedException">The replacement collided with another change.</exception>
     Task<MarketDataSymbol> SaveReplacement(MarketDataSymbol replacement, long replacedSymbolId, CancellationToken cancellationToken = default);
 
     /// <summary>Delete the symbol with the given id. Returns <c>false</c> when no such symbol exists.</summary>

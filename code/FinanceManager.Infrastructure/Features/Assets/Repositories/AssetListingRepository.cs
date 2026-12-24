@@ -3,7 +3,6 @@ using FinanceManager.Domain.Assets.Exceptions;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
-using System.Data;
 
 namespace FinanceManager.Infrastructure.Features.Assets.Repositories;
 
@@ -152,11 +151,8 @@ public class AssetListingRepository(AppDbContext context) : IAssetListingReposit
         return true;
     }
 
-    public async Task<bool> Delete(long id, CancellationToken cancellationToken = default)
+    public Task<bool> Delete(long id, CancellationToken cancellationToken = default) => context.InOneStepAsync(async () =>
     {
-        await using var transaction = context.Database.IsRelational()
-            ? await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
-            : null;
         var entity = await context.AssetListings.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (entity is null) return false;
 
@@ -166,17 +162,17 @@ public class AssetListingRepository(AppDbContext context) : IAssetListingReposit
             throw new AssetReferenceConflictException(AssetReferenceConflictReason.LastListing);
 
         var listingIds = new List<long> { id };
-        var symbolIds = await context.MarketDataSymbols.Where(x => x.AssetListingId == id).Select(x => x.Id).ToListAsync(cancellationToken);
+        // Sources are loaded, not only their ids: that is how the rows are deleted from the quotes up to the listing.
+        var symbols = await context.MarketDataSymbols.Where(x => x.AssetListingId == id).ToListAsync(cancellationToken);
+        var symbolIds = symbols.Select(x => x.Id).ToList();
         await AssetReferenceGuard.EnsureNoTradeOrDividendHistory(context, listingIds, cancellationToken);
         await AssetReferenceGuard.EnsureNoQuotesOutside(context, symbolIds, listingIds, cancellationToken);
         await AssetReferenceGuard.RemoveOwnQuotesReferencing(context, symbolIds, listingIds, cancellationToken);
 
         context.AssetListings.Remove(entity);
         await AssetReferenceGuard.SaveRemovalAsync(context, cancellationToken);
-        if (transaction is not null)
-            await transaction.CommitAsync(cancellationToken);
         return true;
-    }
+    }, cancellationToken);
 
     // A non-positive multiplier would yield zero/negative normalized prices in valuation flows.
     private static void EnsureValidPriceMultiplier(AssetListing listing)
