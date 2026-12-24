@@ -12,6 +12,9 @@ internal sealed class PassThroughAtomicOperation : IAtomicOperation
 
     public Action? Committed { get; set; }
 
+    public Task<T> ExecuteRepeatableReadAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(operation, cancellationToken);
+
     public async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
     {
         Calls++;

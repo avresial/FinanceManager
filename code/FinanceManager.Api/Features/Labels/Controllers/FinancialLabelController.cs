@@ -1,3 +1,4 @@
+using FinanceManager.Application.Labels.Renaming;
 using FinanceManager.Application.Labels.Suggestions;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Labels.Commands;
@@ -14,7 +15,8 @@ namespace FinanceManager.Api.Features.Labels.Controllers;
 [Tags("Financial Labels")]
 public class FinancialLabelController(
     IFinancialLabelsRepository financialLabelsRepository,
-    ILabelSuggestionAiService labelSuggestionAiService) : ControllerBase
+    ILabelSuggestionAiService labelSuggestionAiService,
+    ILabelRenameService labelRenameService) : ControllerBase
 {
     private const string _salaryUseMessage = "The savings rate and the investment rate use it to find salary payments.";
 
@@ -61,7 +63,7 @@ public class FinancialLabelController(
         if (FindByName(labels.Where(label => label.Id != id), name) is FinancialLabel existing)
             return Conflict(AlreadyExistsMessage(existing));
 
-        return Ok(await financialLabelsRepository.UpdateName(id, name.Trim(), cancellationToken));
+        return Ok(await labelRenameService.Rename(id, name.Trim(), cancellationToken));
     }
 
     [HttpPost("add-classification")]
