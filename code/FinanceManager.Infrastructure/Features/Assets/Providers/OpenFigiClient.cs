@@ -70,6 +70,12 @@ internal sealed class OpenFigiClient(
     private async Task<IReadOnlyList<OpenFigiListing>> ExecuteMapping(List<OpenFigiMappingRequest> requests, string debugLabel, string? knownIsin, CancellationToken ct)
     {
         var serviceConfig = await configService.GetServiceAsync("OpenFigi", ct);
+        if (!serviceConfig.IsEnabled)
+        {
+            logger.LogDebug("OpenFIGI is disabled; skipping mapping for {DebugLabel}", debugLabel);
+            return [];
+        }
+
         var url = $"{serviceConfig.BaseUrl.TrimEnd('/')}/mapping";
 
         var content = JsonSerializer.Serialize(requests);

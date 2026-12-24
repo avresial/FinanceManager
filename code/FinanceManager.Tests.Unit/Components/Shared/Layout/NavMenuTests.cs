@@ -53,7 +53,6 @@ public class NavMenuTests
     [Theory]
     [InlineData("Admin/AddLabel", "Labels")]
     [InlineData("Admin/EditLabel/5", "Labels")]
-    [InlineData("Admin/AddBondDetails", "Bonds")]
     [InlineData("Admin/AddAsset", "Assets")]
     [InlineData("Admin/EditAsset/5?tab=1", "Assets")]
     public async Task EditPages_MarkTheirList(string path, string expected)

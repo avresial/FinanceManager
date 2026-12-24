@@ -1,0 +1,71 @@
+@using FinanceManager.Components.Features.Administration.Services
+@using FinanceManager.Domain.Transactions.Bonds.Entities
+
+@* Its size and content never depend on the open bond: only the mark on the chosen row does. *@
+<div class="fm-bonds-tools">
+    <input type="search" data-spot="search" value="@Search" placeholder="Name or issuer" aria-label="Search by name or issuer"
+           autocomplete="off" spellcheck="false" @oninput="args => SearchChanged.InvokeAsync(args.Value?.ToString() ?? string.Empty)" />
+    <button type="button" class="fm-bonds-add" data-spot="add" disabled="@(AllBonds is null)" @onclick="OnAdd"><MudIcon Icon="@Icons.Material.Filled.Add" />Add bond</button>
+</div>
+
+@if (HasLoadError)
+{
+    <div class="fm-bonds-none" role="status">Couldn’t load bonds.<button type="button" @onclick="OnReload">Try again</button></div>
+}
+else if (AllBonds is null)
+{
+    <div class="fm-bonds-none" role="status">Loading bonds…</div>
+}
+else if (AllBonds.Count == 0)
+{
+    <div class="fm-bonds-none" role="status">No bonds yet.</div>
+}
+else if (Bonds.Count == 0)
+{
+    <div class="fm-bonds-none" role="status">No matching bonds.<button type="button" @onclick="OnClearSearch">Clear search</button></div>
+}
+else
+{
+    <div class="fm-bonds-row fm-bonds-head" aria-hidden="true">
+        <span class="fm-bonds-name"><span>Bond</span><span class="fm-bonds-issuer">Issuer</span></span><span>Unit value</span><span>Rate today</span>
+    </div>
+    <ul>
+        @foreach (var bond in Bonds.Take(Limit))
+        {
+            var (rate, isRate) = AdminBondRates.GetRateToday(bond, Today);
+            var unitValue = MoneyFormatter.FormatPrecise(bond.UnitValue, bond.Currency.ShortName);
+            <li @key="bond.Id">
+                <button type="button" class="fm-bonds-row" data-spot="bond-@bond.Id" aria-controls="fm-bonds-panel" aria-expanded="@(bond.Id == OpenBondId ? "true" : "false")"
+                        aria-label="@($"{bond.Name}, {bond.Issuer}, unit value {unitValue}, {(isRate ? "rate today " : null)}{rate}")" @onclick="() => OnPick.InvokeAsync(bond)">
+                    <span class="fm-bonds-name"><span title="@bond.Name">@bond.Name</span><span class="fm-bonds-issuer" title="@bond.Issuer">@bond.Issuer</span></span>
+                    <span title="@unitValue">@unitValue</span>
+                    <span class="@(isRate ? null : "fm-bonds-dim")">@rate</span>
+                </button>
+            </li>
+        }
+    </ul>
+    @if (Bonds.Count > Limit)
+    {
+        <button type="button" class="fm-bonds-more" @onclick="OnMore">Show more</button>
+    }
+}
+
+@code {
+    public const int PageSize = 20;
+
+    /// <summary>Null until the bonds are loaded.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<BondDetails>? AllBonds { get; set; }
+    /// <summary>The bonds that match the search.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<BondDetails> Bonds { get; set; } = [];
+    [Parameter, EditorRequired] public int Limit { get; set; }
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    [Parameter] public bool HasLoadError { get; set; }
+    [Parameter] public int? OpenBondId { get; set; }
+    [Parameter] public string Search { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> SearchChanged { get; set; }
+    [Parameter] public EventCallback OnClearSearch { get; set; }
+    [Parameter] public EventCallback OnReload { get; set; }
+    [Parameter] public EventCallback OnMore { get; set; }
+    [Parameter] public EventCallback OnAdd { get; set; }
+    [Parameter] public EventCallback<BondDetails> OnPick { get; set; }
+}

@@ -1,3 +1,4 @@
+using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Currencies.Repositories;
@@ -18,6 +19,7 @@ public class PriceQuoteIngestionService(
     IPriceQuoteRepository priceQuoteRepository,
     IStockPriceSource priceSource,
     ICurrencyRepository currencyRepository,
+    IExternalServiceConfigService configService,
     ILogger<PriceQuoteIngestionService> logger) : IPriceQuoteIngestionService
 {
     private static readonly TimeSpan _failedFetchCooldown = TimeSpan.FromMinutes(15);
@@ -86,6 +88,11 @@ public class PriceQuoteIngestionService(
         DateTime end,
         CancellationToken ct)
     {
+        // A switched-off provider is not a failed one: recording a failure would mark the symbol as broken
+        // and keep it in cooldown after the service is switched on again.
+        if (!(await configService.GetServiceAsync(symbol.Provider.ToString(), ct)).IsEnabled)
+            return false;
+
         if (symbol.LastError is not null && DateTimeOffset.UtcNow - symbol.UpdatedAt < _failedFetchCooldown)
         {
             logger.LogDebug(

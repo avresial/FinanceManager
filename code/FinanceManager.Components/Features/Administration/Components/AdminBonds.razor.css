@@ -1,0 +1,177 @@
+/* The hard rule of this page: opening, changing or closing a bond never moves anything in the list. The list has a width of
+   its own, and the card is fixed beside it. */
+.fm-bonds {
+    --list-width: 540px;
+    --card-width: 440px;
+    --strong: #333;
+    --dim: #666;
+    --ink: #875700;
+    --bad: #ac2922;
+    --line: rgba(0, 0, 0, .13);
+    --field-line: #888;
+    --soft: rgba(0, 0, 0, .032);
+    --raised: var(--mud-palette-background);
+    --card-shadow: 0 0 0 1px var(--line), 0 6px 28px rgba(0, 0, 0, .19);
+    /* Softer at the start than --fm-ease, because the card covers a long way. */
+    --card-ease: cubic-bezier(.4, 0, .1, 1);
+    color: var(--strong);
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+@media (prefers-color-scheme: dark) {
+    .fm-bonds {
+        /* For what the browser draws: the calendar button, the list of currencies and the scrollbar. */
+        color-scheme: dark;
+        --strong: #e6e6e6;
+        --dim: #b8b8b8;
+        --ink: #ffb938;
+        --bad: #ffa39b;
+        --line: rgba(255, 255, 255, .133);
+        --soft: rgba(255, 255, 255, .043);
+        --raised: #2e2e2e;
+    }
+}
+
+/* Without weight, so every part can set its own. */
+:where(.fm-bonds) ::deep :where(button, input, select) {
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+}
+
+:where(.fm-bonds) ::deep :where(button) {
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: inherit;
+}
+
+:where(.fm-bonds) ::deep :where(p, h2, h3) {
+    margin: 0;
+}
+
+.fm-bonds ::deep :focus-visible {
+    border-radius: 7px;
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+}
+
+.fm-bonds ::deep h2:focus {
+    outline: none;
+}
+
+.fm-bonds-list {
+    width: min(100%, var(--list-width));
+}
+
+/* Marks where the card starts, wherever the menu leaves the list; takes no room in the page. */
+.fm-bonds-beside {
+    width: 0;
+    height: 0;
+    margin-left: calc(var(--list-width) + 16px);
+}
+
+.fm-bonds-panel {
+    position: fixed;
+    z-index: 4;
+    top: calc(var(--fm-appbar-space) + 12px);
+    display: flex;
+    width: var(--card-width);
+    max-height: calc(100dvh - var(--fm-appbar-space) - 24px);
+    overflow: hidden;
+    border-radius: 16px;
+    background: var(--raised);
+    box-shadow: var(--card-shadow);
+    opacity: 0;
+    transform: translateX(calc(100% + 40px));
+    visibility: hidden;
+}
+
+.fm-bonds-panel--open {
+    opacity: 1;
+    transform: none;
+    visibility: visible;
+}
+
+.fm-bonds-close {
+    position: absolute;
+    z-index: 1;
+    top: 18px;
+    right: 22px;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 7px;
+    background: var(--raised);
+}
+
+.fm-bonds-back {
+    display: none;
+}
+
+@media (hover: hover) {
+    .fm-bonds-close:hover,
+    .fm-bonds-back:hover {
+        background: color-mix(in srgb, var(--strong) 6%, var(--raised));
+    }
+}
+
+/* Under 1280 px there is no room for both: the card covers the whole page. */
+@media (max-width: 1279.98px) {
+    .fm-bonds-beside {
+        margin-left: 0;
+    }
+
+    .fm-bonds-panel {
+        --raised: var(--mud-palette-background);
+        z-index: calc(var(--mud-zindex-appbar) + 1);
+        inset: 0;
+        flex-direction: column;
+        width: auto;
+        max-height: none;
+        padding: var(--fm-safe-top) env(safe-area-inset-right) var(--fm-safe-bottom) env(safe-area-inset-left);
+        border-radius: 0;
+        box-shadow: none;
+        opacity: 1;
+        transform: translateY(100%);
+    }
+
+    .fm-bonds-panel--open {
+        transform: none;
+    }
+
+    .fm-bonds-close {
+        display: none;
+    }
+
+    .fm-bonds-back {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        align-self: flex-start;
+        gap: 8px;
+        min-height: 44px;
+        margin: 5px;
+        padding: 0 12px;
+        border-radius: 7px;
+        color: var(--dim);
+        font-weight: 500;
+    }
+
+    .fm-bonds-back ::deep .mud-icon-root {
+        font-size: 20px;
+    }
+}
+
+/* Only the card moves. */
+@media (prefers-reduced-motion: no-preference) {
+    .fm-bonds-panel {
+        transition: transform 320ms var(--card-ease), opacity 320ms var(--card-ease), visibility 320ms;
+    }
+
+    .fm-bonds-panel--open {
+        transition: transform var(--fm-motion-sheet-in) var(--card-ease), opacity 220ms var(--card-ease), visibility 0s;
+    }
+}
