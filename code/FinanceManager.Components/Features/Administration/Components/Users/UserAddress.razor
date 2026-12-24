@@ -1,0 +1,14 @@
+@using System.Text.RegularExpressions
+
+@* A long address breaks after its own separators first. *@
+@foreach (var part in Separators().Split(Login))
+{
+    @part<wbr />
+}
+
+@code {
+    [Parameter, EditorRequired] public string Login { get; set; } = string.Empty;
+
+    [GeneratedRegex("(?<=[@.+_-])(?=.)")]
+    private static partial Regex Separators();
+}

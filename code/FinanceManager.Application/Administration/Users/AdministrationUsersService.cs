@@ -108,6 +108,7 @@ public class AdministrationUsersService(ICashTransactionReader cashTransactionRe
                 UserId = user.UserId,
                 Login = user.Login,
                 PricingLevel = user.PricingLevel,
+                UserRole = user.UserRole,
                 RecordCapacity = new RecordCapacity()
                 {
                     UsedCapacity = usedCapacities.TryGetValue(user.UserId, out var used) ? used : 0,

@@ -1,0 +1,127 @@
+@using System.Globalization
+@using FinanceManager.Application.Identity.Users
+@using FinanceManager.Components.Features.Administration.Services
+@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Domain.Identity.Entities
+
+@* One person in three layers: how full the plan is, a gift code for a higher plan, and last what is rarely needed. *@
+<div class="fm-user">
+    <header>
+        <h2 tabindex="-1" data-spot="person">
+            <UserAddress Login="@User.Login" />
+            @if (IsOwn)
+            {
+                <span class="fm-user-dim">(you)</span>
+            }
+        </h2>
+        <p class="fm-user-facts">
+            @if (IsLoadingProfile)
+            {
+                <span class="fm-user-loading"></span><span class="visually-hidden">Loading</span>
+            }
+            else if (Profile is null)
+            {
+                @:Name and joining date could not be loaded.
+            }
+            else
+            {
+                @Facts(Profile)
+            }
+        </p>
+        <p class="fm-user-seen"><span>Last sign-in</span> @(User.LastLoggedAt is null ? "Never" : AdminUserList.LastSignIn(User.LastLoggedAt, UtcNow))</p>
+    </header>
+
+    <section aria-label="Plan">
+        <div class="fm-user-plan">
+            <p class="fm-user-dim">@User.PricingLevel plan</p>
+            <p class="fm-user-use">
+                <b class="@(AdminUserList.IsNearLimit(User) ? "fm-user-near" : null)">@Number(User.RecordCapacity.UsedCapacity)</b>
+                of @Number(User.RecordCapacity.TotalCapacity) records
+            </p>
+            <span class="fm-user-meter @(AdminUserList.IsNearLimit(User) ? "fm-user-meter--near" : null)"><i style="width: @MeterWidth%"></i></span>
+        </div>
+        @foreach (var plan in Enum.GetValues<PricingLevel>().Where(plan => plan > User.PricingLevel))
+        {
+            <div class="fm-user-gift" @key="plan" data-spot="@GiftSpot(User, plan)">
+                <span class="fm-user-gift-plan"><b>@plan</b><small>@Number(PricingProvider.GetMaxAllowedEntries(plan)) records</small></span>
+                @if (CodeFor(plan) is string giftCode)
+                {
+                    <div class="fm-user-code">
+                        <span>
+                            <code>@giftCode</code>
+                            <button type="button" aria-label="Copy the code" data-tip="Copy" @onclick="() => OnCopyCode.InvokeAsync(plan)"><MudIcon Icon="@Icons.Material.Filled.ContentCopy" /></button>
+                        </span>
+                        <small>Shown only now. Send it only to this user.</small>
+                    </div>
+                }
+                else
+                {
+                    <button type="button" class="fm-user-button" data-guard aria-label="Create gift code for @plan"
+                            aria-busy="@Busy(GiftSpot(User, plan))" @onclick="() => OnCreateCode.InvokeAsync(plan)">Create gift code</button>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="fm-user-rare" aria-label="Access">
+        @if (!IsOwn)
+        {
+            <button type="button" class="fm-user-action" data-guard="500" data-spot="role-@User.UserId" aria-busy="@Busy($"role-{User.UserId}")" @onclick="OnToggleRole">
+                <MudIcon Icon="@Icons.Material.Filled.ManageAccounts" />@(User.UserRole == UserRole.Admin ? "Remove as administrator" : "Make administrator")
+            </button>
+        }
+        <button type="button" class="fm-user-action" data-guard="500" data-spot="password-@User.UserId" aria-expanded="@(IsPasswordOpen ? "true" : "false")"
+                aria-controls="fm-user-password" @onclick="OnTogglePassword">
+            <MudIcon Icon="@Icons.Material.Filled.Key" />New password
+        </button>
+        <div id="fm-user-password">
+            <Fold Expanded="IsPasswordOpen">
+                <UserPasswordForm IsOpen="IsPasswordOpen" IsOwn="IsOwn" IsSaving="@BusyKeys.Contains($"password-{User.UserId}")"
+                                  OnSave="OnSavePassword" OnReject="OnRejectPassword" OnCancel="OnTogglePassword" />
+            </Fold>
+        </div>
+        @if (!IsOwn)
+        {
+            <button type="button" class="fm-user-action fm-user-action--remove" data-guard data-spot="remove-@User.UserId" aria-busy="@Busy($"remove-{User.UserId}")" @onclick="OnRemove">
+                <MudIcon Icon="@Icons.Material.Filled.Delete" />Remove user
+            </button>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public UserDetails User { get; set; } = default!;
+    [Parameter, EditorRequired] public DateTime UtcNow { get; set; }
+    /// <summary>The name and the joining date, which the list does not have.</summary>
+    [Parameter] public User? Profile { get; set; }
+    [Parameter] public bool IsLoadingProfile { get; set; }
+    /// <summary>Nobody can remove or demote themselves here.</summary>
+    [Parameter] public bool IsOwn { get; set; }
+    [Parameter] public bool IsPasswordOpen { get; set; }
+    /// <summary>The new gift code for a plan, while it can still be shown.</summary>
+    [Parameter, EditorRequired] public Func<PricingLevel, string?> CodeFor { get; set; } = default!;
+    /// <summary>What is being saved, by the name of its spot.</summary>
+    [Parameter, EditorRequired] public IReadOnlySet<string> BusyKeys { get; set; } = default!;
+    [Parameter] public EventCallback<PricingLevel> OnCreateCode { get; set; }
+    [Parameter] public EventCallback<PricingLevel> OnCopyCode { get; set; }
+    [Parameter] public EventCallback OnToggleRole { get; set; }
+    [Parameter] public EventCallback OnTogglePassword { get; set; }
+    [Parameter] public EventCallback<string> OnSavePassword { get; set; }
+    [Parameter] public EventCallback OnRejectPassword { get; set; }
+    [Parameter] public EventCallback OnRemove { get; set; }
+
+    // Anything above zero shows.
+    private int MeterWidth => Math.Clamp(AdminUserList.UsedPercentage(User), User.RecordCapacity.UsedCapacity > 0 ? 1 : 0, 100);
+
+    public static string GiftSpot(UserDetails user, PricingLevel plan) => $"gift-{user.UserId}-{plan}";
+
+    private string? Busy(string key) => BusyKeys.Contains(key) ? "true" : null;
+
+    private string Facts(User profile)
+    {
+        var name = $"{profile.FirstName} {profile.LastName}".Trim();
+        return $"{(name.Length == 0 ? "No name given" : name)}, {(User.UserRole == UserRole.Admin ? "administrator, " : null)}joined {DateFormatter.Format(profile.CreationDate)}";
+    }
+
+    private static string Number(int value) => value.ToString("N0", CultureInfo.InvariantCulture);
+}

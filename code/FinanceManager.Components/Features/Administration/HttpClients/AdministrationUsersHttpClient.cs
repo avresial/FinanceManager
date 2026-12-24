@@ -1,3 +1,5 @@
+using FinanceManager.Components.Features.Administration.Models;
+using FinanceManager.Domain.Identity.Commands;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Shared.Charting;
 using System.Net.Http.Json;
@@ -57,5 +59,28 @@ public class AdministrationUsersHttpClient(HttpClient httpClient)
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<List<UserDetails>>()
             ?? throw new InvalidOperationException("The users response was empty.");
+    }
+
+    public Task<AdminSaveResult> UpdateRole(int userId, UserRole role) =>
+        Save(() => httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/User/UpdateUserRole", new UpdateUserRole(userId, role)));
+
+    public Task<AdminSaveResult> UpdatePassword(int userId, string password) =>
+        Save(() => httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/User/UpdatePassword", new UpdatePassword(userId, password)));
+
+    public Task<AdminSaveResult> Remove(int userId) =>
+        Save(() => httpClient.DeleteAsync($"{httpClient.BaseAddress}api/User/Delete/{userId}"));
+
+    private static async Task<AdminSaveResult> Save(Func<Task<HttpResponseMessage>> send)
+    {
+        try
+        {
+            using var response = await send();
+            return await AdminSaveResult.From(response);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            // The request can have arrived although the answer did not.
+            return new(false, IsUnknown: true);
+        }
     }
 }

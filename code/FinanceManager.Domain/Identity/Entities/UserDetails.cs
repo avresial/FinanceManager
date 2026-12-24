@@ -7,6 +7,7 @@ public class UserDetails
     public int UserId { get; set; }
     public required string Login { get; set; }
     public PricingLevel PricingLevel { get; set; }
+    public UserRole UserRole { get; set; }
     public required RecordCapacity RecordCapacity { get; set; }
 
     /// <summary>Most recent login time for the user, or <c>null</c> when the user has never logged in.</summary>

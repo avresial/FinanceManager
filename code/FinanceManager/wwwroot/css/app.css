@@ -109,6 +109,18 @@ body {
     }
 }
 
+/* The admin Users page: the scrollbar keeps its place, also while an open person covers the page and holds it still, so
+   nothing in the list moves. */
+:root:has(.fm-users) {
+    scrollbar-gutter: stable;
+}
+
+@media (max-width: 1279.98px) {
+    body:has(.fm-users-panel--open) {
+        overflow: hidden;
+    }
+}
+
 /* FocusOnNavigate (App.razor) focuses each page's first h1 for screen readers; the heading is
    not interactive, so don't draw a focus ring around it (it showed as a blue box on the landing page). */
 h1:focus {

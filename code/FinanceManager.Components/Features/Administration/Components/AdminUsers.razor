@@ -1,64 +1,50 @@
-﻿@page "/Admin/Users"
-@using Microsoft.AspNetCore.Authorization
+@page "/Admin/Users"
 @attribute [Authorize(Roles = "Admin")]
 @layout AdminLayout
+@using FinanceManager.Components.Features.Administration.Components.Users
+@using Microsoft.AspNetCore.Authorization
 
 <PageTitle>Users - Admin</PageTitle>
+<h1 class="visually-hidden" tabindex="-1">Users</h1>
 
-@if (_loadError is not null)
+@if (_hasLoadError)
 {
-    <MudAlert Severity="Severity.Error">@_loadError</MudAlert>
+    <MudAlert Severity="Severity.Error">Unable to load the users. Refresh the page to try again.</MudAlert>
 }
-
-<MudStack Spacing="2">
-    @foreach (var message in _errors)
-    {
-        <MudAlert Severity="Severity.Error">@message</MudAlert>
-    }
-</MudStack>
-
-<MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mt-2">
-    <MudTextField Variant="Variant.Outlined" T="string" Value="@_searchText" ValueChanged="OnSearchChanged" Placeholder="Search by name"
-                  Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
-                  Class="flex-grow-1" />
-</MudStack>
-<MudTable @ref="@Table" Items="@_pagedElements" RowsPerPage="@_recordsPerPage" Dense Breakpoint="Breakpoint.Sm"
-          Loading="_isLoading" LoadingProgressColor="Color.Info" Elevation="0" Class="my-3">
-    <HeaderContent>
-        <MudTh>User id</MudTh>
-        <MudTh>User name</MudTh>
-        <MudTh>Pricing Level</MudTh>
-        <MudTh>Capacity</MudTh>
-        <MudTh>Last logged at</MudTh>
-        <MudTh>Action</MudTh>
-    </HeaderContent>
-    <RowTemplate>
-        <MudTd DataLabel="User id">@context.UserId</MudTd>
-        <MudTd DataLabel="User name">@context.Login</MudTd>
-        <MudTd DataLabel="Pricing Level">@context.PricingLevel</MudTd>
-        <MudTd DataLabel="Capacity">
-            <MudProgressLinear Color="Color.Primary" Value="@context.RecordCapacity.GetStorageUsedPercentage()" />
-        </MudTd>
-        <MudTd DataLabel="Last logged at">
-            @(context.LastLoggedAt is DateTime lastLoggedAt ? DateFormatter.Format(lastLoggedAt) : "Never")
-        </MudTd>
-        <MudTd DataLabel="Action">
-            <MudMenu Label="Action" Variant="Variant.Text">
-                <MudMenuItem Label="Edit" Href=@($"Admin/EditUser/{context.UserId}") />
-                <MudMenuItem Label="Remove" OnClick="@(() => RemoveUser(context))" />
-            </MudMenu>
-        </MudTd>
-    </RowTemplate>
-    <NoRecordsContent>
-        @if (!_isLoading && _loadError is null)
-        {
-            <MudText>@(string.IsNullOrWhiteSpace(_searchText) ? "No users found." : "No users match this search.")</MudText>
-        }
-    </NoRecordsContent>
-    <PagerContent>
-        @if (Table is not null && _pagesCount > 1)
-        {
-            <MudPagination SelectedChanged="PageChanged" Count="@_pagesCount" Selected="@SelectedPage" Class="pa-4" />
-        }
-    </PagerContent>
-</MudTable>
+else if (_users is null)
+{
+    <MudProgressCircular Indeterminate Color="Color.Primary" aria-label="Loading the users" />
+}
+else
+{
+    <div @ref="_root" class="fm-users">
+        <section class="fm-users-list" aria-label="Users">
+            <UserList AllUsers="_users" Users="_listed" Limit="_limit" UtcNow="Clock.UtcNow" OpenUserId="_open?.UserId" OwnUserId="_ownUserId"
+                      Search="@_search" SearchChanged="Find" OnClearSearch="ClearSearch" Filter="_filter" FilterChanged="Show"
+                      OnPick="PickAsync" OnReach="Reach" OnRest="Follow" OnMore="ShowMore" />
+        </section>
+        @* The person stays in the card while it slides out. *@
+        <aside id="fm-users-panel" class="fm-users-panel @(_open is null ? null : "fm-users-panel--open")" aria-label="The chosen user" inert="@(_open is null)">
+            @if (_shown is not null)
+            {
+                <button type="button" class="fm-users-back" data-guard="500" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.ArrowBack" />Back to users</button>
+                <button type="button" class="fm-users-close" data-guard="500" aria-label="Close" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
+                <div class="fm-users-person">
+                    <UserPerson @key="_shown.UserId" User="_shown" UtcNow="Clock.UtcNow" IsOwn="_shown.UserId == _ownUserId"
+                                Profile="_profiles.GetValueOrDefault(_shown.UserId)" IsLoadingProfile="!_profiles.ContainsKey(_shown.UserId)"
+                                CodeFor="plan => _codes.GetValueOrDefault((_shown.UserId, plan))?.Code" BusyKeys="_busy" IsPasswordOpen="_isPasswordOpen"
+                                OnCreateCode="plan => CreateCodeAsync(_shown, plan)" OnCopyCode="plan => CopyCodeAsync(_shown, plan)"
+                                OnToggleRole="() => ToggleRoleAsync(_shown)" OnTogglePassword="TogglePassword"
+                                OnSavePassword="password => SavePasswordAsync(_shown, password)" OnRejectPassword="FocusPassword"
+                                OnRemove="() => RemoveAsync(_shown)" />
+                </div>
+            }
+        </aside>
+        <div role="status">
+            @if (_notice is not null)
+            {
+                <UsersMessage @key="_notice" Notice="_notice" OpenUser="_open" OnClose="() => _notice = null" />
+            }
+        </div>
+    </div>
+}

@@ -1,0 +1,30 @@
+@using System.Globalization
+@using FinanceManager.Domain.Identity.Entities
+
+<MudDialog>
+    <TitleContent>Remove this user?</TitleContent>
+    <DialogContent>
+        <p style="overflow-wrap: anywhere"><b><UserAddress Login="@User.Login" /></b></p>
+        <p>
+            @if (User.RecordCapacity.UsedCapacity > 0)
+            {
+                @:Deletes the account with its @User.RecordCapacity.UsedCapacity.ToString("N0", CultureInfo.InvariantCulture) @(User.RecordCapacity.UsedCapacity == 1 ? "transaction" : "transactions"), and its dividends, alerts, insights, rules and subscriptions.
+            }
+            else
+            {
+                @:Deletes the account. It has no transactions.
+            }
+            This cannot be undone.
+        </p>
+    </DialogContent>
+    <DialogActions>
+        <MudButton data-guard OnClick="() => Dialog?.Cancel()">Cancel</MudButton>
+        <MudButton data-guard data-confirm Color="Color.Error" Variant="Variant.Filled" OnClick="() => Dialog?.Close()">Remove</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? Dialog { get; set; }
+
+    [Parameter, EditorRequired] public UserDetails User { get; set; } = default!;
+}

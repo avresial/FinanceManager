@@ -1,5 +1,5 @@
 using FinanceManager.Domain.Administration.Users;
-using FinanceManager.Domain.Identity.Dtos;
+using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Shared.Charting;
 using Microsoft.AspNetCore.Authorization;
@@ -36,7 +36,7 @@ public class AdministrationUsersController(IAdministrationUsersService administr
         Ok(await administrationUsersService.GetUsersCount());
 
     [HttpGet("GetUsers/{recordIndex:int}/{recordsCount:int}")]
-    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<UserDto>))]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<UserDetails>))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetUsers(int recordIndex, int recordsCount)
     {

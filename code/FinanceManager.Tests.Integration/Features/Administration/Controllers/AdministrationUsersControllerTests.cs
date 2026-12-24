@@ -8,6 +8,7 @@ using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Tests.Integration.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using System.Net;
 using Xunit;
 
 namespace FinanceManager.Tests.Integration.Features.Administration.Controllers;
@@ -191,6 +192,47 @@ public class AdministrationUsersControllerTests(OptionsProvider optionsProvider)
         // Assert
         Assert.NotNull(result);
         Assert.Equal(10, result.Count);
+    }
+
+    [Fact]
+    public async Task GetUsers_SaysWhoIsAnAdministrator()
+    {
+        await SeedTestUsers(3);
+        Authorize("AdminUser", 1, UserRole.Admin);
+
+        var result = await new AdministrationUsersHttpClient(Client).GetUsers(0, int.MaxValue);
+
+        Assert.Equal([1], result.Where(x => x.UserRole == UserRole.Admin).Select(x => x.UserId));
+        Assert.Equal(3, result.Count);
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.Forbidden)]
+    [InlineData(false, HttpStatusCode.Unauthorized)]
+    public async Task GetUsers_NotAnAdministrator_IsRefused(bool isSignedIn, HttpStatusCode expected)
+    {
+        await SeedTestUsers(3);
+        if (isSignedIn) Authorize("testuser2", 2, UserRole.User);
+
+        using var response = await Client.GetAsync("api/AdministrationUsers/GetUsers/0/10", TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Changes_ByANonAdministrator_AreRefused()
+    {
+        await SeedTestUsers(3);
+        Authorize("testuser2", 2, UserRole.User);
+        var users = new AdministrationUsersHttpClient(Client);
+
+        Assert.False((await users.UpdateRole(3, UserRole.Admin)).IsSaved);
+        Assert.False((await users.UpdatePassword(3, "Invented123")).IsSaved);
+        Assert.False((await users.Remove(3)).IsSaved);
+
+        var user = await _testDatabase!.Context.Users.AsNoTracking().SingleAsync(x => x.Id == 3, TestContext.Current.CancellationToken);
+        Assert.Equal(UserRole.User, user.UserRole);
+        Assert.Equal("hash", user.Password);
     }
 
     [Fact]

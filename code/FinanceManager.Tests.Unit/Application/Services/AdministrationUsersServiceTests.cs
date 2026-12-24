@@ -108,7 +108,7 @@ public class AdministrationUsersServiceTests
         var users = new[]
         {
             new User { UserId = 1, Login = "alice", CreationDate = DateTime.UtcNow, PricingLevel = PricingLevel.Free },
-            new User { UserId = 2, Login = "bob", CreationDate = DateTime.UtcNow, PricingLevel = PricingLevel.Premium },
+            new User { UserId = 2, Login = "bob", CreationDate = DateTime.UtcNow, PricingLevel = PricingLevel.Premium, UserRole = UserRole.Admin },
         };
 
         var aliceLastLogin = new DateTime(2026, 7, 10, 0, 0, 0, DateTimeKind.Utc);
@@ -131,6 +131,7 @@ public class AdministrationUsersServiceTests
         // Last-login times are surfaced per user; a user with no login row stays null.
         Assert.Equal(aliceLastLogin, result[0].LastLoggedAt);
         Assert.Null(result[1].LastLoggedAt);
+        Assert.Equal([UserRole.User, UserRole.Admin], result.Select(x => x.UserRole));
 
         // Capacity is resolved with a single batched call, and there is no per-user GetUser lookup.
         _userPlanVerifierMock.Verify(v => v.GetUsedRecordsCapacity(It.IsAny<IReadOnlyCollection<int>>()), Times.Once);

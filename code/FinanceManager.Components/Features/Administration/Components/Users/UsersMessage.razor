@@ -1,0 +1,51 @@
+@using FinanceManager.Components.Features.Administration.Models
+@using FinanceManager.Domain.Identity.Entities
+@implements IDisposable
+
+@* One message, for as long as it is on the page. It waits while it is hovered or focused. The page's script places it, so that
+   it never covers the button just used. *@
+<div class="fm-users-message" data-message @onpointerenter="() => _isHovered = true" @onpointerleave="LeaveAsync"
+     @onfocusin="() => _isFocused = true" @onfocusout="BlurAsync">
+    <span>@Notice.TextBeside(OpenUser)</span>
+    @if (Notice.Undo is not null)
+    {
+        <button type="button" data-guard @onclick="Notice.Undo">Undo</button>
+    }
+</div>
+
+@code {
+    private static readonly TimeSpan _time = TimeSpan.FromSeconds(7);
+
+    [Parameter, EditorRequired] public UsersNotice Notice { get; set; } = default!;
+    [Parameter] public UserDetails? OpenUser { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    [Inject] public required TimeProvider Clock { get; set; }
+
+    private ITimer? _timer;
+    private bool _isDue;
+    private bool _isHovered;
+    private bool _isFocused;
+
+    protected override void OnInitialized() => _timer = Clock.CreateTimer(_ => InvokeAsync(() =>
+    {
+        _isDue = true;
+        return CloseWhenLeftAloneAsync();
+    }), null, _time, Timeout.InfiniteTimeSpan);
+
+    private Task LeaveAsync()
+    {
+        _isHovered = false;
+        return CloseWhenLeftAloneAsync();
+    }
+
+    private Task BlurAsync()
+    {
+        _isFocused = false;
+        return CloseWhenLeftAloneAsync();
+    }
+
+    private Task CloseWhenLeftAloneAsync() => _isDue && !_isHovered && !_isFocused ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    public void Dispose() => _timer?.Dispose();
+}

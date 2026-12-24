@@ -17,8 +17,4 @@ public interface IUserService
     void NotifyUserChanged(User user);
     Task<bool> UpdatePreferredCurrency(int userId, int currencyId);
     Task<bool> UpdatePreferredBenchmark(int userId, long? assetListingId);
-
-    /// <exception cref="AdministratorProtectedException">The server refused; the message is its reason.</exception>
-    Task<bool> UpdateRole(int userId, UserRole userRole);
-
 }

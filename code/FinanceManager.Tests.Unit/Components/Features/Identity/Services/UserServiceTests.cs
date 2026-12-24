@@ -57,24 +57,21 @@ public class UserServiceTests
     }
 
     [Fact]
-    public async Task DeleteAndUpdateRole_Refused_PassTheServersReasonOn()
+    public async Task Delete_Refused_PassesTheServersReasonOn()
     {
         var service = CreateService(new ChangeHandler(HttpStatusCode.Conflict));
 
         var delete = await Assert.ThrowsAsync<AdministratorProtectedException>(() => service.Delete(7));
-        var demote = await Assert.ThrowsAsync<AdministratorProtectedException>(() => service.UpdateRole(7, UserRole.User));
 
         Assert.Equal("Invented reason.", delete.Message);
-        Assert.Equal("Invented reason.", demote.Message);
     }
 
     [Fact]
-    public async Task DeleteAndUpdateRole_OtherFailure_ReturnFalse()
+    public async Task Delete_OtherFailure_ReturnsFalse()
     {
         var service = CreateService(new ChangeHandler(HttpStatusCode.InternalServerError));
 
         Assert.False(await service.Delete(7));
-        Assert.False(await service.UpdateRole(7, UserRole.User));
     }
 
     private static object UserFor(string path) => new User
