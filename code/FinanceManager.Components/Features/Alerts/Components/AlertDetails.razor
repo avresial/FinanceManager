@@ -1,0 +1,90 @@
+@using FinanceManager.Application.Alerts.Models
+@using FinanceManager.Domain.Alerts.Dtos
+@using FinanceManager.Domain.Alerts.Enums
+
+@{
+    var latest = AlertPresentation.LatestOutcome(Alert, Outcome);
+    var isTriggered = latest is { IsTriggered: true };
+}
+<div class="fm-alert-body">
+    <dl>
+        <div><dt>Now</dt><dd class="@(isTriggered ? "fm-alert-hit" : "fm-alert-current")">@(AlertPresentation.ValueLabel(Alert, Outcome, CurrencyCode) ?? AlertPresentation.StatusLabel(Alert, Outcome, KnownCurrencyIds, IsChecking))</dd></div>
+        @if (isTriggered && latest!.Context?.GetValueOrDefault("SubscriptionName") is string subscription)
+        {
+            <div><dt>Subscription</dt><dd>@subscription@(latest.OccurrenceCount > 1 ? $" and {latest.OccurrenceCount - 1} more" : null)</dd></div>
+            @if (Amount(latest, "PreviousAmount") is decimal before && Amount(latest, "LastAmount") is decimal after)
+            {
+                <div><dt>Price</dt><dd>@MoneyFormatter.FormatNumber(before) → @MoneyFormatter.FormatNumber(after)</dd></div>
+            }
+        }
+        <div><dt>Watches</dt><dd>@AlertPresentation.TypeLabel(Alert.AlertType)@(Target is null ? null : $" · {Target}")</dd></div>
+        <div><dt>Tells you when</dt><dd>@AlertPresentation.ComparisonWords(Alert.ComparisonOperator) @MoneyFormatter.Format(Alert.Threshold, CurrencyCode)</dd></div>
+        @if (AlertPresentation.HasPeriod(Alert.AlertType))
+        {
+            <div><dt>Period</dt><dd>@AlertPresentation.PeriodLabel(Alert.EvaluationPeriod)</dd></div>
+        }
+        @if (!isTriggered && Alert.LastTriggeredAt is DateTime triggeredAt)
+        {
+            <div><dt>Last triggered</dt><dd>@DateFormatter.Format(triggeredAt)</dd></div>
+        }
+    </dl>
+    @if (latest is not null && Matches is { Count: > 0 })
+    {
+        var count = Math.Max(latest.MatchingTransactionCount, Matches.Count);
+        <h3>@count matching @(count == 1 ? "transaction" : "transactions")</h3>
+        <ul>
+            @foreach (var (index, match) in Matches.Index())
+            {
+                <li>
+                    <a href="@AlertPresentation.TransactionHref(match)" data-spot="@($"match-{index}")" aria-label="@AlertPresentation.TransactionAriaLabel(match)">
+                        <span>@DateFormatter.FormatDayMonth(match.PostingDate)</span>
+                        <span>@AlertPresentation.TransactionTitle(match)</span>
+                        <span>@MoneyFormatter.Format(match.Amount, match.CurrencyCode)</span>
+                    </a>
+                </li>
+            }
+        </ul>
+        @if (count > Matches.Count)
+        {
+            <button type="button" class="fm-alert-more" aria-busy="@(IsLoadingMatches ? "true" : null)" @onclick="OnShowAll">
+                @(IsLoadingMatches ? "Loading…" : $"Show all {count}")
+            </button>
+            @if (HasMatchesError)
+            {
+                <p class="fm-alert-error" role="alert">Couldn’t load the other transactions. Try again.</p>
+            }
+        }
+    }
+</div>
+<div class="fm-alert-foot">
+    <button type="button" class="fm-alert-button fm-alert-button--danger" data-guard data-spot="delete" aria-busy="@(IsBusy ? "true" : null)" @onclick="OnDelete">@(IsDeleting ? "Deleting…" : "Delete")</button>
+    <button type="button" class="fm-alert-button" data-guard data-spot="edit" aria-busy="@(IsBusy ? "true" : null)" @onclick="OnEdit">Edit</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public FinancialAlertDto Alert { get; set; } = default!;
+    [Parameter] public AlertEvaluationOutcome? Outcome { get; set; }
+    /// <summary>The first few matching transactions, or all of them once they were asked for.</summary>
+    [Parameter] public IReadOnlyList<AlertTransactionReference>? Matches { get; set; }
+    [Parameter] public string? CurrencyCode { get; set; }
+    [Parameter] public IReadOnlySet<int>? KnownCurrencyIds { get; set; }
+    [Parameter] public bool IsChecking { get; set; }
+    /// <summary>A change to this alert is being saved.</summary>
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public bool IsDeleting { get; set; }
+    [Parameter] public bool IsLoadingMatches { get; set; }
+    [Parameter] public bool HasMatchesError { get; set; }
+    [Parameter] public EventCallback<MouseEventArgs> OnShowAll { get; set; }
+    [Parameter] public EventCallback OnEdit { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+
+    private string? Target => Alert.AlertType switch
+    {
+        AlertType.CategorySpending when !string.IsNullOrWhiteSpace(Alert.LabelName) => Alert.LabelName,
+        AlertType.MerchantSpending when !string.IsNullOrWhiteSpace(Alert.MerchantName) => Alert.MerchantName,
+        _ => null
+    };
+
+    private static decimal? Amount(AlertEvaluationOutcome outcome, string key) =>
+        decimal.TryParse(outcome.Context.GetValueOrDefault(key), System.Globalization.CultureInfo.InvariantCulture, out var amount) ? amount : null;
+}

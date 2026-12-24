@@ -4,88 +4,571 @@ using FinanceManager.Components.Features.Alerts.Models;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
-using FinanceManager.Domain.Alerts.Commands;
 using FinanceManager.Domain.Alerts.Dtos;
 using FinanceManager.Domain.Alerts.Enums;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
 using MudBlazor;
 
 namespace FinanceManager.Components.Features.Alerts.Components;
 
-public partial class AlertsPage : ComponentBase
+/// <summary>
+/// The list of alerts and, beside or above it, the card of one alert. The address says which one is open (<c>?alert=</c> with its
+/// id, or <c>new</c>), so Back closes the card. It is a query and not a part of the path because the router scrolls to the top for
+/// every new path, and nothing in the list may move.
+/// </summary>
+public partial class AlertsPage : ComponentBase, IAsyncDisposable
 {
-    private readonly List<string> _errors = [];
-    private readonly Dictionary<Guid, AlertEvaluationOutcome> _outcomes = [];
-    private readonly HashSet<Guid> _pendingAlertIds = [];
-    private List<FinancialAlertDto> _alerts = [];
-    private AlertFormModel _form = new();
-    private int _formVersion;
-    private MudTextField<string>? _alertNameField;
+    private const string _route = "Alerts";
+    private const string _newAlert = "new";
+    // Kept with the history entry of an alert that was opened from the list: Back leads to the list.
+    private const string _openedFromList = "opened-from-list";
+    private const string _editSpot = "edit";
+    private const string _headingSpot = "heading";
+    private const string _newSpot = "alert-new";
 
-    private Guid? _editingId;
-    private bool _isLoading = true;
+    private ElementReference _root;
+    private DotNetObjectReference<AlertsPage>? _self;
+    private IJSObjectReference? _script;
+    private bool _isAttaching;
+    private bool _isDisposed;
+    // What the script does once the page shows the change.
+    private readonly Queue<(string Function, object?[] Args)> _afterRender = [];
+
+    // Null until the first ones are there.
+    private List<FinancialAlertDto>? _alerts;
+    private readonly Dictionary<Guid, AlertEvaluationOutcome> _outcomes = [];
+    private readonly RefreshVersionGate _refreshGate = new();
     private bool _isRefreshing;
-    private bool _isSaving;
-    private bool _isLoadingCurrencies;
-    private bool _currencyOptionsFailed;
+    private bool _hasLoadError;
     private int? _userId;
+
+    // The key is the id of the open alert, or "new". What is shown stays while the card slides out.
+    private string? _openKey;
+    private string? _shownKey;
+    private FinancialAlertDto? _shown;
+    private bool _isClosing;
+    private string? _focusAfterClosing;
+
+    private bool _isEditing;
+    private AlertFormModel _form = new();
+    private AlertFormModel? _savingForm;
+    private AlertFormErrors _formErrors = AlertFormErrors.None;
+    private string? _formProblem;
+
+    private readonly HashSet<Guid> _busy = [];
+    private Guid? _deletingId;
+    private IReadOnlyList<AlertTransactionReference>? _allMatches;
+    private bool _isLoadingMatches;
+    private bool _hasMatchesError;
+    private AlertsNotice? _notice;
+
     // The catalog resolves codes and tells whether a stored id exists; the options are what the form offers.
     private List<Currency> _currencies = [];
     private List<Currency> _currencyOptions = [];
     private IReadOnlySet<int>? _knownCurrencyIds;
     private IReadOnlyList<string> _ownedCurrencyCodes = [];
-    private bool _editingWasDisabled;
-    private bool _editingNeedsCurrency;
-    private string _currencyCode = string.Empty;
-    private readonly RefreshVersionGate _refreshGate = new();
+    private Currency? _preferredCurrency;
+    private bool _isLoadingCurrencies;
+    private bool _hasCurrencyError;
+
+    [SupplyParameterFromQuery(Name = "alert")] public string? Alert { get; set; }
 
     [Inject] public required FinancialAlertsHttpClient HttpClient { get; set; }
     [Inject] public required ILogger<AlertsPage> Logger { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required IDialogService Dialogs { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required ISnapshotRefreshCoordinator SnapshotRefreshCoordinator { get; set; }
     [Inject] public required ISnapshotService SnapshotService { get; set; }
     [Inject] public required CurrencyHttpClient CurrencyHttpClient { get; set; }
     [Inject] public required TransactionLogHttpClient TransactionLogHttpClient { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
+    [Inject] public required NavigationManager Navigation { get; set; }
+    [Inject] public required IJSRuntime JS { get; set; }
 
-    protected override async Task OnInitializedAsync()
+    private Guid? OpenId => _openKey is null ? null : _shown?.Id;
+
+    // Without any alert the page says so in place of the list and its buttons.
+    private bool HasTools => _alerts is { Count: > 0 } || _alerts is null && !_hasLoadError;
+
+    protected override Task OnInitializedAsync() => Task.WhenAll(RefreshAsync(), LoadFormOptionsAsync());
+
+    protected override void OnParametersSet()
     {
-        _currencyCode = SettingsService.GetCurrency().ShortName;
-        var refresh = RefreshAsync();
-        await Task.WhenAll(refresh, LoadFormOptionsAsync());
+        _isClosing = false;
+        ShowOpenAlert();
     }
 
-    private async Task FocusAlertFormAsync()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_alertNameField is not null) await _alertNameField.FocusAsync();
+        if (_isAttaching && _script is null) return;
+        if (!_isAttaching)
+        {
+            _isAttaching = true;
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/FinanceManager.Components/Features/Alerts/Components/AlertsPage.razor.js");
+            if (module is null || _isDisposed) return;
+            _self = DotNetObjectReference.Create(this);
+            _script = await module.InvokeAsync<IJSObjectReference>("attach", _root, _self);
+            // The page was left while the script attached itself.
+            if (_isDisposed) await DetachAsync();
+        }
+
+        while (!_isDisposed && _script is not null && _afterRender.TryDequeue(out var call)) await _script.InvokeVoidAsync(call.Function, call.Args);
     }
+
+    private void AfterRender(string function, params object?[] args)
+    {
+        _afterRender.Enqueue((function, args));
+        StateHasChanged();
+    }
+
+    // ---- Loading and checking
+
+    private async Task CheckAsync()
+    {
+        if (_isRefreshing) return;
+        if (!await RefreshAsync()) return;
+        Tell(_outcomes.Values.Any(outcome => outcome.Status == AlertTriggerStatus.Error)
+            ? "Some alerts could not be checked."
+            : "Alerts checked.");
+    }
+
+    /// <summary>Whether the page now shows fresh values. False also when a newer refresh took over.</summary>
+    private async Task<bool> RefreshAsync()
+    {
+        var version = _refreshGate.Claim();
+        _isRefreshing = true;
+        _hasLoadError = false;
+        StateHasChanged();
+        var isFresh = false;
+        try
+        {
+            var user = await LoginService.GetLoggedUser();
+            if (!_refreshGate.IsCurrent(version)) return false;
+            if (_userId is int previousUserId && previousUserId != user?.UserId)
+            {
+                _alerts = null;
+                _outcomes.Clear();
+            }
+            _userId = user?.UserId;
+
+            if (user is not null)
+            {
+                var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<AlertsPageSnapshot, AlertsPageModel>
+                {
+                    Key = SnapshotKey(user.UserId),
+                    Gate = _refreshGate,
+                    ClaimedVersion = version,
+                    ToModel = snapshot => snapshot.UserId == user.UserId
+                        && snapshot.Alerts is not null
+                        && snapshot.Outcomes is not null
+                        ? new AlertsPageModel(snapshot.Alerts, snapshot.Outcomes)
+                        : null,
+                    FetchAsync = FetchAlertsAsync,
+                    ContentComparer = AlertsPageContentComparer.Instance,
+                    ToSnapshot = model => new AlertsPageSnapshot
+                    {
+                        UserId = user.UserId,
+                        Alerts = model.Alerts,
+                        Outcomes = model.Outcomes,
+                    },
+                    OnSnapshotPainted = ShowAlertsAsync,
+                    OnRefreshed = ShowAlertsAsync,
+                });
+                isFresh = result.Outcome is SnapshotRefreshOutcome.Refreshed or SnapshotRefreshOutcome.Unchanged;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to load financial alerts");
+        }
+
+        if (!_refreshGate.IsCurrent(version) || _isDisposed) return false;
+        _isRefreshing = false;
+        if (isFresh && _notice?.Action is not null) _notice = null;
+        if (!isFresh && _alerts is null) _hasLoadError = true;
+        else if (!isFresh) Tell("Couldn’t check the alerts. These are the last values.", "Try again", CheckAsync);
+        // An address that leads to no alert is only known as such now.
+        ShowOpenAlert();
+        StateHasChanged();
+        return isFresh;
+    }
+
+    private Task ShowAlertsAsync(AlertsPageModel model)
+    {
+        _alerts = [.. model.Alerts];
+        _outcomes.Clear();
+        foreach (var outcome in model.Outcomes)
+            _outcomes[outcome.AlertId] = outcome;
+        _allMatches = null;
+        ShowOpenAlert();
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private static string SnapshotKey(int userId) => $"alerts-page:v2:{userId}";
+
+    private async Task<AlertsPageModel?> FetchAlertsAsync()
+    {
+        var alerts = await HttpClient.GetAsync();
+        var outcomes = await HttpClient.EvaluateAsync();
+        if (alerts.Any(alert => outcomes.All(outcome => outcome.AlertId != alert.Id)))
+            throw new InvalidOperationException("Alert evaluation returned incomplete results.");
+
+        return new AlertsPageModel(alerts, outcomes);
+    }
+
+    // The saved copy is from before the change, so it must not be shown again.
+    private async Task RefreshAfterChangeAsync()
+    {
+        _refreshGate.Claim();
+        if (_userId is int userId)
+        {
+            try
+            {
+                await SnapshotService.RemoveAsync(SnapshotKey(userId));
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Could not remove the saved copy of the alerts");
+            }
+        }
+        await RefreshAsync();
+    }
+
+    // Shows a confirmed change at once. The old value was for the alert as it was before, so it goes.
+    private void Replace(FinancialAlertDto alert)
+    {
+        var place = _alerts?.FindIndex(existing => existing.Id == alert.Id) ?? -1;
+        if (place < 0) _alerts = [.. _alerts ?? [], alert];
+        else _alerts![place] = alert;
+        _outcomes.Remove(alert.Id);
+        if (_shown?.Id == alert.Id) _shown = alert;
+        _allMatches = null;
+    }
+
+    // ---- Opening and closing
+
+    private FinancialAlertDto? Find(string? key) => Guid.TryParse(key, out var id) ? _alerts?.Find(alert => alert.Id == id) : null;
+
+    // Follows the address, and the list when it changes.
+    private void ShowOpenAlert()
+    {
+        if (_alerts is null || _isClosing) return;
+
+        var alert = Find(Alert);
+        var key = Alert == _newAlert ? _newAlert : alert?.Id.ToString();
+        if (key is null && Alert is not null)
+        {
+            // The first values may be old ones that do not have this alert yet.
+            if (_isRefreshing && _openKey is null) return;
+            // An alert that was deleted elsewhere, or no alert at all, leads to the list. A form that is being filled in stays.
+            if (_openKey == Alert && (_isEditing || _deletingId == _shown?.Id)) return;
+            Navigation.NavigateTo(_route, replace: true);
+        }
+
+        if (key == _openKey)
+        {
+            _shown = alert ?? _shown;
+            return;
+        }
+
+        var previous = _openKey;
+        _openKey = key;
+        if (key is null)
+        {
+            AfterRender("placed", false, true, null, _focusAfterClosing ?? SpotOf(previous!));
+            _focusAfterClosing = null;
+            return;
+        }
+
+        _shownKey = key;
+        _shown = alert;
+        _allMatches = null;
+        _hasMatchesError = false;
+        _isEditing = false;
+        if (alert is null || IsWaitingForCurrency(alert)) StartForm(alert);
+        AfterRender("placed", true, previous is not null, alert is null ? AlertFormModel.TitleField : _isEditing ? AlertFormModel.CurrencyField : _headingSpot, null);
+    }
+
+    private static string SpotOf(string key) => $"alert-{key}";
+
+    private void Pick(FinancialAlertDto alert)
+    {
+        if (_openKey != alert.Id.ToString()) Open(alert.Id.ToString());
+    }
+
+    private void OpenNew()
+    {
+        if (_openKey != _newAlert) Open(_newAlert);
+    }
+
+    // One step in the history for the card, however many alerts are looked at.
+    private void Open(string key) => Navigation.NavigateTo($"{_route}?alert={key}", new NavigationOptions
+    {
+        ReplaceHistoryEntry = _openKey is not null,
+        HistoryEntryState = _openKey is null ? _openedFromList : Navigation.HistoryEntryState,
+    });
+
+    private async Task CloseAsync()
+    {
+        // Going back takes a moment, and a second step back would leave the page.
+        if (_openKey is null || _isClosing) return;
+        _isClosing = true;
+        if (Navigation.HistoryEntryState == _openedFromList) await JS.InvokeVoidAsync("history.back");
+        else Navigation.NavigateTo(_route, replace: true);
+    }
+
+    /// <summary>Escape goes back one step: the form, the alert.</summary>
+    [JSInvokable]
+    public Task OnEscapeAsync() => _isEditing ? CancelAsync() : CloseAsync();
+
+    // ---- The form
+
+    private bool IsWaitingForCurrency(FinancialAlertDto alert) => !alert.IsEnabled && AlertPresentation.NeedsCurrency(alert, _knownCurrencyIds);
+
+    private void StartForm(FinancialAlertDto? alert)
+    {
+        _isEditing = true;
+        _formErrors = AlertFormErrors.None;
+        _formProblem = null;
+        _form = alert is null
+            ? new AlertFormModel { CurrencyId = (_preferredCurrency ?? SettingsService.GetCurrency()).Id }
+            : AlertFormModel.FromDto(alert);
+        // A stored currency that does not exist is dropped, so the user has to pick a real one.
+        if (alert is not null && IsWaitingForCurrency(alert)) _form.CurrencyId = null;
+        RebuildCurrencyOptions();
+    }
+
+    private void Edit()
+    {
+        if (_shown is null || _busy.Contains(_shown.Id)) return;
+        StartForm(_shown);
+        AfterRender("swapped", AlertFormModel.TitleField);
+    }
+
+    private Task CancelAsync()
+    {
+        // Without an alert to go back to, or with one that opens as a form, the card closes.
+        if (_shown is null || IsWaitingForCurrency(_shown)) return CloseAsync();
+        _isEditing = false;
+        AfterRender("swapped", _editSpot);
+        return Task.CompletedTask;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!_isEditing || _savingForm is not null || _shown is not null && _busy.Contains(_shown.Id)) return;
+
+        var form = _form;
+        var alert = _shown;
+        _formProblem = null;
+        _formErrors = form.Validate();
+        if (form.RequiresCurrency && _currencies.Count == 0) _formErrors = _formErrors with { Currency = "Not loaded yet." };
+        if (_formErrors.FirstField is string field)
+        {
+            AfterRender("focus", field);
+            return;
+        }
+
+        var turnsOn = alert is not null && IsWaitingForCurrency(alert);
+        // The switch in the list may have been used since the form was opened.
+        form.IsEnabled = alert is null || alert.IsEnabled || turnsOn;
+        AlertSaveResult result;
+        _savingForm = form;
+        if (alert is not null) _busy.Add(alert.Id);
+        try
+        {
+            result = await SendAsync(() => alert is null
+                ? HttpClient.CreateAsync(form.ToCreateCommand())
+                : HttpClient.UpdateAsync(alert.Id, form.ToUpdateCommand()));
+        }
+        finally
+        {
+            _savingForm = null;
+            if (alert is not null) _busy.Remove(alert.Id);
+        }
+
+        // The card may have been closed, or show something else by now.
+        var isShown = _openKey is not null && _isEditing && ReferenceEquals(form, _form);
+        if (result is { Status: AlertSaveStatus.Saved, Alert: FinancialAlertDto saved })
+        {
+            Replace(saved);
+            Tell(alert is null ? "Alert created." : turnsOn && saved.IsEnabled ? "Alert saved and turned on." : "Alert saved.");
+            if (isShown && alert is null) Open(saved.Id.ToString());
+            else if (isShown)
+            {
+                _isEditing = false;
+                AfterRender("swapped", _editSpot);
+            }
+            await RefreshAfterChangeAsync();
+            return;
+        }
+
+        var problem = result.Status switch
+        {
+            AlertSaveStatus.Gone => "This alert was deleted in the meantime, so it cannot be saved.",
+            AlertSaveStatus.Refused => "Not saved. Nothing has changed. Try again.",
+            _ when alert is null => "The server did not confirm this, so the alert may exist already. Check the list before you try again.",
+            _ => "The server did not confirm this, so the alert may or may not be saved. You can safely save it again."
+        };
+        if (isShown) _formProblem = problem;
+        else Tell($"{form.Title.Trim()}: {problem}");
+        StateHasChanged();
+        if (alert is null && result.Status == AlertSaveStatus.Unknown) await RefreshAfterChangeAsync();
+    }
+
+    // ---- What else can be done with an alert
+
+    private async Task ToggleAsync(FinancialAlertDto alert)
+    {
+        if (!_busy.Add(alert.Id)) return;
+        var isEnabled = !alert.IsEnabled;
+        AlertSaveResult result;
+        try
+        {
+            result = await SendAsync(() => HttpClient.SetEnabledAsync(alert.Id, isEnabled));
+        }
+        finally
+        {
+            _busy.Remove(alert.Id);
+        }
+
+        if (result.Status == AlertSaveStatus.Saved)
+        {
+            Replace((Find(alert.Id.ToString()) ?? alert) with { IsEnabled = isEnabled });
+            await RefreshAfterChangeAsync();
+        }
+        else if (result.Status == AlertSaveStatus.Refused)
+            Tell($"Not saved. {alert.Title} is still {(alert.IsEnabled ? "on" : "off")}.");
+        else if (result.Status == AlertSaveStatus.Gone)
+        {
+            Tell($"{alert.Title} was deleted in the meantime.");
+            await RefreshAfterChangeAsync();
+        }
+        else
+            Tell($"The server did not confirm this, so {alert.Title} may be on or off.", "Check now", CheckAsync);
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_shown is not FinancialAlertDto alert || !_busy.Add(alert.Id)) return;
+        AlertSaveResult result;
+        try
+        {
+            // An alert cannot be brought back, so this one asks.
+            var dialog = await Dialogs.ShowAsync<DeleteAlertDialog>(null, new DialogParameters<DeleteAlertDialog> { { x => x.AlertTitle, alert.Title } },
+                new DialogOptions { CloseOnEscapeKey = true, CloseOnNavigation = true, MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+            if (await dialog.Result is not { Canceled: false } || _isDisposed)
+            {
+                AfterRender("focus", "delete");
+                return;
+            }
+
+            _deletingId = alert.Id;
+            StateHasChanged();
+            result = await SendAsync(() => HttpClient.DeleteAsync(alert.Id));
+        }
+        finally
+        {
+            _busy.Remove(alert.Id);
+            _deletingId = null;
+        }
+
+        if (result.Status is AlertSaveStatus.Saved or AlertSaveStatus.Gone)
+        {
+            var place = Math.Max(_alerts?.FindIndex(existing => existing.Id == alert.Id) ?? 0, 0);
+            _alerts?.RemoveAll(existing => existing.Id == alert.Id);
+            _outcomes.Remove(alert.Id);
+            Tell(result.Status == AlertSaveStatus.Saved ? "Alert deleted." : "This alert was deleted already.");
+            if (_openKey == alert.Id.ToString())
+            {
+                _focusAfterClosing = _alerts is { Count: > 0 } ? SpotOf(_alerts[Math.Min(place, _alerts.Count - 1)].Id.ToString()) : _newSpot;
+                await CloseAsync();
+            }
+            await RefreshAfterChangeAsync();
+        }
+        else
+        {
+            if (result.Status == AlertSaveStatus.Refused) Tell($"Not deleted. {alert.Title} is still there. Try again.");
+            else Tell($"The server did not confirm this, so {alert.Title} may or may not be deleted.", "Check now", CheckAsync);
+            AfterRender("focus", "delete");
+        }
+    }
+
+    private async Task ShowAllMatchesAsync()
+    {
+        if (_shown is not FinancialAlertDto alert || _isLoadingMatches) return;
+        _isLoadingMatches = true;
+        _hasMatchesError = false;
+        AlertEvaluationOutcome? outcome = null;
+        try
+        {
+            outcome = await HttpClient.EvaluateAsync(alert.Id, includeAllMatchingTransactions: true);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to load all matching transactions of alert {AlertId}", alert.Id);
+        }
+        _isLoadingMatches = false;
+
+        if (_openKey != alert.Id.ToString() || !ReferenceEquals(alert, _shown)) return;
+        if (outcome?.MatchingTransactions is not { Count: > 0 } matches)
+        {
+            _hasMatchesError = true;
+            return;
+        }
+
+        var firstNew = _outcomes.GetValueOrDefault(alert.Id)?.MatchingTransactions?.Count ?? 0;
+        _outcomes[alert.Id] = outcome;
+        _allMatches = matches;
+        AfterRender("focusIfKeyboard", $"match-{firstNew}");
+    }
+
+    private async Task<AlertSaveResult> SendAsync(Func<Task<AlertSaveResult>> send)
+    {
+        try
+        {
+            StateHasChanged();
+            return await send();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to change a financial alert");
+            return new(AlertSaveStatus.Unknown);
+        }
+    }
+
+    private void Tell(string text, string? actionText = null, Func<Task>? action = null)
+    {
+        _notice = new(text, actionText, action);
+        StateHasChanged();
+    }
+
+    // ---- Currencies
 
     private async Task LoadFormOptionsAsync()
     {
         if (_isLoadingCurrencies) return;
         _isLoadingCurrencies = true;
-        _currencyOptionsFailed = false;
+        _hasCurrencyError = false;
         try
         {
             _currencies = [.. (await CurrencyHttpClient.GetAll()).OrderBy(currency => currency.ShortName)];
             _knownCurrencyIds = _currencies.Select(currency => currency.Id).ToHashSet();
-            var preferred = await SettingsService.GetCurrencyAsync();
-            _currencyCode = preferred.ShortName;
+            _preferredCurrency = await SettingsService.GetCurrencyAsync();
             _ownedCurrencyCodes = await LoadOwnedCurrencyCodesAsync();
             RebuildCurrencyOptions();
-            // A new alert starts on the preferred currency; an alert being edited keeps its own, possibly empty, choice.
-            if (_editingId is null && _form.CurrencyId is null)
-                _form.CurrencyId = preferred.Id;
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Unable to load currency options for the alert form");
-            _currencyOptionsFailed = true;
+            _hasCurrencyError = true;
         }
         finally
         {
@@ -126,276 +609,34 @@ public partial class AlertsPage : ComponentBase
         _currencyOptions =
         [
             .. _currencies.Where(currency => owned.Contains(currency.ShortName)
-                || currency.ShortName.Equals(_currencyCode, StringComparison.OrdinalIgnoreCase)
+                || currency.Id == _preferredCurrency?.Id
                 || currency.Id == _form.CurrencyId)
         ];
     }
 
     private string? CurrencyCodeOf(FinancialAlertDto alert) =>
-        alert.CurrencyId is int id ? _currencies.FirstOrDefault(currency => currency.Id == id)?.ShortName : null;
+        alert.CurrencyId is int id ? _currencies.Find(currency => currency.Id == id)?.ShortName : null;
 
-    /// <summary>
-    /// The threshold is in the chosen currency for cash alerts (no code until one is chosen), otherwise in the preferred
-    /// display currency.
-    /// </summary>
-    private string? ThresholdCurrencyCode => _form.RequiresCurrency
-        ? _currencies.FirstOrDefault(currency => currency.Id == _form.CurrencyId)?.ShortName
-        : _currencyCode;
-
-    // Four fields share the row for cash alert types (the currency is one of them), three otherwise.
-    private int FieldColumns => _form.RequiresCurrency ? 3 : 4;
-
-    private async Task RefreshAsync()
+    public async ValueTask DisposeAsync()
     {
-        var version = _refreshGate.Claim();
-        _isRefreshing = true;
-        _errors.Clear();
+        _isDisposed = true;
+        await DetachAsync();
+        _self?.Dispose();
+    }
+
+    private async Task DetachAsync()
+    {
         try
         {
-            var user = await LoginService.GetLoggedUser();
-            if (!_refreshGate.IsCurrent(version)) return;
-            if (user is null)
+            if (_script is not null)
             {
-                _isLoading = false;
-                _isRefreshing = false;
-                _errors.Add("Unable to load alerts. Please sign in.");
-                return;
-            }
-
-            if (_userId is int previousUserId && previousUserId != user.UserId)
-            {
-                _alerts = [];
-                _outcomes.Clear();
-                _isLoading = true;
-            }
-            _userId = user.UserId;
-            var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<AlertsPageSnapshot, AlertsPageModel>
-            {
-                Key = SnapshotKey(user.UserId),
-                Gate = _refreshGate,
-                ClaimedVersion = version,
-                ToModel = snapshot => snapshot.UserId == user.UserId
-                    && snapshot.Alerts is not null
-                    && snapshot.Outcomes is not null
-                    ? new AlertsPageModel(snapshot.Alerts, snapshot.Outcomes)
-                    : null,
-                FetchAsync = FetchAlertsAsync,
-                ContentComparer = AlertsPageContentComparer.Instance,
-                ToSnapshot = model => new AlertsPageSnapshot
-                {
-                    UserId = user.UserId,
-                    Alerts = model.Alerts,
-                    Outcomes = model.Outcomes,
-                },
-                OnSnapshotPainted = ShowAlertsAsync,
-                OnSnapshotMissing = () =>
-                {
-                    _isLoading = true;
-                    return InvokeAsync(StateHasChanged);
-                },
-                OnRefreshed = ShowAlertsAsync,
-            });
-
-            if (!_refreshGate.IsCurrent(version)) return;
-            if (result.Error is not null)
-            {
-                Logger.LogError(result.Error, "Unable to refresh financial alerts");
-                _errors.Add("Unable to refresh alerts. Showing the last known status.");
-            }
-            else if (result.Model is { } model && model.Outcomes.Any(outcome => outcome.Status == AlertTriggerStatus.Error))
-            {
-                _errors.Add("Unable to evaluate one or more alerts. Showing the last known status.");
+                await _script.InvokeVoidAsync("detach");
+                await _script.DisposeAsync();
             }
         }
-        catch (Exception ex)
+        catch (JSDisconnectedException)
         {
-            Logger.LogError(ex, "Unable to load financial alerts");
-            _errors.Add("Unable to load alerts. Please try again.");
+            // The browser is gone, and its listeners with it.
         }
-        finally
-        {
-            if (_refreshGate.IsCurrent(version))
-            {
-                _isLoading = false;
-                _isRefreshing = false;
-                StateHasChanged();
-            }
-        }
-    }
-
-    private Task ShowAlertsAsync(AlertsPageModel model)
-    {
-        _alerts = model.Alerts;
-        _outcomes.Clear();
-        foreach (var outcome in model.Outcomes)
-            _outcomes[outcome.AlertId] = outcome;
-        _isLoading = false;
-        return InvokeAsync(StateHasChanged);
-    }
-
-    private static string SnapshotKey(int userId) => $"alerts-page:v2:{userId}";
-
-    private async Task<AlertsPageModel?> FetchAlertsAsync()
-    {
-        var alerts = await HttpClient.GetAsync();
-        var outcomes = await HttpClient.EvaluateAsync();
-        if (alerts.Any(alert => outcomes.All(outcome => outcome.AlertId != alert.Id)))
-            throw new InvalidOperationException("Alert evaluation returned incomplete results.");
-
-        return new AlertsPageModel(alerts, outcomes);
-    }
-
-    private async Task RefreshAfterMutationAsync()
-    {
-        _refreshGate.Claim();
-        if (_userId is int userId)
-            await SnapshotService.RemoveAsync(SnapshotKey(userId));
-        await RefreshAsync();
-    }
-
-    private async Task SaveAsync()
-    {
-        if (_isSaving || (_editingId is Guid pendingId && _pendingAlertIds.Contains(pendingId))) return;
-        _errors.Clear();
-        if (!_form.HasTitle)
-        {
-            _errors.Add("Alert name is required.");
-            return;
-        }
-
-        if (_form.RequiresCurrency && (_isLoadingCurrencies || _currencyOptionsFailed))
-        {
-            _errors.Add("Load currency options before saving this alert.");
-            return;
-        }
-
-        if (!_form.HasValidScope)
-        {
-            _errors.Add("Select a currency for this alert.");
-            return;
-        }
-
-        _isSaving = true;
-        try
-        {
-            if (_editingId is Guid id)
-            {
-                var updated = await HttpClient.UpdateAsync(id, _form.ToUpdateCommand());
-                if (updated is null)
-                {
-                    _errors.Add("Unable to update this alert.");
-                    return;
-                }
-            }
-            else
-            {
-                var created = await HttpClient.CreateAsync(_form.ToCreateCommand());
-                if (created is null)
-                {
-                    _errors.Add("Unable to create this alert.");
-                    return;
-                }
-            }
-
-            Snackbar.Add(
-                _editingId is null ? "Alert created." : _editingWasDisabled && _form.IsEnabled ? "Alert updated and turned on." : "Alert updated.",
-                Severity.Success);
-            ResetForm();
-            await RefreshAfterMutationAsync();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Unable to save financial alert");
-            _errors.Add("Unable to save this alert. Please try again.");
-        }
-        finally
-        {
-            _isSaving = false;
-        }
-    }
-
-    private async Task ToggleEnabledAsync(FinancialAlertDto alert, bool enabled)
-    {
-        if (_isSaving || !_pendingAlertIds.Add(alert.Id)) return;
-        try
-        {
-            if (!await HttpClient.SetEnabledAsync(alert.Id, enabled))
-            {
-                Snackbar.Add("Unable to update this alert.", Severity.Error);
-                return;
-            }
-
-            await RefreshAfterMutationAsync();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Unable to toggle financial alert {AlertId}", alert.Id);
-            Snackbar.Add("Unable to update this alert.", Severity.Error);
-        }
-        finally
-        {
-            _pendingAlertIds.Remove(alert.Id);
-        }
-    }
-
-    private async Task DeleteAsync(FinancialAlertDto alert)
-    {
-        if (_isSaving || !_pendingAlertIds.Add(alert.Id)) return;
-        try
-        {
-            if (!await HttpClient.DeleteAsync(alert.Id))
-            {
-                Snackbar.Add("Unable to delete this alert.", Severity.Error);
-                return;
-            }
-
-            if (_editingId == alert.Id)
-                CancelEdit();
-            Snackbar.Add("Alert deleted.", Severity.Success);
-            await RefreshAfterMutationAsync();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Unable to delete financial alert {AlertId}", alert.Id);
-            Snackbar.Add("Unable to delete this alert.", Severity.Error);
-        }
-        finally
-        {
-            _pendingAlertIds.Remove(alert.Id);
-        }
-    }
-
-    private void BeginEdit(FinancialAlertDto alert)
-    {
-        if (_isSaving || _pendingAlertIds.Contains(alert.Id)) return;
-        _editingId = alert.Id;
-        _form = AlertFormModel.FromDto(alert);
-        _editingWasDisabled = !alert.IsEnabled;
-        _editingNeedsCurrency = !alert.IsEnabled && AlertPresentation.NeedsCurrency(alert, _knownCurrencyIds);
-        if (_editingNeedsCurrency)
-        {
-            // A stored currency that does not exist is dropped so the user has to pick a real one; saving then
-            // turns the alert on unless they untick it.
-            _form.CurrencyId = null;
-            _form.IsEnabled = true;
-        }
-        RebuildCurrencyOptions();
-    }
-
-    private void CancelEdit()
-    {
-        if (_isSaving) return;
-        ResetForm();
-    }
-
-    private void ResetForm()
-    {
-        _editingId = null;
-        _editingWasDisabled = false;
-        _editingNeedsCurrency = false;
-        _form = new AlertFormModel { CurrencyId = SettingsService.GetCurrency().Id };
-        RebuildCurrencyOptions();
-        _formVersion++;
-        _errors.Clear();
     }
 }

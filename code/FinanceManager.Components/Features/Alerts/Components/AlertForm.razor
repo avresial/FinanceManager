@@ -1,0 +1,138 @@
+@using System.Globalization
+@using FinanceManager.Components.Features.Alerts.Models
+@using FinanceManager.Domain.Alerts.Enums
+@using FinanceManager.Domain.Currencies.Entities
+
+@* Creates and edits an alert. What was typed stays in the model after a failed save. *@
+<form novalidate @onsubmit="OnSave" @onsubmit:preventDefault>
+    <div class="fm-alert-body">
+        @if (NeedsCurrency && Model.RequiresCurrency)
+        {
+            <p class="fm-alert-hint">Choose a currency to turn this alert back on.</p>
+        }
+        <label>
+            <span>Name</span>
+            <input data-spot="@AlertFormModel.TitleField" maxlength="200" autocomplete="off" value="@Model.Title" aria-invalid="@Invalid(Errors.Title)" aria-describedby="fm-alert-title-error"
+                   @oninput="args => Set(() => Model.Title = Text(args), Errors with { Title = null })" />
+            <span class="fm-alert-error" id="fm-alert-title-error" role="alert">@Errors.Title</span>
+        </label>
+        <label>
+            <span>Watch</span>
+            <select value="@Model.AlertType" @onchange="args => Set(() => Model.AlertType = Choice<AlertType>(args), Errors with { Currency = null })">
+                @foreach (var type in Enum.GetValues<AlertType>())
+                {
+                    <option value="@type">@AlertPresentation.TypeLabel(type)</option>
+                }
+            </select>
+        </label>
+        @if (Model.AlertType == AlertType.CategorySpending)
+        {
+            <label @key="Model.AlertType">
+                <span>Label (empty for all)</span>
+                <input maxlength="200" autocomplete="off" value="@Model.LabelName" @oninput="args => Model.LabelName = Text(args)" />
+            </label>
+        }
+        @if (Model.AlertType == AlertType.MerchantSpending)
+        {
+            <label @key="Model.AlertType">
+                <span>Merchant (empty for all)</span>
+                <input maxlength="200" autocomplete="off" value="@Model.MerchantName" @oninput="args => Model.MerchantName = Text(args)" />
+            </label>
+        }
+        <label>
+            <span>Tell me when it is</span>
+            <select value="@Model.ComparisonOperator" @onchange="args => Model.ComparisonOperator = Choice<AlertComparisonOperator>(args)">
+                @foreach (var comparison in Enum.GetValues<AlertComparisonOperator>())
+                {
+                    <option value="@comparison">@AlertPresentation.ComparisonWords(comparison)</option>
+                }
+            </select>
+        </label>
+        <div class="fm-alert-limit">
+            <label>
+                <span>Limit</span>
+                <input data-spot="@AlertFormModel.LimitField" inputmode="decimal" autocomplete="off" placeholder="0.00" value="@Model.Limit" aria-invalid="@Invalid(Errors.Limit)" aria-describedby="fm-alert-limit-error"
+                       @oninput="args => Set(() => Model.Limit = Text(args), Errors with { Limit = null })" />
+                <span class="fm-alert-error" id="fm-alert-limit-error" role="alert">@Errors.Limit</span>
+            </label>
+            @if (Model.RequiresCurrency)
+            {
+                <label>
+                    <span>Currency</span>
+                    <select data-spot="@AlertFormModel.CurrencyField" value="@(Model.CurrencyId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty)" disabled="@(Currencies.Count == 0)"
+                            aria-invalid="@Invalid(Errors.Currency)" aria-describedby="fm-alert-currency-error"
+                            @onchange="args => Set(() => Model.CurrencyId = Number(args), Errors with { Currency = null })">
+                        @if (Model.CurrencyId is null || Currencies.Count == 0)
+                        {
+                            <option value="@(Model.CurrencyId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty)">@(Currencies.Count == 0 ? "…" : "Choose")</option>
+                        }
+                        @foreach (var currency in Currencies)
+                        {
+                            <option value="@currency.Id.ToString(CultureInfo.InvariantCulture)">@currency.ShortName</option>
+                        }
+                    </select>
+                    <span class="fm-alert-error" id="fm-alert-currency-error" role="alert">@Errors.Currency</span>
+                </label>
+            }
+        </div>
+        @if (HasCurrencyError && Model.RequiresCurrency)
+        {
+            <p class="fm-alert-error" role="alert">Couldn’t load the currencies. <button type="button" @onclick="OnRetryCurrencies">Try again</button></p>
+        }
+        @if (AlertPresentation.HasPeriod(Model.AlertType))
+        {
+            <label>
+                <span>Period</span>
+                <select value="@Model.EvaluationPeriod" @onchange="args => Model.EvaluationPeriod = Choice<AlertEvaluationPeriod>(args)">
+                    @foreach (var period in Enum.GetValues<AlertEvaluationPeriod>())
+                    {
+                        <option value="@period">@AlertPresentation.PeriodLabel(period)</option>
+                    }
+                </select>
+            </label>
+        }
+    </div>
+    <div class="fm-alert-foot">
+        <p class="fm-alert-error" role="alert">@Problem</p>
+        <button type="button" class="fm-alert-button fm-alert-button--quiet" data-guard @onclick="OnCancel">Cancel</button>
+        <button type="submit" class="fm-alert-button fm-alert-button--primary" data-guard aria-busy="@(IsSaving ? "true" : null)">
+            @if (IsSaving)
+            {
+                <i class="fm-alert-spinner" aria-hidden="true"></i>
+            }
+            @(IsNew ? IsSaving ? "Creating…" : "Create" : IsSaving ? "Saving…" : "Save")
+        </button>
+    </div>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public AlertFormModel Model { get; set; } = default!;
+    [Parameter] public AlertFormErrors Errors { get; set; } = AlertFormErrors.None;
+    [Parameter] public EventCallback<AlertFormErrors> ErrorsChanged { get; set; }
+    /// <summary>Why the last save failed.</summary>
+    [Parameter] public string? Problem { get; set; }
+    [Parameter] public bool IsNew { get; set; }
+    [Parameter] public bool IsSaving { get; set; }
+    /// <summary>The alert is off until it gets a currency; saving one turns it back on.</summary>
+    [Parameter] public bool NeedsCurrency { get; set; }
+    [Parameter] public IReadOnlyList<Currency> Currencies { get; set; } = [];
+    [Parameter] public bool HasCurrencyError { get; set; }
+    [Parameter] public EventCallback OnRetryCurrencies { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private static string Text(ChangeEventArgs args) => args.Value?.ToString() ?? string.Empty;
+
+    private static T Choice<T>(ChangeEventArgs args) where T : struct, Enum => Enum.Parse<T>(Text(args));
+
+    private static int? Number(ChangeEventArgs args) => int.TryParse(Text(args), CultureInfo.InvariantCulture, out var number) ? number : null;
+
+    private static string? Invalid(string? error) => error is null ? null : "true";
+
+    // A field that is being corrected is no longer marked as wrong.
+    private Task Set(Action change, AlertFormErrors errors)
+    {
+        change();
+        return errors == Errors ? Task.CompletedTask : ErrorsChanged.InvokeAsync(errors);
+    }
+}

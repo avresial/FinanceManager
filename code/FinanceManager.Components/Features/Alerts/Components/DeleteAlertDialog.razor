@@ -1,0 +1,14 @@
+<MudDialog>
+    <TitleContent><span style="overflow-wrap: anywhere">Delete @AlertTitle?</span></TitleContent>
+    <DialogContent>This cannot be undone.</DialogContent>
+    <DialogActions>
+        <MudButton data-guard OnClick="() => Dialog?.Cancel()">Cancel</MudButton>
+        <MudButton data-guard Color="Color.Error" Variant="Variant.Filled" OnClick="() => Dialog?.Close()">Delete</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? Dialog { get; set; }
+
+    [Parameter, EditorRequired] public string AlertTitle { get; set; } = string.Empty;
+}

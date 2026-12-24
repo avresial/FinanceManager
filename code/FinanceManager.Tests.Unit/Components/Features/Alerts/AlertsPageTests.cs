@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using FinanceManager.Application.Alerts.Models;
 using FinanceManager.Components.Features.Alerts.Components;
@@ -6,11 +7,13 @@ using FinanceManager.Components.Features.Alerts.Models;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Alerts.Commands;
 using FinanceManager.Domain.Alerts.Dtos;
 using FinanceManager.Domain.Alerts.Enums;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -27,25 +30,35 @@ public sealed class AlertsPageTests
     private static readonly Guid _alertId = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
     [Fact]
-    public async Task EmptyStateCreateAction_FocusesExistingAlertNameWithoutSubmitting()
+    public async Task NoAlerts_OffersANewOneInsteadOfTheList()
     {
-        var handler = new AlertsHandler();
+        var handler = new AlertsHandler { IsEmpty = true };
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = context.Render<AlertsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Fresh alert", cut.Markup));
-        cut.Find("button[aria-label='Delete Fresh alert']").Click();
         cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
-        var evaluations = handler.EvaluateCount;
-        var alertName = cut.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Alert name");
-        var expectedTarget = alertName.Instance.InputReference!.ElementReference;
-        var invocationCount = context.JSInterop.Invocations.Count;
+        Assert.Empty(cut.FindAll(".fm-alert-head"));
 
-        cut.Find("[data-testid=alerts-empty-create]").Click();
+        cut.Find(".fm-alerts-state button").Click();
 
-        var focus = Assert.Single(context.JSInterop.Invocations.Skip(invocationCount), invocation => invocation.Identifier == "Blazor._internal.domWrapper.focus");
-        Assert.Equal(expectedTarget, Assert.IsType<Microsoft.AspNetCore.Components.ElementReference>(focus.Arguments[0]));
-        Assert.Equal(evaluations, handler.EvaluateCount);
-        Assert.Single(cut.FindAll("label"), label => label.TextContent.Contains("Alert name", StringComparison.Ordinal));
+        Assert.Equal("New alert", Title(cut));
+        Assert.Equal("0", Currency(cut));
+        Assert.Contains("alert=new", Address(context));
+    }
+
+    [Fact]
+    public async Task NothingLoaded_SaysSoAndTriesAgain()
+    {
+        var handler = new AlertsHandler { EvaluationStatus = HttpStatusCode.ServiceUnavailable };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = context.Render<AlertsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Couldn’t load your alerts", cut.Markup));
+        Assert.DoesNotContain("No alerts yet", cut.Markup);
+
+        handler.EvaluationStatus = HttpStatusCode.OK;
+        cut.Find(".fm-alerts-state button").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Fresh alert", cut.Markup));
+        Assert.DoesNotContain("Couldn’t load your alerts", cut.Markup);
     }
 
     [Fact]
@@ -57,192 +70,229 @@ public sealed class AlertsPageTests
         var cut = context.Render<AlertsPage>();
 
         cut.WaitForAssertion(() => Assert.Contains("Cached alert", cut.Markup));
-        Assert.DoesNotContain("mud-skeleton", cut.Markup);
+        Assert.Empty(cut.FindAll(".fm-alert-row--loading"));
         Assert.Equal(1, handler.GetCount);
         Assert.Equal(1, handler.EvaluateCount);
 
         handler.CompleteEvaluation(HttpStatusCode.ServiceUnavailable);
-        cut.WaitForAssertion(() => Assert.Contains("Unable to refresh alerts", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Couldn’t check the alerts. These are the last values.", Message(cut)));
         Assert.Contains("Cached alert", cut.Markup);
         Assert.Equal("Cached alert", snapshots.Snapshot!.Alerts[0].Title);
     }
 
     [Fact]
-    public async Task Form_OffersCurrenciesInsteadOfAccounts_DefaultingToThePreferredOne()
+    public async Task Row_ShowsRuleValueAndStatus()
     {
-        var handler = new AlertsHandler();
-        await using var context = CreateContext(handler, new SnapshotStore());
-        var popovers = context.Render<MudPopoverProvider>();
-        var cut = context.Render<AlertsPage>();
+        await using var context = CreateContext(new AlertsHandler(), new SnapshotStore());
+        var cut = Loaded(context);
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='alert-currency-select']")));
-        Assert.DoesNotContain("All accounts", cut.Markup);
-        Assert.Empty(cut.FindAll("[data-testid='alert-account-select']"));
-        cut.WaitForAssertion(() => Assert.Equal("0", SelectedCurrency(cut)));
-
-        OpenCurrencySelect(cut);
-
-        cut.WaitForAssertion(() =>
-        {
-            var items = popovers.FindAll(".mud-list-item").Select(item => item.TextContent.Trim()).ToList();
-            // EUR exists in the catalog but the user has no EUR transactions.
-            Assert.Equal(["PLN", "USD"], items);
-        });
+        cut.WaitForAssertion(() => Assert.Equal("Cash balance > 100.00 PLN", cut.Find(".fm-alert-rule").TextContent));
+        Assert.Equal("50.00 PLN", cut.Find(".fm-alert-now").TextContent);
+        Assert.Equal("OK", cut.Find(".fm-alert-status").TextContent);
+        Assert.Equal("true", Switch(cut).GetAttribute("aria-checked"));
     }
 
     [Fact]
-    public async Task Form_ThresholdAdornmentFollowsTheSelectedCurrency()
+    public async Task Pick_OpensTheCard_AndClosingLeadsBackToTheList()
     {
-        var handler = new AlertsHandler();
-        await using var context = CreateContext(handler, new SnapshotStore());
-        var popovers = context.Render<MudPopoverProvider>();
-        var cut = context.Render<AlertsPage>();
-        cut.WaitForAssertion(() => Assert.Equal("0", SelectedCurrency(cut)));
+        await using var context = CreateContext(new AlertsHandler(), new SnapshotStore());
+        var cut = Loaded(context);
+        Assert.True(cut.Find("#fm-alerts-card").HasAttribute("inert"));
 
-        OpenCurrencySelect(cut);
-        cut.WaitForAssertion(() => Assert.NotEmpty(popovers.FindAll(".mud-list-item")));
-        popovers.FindAll(".mud-list-item").Single(item => item.TextContent.Trim() == "USD").Click();
+        Open(cut);
 
-        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll(".mud-input-adornment-end"), adornment => adornment.TextContent.Trim() == "USD"));
+        Assert.Equal("Fresh alert", Title(cut));
+        Assert.Contains($"alert={_alertId}", Address(context));
+        Assert.Equal("true", cut.Find(".fm-alert-open").GetAttribute("aria-expanded"));
+        Assert.False(cut.Find("#fm-alerts-card").HasAttribute("inert"));
+        Assert.Contains("above 100.00 PLN", cut.Find("dl").TextContent);
+        Assert.DoesNotContain("Period", cut.Find("dl").TextContent);
+
+        cut.Find(".fm-alerts-close").Click();
+        Assert.Single(context.JSInterop.Invocations["history.back"]);
     }
 
     [Fact]
-    public async Task MigratedAlertWithoutCurrency_SaysWhatToDoAndCannotBeEnabledFromTheSwitch()
+    public async Task AddressOfAnAlertThatDoesNotExist_LeadsToTheList()
     {
-        var handler = new AlertsHandler { Migrated = true };
-        await using var context = CreateContext(handler, new SnapshotStore());
-        var cut = context.Render<AlertsPage>();
+        await using var context = CreateContext(new AlertsHandler(), new SnapshotStore());
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo($"Alerts?alert={Guid.NewGuid()}");
+        var cut = Loaded(context);
 
-        cut.WaitForAssertion(() => Assert.Contains("Migrated alert", cut.Markup));
-        Assert.Contains("(currency required)", cut.Markup);
-        Assert.True(cut.Find("input[aria-label='Enable Migrated alert']").HasAttribute("disabled"));
-        // A neutral "Disabled" chip would read as a finished state; this one is waiting for the user.
-        var status = cut.Find("td[data-label='Status'] .mud-chip");
-        Assert.Equal("Needs currency", status.TextContent.Trim());
-        Assert.Contains("mud-chip-color-warning", status.ClassName);
-        Assert.DoesNotContain("0.00", cut.Find("td[data-label='Observed']").TextContent);
-        Assert.Contains("Choose a currency to turn it back on", cut.Find("td[data-label='Observed']").TextContent);
-        var tooltip = cut.FindComponents<MudTooltip>().Single().Instance;
-        Assert.False(tooltip.Disabled);
-        Assert.Contains("Choose a currency first", tooltip.Text);
+        cut.WaitForAssertion(() => Assert.EndsWith("/Alerts", Address(context)));
+        Assert.True(cut.Find("#fm-alerts-card").HasAttribute("inert"));
     }
 
     [Fact]
-    public async Task ChooseCurrency_OpensTheEditorAndSavingTurnsTheAlertOnByDefault()
+    public async Task ShowAll_LoadsEveryMatchingTransaction_AndSaysWhenItCannot()
     {
-        var handler = new AlertsHandler { Migrated = true };
+        var handler = new AlertsHandler { MatchCount = 7, AllMatchesStatus = HttpStatusCode.ServiceUnavailable };
         await using var context = CreateContext(handler, new SnapshotStore());
-        var popovers = context.Render<MudPopoverProvider>();
-        var cut = context.Render<AlertsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Migrated alert", cut.Markup));
+        var cut = Loaded(context);
+        Open(cut);
+        Assert.Equal("7 matching transactions", cut.Find("h3").TextContent);
+        Assert.Equal(5, cut.FindAll(".fm-alert-body li").Count);
 
-        cut.Find("[data-testid='alert-choose-currency']").Click();
+        cut.Find(".fm-alert-more").Click();
+        cut.WaitForAssertion(() => Assert.Contains("Couldn’t load the other transactions", cut.Markup));
+        Assert.Equal(5, cut.FindAll(".fm-alert-body li").Count);
 
-        Assert.NotEmpty(cut.FindAll("[data-testid='alert-needs-currency-hint']"));
-        Assert.True(string.IsNullOrEmpty(SelectedCurrency(cut)));
-        // No currency chosen yet, so the threshold shows no (wrong) code.
-        Assert.DoesNotContain(cut.FindAll(".mud-input-adornment-end"), adornment => adornment.TextContent.Trim().Length == 3);
-        Assert.NotEmpty(cut.FindAll("[data-testid='alert-enable-on-save']"));
-
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Save changes")).Click();
-        cut.WaitForAssertion(() => Assert.Contains("Select a currency for this alert.", cut.Markup));
-        Assert.Null(handler.LastUpdate);
-
-        OpenCurrencySelect(cut);
-        cut.WaitForAssertion(() => Assert.NotEmpty(popovers.FindAll(".mud-list-item")));
-        popovers.FindAll(".mud-list-item").Single(item => item.TextContent.Trim() == "USD").Click();
-        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll(".mud-input-adornment-end"), adornment => adornment.TextContent.Trim() == "USD"));
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Save changes")).Click();
-
-        cut.WaitForAssertion(() => Assert.NotNull(handler.LastUpdate));
-        Assert.Contains("\"currencyId\":2", handler.LastUpdate);
-        Assert.Contains("\"isEnabled\":true", handler.LastUpdate);
+        handler.AllMatchesStatus = HttpStatusCode.OK;
+        cut.Find(".fm-alert-more").Click();
+        cut.WaitForAssertion(() => Assert.Equal(7, cut.FindAll(".fm-alert-body li").Count));
+        Assert.Empty(cut.FindAll(".fm-alert-more"));
     }
 
     [Fact]
-    public async Task ChooseCurrency_LetsTheUserSaveTheCurrencyWithoutTurningTheAlertOn()
+    public async Task Form_OffersTheUsersCurrencies_StartingWithThePreferredOne()
     {
-        var handler = new AlertsHandler { Migrated = true };
-        await using var context = CreateContext(handler, new SnapshotStore());
-        var popovers = context.Render<MudPopoverProvider>();
-        var cut = context.Render<AlertsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Migrated alert", cut.Markup));
-        cut.Find("[data-testid='alert-choose-currency']").Click();
-        OpenCurrencySelect(cut);
-        cut.WaitForAssertion(() => Assert.NotEmpty(popovers.FindAll(".mud-list-item")));
-        popovers.FindAll(".mud-list-item").Single(item => item.TextContent.Trim() == "USD").Click();
+        await using var context = CreateContext(new AlertsHandler(), new SnapshotStore());
+        var cut = Loaded(context);
 
-        var enableOnSave = cut.FindComponent<MudCheckBox<bool>>();
-        await cut.InvokeAsync(() => enableOnSave.Instance.ValueChanged.InvokeAsync(false));
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Save changes")).Click();
+        OpenNew(cut);
 
-        cut.WaitForAssertion(() => Assert.NotNull(handler.LastUpdate));
-        Assert.Contains("\"isEnabled\":false", handler.LastUpdate);
-    }
-
-    [Fact]
-    public async Task AlertWhoseStoredCurrencyIsNotInTheCatalog_IsTreatedAsNeedingACurrency()
-    {
-        var handler = new AlertsHandler { StoredCurrencyId = 999, StartDisabled = true };
-        await using var context = CreateContext(handler, new SnapshotStore());
-        var cut = context.Render<AlertsPage>();
-
-        cut.WaitForAssertion(() => Assert.Equal("Needs currency", cut.Find("td[data-label='Status'] .mud-chip").TextContent.Trim()));
-        Assert.True(cut.Find("input[aria-label='Enable Fresh alert']").HasAttribute("disabled"));
-
-        cut.Find("button[aria-label='Edit Fresh alert']").Click();
-
-        Assert.True(string.IsNullOrEmpty(SelectedCurrency(cut)));
-    }
-
-    [Fact]
-    public async Task EditingAnAlertInACurrencyWithoutTransactions_StillOffersThatCurrency()
-    {
-        var handler = new AlertsHandler { StoredCurrencyId = 1 };
-        await using var context = CreateContext(handler, new SnapshotStore());
-        var popovers = context.Render<MudPopoverProvider>();
-        var cut = context.Render<AlertsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Fresh alert", cut.Markup));
-
-        cut.Find("button[aria-label='Edit Fresh alert']").Click();
-        OpenCurrencySelect(cut);
-
-        cut.WaitForAssertion(() => Assert.Equal(["EUR", "PLN", "USD"], popovers.FindAll(".mud-list-item").Select(item => item.TextContent.Trim())));
+        Assert.Equal("0", Currency(cut));
+        // EUR exists in the catalog but the user has no EUR transactions.
+        Assert.Equal(["PLN", "USD"], CurrencyOptions(cut));
     }
 
     [Fact]
     public async Task CurrencyOptions_FallBackToTheWholeCatalogWhenTheUsersCurrenciesAreUnknown()
     {
         await using var context = CreateContext(new AlertsHandler(), new SnapshotStore(), ownedCurrencies: HttpStatusCode.ServiceUnavailable);
-        var popovers = context.Render<MudPopoverProvider>();
-        var cut = context.Render<AlertsPage>();
-        cut.WaitForAssertion(() => Assert.Equal("0", SelectedCurrency(cut)));
+        var cut = Loaded(context);
+        OpenNew(cut);
 
-        OpenCurrencySelect(cut);
-
-        cut.WaitForAssertion(() => Assert.Equal(["EUR", "PLN", "USD"], popovers.FindAll(".mud-list-item").Select(item => item.TextContent.Trim())));
+        Assert.Equal(["EUR", "PLN", "USD"], CurrencyOptions(cut));
     }
 
     [Fact]
-    public async Task CurrencyHelperText_DoesNotClaimThatAmountsAreSummed()
+    public async Task EditingAnAlertInACurrencyWithoutTransactions_StillOffersThatCurrency()
     {
-        await using var context = CreateContext(new AlertsHandler(), new SnapshotStore());
-        var cut = context.Render<AlertsPage>();
+        await using var context = CreateContext(new AlertsHandler { StoredCurrencyId = 1 }, new SnapshotStore());
+        var cut = Loaded(context);
+        Open(cut);
+        Edit(cut);
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='alert-currency-select']")));
-
-        Assert.Contains("Only transactions in this currency are checked.", cut.Markup);
-        Assert.DoesNotContain("summed", cut.Markup);
+        Assert.Equal(["EUR", "PLN", "USD"], CurrencyOptions(cut));
     }
 
     [Fact]
-    public async Task Form_ThresholdAdornmentShowsCurrency_NotLiteralValue()
+    public async Task Create_SendsWhatWasTyped_AndOpensTheNewAlert()
+    {
+        var handler = new AlertsHandler();
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+        OpenNew(cut);
+
+        Save(cut);
+        Assert.Contains("Give the alert a name.", cut.Markup);
+        Assert.Contains("Enter a number.", cut.Markup);
+        Assert.Null(handler.LastCreate);
+
+        Field(cut, "title").Input("Fuel");
+        Assert.DoesNotContain("Give the alert a name.", cut.Markup);
+        Field(cut, "limit").Input("1 250,50");
+        Save(cut);
+
+        cut.WaitForAssertion(() => Assert.Equal("Fuel", Title(cut)));
+        Assert.Contains("\"threshold\":1250.50", handler.LastCreate);
+        Assert.Contains("Alert created.", Message(cut));
+        Assert.Contains("above 1,250.50 PLN", cut.Find("dl").TextContent);
+        Assert.Empty(cut.FindAll("form"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "Not saved. Nothing has changed.")]
+    [InlineData(HttpStatusCode.InternalServerError, "may or may not be saved")]
+    [InlineData(HttpStatusCode.NotFound, "was deleted in the meantime")]
+    public async Task FailedSave_KeepsTheInput_AndClaimsOnlyWhatIsKnown(HttpStatusCode status, string expected)
+    {
+        var handler = new AlertsHandler { ChangeStatus = status };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+        Open(cut);
+        Edit(cut);
+        Field(cut, "title").Input("Renamed");
+
+        Save(cut);
+
+        cut.WaitForAssertion(() => Assert.Contains(expected, cut.Find(".fm-alert-foot").TextContent));
+        Assert.Equal("Renamed", Field(cut, "title").GetAttribute("value"));
+        Assert.Empty(cut.FindAll(".fm-alerts-message"));
+        Assert.Equal("Fresh alert", cut.Find(".fm-alert-open").TextContent);
+    }
+
+    [Fact]
+    public async Task Escape_LeavesTheFormFirstAndThenTheAlert()
     {
         await using var context = CreateContext(new AlertsHandler(), new SnapshotStore());
-        var cut = context.Render<AlertsPage>();
+        var cut = Loaded(context);
+        Open(cut);
+        Edit(cut);
 
-        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll(".mud-input-adornment-end"), adornment => adornment.TextContent.Trim() == DefaultCurrency.PLN.ShortName));
-        Assert.DoesNotContain(">value<", cut.Markup);
+        await cut.InvokeAsync(cut.Instance.OnEscapeAsync);
+        Assert.Empty(cut.FindAll("form"));
+        Assert.Equal("Fresh alert", Title(cut));
+
+        await cut.InvokeAsync(cut.Instance.OnEscapeAsync);
+        Assert.Single(context.JSInterop.Invocations["history.back"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AlertWithoutAUsableCurrency_OpensAsAForm_AndSavingTurnsItOn(bool migrated)
+    {
+        var handler = migrated ? new AlertsHandler { Migrated = true } : new AlertsHandler { StoredCurrencyId = 999, StartDisabled = true };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = context.Render<AlertsPage>();
+        cut.WaitForAssertion(() => Assert.Equal("Choose currency", cut.Find(".fm-alert-status").TextContent));
+        Assert.True(Switch(cut).HasAttribute("disabled"));
+        Assert.Empty(cut.Find(".fm-alert-now").TextContent);
+
+        cut.Find(".fm-alert-open").Click();
+        Assert.Contains("Choose a currency to turn this alert back on.", cut.Markup);
+        Assert.Equal(string.Empty, Currency(cut));
+        Save(cut);
+        Assert.Contains("Choose one.", cut.Markup);
+        Assert.Null(handler.LastUpdate);
+
+        Field(cut, "currency").Change("2");
+        Save(cut);
+
+        cut.WaitForAssertion(() => Assert.Contains("Alert saved and turned on.", Message(cut)));
+        Assert.Contains("\"currencyId\":2", handler.LastUpdate);
+        Assert.Contains("\"isEnabled\":true", handler.LastUpdate);
+    }
+
+    [Fact]
+    public async Task EditingAnAlertThatIsOff_LeavesItOff()
+    {
+        var handler = new AlertsHandler { StartDisabled = true };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+        Open(cut);
+        Edit(cut);
+        Save(cut);
+
+        cut.WaitForAssertion(() => Assert.Contains("\"isEnabled\":false", handler.LastUpdate));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, "false", null)]
+    [InlineData(HttpStatusCode.BadRequest, "true", "Fresh alert is still on.")]
+    [InlineData(HttpStatusCode.InternalServerError, "true", "may be on or off")]
+    public async Task Switch_ShowsOnlyAConfirmedChange(HttpStatusCode status, string expectedChecked, string? expectedMessage)
+    {
+        var handler = new AlertsHandler { ChangeStatus = status };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+
+        Switch(cut).Click();
+
+        if (expectedMessage is not null) cut.WaitForAssertion(() => Assert.Contains(expectedMessage, Message(cut)));
+        cut.WaitForAssertion(() => Assert.Equal(expectedChecked, Switch(cut).GetAttribute("aria-checked")));
     }
 
     [Fact]
@@ -253,10 +303,10 @@ public sealed class AlertsPageTests
         await using var context = CreateContext(handler, snapshots);
         var cut = context.Render<AlertsPage>();
 
-        cut.WaitForAssertion(() => Assert.Contains("mud-skeleton", cut.Markup));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".fm-alert-row--loading")));
         handler.CompleteEvaluation(HttpStatusCode.OK);
         cut.WaitForAssertion(() => Assert.Contains("Fresh alert", cut.Markup));
-        Assert.DoesNotContain("mud-skeleton", cut.Markup);
+        Assert.Empty(cut.FindAll(".fm-alert-row--loading"));
         cut.WaitForAssertion(() => Assert.Equal("Fresh alert", snapshots.Snapshot!.Alerts[0].Title));
         Assert.Equal("alerts-page:v2:7", snapshots.LastKey);
     }
@@ -271,7 +321,7 @@ public sealed class AlertsPageTests
         await using var context = CreateContext(handler, snapshots);
         var cut = context.Render<AlertsPage>();
 
-        cut.WaitForAssertion(() => Assert.Contains("mud-skeleton", cut.Markup));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".fm-alert-row--loading")));
         Assert.DoesNotContain("Other user's alert", cut.Markup);
         handler.CompleteEvaluation(HttpStatusCode.OK);
         cut.WaitForAssertion(() => Assert.Equal(7, snapshots.Snapshot!.UserId));
@@ -293,22 +343,43 @@ public sealed class AlertsPageTests
     }
 
     [Fact]
-    public async Task SuccessfulDelete_InvalidatesOldSnapshotAndPersistsRefreshedEmptyState()
+    public async Task Delete_AsksFirst_ThenInvalidatesTheOldSnapshotAndShowsTheEmptyState()
     {
         var handler = new AlertsHandler();
         var snapshots = new SnapshotStore { Snapshot = Snapshot("Cached alert") };
         await using var context = CreateContext(handler, snapshots);
-        var cut = context.Render<AlertsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Fresh alert", cut.Markup));
+        var dialogs = context.Render<MudDialogProvider>();
+        var cut = Loaded(context);
+        Open(cut);
 
-        cut.Find("button[aria-label='Delete Fresh alert']").Click();
+        Delete(cut, dialogs, "Cancel");
+        Assert.Equal(0, handler.DeleteCount);
+        Assert.Equal("Fresh alert", Title(cut));
+
+        Delete(cut, dialogs, "Delete");
         cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
+        Assert.Contains("Alert deleted.", Message(cut));
         Assert.True(snapshots.RemoveCount > 0);
-        Assert.Empty(snapshots.Snapshot!.Alerts);
+        cut.WaitForAssertion(() => Assert.Empty(snapshots.Snapshot!.Alerts));
     }
 
     [Fact]
-    public async Task EvaluateNow_PersistsLatestRenderedResults()
+    public async Task UnconfirmedDelete_KeepsTheAlertAndSaysSo()
+    {
+        var handler = new AlertsHandler { ChangeStatus = HttpStatusCode.InternalServerError };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var dialogs = context.Render<MudDialogProvider>();
+        var cut = Loaded(context);
+        Open(cut);
+
+        Delete(cut, dialogs, "Delete");
+
+        cut.WaitForAssertion(() => Assert.Contains("may or may not be deleted", Message(cut)));
+        Assert.Equal("Fresh alert", Title(cut));
+    }
+
+    [Fact]
+    public async Task CheckNow_PersistsLatestRenderedResults()
     {
         var handler = new AlertsHandler();
         var snapshots = new SnapshotStore { Snapshot = Snapshot("Cached alert") };
@@ -317,9 +388,11 @@ public sealed class AlertsPageTests
         cut.WaitForAssertion(() => Assert.Equal("Fresh alert", snapshots.Snapshot!.Alerts[0].Title));
 
         handler.AlertTitle = "Updated alert";
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Evaluate now", StringComparison.OrdinalIgnoreCase)).Click();
+        cut.WaitForAssertion(() => Assert.Null(cut.Find(".fm-alert-check").GetAttribute("aria-busy")));
+        cut.Find(".fm-alert-check").Click();
 
-        cut.WaitForAssertion(() => Assert.Equal("Updated alert", snapshots.Snapshot!.Alerts[0].Title));
+        cut.WaitForAssertion(() => Assert.Contains("Alerts checked.", Message(cut)));
+        Assert.Equal("Updated alert", snapshots.Snapshot!.Alerts[0].Title);
         Assert.Contains("Updated alert", cut.Markup);
         Assert.Equal(2, handler.EvaluateCount);
     }
@@ -330,23 +403,58 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler { DelayFirstEvaluation = true };
         var snapshots = new SnapshotStore { Snapshot = Snapshot("Cached alert") };
         await using var context = CreateContext(handler, snapshots);
+        var dialogs = context.Render<MudDialogProvider>();
         var cut = context.Render<AlertsPage>();
         cut.WaitForAssertion(() => Assert.Equal(1, handler.EvaluateCount));
 
-        cut.Find("button[aria-label='Delete Cached alert']").Click();
+        Open(cut);
+        Delete(cut, dialogs, "Delete");
         cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
         handler.CompleteEvaluation(HttpStatusCode.OK);
 
         cut.WaitForAssertion(() => Assert.Empty(snapshots.Snapshot!.Alerts));
-        Assert.DoesNotContain("Cached alert", cut.Markup);
+        Assert.Contains("No alerts yet", cut.Markup);
     }
 
-    // The test id lands on the select's hidden input, whose value is the selected currency id (missing when none is chosen).
-    private static string? SelectedCurrency(IRenderedComponent<AlertsPage> cut) =>
-        cut.Find("[data-testid='alert-currency-select']").GetAttribute("value");
+    private static IRenderedComponent<AlertsPage> Loaded(BunitContext context)
+    {
+        var cut = context.Render<AlertsPage>();
+        cut.WaitForAssertion(() => Assert.Equal("Fresh alert", cut.Find(".fm-alert-open").TextContent));
+        // The currencies come on their own.
+        cut.WaitForAssertion(() => Assert.Matches("[A-Z]{3}$", cut.Find(".fm-alert-rule").TextContent));
+        return cut;
+    }
 
-    private static void OpenCurrencySelect(IRenderedComponent<AlertsPage> cut) =>
-        cut.Find("[data-testid='alert-currency-select']").Closest(".mud-input-control")!.MouseDown();
+    private static void Open(IRenderedComponent<AlertsPage> cut) => cut.Find(".fm-alert-open").Click();
+
+    private static void OpenNew(IRenderedComponent<AlertsPage> cut) => cut.Find(".fm-alert-new").Click();
+
+    private static void Edit(IRenderedComponent<AlertsPage> cut) => Field(cut, "edit").Click();
+
+    private static void Save(IRenderedComponent<AlertsPage> cut) => cut.Find("form").Submit();
+
+    private static void Delete(IRenderedComponent<AlertsPage> cut, IRenderedComponent<MudDialogProvider> dialogs, string answer)
+    {
+        Field(cut, "delete").Click();
+        dialogs.WaitForAssertion(() => Assert.Contains($"Delete {Title(cut)}?", dialogs.Markup));
+        dialogs.FindAll(".mud-dialog button").Single(button => button.TextContent.Trim() == answer).Click();
+        dialogs.WaitForAssertion(() => Assert.Empty(dialogs.FindAll(".mud-dialog")));
+    }
+
+    private static IElement Field(IRenderedComponent<AlertsPage> cut, string spot) => cut.Find($"#fm-alerts-card [data-spot={spot}]");
+
+    private static IElement Switch(IRenderedComponent<AlertsPage> cut) => cut.Find("[role=switch]");
+
+    private static string Title(IRenderedComponent<AlertsPage> cut) => cut.Find("#fm-alerts-card-title").TextContent;
+
+    private static string Message(IRenderedComponent<AlertsPage> cut) => cut.Find(".fm-alerts-message").TextContent;
+
+    private static string Address(BunitContext context) => context.Services.GetRequiredService<NavigationManager>().Uri;
+
+    private static string? Currency(IRenderedComponent<AlertsPage> cut) => Field(cut, "currency").GetAttribute("value");
+
+    private static IEnumerable<string> CurrencyOptions(IRenderedComponent<AlertsPage> cut) =>
+        Field(cut, "currency").QuerySelectorAll("option").Select(option => option.TextContent);
 
     private static AlertsPageSnapshot Snapshot(string title) => new()
     {
@@ -361,12 +469,15 @@ public sealed class AlertsPageTests
         migrated ? null : currencyId, null, null, null, null, AlertTriggerStatus.Healthy,
         null, null, new DateTime(2026, 9, 1), null);
 
-    private static AlertEvaluationOutcome Outcome(bool migrated = false) => new(
+    private static AlertEvaluationOutcome Outcome(bool migrated = false, int matches = 0, bool all = false) => new(
         _alertId, migrated ? "Migrated alert" : "Fresh alert", AlertType.AccountBalance,
         migrated ? AlertTriggerStatus.Disabled : AlertTriggerStatus.Healthy,
         false, null, false, DeDuplicationReason.None, 50m, 100m,
         AlertComparisonOperator.GreaterThan, "stable", "Healthy",
-        DateTime.UtcNow, new Dictionary<string, string>());
+        DateTime.UtcNow, new Dictionary<string, string>(),
+        MatchingTransactions: [.. Enumerable.Range(1, all ? matches : Math.Min(matches, 5))
+            .Select(id => new AlertTransactionReference(id, new DateTime(2026, 9, id), id, $"Purchase {id}", null, "PLN"))],
+        MatchingTransactionCount: matches);
 
     private static BunitContext CreateContext(AlertsHandler handler, SnapshotStore snapshots, HttpStatusCode ownedCurrencies = HttpStatusCode.OK)
     {
@@ -455,52 +566,87 @@ public sealed class AlertsPageTests
     private sealed class AlertsHandler : HttpMessageHandler
     {
         private readonly TaskCompletionSource<HttpStatusCode> _evaluationResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly List<FinancialAlertDto> _created = [];
+        private bool _deleted;
+        private bool? _isEnabled;
+
         public bool DelayEvaluation { get; init; }
-        public string AlertTitle { get; set; } = "Fresh alert";
         public bool DelayFirstEvaluation { get; init; }
+        public bool IsEmpty { get; init; }
+        public string AlertTitle { get; set; } = "Fresh alert";
         public bool Migrated { get; init; }
         public int? StoredCurrencyId { get; init; } = 0;
         public bool StartDisabled { get; init; }
+        public int MatchCount { get; init; }
+        public HttpStatusCode EvaluationStatus { get; set; } = HttpStatusCode.OK;
+        public HttpStatusCode AllMatchesStatus { get; set; } = HttpStatusCode.OK;
+        public HttpStatusCode ChangeStatus { get; init; } = HttpStatusCode.OK;
         public string? LastUpdate { get; private set; }
+        public string? LastCreate { get; private set; }
         public int GetCount { get; private set; }
         public int EvaluateCount { get; private set; }
-        private bool _deleted;
+        public int DeleteCount { get; private set; }
+
+        private List<FinancialAlertDto> Alerts => _deleted || IsEmpty
+            ? [.. _created]
+            : [Stored, .. _created];
+
+        private FinancialAlertDto Stored
+        {
+            get
+            {
+                var alert = Alert(Migrated ? "Migrated alert" : AlertTitle, Migrated, StoredCurrencyId, StartDisabled);
+                return alert with { IsEnabled = _isEnabled ?? alert.IsEnabled };
+            }
+        }
 
         public void CompleteEvaluation(HttpStatusCode status) => _evaluationResult.TrySetResult(status);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.Method == HttpMethod.Delete)
-            {
-                _deleted = true;
-                return new(HttpStatusCode.NoContent);
-            }
-
-            if (request.Method == HttpMethod.Put)
-            {
-                LastUpdate = await request.Content!.ReadAsStringAsync(cancellationToken);
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(Alert(AlertTitle)) };
-            }
-
+            var path = request.RequestUri!.PathAndQuery;
             if (request.Method == HttpMethod.Get)
             {
                 GetCount++;
-                return new(HttpStatusCode.OK)
-                {
-                    Content = JsonContent.Create(_deleted ? new List<FinancialAlertDto>() : [Alert(Migrated ? "Migrated alert" : AlertTitle, Migrated, StoredCurrencyId, StartDisabled)])
-                };
+                return Answer(HttpStatusCode.OK, Alerts);
             }
 
-            EvaluateCount++;
-            var status = DelayEvaluation || DelayFirstEvaluation && EvaluateCount == 1
-                ? await _evaluationResult.Task.WaitAsync(cancellationToken)
-                : HttpStatusCode.OK;
-            return new(status)
+            if (path.EndsWith("includeAllMatchingTransactions=true", StringComparison.Ordinal))
+                return Answer(AllMatchesStatus, Outcome(matches: MatchCount, all: true));
+
+            if (path.EndsWith("/evaluate", StringComparison.Ordinal))
             {
-                Content = status == HttpStatusCode.OK
-                    ? JsonContent.Create(_deleted ? new List<AlertEvaluationOutcome>() : [Outcome(Migrated)])
-                    : new StringContent("unavailable")
-            };
+                EvaluateCount++;
+                var status = DelayEvaluation || DelayFirstEvaluation && EvaluateCount == 1
+                    ? await _evaluationResult.Task.WaitAsync(cancellationToken)
+                    : EvaluationStatus;
+                return Answer(status, Alerts.Select(alert => Outcome(Migrated, MatchCount) with
+                {
+                    AlertId = alert.Id,
+                    Status = alert.IsEnabled ? AlertTriggerStatus.Healthy : AlertTriggerStatus.Disabled
+                }).ToList());
+            }
+
+            var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (request.Method == HttpMethod.Delete) DeleteCount++;
+            if (ChangeStatus is not (HttpStatusCode.OK or HttpStatusCode.NoContent)) return new(ChangeStatus);
+            if (request.Method == HttpMethod.Delete) _deleted = true;
+            if (request.Method == HttpMethod.Patch) _isEnabled = body == "true";
+            if (request.Method == HttpMethod.Put)
+            {
+                LastUpdate = body;
+                _isEnabled = body.Contains("\"isEnabled\":true", StringComparison.Ordinal);
+                return Answer(HttpStatusCode.OK, Stored);
+            }
+
+            if (request.Method != HttpMethod.Post) return new(HttpStatusCode.NoContent);
+            LastCreate = body;
+            var command = System.Text.Json.JsonSerializer.Deserialize<CreateFinancialAlert>(body, System.Text.Json.JsonSerializerOptions.Web)!;
+            _created.Add(Alert(command.Title, currencyId: command.CurrencyId) with { Id = Guid.NewGuid(), Threshold = command.Threshold });
+            return Answer(HttpStatusCode.Created, _created[^1]);
         }
+
+        private static HttpResponseMessage Answer<T>(HttpStatusCode status, T content) =>
+            new(status) { Content = (int)status < 300 ? JsonContent.Create(content) : new StringContent("unavailable") };
     }
 }

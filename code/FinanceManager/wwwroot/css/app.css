@@ -126,6 +126,17 @@ body {
     }
 }
 
+/* The Alerts page, for the same reason. */
+:root:has(.fm-alerts) {
+    scrollbar-gutter: stable;
+}
+
+@media (max-width: 1279.98px) {
+    body:has(.fm-alerts-card--open) {
+        overflow: hidden;
+    }
+}
+
 /* FocusOnNavigate (App.razor) focuses each page's first h1 for screen readers; the heading is
    not interactive, so don't draw a focus ring around it (it showed as a blue box on the landing page). */
 h1:focus {
@@ -265,27 +276,6 @@ code {
     .mud-dialog:not(.mud-dialog-fullscreen) {
         margin: 16px;
         max-width: calc(100% - 32px);
-    }
-}
-
-/* Alerts table on phones: MudTable stacks each cell as "label | value"; without min-width:0 the
-   value blocks (long names, matched transactions) can't shrink and run past the card edge. */
-@media (max-width: 599.98px) {
-    /* Auto table layout lets the widest truncated link stretch the table past the card. */
-    .fm-alerts-table table {
-        table-layout: fixed;
-        width: 100%;
-    }
-
-    .fm-alerts-table .mud-table-cell {
-        min-width: 0;
-        gap: 12px;
-    }
-
-    .fm-alerts-table .alerts-cell {
-        min-width: 0;
-        flex: 1 1 auto;
-        overflow-wrap: anywhere;
     }
 }
 

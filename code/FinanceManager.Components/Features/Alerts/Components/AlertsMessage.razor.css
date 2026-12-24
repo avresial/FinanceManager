@@ -1,0 +1,41 @@
+.fm-alerts-message {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 46px;
+    padding: 0 18px;
+    border-radius: 9px;
+    background: var(--message);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+    color: var(--message-text);
+    pointer-events: auto;
+}
+
+.fm-alerts-message:has(button) {
+    padding-right: 4px;
+}
+
+.fm-alerts-message span {
+    padding: 8px 0;
+    overflow-wrap: anywhere;
+}
+
+.fm-alerts-message button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+    font-weight: 500;
+}
+
+.fm-alerts-message button:not([aria-label]) {
+    color: var(--message-action);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-alerts-message {
+        animation: fm-appear var(--fm-motion-appear) var(--fm-ease);
+    }
+}

@@ -1,0 +1,104 @@
+.fm-alert-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.fm-alert-tools--bar {
+    display: none;
+    gap: 8px;
+    margin: 0;
+}
+
+button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 16px 0 12px;
+    border: 0;
+    border-radius: 9px;
+    background: none;
+    color: var(--mud-palette-text-primary);
+    font: 500 14px/1.45 inherit;
+    font-family: inherit;
+    white-space: nowrap;
+}
+
+button ::deep .mud-icon-root {
+    font-size: 20px;
+}
+
+button:disabled {
+    opacity: .45;
+}
+
+button:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+.fm-alert-check ::deep .mud-icon-root {
+    color: var(--mud-palette-text-secondary);
+}
+
+.fm-alert-new {
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+    font-weight: 600;
+}
+
+@media (hover: hover) {
+    .fm-alert-check:enabled:hover {
+        background: var(--mud-palette-action-default-hover);
+    }
+
+    .fm-alert-new:enabled:hover {
+        background: color-mix(in srgb, var(--mud-palette-primary) 86%, #fff);
+    }
+}
+
+@media (max-width: 959.98px) {
+    .fm-alert-tools {
+        display: none;
+    }
+
+    .fm-alert-tools--bar {
+        display: flex;
+    }
+
+    .fm-alert-check {
+        width: 44px;
+        min-height: 44px;
+        padding: 0;
+        border-radius: 50%;
+    }
+
+    .fm-alert-check span {
+        display: none;
+    }
+
+    .fm-alert-check ::deep .mud-icon-root {
+        font-size: 24px;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-alert-check[aria-busy="true"] ::deep .mud-icon-root {
+        animation: fm-alert-turn 800ms linear infinite;
+    }
+
+    button {
+        transition: background var(--fm-motion-appear) var(--fm-ease);
+    }
+
+    .fm-alert-new:enabled:active {
+        transform: scale(.98);
+    }
+
+    @keyframes fm-alert-turn {
+        to { transform: rotate(360deg); }
+    }
+}

@@ -1,6 +1,8 @@
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Alerts.Commands;
 using FinanceManager.Domain.Alerts.Dtos;
 using FinanceManager.Domain.Alerts.Enums;
+using System.Globalization;
 
 namespace FinanceManager.Components.Features.Alerts.Models;
 
@@ -8,19 +10,22 @@ namespace FinanceManager.Components.Features.Alerts.Models;
 /// Editable alert form. Only the target field that belongs to the selected <see cref="AlertType"/>
 /// (currency, label or merchant) is sent; the others are kept in the form but dropped on save.
 /// </summary>
-internal sealed class AlertFormModel
+public sealed class AlertFormModel
 {
+    public const string TitleField = "title";
+    public const string LimitField = "limit";
+    public const string CurrencyField = "currency";
+
     public string Title { get; set; } = string.Empty;
     public AlertType AlertType { get; set; } = AlertType.AccountBalance;
     public bool IsEnabled { get; set; } = true;
     public AlertComparisonOperator ComparisonOperator { get; set; } = AlertComparisonOperator.GreaterThan;
-    public decimal Threshold { get; set; }
+    /// <summary>The limit as it was typed.</summary>
+    public string Limit { get; set; } = string.Empty;
     public AlertEvaluationPeriod EvaluationPeriod { get; set; } = AlertEvaluationPeriod.CurrentMonth;
     public int? CurrencyId { get; set; }
     public string LabelName { get; set; } = string.Empty;
     public string MerchantName { get; set; } = string.Empty;
-
-    public bool HasTitle => !string.IsNullOrWhiteSpace(Title);
 
     /// <summary>Cash alert types compare amounts in one currency, so the form must offer and require one.</summary>
     public bool RequiresCurrency => AlertType.RequiresCurrency();
@@ -28,8 +33,13 @@ internal sealed class AlertFormModel
     /// <summary>The currency to save, or null when the alert type has no currency.</summary>
     public int? TargetCurrencyId => RequiresCurrency ? CurrencyId : null;
 
-    /// <summary>False while a currency is required and not chosen yet, e.g. a migrated alert that was disabled for review.</summary>
-    public bool HasValidScope => !RequiresCurrency || CurrencyId is not null;
+    /// <summary>The limit as a number, or null when it is none.</summary>
+    public decimal? Threshold => ParseLimit(Limit);
+
+    public AlertFormErrors Validate() => new(
+        string.IsNullOrWhiteSpace(Title) ? "Give the alert a name." : null,
+        Threshold is null ? "Enter a number." : null,
+        RequiresCurrency && CurrencyId is null ? "Choose one." : null);
 
     public static AlertFormModel FromDto(FinancialAlertDto alert) => new()
     {
@@ -37,7 +47,7 @@ internal sealed class AlertFormModel
         AlertType = alert.AlertType,
         IsEnabled = alert.IsEnabled,
         ComparisonOperator = alert.ComparisonOperator,
-        Threshold = alert.Threshold,
+        Limit = MoneyFormatter.FormatPrecise(alert.Threshold),
         EvaluationPeriod = alert.EvaluationPeriod,
         CurrencyId = alert.CurrencyId,
         LabelName = alert.LabelName ?? string.Empty,
@@ -48,7 +58,7 @@ internal sealed class AlertFormModel
         Title.Trim(),
         AlertType,
         ComparisonOperator,
-        Threshold,
+        Threshold ?? throw new InvalidOperationException("The limit is not a number."),
         EvaluationPeriod,
         TargetCurrencyId,
         null,
@@ -61,7 +71,7 @@ internal sealed class AlertFormModel
         AlertType,
         IsEnabled,
         ComparisonOperator,
-        Threshold,
+        Threshold ?? throw new InvalidOperationException("The limit is not a number."),
         EvaluationPeriod,
         TargetCurrencyId,
         null,
@@ -75,4 +85,17 @@ internal sealed class AlertFormModel
 
     private static string? NullIfWhiteSpace(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    // Reads 1,250.50 as the app writes it, and also 1 250,50. The last separator is the decimal one, except for a comma before
+    // exactly three digits: the app itself writes thousands that way.
+    private static decimal? ParseLimit(string text)
+    {
+        var number = string.Concat(text.Where(character => !char.IsWhiteSpace(character)));
+        var comma = number.LastIndexOf(',');
+        if (comma > number.LastIndexOf('.') && number.Length - comma - 1 != 3)
+            number = $"{number[..comma].Replace(".", string.Empty)}.{number[(comma + 1)..]}";
+
+        return decimal.TryParse(number.Replace(",", string.Empty), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture, out var limit) ? limit : null;
+    }
 }

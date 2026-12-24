@@ -1,5 +1,355 @@
-/* MudBlazor indents outlined helper text 14px under the field; keep it flush with the field edge. */
-.alerts-form ::deep .mud-input-helper-text-contained {
-    margin-left: 0;
-    margin-right: 0;
+/* The hard rule of this page: opening, changing or closing an alert never moves anything in the list. The list and the card are
+   one block in the middle, and the place of the card is always kept free. Under 1280 px there is no room for both: the list
+   alone is in the middle and the card covers the page. */
+.fm-alerts {
+    --list-width: 672px;
+    --card-width: 352px;
+    --appbar: calc(var(--mud-appbar-height, 64px) * .75 + var(--fm-safe-top));
+    --strong: #333;
+    --dim: #666;
+    --accent: #855300;
+    --line: rgba(0, 0, 0, .12);
+    --fill: rgba(0, 0, 0, .04);
+    --fill-strong: rgba(0, 0, 0, .08);
+    --field: rgba(0, 0, 0, .024);
+    --field-line: rgba(0, 0, 0, .45);
+    --raised: var(--mud-palette-background);
+    --message: #333;
+    --message-text: #fff;
+    --message-action: #ffbf35;
+    display: grid;
+    grid-template-columns: minmax(0, var(--list-width)) var(--card-width);
+    column-gap: 16px;
+    justify-content: center;
+    align-items: start;
+    padding: 24px 16px 84px;
+    color: var(--strong);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+    letter-spacing: normal;
+}
+
+@media (prefers-color-scheme: dark) {
+    .fm-alerts {
+        --strong: #ececec;
+        --dim: rgba(255, 255, 255, .6);
+        --accent: #ffb938;
+        --line: rgba(255, 255, 255, .12);
+        --fill: rgba(255, 255, 255, .06);
+        --fill-strong: rgba(255, 255, 255, .11);
+        --field: rgba(255, 255, 255, .05);
+        --field-line: rgba(255, 255, 255, .32);
+        --raised: #2e2e2e;
+        --message: #ececec;
+        --message-text: #212121;
+        --message-action: #7a5000;
+    }
+}
+
+@media (min-width: 1360px) {
+    .fm-alerts {
+        --list-width: 704px;
+        --card-width: 384px;
+    }
+}
+
+/* Without weight, so every part can set its own. */
+:where(.fm-alerts) ::deep :where(button, input, select) {
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+}
+
+:where(.fm-alerts) ::deep :where(button) {
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: inherit;
+}
+
+:where(.fm-alerts) ::deep :where(p) {
+    margin: 0;
+}
+
+:where(.fm-alerts) ::deep :where(:focus-visible) {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+.fm-alerts-list {
+    grid-area: 1 / 1;
+    min-width: 0;
+}
+
+/* Without a list its message is in the middle of the whole block. */
+.fm-alerts-list--wide {
+    grid-column: 1 / -1;
+}
+
+/* As tall as the row, so the card stays in view along a long list. */
+.fm-alerts-side {
+    grid-area: 1 / 2;
+    align-self: stretch;
+    pointer-events: none;
+}
+
+.fm-alerts-shade {
+    display: none;
+}
+
+.fm-alerts-card {
+    position: sticky;
+    top: calc(var(--appbar) + 24px);
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--appbar) - 48px);
+    border-radius: 16px;
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--line), 0 6px 28px rgba(0, 0, 0, .25);
+    opacity: 0;
+    transform: translateX(16px);
+    visibility: hidden;
+}
+
+.fm-alerts-card--open {
+    opacity: 1;
+    transform: none;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.fm-alerts-card-top {
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 14px 10px 6px 20px;
+}
+
+.fm-alerts-card-top h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding-top: 8px;
+    font-size: 19px;
+    font-weight: 500;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.fm-alerts-card-top h2:focus {
+    outline: none;
+}
+
+.fm-alerts-close {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    color: var(--dim);
+}
+
+.fm-alerts ::deep .fm-alert-body {
+    flex: 0 1 auto;
+    min-height: 0;
+    padding-inline: 20px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.fm-alerts-card--sizing ::deep .fm-alert-body {
+    overflow: hidden;
+}
+
+.fm-alerts ::deep .fm-alert-foot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 20px 14px;
+}
+
+.fm-alerts ::deep .fm-alert-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 9px;
+    background: var(--fill-strong);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.fm-alerts ::deep .fm-alert-button--primary {
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+    font-weight: 600;
+}
+
+.fm-alerts ::deep .fm-alert-button--quiet {
+    margin-left: auto;
+    background: none;
+    color: var(--dim);
+}
+
+.fm-alerts ::deep .fm-alert-button--danger {
+    margin-left: -10px;
+    padding: 0 10px;
+    background: none;
+    color: var(--mud-palette-error);
+}
+
+.fm-alerts ::deep .fm-alert-button[aria-busy="true"] {
+    opacity: .75;
+    pointer-events: none;
+}
+
+.fm-alerts ::deep .fm-alert-error {
+    color: var(--mud-palette-error);
+    font-size: 13px;
+}
+
+/* Its child is fixed, and without left and right it starts where the list does. */
+.fm-alerts-status {
+    grid-area: 1 / 1;
+    height: 0;
+}
+
+.fm-alerts-status > div {
+    position: fixed;
+    z-index: calc(var(--mud-zindex-appbar) + 2);
+    bottom: calc(20px + var(--fm-bottom-bar-space));
+    display: flex;
+    justify-content: center;
+    width: var(--list-width);
+    pointer-events: none;
+}
+
+@media (hover: hover) {
+    .fm-alerts-close:hover,
+    .fm-alerts ::deep .fm-alert-button--quiet:hover,
+    .fm-alerts ::deep .fm-alert-button--danger:hover {
+        background: var(--fill);
+    }
+
+    .fm-alerts ::deep .fm-alert-button:not(.fm-alert-button--primary, .fm-alert-button--quiet, .fm-alert-button--danger):hover {
+        background: color-mix(in srgb, var(--strong) 16%, transparent);
+    }
+
+    .fm-alerts ::deep .fm-alert-button--primary:hover {
+        background: color-mix(in srgb, var(--mud-palette-primary) 86%, #fff);
+    }
+}
+
+@media (max-width: 1279.98px) {
+    .fm-alerts {
+        grid-template-columns: minmax(0, var(--list-width));
+    }
+
+    .fm-alerts-side {
+        grid-area: auto;
+        height: 0;
+    }
+
+    .fm-alerts-card {
+        position: fixed;
+        z-index: calc(var(--mud-zindex-appbar) + 1);
+        inset: 0;
+        max-height: none;
+        /* The alert is in the middle of the page, as wide as a form needs. */
+        padding: calc(var(--fm-safe-top) + 24px) max(24px, 50% - 280px) 72px;
+        border-radius: 0;
+        background: var(--mud-palette-background);
+        box-shadow: none;
+        opacity: 1;
+        transform: translateY(100%);
+    }
+
+    .fm-alerts-card--open {
+        transform: none;
+    }
+
+    .fm-alerts-status > div {
+        right: 16px;
+        left: 16px;
+        width: auto;
+    }
+}
+
+/* On a phone the card is a sheet from the bottom. */
+@media (max-width: 959.98px) {
+    .fm-alerts {
+        padding: 12px 16px 32px;
+    }
+
+    .fm-alerts-card {
+        inset: auto 0 0;
+        max-height: calc(92dvh - var(--fm-safe-top));
+        padding: 0 env(safe-area-inset-right) var(--fm-safe-bottom) env(safe-area-inset-left);
+        border-radius: 18px 18px 0 0;
+        background: var(--raised);
+    }
+
+    .fm-alerts-shade {
+        position: fixed;
+        z-index: calc(var(--mud-zindex-appbar) + 1);
+        inset: 0;
+        display: block;
+        background: rgba(0, 0, 0, .53);
+        opacity: 0;
+        visibility: hidden;
+    }
+
+    .fm-alerts-shade:has(+ .fm-alerts-card--open) {
+        opacity: 1;
+        pointer-events: auto;
+        visibility: visible;
+    }
+
+    /* Above the sheet, so it covers no button of it. */
+    .fm-alerts:has(.fm-alerts-card--open) .fm-alerts-status > div {
+        top: calc(var(--fm-safe-top) + 8px);
+        bottom: auto;
+    }
+}
+
+/* MudBlazor's dense app bar is lower on phones. */
+@media (max-width: 599.98px) {
+    .fm-alerts {
+        --appbar: calc(var(--mud-appbar-height, 64px) * .75 * 7 / 8 + var(--fm-safe-top));
+    }
+}
+
+/* Only the card moves. */
+@media (prefers-reduced-motion: no-preference) {
+    .fm-alerts-card {
+        transition: transform var(--fm-motion-sheet-out) var(--fm-ease), opacity var(--fm-motion-sheet-out) var(--fm-ease), visibility var(--fm-motion-sheet-out);
+    }
+
+    .fm-alerts-card--open {
+        transition: transform var(--fm-motion-sheet-in) var(--fm-ease), opacity var(--fm-motion-sheet-in) var(--fm-ease), visibility 0s;
+    }
+
+    .fm-alerts-shade {
+        transition: opacity var(--fm-motion-sheet-out) var(--fm-ease), visibility var(--fm-motion-sheet-out);
+    }
+
+    .fm-alerts-shade:has(+ .fm-alerts-card--open) {
+        transition: opacity var(--fm-motion-sheet-in) var(--fm-ease), visibility 0s;
+    }
+
+    .fm-alerts ::deep .fm-alert-button {
+        transition: background var(--fm-motion-appear) var(--fm-ease);
+    }
+
+    .fm-alerts ::deep .fm-alert-button:active {
+        transform: scale(.98);
+    }
 }
