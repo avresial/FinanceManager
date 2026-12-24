@@ -38,9 +38,12 @@ public sealed class BondForeignKeyTests
         Task<bool>? purchase = null;
         await using AppDbContext deleting = new(new DbContextOptionsBuilder<AppDbContext>(_options).AddInterceptors(new BeforeSaving(async () =>
         {
-            purchase = Task.Run(() => Purchase(bond.Id), Ct);
+            TaskCompletionSource inserting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            purchase = Task.Run(() => Purchase(bond.Id, inserting), Ct);
+            await inserting.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
             // PostgreSQL lets the purchase finish. SQL Server makes it wait for the deletion.
-            await (isPostgres ? (Task)purchase : Task.WhenAny(purchase, Task.Delay(500, Ct)));
+            if (isPostgres) await purchase;
+            else Assert.NotSame(purchase, await Task.WhenAny(purchase, Task.Delay(500, Ct)));
         })).Options);
         BondDetailsRepository repository = new(deleting);
         var result = await new BondDetailsController(repository, new BondService(repository)).Delete(bond.Id, bond.Version, Ct);
@@ -149,9 +152,13 @@ public sealed class BondForeignKeyTests
         return bond;
     }
 
-    private async Task<bool> Purchase(int bondId)
+    private async Task<bool> Purchase(int bondId, TaskCompletionSource? inserting = null)
     {
-        await using AppDbContext context = new(_options);
+        await using AppDbContext context = new(new DbContextOptionsBuilder<AppDbContext>(_options).AddInterceptors(new BeforeSaving(() =>
+        {
+            inserting?.SetResult();
+            return Task.CompletedTask;
+        })).Options);
         return await new BondEntryRepository(context).Add(Entry(bondId), Ct);
     }
 
