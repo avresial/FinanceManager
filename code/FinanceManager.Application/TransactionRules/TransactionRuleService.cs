@@ -170,11 +170,22 @@ public sealed class TransactionRuleService(
 
     public async Task<TransactionRuleApplication> LoadApplicationAsync(int userId, CancellationToken cancellationToken = default)
     {
-        var definitions = await repository.GetByUserId(userId, cancellationToken);
-        var runtimeRules = definitions.Select(BuildRuntimeRule).ToList();
+        // Rules name labels, so both have to come from the same side of a rename. Read the rules again if a label changed
+        // while they were being read.
         var labels = await LoadLabelsAsync(cancellationToken);
-        return new(runtimeRules, labels);
+        while (true)
+        {
+            var definitions = await repository.GetByUserId(userId, cancellationToken);
+            var labelsAfter = await LoadLabelsAsync(cancellationToken);
+            if (NamesById(labels).SequenceEqual(NamesById(labelsAfter)))
+                return new(definitions.Select(BuildRuntimeRule).ToList(), labelsAfter);
+
+            labels = labelsAfter;
+        }
     }
+
+    private static IEnumerable<(int Id, string Name)> NamesById(IEnumerable<FinancialLabel> labels) =>
+        labels.OrderBy(label => label.Id).Select(label => (label.Id, label.Name));
 
     public async Task<TransactionRuleApplyResultDto> ApplyRetroactivelyAsync(int userId, ApplyTransactionRules command, CancellationToken cancellationToken = default)
     {
