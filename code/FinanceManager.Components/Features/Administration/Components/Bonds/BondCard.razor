@@ -141,6 +141,10 @@
             {
                 <button type="button" @onclick="_message.Action">@_message.ActionName</button>
             }
+            @if (_message.EditAgain is not null)
+            {
+                <button type="button" @onclick="_message.EditAgain">Edit again</button>
+            }
         }
     </div>
     @if (_view is BondCardView.Add or BondCardView.Details)

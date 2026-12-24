@@ -56,18 +56,18 @@ public sealed class ConcurrentBondChangeTests
     {
         var bond = await AddBond();
         Task<IActionResult>? other = null;
-        BeforeSaving interceptor = new(async () =>
+        TaskCompletionSource otherHasRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var otherContext = CreateContext(() =>
         {
-            other = Task.Run(async () =>
-            {
-                await using AppDbContext context = new(_options);
-                return await CreateController(context).RemoveCalculationMethod(bond.Id, bond.CalculationMethods[0].Id, Ct);
-            }, Ct);
-            // PostgreSQL lets it finish. SQL Server makes it wait for this change, until it sees the deadlock.
-            await Task.WhenAny(other, Task.Delay(TimeSpan.FromSeconds(3), Ct));
+            otherHasRead.SetResult();
+            return Task.CompletedTask;
         });
-
-        await using AppDbContext context = new(new DbContextOptionsBuilder<AppDbContext>(_options).AddInterceptors(interceptor).Options);
+        await using var context = CreateContext(async () =>
+        {
+            other = Task.Run(() => CreateController(otherContext).RemoveCalculationMethod(bond.Id, bond.CalculationMethods[0].Id, Ct), Ct);
+            // PostgreSQL lets the other change finish. SQL Server makes both wait for what the other has read, until it sees the deadlock.
+            await (isPostgres ? (Task)other : Task.WhenAny(otherHasRead.Task, other));
+        });
         IActionResult[] results = [await change(CreateController(context), bond), await other!];
 
         var refused = Assert.Single(results.OfType<ConflictObjectResult>());
@@ -88,6 +88,9 @@ public sealed class ConcurrentBondChangeTests
         await new BondDetailsRepository(context).AddAsync(bond, Ct);
         return bond;
     }
+
+    private AppDbContext CreateContext(Func<Task> beforeSaving) =>
+        new(new DbContextOptionsBuilder<AppDbContext>(_options).AddInterceptors(new BeforeSaving(beforeSaving)).Options);
 
     private static BondDetailsController CreateController(AppDbContext context)
     {

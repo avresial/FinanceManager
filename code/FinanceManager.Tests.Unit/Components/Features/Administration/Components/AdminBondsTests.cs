@@ -591,8 +591,8 @@ public sealed class AdminBondsTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(true, "Not confirmed. The list now shows a bond with these details. Check whether it is yours before you add it again.")]
-    [InlineData(false, "Not confirmed. The list doesn’t show this bond, but it may still appear. Check the list before you add it again.")]
+    [InlineData(true, "Not confirmed. The list now has “Hazel 35” from Cloudquill, 100.00 PLN. Check whether it is yours before you add it again.")]
+    [InlineData(false, "Not confirmed. The list has no new bond with this name, but it may still appear. Check the list before you add it again.")]
     public async Task Add_AnswerLost_ClaimsNothing_AndKeepsTheInput(bool isCreated, string expected)
     {
         var page = await StartAdding();
@@ -611,6 +611,14 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.Single(_api.Changes);
 
         (_api.LosesAnswers, _api.LosesRequests) = (false, false);
+        if (!isCreated)
+        {
+            // It arrived late after all.
+            Add(4, "Hazel 35", "Cloudquill", (41, "2027-07-14", 4m)).UnitValue = 100;
+            await Button(page, "Check again").ClickAsync(new());
+            Assert.Contains("The list now has “Hazel 35”", Message(page));
+        }
+
         await Button(page, "Edit again").ClickAsync(new());
         Spot(page, "name").Input("Hazel 36");
         await Button(page, "Create bond").ClickAsync(new());
@@ -627,8 +635,32 @@ public sealed class AdminBondsTests : IAsyncDisposable
         _api.LosesAnswers = true;
         await Button(page, "Save").ClickAsync(new());
 
-        Assert.Equal(_confirmed, Message(page));
+        Assert.Equal("Reloaded. The bond has this rate now.", Message(page));
         Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "Undo");
+    }
+
+    [Fact]
+    public async Task ChangedElsewhere_SavingAgainKeepsTheOtherChange()
+    {
+        var page = Render("?bond=2");
+        await Spot(page, "details").ClickAsync(new());
+        Spot(page, "value").Input("130");
+        Stored(2).Issuer = "Elm Works";
+        _api.Refusal = (HttpStatusCode.Conflict, "Collision.");
+        await Button(page, "Save").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Equal("Elm Works", Spot(page, "issuer").GetAttribute("value")));
+
+        _api.Refusal = null;
+        await Button(page, "Save").ClickAsync(new());
+        Assert.Equal(("Elm Works", 130m), (Stored(2).Issuer, Stored(2).UnitValue));
+
+        await Spot(page, "rate-22").ClickAsync(new());
+        LastDay(page).Input("2027-03-31");
+        StoredRate(22).Rate = 0.05m;
+        _api.Refusal = (HttpStatusCode.Conflict, "Collision.");
+        await Button(page, "Save").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Equal("5", Percent(page).GetAttribute("value")));
+        Assert.Equal("2027-03-31", LastDay(page).GetAttribute("value"));
     }
 
     [Theory]

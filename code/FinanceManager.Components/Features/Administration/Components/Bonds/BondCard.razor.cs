@@ -47,7 +47,7 @@ public partial class BondCard : ComponentBase
 
     /// <summary>The bond to open; null to add one. Read once: the card then keeps the version the API answered with.</summary>
     [Parameter] public BondDetails? Bond { get; set; }
-    /// <summary>The bonds in the list: their issuers are suggested, and one like the bond being added is only new when it is not among them.</summary>
+    /// <summary>The bonds in the list: their issuers are suggested, and one named like the bond being added is only new when it is not among them.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<BondDetails> KnownBonds { get; set; } = [];
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
     /// <summary>The bond as it is stored now.</summary>
@@ -282,7 +282,7 @@ public partial class BondCard : ComponentBase
     private void EditDetails()
     {
         if (IsLocked || _bond is null) return;
-        StartInput(BondCardView.Details, new() { Name = _bond.Name, Issuer = _bond.Issuer, UnitValue = AdminBondRates.ToInput(_bond.UnitValue) }, "name");
+        StartInput(BondCardView.Details, ToDraft(_bond), "name");
     }
 
     private void EditRate(BondCalculationMethod? rate)
@@ -290,9 +290,35 @@ public partial class BondCard : ComponentBase
         if (IsLocked || _bond is null) return;
         _rateId = rate?.Id;
         var next = AdminBondRates.GetNextLastDay(_periods.Max(period => period.LastDay) ?? _bond.StartEmissionDate.AddDays(-1));
-        BondRateDraft draft = rate is null ? NewRate(next)
-            : new(++_lastKey, rate.GetLastDay() is DateOnly lastDay ? AdminBondRates.ToInput(lastDay) : string.Empty, AdminBondRates.ToInput(rate.Rate * 100));
+        var draft = rate is null ? NewRate(next) : ToDraft(rate);
         StartInput(BondCardView.Rate, new() { Rates = [draft] }, draft.PercentSpot);
+    }
+
+    private static BondDraft ToDraft(BondDetails bond) => new() { Name = bond.Name, Issuer = bond.Issuer, UnitValue = AdminBondRates.ToInput(bond.UnitValue) };
+
+    private BondRateDraft ToDraft(BondCalculationMethod rate) =>
+        new(++_lastKey, rate.GetLastDay() is DateOnly lastDay ? AdminBondRates.ToInput(lastDay) : string.Empty, AdminBondRates.ToInput(rate.Rate * 100));
+
+    // The bond was changed elsewhere. What was typed stays, and every other field shows the new value: saving the old one would
+    // take that change back.
+    private void KeepOnlyWhatIsTyped(BondDetails before, BondDetails now)
+    {
+        if (_view == BondCardView.Details)
+        {
+            BondDraft old = ToDraft(before), current = ToDraft(now);
+            _untouched = current.ToText();
+            if (_draft.Name == old.Name) _draft.Name = current.Name;
+            if (_draft.Issuer == old.Issuer) _draft.Issuer = current.Issuer;
+            if (_draft.UnitValue == old.UnitValue) _draft.UnitValue = current.UnitValue;
+        }
+        else if (_view == BondCardView.Rate && before.CalculationMethods.Find(rate => rate.Id == _rateId) is BondCalculationMethod oldRate
+            && now.CalculationMethods.Find(rate => rate.Id == _rateId) is BondCalculationMethod newRate)
+        {
+            BondRateDraft old = ToDraft(oldRate), current = ToDraft(newRate), typed = _draft.Rates[0];
+            _untouched = new BondDraft { Rates = [current] }.ToText();
+            if (typed.LastDay == old.LastDay) typed.LastDay = current.LastDay;
+            if (typed.Percent == old.Percent) typed.Percent = current.Percent;
+        }
     }
 
     /// <summary>Asks before typed text is thrown away. True when there is none, or it may go.</summary>
@@ -381,7 +407,7 @@ public partial class BondCard : ComponentBase
             {
                 var bonds = await Bonds.GetAll(token);
                 await OnListRead.InvokeAsync(bonds);
-                return bonds.Find(x => !known.Contains(x.Id) && IsSameBond(x, bond));
+                return bonds.Find(x => !known.Contains(x.Id) && string.Equals(x.Name, bond.Name, StringComparison.OrdinalIgnoreCase));
             },
             stored => stored is not null,
             async (stored, _) =>
@@ -394,12 +420,6 @@ public partial class BondCard : ComponentBase
             () => SaveAsync())
         { IsCreation = true });
     }
-
-    private static bool IsSameBond(BondDetails stored, BondDetails bond) =>
-        (stored.Name, stored.Issuer, stored.StartEmissionDate, stored.EndEmissionDate, stored.UnitValue, stored.Currency.ShortName)
-            == (bond.Name, bond.Issuer, bond.StartEmissionDate, bond.EndEmissionDate, bond.UnitValue, bond.Currency.ShortName)
-        && stored.CalculationMethods.Count == bond.CalculationMethods.Count
-        && stored.CalculationMethods.All(rate => bond.CalculationMethods.Any(other => IsSame(rate, other)));
 
     private Task ChangeDetailsAsync(UpdateBondDetails details, Func<Task> retry, bool isUndo = false)
     {
@@ -427,6 +447,8 @@ public partial class BondCard : ComponentBase
 
     private Task AddRateAsync(BondCalculationMethod rate, Func<Task> retry, bool opensNext = false, bool isUndo = false)
     {
+        // After a lost answer the same rate can be somebody else's.
+        const string rateFound = "Reloaded. The bond has this rate now.";
         var known = _bond!.CalculationMethods.Select(x => x.Id).ToHashSet();
         return MakeAsync(Change(
             token => Bonds.AddCalculationMethod(_bond.Id, rate, token),
@@ -436,12 +458,14 @@ public partial class BondCard : ComponentBase
                 if (opensNext)
                 {
                     EditRate(null);
+                    if (isReloaded) Tell(rateFound);
                     return;
                 }
 
                 var added = stored.CalculationMethods.Find(x => !known.Contains(x.Id) && IsSame(x, rate));
-                // After a lost answer the same rate can be somebody else's, and Undo would remove it.
-                Finish(added is null ? "title" : $"rate-{added.Id}", "Saved.", isReloaded, isUndo, added is null || isReloaded ? null : () => Undo(added.Id));
+                Finish(added is null ? "title" : $"rate-{added.Id}", "Saved.", isReloaded, isUndo, added is null ? null : () => Undo(added.Id));
+                // Undo would remove it.
+                if (isReloaded) Tell(rateFound);
             },
             retry));
 
@@ -577,7 +601,7 @@ public partial class BondCard : ComponentBase
 
         if (change.IsCreation)
         {
-            TellCreationUnconfirmed(change.IsMade(stored));
+            TellCreationUnconfirmed(change, stored);
             return;
         }
 
@@ -586,21 +610,24 @@ public partial class BondCard : ComponentBase
         else await TellNotMadeAsync(change, stored, null);
     }
 
-    // Trying again at once could add the bond twice, so the input stays locked until the user has looked at the list.
-    private void TellCreationUnconfirmed(bool isLikeOneInTheList)
+    // Trying again at once could add the bond twice, so the input stays locked until the user has decided. What the list has is
+    // told here too: on a phone the card covers it.
+    private void TellCreationUnconfirmed(BondChange change, BondDetails? similar)
     {
         IsBusy = false;
         IsUncertain = true;
-        Tell(isLikeOneInTheList
-            ? "Not confirmed. The list now shows a bond with these details. Check whether it is yours before you add it again."
-            : "Not confirmed. The list doesn’t show this bond, but it may still appear. Check the list before you add it again.",
-            true, "Edit again", () =>
-            {
-                IsUncertain = false;
-                _message = null;
-                Script("focus", ["name"]);
-                return Task.CompletedTask;
-            });
+        _message = similar is not null
+            ? new($"Not confirmed. The list now has “{similar.Name}” from {similar.Issuer}, {MoneyFormatter.FormatPrecise(similar.UnitValue, similar.Currency.ShortName)}. Check whether it is yours before you add it again.", true) { EditAgain = EditAgain }
+            : new("Not confirmed. The list has no new bond with this name, but it may still appear. Check the list before you add it again.", true, "Check again", () => CheckAsync(change)) { EditAgain = EditAgain };
+        StateHasChanged();
+
+        Task EditAgain()
+        {
+            IsUncertain = false;
+            _message = null;
+            Script("focus", ["name"]);
+            return Task.CompletedTask;
+        }
     }
 
     private Task SettleAsync(BondChange change, BondDetails? stored, bool isReloaded)
@@ -641,7 +668,12 @@ public partial class BondCard : ComponentBase
             return;
         }
 
-        if (stored is not null) Keep(stored);
+        if (stored is not null)
+        {
+            if (_bond is not null) KeepOnlyWhatIsTyped(_bond, stored);
+            Keep(stored);
+        }
+
         if (_view == BondCardView.Rate && _rateId is int id && _bond!.CalculationMethods.All(rate => rate.Id != id))
         {
             _rateId = null;
