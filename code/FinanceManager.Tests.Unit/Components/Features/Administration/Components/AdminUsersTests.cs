@@ -409,12 +409,13 @@ public sealed class AdminUsersTests : IAsyncDisposable
     [Fact]
     public async Task Role_Refused_ShowsTheReasonOfTheApi()
     {
-        _api.Answers["UpdateUserRole"] = (HttpStatusCode.Conflict, "Another administrator is needed first.");
-        var page = Render("?user=2");
-        await Action(page, "role-2").ClickAsync(new());
+        _api.Answers["UpdateUserRole"] = (HttpStatusCode.Conflict, "Invented reason.");
+        Add(6, "last.admin@example.test", 0, daysAgo: 2, role: UserRole.Admin);
+        var page = Render("?user=6");
+        await Action(page, "role-6").ClickAsync(new());
 
-        Assert.Contains("Another administrator is needed first.", Message(page));
-        Assert.DoesNotContain("Administrator", Row(page, 2).TextContent);
+        Assert.Equal("Invented reason.", page.Find("[data-message] span").TextContent);
+        Assert.Contains("Administrator", Row(page, 6).TextContent);
     }
 
     [Fact]
@@ -618,11 +619,14 @@ public sealed class AdminUsersTests : IAsyncDisposable
     [InlineData("gift", false, "nora.lind@example.test: " + _notSaved)]
     [InlineData("remove", true, "nora.lind@example.test removed.")]
     [InlineData("remove", false, "nora.lind@example.test: " + _notSaved)]
-    public async Task LateResult_NamesItsUser_AndLeavesTheOpenCardAlone(string action, bool isSaved, string message)
+    [InlineData("role", false, "nora.lind@example.test: Invented reason.", "Invented reason.")]
+    [InlineData("remove", false, "nora.lind@example.test: Invented reason.", "Invented reason.")]
+    public async Task LateResult_NamesItsUser_AndLeavesTheOpenCardAlone(string action, bool isSaved, string message, string? refusal = null)
     {
         var path = action switch { "password" => "UpdatePassword", "role" => "UpdateUserRole", "gift" => "gift-codes", _ => "Delete" };
         var answer = _api.Hold(path);
         if (!isSaved) _api.Fail(path);
+        if (refusal is not null) _api.Answers[path] = (HttpStatusCode.Conflict, refusal);
         var page = Render("?user=2");
         var pressed = action switch
         {

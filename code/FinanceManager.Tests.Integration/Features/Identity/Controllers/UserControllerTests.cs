@@ -1,11 +1,13 @@
 using FinanceManager.Application.Identity;
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Components.Features.Administration.HttpClients;
+using FinanceManager.Components.Features.Administration.Models;
 using FinanceManager.Components.Features.Identity.HttpClients;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Identity.Commands;
 using FinanceManager.Domain.Identity.Dtos;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Exceptions;
 using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Tests.Integration.Features.Administration.Controllers;
 using FinanceManager.Tests.Integration.Shared;
@@ -319,6 +321,113 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
         // assert
         Assert.False(await context.Users.AnyAsync(x => x.Id == _testUserId, TestContext.Current.CancellationToken));
         Assert.Equal([_testUserId + 1], await context.CurrencyEntries.Select(x => x.UserId).ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Administrator_CannotRemoveOrDemoteThemselves_WhenAnotherExists()
+    {
+        await SeedUsers(UserRole.Admin, 1, 2);
+        Authorize("admin1", 1, UserRole.Admin);
+
+        await AssertRefused(client => client.Remove(1), "You cannot remove your own account while you are an administrator.");
+        await AssertRefused(client => client.UpdateRole(1, UserRole.User), "You cannot take away your own administrator role.");
+
+        Assert.Equal([1, 2], await AdministratorIds());
+    }
+
+    [Fact]
+    public async Task LastAdministrator_CannotBeRemovedOrDemoted_WithATokenOlderThanTheRole()
+    {
+        await SeedUsers(UserRole.Admin, 1);
+        await SeedUsers(UserRole.User, 2);
+        Authorize("admin2", 2, UserRole.Admin); // Demoted since the token was issued.
+
+        await AssertRefused(client => client.Remove(1), "The last administrator cannot be removed.");
+        await AssertRefused(client => client.UpdateRole(1, UserRole.User), "The last administrator cannot lose the administrator role.");
+
+        Assert.Equal([1], await AdministratorIds());
+    }
+
+    [Fact]
+    public async Task Refusal_IsAConflict()
+    {
+        await SeedUsers(UserRole.Admin, 1);
+        Authorize("admin1", 1, UserRole.Admin);
+        var ct = TestContext.Current.CancellationToken;
+
+        using var delete = await Client.DeleteAsync("api/User/Delete/1", ct);
+        using var demote = await Client.PutAsJsonAsync("api/User/UpdateUserRole", new UpdateUserRole(1, UserRole.User), ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, demote.StatusCode);
+    }
+
+    [Fact]
+    public async Task Administrator_CanDemoteAndRemoveAnotherAdministrator()
+    {
+        await SeedUsers(UserRole.Admin, 1, 2, 3);
+        Authorize("admin1", 1, UserRole.Admin);
+        var client = new AdministrationUsersHttpClient(Client);
+
+        Assert.True((await client.UpdateRole(2, UserRole.User)).IsSaved);
+        Assert.True((await client.Remove(3)).IsSaved);
+
+        Assert.Equal([1], await AdministratorIds());
+    }
+
+    [Fact]
+    public async Task LastAdministrator_CanBeSavedAsAdministratorAgain()
+    {
+        await SeedUsers(UserRole.Admin, 1);
+        Authorize("admin1", 1, UserRole.Admin);
+
+        Assert.True((await new AdministrationUsersHttpClient(Client).UpdateRole(1, UserRole.Admin)).IsSaved);
+    }
+
+    [Theory]
+    [InlineData(UserRole.User)]
+    [InlineData(UserRole.Admin)] // Demoted since the token was issued.
+    public async Task OrdinaryUser_CanRemoveTheirOwnAccount(UserRole tokenRole)
+    {
+        await SeedUsers(UserRole.Admin, 1);
+        await SeedUsers(UserRole.User, 2);
+        Authorize("user2", 2, tokenRole);
+
+        Assert.True(await new UserHttpClient(Client).Delete(2));
+        Assert.False(await _testDatabase!.Context.Users.AnyAsync(x => x.Id == 2, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task PromotedUser_CannotRemoveTheirOwnAccount_WithATokenOlderThanTheRole()
+    {
+        await SeedUsers(UserRole.Admin, 1, 2);
+        Authorize("admin2", 2, UserRole.User);
+
+        var refusal = await Assert.ThrowsAsync<AdministratorProtectedException>(() => new UserHttpClient(Client).Delete(2));
+        Assert.StartsWith("You cannot remove your own account while you are an administrator.", refusal.Message);
+    }
+
+    private async Task AssertRefused(Func<AdministrationUsersHttpClient, Task<AdminSaveResult>> change, string reason)
+    {
+        var result = await change(new(Client));
+        Assert.False(result.IsSaved);
+        Assert.StartsWith(reason, result.Reason);
+    }
+
+    private Task<List<int>> AdministratorIds() => _testDatabase!.Context.Users
+        .Where(x => x.UserRole == UserRole.Admin).Select(x => x.Id).Order().ToListAsync(TestContext.Current.CancellationToken);
+
+    private async Task SeedUsers(UserRole role, params int[] ids)
+    {
+        _testDatabase!.Context.Users.AddRange(ids.Select(id => new UserDto
+        {
+            Id = id,
+            Login = $"invented{id}@example.test",
+            Password = "hash",
+            UserRole = role,
+            CreationDate = DateTime.UtcNow
+        }));
+        await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     public override void Dispose()

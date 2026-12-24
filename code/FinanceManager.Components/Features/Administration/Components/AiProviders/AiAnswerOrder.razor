@@ -1,0 +1,20 @@
+@* The answer order: one row per model, moved by its buttons, by dragging or with the arrow keys on its handle. *@
+<section class="fm-order" aria-labelledby="fm-order-title">
+    <div class="fm-ai-head">
+        <h2 id="fm-order-title">Answer order</h2>
+        <span>Tried in order until one answers</span>
+    </div>
+    @if (!Board.HasAnswer)
+    {
+        <p class="fm-order-note" role="status" data-flip="note">
+            No model can answer, so AI features are off. @(Board.Order.Count == 0 ? "Add a model." : "Turn a provider on or save its key.")
+        </p>
+    }
+    <ol @ref="_list" class="fm-order-list" data-arrange-list>
+        @foreach (var key in Board.Shown)
+        {
+            <AiAnswerOrderRow @key="key" Board="Board" Key="key" IsNew="key == Added" OnPress="OnPress" />
+        }
+    </ol>
+    @AddForm
+</section>

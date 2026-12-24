@@ -1,0 +1,38 @@
+.fm-place {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
+    color: var(--fm-primary-text);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.fm-place--small {
+    width: 24px;
+    height: 24px;
+    font-size: 13px;
+}
+
+.fm-place--first {
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+}
+
+.fm-place--none {
+    background: var(--mud-palette-action-default-hover);
+    color: var(--mud-palette-text-secondary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-place {
+        transition: background-color var(--fm-motion-close) var(--fm-ease), color var(--fm-motion-close) var(--fm-ease);
+    }
+
+    .fm-place-changed {
+        animation: fm-appear var(--fm-motion-appear) var(--fm-ease);
+    }
+}

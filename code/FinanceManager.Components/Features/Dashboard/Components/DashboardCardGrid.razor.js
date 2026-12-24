@@ -1,12 +1,15 @@
 // Pointer and keyboard side of the card grid's arrange mode. The component owns the card order and the row
 // layout, so a drag only reports "this card takes the place of that one"; the component re-renders and the
 // tiles slide from their old places to the new ones.
+// A board with data-arrange-list is a single column of rows (the answer order of the AI providers): only the grip drags,
+// the dragged row stays in its column, and the row at the pointer's height counts, wherever the pointer is beside it.
 const boards = new Map();
 const hiddenArea = "#hidden";
 const slideMs = 170;
 const liftDistance = 4;
 const scrollEdge = 72;
 
+const isList = board => board.hasAttribute("data-arrange-list");
 const tiles = board => [...board.querySelectorAll("[data-card-id]")];
 const tileOf = (board, id) => tiles(board).find(tile => tile.dataset.cardId === id);
 const places = board => new Map(tiles(board).map(tile => [tile.dataset.cardId, tile.getBoundingClientRect()]));
@@ -14,7 +17,7 @@ const places = board => new Map(tiles(board).map(tile => [tile.dataset.cardId, t
 export function attach(board, component) {
     detach(board);
     const controller = new AbortController();
-    const state = { board, component, controller, drag: null, change: null, slidingUntil: 0, remembered: null };
+    const state = { board, component, controller, drag: null, change: null, slidingUntil: 0, slides: new WeakMap(), remembered: null };
     const listen = (target, type, handler) => target.addEventListener(type, handler, { signal: controller.signal });
     boards.set(board, state);
     listen(board, "pointerdown", event => press(state, event));
@@ -52,15 +55,20 @@ export function slide(board, focusId) {
 
 function slideFrom(state, before) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const easing = getComputedStyle(state.board).getPropertyValue("--fm-ease").trim() || "ease-out";
+    const style = getComputedStyle(state.board);
+    const easing = style.getPropertyValue("--fm-ease").trim() || "ease-out";
+    const list = isList(state.board);
+    const duration = list ? parseFloat(style.getPropertyValue("--fm-motion-glide")) || slideMs : slideMs;
+    // A list does not wait for the last slide, so rows continue from where they are seen.
+    if (list) tiles(state.board).forEach(tile => state.slides.get(tile)?.cancel());
     for (const tile of tiles(state.board)) {
         const from = before.get(tile.dataset.cardId);
         const to = tile.getBoundingClientRect();
         if (!from || (from.left === to.left && from.top === to.top)) continue;
-        tile.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: "none" }],
-            { duration: slideMs, easing });
+        state.slides.set(tile, tile.animate(
+            [{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: "none" }], { duration, easing }));
     }
-    state.slidingUntil = performance.now() + slideMs;
+    if (!list) state.slidingUntil = performance.now() + slideMs;
 }
 
 // Runs one change of the order in the component and slides the tiles to the outcome.
@@ -73,19 +81,26 @@ async function apply(state, change) {
         state.change = null;
     }
     markLifted(state);
+    if (state.drag?.ghost) copyNumber(state);
     slideFrom(state, before);
+}
+
+// The dragged row shows the number it would get here.
+function copyNumber({ board, drag }) {
+    const number = tileOf(board, drag.id)?.querySelector("[data-arrange-number]");
+    if (number) drag.ghost.querySelector("[data-arrange-number]")?.replaceWith(number.cloneNode(true));
 }
 
 function press(state, event) {
     const tile = event.target.closest("[data-card-id]");
     if (state.drag || !tile || event.button !== 0 || event.target.closest("[data-arrange-action], [data-arrange-width]")) return;
     // A finger drags by the grip (or a hidden card's name) only; anywhere else it scrolls the page.
-    if (event.pointerType === "touch" && !event.target.closest("[data-arrange-grip]")) return;
+    if ((event.pointerType === "touch" || isList(state.board)) && !event.target.closest("[data-arrange-grip]")) return;
     const box = tile.getBoundingClientRect();
     state.drag = {
         id: tile.dataset.cardId, pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
         x: event.clientX, y: event.clientY, offsetX: event.clientX - box.left, offsetY: event.clientY - box.top,
-        ghost: null, last: null, owed: false
+        left: isList(state.board) ? box.left : null, ghost: null, last: null, owed: false
     };
 }
 
@@ -130,7 +145,7 @@ function markLifted(state) {
 }
 
 function follow(drag) {
-    drag.ghost.style.left = `${drag.x - drag.offsetX}px`;
+    drag.ghost.style.left = `${drag.left ?? drag.x - drag.offsetX}px`;
     drag.ghost.style.top = `${drag.y - drag.offsetY}px`;
 }
 
@@ -160,6 +175,7 @@ async function placeAtPointer(state) {
 }
 
 function targetAt(board, x, y) {
+    if (isList(board)) return rowAt(board, y);
     // In the gap between two tiles, the tile next to it counts.
     for (const [dx, dy] of [[0, 0], [-6, 0], [6, 0], [0, -6], [0, 6]]) {
         const element = document.elementFromPoint(x + dx, y + dy);
@@ -169,6 +185,13 @@ function targetAt(board, x, y) {
         if (id) return id;
     }
     return null;
+}
+
+// Above the first row counts as the first, below the last as the last. Reads the layout, not where a sliding row is seen.
+function rowAt(board, y) {
+    const rows = tiles(board);
+    const top = board.getBoundingClientRect().top - rows[0].offsetTop;
+    return (rows.find(row => y < top + row.offsetTop + row.offsetHeight) ?? rows.at(-1)).dataset.cardId;
 }
 
 async function drop(state, event) {
@@ -189,16 +212,19 @@ async function drop(state, event) {
         if (state.drag !== drag) return;
     }
     state.drag = null;
+    const before = places(state.board).set(drag.id, drag.ghost.getBoundingClientRect());
     drag.ghost.remove();
     state.board.style.cursor = "";
     markLifted(state);
+    // In a list the row slides from the pointer into its place; a card is dropped where it already is.
+    if (isList(state.board)) slideFrom(state, before);
     await state.component.invokeMethodAsync("DropCard", drag.id);
 }
 
 async function step(state, event) {
     const grip = event.target.closest("[data-arrange-grip]");
     const direction = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
-    if (!grip || !direction) return;
+    if (!grip || !direction || (isList(state.board) && !/Up|Down/.test(event.key))) return;
     event.preventDefault();
     if (state.change || state.drag) return;
     const id = grip.closest("[data-card-id]").dataset.cardId;

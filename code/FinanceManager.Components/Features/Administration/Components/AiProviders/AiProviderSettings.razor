@@ -1,0 +1,46 @@
+@* The settings of a provider. Save and Cancel show only while something differs from what is saved. *@
+<form @ref="_element" class="fm-settings" data-flip="@($"settings:{Provider.Name}")" novalidate @onsubmit="SaveAsync" @onkeydown="OnKeyDownAsync">
+    <MudLink Class="fm-settings-docs" Href="@Provider.DocsUrl" Target="_blank" rel="noreferrer" Color="Color.Inherit">
+        Documentation <MudIcon Icon="@Icons.Material.Filled.OpenInNew" />
+    </MudLink>
+    @if (Provider.UsesBaseUrl)
+    {
+        <div class="fm-settings-field">
+            <label class="fm-ai-label" for="@FieldId("url")">Base URL</label>
+            <MudTextField @ref="_baseUrlField" T="string" InputId="@FieldId("url")" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate ReadOnly="_isSaving"
+                          Value="@(_baseUrl ?? Provider.BaseUrl)" ValueChanged="value => _baseUrl = value == Provider.BaseUrl ? null : value ?? string.Empty"
+                          InputMode="InputMode.url" MaxLength="2048" Error="@(_baseUrlError is not null)" ErrorText="@_baseUrlError"
+                          autocomplete="off" spellcheck="false" />
+        </div>
+    }
+    @if (Provider.NeedsApiKey)
+    {
+        <div class="fm-settings-field" data-focus-area="@($"key:{Provider.Name}")">
+            <label class="fm-ai-label" for="@FieldId("key")">API key</label>
+            <MudTextField @ref="_apiKeyField" T="string" InputId="@FieldId("key")" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate ReadOnly="_isSaving"
+                          Value="@_apiKey" ValueChanged="value => _apiKey = value ?? string.Empty"
+                          InputType="@(_showsApiKey ? InputType.Text : InputType.Password)" MaxLength="4096"
+                          Placeholder="@(Provider.HasApiKey ? "Set. Type to replace" : "Not saved here")"
+                          Adornment="@(_apiKey.Length > 0 ? Adornment.End : Adornment.None)"
+                          AdornmentIcon="@(_showsApiKey ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                          AdornmentAriaLabel="@(_showsApiKey ? "Hide the key" : "Show the key")"
+                          OnAdornmentClick="() => _showsApiKey = !_showsApiKey"
+                          autocomplete="off" spellcheck="false" data-focus="@($"key:{Provider.Name}")" />
+        </div>
+    }
+    <div class="fm-settings-field">
+        <label class="fm-ai-label" for="@FieldId("timeout")">Timeout, seconds</label>
+        <MudTextField @ref="_timeoutField" T="string" InputId="@FieldId("timeout")" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate ReadOnly="_isSaving"
+                      Value="@(_timeout ?? SavedTimeout)" ValueChanged="value => _timeout = value == SavedTimeout ? null : value ?? string.Empty"
+                      InputMode="InputMode.numeric" Error="@(_timeoutError is not null)" ErrorText="@_timeoutError" autocomplete="off" />
+    </div>
+    <div class="fm-settings-save">
+        <Fold Expanded="IsChanged">
+            <div class="fm-ai-actions">
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
+                           aria-disabled="@(_isSaving ? "true" : null)">Save</MudButton>
+                <MudButton Class="fm-ai-quiet-button" OnClick="CancelAsync" aria-disabled="@(_isSaving ? "true" : null)">Cancel</MudButton>
+            </div>
+        </Fold>
+    </div>
+</form>

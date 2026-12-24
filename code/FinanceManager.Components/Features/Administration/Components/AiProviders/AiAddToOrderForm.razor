@@ -1,0 +1,125 @@
+@using FinanceManager.Components.Features.Administration.Models
+
+@* The last row of the order: "Add model" opens in place to a choice of a provider and one of its models. *@
+<div class="fm-add" data-flip="add">
+    <Fold Expanded="Form is null">
+        <MudButton Class="fm-ai-wide-button fm-add-open" Ripple="false" ClickPropagation="true" data-focus="add"
+                   OnClick="() => OnPress.InvokeAsync(new(AiPressKind.OpenAddForm))">
+            <MudIcon Icon="@Icons.Material.Filled.Add" />
+            <span>Add model</span>
+        </MudButton>
+    </Fold>
+    <Fold Expanded="Form is not null">
+        @if (_form is AiAddForm form && form.Provider is AiProviderEntry provider)
+        {
+            var models = Board.ModelsOf(provider);
+            var free = Board.FreeModelsOf(provider);
+            <form class="fm-add-form" aria-label="Add a model to the order" novalidate @onsubmit="SubmitAsync" @onkeydown="OnKeyDownAsync">
+                <span aria-hidden="true"><AiPlaceBadge Number="Board.NextNumberFor(provider)" /></span>
+                <div>
+                    <span class="fm-ai-label" id="fm-add-provider">Provider</span>
+                    <MudSelect T="string" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" aria-labelledby="fm-add-provider" data-focus="add-provider" ReadOnly="form.IsSaving" RelativeWidth="DropdownWidth.Adaptive"
+                               Value="@provider.Name" ValueChanged="ChooseProvider" ToStringFunc="@(name => Board.FindProvider(name ?? "")?.DisplayName ?? name)">
+                        @foreach (var option in Board.Providers)
+                        {
+                            <MudSelectItem @key="option.Name" Value="@option.Name">
+                                <span class="fm-add-option">
+                                    <span>@option.DisplayName</span>
+                                    <span class="fm-add-state">@StateOf(option)</span>
+                                </span>
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                </div>
+                <div>
+                    <span class="fm-ai-label" id="fm-add-model">Model</span>
+                    @if (free.Count > 0)
+                    {
+                        <MudSelect @key="provider.Name" T="string" Class="fm-ai-input" Variant="Variant.Outlined" Margin="Margin.Dense" aria-labelledby="fm-add-model" data-focus="add-model" ReadOnly="form.IsSaving"
+                                   Placeholder="Choose a model" Value="@form.Model?.Model" ValueChanged="ChooseModel" ToStringFunc="@(name => name)"
+                                   Error="@(form.Error is not null)" ErrorText="@form.Error">
+                            @* Models in the order come last and cannot be chosen; leaving them out would look like an error. *@
+                            @foreach (var key in models.OrderBy(key => Board.PlaceOf(key) >= 0))
+                            {
+                                var isInOrder = Board.PlaceOf(key) >= 0;
+                                <MudSelectItem @key="key.Id" Value="@key.Model" Disabled="isInOrder">
+                                    <span class="fm-add-option">
+                                        <span>@key.Model</span>
+                                        @if (isInOrder)
+                                        {
+                                            <AiPlaceBadge Number="Board.NumberOf(key)" Small />
+                                        }
+                                    </span>
+                                </MudSelectItem>
+                            }
+                        </MudSelect>
+                    }
+                    else
+                    {
+                        <p class="fm-add-none" role="status">
+                            @(models.Count > 0 ? $"All {provider.DisplayName} models are in the order." : $"{provider.DisplayName} has no models yet.")
+                        </p>
+                    }
+                </div>
+                @if (free.Count > 0 && WarningFor(provider) is string warning)
+                {
+                    <p class="fm-add-wide fm-add-warning" role="status">@warning</p>
+                }
+                @if (form.Problem is not null)
+                {
+                    <p class="fm-add-wide fm-ai-error" role="alert">@form.Problem</p>
+                }
+                <div class="fm-add-wide fm-ai-actions">
+                    @if (free.Count > 0)
+                    {
+                        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" data-focus="add-submit"
+                                   aria-disabled="@(form.IsSaving ? "true" : null)">@(form.IsSaving ? "Adding…" : "Add")</MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" ClickPropagation="true"
+                                   OnClick="() => OnPress.InvokeAsync(new(AiPressKind.OpenNewModelForm, provider.Name))">New model in @provider.DisplayName</MudButton>
+                    }
+                    <MudButton Class="fm-ai-quiet-button" OnClick="CancelAsync" aria-disabled="@(form.IsSaving ? "true" : null)">Cancel</MudButton>
+                </div>
+            </form>
+        }
+    </Fold>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AiProvidersBoard Board { get; set; } = default!;
+    /// <summary>Null while the form is closed.</summary>
+    [Parameter, EditorRequired] public AiAddForm? Form { get; set; }
+    [Parameter] public EventCallback<AiPress> OnPress { get; set; }
+    [Parameter] public EventCallback OnSubmit { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    // The content stays while the form folds shut.
+    private AiAddForm? _form;
+
+    protected override void OnParametersSet() => _form = Form ?? _form;
+
+    private void ChooseProvider(string? name) => _form?.Choose(Board.FindProvider(name ?? string.Empty), Board);
+
+    private void ChooseModel(string? name) =>
+        _form?.Choose(name is null || _form.Provider is null ? null : new AiModelKey(_form.Provider.Name, name));
+
+    private Task SubmitAsync() => Form is { IsSaving: false } ? OnSubmit.InvokeAsync() : Task.CompletedTask;
+
+    private Task CancelAsync() => Form is { IsSaving: false } ? OnCancel.InvokeAsync() : Task.CompletedTask;
+
+    private Task OnKeyDownAsync(KeyboardEventArgs args) => args.Key == "Escape" ? CancelAsync() : Task.CompletedTask;
+
+    private string? StateOf(AiProviderEntry provider) =>
+        Board.ModelsOf(provider).Count == 0 ? "No models"
+        : Board.FreeModelsOf(provider).Count == 0 ? "All in the order"
+        : !provider.IsEnabled ? "Off"
+        : provider.LacksApiKey ? "No key"
+        : null;
+
+    private static string? WarningFor(AiProviderEntry provider) =>
+        !provider.IsEnabled ? $"{provider.DisplayName} is off, so this model is skipped until you turn it on."
+        : provider.LacksApiKey ? $"{provider.DisplayName} has no key, so this model fails until you save one."
+        : null;
+}

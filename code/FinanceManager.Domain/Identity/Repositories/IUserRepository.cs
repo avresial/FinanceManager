@@ -15,6 +15,9 @@ public interface IUserRepository
     Task<bool> UpdatePreferredCurrency(int userId, int currencyId);
     Task<bool> UpdatePreferredBenchmark(int userId, long? assetListingId);
     Task<bool> UpdateRole(int userId, UserRole userRole);
+
+    /// <summary>Whether anyone besides <paramref name="userId"/> is an administrator.</summary>
+    Task<bool> HasOtherAdministrator(int userId, CancellationToken cancellationToken = default);
     Task<bool> AddUser(string login, string password, PricingLevel pricingLevel, UserRole userRole, string? firstName = null, string? lastName = null);
 
     /// <summary>

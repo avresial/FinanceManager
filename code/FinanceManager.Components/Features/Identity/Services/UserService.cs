@@ -1,6 +1,7 @@
 using FinanceManager.Components.Features.Identity.HttpClients;
 using FinanceManager.Domain.Identity.Commands;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Exceptions;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.Extensions.Logging;
 
@@ -81,7 +82,7 @@ public class UserService(UserHttpClient httpClient, ILogger<UserService> logger)
                 return true;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not AdministratorProtectedException)
         {
             logger.LogError(ex, $"Error removing user {userId}", userId);
         }

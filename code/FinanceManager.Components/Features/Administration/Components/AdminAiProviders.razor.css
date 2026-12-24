@@ -1,0 +1,162 @@
+.fm-ai-providers {
+    position: relative;
+    /* Copies of removed rows fade behind the page's own rows, but in front of the background. */
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 24px;
+    max-width: 1044px;
+    /* The line between the columns runs down the page: the app bar and the container's padding are what is left. */
+    min-height: calc(100dvh - var(--mud-appbar-height) - 48px);
+    margin: 0 auto;
+}
+
+.fm-ai-provider-list {
+    padding-left: 24px;
+    border-left: 1px solid var(--mud-palette-lines-default);
+}
+
+.fm-ai-provider-list ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.fm-ai-providers ::deep .fm-ai-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+    color: var(--mud-palette-text-secondary);
+    font-size: 13px;
+}
+
+.fm-ai-providers ::deep .fm-ai-head h2 {
+    margin: 0;
+    color: var(--mud-palette-text-primary);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.45;
+}
+
+/* "Add model" and "New model" are as wide as a row. */
+.fm-ai-providers ::deep .fm-ai-wide-button {
+    justify-content: flex-start;
+    width: 100%;
+    padding: 0;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+.fm-ai-providers ::deep .fm-ai-wide-button .mud-button-label {
+    justify-content: flex-start;
+}
+
+/* Fields: the label above, a quiet fill instead of an outline. */
+.fm-ai-providers ::deep .fm-ai-label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--mud-palette-text-secondary);
+    font-size: 13px;
+}
+
+.fm-ai-providers ::deep .fm-ai-input {
+    margin: 0;
+}
+
+.fm-ai-providers ::deep .fm-ai-input .mud-input {
+    min-height: 44px;
+    border-radius: 8px;
+    background: var(--mud-palette-action-default-hover);
+}
+
+.fm-ai-providers ::deep .fm-ai-input .mud-input-slot {
+    font-size: 14px;
+}
+
+.fm-ai-providers ::deep .fm-ai-input input::placeholder {
+    color: var(--mud-palette-text-secondary);
+    opacity: 1;
+}
+
+.fm-ai-providers ::deep .fm-ai-input .mud-input:not(.mud-input-error, :focus-within) .mud-input-outlined-border {
+    border-color: transparent;
+}
+
+.fm-ai-providers ::deep .fm-ai-input .mud-input-outlined-border {
+    border-radius: 8px;
+}
+
+.fm-ai-providers ::deep .fm-ai-input .mud-input-control-helper-container {
+    padding: 0;
+}
+
+.fm-ai-providers ::deep .fm-ai-error {
+    margin: 0;
+    color: var(--mud-palette-error);
+    font-size: 13px;
+}
+
+.fm-ai-providers ::deep .fm-ai-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.fm-ai-providers ::deep .fm-ai-actions .mud-button-root {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 8px;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+.fm-ai-providers ::deep .fm-ai-quiet-button {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.fm-ai-providers ::deep .mud-button-root:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-ai-providers ::deep .fm-ai-actions .mud-button-root,
+    .fm-ai-providers ::deep .fm-ai-wide-button .mud-icon-root {
+        transition: transform var(--fm-motion-close) var(--fm-ease);
+    }
+
+    .fm-ai-providers ::deep .fm-ai-actions .mud-button-root:active,
+    .fm-ai-providers ::deep .fm-ai-wide-button:active .mud-icon-root {
+        transform: scale(.96);
+    }
+}
+
+@media (max-width: 699.98px) {
+    .fm-ai-providers {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 28px;
+        align-content: start;
+        min-height: 0;
+    }
+
+    .fm-ai-provider-list {
+        padding: 0;
+        border: 0;
+    }
+
+    .fm-ai-providers ::deep .fm-ai-actions .mud-button-root {
+        flex: 1 1 auto;
+    }
+
+    /* Smaller text makes iOS zoom into the field. */
+    .fm-ai-providers ::deep .fm-ai-input .mud-input-slot {
+        font-size: 16px;
+    }
+}
