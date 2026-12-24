@@ -115,6 +115,11 @@ body {
     scrollbar-gutter: stable;
 }
 
+/* Its list starts beside the menu, however wide the window is. */
+.mud-container:has(> .fm-users) {
+    margin-left: 0;
+}
+
 @media (max-width: 1279.98px) {
     body:has(.fm-users-panel--open) {
         overflow: hidden;

@@ -25,7 +25,7 @@
         </select>
         <MudIcon Icon="@Icons.Material.Filled.ExpandMore" />
     </div>
-    <div class="fm-users-heading" aria-hidden="true"><span>Last sign-in</span></div>
+    <div class="fm-users-heading" aria-hidden="true"><span>Address</span><span>Last sign-in</span></div>
 </div>
 
 @if (Users.Count == 0)
@@ -44,7 +44,7 @@ else
                         aria-expanded="@(user.UserId == OpenUserId ? "true" : "false")" @onclick="() => OnPick.InvokeAsync(user)"
                         @onkeydown="args => OnRowKeyDownAsync(user, args)" @onkeyup="args => OnRowKeyUpAsync(user, args)">
                     <span class="fm-users-name">
-                        <UserAddress Login="@user.Login" />
+                        <span class="fm-users-address">@user.Login</span>
                         @if (user.UserId == OwnUserId)
                         {
                             <small>(you)</small>
