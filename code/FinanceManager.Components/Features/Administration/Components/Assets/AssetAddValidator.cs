@@ -10,9 +10,7 @@ public static class AssetAddValidator
 {
     public static IReadOnlyList<AssetAddIssue> Validate(AssetAddDraft draft, IEnumerable<AssetDto> catalog)
     {
-        List<AssetAddIssue> issues = [];
-        if (string.IsNullOrWhiteSpace(draft.Details.Name)) issues.Add(new("name", "Enter a name."));
-        if (draft.Details.TotalExpenseRatio < 0) issues.Add(new("expense", "Expense ratio cannot be negative."));
+        List<AssetAddIssue> issues = [.. DetailsIssues(draft.Details)];
 
         if (AssetAddCatalog.FindExisting(draft.Details.Isin, draft.Details.ShareClassFigi, catalog) is not null)
             issues.Add(new("isin", "This asset already exists. Open it to add listings or price sources."));
@@ -25,26 +23,33 @@ public static class AssetAddValidator
         }
 
         foreach (var item in selected)
-        {
-            var missing = MissingListingFields(item.Listing);
-            if (missing.Count > 0)
-                issues.Add(new("listing", $"{item.Label}: enter the {string.Join(", ", missing)}.", item.Key));
-            else if (item.Listing.PriceMultiplier <= 0m)
-                issues.Add(new("listing", $"{item.Label}: the price multiplier must be above zero.", item.Key));
-        }
+            issues.AddRange(ListingIssues(item.Listing).Select(x => x with { ListingKey = item.Key }));
 
         foreach (var duplicate in selected.Where(x => MissingListingFields(x.Listing).Count == 0)
                      .GroupBy(x => AssetAddNormalizer.ListingKey(x.Listing))
                      .Where(g => g.Count() > 1)
                      .SelectMany(g => g.Skip(1)))
         {
-            issues.Add(new("listing", $"{duplicate.Label} is listed twice. Remove one of them.", duplicate.Key));
+            issues.Add(new("ticker", $"{duplicate.Label} is listed twice. Remove one of them.", duplicate.Key));
         }
 
         if (selected.Count(x => x.Listing.IsPrimaryListing) > 1)
             issues.Add(new("listings", "Choose at most one primary listing."));
 
         return issues;
+    }
+
+    public static IEnumerable<AssetAddIssue> DetailsIssues(AssetDto details)
+    {
+        if (string.IsNullOrWhiteSpace(details.Name)) yield return new("name", "Enter a name.");
+        if (details.TotalExpenseRatio < 0) yield return new("expense", "Expense ratio cannot be negative.");
+    }
+
+    public static IEnumerable<AssetAddIssue> ListingIssues(AssetListingDto listing)
+    {
+        foreach (var missing in MissingListingFields(listing))
+            yield return new(missing.Replace(' ', '-'), $"Enter the {missing}.");
+        if (listing.PriceMultiplier <= 0m) yield return new("multiplier", "The price multiplier must be above zero.");
     }
 
     /// <summary>Advisory notes shown beside a valid draft. They never block creation.</summary>

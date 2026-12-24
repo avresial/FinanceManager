@@ -29,6 +29,8 @@ public partial class AssetInspector
     private string? _error;
     private string? _notice;
     private string? _baseline;
+    private readonly string _fieldPrefix = $"asset-{Guid.NewGuid():N}";
+    private bool _checked;
     private bool _busy;
     private bool _focusHeading = true;
     private bool _focusSymbol;
@@ -134,6 +136,27 @@ public partial class AssetInspector
         : _listing is not null ? JsonSerializer.Serialize(_listing)
         : _symbol is not null ? JsonSerializer.Serialize(_symbol) : null;
 
+    // Shown from the first refused save on, so each correction removes its own message.
+    private AssetFieldIssues Issues => _checked ? new(_fieldPrefix, FindIssues()) : AssetFieldIssues.None;
+
+    private IEnumerable<AssetAddIssue> FindIssues()
+    {
+        if (_details is not null)
+            return AssetAddValidator.DetailsIssues(_details);
+        // Older listings can lack an exchange name and must stay editable; a new one needs it.
+        if (_listing is not null)
+            return AssetAddValidator.ListingIssues(_listing).Where(x => _listing.Id == 0 || x.Field != "exchange-name");
+        return _symbol is not null && string.IsNullOrWhiteSpace(_symbol.Symbol) ? [new("symbol", "Enter a symbol.")] : [];
+    }
+
+    private bool IsValid()
+    {
+        _checked = FindIssues().Any();
+        if (_checked)
+            _error = _notice = null;
+        return !_checked;
+    }
+
     private bool IsDirty => DraftValue() != _baseline;
     private Task MarkDirtyAsync() => DirtyChanged.InvokeAsync(IsDirty);
 
@@ -158,6 +181,7 @@ public partial class AssetInspector
         _symbolResults = null;
         _foundListings = _resumeFoundListings = null;
         _baseline = null;
+        _checked = false;
         _error = _notice = null;
         await MarkDirtyAsync();
     }
@@ -212,16 +236,17 @@ public partial class AssetInspector
     private async Task UseListingAsync(InstrumentDiscoveryResultDto result)
     {
         var results = _foundListings;
-        await EditListingAsync(new AssetListingDto
+        var listing = new AssetListingDto
         {
             AssetId = Asset.Id,
             Ticker = result.Ticker,
             ExchangeMic = result.ExchangeMic ?? "",
             ExchangeName = result.ExchangeName ?? "",
-            TradingCurrency = Currency(result.TradingCurrency) ?? "",
             ListingFigi = result.ListingFigi,
             IsPrimaryListing = Asset.Listings.Count == 0
-        });
+        };
+        AssetAddNormalizer.ApplyCurrency(listing, result.TradingCurrency);
+        await EditListingAsync(listing);
         _resumeFoundListings = results;
     }
 
@@ -316,12 +341,9 @@ public partial class AssetInspector
 
     private Task SaveDetailsAsync()
     {
+        if (!IsValid())
+            return Task.CompletedTask;
         var draft = _details!;
-        if (string.IsNullOrWhiteSpace(draft.Name))
-            return ValidationError("Enter a name.");
-        if (draft.TotalExpenseRatio < 0)
-            return ValidationError("Expense ratio cannot be negative.");
-
         return WriteAsync(() => Client.UpdateAsset(draft.Id, draft),
             current => current is not null && AssetAddGraph.AssetFields(current).Equals(AssetAddGraph.AssetFields(draft)),
             "Asset details saved.");
@@ -329,12 +351,9 @@ public partial class AssetInspector
 
     private Task SaveListingAsync()
     {
-        var draft = _listing!;
-        if (string.IsNullOrWhiteSpace(draft.Ticker) || string.IsNullOrWhiteSpace(draft.ExchangeMic) || string.IsNullOrWhiteSpace(draft.TradingCurrency))
-            return ValidationError("Enter a ticker, exchange code and trading currency.");
-        if (draft.PriceMultiplier <= 0m)
-            return ValidationError("Price multiplier must be greater than zero.");
-        draft.TradingCurrency = Currency(draft.TradingCurrency)!;
+        if (!IsValid())
+            return Task.CompletedTask;
+        var draft = AssetAddNormalizer.Listing(_listing!);
         var previousIds = Asset.Listings.Select(x => x.Id).ToHashSet();
         return WriteAsync(
             async () =>
@@ -349,9 +368,9 @@ public partial class AssetInspector
 
     private Task SaveSymbolAsync()
     {
-        var draft = _symbol!;
-        if (string.IsNullOrWhiteSpace(draft.Symbol))
-            return ValidationError("Enter a symbol.");
+        if (!IsValid())
+            return Task.CompletedTask;
+        var draft = Copy(_symbol!);
         var listing = Asset.Listings.Single(x => x.Id == _openListingId);
         var previous = listing.MarketDataSymbols.FirstOrDefault(x => x.Id == draft.Id);
         var check = RequiresPriceCheck;
@@ -382,7 +401,7 @@ public partial class AssetInspector
                 && Clean(x.ProviderInstrumentId) == Clean(draft.ProviderInstrumentId)
                 && (check || x.IsPrimary == draft.IsPrimary)
                 && (!expectedPrimary || x.IsPrimary)) == 1
-                && (!replacement || sources.Any(x => x.Id == previous!.Id && !x.IsEnabled))
+                && (!replacement || sources.Any(x => x.Id == previous!.Id && (!x.IsEnabled || SameKey(x, draft))))
                 && (!check || checkedResponse || replacement || !listing.MarketDataSymbols.Any(x => SameKey(x, draft) && x.IsEnabled));
         }, () => checkedResponse ? "Recent price found. Price source saved." : "Price source saved.", keepListing: true);
     }
@@ -428,6 +447,7 @@ public partial class AssetInspector
         _busy = true;
         await BusyChanged.InvokeAsync(true);
         _error = _notice = null;
+        var isRefused = false;
         try
         {
             try { await command(); }
@@ -439,15 +459,19 @@ public partial class AssetInspector
                 await RefreshIssuesAsync(Asset);
                 return;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // A failed response can follow a committed write. Reload before drawing a conclusion.
+                isRefused = ex is HttpRequestException { StatusCode: not null };
             }
 
             var loaded = await Client.ReadAsset(Asset.Id);
             if (!matches(loaded))
             {
-                _error = "Couldn’t confirm the change. Review the saved data before trying again.";
+                // Without an answer the write can still be on its way, so only an answered request is called unsaved.
+                _error = isRefused && loaded is not null && JsonSerializer.Serialize(loaded) == JsonSerializer.Serialize(Asset)
+                    ? "The server couldn’t save the change. The saved data is unchanged."
+                    : "Couldn’t confirm the change. Review the saved data before trying again.";
                 if (loaded is not null)
                     await RefreshIssuesAsync(loaded);
                 return;
@@ -484,7 +508,7 @@ public partial class AssetInspector
     }
 
     private static bool SameKey(MarketDataSymbolDto a, MarketDataSymbolDto b) =>
-        a.Provider == b.Provider && string.Equals(a.Symbol.Trim(), b.Symbol.Trim(), StringComparison.OrdinalIgnoreCase);
+        a.Provider == b.Provider && string.Equals(a.Symbol.Trim(), b.Symbol.Trim(), StringComparison.Ordinal);
 
     private static string? Clean(string? field) => string.IsNullOrWhiteSpace(field) ? null : field.Trim();
     private sealed record DetailChange(string Name, string Before, string After, Action Apply)

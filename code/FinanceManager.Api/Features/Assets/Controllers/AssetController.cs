@@ -68,6 +68,9 @@ public class AssetController(
         if (!await IsKnownCurrency(dto.BaseCurrency, cancellationToken))
             return BadRequest("Base currency must be one of the predefined currencies.");
 
+        if (await FindAssetConflict(dto, id, cancellationToken) is string conflict)
+            return BadRequest(conflict);
+
         var entity = dto.ToNewEntity();
         entity.Id = id;
         var updated = await assetRepository.Update(entity, cancellationToken);
@@ -102,6 +105,8 @@ public class AssetController(
             return BadRequest("Trading currency must be one of the predefined currencies.");
         if (await assetRepository.Get(assetId, cancellationToken) is null)
             return NotFound("Asset not found.");
+        if (await FindListingConflict(dto, assetId, null, cancellationToken) is string conflict)
+            return BadRequest(conflict);
 
         var created = await listingRepository.Add(dto.ToNewEntity(assetId), cancellationToken);
         return CreatedAtAction(nameof(GetAsset), new { id = assetId }, created.ToDto());
@@ -120,6 +125,8 @@ public class AssetController(
 
         var existing = await listingRepository.Get(id, cancellationToken);
         if (existing is null) return NotFound();
+        if (await FindListingConflict(dto, existing.AssetId, existing, cancellationToken) is string conflict)
+            return BadRequest(conflict);
 
         dto.ApplyTo(existing);
         var updated = await listingRepository.Update(existing, cancellationToken);
@@ -153,6 +160,8 @@ public class AssetController(
         var listing = await listingRepository.Get(listingId, cancellationToken);
         if (listing is null)
             return NotFound("Listing not found.");
+        if (await IsSymbolTaken(dto, 0, cancellationToken))
+            return BadRequest(_symbolTaken);
 
         var created = await symbolRepository.Add(dto.ToNewEntity(listingId), cancellationToken);
         return CreatedAtAction(nameof(GetAsset), new { id = listing.AssetId }, created.ToDto());
@@ -169,6 +178,8 @@ public class AssetController(
 
         var existing = await symbolRepository.Get(id, cancellationToken);
         if (existing is null) return NotFound();
+        if (await IsSymbolTaken(dto, id, cancellationToken))
+            return BadRequest(_symbolTaken);
 
         dto.ApplyTo(existing);
         var updated = await symbolRepository.Update(existing, cancellationToken);
@@ -248,6 +259,34 @@ public class AssetController(
         };
         return StatusCode(StatusCodes.Status409Conflict, problem);
     }
+
+    private const string _symbolTaken = "This provider symbol is already saved as a price source.";
+
+    private async Task<string?> FindAssetConflict(AssetDto dto, long id, CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(dto.Isin)
+            && await assetRepository.GetByIsin(dto.Isin.Trim(), cancellationToken) is Asset sameIsin && sameIsin.Id != id)
+            return "Another asset already uses this ISIN.";
+        if (!string.IsNullOrWhiteSpace(dto.ShareClassFigi)
+            && await assetRepository.GetByShareClassFigi(dto.ShareClassFigi.Trim(), cancellationToken) is Asset sameFigi && sameFigi.Id != id)
+            return "Another asset already uses this share-class FIGI.";
+        return null;
+    }
+
+    private async Task<string?> FindListingConflict(AssetListingDto dto, long assetId, AssetListing? existing, CancellationToken cancellationToken)
+    {
+        var same = await listingRepository.Get(dto.Ticker.Trim(), dto.ExchangeMic.Trim(), dto.TradingCurrency.Trim(), cancellationToken);
+        if (same is not null && same.Id != existing?.Id)
+            return "A listing with this ticker, exchange code and currency already exists.";
+        // Only becoming primary is checked, so an asset that already has two can still be corrected.
+        if (dto.IsPrimaryListing && existing?.IsPrimaryListing != true
+            && (await listingRepository.GetByAsset(assetId, cancellationToken)).Any(x => x.IsPrimaryListing))
+            return "The asset already has a primary listing. Clear that setting on the other listing first.";
+        return null;
+    }
+
+    private async Task<bool> IsSymbolTaken(MarketDataSymbolDto dto, long id, CancellationToken cancellationToken) =>
+        await symbolRepository.Get(dto.Provider, dto.Symbol.Trim(), cancellationToken) is MarketDataSymbol same && same.Id != id;
 
     // Currency codes must come from the predefined list; free-typed codes are rejected. An empty
     // base currency is allowed because it is optional on an asset.

@@ -28,8 +28,8 @@ public sealed class IncompleteAssetQueueService(
         var listing = await listings.Get(listingId, ct) ?? throw new KeyNotFoundException("Listing not found.");
         if (string.IsNullOrWhiteSpace(listing.ExchangeMic) || string.IsNullOrWhiteSpace(listing.TradingCurrency))
             throw new ArgumentException("Save the listing's venue and trading currency before validating symbols.");
-        if (string.IsNullOrWhiteSpace(draft.Symbol) || draft.Symbol.Length > 200)
-            throw new ArgumentException("Enter a provider symbol of at most 200 characters.");
+        if (string.IsNullOrWhiteSpace(draft.Symbol) || draft.Symbol.Trim().Length > 64)
+            throw new ArgumentException("Enter a provider symbol of at most 64 characters.");
         var resolver = resolvers.FirstOrDefault(x => x.Provider == draft.Provider)
             ?? throw new ArgumentException("This provider does not support recent-price validation.");
         var existing = await symbols.Get(draft.Provider, draft.Symbol.Trim(), ct);
@@ -52,6 +52,8 @@ public sealed class IncompleteAssetQueueService(
         catch (Exception) { throw new ArgumentException("Provider validation failed or timed out. Nothing was saved; retry later."); }
         if (!valid) throw new ArgumentException("No positive recent price returned. Nothing was saved; check the symbol or retry later.");
         var entity = existing ?? new MarketDataSymbol { AssetListingId = listingId, Provider = draft.Provider, Symbol = candidate.Symbol! };
+        // A database that ignores case finds the old row when only the casing was corrected.
+        entity.Symbol = candidate.Symbol!;
         entity.IsEnabled = true;
         entity.Currency = listing.TradingCurrency;
         entity.ProviderExchangeCode = string.IsNullOrWhiteSpace(draft.ProviderExchangeCode) ? null : draft.ProviderExchangeCode.Trim();

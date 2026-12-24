@@ -1,6 +1,6 @@
 @using FinanceManager.Domain.Currencies.Entities
 
-<select value="@Value" @onchange="args => ValueChanged.InvokeAsync(args.Value?.ToString())">
+<select @attributes="Attributes" value="@Value" @onchange="args => ValueChanged.InvokeAsync(args.Value?.ToString())">
     <option value="">Choose currency</option>
     @foreach (var currency in Options)
     {
@@ -13,6 +13,7 @@
     [Parameter] public EventCallback<string?> ValueChanged { get; set; }
     [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
     [Parameter] public bool MinorUnits { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? Attributes { get; set; }
 
     private IEnumerable<string> Options => Currencies
         .Concat(MinorUnits ? DefaultCurrency.MinorQuoteUnits.Keys : [])

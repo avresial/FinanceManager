@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Assets.Entities;
+using System.ComponentModel.DataAnnotations;
 
 namespace FinanceManager.Domain.Assets.Dtos;
 
@@ -11,8 +12,11 @@ public class MarketDataSymbolDto
     public long Id { get; set; }
     public long AssetListingId { get; set; }
     public MarketDataProvider Provider { get; set; }
+    [StringLength(64)]
     public string Symbol { get; set; } = string.Empty;
+    [StringLength(32)]
     public string? ProviderExchangeCode { get; set; }
+    [StringLength(128)]
     public string? ProviderInstrumentId { get; set; }
     public string? Currency { get; set; }
     public bool IsPrimary { get; set; }

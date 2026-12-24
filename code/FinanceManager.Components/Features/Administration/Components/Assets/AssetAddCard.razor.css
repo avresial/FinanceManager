@@ -99,11 +99,6 @@
     color: var(--asset-muted, #6b6b6b);
 }
 
-.asset-add-issues {
-    margin: 0;
-    padding-left: 18px;
-}
-
 .asset-add button { min-height: 42px; }
 .asset-add button:disabled { opacity: .5; }
 .asset-add .asset-add-danger { margin-bottom: 0; color: var(--asset-danger); }
@@ -130,3 +125,4 @@
 .asset-add-review-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .asset-add-review-row input { flex: none; width: 18px; height: 18px; accent-color: var(--mud-palette-primary); }
 .asset-add-edit { min-height: 44px; color: var(--asset-accent); padding-inline: 5px; }
+.asset-add h2:focus { outline: none; }

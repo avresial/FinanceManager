@@ -61,12 +61,7 @@ public sealed class AssetAddCardTests
             throw new HttpRequestException("Response lost");
         }
 
-        await using var context = new BunitContext();
-        context.JSInterop.Mode = JSRuntimeMode.Loose;
-        context.Services.AddMudServices();
-        var http = new HttpClient(handler) { BaseAddress = new("http://localhost/") };
-        context.Services.AddSingleton(new AssetHttpClient(http, NullLogger<AssetHttpClient>.Instance));
-        context.Services.AddSingleton(new CurrencyHttpClient(http));
+        await using var context = Setup(handler);
         AssetDto? created = null;
         List<bool> dirty = [];
         var card = context.Render<AssetAddCard>(p => p.Add(x => x.Catalog, Array.Empty<AssetDto>())
@@ -98,6 +93,50 @@ public sealed class AssetAddCardTests
         {
             card.WaitForAssertion(() => Assert.Equal(2, created?.Id));
         }
+    }
+
+    [Fact]
+    public async Task MissingFieldsAreMarkedAtTheirInputsUntilCorrected()
+    {
+        using var handler = new Handler((_, _) => Task.FromResult(Json(Array.Empty<object>())));
+        await using var context = Setup(handler);
+        var card = context.Render<AssetAddCard>(p => p.Add(x => x.Catalog, Array.Empty<AssetDto>()));
+        Button(card, "Enter manually").Click();
+        Button(card, "Create asset").Click();
+
+        Assert.Equal(5, card.FindAll("[aria-invalid=true]").Count);
+        Assert.Contains("Fix the marked fields.", card.Find(".asset-add-foot").TextContent);
+        var name = card.Find("input[aria-invalid=true]");
+        Assert.Equal("Enter a name.", card.Find($"#{name.GetAttribute("aria-describedby")}").TextContent);
+        name.Input("Lunafold Orchard");
+        Assert.Equal(4, card.FindAll("[aria-invalid=true]").Count);
+    }
+
+    [Fact]
+    public async Task TickingARemovedListingAgainDropsTheUndoLine()
+    {
+        using var handler = new Handler((_, _) => Task.FromResult(Json(Array.Empty<object>())));
+        await using var context = Setup(handler);
+        var card = context.Render<AssetAddCard>(p => p.Add(x => x.Catalog, Array.Empty<AssetDto>()));
+        Button(card, "Enter manually").Click();
+        Button(card, "Add listing").Click();
+        card.FindAll("button").First(x => x.TextContent.Trim() == "Remove listing").Click();
+        Assert.Single(card.FindAll(".asset-add-undo"));
+
+        card.FindAll(".asset-add-review-row input")[0].Change(true);
+
+        Assert.Empty(card.FindAll(".asset-add-undo"));
+    }
+
+    private static BunitContext Setup(HttpMessageHandler handler)
+    {
+        var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddMudServices();
+        var http = new HttpClient(handler) { BaseAddress = new("http://localhost/") };
+        context.Services.AddSingleton(new AssetHttpClient(http, NullLogger<AssetHttpClient>.Instance));
+        context.Services.AddSingleton(new CurrencyHttpClient(http));
+        return context;
     }
 
     private static AngleSharp.Dom.IElement Button(IRenderedComponent<AssetAddCard> card, string name) =>

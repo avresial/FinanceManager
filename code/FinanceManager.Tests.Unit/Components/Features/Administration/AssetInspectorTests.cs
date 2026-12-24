@@ -7,6 +7,8 @@ using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using MudBlazor;
 using MudBlazor.Services;
 using System.Net;
 using System.Net.Http.Json;
@@ -118,6 +120,171 @@ public sealed class AssetInspectorTests
         });
     }
 
+    [Fact]
+    public async Task FoundPenceListingIsSavedWithThePenceMultiplierThroughTheCheckedEndpoint()
+    {
+        AssetListingDto? sent = null;
+        string? path = null;
+        using var handler = new Handler(async (request, ct) =>
+        {
+            var uri = request.RequestUri!.AbsolutePath;
+            if (uri.EndsWith("/discovery/listings"))
+                return Json(new InstrumentDiscoveryResultDto[] { new() { Ticker = "INKP", ExchangeMic = "XLIN", ExchangeName = "Lin Exchange", TradingCurrency = "GBX" } });
+            if (request.Method == HttpMethod.Post)
+            {
+                path = uri;
+                sent = await request.Content!.ReadFromJsonAsync<AssetListingDto>(ct);
+                return Json(sent);
+            }
+            return Read(uri, Asset());
+        });
+        await using var context = Setup(handler);
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()));
+        Button(card, "Find listings").Click();
+        card.WaitForElement(".asset-editing .asset-line-button").Click();
+        Button(card, "Save").Click();
+
+        card.WaitForAssertion(() => Assert.Equal(0.01m, sent?.PriceMultiplier));
+        Assert.Equal("GBX", sent!.TradingCurrency);
+        Assert.Equal("/api/admin/assets/discovery/1/listings", path);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CasingCorrectionReplacesTheOldSource(bool databaseIgnoresCase)
+    {
+        var after = Asset();
+        var old = after.Listings[1].MarketDataSymbols[0];
+        if (databaseIgnoresCase)
+            old.Symbol = "ink.old";
+        else
+        {
+            old.IsEnabled = old.IsPrimary = false;
+            after.Listings[1].MarketDataSymbols.Add(new() { Id = 15, AssetListingId = 12, Provider = old.Provider, Symbol = "ink.old", Currency = "EUR", IsPrimary = true });
+        }
+        string? query = null;
+        using var handler = new Handler((request, _) =>
+        {
+            if (request.Method == HttpMethod.Get) return Task.FromResult(Read(request.RequestUri!.AbsolutePath, after));
+            query = request.RequestUri!.Query;
+            return Task.FromResult(Json(after.Listings[1].MarketDataSymbols[^1]));
+        });
+        await using var context = Setup(handler);
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()));
+        card.FindAll(".asset-line-button")[1].Click();
+        card.FindAll(".asset-editing .asset-line-button")[0].Click();
+        card.Find(".asset-symbol input:not([type=checkbox])").Input("ink.old");
+        Button(card, "Check and save").Click();
+
+        card.WaitForAssertion(() => Assert.Contains("Recent price found. Price source saved.", card.Markup));
+        Assert.Equal("?replaceSymbolId=14", query);
+    }
+
+    [Fact]
+    public async Task InvalidFieldsAreMarkedUntilCorrected()
+    {
+        using var handler = new Handler((request, _) => Task.FromResult(Read(request.RequestUri!.AbsolutePath, Asset())));
+        await using var context = Setup(handler);
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()));
+        Button(card, "＋ Add listing").Click();
+        Button(card, "Save").Click();
+
+        Assert.Equal(4, card.FindAll("[aria-invalid=true]").Count);
+        var ticker = card.Find("input[aria-invalid=true]");
+        Assert.Equal("Enter the ticker.", card.Find($"#{ticker.GetAttribute("aria-describedby")}").TextContent);
+        ticker.Input("INKQ");
+        Assert.Equal(3, card.FindAll("[aria-invalid=true]").Count);
+    }
+
+    [Theory]
+    [InlineData(true, "The server couldn’t save the change. The saved data is unchanged.")]
+    [InlineData(false, "Couldn’t confirm the change")]
+    public async Task FailedSaveOnlyClaimsUnsavedWhenTheServerAnswered(bool answered, string expected)
+    {
+        using var handler = new Handler((request, _) => request.Method == HttpMethod.Get
+            ? Task.FromResult(Read(request.RequestUri!.AbsolutePath, Asset()))
+            : answered ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)) : throw new HttpRequestException("Response lost"));
+        await using var context = Setup(handler);
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()));
+        Button(card, "Edit details").Click();
+        card.Find("label input[required]").Input("Revised Inkfen");
+        Button(card, "Save").Click();
+
+        card.WaitForAssertion(() => Assert.Contains(expected, card.Find("[role=alert]").TextContent));
+    }
+
+    [Fact]
+    public async Task RefusedSourceSaveDoesNotMakeAnUntouchedDraftDirty()
+    {
+        List<bool> dirty = [];
+        var asset = Asset();
+        asset.Listings[1].MarketDataSymbols[0].Currency = null;
+        using var handler = new Handler((request, _) => Task.FromResult(request.Method == HttpMethod.Get
+            ? Read(request.RequestUri!.AbsolutePath, asset)
+            : new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("No positive recent price returned.") }));
+        await using var context = Setup(handler);
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, asset).Add(x => x.DirtyChanged, (bool value) => dirty.Add(value)));
+        card.FindAll(".asset-line-button")[1].Click();
+        card.FindAll(".asset-editing .asset-line-button")[0].Click();
+        Button(card, "Check and save").Click();
+        card.WaitForAssertion(() => Assert.Contains("No positive recent price returned.", card.Markup));
+        Button(card, "Cancel").Click();
+
+        card.WaitForAssertion(() => Assert.Empty(card.FindAll(".asset-symbol")));
+        Assert.DoesNotContain(true, dirty);
+    }
+
+    [Theory]
+    [InlineData("transactions", "Deletion blocked by investment transactions.")]
+    [InlineData("dividends", "Deletion blocked by dividend payments.")]
+    [InlineData("saved-prices", "Deletion blocked by saved prices.")]
+    public async Task BlockedAssetDeletionNamesTheReason(string reason, string expected)
+    {
+        using var handler = new Handler((request, _) => Task.FromResult(request.Method == HttpMethod.Get
+            ? Read(request.RequestUri!.AbsolutePath, Asset())
+            : new HttpResponseMessage(HttpStatusCode.Conflict) { Content = JsonContent.Create(new { status = 409, reason }) }));
+        await using var context = Setup(handler, Confirming());
+        var deleted = false;
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()).Add(x => x.Deleted, () => { deleted = true; }));
+        Button(card, "Delete asset").Click();
+
+        card.WaitForAssertion(() => Assert.Equal(expected, card.Find("[role=alert]").TextContent));
+        Assert.False(deleted);
+    }
+
+    [Fact]
+    public async Task ConfirmedAssetDeletionIsReported()
+    {
+        var gone = false;
+        using var handler = new Handler((request, _) =>
+        {
+            if (request.Method == HttpMethod.Delete) gone = true;
+            return Task.FromResult(request.Method == HttpMethod.Delete ? new HttpResponseMessage(HttpStatusCode.NoContent)
+                : gone && request.RequestUri!.AbsolutePath.EndsWith("/assets/1") ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : Read(request.RequestUri!.AbsolutePath, Asset()));
+        });
+        await using var context = Setup(handler, Confirming());
+        var deleted = false;
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()).Add(x => x.Deleted, () => { deleted = true; }));
+        Button(card, "Delete asset").Click();
+
+        card.WaitForAssertion(() => Assert.True(deleted));
+    }
+
+    private static HttpResponseMessage Read(string path, AssetDto asset) =>
+        path.EndsWith("/GetAll") ? Json(Array.Empty<object>())
+        : path.EndsWith("/incomplete") ? Json(new IncompleteAssetPage([], 0, 1, 20))
+        : Json(asset);
+
+    private static IDialogService Confirming()
+    {
+        var dialogs = new Mock<IDialogService>();
+        dialogs.Setup(x => x.ShowMessageBoxAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<DialogOptions>())).ReturnsAsync(true);
+        return dialogs.Object;
+    }
+
     private static AssetDto Asset() => new()
     {
         Id = 1,
@@ -142,11 +309,13 @@ public sealed class AssetInspectorTests
     private static AngleSharp.Dom.IElement Button(IRenderedComponent<AssetInspector> card, string name) =>
         card.FindAll("button").Single(button => button.TextContent.Trim() == name);
 
-    private static BunitContext Setup(HttpMessageHandler handler)
+    private static BunitContext Setup(HttpMessageHandler handler, IDialogService? dialogs = null)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
+        if (dialogs is not null)
+            context.Services.AddSingleton(dialogs);
         var http = new HttpClient(handler) { BaseAddress = new("http://localhost/") };
         context.Services.AddSingleton(new AssetHttpClient(http, NullLogger<AssetHttpClient>.Instance));
         context.Services.AddSingleton(new CurrencyHttpClient(http));

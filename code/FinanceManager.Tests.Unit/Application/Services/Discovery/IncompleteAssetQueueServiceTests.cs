@@ -121,6 +121,22 @@ public class IncompleteAssetQueueServiceTests
     }
 
     [Fact]
+    public async Task Replacement_FoundAsTheSameRowByACaseInsensitiveDatabase_CorrectsItsCasing()
+    {
+        var old = new MarketDataSymbol { Id = 9, AssetListingId = 4, Provider = _draft.Provider, Symbol = "test", IsEnabled = true, IsPrimary = true };
+        _listing.MarketDataSymbols.Add(old);
+        _symbols.Setup(x => x.Get(9L, It.IsAny<CancellationToken>())).ReturnsAsync(old);
+        _symbols.Setup(x => x.Get(_draft.Provider, "TEST", It.IsAny<CancellationToken>())).ReturnsAsync(old);
+
+        var saved = await Service().ValidateAndSaveSymbolAsync(4, _draft, 9, TestContext.Current.CancellationToken);
+
+        Assert.Equal("TEST", saved.Symbol);
+        Assert.True(saved.IsPrimary);
+        _symbols.Verify(x => x.Update(It.Is<MarketDataSymbol>(s => s.Id == 9 && s.Symbol == "TEST" && s.IsEnabled), It.IsAny<CancellationToken>()), Times.Once);
+        _symbols.Verify(x => x.SaveReplacement(It.IsAny<MarketDataSymbol>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task Replacement_NewSource_SavesAtomicallyAndTransfersPrimary()
     {
         var old = new MarketDataSymbol { Id = 9, AssetListingId = 4, Provider = MarketDataProvider.AlphaVantage, Symbol = "OLD", IsEnabled = true, IsPrimary = true };

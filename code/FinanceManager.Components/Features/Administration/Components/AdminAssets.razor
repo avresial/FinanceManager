@@ -24,9 +24,9 @@
                 <button class="asset-refresh" type="button" @onclick="RefreshQueueAsync">Refresh</button>
             }
         </div>
-        @if (_error is not null)
+        @if (Error is not null)
         {
-            <p role="alert">@_error <button type="button" @onclick="ReloadAsync">Try again</button></p>
+            <p role="alert">@Error <button type="button" @onclick="ReloadAsync">Try again</button></p>
         }
         else if (_catalog is null || (_needsAttention && _queueLoading))
         {

@@ -16,7 +16,8 @@ public sealed partial class AdminAssets : IAsyncDisposable
     private IncompleteAssetItem? _entry;
     private long? _assetId;
     private long _selection;
-    private string? _error;
+    private string? _catalogError;
+    private string? _queueError;
     private string _search = "";
     private int _page = 1;
     private int _queueRequest;
@@ -38,6 +39,7 @@ public sealed partial class AdminAssets : IAsyncDisposable
     [Inject] private IJSRuntime JS { get; set; } = null!;
     [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
 
+    private string? Error => _catalogError ?? (_needsAttention ? _queueError : null);
     private bool PanelOpen => _adding || _assetId.HasValue;
     private string AttentionLabel => _queue is { } queue ? $"Needs attention · {queue.TotalCount}" : "Needs attention";
     private IReadOnlyList<AssetDto> FilteredAssets => _catalog?.Where(asset =>
@@ -74,14 +76,14 @@ public sealed partial class AdminAssets : IAsyncDisposable
 
     private async Task ReloadAsync()
     {
-        _error = null;
+        _catalogError = null;
         try
         {
             _catalog = (await Client.GetAssets()).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id).ToList();
         }
         catch (Exception)
         {
-            _error = "Couldn’t load assets.";
+            _catalogError = "Couldn’t load assets.";
         }
         await RefreshQueueAsync();
     }
@@ -104,13 +106,12 @@ public sealed partial class AdminAssets : IAsyncDisposable
                 return;
             }
             _queue = queue;
-            if (_catalog is not null)
-                _error = null;
+            _queueError = null;
         }
         catch (Exception)
         {
-            if (request == _queueRequest && _needsAttention)
-                _error = "Couldn’t load the assets that need attention.";
+            if (request == _queueRequest)
+                _queueError = "Couldn’t load the assets that need attention.";
         }
         finally
         {
@@ -136,8 +137,6 @@ public sealed partial class AdminAssets : IAsyncDisposable
     private Task RefreshAfterSwitchAsync()
     {
         _page = 1;
-        if (_catalog is not null)
-            _error = null;
         return RefreshQueueAsync();
     }
 

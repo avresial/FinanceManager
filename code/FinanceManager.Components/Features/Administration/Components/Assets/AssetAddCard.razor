@@ -4,17 +4,13 @@
 
 <div class="asset-add" aria-labelledby="asset-add-title">
     <div class="asset-add-head">
-        <h2 id="asset-add-title">Add asset</h2>
+        <h2 id="asset-add-title" tabindex="-1">Add asset</h2>
     </div>
 
     <fieldset class="asset-add-body" disabled="@IsBusy">
         @if (_error is not null && _step == AssetAddStep.Search)
         {
             <MudAlert Severity="Severity.Warning" Class="mb-3" role="alert">@_error</MudAlert>
-        }
-        @if (_notice is not null)
-        {
-            <MudText Typo="Typo.body2" Class="asset-add-muted mb-3" role="status">@_notice</MudText>
         }
 
         @if (_step == AssetAddStep.Search)
@@ -62,7 +58,7 @@
             }
 
             <form @onsubmit="Create" novalidate>
-            <AssetDetailsFields Draft="_draft.Details" Currencies="_currencies" Changed="MarkEdited" />
+            <AssetDetailsFields Draft="_draft.Details" Currencies="_currencies" Issues="IssuesFor(null)" Changed="MarkEdited" />
 
             @foreach (var warning in AssetAddValidator.Warnings(_draft))
             {
@@ -100,7 +96,7 @@
                     @if (item.Selected && item.Expanded)
                     {
                         <div class="asset-add-listing-fields">
-                            <AssetListingFields Draft="item.Listing" Currencies="_currencies" Changed="() => ListingEdited(item)" />
+                            <AssetListingFields Draft="item.Listing" Currencies="_currencies" Issues="IssuesFor(item.Key)" Changed="() => ListingEdited(item)" />
 
                             <div class="asset-add-actions">
                                 @if (item.SymbolError is not null)
@@ -144,12 +140,7 @@
             @if (_issues.Count > 0)
             {
                 <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">
-                    <ul class="asset-add-issues">
-                        @foreach (var issue in _issues)
-                        {
-                            <li>@issue.Message</li>
-                        }
-                    </ul>
+                    @(_issues.FirstOrDefault(x => x.Field == "listings")?.Message ?? "Fix the marked fields.")
                     @if (ExistingAsset() is AssetDto existing)
                     {
                         <button type="button" class="asset-add-edit" @onclick="() => OnOpenExisting.InvokeAsync(existing.Id)">Open existing asset</button>
@@ -163,7 +154,7 @@
             @if (_saveState == AssetAddSaveState.NotSaved)
             {
                 <MudAlert Severity="Severity.Warning" Class="mt-3" role="alert">
-                    @(_saveReason ?? "Nothing was saved.") Your entries are kept. Fix anything highlighted and create again.
+                    @(_saveReason ?? "Nothing was saved.") Your entries are kept.
                 </MudAlert>
             }
             @if (_saveState == AssetAddSaveState.Unconfirmed)

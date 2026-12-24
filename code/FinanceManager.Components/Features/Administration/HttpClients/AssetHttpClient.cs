@@ -86,7 +86,7 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
         WriteAsync(httpClient.DeleteAsync($"{Base}/{id}", ct), ct);
 
     public Task CreateListing(long assetId, AssetListingDto listing, CancellationToken ct = default) =>
-        WriteAsync(httpClient.PostAsJsonAsync($"{Base}/{assetId}/listings", listing, ct), ct);
+        WriteAsync(httpClient.PostAsJsonAsync($"{Base}/discovery/{assetId}/listings", listing, ct), ct);
 
     public Task UpdateListing(long id, AssetListingDto listing, CancellationToken ct = default) =>
         WriteAsync(httpClient.PutAsJsonAsync($"{Base}/listings/{id}", listing, ct), ct);

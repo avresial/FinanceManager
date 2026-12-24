@@ -28,6 +28,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
     [Inject] public required IDialogService Dialogs { get; set; }
 
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly string _fieldPrefix = $"asset-{Guid.NewGuid():N}";
     private AssetAddStep _step = AssetAddStep.Search;
     private AssetAddDraft _draft = AssetAddDraft.Blank();
     private bool _dirty;
@@ -36,7 +37,6 @@ public partial class AssetAddCard : ComponentBase, IDisposable
     private List<InstrumentDiscoveryResultDto> _results = [];
     private bool _searched;
     private string? _error;
-    private string? _notice;
     private List<string> _currencies = [];
     private string? _currencyError;
     private AssetAddListing? _removed;
@@ -108,8 +108,21 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         item.Selected = selected;
         if (selected && AssetAddValidator.MissingListingFields(item.Listing).Count > 0)
             item.Expanded = true;
+        if (selected && _removed == item)
+            _removed = null;
         _draft.EnsurePrimary();
+        Recheck();
     }
+
+    // Once Create has pointed out problems, each correction removes its own message.
+    private void Recheck()
+    {
+        if (_issues.Count > 0)
+            _issues = AssetAddValidator.Validate(_draft, Catalog);
+    }
+
+    private AssetFieldIssues IssuesFor(Guid? listing) =>
+        new(listing is Guid key ? $"{_fieldPrefix}-{key:N}" : _fieldPrefix, _issues.Where(x => x.ListingKey == listing));
 
     private async Task ReplaceDraft(AssetAddDraft draft)
     {
@@ -121,7 +134,6 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         _saveState = AssetAddSaveState.Idle;
         _saveReason = null;
         _submitted = null;
-        _notice = null;
         _step = AssetAddStep.Review;
         await ResetDirty();
     }
@@ -130,7 +142,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
     private async Task CancelReviewAsync()
     {
         if (!await CanReplaceDraftAsync()) return;
-        _error = _notice = null;
+        _error = null;
         _issues = [];
         _removed = null;
         _step = AssetAddStep.Search;
@@ -139,6 +151,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
 
     private async Task MarkEdited()
     {
+        Recheck();
         if (_dirty) return;
         _dirty = true;
         await DirtyChanged.InvokeAsync(true);
@@ -177,6 +190,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         item.Expanded = false;
         _draft.EnsurePrimary();
         _removed = item;
+        Recheck();
     }
 
     private void UndoRemove()
@@ -185,6 +199,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         _removed.Selected = true;
         _draft.EnsurePrimary();
         _removed = null;
+        Recheck();
     }
 
     private async Task FindSymbols(AssetAddListing item)
@@ -255,9 +270,8 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         _issues = AssetAddValidator.Validate(_draft, Catalog);
         if (_issues.Count > 0)
         {
-            // Open the first listing with a problem; its values stay exactly as typed.
-            var firstListingIssue = _issues.FirstOrDefault(x => x.ListingKey is not null);
-            if (firstListingIssue?.ListingKey is Guid key && _draft.Listings.Find(x => x.Key == key) is AssetAddListing listing)
+            // Open every listing with a problem so its message is visible; the values stay exactly as typed.
+            foreach (var listing in _draft.Listings.Where(x => _issues.Any(issue => issue.ListingKey == x.Key)))
                 listing.Expanded = true;
             return;
         }
@@ -385,7 +399,6 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         if (_busy) return;
         _busy = true;
         _error = null;
-        _notice = null;
         StateHasChanged();
         try
         {

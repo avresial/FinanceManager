@@ -8,7 +8,7 @@
         @if (_details is not null)
         {
             <form @onsubmit="SaveDetailsAsync" novalidate>
-            <AssetDetailsFields Draft="_details" Currencies="_currencies" Changed="MarkDirtyAsync" />
+            <AssetDetailsFields Draft="_details" Currencies="_currencies" Issues="Issues" Changed="MarkDirtyAsync" />
             <button type="button" class="asset-link" @onclick="SearchDetailsAsync">Find updated details</button>
             @if (_detailsMatches is not null)
             {
@@ -149,7 +149,7 @@
 
 @code {
     private RenderFragment ListingEditor => @<form @onsubmit="SaveListingAsync" novalidate>
-        <AssetListingFields Draft="_listing!" Currencies="_currencies" Changed="MarkDirtyAsync" />
+        <AssetListingFields Draft="_listing!" Currencies="_currencies" Issues="Issues" Changed="MarkDirtyAsync" />
         @if (_listing!.Id > 0)
         {
             <button type="button" class="asset-link" @onclick="ShowSourcesAsync">Price sources</button>
@@ -176,7 +176,7 @@
                     @foreach (var provider in Enum.GetValues<MarketDataProvider>()) { <option value="@provider">@provider</option> }
                 </select>
             </label>
-            <label>Symbol<input maxlength="64" @ref="_symbolInput" @bind="_symbol!.Symbol" @bind:event="oninput" @bind:after="MarkDirtyAsync" /></label>
+            <label>Symbol<input maxlength="64" @ref="_symbolInput" @bind="_symbol!.Symbol" @bind:event="oninput" @bind:after="MarkDirtyAsync" @attributes="@Issues.Input("symbol")" /><AssetFieldError Issues="Issues" Field="symbol" /></label>
         </div>
         <button type="button" class="asset-link" @onclick="FindSymbolsAsync">Find symbol</button>
         @if (_symbolResults is not null)
