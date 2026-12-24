@@ -47,12 +47,14 @@ public partial class BondCard : ComponentBase
 
     /// <summary>The bond to open; null to add one. Read once: the card then keeps the version the API answered with.</summary>
     [Parameter] public BondDetails? Bond { get; set; }
-    /// <summary>The bonds that are known, to recognise one whose creation was not confirmed.</summary>
+    /// <summary>The bonds in the list: their issuers are suggested, and one like the bond being added is only new when it is not among them.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<BondDetails> KnownBonds { get; set; } = [];
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
     /// <summary>The bond as it is stored now.</summary>
     [Parameter] public EventCallback<BondDetails> OnSaved { get; set; }
     [Parameter] public EventCallback<BondDetails> OnCreated { get; set; }
+    /// <summary>All bonds as they are stored now, read because an answer was lost.</summary>
+    [Parameter] public EventCallback<List<BondDetails>> OnListRead { get; set; }
     /// <summary>The bond was deleted here.</summary>
     [Parameter] public EventCallback<BondDetails> OnDeleted { get; set; }
     /// <summary>The bond turned out to be deleted elsewhere.</summary>
@@ -375,14 +377,18 @@ public partial class BondCard : ComponentBase
 
         return MakeAsync(new(
             token => Bonds.Add(bond, token),
-            // The answer with the number of the new bond was lost, so it is recognised by its content.
-            async token => (await Bonds.GetAll(token)).Find(x => !known.Contains(x.Id) && IsSameBond(x, bond)),
+            async token =>
+            {
+                var bonds = await Bonds.GetAll(token);
+                await OnListRead.InvokeAsync(bonds);
+                return bonds.Find(x => !known.Contains(x.Id) && IsSameBond(x, bond));
+            },
             stored => stored is not null,
-            async (stored, isReloaded) =>
+            async (stored, _) =>
             {
                 Keep(stored!);
                 ShowRead("title");
-                Tell(isReloaded ? "Reloaded. Change confirmed." : "Saved.");
+                Tell("Saved.");
                 await OnCreated.InvokeAsync(stored);
             },
             () => SaveAsync())
@@ -434,7 +440,8 @@ public partial class BondCard : ComponentBase
                 }
 
                 var added = stored.CalculationMethods.Find(x => !known.Contains(x.Id) && IsSame(x, rate));
-                Finish(added is null ? "title" : $"rate-{added.Id}", "Saved.", isReloaded, isUndo, added is null ? null : () => Undo(added.Id));
+                // After a lost answer the same rate can be somebody else's, and Undo would remove it.
+                Finish(added is null ? "title" : $"rate-{added.Id}", "Saved.", isReloaded, isUndo, added is null || isReloaded ? null : () => Undo(added.Id));
             },
             retry));
 
@@ -568,9 +575,32 @@ public partial class BondCard : ComponentBase
             return;
         }
 
+        if (change.IsCreation)
+        {
+            TellCreationUnconfirmed(change.IsMade(stored));
+            return;
+        }
+
         IsUncertain = false;
         if (change.IsMade(stored)) await SettleAsync(change, stored, isReloaded: true);
         else await TellNotMadeAsync(change, stored, null);
+    }
+
+    // Trying again at once could add the bond twice, so the input stays locked until the user has looked at the list.
+    private void TellCreationUnconfirmed(bool isLikeOneInTheList)
+    {
+        IsBusy = false;
+        IsUncertain = true;
+        Tell(isLikeOneInTheList
+            ? "Not confirmed. The list now shows a bond with these details. Check whether it is yours before you add it again."
+            : "Not confirmed. The list doesn’t show this bond, but it may still appear. Check the list before you add it again.",
+            true, "Edit again", () =>
+            {
+                IsUncertain = false;
+                _message = null;
+                Script("focus", ["name"]);
+                return Task.CompletedTask;
+            });
     }
 
     private Task SettleAsync(BondChange change, BondDetails? stored, bool isReloaded)
@@ -583,7 +613,7 @@ public partial class BondCard : ComponentBase
     {
         var stored = _bond;
         // A reason means that the bond is not as it was shown.
-        if (reason is not null && _bond is not null && !change.IsDeletion)
+        if (reason is not null && _bond is not null)
         {
             try
             {

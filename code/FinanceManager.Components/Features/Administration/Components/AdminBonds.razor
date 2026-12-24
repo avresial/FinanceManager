@@ -23,7 +23,7 @@
                 <button type="button" class="fm-bonds-back" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.ArrowBack" />Back to bonds</button>
                 <button type="button" class="fm-bonds-close" aria-label="Close" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
                 <BondCard @key="_session" @ref="_card" Bond="_shown" KnownBonds="_bonds ?? []" Today="Today" Script="AfterRender"
-                          OnSaved="Replace" OnCreated="AddCreated" OnDeleted="RemoveDeletedAsync" OnMissing="RemoveMissing" OnClose="CloseAsync" />
+                          OnSaved="Replace" OnListRead="ShowRead" OnCreated="AddCreated" OnDeleted="RemoveDeletedAsync" OnMissing="RemoveMissing" OnClose="CloseAsync" />
             }
         </aside>
     </div>

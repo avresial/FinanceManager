@@ -6,6 +6,7 @@ namespace FinanceManager.Domain.Transactions.Bonds.Services;
 /// <summary>
 /// Changes to the rates of a bond, each saved in one step and answered with the bond as it is stored afterwards, or null
 /// when the bond or the rate does not exist. A bond keeps at least one rate, and no two rates end on the same day.
+/// Every change is also refused with <see cref="BondChangeRefusedException"/> when it collides with another one.
 /// </summary>
 public interface IBondService
 {

@@ -63,20 +63,20 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(BondDetails))]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<IActionResult> Update([FromBody] UpdateBondDetails updateBondDetails, CancellationToken cancellationToken) =>
         // Saving writes the rates too, so a rate that is changed at the same time must not be written over.
-        bondDetailsRepository.InOneStepAsync<IActionResult>(async () =>
+        ChangeBond(null, () => bondDetailsRepository.InOneStepAsync(async () =>
         {
             var bond = await bondDetailsRepository.GetByIdAsync(updateBondDetails.Id, cancellationToken);
-            if (bond is null)
-                return NotFound();
+            if (bond is null) return null;
 
             bond.Name = updateBondDetails.NameToUpdate;
             bond.Issuer = updateBondDetails.IssuerToUpdate;
             bond.UnitValue = updateBondDetails.UnitValueToUpdate;
 
-            return await bondDetailsRepository.UpdateAsync(bond, cancellationToken) ? Ok(bond) : NotFound();
-        }, cancellationToken);
+            return await bondDetailsRepository.UpdateAsync(bond, cancellationToken) ? bond : null;
+        }, cancellationToken));
 
     [HttpDelete("{id:int}")]
     [Authorize(Roles = "Admin")]
@@ -102,7 +102,7 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<IActionResult> AddCalculationMethod(int bondDetailsId, [FromBody] BondCalculationMethod calculationMethod, CancellationToken cancellationToken) =>
-        ChangeRates(FindProblem(calculationMethod), () => bondService.AddCalculationMethodAsync(bondDetailsId, calculationMethod, cancellationToken));
+        ChangeBond(FindProblem(calculationMethod), () => bondService.AddCalculationMethodAsync(bondDetailsId, calculationMethod, cancellationToken));
 
     [HttpPut("{bondDetailsId:int}/calculation-methods/{calculationMethodId:int}")]
     [Authorize(Roles = "Admin")]
@@ -111,7 +111,7 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<IActionResult> UpdateCalculationMethod(int bondDetailsId, int calculationMethodId, [FromBody] BondCalculationMethod calculationMethod, CancellationToken cancellationToken) =>
-        ChangeRates(FindProblem(calculationMethod), () => bondService.UpdateCalculationMethodAsync(bondDetailsId, calculationMethodId, calculationMethod, cancellationToken));
+        ChangeBond(FindProblem(calculationMethod), () => bondService.UpdateCalculationMethodAsync(bondDetailsId, calculationMethodId, calculationMethod, cancellationToken));
 
     [HttpDelete("{bondDetailsId:int}/calculation-methods/{calculationMethodId:int}")]
     [Authorize(Roles = "Admin")]
@@ -119,10 +119,10 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<IActionResult> RemoveCalculationMethod(int bondDetailsId, int calculationMethodId, CancellationToken cancellationToken) =>
-        ChangeRates(null, () => bondService.RemoveCalculationMethodAsync(bondDetailsId, calculationMethodId, cancellationToken));
+        ChangeBond(null, () => bondService.RemoveCalculationMethodAsync(bondDetailsId, calculationMethodId, cancellationToken));
 
-    // The answer is the bond as it is stored, so the page never has to guess what its rates are now.
-    private async Task<IActionResult> ChangeRates(string? problem, Func<Task<BondDetails?>> change)
+    // The answer is the bond as it is stored, so the page never has to guess what it is now.
+    private async Task<IActionResult> ChangeBond(string? problem, Func<Task<BondDetails?>> change)
     {
         if (problem is not null) return BadRequest(problem);
 

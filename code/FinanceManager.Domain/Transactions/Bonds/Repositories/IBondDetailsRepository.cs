@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Exceptions;
 
 namespace FinanceManager.Domain.Transactions.Bonds.Repositories;
 
@@ -24,6 +25,7 @@ public interface IBondDetailsRepository
     /// Runs a change that first checks what is stored, so that no other change to the same rows can come between. When two
     /// changes collide, the database makes one wait or fail; a failed one has changed nothing.
     /// </summary>
+    /// <exception cref="BondChangeRefusedException">The change collided with another one.</exception>
     Task<T> InOneStepAsync<T>(Func<Task<T>> change, CancellationToken cancellationToken = default);
     Task<int> AddAsync(BondDetails bond, CancellationToken cancellationToken = default);
     Task<bool> UpdateAsync(BondDetails bond, CancellationToken cancellationToken = default);

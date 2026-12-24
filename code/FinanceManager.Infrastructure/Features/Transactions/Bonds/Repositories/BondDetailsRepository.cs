@@ -1,6 +1,7 @@
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Exceptions;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -14,10 +15,19 @@ internal class BondDetailsRepository(AppDbContext context) : IBondDetailsReposit
     {
         if (!context.Database.IsRelational()) return await change();
 
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        var result = await change();
-        await transaction.CommitAsync(cancellationToken);
-        return result;
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            var result = await change();
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        // Outside the transaction, so it is rolled back by now.
+        catch (Exception exception) when (exception.IsWriteConflict())
+        {
+            context.ChangeTracker.Clear();
+            throw new BondChangeRefusedException("This bond was changed in the meantime.", exception);
+        }
     }
 
     public async Task<int> AddAsync(BondDetails bond, CancellationToken cancellationToken = default)

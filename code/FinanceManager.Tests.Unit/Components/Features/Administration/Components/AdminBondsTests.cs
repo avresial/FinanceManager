@@ -456,7 +456,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
         var leaving = Row(page, 3).ClickAsync(new());
         await Answer(dialogs, "Keep editing");
         await leaving;
-        Assert.Equal(NavigationState.Prevented, Visits.First().State);
+        await Until(() => Visits.FirstOrDefault()?.State == NavigationState.Prevented);
         Assert.EndsWith("?bond=2", Navigation.Uri);
         Assert.Equal("4", Percent(page).GetAttribute("value"));
 
@@ -464,7 +464,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
         await Answer(dialogs, "Discard");
         await leaving;
         // bUnit does not show the next bond after an answer that took a while; the browser does.
-        Assert.Equal(("Admin/Bonds?bond=3", NavigationState.Succeeded), (Visits.First().Uri, Visits.First().State));
+        await Until(() => Visits.FirstOrDefault() is { Uri: "Admin/Bonds?bond=3", State: NavigationState.Succeeded });
         Assert.Empty(_api.Changes);
     }
 
@@ -497,7 +497,14 @@ public sealed class AdminBondsTests : IAsyncDisposable
         await Answer(dialogs, "Discard");
         Assert.EndsWith("?bond=2", Navigation.Uri);
 
-        var closing = page.InvokeAsync(page.Instance.OnEscapeAsync);
+        // Until the first answer has arrived, Escape does nothing.
+        Task closing = Task.CompletedTask;
+        await Until(() =>
+        {
+            if (dialogs.FindAll(".mud-dialog").Count > 0) return true;
+            closing = page.InvokeAsync(page.Instance.OnEscapeAsync);
+            return false;
+        });
         await Answer(dialogs, "Keep editing");
         await closing;
         Assert.Equal("4", Percent(page).GetAttribute("value"));
@@ -583,18 +590,63 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.Equal("Hazel 36", Spot(page, "name").GetAttribute("value"));
     }
 
-    [Fact]
-    public async Task Add_AnswerLost_FindsTheBondItCreated()
+    [Theory]
+    [InlineData(true, "Not confirmed. The list now shows a bond with these details. Check whether it is yours before you add it again.")]
+    [InlineData(false, "Not confirmed. The list doesn’t show this bond, but it may still appear. Check the list before you add it again.")]
+    public async Task Add_AnswerLost_ClaimsNothing_AndKeepsTheInput(bool isCreated, string expected)
     {
         var page = await StartAdding();
         FillIn(page, "Hazel 35");
         Percent(page).Input("4");
-        _api.LosesAnswers = true;
+        (_api.LosesAnswers, _api.LosesRequests) = (isCreated, !isCreated);
         await Button(page, "Create bond").ClickAsync(new());
 
-        Assert.Equal(_confirmed, Message(page));
-        Assert.EndsWith("?bond=4", Navigation.Uri);
+        Assert.Equal(expected, Message(page));
+        Assert.EndsWith("?bond=new", Navigation.Uri);
+        Assert.Equal("Hazel 35", Spot(page, "name").GetAttribute("value"));
+        // The list is up to date, and adding it again takes a decision.
+        Assert.Equal(isCreated, Names(page).Contains("Hazel 35"));
+        Assert.True(Button(page, "Create bond").HasAttribute("disabled"));
+        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent is "Undo" or "Try again");
         Assert.Single(_api.Changes);
+
+        (_api.LosesAnswers, _api.LosesRequests) = (false, false);
+        await Button(page, "Edit again").ClickAsync(new());
+        Spot(page, "name").Input("Hazel 36");
+        await Button(page, "Create bond").ClickAsync(new());
+        Assert.Equal("Saved.", Message(page));
+        Assert.Equal("Hazel 36", Names(page)[0]);
+    }
+
+    [Fact]
+    public async Task NewRate_AnswerLost_OffersNoUndo()
+    {
+        var page = Render("?bond=2");
+        await Spot(page, "add-rate").ClickAsync(new());
+        Percent(page).Input("5");
+        _api.LosesAnswers = true;
+        await Button(page, "Save").ClickAsync(new());
+
+        Assert.Equal(_confirmed, Message(page));
+        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "Undo");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChangedElsewhere_ShowsTheBondAsItIsNow_AndKeepsTheInput(bool isDeletion)
+    {
+        var page = Render("?bond=2");
+        if (!isDeletion) await EditRate(page, 22, "4");
+        Stored(2).Name = "Larch 39";
+        _api.Refusal = (HttpStatusCode.Conflict, "This bond was changed in the meantime.");
+        if (isDeletion) await Delete(page, "Delete");
+        else await Enter(Percent(page));
+
+        page.WaitForAssertion(() => Assert.EndsWith("This bond was changed in the meantime.", Message(page)));
+        Assert.Equal("Larch 39", Title(page));
+        Assert.Contains("Larch 39", Names(page));
+        if (!isDeletion) Assert.Equal("4", Percent(page).GetAttribute("value"));
     }
 
     [Fact]
@@ -713,6 +765,13 @@ public sealed class AdminBondsTests : IAsyncDisposable
         var deleting = Spot(page, "delete").ClickAsync(new());
         await Answer(dialogs, answer);
         await deleting;
+    }
+
+    // bUnit finishes a navigation in the background, draws nothing for it, and has no entry for it until then.
+    private static async Task Until(Func<bool> isSo)
+    {
+        for (var attempt = 0; attempt < 500 && !isSo(); attempt++) await Task.Delay(10, Xunit.TestContext.Current.CancellationToken);
+        Assert.True(isSo());
     }
 
     private static async Task Answer(IRenderedComponent<MudDialogProvider> dialogs, string answer)

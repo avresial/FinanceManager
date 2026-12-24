@@ -66,8 +66,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
         _hasLoadError = false;
         try
         {
-            // Newest first, where a new bond appears too.
-            _bonds = [.. (await Bonds.GetAll()).OrderByDescending(bond => bond.Id)];
+            Keep(await Bonds.GetAll());
         }
         catch (Exception ex)
         {
@@ -157,6 +156,17 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     {
         var text = _search.Trim();
         _listed = [.. (_bonds ?? []).Where(bond => bond.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || bond.Issuer.Contains(text, StringComparison.OrdinalIgnoreCase))];
+    }
+
+    // Newest first, where a new bond appears too.
+    private void Keep(List<BondDetails> bonds) => _bonds = [.. bonds.OrderByDescending(bond => bond.Id)];
+
+    // The card asks the user to look for a bond in the list, so nothing may hide it.
+    private void ShowRead(List<BondDetails> bonds)
+    {
+        _hasLoadError = false;
+        Keep(bonds);
+        Find(string.Empty);
     }
 
     private void Find(string search)
