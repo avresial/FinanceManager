@@ -96,13 +96,21 @@ public class UserController(
     [Route("Delete/{userId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(int userId, CancellationToken cancellationToken = default)
     {
         // A "User"-role caller may only delete their own account; Admins may delete anyone.
         if (!ApiAuthenticationHelper.IsAdminOrAuthenticatedUser(User, userId))
             return Forbid();
 
-        return Ok(await usersService.DeleteUser(userId, cancellationToken));
+        try
+        {
+            return Ok(await usersService.DeleteUser(userId, ApiAuthenticationHelper.GetUserId(User), cancellationToken));
+        }
+        catch (AdministratorProtectedException ex)
+        {
+            return Conflict(ex.Message);
+        }
     }
 
     [Authorize(Roles = "Admin, User")]
@@ -192,11 +200,19 @@ public class UserController(
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> UpdateUserRole(UpdateUserRole updateUserRole, CancellationToken cancellationToken = default)
     {
         if (!Enum.IsDefined(updateUserRole.UserRole)) return BadRequest();
 
-        var result = await userRepository.UpdateRole(updateUserRole.UserId, updateUserRole.UserRole);
-        return result ? Ok(result) : NotFound();
+        try
+        {
+            var result = await usersService.UpdateRole(updateUserRole.UserId, updateUserRole.UserRole, ApiAuthenticationHelper.GetUserId(User), cancellationToken);
+            return result ? Ok(result) : NotFound();
+        }
+        catch (AdministratorProtectedException ex)
+        {
+            return Conflict(ex.Message);
+        }
     }
 }

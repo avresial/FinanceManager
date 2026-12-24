@@ -1,9 +1,15 @@
 using FinanceManager.Domain.Identity.Commands;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Exceptions;
+using System.Net;
 using System.Net.Http.Json;
 
 namespace FinanceManager.Components.Features.Identity.HttpClients;
 
+/// <summary>
+/// <see cref="Delete"/> and <see cref="UpdateRole"/> throw <see cref="AdministratorProtectedException"/> with the server's reason
+/// when it refuses the change, and return <c>false</c> on any other failure.
+/// </summary>
 public class UserHttpClient(HttpClient httpClient)
 {
     public async Task<bool> AddUser(AddUser addUser)
@@ -19,6 +25,7 @@ public class UserHttpClient(HttpClient httpClient)
     public async Task<bool> Delete(int userId)
     {
         var response = await httpClient.DeleteAsync($"{httpClient.BaseAddress}api/User/Delete/{userId}");
+        await ThrowIfRefused(response);
         return response.IsSuccessStatusCode;
     }
 
@@ -45,6 +52,13 @@ public class UserHttpClient(HttpClient httpClient)
     public async Task<bool> UpdateRole(UpdateUserRole updateUserRole)
     {
         var response = await httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/User/UpdateUserRole/", updateUserRole);
+        await ThrowIfRefused(response);
         return response.IsSuccessStatusCode;
+    }
+
+    private static async Task ThrowIfRefused(HttpResponseMessage response)
+    {
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            throw new AdministratorProtectedException((await response.Content.ReadAsStringAsync()).Trim('"'));
     }
 }

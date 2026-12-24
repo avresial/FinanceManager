@@ -1,6 +1,7 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Exceptions;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
@@ -98,10 +99,17 @@ public partial class AdminUsers : ComponentBase
             yesText: "Remove", cancelText: "Cancel", options: new DialogOptions { CloseOnEscapeKey = true });
         if (confirmed != true) return;
 
-        var result = await UserService.Delete(user.UserId);
-        if (!result)
+        try
         {
-            _errors.Add($"Failed to delete user {user.UserId}");
+            if (!await UserService.Delete(user.UserId))
+            {
+                _errors.Add($"Failed to delete user {user.UserId}");
+                return;
+            }
+        }
+        catch (AdministratorProtectedException ex)
+        {
+            _errors.Add(ex.Message);
             return;
         }
 

@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Exceptions;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
@@ -97,6 +98,10 @@ public partial class EditUserPage : ComponentBase
                 _userData.UserRole = role;
                 _info.Insert(0, "Successfully changed roles.");
             }
+        }
+        catch (AdministratorProtectedException ex)
+        {
+            _errors.Insert(0, ex.Message);
         }
         catch (Exception ex)
         {

@@ -1,7 +1,10 @@
 using FinanceManager.Components.Features.Identity.HttpClients;
 using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Exceptions;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Net;
+using System.Net.Http.Json;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Identity.Services;
 
@@ -53,6 +56,27 @@ public class UserServiceTests
         Assert.Equal(8, (await second)!.UserId);
     }
 
+    [Fact]
+    public async Task DeleteAndUpdateRole_Refused_PassTheServersReasonOn()
+    {
+        var service = CreateService(new ChangeHandler(HttpStatusCode.Conflict));
+
+        var delete = await Assert.ThrowsAsync<AdministratorProtectedException>(() => service.Delete(7));
+        var demote = await Assert.ThrowsAsync<AdministratorProtectedException>(() => service.UpdateRole(7, UserRole.User));
+
+        Assert.Equal("Invented reason.", delete.Message);
+        Assert.Equal("Invented reason.", demote.Message);
+    }
+
+    [Fact]
+    public async Task DeleteAndUpdateRole_OtherFailure_ReturnFalse()
+    {
+        var service = CreateService(new ChangeHandler(HttpStatusCode.InternalServerError));
+
+        Assert.False(await service.Delete(7));
+        Assert.False(await service.UpdateRole(7, UserRole.User));
+    }
+
     private static object UserFor(string path) => new User
     {
         UserId = int.Parse(path[(path.LastIndexOf('/') + 1)..]),
@@ -60,7 +84,15 @@ public class UserServiceTests
         CreationDate = DateTime.UtcNow,
     };
 
-    private static UserService CreateService(RequestCountingHandler handler) =>
+    private static UserService CreateService(HttpMessageHandler handler) =>
         new(new UserHttpClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") }),
             NullLogger<UserService>.Instance);
+
+    private sealed class ChangeHandler(HttpStatusCode changeStatus) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(request.Method == HttpMethod.Get
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(UserFor(request.RequestUri!.AbsolutePath)) }
+                : new HttpResponseMessage(changeStatus) { Content = new StringContent("Invented reason.") });
+    }
 }
