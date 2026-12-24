@@ -481,7 +481,7 @@ code {
 :root .mud-primary-text,
 .mud-button-text-primary,
 .mud-button-outlined-primary,
-.mud-nav-link.active:not(.mud-nav-link-disabled) {
+.mud-nav-link[aria-current]:not(.mud-nav-link-disabled) {
     color: var(--fm-primary-text) !important;
 }
 

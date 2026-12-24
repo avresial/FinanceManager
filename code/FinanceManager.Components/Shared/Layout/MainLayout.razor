@@ -29,7 +29,7 @@
                        inert="@(_isMobile && !_overlayOpen)" @onkeydown="OnDrawerKeyDown">
                 @* The phone overlay takes the focus when it opens and keeps it, so Escape always reaches it. *@
                 <MudFocusTrap Disabled="@(!_overlayOpen)" DefaultFocus="DefaultFocus.Element">
-                    <NavMenu Area="area" DrawerIsOpen="@(_isMobile || DrawerOpen)" />
+                    <NavMenu Area="area" CurrentPath="@CurrentPath" DrawerIsOpen="@(_isMobile || DrawerOpen)" />
                     <UserMenu Area="area" DrawerIsOpen="@(_isMobile || DrawerOpen)" Name="@_displayName" Plan="@(_pricingLevel is PricingLevel level ? $"{level} plan" : string.Empty)"
                               OnLogOut="LogOut" />
                 </MudFocusTrap>

@@ -37,6 +37,7 @@ public class EditLabelPageTests
 
         page.WaitForAssertion(() => Assert.Equal(expected, page.Find(".mud-alert-message").TextContent.Trim()));
         Assert.Equal("Salary", appBar.Find("h1").TextContent);
+        Assert.Equal("Admin/Labels", appBar.Find("[data-testid='page-back']").GetAttribute("href"));
     }
 
     [Fact]

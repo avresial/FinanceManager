@@ -53,7 +53,8 @@ export function attach(root, page) {
             event.preventDefault();
             isKeyboard = false;
         }
-        if (event.key !== "Escape" || document.querySelector(".mud-dialog")) return;
+        // An open dialog or account menu closes first.
+        if (event.key !== "Escape" || document.querySelector(".mud-dialog, .fm-menu-drawer [aria-expanded=true]")) return;
         const from = [["[data-message]", "message"], ["[data-spot=password-form]", "password"], [".fm-users-search", "search"]]
             .find(([area]) => event.target.closest?.(area))?.[1];
         if (from === "search") event.preventDefault();

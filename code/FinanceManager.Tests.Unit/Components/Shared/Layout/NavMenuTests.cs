@@ -50,6 +50,21 @@ public class NavMenuTests
             cut.FindAll("a").Select(link => (link.TextContent.Trim(), link.GetAttribute("href") ?? "", link.GetAttribute("data-testid") ?? "")));
     }
 
+    [Theory]
+    [InlineData("Admin/AddLabel", "Labels")]
+    [InlineData("Admin/EditLabel/5", "Labels")]
+    [InlineData("Admin/AddBondDetails", "Bonds")]
+    [InlineData("Admin/AddAsset", "Assets")]
+    [InlineData("Admin/EditAsset/5?tab=1", "Assets")]
+    public async Task EditPages_MarkTheirList(string path, string expected)
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.Area, NavArea.Admin).Add(x => x.CurrentPath, path).Add(x => x.DrawerIsOpen, true));
+
+        Assert.Equal(expected, Assert.Single(cut.FindAll("a[aria-current]")).TextContent.Trim());
+    }
+
     [Fact]
     public async Task Groups_ShowTheirNames_AndDividersWhenCollapsed()
     {

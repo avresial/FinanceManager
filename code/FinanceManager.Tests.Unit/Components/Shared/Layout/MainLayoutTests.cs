@@ -141,6 +141,19 @@ public class MainLayoutTests
         Assert.False(IsOpen(cut));
     }
 
+    [Fact]
+    public async Task AdminLayout_PutsThePageInTheSameShell()
+    {
+        await using var context = CreateContext(Breakpoint.Lg, isAdmin: true);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("Admin/Users");
+
+        var cut = context.Render<LayoutView>(parameters => parameters.Add(x => x.Layout, typeof(AdminLayout)).AddChildContent("<p id=\"page\"></p>"));
+
+        Assert.Single(cut.FindComponents<MainLayout>());
+        Assert.Single(cut.FindAll("[data-testid='nav-admin-users']"));
+        Assert.Single(cut.FindAll(".fm-main #page"));
+    }
+
     private static MudDrawer Drawer(IRenderedComponent<MainLayout> cut) => cut.FindComponent<MudDrawer>().Instance;
 
     private static bool IsOpen(IRenderedComponent<MainLayout> cut) => Drawer(cut).GetState(x => x.Open);

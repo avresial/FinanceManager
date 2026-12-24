@@ -12,7 +12,7 @@ public sealed record NavArea(NavDestination Dashboard, IReadOnlyList<(string Tit
 {
     private static readonly NavDestination _adminDashboard = new("Dashboard", Icons.Material.Filled.Dashboard, "Admin/Dashboard", "nav-admin-dashboard");
     private static readonly NavDestination _adminUsers = new("Users", Icons.Material.Filled.People, "Admin/Users", "nav-admin-users");
-    private static readonly NavDestination _adminAssets = new("Assets", Icons.Material.Filled.Inventory, "Admin/Assets", "nav-admin-assets");
+    private static readonly NavDestination _adminAssets = new("Assets", Icons.Material.Filled.Inventory, "Admin/Assets", "nav-admin-assets", "Admin/AddAsset", "Admin/EditAsset");
     private static readonly NavDestination _adminLogs = new("Logs", Icons.Material.Filled.ReportProblem, "Admin/Logs", "nav-admin-logs");
 
     public static readonly NavArea App = new(NavDestinations.Dashboard,
@@ -28,8 +28,8 @@ public sealed record NavArea(NavDestination Dashboard, IReadOnlyList<(string Tit
             ("People", [_adminUsers, new("Gift codes", Icons.Material.Filled.CardGiftcard, "Admin/GiftCodes", "nav-admin-gift-codes")]),
             ("Catalog",
             [
-                new("Labels", Icons.Material.Filled.Label, "Admin/Labels", "nav-admin-labels"),
-                new("Bonds", Icons.Material.Filled.AccountBalance, "Admin/Bonds", "nav-admin-bonds"),
+                new("Labels", Icons.Material.Filled.Label, "Admin/Labels", "nav-admin-labels", "Admin/AddLabel", "Admin/EditLabel"),
+                new("Bonds", Icons.Material.Filled.AccountBalance, "Admin/Bonds", "nav-admin-bonds", "Admin/AddBondDetails"),
                 _adminAssets,
                 new("Prices", Icons.Material.Filled.PriceCheck, "Admin/Prices", "nav-admin-prices"),
             ]),
