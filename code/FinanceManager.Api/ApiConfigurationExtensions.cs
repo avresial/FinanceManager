@@ -38,7 +38,9 @@ public static class ApiConfigurationExtensions
             options.HeaderName = "X-CSRF-Token";
             options.Cookie.Name = "fm_antiforgery";
             options.Cookie.HttpOnly = true;
-            options.Cookie.SameSite = SameSiteMode.Strict;
+            // An OAuth client can open consent with a top-level GET. Reuse the SPA's
+            // antiforgery cookie on that navigation so its existing form tokens stay valid.
+            options.Cookie.SameSite = SameSiteMode.Lax;
             options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
         });
         services.AddOptions<AccountLockoutOptions>()

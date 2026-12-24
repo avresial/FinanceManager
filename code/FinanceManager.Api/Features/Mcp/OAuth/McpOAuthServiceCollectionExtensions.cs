@@ -1,6 +1,7 @@
 using FinanceManager.Infrastructure.Features.Mcp.OAuth;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using ModelContextProtocol.AspNetCore.Authentication;
 using OpenIddict.Abstractions;
@@ -51,8 +52,14 @@ public static class McpOAuthServiceCollectionExtensions
         });
 
         var mcpOAuth = configuration.GetSection(McpOAuthOptions.SectionName).Get<McpOAuthOptions>() ?? new();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<McpOAuthConsentStore>();
+
         if (mcpOAuth.Enabled)
         {
+            // The server's informational request dump can include custom form fields and their tokens.
+            services.AddLogging(logging => logging.AddFilter(
+                "OpenIddict.Server.OpenIddictServerDispatcher", LogLevel.Warning));
             var allowHttp = environment.IsDevelopment() || environment.IsEnvironment("Test");
             authentication
                 .AddPolicyScheme(McpOAuthAuthentication.SchemeName, "MCP OAuth", options =>
