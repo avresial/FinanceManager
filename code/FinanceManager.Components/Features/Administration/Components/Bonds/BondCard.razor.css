@@ -256,6 +256,12 @@ footer {
     color: #201601;
 }
 
+/* Saving takes a moment and should not flicker, but this state stays until the user has decided. */
+.fm-bond--uncertain ::deep :is(fieldset, footer) :is(button, input, select):disabled,
+.fm-bond--uncertain ::deep fieldset:disabled :is(button, input, select) {
+    opacity: .5;
+}
+
 .fm-bond ::deep .fm-bond-remove {
     margin-right: auto;
     color: var(--bad);

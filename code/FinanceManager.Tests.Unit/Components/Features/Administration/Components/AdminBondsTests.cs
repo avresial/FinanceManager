@@ -639,11 +639,11 @@ public sealed class AdminBondsTests : IAsyncDisposable
         var page = Render("?bond=2");
         if (!isDeletion) await EditRate(page, 22, "4");
         Stored(2).Name = "Larch 39";
-        _api.Refusal = (HttpStatusCode.Conflict, "This bond was changed in the meantime.");
+        _api.Refusal = (HttpStatusCode.Conflict, "Another change was made at the same moment. Check the bond and try again.");
         if (isDeletion) await Delete(page, "Delete");
         else await Enter(Percent(page));
 
-        page.WaitForAssertion(() => Assert.EndsWith("This bond was changed in the meantime.", Message(page)));
+        page.WaitForAssertion(() => Assert.EndsWith("Another change was made at the same moment. Check the bond and try again.", Message(page)));
         Assert.Equal("Larch 39", Title(page));
         Assert.Contains("Larch 39", Names(page));
         if (!isDeletion) Assert.Equal("4", Percent(page).GetAttribute("value"));

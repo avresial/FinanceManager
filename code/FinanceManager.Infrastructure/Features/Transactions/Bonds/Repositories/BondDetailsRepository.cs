@@ -23,10 +23,11 @@ internal class BondDetailsRepository(AppDbContext context) : IBondDetailsReposit
             return result;
         }
         // Outside the transaction, so it is rolled back by now.
+        // PostgreSQL can also refuse one of two changes to different bonds, so this does not claim that this one has changed.
         catch (Exception exception) when (exception.IsWriteConflict())
         {
             context.ChangeTracker.Clear();
-            throw new BondChangeRefusedException("This bond was changed in the meantime.", exception);
+            throw new BondChangeRefusedException("Another change was made at the same moment. Check the bond and try again.", exception);
         }
     }
 

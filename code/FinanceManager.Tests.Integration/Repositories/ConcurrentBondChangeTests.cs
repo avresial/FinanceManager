@@ -71,7 +71,7 @@ public sealed class ConcurrentBondChangeTests
         IActionResult[] results = [await change(CreateController(context), bond), await other!];
 
         var refused = Assert.Single(results.OfType<ConflictObjectResult>());
-        Assert.Equal("This bond was changed in the meantime.", refused.Value);
+        Assert.Equal("Another change was made at the same moment. Check the bond and try again.", refused.Value);
         if (isPostgres) Assert.Same(results[0], refused);
 
         await using AppDbContext reading = new(_options);

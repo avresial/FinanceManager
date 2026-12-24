@@ -4,7 +4,7 @@
 
 @* Here and not on the page, because only the card is drawn again while somebody types. *@
 <NavigationLock ConfirmExternalNavigation="IsDirty || IsBusy" />
-<div class="fm-bond" @onkeydown="OnKeyDownAsync">
+<div class="fm-bond @(IsUncertain ? "fm-bond--uncertain" : null)" @onkeydown="OnKeyDownAsync">
     <div class="fm-bond-scroll" data-scroll>
         <header>
             <h2 tabindex="-1" data-spot="title">@(_bond?.Name ?? "Add bond")</h2>
@@ -58,7 +58,7 @@
         {
             <fieldset disabled="@IsLocked">
                 <div class="fm-bond-heading"><h3>Annual rates</h3></div>
-                <div class="fm-bond-rate fm-bond-rate--removable fm-bond-rate-head" aria-hidden="true"><span>Last day</span><span>Annual %</span></div>
+                <div class="fm-bond-rate @(_draft.Rates.Count > 1 ? "fm-bond-rate--removable" : null) fm-bond-rate-head" aria-hidden="true"><span>Last day</span><span>Annual %</span></div>
                 @foreach (var (index, rate) in _draft.Rates.Index())
                 {
                     <BondRateFields @key="rate.Key" Rate="rate" Place="index + 1" LastDayError="@Error(rate.LastDaySpot)" PercentError="@Error(rate.PercentSpot)"
