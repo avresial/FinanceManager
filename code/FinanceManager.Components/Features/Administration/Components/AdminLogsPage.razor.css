@@ -1,0 +1,247 @@
+.fm-logs {
+    --log-list-width: 540px;
+    --log-appbar: calc(var(--mud-appbar-height, 64px) + var(--fm-safe-top, 0px));
+    --log-amber: #8a5a00;
+    --log-dim: var(--mud-palette-text-secondary);
+    --log-line: var(--mud-palette-divider);
+    --log-fill: color-mix(in srgb, var(--mud-palette-text-primary) 5%, transparent);
+    --log-panel: color-mix(in srgb, var(--mud-palette-text-primary) 5%, var(--mud-palette-background));
+    color: #333;
+    font-size: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+    .fm-logs {
+        --log-panel: #2e2e2e;
+        --log-amber: #ffb938;
+        color: #e2e2e2;
+    }
+}
+
+.fm-logs-list {
+    max-width: var(--log-list-width);
+}
+
+.fm-logs-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+}
+
+.fm-logs-pages {
+    padding-left: 10px;
+}
+
+.fm-logs-pages small,
+.fm-logs-row time,
+.fm-logs-head,
+.fm-logs-scope,
+.fm-logs-state {
+    color: var(--log-dim);
+}
+
+.fm-logs-spacer {
+    flex: 1;
+}
+
+.fm-logs-new {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    margin-left: 6px;
+}
+
+.fm-logs :where(button) {
+    font: inherit;
+    border: 0;
+    background: none;
+    color: inherit;
+}
+
+.fm-logs button:disabled,
+.fm-logs-filter[aria-disabled=true] {
+    opacity: .5;
+}
+
+.fm-logs-filter,
+.fm-logs-new button {
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+}
+
+.fm-logs .fm-logs-filter[aria-pressed=true],
+.fm-logs .fm-logs-new button {
+    color: var(--log-amber);
+}
+
+.fm-logs .fm-logs-filter[aria-pressed=true],
+.fm-logs .fm-logs-row[aria-pressed=true] {
+    background: var(--log-fill);
+}
+
+.fm-logs .fm-logs-row[aria-pressed=true] {
+    box-shadow: inset 3px 0 var(--log-amber);
+}
+
+.fm-logs-row {
+    display: grid;
+    grid-template-columns: 44px 58px minmax(0, 1fr) 92px;
+    align-items: center;
+    gap: 12px;
+    min-height: 46px;
+    width: 100%;
+    padding: 0 10px;
+    text-align: left;
+}
+
+.fm-logs .fm-logs-row {
+    border-bottom: 1px solid var(--log-line);
+}
+
+.fm-logs-row > :first-child,
+.fm-logs-row > :last-child {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.fm-logs-row b {
+    font-size: 19px;
+    font-weight: 550;
+}
+
+.fm-logs-row time,
+.fm-logs-message {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fm-logs-head {
+    min-height: 34px;
+    font-size: 13px;
+}
+
+.fm-logs-level {
+    color: var(--mud-palette-error);
+    font-size: 13px;
+}
+
+.fm-logs-level[data-level=Warning] {
+    color: var(--log-amber);
+}
+
+.fm-logs-scope,
+.fm-logs-state {
+    margin: 10px;
+    font-size: 13px;
+}
+
+.fm-logs ::deep :focus-visible,
+.fm-logs :focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}
+
+.fm-logs ::deep [data-log-heading]:focus {
+    outline: none;
+}
+
+@media (hover: hover) {
+    .fm-logs .fm-logs-row:hover,
+    .fm-logs .fm-logs-filter:hover,
+    .fm-logs .fm-logs-new button:hover {
+        background: var(--log-fill);
+    }
+}
+
+/* The panel is outside the list's layout at every width. */
+.fm-logs-panel {
+    position: fixed;
+    z-index: 4;
+    top: calc(var(--log-appbar) + 12px);
+    width: 440px;
+    max-height: calc(100dvh - var(--log-appbar) - 24px);
+    margin-left: calc(var(--log-list-width) + 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    border-radius: 16px;
+    background: var(--log-panel);
+    box-shadow: 0 0 0 1px var(--log-line), 0 6px 28px rgba(0, 0, 0, .23);
+    transform: translateX(calc(100% + 40px));
+    opacity: 0;
+    visibility: hidden;
+}
+
+.fm-logs-panel[data-open=true] {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+}
+
+@media (max-width: 1279.98px) {
+    .fm-logs-panel {
+        z-index: calc(var(--mud-zindex-appbar) + 1);
+        inset: 0;
+        margin: 0;
+        width: auto;
+        max-height: none;
+        padding: var(--fm-safe-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        border-radius: 0;
+        background: var(--mud-palette-background);
+        box-shadow: none;
+        opacity: 1;
+        transform: translateY(100%);
+    }
+}
+
+@media (max-width: 600px) {
+    .fm-logs-row {
+        grid-template-columns: 36px 52px minmax(0, 1fr) 70px;
+        gap: 8px;
+        min-height: 54px;
+        padding: 0 4px;
+        font-size: 13px;
+    }
+
+    .fm-logs-head {
+        min-height: 34px;
+    }
+
+    .fm-logs-row time {
+        font-size: 12px;
+    }
+
+    .fm-logs-message {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-logs-panel {
+        transition: transform 320ms cubic-bezier(.4, 0, .1, 1), opacity 320ms, visibility 320ms;
+    }
+
+    .fm-logs-panel[data-open=true] {
+        transition: transform var(--fm-motion-sheet-in, 240ms) cubic-bezier(.4, 0, .1, 1), opacity 240ms, visibility 0s;
+    }
+}
+
+.fm-logs-panel[data-instant] {
+    transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fm-logs ::deep *,
+    .fm-logs ::deep *::before,
+    .fm-logs ::deep *::after {
+        transition: none;
+        animation: none;
+    }
+}

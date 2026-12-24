@@ -1,27 +1,36 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
-using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Domain.Administration.Logging;
-using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.JSInterop;
 using MudBlazor;
+using System.Globalization;
 using System.Text.Json;
 
 namespace FinanceManager.Components.Features.Administration.Components;
 
 public partial class AdminLogsPage : ComponentBase, IAsyncDisposable
 {
-    private List<LogEntryDto> _page = [];
+    private const int _take = 200;
+    private IReadOnlyList<LogEntryDto> _page = [];
+    private IReadOnlyList<IReadOnlyList<LogEntryDto>> _groups = [];
+    private IReadOnlyList<LogEntryDto>? _selected;
+    private IReadOnlyList<LogEntryDto>? _shown;
+    private int _occurrenceIndex;
     private int _totalCount;
     private int _skip;
-    private const int _take = 25;
     private string _levelFilter = "all";
-    private bool _loading;
+    private bool _loading = true;
     private string? _loadError;
     private HubConnection? _hubConnection;
-    private readonly HashSet<int> _expanded = [];
+    private readonly Dictionary<int, LogSeverity> _pending = [];
+    private ElementReference _root;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _keyboard;
+    private DotNetObjectReference<AdminLogsPage>? _self;
+    private bool _disposed;
+    private bool _offerRefresh;
     private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true
@@ -33,32 +42,75 @@ public partial class AdminLogsPage : ComponentBase, IAsyncDisposable
     [Inject] public required IJSRuntime JSRuntime { get; set; }
     [Inject] public required ISnackbar Snackbar { get; set; }
 
-    private int CurrentPage => _totalCount == 0 ? 1 : (_skip / _take) + 1;
-    private int TotalPages => _totalCount == 0 ? 1 : (int)Math.Ceiling(_totalCount / (double)_take);
-    private int FromDisplay() => _totalCount == 0 ? 0 : _skip + 1;
-    private int ToDisplay() => Math.Min(_skip + _take, _totalCount);
+    private int CurrentPage => (_skip / _take) + 1;
     private bool CanExport => _loadError is null && !_loading && _page.Count > 0;
+    private int PendingCount => _pending.Values.Count(MatchesFilter);
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadPage();
         await ConnectHub();
+        if (!_disposed)
+            await LoadPageAsync();
     }
 
-    private async Task LoadPage()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        var module = await JSRuntime.InvokeAsync<IJSObjectReference>("import",
+            "./_content/FinanceManager.Components/Features/Administration/Components/AdminLogsPage.razor.js");
+        if (_disposed)
+        {
+            await module.DisposeAsync();
+            return;
+        }
+
+        var self = DotNetObjectReference.Create(this);
+        var keyboard = await module.InvokeAsync<IJSObjectReference>("attach", _root, self);
+        if (_disposed)
+        {
+            await keyboard.InvokeVoidAsync("dispose");
+            await keyboard.DisposeAsync();
+            await module.DisposeAsync();
+            self.Dispose();
+            return;
+        }
+
+        _module = module;
+        _keyboard = keyboard;
+        _self = self;
+    }
+
+    private async Task LoadPageAsync()
     {
         _loading = true;
+        _loadError = null;
+        Close();
+        // These events were persisted before the request. Batches that arrive while it is in flight
+        // stay queued unless the corresponding events are present in the returned page.
+        var acknowledged = _skip == 0
+            ? _pending.Where(item => MatchesFilter(item.Value)).Select(item => item.Key).ToArray()
+            : [];
+
         try
         {
-            var levelParam = _levelFilter == "all" ? null : _levelFilter;
-            var result = await AdminLogsHttpClient.GetPaged(_skip, _take, levelParam);
-            _page = result.Items.ToList();
+            var result = await AdminLogsHttpClient.GetPaged(_skip, _take, _levelFilter == "all" ? null : _levelFilter);
+            _page = result.Items;
+            _groups = AdminLogGroups.Create(_page);
             _totalCount = result.TotalCount;
-            _loadError = null;
+
+            foreach (var id in acknowledged)
+                _pending.Remove(id);
+            if (_skip == 0)
+            {
+                foreach (var entry in _page)
+                    _pending.Remove(entry.Id);
+            }
         }
-        catch (Exception ex)
+        catch
         {
-            _loadError = $"Failed to load logs: {ex.Message}";
+            _loadError = "Failed to load logs.";
         }
         finally
         {
@@ -66,35 +118,60 @@ public partial class AdminLogsPage : ComponentBase, IAsyncDisposable
         }
     }
 
-    private async Task OnLevelChanged(string? value)
+    private Task ChangeLevelAsync(string level)
     {
-        _levelFilter = string.IsNullOrEmpty(value) ? "all" : value;
-        _skip = 0;
-        _expanded.Clear();
-        await LoadPage();
+        if (_loading)
+            return Task.CompletedTask;
+
+        _levelFilter = level;
+        return ShowNewAsync();
     }
 
-    private async Task PrevPage()
+    private Task ShowNewAsync() => GoToPageAsync(0);
+    private Task PreviousPageAsync() => GoToPageAsync(Math.Max(0, _skip - _take));
+    private Task NextPageAsync() => GoToPageAsync(_skip + _take);
+
+    private void Step(int offset)
     {
-        _skip = Math.Max(0, _skip - _take);
-        _expanded.Clear();
-        await LoadPage();
+        if (_selected is not null)
+            _occurrenceIndex = Math.Clamp(_occurrenceIndex + offset, 0, _selected.Count - 1);
     }
 
-    private async Task NextPage()
+    private Task GoToPageAsync(int skip)
     {
-        if (_skip + _take >= _totalCount) return;
-        _skip += _take;
-        _expanded.Clear();
-        await LoadPage();
+        if (_loading)
+            return Task.CompletedTask;
+
+        _skip = skip;
+        return LoadPageAsync();
     }
 
-    private bool IsExpanded(int id) => _expanded.Contains(id);
-
-    private void ToggleExpand(int id)
+    private bool MatchesFilter(LogSeverity level) => _levelFilter switch
     {
-        if (!_expanded.Add(id))
-            _expanded.Remove(id);
+        "warning" => level == LogSeverity.Warning,
+        "error" => level is LogSeverity.Error or LogSeverity.Critical,
+        _ => level is LogSeverity.Warning or LogSeverity.Error or LogSeverity.Critical
+    };
+
+    private void Open(IReadOnlyList<LogEntryDto> group)
+    {
+        _selected = _shown = group;
+        _occurrenceIndex = 0;
+    }
+
+    private void Close() => _selected = null;
+
+    [JSInvokable]
+    public Task CloseFromKeyboardAsync()
+    {
+        Close();
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private static string FormatTimestamp(DateTime utc)
+    {
+        var local = utc.ToLocalTime();
+        return local.ToString(local.Date == DateTime.Today ? "HH:mm:ss" : "d MMM HH:mm", CultureInfo.InvariantCulture);
     }
 
     private async Task CopyDetailsAsync(LogEntryDto entry)
@@ -156,43 +233,59 @@ public partial class AdminLogsPage : ComponentBase, IAsyncDisposable
                 .WithAutomaticReconnect()
                 .Build();
 
-            _hubConnection.On<LogEntryDto[]>("LogsAppended", batch =>
+            _hubConnection.On<LogEntryDto[]>("LogsAppended", batch => InvokeAsync(() =>
             {
-                // Only refresh when viewing the first page so live updates don't
-                // shift the user's scroll position while they're paging history.
-                if (_skip == 0)
-                    _ = InvokeAsync(LoadPage);
-            });
+                if (_disposed)
+                    return;
 
+                foreach (var entry in batch)
+                {
+                    if (_skip != 0 || !_page.Any(loaded => loaded.Id == entry.Id))
+                        _pending[entry.Id] = entry.Level;
+                }
+
+                StateHasChanged();
+            }));
+
+            _hubConnection.Reconnecting += _ => OfferRefreshAsync();
             _hubConnection.Reconnected += async _ =>
             {
+                await OfferRefreshAsync();
                 if (_hubConnection is not null)
                     await _hubConnection.InvokeAsync("Subscribe");
             };
 
-            await _hubConnection.StartAsync();
-            await _hubConnection.InvokeAsync("Subscribe");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await _hubConnection.StartAsync(timeout.Token);
+            await _hubConnection.InvokeAsync("Subscribe", timeout.Token);
         }
         catch
         {
-            // Live updates are optional — page still works without them.
+            await OfferRefreshAsync();
         }
     }
 
-    private static Color LevelColor(LogSeverity level) => level switch
+    private Task OfferRefreshAsync() => InvokeAsync(() =>
     {
-        LogSeverity.Critical => Color.Error,
-        LogSeverity.Error => Color.Error,
-        LogSeverity.Warning => Color.Warning,
-        _ => Color.Default,
-    };
+        if (_disposed)
+            return;
+
+        _offerRefresh = true;
+        StateHasChanged();
+    });
 
     public async ValueTask DisposeAsync()
     {
-        if (_hubConnection is not null)
+        _disposed = true;
+        if (_keyboard is not null)
         {
-            await _hubConnection.DisposeAsync();
-            _hubConnection = null;
+            await _keyboard.InvokeVoidAsync("dispose");
+            await _keyboard.DisposeAsync();
         }
+        _self?.Dispose();
+        if (_module is not null)
+            await _module.DisposeAsync();
+        if (_hubConnection is not null)
+            await _hubConnection.DisposeAsync();
     }
 }

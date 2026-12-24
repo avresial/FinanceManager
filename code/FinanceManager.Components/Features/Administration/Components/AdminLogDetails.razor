@@ -1,0 +1,62 @@
+@using System.Globalization
+@using FinanceManager.Domain.Administration.Logging
+
+@* One log entry: its severity and message, when and where it happened, and its stack trace. The page owns the panel around it. *@
+<div class="fm-log-detail">
+    <button type="button" class="fm-log-back" @onclick="OnClose"><MudIcon Icon="@Icons.Material.Filled.ArrowBack" />Back to logs</button>
+
+    <header class="fm-log-head">
+        <h2 tabindex="-1" data-log-heading class="fm-log-title">
+            <span class="fm-log-sev @SeverityClass">@Entry.Level.ToString()</span>
+        </h2>
+        <button type="button" class="fm-log-icon" aria-label="Copy log details" title="Copy log details" @onclick="OnCopy">
+            <MudIcon Icon="@Icons.Material.Filled.ContentCopy" />
+        </button>
+        <button type="button" class="fm-log-icon fm-log-close" aria-label="Close" title="Close" @onclick="OnClose">
+            <MudIcon Icon="@Icons.Material.Filled.Close" />
+        </button>
+    </header>
+
+    <p class="fm-log-message">@Entry.Message</p>
+    <p class="fm-log-meta"><time datetime="@Entry.TimestampUtc.ToString("O", CultureInfo.InvariantCulture)">@LocalTime</time></p>
+    <p class="fm-log-category">@Entry.Category</p>
+
+    <div class="fm-log-step">
+        <span>@(OccurrenceIndex + 1) of @OccurrenceCount</span>
+        <span class="fm-log-spacer"></span>
+        <button type="button" class="fm-log-icon" aria-label="Newer event" title="Newer event" aria-disabled="@(OccurrenceIndex <= 0 ? "true" : "false")" @onclick="OnNewer">
+            <MudIcon Icon="@Icons.Material.Filled.ChevronLeft" />
+        </button>
+        <button type="button" class="fm-log-icon" aria-label="Older event" title="Older event" aria-disabled="@(OccurrenceIndex >= OccurrenceCount - 1 ? "true" : "false")" @onclick="OnOlder">
+            <MudIcon Icon="@Icons.Material.Filled.ChevronRight" />
+        </button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Entry.Exception))
+    {
+        <pre class="fm-log-trace" tabindex="0" aria-label="Stack trace">@Entry.Exception</pre>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public LogEntryDto Entry { get; set; } = default!;
+    /// <summary>Zero-based position of this entry among the events it repeats; zero is the newest.</summary>
+    [Parameter, EditorRequired] public int OccurrenceIndex { get; set; }
+    [Parameter, EditorRequired] public int OccurrenceCount { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnCopy { get; set; }
+    /// <summary>Moves to the newer event, which has the lower index.</summary>
+    [Parameter] public EventCallback OnNewer { get; set; }
+    /// <summary>Moves to the older event, which has the higher index.</summary>
+    [Parameter] public EventCallback OnOlder { get; set; }
+
+    // Critical is shown as an error, like the logs card does.
+    private string? SeverityClass => Entry.Level switch
+    {
+        LogSeverity.Critical or LogSeverity.Error => "fm-log-sev--error",
+        LogSeverity.Warning => "fm-log-sev--warning",
+        _ => null,
+    };
+
+    private string LocalTime => Entry.TimestampUtc.ToLocalTime().ToString("d MMM HH:mm:ss", CultureInfo.InvariantCulture);
+}
