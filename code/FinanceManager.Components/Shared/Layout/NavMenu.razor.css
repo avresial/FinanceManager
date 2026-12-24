@@ -30,6 +30,7 @@
 
 .fm-nav ::deep .mud-navmenu .mud-nav-link[aria-current]:not(.mud-nav-link-disabled) {
     background-color: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
+    font-weight: 500;
 }
 
 .fm-nav ::deep .mud-nav-link[aria-current]:not(.mud-nav-link-disabled) .mud-nav-link-icon {

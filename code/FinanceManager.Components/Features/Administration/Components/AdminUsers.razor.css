@@ -79,7 +79,8 @@
     z-index: 4;
     top: calc(var(--fm-appbar-space) + 12px);
     display: flex;
-    width: 440px;
+    /* Narrower beside a menu that is wider for large text, so its right edge stays in the window. */
+    width: min(440px, 100vw - var(--mud-drawer-width-left) - var(--list-width) - 72px);
     max-height: calc(100dvh - var(--fm-appbar-space) - 24px);
     margin-left: calc(var(--list-width) + 16px);
     border-radius: 16px;

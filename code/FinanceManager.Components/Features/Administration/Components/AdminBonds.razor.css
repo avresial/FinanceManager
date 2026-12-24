@@ -2,7 +2,8 @@
    its own, and the card is fixed beside it. */
 .fm-bonds {
     --list-width: 540px;
-    --card-width: 440px;
+    /* Narrower beside a menu that is wider for large text, so its right edge stays in the window. */
+    --card-width: min(440px, 100vw - var(--mud-drawer-width-left) - var(--list-width) - 72px);
     --strong: #333;
     --dim: #666;
     --ink: #875700;
