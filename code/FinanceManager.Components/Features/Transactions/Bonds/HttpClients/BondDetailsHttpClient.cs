@@ -1,7 +1,10 @@
+using FinanceManager.Components.Features.Transactions.Bonds.Models;
 using FinanceManager.Domain.Transactions.Bonds.Commands;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using Microsoft.Extensions.Logging;
+using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 
@@ -22,67 +25,42 @@ public class BondDetailsHttpClient(HttpClient httpClient, ILogger<BondDetailsHtt
         return result ?? [];
     }
 
-    public async Task<BondDetails?> Add(BondDetails bond, CancellationToken cancellationToken = default)
-    {
-        var response = await httpClient.PostAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails", bond, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<BondDetails>(cancellationToken: cancellationToken);
-    }
+    public Task<BondSaveResult> Add(BondDetails bond, CancellationToken cancellationToken = default) =>
+        Save(() => httpClient.PostAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails", bond, cancellationToken), cancellationToken);
 
-    public async Task<bool> Update(UpdateBondDetails updateBondDetails, CancellationToken cancellationToken = default)
+    public Task<BondSaveResult> Update(UpdateBondDetails updateBondDetails, CancellationToken cancellationToken = default) =>
+        Save(() => httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails", updateBondDetails, cancellationToken), cancellationToken);
+
+    public Task<BondSaveResult> Delete(int id, CancellationToken cancellationToken = default) =>
+        Save(() => httpClient.DeleteAsync($"{httpClient.BaseAddress}api/BondDetails/{id}", cancellationToken), cancellationToken);
+
+    public Task<BondSaveResult> AddCalculationMethod(int bondDetailsId, BondCalculationMethod calculationMethod, CancellationToken cancellationToken = default) =>
+        Save(() => httpClient.PostAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails/{bondDetailsId}/calculation-methods", calculationMethod, cancellationToken), cancellationToken);
+
+    public Task<BondSaveResult> UpdateCalculationMethod(int bondDetailsId, int calculationMethodId, BondCalculationMethod calculationMethod, CancellationToken cancellationToken = default) =>
+        Save(() => httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails/{bondDetailsId}/calculation-methods/{calculationMethodId}", calculationMethod, cancellationToken), cancellationToken);
+
+    public Task<BondSaveResult> RemoveCalculationMethod(int bondDetailsId, int calculationMethodId, CancellationToken cancellationToken = default) =>
+        Save(() => httpClient.DeleteAsync($"{httpClient.BaseAddress}api/BondDetails/{bondDetailsId}/calculation-methods/{calculationMethodId}", cancellationToken), cancellationToken);
+
+    private async Task<BondSaveResult> Save(Func<Task<HttpResponseMessage>> send, CancellationToken cancellationToken)
     {
         try
         {
-            var response = await httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails", updateBondDetails, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            return true;
-        }
-        catch (Exception ex)
-        {
-            logger?.LogError(ex, "Error updating bond details: {Message}", ex.Message);
-            return false;
-        }
-    }
+            using var response = await send();
+            if (response.StatusCode == HttpStatusCode.NoContent) return new(BondSaveOutcome.Saved);
+            if (response.IsSuccessStatusCode)
+                return new(BondSaveOutcome.Saved, await response.Content.ReadFromJsonAsync<BondDetails>(cancellationToken));
 
-    public async Task<bool> Delete(int id, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var response = await httpClient.DeleteAsync($"{httpClient.BaseAddress}api/BondDetails/{id}", cancellationToken);
-            response.EnsureSuccessStatusCode();
-            return true;
+            // Only a conflict carries a sentence for the user; other failures describe the request.
+            var reason = response.StatusCode == HttpStatusCode.Conflict ? (await response.Content.ReadAsStringAsync(cancellationToken)).Trim() : null;
+            return new(BondSaveResult.From(response.StatusCode), Reason: string.IsNullOrEmpty(reason) ? null : reason);
         }
-        catch
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
         {
-            return false;
-        }
-    }
-
-    public async Task<bool> AddCalculationMethod(int bondDetailsId, BondCalculationMethod calculationMethod, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var response = await httpClient.PostAsJsonAsync($"{httpClient.BaseAddress}api/BondDetails/{bondDetailsId}/calculation-methods", calculationMethod, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    public async Task<bool> RemoveCalculationMethod(int bondDetailsId, int calculationMethodId, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var response = await httpClient.DeleteAsync($"{httpClient.BaseAddress}api/BondDetails/{bondDetailsId}/calculation-methods/{calculationMethodId}", cancellationToken);
-            response.EnsureSuccessStatusCode();
-            return true;
-        }
-        catch
-        {
-            return false;
+            // The request can have arrived although the answer did not, or could not be read.
+            logger?.LogError(ex, "A change to a bond was not confirmed");
+            return new(BondSaveOutcome.Unconfirmed);
         }
     }
 }

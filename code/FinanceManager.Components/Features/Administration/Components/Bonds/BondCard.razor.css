@@ -1,0 +1,339 @@
+.fm-bond {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.fm-bond-scroll {
+    flex: 0 1 auto;
+    min-height: 0;
+    padding: 0 22px 14px;
+    overflow: auto;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+/* Room for the button that closes the card. */
+header {
+    padding: 20px 50px 12px 0;
+    overflow-wrap: anywhere;
+}
+
+h2 {
+    font-size: 21px;
+    font-weight: 400;
+    line-height: 1.2;
+}
+
+header p {
+    margin-top: 3px;
+    color: var(--dim);
+    font-size: 13px;
+}
+
+h3 {
+    font-size: 16px;
+    font-weight: 500;
+}
+
+.fm-bond ::deep button {
+    min-height: 42px;
+    padding: 0 12px;
+    border-radius: 7px;
+    font-weight: 500;
+}
+
+.fm-bond ::deep button:disabled {
+    color: inherit;
+    cursor: default;
+}
+
+.fm-bond ::deep :is(input, select) {
+    width: 100%;
+    min-width: 0;
+    height: 42px;
+    padding: 0 9px;
+    border: 1px solid var(--field-line);
+    border-radius: 7px;
+    background: var(--soft);
+    font-size: 16px;
+}
+
+.fm-bond ::deep option {
+    background: var(--raised);
+    color: var(--strong);
+}
+
+.fm-bond ::deep [aria-invalid=true] {
+    border-color: var(--bad);
+}
+
+.fm-bond ::deep .fm-bond-error,
+.fm-bond ::deep .fm-bond-low {
+    display: block;
+    margin-top: 4px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.fm-bond ::deep .fm-bond-error {
+    color: var(--bad);
+}
+
+.fm-bond ::deep .fm-bond-low {
+    color: var(--dim);
+}
+
+.fm-bond-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 12px 0;
+}
+
+.fm-bond ::deep .fm-bond-field {
+    min-width: 0;
+    color: var(--dim);
+    font-size: 13px;
+}
+
+.fm-bond ::deep .fm-bond-field :is(input, select) {
+    display: block;
+    margin-top: 5px;
+    color: var(--strong);
+}
+
+.fm-bond-fact,
+.fm-bond ::deep .fm-bond-period {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+}
+
+.fm-bond-fact {
+    padding: 11px 0;
+}
+
+.fm-bond-fact span {
+    color: var(--dim);
+    white-space: nowrap;
+}
+
+.fm-bond-fact b {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+    text-align: right;
+}
+
+.fm-bond ::deep .fm-bond-edit {
+    display: block;
+    margin-left: auto;
+    padding: 0 2px;
+    color: var(--dim);
+    font-weight: 400;
+}
+
+.fm-bond-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    margin-top: 10px;
+}
+
+.fm-bond-heading button,
+.fm-bond ::deep .fm-bond-more {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 4px;
+    color: var(--ink);
+}
+
+.fm-bond-heading ::deep .mud-icon-root,
+.fm-bond ::deep .fm-bond-more .mud-icon-root {
+    font-size: 18px;
+}
+
+.fm-bond ::deep .fm-bond-period {
+    width: 100%;
+    min-height: 43px;
+    padding: 0;
+    border-radius: 0;
+    font-weight: 400;
+}
+
+.fm-bond ::deep .fm-bond-period:focus-visible {
+    outline-offset: -2px;
+}
+
+.fm-bond ::deep .fm-bond-period b {
+    flex: none;
+    font-weight: 600;
+}
+
+.fm-bond-today,
+.fm-bond-unused {
+    margin-left: 6px;
+    color: var(--ink);
+    font-size: 12px;
+}
+
+.fm-bond-unused {
+    color: var(--dim);
+}
+
+.fm-bond ::deep .fm-bond-rate {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    align-items: start;
+    gap: 8px;
+    margin: 7px 0;
+}
+
+.fm-bond ::deep .fm-bond-rate--removable {
+    grid-template-columns: 1.26fr 1fr 36px;
+}
+
+.fm-bond ::deep .fm-bond-rate > div {
+    min-width: 0;
+}
+
+.fm-bond ::deep .fm-bond-rate > button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    color: var(--dim);
+}
+
+.fm-bond ::deep .fm-bond-rate-head {
+    margin-bottom: 0;
+    color: var(--dim);
+    font-size: 13px;
+}
+
+.fm-bond ::deep .fm-bond-editor {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.fm-bond-note {
+    margin: 10px 0 !important;
+    color: var(--dim);
+    font-size: 13px;
+}
+
+.fm-bond-actions,
+footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.fm-bond ::deep .fm-bond-save {
+    padding: 0 18px;
+    border-radius: 9px;
+    background: var(--mud-palette-primary);
+    color: #201601;
+    font-weight: 600;
+}
+
+.fm-bond ::deep .fm-bond-save:disabled {
+    color: #201601;
+}
+
+.fm-bond ::deep .fm-bond-remove {
+    margin-right: auto;
+    color: var(--bad);
+}
+
+.fm-bond ::deep .fm-bond-delete {
+    display: block;
+    width: 100%;
+    min-height: 46px;
+    margin-top: 16px;
+    padding: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    color: var(--bad);
+}
+
+footer {
+    flex: none;
+    gap: 6px;
+    padding: 10px 18px;
+    border-top: 1px solid var(--line);
+}
+
+.fm-bond-message {
+    flex: none;
+    overflow-wrap: anywhere;
+}
+
+.fm-bond-message--shown {
+    padding: 12px 20px;
+    border-top: 1px solid var(--line);
+    background: var(--soft);
+}
+
+.fm-bond .fm-bond-message .fm-bond-error {
+    display: inline;
+    font-size: inherit;
+}
+
+.fm-bond .fm-bond-message button {
+    min-height: 0;
+    margin: -10px 0 -10px 5px;
+    padding: 10px 6px;
+    color: var(--ink);
+}
+
+@media (hover: hover) {
+    .fm-bond ::deep button:hover:enabled:not(.fm-bond-save) {
+        background-color: var(--soft);
+    }
+
+    .fm-bond ::deep .fm-bond-save:hover:enabled {
+        background: color-mix(in srgb, var(--mud-palette-primary) 85%, #fff);
+    }
+}
+
+@media (max-width: 1279.98px) {
+    .fm-bond {
+        width: 100%;
+        max-width: 680px;
+        margin: 0 auto;
+    }
+
+    .fm-bond-scroll {
+        padding-inline: 17px;
+    }
+
+    header {
+        padding: 6px 0 12px;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-bond ::deep button {
+        transition: background-color var(--fm-motion-appear) var(--fm-ease);
+    }
+
+    .fm-bond-message--shown {
+        animation: fm-appear var(--fm-motion-appear) var(--fm-ease);
+    }
+}

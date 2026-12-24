@@ -17,6 +17,9 @@ internal class BondDetailsRepository(AppDbContext context) : IBondDetailsReposit
         return bond.Id;
     }
 
+    public Task<bool> HasTransactionsAsync(int id, CancellationToken cancellationToken = default)
+        => context.BondEntries.AnyAsync(entry => entry.BondDetailsId == id, cancellationToken);
+
     public async Task<bool> DeleteAsync(int id, CancellationToken cancellationToken = default)
     {
         var existing = await context.Bonds.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -27,10 +30,10 @@ internal class BondDetailsRepository(AppDbContext context) : IBondDetailsReposit
     }
 
     public IAsyncEnumerable<BondDetails> GetAllAsync(CancellationToken cancellationToken = default)
-        => context.Bonds.Include(b => b.CalculationMethods).AsAsyncEnumerable();
+        => context.Bonds.Include(b => b.CalculationMethods).Include(b => b.Currency).AsAsyncEnumerable();
 
     public async Task<BondDetails?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-        => await context.Bonds.Include(b => b.CalculationMethods).FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        => await context.Bonds.Include(b => b.CalculationMethods).Include(b => b.Currency).FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
 
     public async Task<IReadOnlyList<BondDetails>> GetByIdsAsync(
         IReadOnlyCollection<int> ids,
@@ -61,7 +64,7 @@ internal class BondDetailsRepository(AppDbContext context) : IBondDetailsReposit
     }
 
     public async Task<IReadOnlyList<BondDetails>> GetByIssuerAsync(string issuer, CancellationToken cancellationToken = default)
-        => await context.Bonds.Include(b => b.CalculationMethods).Where(x => x.Issuer == issuer).ToListAsync(cancellationToken);
+        => await context.Bonds.Include(b => b.CalculationMethods).Include(b => b.Currency).Where(x => x.Issuer == issuer).ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<string>> GetIssuersAsync(CancellationToken cancellationToken = default)
         => await context.Bonds.AsNoTracking()

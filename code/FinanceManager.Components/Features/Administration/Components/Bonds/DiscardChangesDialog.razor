@@ -1,0 +1,12 @@
+<MudDialog>
+    <TitleContent>Discard changes?</TitleContent>
+    <DialogContent>What you typed is not saved.</DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog?.Cancel()">Keep editing</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" OnClick="() => Dialog?.Close()">Discard</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? Dialog { get; set; }
+}

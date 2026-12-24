@@ -136,7 +136,8 @@ flowchart TB
 | Situation | Behaviour |
 | --- | --- |
 | Net cash in one currency below zero | Counted as a liability in that currency; nets against same-currency cash only |
-| Bond definition deleted from the catalog | An entry whose definition is unchanged on edit stays valid |
+| Bond definition used by any transaction | Deleting it from the catalog is refused with `409`, because there is no foreign key that would stop it |
+| Bond definition deleted before that check existed | An entry whose definition is unchanged on edit stays valid |
 | Import commits after the user is deleted | Leaves orphan rows, because owned rows have no FK |
 | Guest owner (negative id) | Valid owner; data lives only in the in-memory sandbox |
 | Old `/AccountDetails/{id}` style URL | `LegacyRouteRedirect` sends it to Transactions |

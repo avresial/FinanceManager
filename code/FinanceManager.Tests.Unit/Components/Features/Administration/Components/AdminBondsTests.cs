@@ -1,0 +1,653 @@
+using AngleSharp.Dom;
+using Bunit;
+using Bunit.TestDoubles;
+using FinanceManager.Components.Features.Administration.Components;
+using FinanceManager.Components.Features.Currencies.HttpClients;
+using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
+using FinanceManager.Domain.Shared.Services;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Tests.Unit.Shared.Time;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Routing;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
+using MudBlazor.Services;
+using System.Net;
+
+namespace FinanceManager.Tests.Unit.Components.Features.Administration.Components;
+
+[Trait("Category", "Unit")]
+public sealed class AdminBondsTests : IAsyncDisposable
+{
+    private const string _script = "./_content/FinanceManager.Components/Features/Administration/Components/AdminBonds.razor.js";
+    private const string _notSaved = "Not saved. Nothing has changed.";
+    private const string _confirmed = "Reloaded. Change confirmed.";
+    private const string _notConfirmed = "The server did not confirm this change, so it may or may not have been made.";
+
+    private readonly BunitContext _context = new();
+    private readonly AdminBondsApi _api = new();
+    private readonly BunitJSInterop _page;
+
+    public AdminBondsTests()
+    {
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
+        _page = _context.JSInterop.SetupModule(_script).SetupModule("attach", _ => true);
+        _page.Mode = JSRuntimeMode.Loose;
+        _context.Services.AddMudServices();
+        HttpClient client = new(_api) { BaseAddress = new("http://localhost/") };
+        _context.Services.AddSingleton(new BondDetailsHttpClient(client));
+        _context.Services.AddSingleton(new CurrencyHttpClient(client));
+        _context.Services.AddSingleton<IDateTimeProvider>(new FakeDateTimeProvider(new(2026, 7, 15, 0, 0, 0, DateTimeKind.Utc)));
+
+        Add(1, "Reed 26", "Westmere Isles", (11, "2026-07-14", 4.85m));
+        Add(2, "Larch 38", "Alder Basin", (21, "2026-02-28", 4.25m), (22, "2027-02-28", 3.8m), (23, "2028-02-28", 5.15m));
+        Add(3, "Birch 30", "Alder Basin", (31, "2028-02-28", 4.7m)).StartEmissionDate = new(2027, 3, 1);
+    }
+
+    // Asked for late: after the first request no service can be added.
+    private NavigationManager Navigation => _context.Services.GetRequiredService<NavigationManager>();
+
+    private IEnumerable<NavigationHistory> Visits => ((BunitNavigationManager)Navigation).History;
+
+    public ValueTask DisposeAsync() => _context.DisposeAsync();
+
+    // ---- The list
+
+    [Fact]
+    public void List_ShowsNewestFirst_WithTheRateOfToday()
+    {
+        var page = Render();
+
+        Assert.Equal(["Birch 30", "Larch 38", "Reed 26"], Names(page));
+        Assert.EndsWith("Upcoming", Row(page, 3).TextContent.Trim());
+        Assert.EndsWith("3.80%", Row(page, 2).TextContent.Trim());
+        Assert.EndsWith("Ended", Row(page, 1).TextContent.Trim());
+        Assert.Contains("125.00 PLN", Row(page, 2).TextContent);
+    }
+
+    [Fact]
+    public async Task List_LoadFails_SaysSo_AndTriesAgain()
+    {
+        _api.FailsReads = true;
+        var page = _context.Render<AdminBonds>();
+        page.WaitForAssertion(() => Assert.Contains("Couldn’t load bonds.", page.Markup));
+        Assert.True(Spot(page, "add").HasAttribute("disabled"));
+
+        _api.FailsReads = false;
+        await Button(page, "Try again").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Equal(3, Names(page).Length));
+    }
+
+    [Fact]
+    public async Task Search_FindsNameAndIssuer_AndCanBeCleared()
+    {
+        var page = Render();
+
+        Spot(page, "search").Input(" larch ");
+        Assert.Equal(["Larch 38"], Names(page));
+        Spot(page, "search").Input("ALDER");
+        Assert.Equal(["Birch 30", "Larch 38"], Names(page));
+        Spot(page, "search").Input("nothing");
+        Assert.Contains("No matching bonds.", page.Markup);
+
+        await Button(page, "Clear search").ClickAsync(new());
+        Assert.Equal(3, Names(page).Length);
+        Assert.Equal("search", LastFocus());
+    }
+
+    [Fact]
+    public async Task List_LongerThanAPage_ShowsMoreOnRequest()
+    {
+        for (var id = 10; id < 40; id++) Add(id, $"Elm {id}", "Alder Basin", (id * 10, "2030-01-01", 1));
+        var page = Render();
+        Assert.Equal(20, Names(page).Length);
+
+        await Button(page, "Show more").ClickAsync(new());
+
+        Assert.Equal(33, Names(page).Length);
+        Assert.Equal("bond-19", LastFocus());
+    }
+
+    // ---- Opening and closing
+
+    [Fact]
+    public async Task Open_ShowsTheRates_AndKeepsTheListAsItIs()
+    {
+        var page = Render();
+        var before = page.Find(".fm-bonds-list").TextContent;
+
+        await Row(page, 2).ClickAsync(new());
+
+        Assert.EndsWith("Admin/Bonds?bond=2", Navigation.Uri);
+        Assert.Equal("true", Row(page, 2).GetAttribute("aria-expanded"));
+        Assert.Equal(["1 Mar 2025 – 28 Feb 2026", "1 Mar 2026 – 28 Feb 2027", "1 Mar 2027 – 28 Feb 2028"], Periods(page));
+        Assert.Contains("Today", Spot(page, "rate-22").TextContent);
+        Assert.Contains("No interest after 28 Feb 2028.", page.Markup);
+        Assert.Equal(before, page.Find(".fm-bonds-list").TextContent);
+        Assert.Equal("title", LastFocus());
+    }
+
+    [Theory]
+    [InlineData("99")]
+    [InlineData("oops")]
+    [InlineData("")]
+    public void Link_ToNoBond_LeadsToTheList(string bond)
+    {
+        var page = Render($"?bond={bond}");
+        Assert.EndsWith("Admin/Bonds", Navigation.Uri);
+        Assert.Empty(page.FindAll(".fm-bonds-panel--open"));
+    }
+
+    [Fact]
+    public async Task Close_AfterOpeningFromTheList_GoesOneStepBack()
+    {
+        var page = Render();
+        await Row(page, 2).ClickAsync(new());
+        await Row(page, 3).ClickAsync(new());
+
+        await page.Find(".fm-bonds-close").ClickAsync(new());
+        // Going back takes a moment; a second press must not take a second step.
+        await page.Find(".fm-bonds-close").ClickAsync(new());
+
+        Assert.Single(_context.JSInterop.Invocations["history.back"]);
+    }
+
+    [Fact]
+    public async Task Escape_GoesFromChangingToReading_AndThenToTheList()
+    {
+        var page = Render("?bond=2");
+        await Spot(page, "rate-22").ClickAsync(new());
+
+        await page.InvokeAsync(page.Instance.OnEscapeAsync);
+        Assert.Empty(page.FindAll(".fm-bond-editor"));
+        Assert.Equal("rate-22", LastFocus());
+
+        await page.InvokeAsync(page.Instance.OnEscapeAsync);
+        Assert.EndsWith("Admin/Bonds", Navigation.Uri);
+    }
+
+    // ---- Changing rates
+
+    [Theory]
+    [InlineData("4,25")]
+    [InlineData("4.25")]
+    [InlineData(" 4,25% ")]
+    public async Task Rate_ChangedWithEnter_IsSavedInOneCall(string typed)
+    {
+        var page = Render("?bond=2");
+        await EditRate(page, 22, typed);
+        await Enter(Percent(page));
+
+        Assert.Equal("PUT /api/BondDetails/2/calculation-methods/22", Assert.Single(_api.Changes));
+        Assert.Equal(0.0425m, StoredRate(22).Rate);
+        Assert.Equal("Saved.", Message(page));
+        Assert.Empty(page.FindAll(".fm-bond-editor"));
+        Assert.EndsWith("4.25%", Row(page, 2).TextContent.Trim());
+        Assert.Equal("rate-22", LastFocus());
+    }
+
+    [Fact]
+    public async Task Rate_Undone_IsAsBefore()
+    {
+        var page = Render("?bond=2");
+        await EditRate(page, 22, "9");
+        await Enter(Percent(page));
+        await Button(page, "Undo").ClickAsync(new());
+
+        Assert.Equal(0.038m, StoredRate(22).Rate);
+        Assert.Equal("Change undone.", Message(page));
+        Assert.EndsWith("3.80%", Row(page, 2).TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task NewRate_SavedWithEnter_OffersTheNextYear()
+    {
+        var page = Render("?bond=2");
+        await Spot(page, "add-rate").ClickAsync(new());
+        Assert.Equal("2029-02-28", LastDay(page).GetAttribute("value"));
+
+        Percent(page).Input("5");
+        await Enter(Percent(page));
+
+        Assert.Equal("POST /api/BondDetails/2/calculation-methods", Assert.Single(_api.Changes));
+        Assert.Equal("2030-02-28", LastDay(page).GetAttribute("value"));
+        Assert.Equal(string.Empty, Percent(page).GetAttribute("value"));
+        Assert.Equal(4, Periods(page).Length);
+    }
+
+    [Fact]
+    public async Task NewRate_SavedWithTheButton_EndsTheInput()
+    {
+        var page = Render("?bond=2");
+        await Spot(page, "add-rate").ClickAsync(new());
+        Percent(page).Input("5");
+        await Button(page, "Save").ClickAsync(new());
+        Assert.Empty(page.FindAll(".fm-bond-editor"));
+        Assert.Equal("Saved.", Message(page));
+    }
+
+    [Fact]
+    public async Task Rate_Removed_SaysWhatAppliesNow_AndComesBackWithUndo()
+    {
+        var page = Render("?bond=2");
+        await Spot(page, "rate-22").ClickAsync(new());
+        await Button(page, "Remove").ClickAsync(new());
+
+        Assert.Equal("5.15% now applies from 1 Mar 2026 through 28 Feb 2028.", Message(page));
+        Assert.EndsWith("5.15%", Row(page, 2).TextContent.Trim());
+
+        await Button(page, "Undo").ClickAsync(new());
+        Assert.EndsWith("3.80%", Row(page, 2).TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task LastRate_CannotBeRemoved()
+    {
+        var page = Render("?bond=1");
+        await Spot(page, "rate-11").ClickAsync(new());
+        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent.Trim() == "Remove");
+    }
+
+    [Theory]
+    [InlineData("rate-22", true)]
+    [InlineData("rate-23", false)]
+    [InlineData("add-rate", false)]
+    public async Task PastValuesNote_AppearsOnlyWhenTheyChange(string spot, bool isExpected)
+    {
+        var page = Render("?bond=2");
+        await Spot(page, spot).ClickAsync(new());
+        Assert.Equal(isExpected, page.Markup.Contains("Also changes past values", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("0", "2028-02-28", "Enter a positive rate.")]
+    [InlineData("-1", "2028-02-28", "Enter a positive rate.")]
+    [InlineData("4.12345", "2028-02-28", "Use at most 4 decimals.")]
+    [InlineData("4", "2027-02-28", "Date already used.")]
+    [InlineData("4", "", "Check the last day.")]
+    public async Task Rate_ThatCannotBeSaved_IsExplained_AndNotSent(string percent, string lastDay, string expected)
+    {
+        var page = Render("?bond=2");
+        await EditRate(page, 23, percent);
+        LastDay(page).Input(lastDay);
+        await Enter(Percent(page));
+
+        Assert.Equal(expected, page.Find(".fm-bond-editor .fm-bond-error").TextContent);
+        Assert.Empty(_api.Changes);
+    }
+
+    // ---- Refused and lost
+
+    [Fact]
+    public async Task Refused_KeepsTheInput_AndRetrySendsWhatIsTypedNow()
+    {
+        var page = Render("?bond=2");
+        await EditRate(page, 22, "4");
+        _api.Refusal = (HttpStatusCode.InternalServerError, "Details for nobody.");
+        await Enter(Percent(page));
+
+        Assert.StartsWith(_notSaved, Message(page));
+        Assert.Equal("4", Percent(page).GetAttribute("value"));
+
+        _api.Refusal = null;
+        Percent(page).Input("6");
+        await Button(page, "Try again").ClickAsync(new());
+        Assert.Equal(0.06m, StoredRate(22).Rate);
+        Assert.Equal("Saved.", Message(page));
+    }
+
+    [Fact]
+    public async Task Refused_WithAReason_GivesIt()
+    {
+        var page = Render("?bond=2");
+        await EditRate(page, 22, "4");
+        _api.Refusal = (HttpStatusCode.Conflict, "Another rate already ends on 28 Feb 2027.");
+        await Enter(Percent(page));
+
+        Assert.Equal("Not saved. Another rate already ends on 28 Feb 2027.", Message(page));
+        Assert.Equal("4", Percent(page).GetAttribute("value"));
+    }
+
+    [Fact]
+    public async Task AnswerLost_ButChangeMade_IsConfirmedByReading()
+    {
+        var page = Render("?bond=2");
+        await EditRate(page, 22, "4");
+        _api.LosesAnswers = true;
+        await Enter(Percent(page));
+
+        Assert.StartsWith(_confirmed, Message(page));
+        Assert.EndsWith("4.00%", Row(page, 2).TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task RequestLost_SaysNothingChanged_AndKeepsTheInput()
+    {
+        var page = Render("?bond=2");
+        await EditRate(page, 22, "4");
+        _api.LosesRequests = true;
+        await Enter(Percent(page));
+
+        Assert.StartsWith(_notSaved, Message(page));
+        Assert.Equal("4", Percent(page).GetAttribute("value"));
+        Assert.EndsWith("3.80%", Row(page, 2).TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task NothingKnown_ClaimsNothing_UntilItCanBeChecked()
+    {
+        var page = Render("?bond=2");
+        await EditRate(page, 22, "4");
+        (_api.LosesAnswers, _api.FailsReads) = (true, true);
+        await Enter(Percent(page));
+
+        Assert.StartsWith(_notConfirmed, Message(page));
+        Assert.All(page.FindAll(".fm-bond fieldset"), fields => Assert.True(fields.HasAttribute("disabled")));
+
+        _api.FailsReads = false;
+        await Button(page, "Check again").ClickAsync(new());
+        Assert.StartsWith(_confirmed, Message(page));
+        Assert.Single(_api.Changes);
+    }
+
+    [Fact]
+    public async Task NothingKnown_AndClosed_ReadsTheListAgain()
+    {
+        var page = Render("?bond=2");
+        (_api.LosesAnswers, _api.FailsReads) = (true, true);
+        await Delete(page, "Delete");
+        page.WaitForAssertion(() => Assert.StartsWith(_notConfirmed, Message(page)));
+        Assert.Equal(3, Names(page).Length);
+
+        _api.FailsReads = false;
+        await page.InvokeAsync(page.Instance.OnEscapeAsync);
+        page.WaitForAssertion(() => Assert.Equal(["Birch 30", "Reed 26"], Names(page)));
+    }
+
+    [Fact]
+    public async Task WhileSaving_NothingElseHappens()
+    {
+        var page = Render("?bond=2");
+        await EditRate(page, 22, "4");
+        _api.Held = new();
+        var saving = Enter(Percent(page));
+        Assert.Equal("Saving…", Message(page));
+
+        await Row(page, 3).ClickAsync(new());
+        await page.InvokeAsync(page.Instance.OnEscapeAsync);
+        Assert.EndsWith("?bond=2", Navigation.Uri);
+
+        _api.Held.SetResult();
+        await saving;
+        page.WaitForAssertion(() => Assert.Equal("Saved.", Message(page)));
+        Assert.Single(_api.Changes);
+    }
+
+    // ---- Unsaved input
+
+    [Fact]
+    public async Task Unsaved_AsksBeforeItIsDiscarded()
+    {
+        var page = Render("?bond=2");
+        var dialogs = _context.Render<MudDialogProvider>();
+        await EditRate(page, 22, "4");
+
+        var leaving = Row(page, 3).ClickAsync(new());
+        await Answer(dialogs, "Keep editing");
+        await leaving;
+        Assert.Equal(NavigationState.Prevented, Visits.First().State);
+        Assert.EndsWith("?bond=2", Navigation.Uri);
+        Assert.Equal("4", Percent(page).GetAttribute("value"));
+
+        leaving = Row(page, 3).ClickAsync(new());
+        await Answer(dialogs, "Discard");
+        await leaving;
+        // bUnit does not show the next bond after an answer that took a while; the browser does.
+        Assert.Equal(("Admin/Bonds?bond=3", NavigationState.Succeeded), (Visits.First().Uri, Visits.First().State));
+        Assert.Empty(_api.Changes);
+    }
+
+    [Fact]
+    public async Task Unsaved_EscapePressedTwice_AsksOnce()
+    {
+        var page = Render("?bond=2");
+        var dialogs = _context.Render<MudDialogProvider>();
+        await EditRate(page, 22, "4");
+
+        var first = page.InvokeAsync(page.Instance.OnEscapeAsync);
+        await page.InvokeAsync(page.Instance.OnEscapeAsync);
+        await Answer(dialogs, "Discard");
+        await first;
+
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".fm-bond-editor")));
+        Assert.Empty(dialogs.FindAll(".mud-dialog"));
+    }
+
+    [Fact]
+    public async Task Unsaved_WarnsBeforeTheTabIsClosed()
+    {
+        var page = Render("?bond=2");
+        bool Warns() => page.FindComponents<NavigationLock>().Any(x => x.Instance.ConfirmExternalNavigation);
+        await Spot(page, "rate-22").ClickAsync(new());
+        Assert.False(Warns());
+        Percent(page).Input("4");
+        Assert.True(Warns());
+        await Enter(Percent(page));
+        Assert.False(Warns());
+    }
+
+    [Fact]
+    public async Task Untouched_LeavesWithoutAQuestion()
+    {
+        var page = Render("?bond=2");
+        await Spot(page, "rate-22").ClickAsync(new());
+        await Row(page, 3).ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Contains("Birch 30", Title(page)));
+    }
+
+    // ---- Details
+
+    [Fact]
+    public async Task Details_AreSavedWithEnter_AndUndone()
+    {
+        var page = Render("?bond=2");
+        await Spot(page, "details").ClickAsync(new());
+        Assert.Empty(page.FindAll(".fm-bond [data-spot=currency], .fm-bond [data-spot=start]"));
+        Spot(page, "name").Input(" Larch 39 ");
+        Spot(page, "value").Input("130,5");
+        Assert.Contains("Also changes past values", page.Markup);
+        await Enter(Spot(page, "value"));
+
+        Assert.Equal(("Larch 39", 130.5m), (Stored(2).Name, Stored(2).UnitValue));
+        Assert.Contains("Larch 39", Row(page, 2).TextContent);
+
+        await Button(page, "Undo").ClickAsync(new());
+        Assert.Equal(("Larch 38", 125m), (Stored(2).Name, Stored(2).UnitValue));
+    }
+
+    // ---- Adding
+
+    [Fact]
+    public async Task Add_CreatesABondWithAllItsRates()
+    {
+        var page = await StartAdding();
+        FillIn(page, "Hazel 35");
+        Percent(page).Input("4");
+        await Enter(Percent(page));
+        // Enter in a rate adds another one and creates nothing.
+        Assert.Empty(_api.Changes);
+        page.FindAll(".fm-bond-rate input[inputmode]")[1].Input("5");
+        await Button(page, "Create bond").ClickAsync(new());
+
+        Assert.Equal(["2027-07-14", "2028-07-14"], Stored(4).CalculationMethods.Select(rate => rate.DateValue));
+        Assert.Equal("Saved.", Message(page));
+        Assert.Equal("Hazel 35", Names(page)[0]);
+        Assert.EndsWith("?bond=4", Navigation.Uri);
+        Assert.Equal("true", Row(page, 4).GetAttribute("aria-expanded"));
+    }
+
+    [Fact]
+    public async Task Add_UndoOfARemovedRate_KeepsWhatWasTypedSince()
+    {
+        var page = await StartAdding();
+        FillIn(page, "Hazel 35");
+        Percent(page).Input("4");
+        await Button(page, "Add rate").ClickAsync(new());
+        await page.Find("[aria-label='Remove rate 1']").ClickAsync(new());
+        Assert.Single(page.FindAll(".fm-bond-rate input[inputmode]"));
+        Spot(page, "name").Input("Hazel 36");
+
+        await Button(page, "Undo").ClickAsync(new());
+
+        Assert.Equal(["4", ""], page.FindAll(".fm-bond-rate input[inputmode]").Select(field => field.GetAttribute("value")));
+        Assert.Equal("Hazel 36", Spot(page, "name").GetAttribute("value"));
+    }
+
+    [Fact]
+    public async Task Add_AnswerLost_FindsTheBondItCreated()
+    {
+        var page = await StartAdding();
+        FillIn(page, "Hazel 35");
+        Percent(page).Input("4");
+        _api.LosesAnswers = true;
+        await Button(page, "Create bond").ClickAsync(new());
+
+        Assert.Equal(_confirmed, Message(page));
+        Assert.EndsWith("?bond=4", Navigation.Uri);
+        Assert.Single(_api.Changes);
+    }
+
+    [Fact]
+    public async Task Add_Incomplete_SaysWhatIsMissing()
+    {
+        var page = await StartAdding();
+        await Button(page, "Create bond").ClickAsync(new());
+
+        Assert.Equal(["Enter a name.", "Enter an issuer.", "Enter a positive value.", "Enter a positive rate."],
+            page.FindAll(".fm-bond .fm-bond-error").Select(error => error.TextContent));
+        Assert.Equal("name", LastFocus());
+        Assert.Empty(_api.Changes);
+    }
+
+    // ---- Deleting
+
+    [Fact]
+    public async Task Delete_Confirmed_TakesTheBondOffTheList()
+    {
+        var page = Render("?bond=2");
+        await Delete(page, "Delete");
+
+        page.WaitForAssertion(() => Assert.Equal(["Birch 30", "Reed 26"], Names(page)));
+        Assert.EndsWith("Admin/Bonds", Navigation.Uri);
+        Assert.Equal([false, "bond-1"], _page.Invocations["placed"][^1].Arguments);
+    }
+
+    [Fact]
+    public async Task Delete_Cancelled_ChangesNothing()
+    {
+        var page = Render("?bond=2");
+        await Delete(page, "Cancel");
+        Assert.Empty(_api.Changes);
+        Assert.Equal("delete", LastFocus());
+    }
+
+    [Fact]
+    public async Task Delete_OfABondInUse_SaysWhyItIsRefused()
+    {
+        const string reason = "This bond has transactions, so it can't be deleted.";
+        var page = Render("?bond=2");
+        _api.Refusal = (HttpStatusCode.Conflict, reason);
+        await Delete(page, "Delete");
+
+        page.WaitForAssertion(() => Assert.Equal(reason, Message(page)));
+        Assert.Equal(3, Names(page).Length);
+        Assert.Equal("delete", LastFocus());
+    }
+
+    [Fact]
+    public async Task DeletedElsewhere_SaysSo_AndLeavesTheList()
+    {
+        var page = Render("?bond=2");
+        await EditRate(page, 22, "4");
+        _api.Bonds.RemoveAll(bond => bond.Id == 2);
+        await Enter(Percent(page));
+
+        Assert.Equal("This bond no longer exists.", Message(page));
+        Assert.Equal(["Birch 30", "Reed 26"], Names(page));
+        Assert.Single(page.FindAll(".fm-bonds-panel--open"));
+    }
+
+    // ---- Helpers
+
+    private BondDetails Add(int id, string name, string issuer, params (int Id, string LastDay, decimal Percent)[] rates)
+    {
+        BondDetails bond = new(name, issuer, new(2025, 3, 1), new(2025, 3, 31),
+            [.. rates.Select(rate => new BondCalculationMethod { Id = rate.Id, DateValue = rate.LastDay, Rate = rate.Percent / 100 })], unitValue: 125)
+        { Id = id };
+        _api.Bonds.Add(bond);
+        return bond;
+    }
+
+    private BondDetails Stored(int id) => _api.Bonds.Single(bond => bond.Id == id);
+    private BondCalculationMethod StoredRate(int id) => _api.Bonds.SelectMany(bond => bond.CalculationMethods).Single(rate => rate.Id == id);
+
+    private IRenderedComponent<AdminBonds> Render(string query = "")
+    {
+        Navigation.NavigateTo("Admin/Bonds" + query);
+        var page = _context.Render<AdminBonds>();
+        page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("button.fm-bonds-row")));
+        return page;
+    }
+
+    private async Task<IRenderedComponent<AdminBonds>> StartAdding()
+    {
+        var page = Render();
+        await Spot(page, "add").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("[data-spot=currency] option").Count));
+        return page;
+    }
+
+    private static void FillIn(IRenderedComponent<AdminBonds> page, string name)
+    {
+        Spot(page, "name").Input(name);
+        Spot(page, "issuer").Input("Cloudquill");
+        Spot(page, "value").Input("100");
+    }
+
+    private static async Task EditRate(IRenderedComponent<AdminBonds> page, int id, string percent)
+    {
+        await Spot(page, $"rate-{id}").ClickAsync(new());
+        Percent(page).Input(percent);
+    }
+
+    private async Task Delete(IRenderedComponent<AdminBonds> page, string answer)
+    {
+        var dialogs = _context.Render<MudDialogProvider>();
+        var deleting = Spot(page, "delete").ClickAsync(new());
+        await Answer(dialogs, answer);
+        await deleting;
+    }
+
+    private static async Task Answer(IRenderedComponent<MudDialogProvider> dialogs, string answer)
+    {
+        dialogs.WaitForAssertion(() => Assert.Single(dialogs.FindAll(".mud-dialog")));
+        await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == answer).ClickAsync(new());
+    }
+
+    private static string[] Names(IRenderedComponent<AdminBonds> page) =>
+        [.. page.FindAll("button.fm-bonds-row .fm-bonds-name > span:first-child").Select(name => name.TextContent)];
+
+    private static string[] Periods(IRenderedComponent<AdminBonds> page) =>
+        [.. page.FindAll(".fm-bond-period > span").Select(period => period.TextContent.Replace("Edit rate, ", null).Replace("Today", null).Trim())];
+
+    private static IElement Row(IRenderedComponent<AdminBonds> page, int id) => page.Find($"button.fm-bonds-row[data-spot=bond-{id}]");
+    private static IElement Spot(IRenderedComponent<AdminBonds> page, string spot) => page.Find($"[data-spot={spot}]");
+    private static IElement Percent(IRenderedComponent<AdminBonds> page) => page.Find(".fm-bond-rate input[inputmode]");
+    private static IElement LastDay(IRenderedComponent<AdminBonds> page) => page.Find(".fm-bond-rate input[type=date]");
+    private static IElement Button(IRenderedComponent<AdminBonds> page, string text) => page.FindAll("button").Single(button => button.TextContent.Trim() == text);
+    private static Task Enter(IElement field) => field.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+    private static string Title(IRenderedComponent<AdminBonds> page) => page.Find(".fm-bond h2").TextContent;
+    private static string Message(IRenderedComponent<AdminBonds> page) => page.Find(".fm-bond-message > span").TextContent;
+    private object? LastFocus() => _page.Invocations["focus"][^1].Arguments[0];
+}

@@ -1,0 +1,30 @@
+@page "/Admin/Bonds"
+@attribute [Authorize(Roles = "Admin")]
+@layout AdminLayout
+@using FinanceManager.Components.Features.Administration.Components.Bonds
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Routing
+
+<PageTitle>Bonds - Admin</PageTitle>
+<h1 class="visually-hidden" tabindex="-1">Bonds</h1>
+<NavigationLock OnBeforeInternalNavigation="OnLeavingAsync" />
+
+<div @ref="_root" class="fm-bonds">
+    <section class="fm-bonds-list" aria-label="Bonds">
+        <BondList AllBonds="_bonds" Bonds="_listed" Limit="_limit" Today="Today" HasLoadError="_hasLoadError" OpenBondId="_openId"
+                  Search="@_search" SearchChanged="Find" OnClearSearch="ClearSearch" OnReload="LoadAsync" OnMore="ShowMore"
+                  OnAdd="() => OpenAsync(_new)" OnPick="bond => OpenAsync(ToKey(bond.Id))" />
+    </section>
+    @* The bond stays in the card while it slides out. *@
+    <div class="fm-bonds-beside">
+        <aside id="fm-bonds-panel" class="fm-bonds-panel @(_openKey is null ? null : "fm-bonds-panel--open")" aria-label="@(_shown is null ? "New bond" : "The chosen bond")" inert="@(_openKey is null)">
+            @if (_session > 0)
+            {
+                <button type="button" class="fm-bonds-back" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.ArrowBack" />Back to bonds</button>
+                <button type="button" class="fm-bonds-close" aria-label="Close" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
+                <BondCard @key="_session" @ref="_card" Bond="_shown" KnownBonds="_bonds ?? []" Today="Today" Script="AfterRender"
+                          OnSaved="Replace" OnCreated="AddCreated" OnDeleted="RemoveDeletedAsync" OnMissing="RemoveMissing" OnClose="CloseAsync" />
+            }
+        </aside>
+    </div>
+</div>

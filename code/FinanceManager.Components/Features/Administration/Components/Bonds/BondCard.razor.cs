@@ -1,0 +1,617 @@
+using FinanceManager.Components.Features.Administration.Models;
+using FinanceManager.Components.Features.Administration.Services;
+using FinanceManager.Components.Features.Currencies.HttpClients;
+using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
+using FinanceManager.Components.Features.Transactions.Bonds.Models;
+using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Commands;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.Logging;
+using MudBlazor;
+using System.Net;
+using System.Text.Json;
+
+namespace FinanceManager.Components.Features.Administration.Components.Bonds;
+
+/// <summary>
+/// One bond: read, changed or added. It keeps what is typed until the API confirms it. When an answer is lost it reads the
+/// bond again, so it only says what is known.
+/// </summary>
+public partial class BondCard : ComponentBase
+{
+    private const string _notSaved = "Not saved. Nothing has changed.";
+    private const string _tryAgain = "Try again";
+    private static readonly TimeSpan _patience = TimeSpan.FromSeconds(30);
+
+    private BondDetails? _bond;
+    private IReadOnlyList<BondRatePeriod> _periods = [];
+    private BondRatePeriod? _today;
+    private IReadOnlyList<Currency> _currencies = [];
+    private BondCardView _view;
+    private BondDraft _draft = new();
+    private string _untouched = string.Empty;
+    // The rate being changed; null for a new one.
+    private int? _rateId;
+    private int _lastKey;
+    private readonly Dictionary<string, string> _errors = [];
+    private BondCardMessage? _message;
+    private bool _isGone;
+    private bool _isDiscarded;
+    private bool _isAsking;
+
+    /// <summary>The bond to open; null to add one. Read once: the card then keeps the version the API answered with.</summary>
+    [Parameter] public BondDetails? Bond { get; set; }
+    /// <summary>The bonds that are known, to recognise one whose creation was not confirmed.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<BondDetails> KnownBonds { get; set; } = [];
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    /// <summary>The bond as it is stored now.</summary>
+    [Parameter] public EventCallback<BondDetails> OnSaved { get; set; }
+    [Parameter] public EventCallback<BondDetails> OnCreated { get; set; }
+    /// <summary>The bond was deleted here.</summary>
+    [Parameter] public EventCallback<BondDetails> OnDeleted { get; set; }
+    /// <summary>The bond turned out to be deleted elsewhere.</summary>
+    [Parameter] public EventCallback<BondDetails> OnMissing { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Calls the script of the page once the change is on the page.</summary>
+    [Parameter, EditorRequired] public Action<string, object?[]> Script { get; set; } = (_, _) => { };
+
+    [Inject] public required BondDetailsHttpClient Bonds { get; set; }
+    [Inject] public required CurrencyHttpClient Currencies { get; set; }
+    [Inject] public required IDialogService Dialogs { get; set; }
+    [Inject] public required ILogger<BondCard> Logger { get; set; }
+
+    /// <summary>A change is on its way, so nothing else may happen until it is known how it ended.</summary>
+    public bool IsBusy { get; private set; }
+
+    /// <summary>It is not known whether the last change was made.</summary>
+    public bool IsUncertain { get; private set; }
+
+    /// <summary>Something is typed that is not saved.</summary>
+    public bool IsDirty => !_isDiscarded && !_isGone && _view != BondCardView.Read && _draft.ToText() != _untouched;
+
+    private bool IsLocked => IsBusy || IsUncertain || _isGone;
+
+    private IEnumerable<string> Issuers => KnownBonds.Select(bond => bond.Issuer).Distinct().Order(StringComparer.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Bond is not null)
+        {
+            Keep(Bond);
+            Script("focus", ["title"]);
+            return;
+        }
+
+        _view = BondCardView.Add;
+        _draft = new()
+        {
+            Currency = DefaultCurrency.PLN.ShortName,
+            Start = AdminBondRates.ToInput(Today),
+            End = AdminBondRates.ToInput(Today.AddDays(30)),
+            Rates = [NewRate(Today.AddYears(1).AddDays(-1))],
+        };
+        _untouched = _draft.ToText();
+        Script("focus", ["name"]);
+        await LoadCurrenciesAsync();
+    }
+
+    private async Task LoadCurrenciesAsync()
+    {
+        _message = null;
+        try
+        {
+            _currencies = await Currencies.GetAll();
+        }
+        catch (Exception ex) when (IsLostAnswer(ex))
+        {
+            Logger.LogError(ex, "Failed to load the currencies");
+        }
+
+        if (_currencies.Count == 0) Tell("Couldn’t load currencies, so no bond can be added yet.", true, _tryAgain, LoadCurrenciesAsync);
+    }
+
+    private void Keep(BondDetails bond)
+    {
+        _bond = bond;
+        _periods = AdminBondRates.GetPeriods(bond);
+        _today = Today < bond.StartEmissionDate ? null : _periods.FirstOrDefault(period => period.IsUsed && period.LastDay >= Today);
+    }
+
+    // ---- What the card shows
+
+    private static string Describe(BondRatePeriod period) => period switch
+    {
+        { LastDay: not DateOnly } => string.IsNullOrWhiteSpace(period.Rate.DateValue) ? "No last day" : period.Rate.DateValue,
+        { Start: DateOnly start, LastDay: DateOnly lastDay } => $"{DateFormatter.Format(start)} – {DateFormatter.Format(lastDay)}",
+        { LastDay: DateOnly lastDay } => $"Through {DateFormatter.Format(lastDay)}",
+    };
+
+    private DateOnly? LastDayWithInterest => _bond is not null
+        ? _periods.Where(period => period.IsUsed).Max(period => period.LastDay)
+        : _draft.Rates.Where(rate => AdminBondRates.ParsePercent(rate.Percent) > 0).Max(rate => AdminBondRates.ParseDay(rate.LastDay));
+
+    // The rate applied before, or will apply, on a day that has already been valued.
+    private bool AffectsPastValues
+    {
+        get
+        {
+            if (_periods.FirstOrDefault(period => period.Rate.Id == _rateId) is { IsUsed: true, LastDay: DateOnly end } period && (period.Start ?? end) <= Today) return true;
+            if (AdminBondRates.ParseDay(_draft.Rates[0].LastDay) is not DateOnly lastDay) return false;
+            var previous = _periods.LastOrDefault(period => period.Rate.Id != _rateId && period.LastDay < lastDay)?.LastDay;
+            return (previous?.AddDays(1) ?? _bond!.StartEmissionDate) <= Today;
+        }
+    }
+
+    private string? Error(string spot) => _errors.GetValueOrDefault(spot);
+
+    private void Tell(string text, bool isProblem = false, string? actionName = null, Func<Task>? action = null)
+    {
+        _message = new(text, isProblem, actionName, action);
+        StateHasChanged();
+    }
+
+    // ---- What is typed
+
+    private BondRateDraft NewRate(DateOnly lastDay, string percent = "") => new(++_lastKey, AdminBondRates.ToInput(lastDay), percent);
+
+    private void Type(string spot, Action change)
+    {
+        change();
+        ClearError(spot);
+    }
+
+    private void ClearError(string spot) => _errors.Remove(spot);
+
+    // The first rate usually lasts a year from the start.
+    private void ChangeStart(string text) => Type("start", () =>
+    {
+        _draft.Start = text;
+        if (AdminBondRates.ParseDay(text) is DateOnly start && start > DateOnly.MinValue && _draft.Rates is [{ Percent: "" } rate])
+            Type(rate.LastDaySpot, () => rate.LastDay = AdminBondRates.ToInput(AdminBondRates.GetNextLastDay(start.AddDays(-1))));
+    });
+
+    private void AddDraftRate()
+    {
+        if (!Validate(isAddingRate: true)) return;
+        // The dates were just checked, and written like this they sort as text.
+        _draft.Rates = [.. _draft.Rates.OrderBy(rate => rate.LastDay, StringComparer.Ordinal)];
+        var rate = NewRate(AdminBondRates.GetNextLastDay(AdminBondRates.ParseDay(_draft.Rates[^1].LastDay)!.Value));
+        _draft.Rates.Add(rate);
+        Script("focus", [rate.PercentSpot]);
+    }
+
+    private void RemoveDraftRate(BondRateDraft rate)
+    {
+        var place = _draft.Rates.IndexOf(rate);
+        _draft.Rates.Remove(rate);
+        ClearError(rate.LastDaySpot);
+        ClearError(rate.PercentSpot);
+        Tell("Rate removed.", actionName: "Undo", action: () =>
+        {
+            // Only the rate comes back: everything typed since stays.
+            _draft.Rates.Insert(Math.Min(place, _draft.Rates.Count), rate);
+            _message = null;
+            Script("focus", [rate.PercentSpot]);
+            return Task.CompletedTask;
+        });
+        Script("focus", [_draft.Rates[Math.Min(place, _draft.Rates.Count - 1)].PercentSpot]);
+    }
+
+    // A last row that was offered but not filled in is not a rate.
+    private bool IsIgnored(BondRateDraft rate) =>
+        _view == BondCardView.Add && _draft.Rates.Count > 1 && rate == _draft.Rates[^1] && string.IsNullOrWhiteSpace(rate.Percent);
+
+    private bool Validate(bool isAddingRate = false)
+    {
+        _errors.Clear();
+        if (!isAddingRate && _view != BondCardView.Rate) ValidateDetails();
+        if (_view != BondCardView.Details)
+        {
+            var rates = _draft.Rates.Where(rate => isAddingRate || !IsIgnored(rate)).ToList();
+            var others = _bond?.CalculationMethods.Where(rate => rate.Id != _rateId).Select(rate => rate.GetLastDay()).ToList() ?? [];
+            foreach (var rate in rates) ValidateRate(rate, [.. others, .. rates.Where(other => other != rate).Select(other => AdminBondRates.ParseDay(other.LastDay))]);
+        }
+
+        if (_errors.Count == 0) return true;
+        Script("focus", [_errors.Keys.First()]);
+        return false;
+    }
+
+    private void ValidateDetails()
+    {
+        if (string.IsNullOrWhiteSpace(_draft.Name)) _errors["name"] = "Enter a name.";
+        if (string.IsNullOrWhiteSpace(_draft.Issuer)) _errors["issuer"] = "Enter an issuer.";
+        if (_view == BondCardView.Add)
+        {
+            var start = AdminBondRates.ParseDay(_draft.Start);
+            var end = AdminBondRates.ParseDay(_draft.End);
+            if (start is null) _errors["start"] = "Choose a start.";
+            if (end is null || end < start) _errors["end"] = "Check the end date.";
+        }
+
+        CheckNumber("value", AdminBondRates.ParseNumber(_draft.UnitValue), "Enter a positive value.");
+        if (_view == BondCardView.Add && !_currencies.Any(currency => currency.ShortName == _draft.Currency)) _errors["currency"] = "Choose a currency.";
+    }
+
+    private void ValidateRate(BondRateDraft rate, IReadOnlyList<DateOnly?> others)
+    {
+        var lastDay = AdminBondRates.ParseDay(rate.LastDay);
+        if (lastDay is null || lastDay < (_bond?.StartEmissionDate ?? AdminBondRates.ParseDay(_draft.Start))) _errors[rate.LastDaySpot] = "Check the last day.";
+        else if (others.Contains(lastDay)) _errors[rate.LastDaySpot] = "Date already used.";
+        CheckNumber(rate.PercentSpot, AdminBondRates.ParsePercent(rate.Percent), "Enter a positive rate.");
+    }
+
+    private void CheckNumber(string spot, decimal? number, string problem)
+    {
+        if (number is not > 0) _errors[spot] = problem;
+        // More would be rounded away, and the page would tell something else than what is stored.
+        else if (AdminBondRates.HasTooManyDecimals(number.Value)) _errors[spot] = $"Use at most {AdminBondRates.DecimalPlaces} decimals.";
+    }
+
+    // ---- Moving between reading and changing
+
+    private void ShowRead(string spot)
+    {
+        _view = BondCardView.Read;
+        _draft = new();
+        _rateId = null;
+        _errors.Clear();
+        _message = null;
+        Script("focus", [spot]);
+    }
+
+    private void StartInput(BondCardView view, BondDraft draft, string spot)
+    {
+        _view = view;
+        _draft = draft;
+        _untouched = draft.ToText();
+        _isDiscarded = false;
+        _errors.Clear();
+        _message = null;
+        Script("focus", [spot]);
+    }
+
+    private void EditDetails()
+    {
+        if (IsLocked || _bond is null) return;
+        StartInput(BondCardView.Details, new() { Name = _bond.Name, Issuer = _bond.Issuer, UnitValue = AdminBondRates.ToInput(_bond.UnitValue) }, "name");
+    }
+
+    private void EditRate(BondCalculationMethod? rate)
+    {
+        if (IsLocked || _bond is null) return;
+        _rateId = rate?.Id;
+        var next = AdminBondRates.GetNextLastDay(_periods.Max(period => period.LastDay) ?? _bond.StartEmissionDate.AddDays(-1));
+        BondRateDraft draft = rate is null ? NewRate(next)
+            : new(++_lastKey, rate.GetLastDay() is DateOnly lastDay ? AdminBondRates.ToInput(lastDay) : string.Empty, AdminBondRates.ToInput(rate.Rate * 100));
+        StartInput(BondCardView.Rate, new() { Rates = [draft] }, draft.PercentSpot);
+    }
+
+    /// <summary>Asks before typed text is thrown away. True when there is none, or it may go.</summary>
+    public async Task<bool> MayDiscardAsync()
+    {
+        if (!IsDirty) return true;
+        // The question is on its way or open: one is enough.
+        if (_isAsking) return false;
+        _isAsking = true;
+        try
+        {
+            var dialog = await Dialogs.ShowAsync<DiscardChangesDialog>(string.Empty, new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.ExtraSmall });
+            if (await dialog.Result is { Canceled: false })
+            {
+                _isDiscarded = true;
+                return true;
+            }
+        }
+        finally
+        {
+            _isAsking = false;
+        }
+
+        Script("restore", []);
+        return false;
+    }
+
+    private async Task LeaveInputAsync(Action next)
+    {
+        if (!IsLocked && await MayDiscardAsync()) next();
+    }
+
+    private Task CancelAsync()
+    {
+        if (_view == BondCardView.Add) return OnClose.InvokeAsync();
+        var spot = _view == BondCardView.Details ? "details" : _rateId is int id ? $"rate-{id}" : "add-rate";
+        return LeaveInputAsync(() => ShowRead(spot));
+    }
+
+    /// <summary>One step back: from changing to reading, and from there out of the card.</summary>
+    public Task StepBackAsync()
+    {
+        if (IsBusy) return Task.CompletedTask;
+        return _view == BondCardView.Read || IsLocked ? OnClose.InvokeAsync() : CancelAsync();
+    }
+
+    private Task OnKeyDownAsync(KeyboardEventArgs args) =>
+        args is { Key: "Enter", Repeat: false } && (args.CtrlKey || args.MetaKey) && _view != BondCardView.Read ? SaveAsync() : Task.CompletedTask;
+
+    // ---- Saving
+
+    // Enter in the fields of a new bond must not create it half filled in.
+    private Task SaveDetailsAsync() => _view == BondCardView.Details ? SaveAsync() : Task.CompletedTask;
+
+    private Task SaveAsync(bool opensNext = false)
+    {
+        if (IsLocked || !Validate()) return Task.CompletedTask;
+        return _view switch
+        {
+            BondCardView.Add => CreateAsync(),
+            BondCardView.Details => ChangeDetailsAsync(new(_bond!.Id, _draft.Name.Trim(), _draft.Issuer.Trim(), AdminBondRates.ParseNumber(_draft.UnitValue)!.Value),
+                () => SaveAsync()),
+            _ when _rateId is int id => ChangeRateAsync(id, ToRate(_draft.Rates[0]), () => SaveAsync()),
+            _ => AddRateAsync(ToRate(_draft.Rates[0]), () => SaveAsync(opensNext), opensNext),
+        };
+    }
+
+    private static BondCalculationMethod ToRate(BondRateDraft draft) =>
+        new() { DateValue = draft.LastDay, Rate = AdminBondRates.ParsePercent(draft.Percent)!.Value / 100 };
+
+    private static bool IsSame(BondCalculationMethod stored, BondCalculationMethod rate) => stored.GetLastDay() == rate.GetLastDay() && stored.Rate == rate.Rate;
+
+    private Task CreateAsync()
+    {
+        BondDetails bond = new(_draft.Name.Trim(), _draft.Issuer.Trim(), AdminBondRates.ParseDay(_draft.Start)!.Value, AdminBondRates.ParseDay(_draft.End)!.Value,
+            [.. _draft.Rates.Where(rate => !IsIgnored(rate)).Select(ToRate).OrderBy(rate => rate.GetLastDay())],
+            _currencies.First(currency => currency.ShortName == _draft.Currency), BondType.InflationBond, AdminBondRates.ParseNumber(_draft.UnitValue)!.Value);
+        var known = KnownBonds.Select(x => x.Id).ToHashSet();
+
+        return MakeAsync(new(
+            token => Bonds.Add(bond, token),
+            // The answer with the number of the new bond was lost, so it is recognised by its content.
+            async token => (await Bonds.GetAll(token)).Find(x => !known.Contains(x.Id) && IsSameBond(x, bond)),
+            stored => stored is not null,
+            async (stored, isReloaded) =>
+            {
+                Keep(stored!);
+                ShowRead("title");
+                Tell(isReloaded ? "Reloaded. Change confirmed." : "Saved.");
+                await OnCreated.InvokeAsync(stored);
+            },
+            () => SaveAsync())
+        { IsCreation = true });
+    }
+
+    private static bool IsSameBond(BondDetails stored, BondDetails bond) =>
+        (stored.Name, stored.Issuer, stored.StartEmissionDate, stored.EndEmissionDate, stored.UnitValue, stored.Currency.ShortName)
+            == (bond.Name, bond.Issuer, bond.StartEmissionDate, bond.EndEmissionDate, bond.UnitValue, bond.Currency.ShortName)
+        && stored.CalculationMethods.Count == bond.CalculationMethods.Count
+        && stored.CalculationMethods.All(rate => bond.CalculationMethods.Any(other => IsSame(rate, other)));
+
+    private Task ChangeDetailsAsync(UpdateBondDetails details, Func<Task> retry, bool isUndo = false)
+    {
+        UpdateBondDetails previous = new(_bond!.Id, _bond.Name, _bond.Issuer, _bond.UnitValue);
+        return MakeAsync(Change(
+            token => Bonds.Update(details, token),
+            stored => (stored.Name, stored.Issuer, stored.UnitValue) == (details.NameToUpdate, details.IssuerToUpdate, details.UnitValueToUpdate),
+            (_, isReloaded) => Finish("details", "Saved.", isReloaded, isUndo, Undo),
+            retry));
+
+        Task Undo() => ChangeDetailsAsync(previous, Undo, isUndo: true);
+    }
+
+    private Task ChangeRateAsync(int id, BondCalculationMethod rate, Func<Task> retry, bool isUndo = false)
+    {
+        var previous = _bond!.CalculationMethods.Find(x => x.Id == id);
+        return MakeAsync(Change(
+            token => Bonds.UpdateCalculationMethod(_bond.Id, id, rate, token),
+            stored => stored.CalculationMethods.Any(x => x.Id == id && IsSame(x, rate)),
+            (_, isReloaded) => Finish($"rate-{id}", "Saved.", isReloaded, isUndo, previous is null ? null : Undo),
+            retry));
+
+        Task Undo() => ChangeRateAsync(id, previous!, Undo, isUndo: true);
+    }
+
+    private Task AddRateAsync(BondCalculationMethod rate, Func<Task> retry, bool opensNext = false, bool isUndo = false)
+    {
+        var known = _bond!.CalculationMethods.Select(x => x.Id).ToHashSet();
+        return MakeAsync(Change(
+            token => Bonds.AddCalculationMethod(_bond.Id, rate, token),
+            stored => stored.CalculationMethods.Any(x => !known.Contains(x.Id) && IsSame(x, rate)),
+            (stored, isReloaded) =>
+            {
+                if (opensNext)
+                {
+                    EditRate(null);
+                    return;
+                }
+
+                var added = stored.CalculationMethods.Find(x => !known.Contains(x.Id) && IsSame(x, rate));
+                Finish(added is null ? "title" : $"rate-{added.Id}", "Saved.", isReloaded, isUndo, added is null ? null : () => Undo(added.Id));
+            },
+            retry));
+
+        Task Undo(int id) => RemoveRateAsync(id, () => Undo(id), isUndo: true);
+    }
+
+    private Task RemoveRateAsync() => _rateId is int id && !IsLocked ? RemoveRateAsync(id, RemoveRateAsync) : Task.CompletedTask;
+
+    private Task RemoveRateAsync(int id, Func<Task> retry, bool isUndo = false)
+    {
+        var place = _periods.Index().FirstOrDefault(x => x.Item.Rate.Id == id);
+        return MakeAsync(Change(
+            token => Bonds.RemoveCalculationMethod(_bond!.Id, id, token),
+            stored => stored.CalculationMethods.All(x => x.Id != id),
+            (_, isReloaded) => Finish($"rate-{_periods[Math.Min(place.Index, _periods.Count - 1)].Rate.Id}", DescribeRemoval(place.Item), isReloaded, isUndo,
+                place.Item is null ? null : Undo),
+            retry));
+
+        Task Undo() => AddRateAsync(place.Item.Rate, Undo, isUndo: true);
+    }
+
+    // What applies on the days of the removed rate now, read from the bond as it is stored.
+    private string DescribeRemoval(BondRatePeriod? removed)
+    {
+        if (removed is not { IsUsed: true, LastDay: DateOnly lastDay }) return "Rate removed.";
+        var first = removed.Start ?? lastDay;
+        return AdminBondRates.GetPeriod(_bond!, first) is BondRatePeriod now
+            ? $"{AdminBondRates.FormatRate(now.Rate.Rate)} now applies from {DateFormatter.Format(first)} through {DateFormatter.Format(now.LastDay!.Value)}."
+            : $"No interest from {DateFormatter.Format(first)}.";
+    }
+
+    private void Finish(string spot, string text, bool isReloaded, bool isUndo, Func<Task>? undo)
+    {
+        ShowRead(spot);
+        Tell(isReloaded ? "Reloaded. Change confirmed." : isUndo ? "Change undone." : text, actionName: "Undo", action: isUndo ? null : undo);
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (IsLocked || _bond is null) return;
+        // A bond cannot be brought back, so this one asks.
+        var dialog = await Dialogs.ShowAsync<DeleteBondDialog>(null, new DialogParameters<DeleteBondDialog> { { x => x.Name, _bond.Name } },
+            new DialogOptions { CloseOnEscapeKey = true, CloseOnNavigation = true, MaxWidth = MaxWidth.ExtraSmall });
+        if (await dialog.Result is { Canceled: false }) await DeleteConfirmedAsync();
+        else Script("focus", ["delete"]);
+    }
+
+    private Task DeleteConfirmedAsync()
+    {
+        var bond = _bond!;
+        return MakeAsync(new(
+            token => Bonds.Delete(bond.Id, token),
+            token => FindAsync(bond.Id, token),
+            stored => stored is null,
+            (_, _) =>
+            {
+                _isGone = true;
+                return OnDeleted.InvokeAsync(bond);
+            },
+            DeleteConfirmedAsync)
+        { IsDeletion = true });
+    }
+
+    private BondChange Change(Func<CancellationToken, Task<BondSaveResult>> send, Func<BondDetails, bool> isMade, Action<BondDetails, bool> onMade, Func<Task> retry)
+    {
+        var id = _bond!.Id;
+        return new(send, token => FindAsync(id, token), stored => stored is not null && isMade(stored), async (stored, isReloaded) =>
+        {
+            Keep(stored!);
+            onMade(stored!, isReloaded);
+            await OnSaved.InvokeAsync(stored);
+        }, retry);
+    }
+
+    private async Task<BondDetails?> FindAsync(int id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await Bonds.GetById(id, cancellationToken);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
+    private async Task MakeAsync(BondChange change)
+    {
+        if (IsLocked) return;
+        IsBusy = true;
+        Tell(change.IsDeletion ? "Deleting…" : "Saving…");
+
+        using CancellationTokenSource patience = new(_patience);
+        var result = await change.Send(patience.Token);
+        // A confirmed change to a bond always comes with the bond.
+        if (result is { Outcome: BondSaveOutcome.Refused })
+        {
+            await TellRefusedAsync(change, result.Reason);
+            return;
+        }
+
+        if (result is { Outcome: BondSaveOutcome.Saved } && (result.Bond is not null || change.IsDeletion)) await SettleAsync(change, result.Bond, isReloaded: false);
+        else await CheckAsync(change);
+    }
+
+    // Reads the bond again, because the answer does not tell whether the change was made.
+    private async Task CheckAsync(BondChange change)
+    {
+        IsBusy = true;
+        Tell(change.IsCreation ? "Save unconfirmed. Reloading the bonds…" : $"{(change.IsDeletion ? "Delete" : "Save")} unconfirmed. Reloading this bond…");
+
+        BondDetails? stored;
+        using CancellationTokenSource patience = new(_patience);
+        try
+        {
+            stored = await change.Read(patience.Token);
+        }
+        catch (Exception ex) when (IsLostAnswer(ex))
+        {
+            Logger.LogError(ex, "Could not find out whether a change to a bond was made");
+            IsBusy = false;
+            IsUncertain = true;
+            Tell("The server did not confirm this change, so it may or may not have been made.", true, "Check again", () => CheckAsync(change));
+            return;
+        }
+
+        IsUncertain = false;
+        if (change.IsMade(stored)) await SettleAsync(change, stored, isReloaded: true);
+        else await TellNotMadeAsync(change, stored, null);
+    }
+
+    private Task SettleAsync(BondChange change, BondDetails? stored, bool isReloaded)
+    {
+        IsBusy = false;
+        return change.OnMade(stored, isReloaded);
+    }
+
+    private async Task TellRefusedAsync(BondChange change, string? reason)
+    {
+        var stored = _bond;
+        // A reason means that the bond is not as it was shown.
+        if (reason is not null && _bond is not null && !change.IsDeletion)
+        {
+            try
+            {
+                using CancellationTokenSource patience = new(_patience);
+                stored = await FindAsync(_bond.Id, patience.Token);
+            }
+            catch (Exception ex) when (IsLostAnswer(ex))
+            {
+                Logger.LogWarning(ex, "Could not read bond {BondId} again", _bond.Id);
+            }
+        }
+
+        await TellNotMadeAsync(change, stored, reason);
+    }
+
+    // Everything typed stays.
+    private async Task TellNotMadeAsync(BondChange change, BondDetails? stored, string? reason)
+    {
+        IsBusy = false;
+        if (stored is null && !change.IsCreation)
+        {
+            _isGone = true;
+            Tell("This bond no longer exists.", true);
+            await OnMissing.InvokeAsync(_bond);
+            return;
+        }
+
+        if (stored is not null) Keep(stored);
+        if (_view == BondCardView.Rate && _rateId is int id && _bond!.CalculationMethods.All(rate => rate.Id != id))
+        {
+            _rateId = null;
+            Tell("Not saved. This rate was removed in the meantime. Save to add it again.", true);
+        }
+        else if (reason is not null) Tell(change.IsDeletion ? reason : $"Not saved. {reason}", true);
+        else Tell(_notSaved, true, _tryAgain, change.Retry);
+
+        if (change.IsDeletion) Script("focus", ["delete"]);
+        else Script("restore", []);
+        if (stored is not null) await OnSaved.InvokeAsync(stored);
+    }
+
+    private static bool IsLostAnswer(Exception ex) => ex is HttpRequestException or OperationCanceledException or JsonException;
+}
