@@ -18,7 +18,7 @@ The observed decision is **independent, scoped OAuth authorization for MCP with 
 
 ## Consequences and present-day assessment
 
-Operators can revoke compromised MCP grants independently; clients get interoperable discovery and OAuth metadata. Scope/audience and repository-level ownership supplement authentication. SPA logout does not revoke an independent MCP grant.
+Operators can revoke compromised MCP grants independently; clients get interoperable discovery and OAuth metadata. Scope/audience and repository-level ownership supplement authentication. The [authorization flow](../06-runtime-view.md#65-oauth-authorized-mcp-tool-call) requires a fresh decision for each new request. An existing MCP grant can still be refreshed. SPA logout does not revoke an independent MCP grant.
 
 The system now owns a second session/grant lifecycle, certificate expiry/rotation, registered-client configuration and proxy/public URL correctness. Current single active certificate-pair configuration requires a reconnect window during rotation rather than guaranteeing seamless rollover. Source/tests alone do not prove a real third-party client flow through the deployed proxy.
 

@@ -28,7 +28,6 @@ public partial class UserVisibleCopyTests
         ["Features/Identity/Components/LoginComponent.razor"] =
         [
             "Sign in to your account",
-            "authorize MCP access to your Finance Manager account.",
             "Check out demo account",
         ],
         ["Features/Mcp/Components/McpConnectPage.razor"] = ["secure access to your Finance Manager account."],

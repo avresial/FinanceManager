@@ -12,6 +12,7 @@ public static class McpOAuthAuthentication
     public const string SchemeName = "McpOAuth";
     public const string PolicyName = "Mcp";
     public const string SessionScheme = "McpOAuthSession";
+    public const string SessionIdClaim = "mcp_oauth_session_id";
 }
 
 public sealed class McpOAuthBridgeTokenValidator(IOptionsMonitor<JwtBearerOptions> jwtOptions)

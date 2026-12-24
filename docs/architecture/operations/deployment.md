@@ -42,7 +42,7 @@ Configure these settings through the platform secret/configuration store (Azure 
 | `McpOAuth__Resource` | Exact public MCP URL, normally the issuer origin plus `/mcp`. |
 | `McpOAuth__LoginUrl` | Public HTTPS Blazor login URL. |
 | `McpOAuth__Clients__0__ClientId` | Public client identifier advertised to the MCP client. It is not a secret. |
-| `McpOAuth__Clients__0__DisplayName` | Non-empty operator-facing name for the client; startup validation requires it. |
+| `McpOAuth__Clients__0__DisplayName` | Non-empty name from the client registration. The consent page displays it as length-limited text next to the validated callback host. |
 | `McpOAuth__Clients__0__RedirectUris__0` | Exact redirect URI registered by ChatGPT, Claude, or another client. Add array entries for every supported URI; matching is strict. |
 | `McpOAuth__Clients__0__RequirePkce` | `true` unless that specific client is known not to support PKCE. Do not disable PKCE globally. |
 | `McpOAuth__SigningCertificatePath` / `McpOAuth__EncryptionCertificatePath` | Absolute paths to persistent PKCS#12 (`.pfx`) files mounted outside the application content directory. |
@@ -61,6 +61,8 @@ After deployment, verify all returned URLs use the public HTTPS origin:
 - `/.well-known/oauth-protected-resource/mcp`
 - `/.well-known/mcp.json`
 - `/connect/mcp`
+
+Pending consent requests are held by the serving instance for up to five minutes. Keep browser requests on that instance if deploying multiple replicas. If the instance restarts or changes mid-flow, restart the connection in the client. A browser with the previous service worker may need to accept the app update or close every FinanceManager tab before retrying.
 
 Also complete one authorization-code flow through the real proxy and confirm that an unauthenticated `/mcp` request returns `401` with resource-metadata discovery. Do not put access tokens or authorization codes in command lines, logs, screenshots, or support tickets.
 
