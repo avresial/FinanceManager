@@ -1,8 +1,10 @@
 using FinanceManager.Application.Assets.Discovery;
 using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Application.Assets.Resolution;
+using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
+using FinanceManager.Domain.Shared.ExternalServices.Entities;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -18,8 +20,36 @@ public class InvestmentInstrumentDiscoveryServiceTests
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
     private readonly ILogger<InvestmentInstrumentDiscoveryService> _logger =
         LoggerFactory.Create(_ => { }).CreateLogger<InvestmentInstrumentDiscoveryService>();
-    private InvestmentInstrumentDiscoveryService CreateService() =>
-        new(_openFigiClientMock.Object, _avClientMock.Object, _cache, _logger);
+    private readonly ExternalServiceConfiguration _openFigiConfig = new();
+
+    private InvestmentInstrumentDiscoveryService CreateService()
+    {
+        var configService = new Mock<IExternalServiceConfigService>();
+        configService.Setup(x => x.GetServiceAsync("OpenFigi", It.IsAny<CancellationToken>())).ReturnsAsync(_openFigiConfig);
+        return new(_openFigiClientMock.Object, _avClientMock.Object, configService.Object, _cache, _logger);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lookups_AfterOpenFigiIsSwitched_DoNotReuseEarlierResults(bool initiallyEnabled)
+    {
+        var service = CreateService();
+        var ct = TestContext.Current.CancellationToken;
+        _openFigiConfig.IsEnabled = initiallyEnabled;
+        _openFigiClientMock.Setup(x => x.MapByTickerAsync("TEST", null, ct)).ReturnsAsync([]);
+        _openFigiClientMock.Setup(x => x.MapByIsinAsync("ZZ0000000010", ct)).ReturnsAsync([]);
+        _avClientMock.Setup(x => x.SearchTicker("TEST", ct)).ReturnsAsync([]);
+
+        await service.SearchAsync("TEST", ct);
+        await service.DiscoverListingsAsync("ZZ0000000010", null, ct);
+        _openFigiConfig.IsEnabled = !initiallyEnabled;
+        await service.SearchAsync("TEST", ct);
+        await service.DiscoverListingsAsync("ZZ0000000010", null, ct);
+
+        _openFigiClientMock.Verify(x => x.MapByTickerAsync("TEST", null, ct), Times.Exactly(2));
+        _openFigiClientMock.Verify(x => x.MapByIsinAsync("ZZ0000000010", ct), Times.Exactly(2));
+    }
 
     [Theory]
     [InlineData(null)]
