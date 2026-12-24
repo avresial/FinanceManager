@@ -1,0 +1,112 @@
+using Bunit;
+using FinanceManager.Components.Features.Administration.Components.Assets;
+using FinanceManager.Components.Features.Administration.HttpClients;
+using FinanceManager.Components.Features.Currencies.HttpClients;
+using FinanceManager.Domain.Assets.Discovery;
+using FinanceManager.Domain.Assets.Dtos;
+using FinanceManager.Domain.Assets.Entities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using MudBlazor.Services;
+using System.Net;
+using System.Net.Http.Json;
+
+namespace FinanceManager.Tests.Unit.Components.Features.Administration;
+
+[Trait("Category", "Unit")]
+public sealed class AssetAddCardTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LostCreateResponseRequiresMatchingMetadataAndListingGraph(bool mismatch)
+    {
+        var result = new InstrumentDiscoveryResultDto
+        {
+            DisplayName = "Lunafold Orchard",
+            Ticker = "LUNA",
+            ExchangeMic = "XQVA",
+            ExchangeName = "Quill Exchange",
+            Isin = "ZZ9400000042",
+            TradingCurrency = "EUR",
+            ProviderSymbol = "LUNA.QV",
+            Source = "Combined"
+        };
+        AssetDto? stored = null;
+        using var handler = new Handler(async (request, ct) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            return path switch
+            {
+                "/api/Currency/GetAll" => Json(Array.Empty<object>()),
+                "/api/admin/assets/discovery/search" => Json(new[] { result }),
+                "/api/admin/assets/discovery/draft" => Json(new AdminAssetDraftDto
+                {
+                    Asset = new() { Name = result.DisplayName, Type = AssetType.Stock, Isin = result.Isin },
+                    Listings = [result]
+                }),
+                "/api/admin/assets/discovery/create" => await LoseResponseAsync(request, ct),
+                "/api/admin/assets" => Json(stored is null ? [] : new[] { new AssetDto { Id = stored.Id, Name = stored.Name, Isin = stored.Isin } }),
+                "/api/admin/assets/2" => Json(stored),
+                _ => new(HttpStatusCode.NotFound)
+            };
+        });
+
+        async Task<HttpResponseMessage> LoseResponseAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            stored = (await request.Content!.ReadFromJsonAsync<AssetDto>(ct))!;
+            stored.Id = 2;
+            if (mismatch)
+                stored.Listings[0].TradingCurrency = "USD";
+            throw new HttpRequestException("Response lost");
+        }
+
+        await using var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddMudServices();
+        var http = new HttpClient(handler) { BaseAddress = new("http://localhost/") };
+        context.Services.AddSingleton(new AssetHttpClient(http, NullLogger<AssetHttpClient>.Instance));
+        context.Services.AddSingleton(new CurrencyHttpClient(http));
+        AssetDto? created = null;
+        List<bool> dirty = [];
+        var card = context.Render<AssetAddCard>(p => p.Add(x => x.Catalog, Array.Empty<AssetDto>())
+            .Add(x => x.OnCreated, (AssetDto saved) => { created = saved; })
+            .Add(x => x.DirtyChanged, (bool changed) => dirty.Add(changed)));
+
+        card.Find("input").Input("Lunafold");
+        Button(card, "Search").Click();
+        card.WaitForAssertion(() => Assert.Contains("Lunafold Orchard", card.Markup));
+        Button(card, "Choose").Click();
+        Assert.Empty(card.FindAll(".asset-add-listing-fields"));
+        Assert.Contains("LUNA.QV", card.Find(".asset-add-review-row").TextContent);
+        Button(card, "Edit").Click();
+        Assert.Equal("EUR", card.Find(".asset-add-listing-fields select").GetAttribute("value"));
+        Button(card, "Done").Click();
+        Assert.DoesNotContain(true, dirty);
+
+        Button(card, "Create asset").Click();
+
+        if (mismatch)
+        {
+            card.WaitForAssertion(() => Assert.Contains("couldn't confirm whether the asset was saved", card.Markup));
+            Button(card, "Review asset").Click();
+            Assert.Contains("LUNA · XQVA · EUR", card.Find(".asset-add-review-row").TextContent);
+            Assert.Null(created);
+            Assert.DoesNotContain(true, dirty);
+        }
+        else
+        {
+            card.WaitForAssertion(() => Assert.Equal(2, created?.Id));
+        }
+    }
+
+    private static AngleSharp.Dom.IElement Button(IRenderedComponent<AssetAddCard> card, string name) =>
+        card.FindAll("button").Single(button => button.TextContent.Trim() == name);
+
+    private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+
+    private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request, cancellationToken);
+    }
+}

@@ -27,9 +27,10 @@ public class IncompleteAssetsController(IncompleteAssetQueueService service) : C
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> SaveSymbol(long listingId, [FromBody] MarketDataSymbolDto symbol, CancellationToken ct)
+    // replaceSymbolId, when given, is another source on this listing that is disabled atomically once the new one is saved.
+    public async Task<IActionResult> SaveSymbol(long listingId, [FromBody] MarketDataSymbolDto symbol, [FromQuery] long? replaceSymbolId, CancellationToken ct)
     {
-        try { return Ok(await service.ValidateAndSaveSymbolAsync(listingId, symbol, ct)); }
+        try { return Ok(await service.ValidateAndSaveSymbolAsync(listingId, symbol, replaceSymbolId, ct)); }
         catch (ArgumentException ex) { return BadRequest(ex.Message); }
         catch (KeyNotFoundException ex) { return NotFound(ex.Message); }
     }

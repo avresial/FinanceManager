@@ -1,0 +1,218 @@
+@using FinanceManager.Domain.Assets.Dtos
+@using FinanceManager.Domain.Assets.Entities
+
+<div class="asset-inspector">
+    <h2 tabindex="-1" @ref="_heading" title="@Asset.Name">@(_details is null ? Asset.Name : "Edit details")</h2>
+
+    <fieldset disabled="@_busy">
+        @if (_details is not null)
+        {
+            <form @onsubmit="SaveDetailsAsync" novalidate>
+            <AssetDetailsFields Draft="_details" Currencies="_currencies" Changed="MarkDirtyAsync" />
+            <button type="button" class="asset-link" @onclick="SearchDetailsAsync">Find updated details</button>
+            @if (_detailsMatches is not null)
+            {
+                <h3>Choose a match</h3>
+                @foreach (var match in _detailsMatches)
+                {
+                    <button class="asset-line-button" type="button" @onclick="() => ReviewDetailsAsync(match)">
+                        <span>@match.DisplayName <small>@match.Isin</small></span><span>Review</span>
+                    </button>
+                }
+                @if (_detailsMatches.Count == 0) { <p>No matches found.</p> }
+            }
+            @if (_detailChanges is not null)
+            {
+                @if (_detailChanges.Count == 0)
+                {
+                    <p>The match supplies no updated fields.</p>
+                }
+                else
+                {
+                    <h3>Choose updated fields</h3>
+                    @foreach (var change in _detailChanges)
+                    {
+                        <label class="asset-line-button">
+                            <span>@change.Name <small>@change.Before → @change.After</small></span>
+                            <input type="checkbox" @bind="change.Selected" />
+                        </label>
+                    }
+                    <button type="button" class="asset-link" @onclick="ApplyDetailsAsync">Use selected</button>
+                }
+            }
+            <div class="asset-actions">
+                <button type="button" @onclick="CancelAsync">Cancel</button>
+                <button type="submit" class="asset-primary">Save</button>
+            </div>
+            </form>
+        }
+        else
+        {
+            <div class="asset-heading">
+                <span class="asset-muted">@Asset.Type · @(Asset.Isin ?? Asset.ShareClassFigi ?? Asset.CompositeFigi ?? "No ISIN or FIGI")</span>
+                <button type="button" class="asset-link" @onclick="EditDetailsAsync">Edit details</button>
+            </div>
+            @if (Asset.Isin is null && Asset.ShareClassFigi is null && Asset.CompositeFigi is null)
+            {
+                <p class="asset-warn">Add ISIN or FIGI</p>
+            }
+            @if (Asset.Type == AssetType.Other) { <p class="asset-warn">Choose a type</p> }
+            <div class="asset-heading asset-listing-title">
+                <h3>Listings</h3>
+                <button type="button" class="asset-link" @onclick="FindListingsAsync">Find listings</button>
+                <button type="button" class="asset-link" @onclick="AddListingAsync">＋ Add listing</button>
+            </div>
+            @if (_foundListings is not null)
+            {
+                <div class="asset-editing">
+                    <h3>Available listings</h3>
+                    @foreach (var result in _foundListings)
+                    {
+                        <button class="asset-line-button" type="button" @onclick="() => UseListingAsync(result)">
+                            <span>@result.Ticker · @result.TradingCurrency <small>@(result.ExchangeName ?? result.ExchangeMic)</small></span>
+                            <span class="asset-warn">@(string.IsNullOrWhiteSpace(result.ExchangeMic) || string.IsNullOrWhiteSpace(result.ExchangeName) ? "Missing exchange" : "Review")</span>
+                        </button>
+                    }
+                    @if (_foundListings.Count == 0) { <p>No additional listings found.</p> }
+                    <button type="button" @onclick="() => _foundListings = null">Cancel</button>
+                </div>
+            }
+            @foreach (var listing in Asset.Listings)
+            {
+                var issue = _listingIssues.GetValueOrDefault(listing.Id);
+                <div @key="listing.Id">
+                    @if (_listing?.Id != listing.Id)
+                    {
+                        <button class="asset-line-button" type="button" @onclick="() => OpenListingAsync(listing)"
+                                aria-expanded="@(_openListingId == listing.Id ? "true" : "false")">
+                            <span>@listing.Ticker · @listing.TradingCurrency <small>@Exchange(listing)</small></span>
+                            <span class="@(!listing.IsActive ? "asset-muted" : "asset-warn")">
+                                @(!listing.IsActive ? "Inactive" : issue is null || _openListingId == listing.Id ? null : AssetIssueText.Short(issue.Reasons))
+                            </span>
+                        </button>
+                    }
+                    @if (_listing?.Id == listing.Id || _openListingId == listing.Id)
+                    {
+                        <div class="asset-editing">
+                            @if (issue is not null)
+                            {
+                                <p class="asset-warn">@AssetIssueText.Short(issue.Reasons)</p>
+                                @if (!string.IsNullOrWhiteSpace(issue.LastError)) { <p class="asset-muted">@issue.LastError</p> }
+                            }
+                            @if (_listing?.Id == listing.Id)
+                            {
+                                @ListingEditor
+                            }
+                            else
+                            {
+                                <div class="asset-inline">
+                                    <button type="button" class="asset-link" @onclick="() => EditListingAsync(listing)">Edit listing</button>
+                                    @if (_symbol is null)
+                                    {
+                                        <button type="button" class="asset-link" @onclick="() => EditSymbolAsync(listing, null)">Add price source</button>
+                                        <button type="button" class="asset-link" @onclick="CancelAsync">Done</button>
+                                    }
+                                </div>
+                                @foreach (var source in listing.MarketDataSymbols.Where(x => x.IsEnabled || x.Id == _symbol?.Id).OrderByDescending(x => x.IsPrimary))
+                                {
+                                    @if (source.Id == _symbol?.Id) { @SymbolEditor }
+                                    else { @SourceRow(listing, source) }
+                                }
+                                @if (_symbol?.Id == 0) { @SymbolEditor }
+                                @if (listing.MarketDataSymbols.Any(x => !x.IsEnabled && x.Id != _symbol?.Id))
+                                {
+                                    <details>
+                                        <summary>Source history</summary>
+                                        @foreach (var inactive in listing.MarketDataSymbols.Where(x => !x.IsEnabled && x.Id != _symbol?.Id))
+                                        {
+                                            @SourceRow(listing, inactive)
+                                        }
+                                    </details>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            @if (_listing?.Id == 0) { @ListingEditor }
+            else if (Asset.Listings.Count == 0) { <p class="asset-warn">Add a listing to start tracking prices.</p> }
+            @if (_openListingId is null && _listing is null && _foundListings is null)
+            {
+                <button type="button" class="asset-danger asset-delete" @onclick="DeleteAssetAsync">Delete asset</button>
+            }
+        }
+        @if (_error is not null) { <p class="asset-danger asset-message" role="alert">@_error</p> }
+        @if (_notice is not null) { <p class="asset-message" role="status">@_notice</p> }
+        @if (_busy) { <MudProgressLinear Indeterminate aria-label="Working" /> }
+    </fieldset>
+</div>
+
+@code {
+    private RenderFragment ListingEditor => @<form @onsubmit="SaveListingAsync" novalidate>
+        <AssetListingFields Draft="_listing!" Currencies="_currencies" Changed="MarkDirtyAsync" />
+        @if (_listing!.Id > 0)
+        {
+            <button type="button" class="asset-link" @onclick="ShowSourcesAsync">Price sources</button>
+        }
+        <div class="asset-actions">
+            @if (_listing!.Id > 0 && Asset.Listings.Count > 1)
+            {
+                <button type="button" class="asset-danger" @onclick="DeleteListingAsync">Delete listing</button>
+            }
+            <button type="button" @onclick="CancelAsync">Cancel</button>
+            <button type="submit" class="asset-primary">Save</button>
+        </div>
+    </form>;
+
+    private RenderFragment SourceRow(AssetListingDto listing, MarketDataSymbolDto source) => @<button
+        @key="source.Id" class="asset-line-button" type="button" @onclick="() => EditSymbolAsync(listing, source)">
+        <span>@source.Provider · @source.Symbol</span><span class="asset-muted">@(source.IsEnabled ? "Edit" : "Inactive")</span>
+    </button>;
+
+    private RenderFragment SymbolEditor => @<form class="asset-symbol" @onsubmit="SaveSymbolAsync" novalidate>
+        <div class="asset-fields">
+            <label>Price source
+                <select @bind="_symbol!.Provider" @bind:after="MarkDirtyAsync">
+                    @foreach (var provider in Enum.GetValues<MarketDataProvider>()) { <option value="@provider">@provider</option> }
+                </select>
+            </label>
+            <label>Symbol<input maxlength="64" @ref="_symbolInput" @bind="_symbol!.Symbol" @bind:event="oninput" @bind:after="MarkDirtyAsync" /></label>
+        </div>
+        <button type="button" class="asset-link" @onclick="FindSymbolsAsync">Find symbol</button>
+        @if (_symbolResults is not null)
+        {
+            @foreach (var result in _symbolResults)
+            {
+                <div class="asset-line-button">
+                    <span>@result.Provider · @(result.Symbol ?? result.Status)<small>@result.Error</small></span>
+                    @if (result.Status == "resolved" && !string.IsNullOrWhiteSpace(result.Symbol))
+                    {
+                        <button type="button" class="asset-link" @onclick="() => UseSymbolAsync(result)">Use</button>
+                    }
+                </div>
+            }
+            @if (_symbolResults.Count == 0) { <p>No source suggestions found.</p> }
+        }
+        <details>
+            <summary>More</summary>
+            <div class="asset-fields">
+                <label class="asset-check"><input type="checkbox" @bind="_symbol!.IsEnabled" @bind:after="MarkDirtyAsync" />Enabled</label>
+                @if (!RequiresPriceCheck)
+                {
+                    <label>Currency<AssetCurrencySelect @bind-Value="_symbol!.Currency" @bind-Value:after="MarkDirtyAsync" Currencies="_currencies" MinorUnits /></label>
+                    <label class="asset-check"><input type="checkbox" @bind="_symbol!.IsPrimary" @bind:after="MarkDirtyAsync" />Primary</label>
+                }
+                <label>Provider exchange code<input maxlength="32" @bind="_symbol!.ProviderExchangeCode" @bind:event="oninput" @bind:after="MarkDirtyAsync" /></label>
+                <label>Provider instrument ID<input maxlength="128" @bind="_symbol!.ProviderInstrumentId" @bind:event="oninput" @bind:after="MarkDirtyAsync" /></label>
+            </div>
+        </details>
+        <div class="asset-actions">
+            @if (_symbol!.Id > 0)
+            {
+                <button type="button" class="asset-danger" @onclick="DeleteSymbolAsync">Delete source</button>
+            }
+            <button type="button" @onclick="CancelSymbolAsync">Cancel</button>
+            <button type="submit" class="asset-primary">@(RequiresPriceCheck ? "Check and save" : "Save")</button>
+        </div>
+    </form>;
+}

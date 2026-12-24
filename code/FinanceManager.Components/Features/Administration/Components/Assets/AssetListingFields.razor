@@ -1,0 +1,37 @@
+@using FinanceManager.Domain.Assets.Dtos
+
+<div class="asset-fields">
+    <label>Ticker<input required @bind="Draft.Ticker" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+    <label>Exchange code<input required @bind="Draft.ExchangeMic" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+    <label>Exchange name<input @bind="Draft.ExchangeName" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+    <label>Trading currency
+        <AssetCurrencySelect Value="@Draft.TradingCurrency" ValueChanged="ChangeCurrencyAsync" Currencies="Currencies" MinorUnits />
+    </label>
+</div>
+<details>
+    <summary>More</summary>
+    <div class="asset-fields">
+        <label>Listing FIGI<input @bind="Draft.ListingFigi" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+        <label>Exchange instrument ID<input @bind="Draft.ExchangeInstrumentId" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+        <label>Price multiplier
+            <input type="number" min="0" step="any" @bind="Draft.PriceMultiplier" @bind:after="NotifyAsync" />
+            <small>Use 0.01 for GBX → GBP.</small>
+        </label>
+        <label class="asset-check"><input type="checkbox" @bind="Draft.IsPrimaryListing" @bind:after="NotifyAsync" />Primary listing</label>
+        <label class="asset-check"><input type="checkbox" @bind="Draft.IsActive" @bind:after="NotifyAsync" />Active</label>
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public AssetListingDto Draft { get; set; } = null!;
+    [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private Task NotifyAsync() => Changed.InvokeAsync();
+
+    private Task ChangeCurrencyAsync(string? value)
+    {
+        AssetAddNormalizer.ApplyCurrency(Draft, value);
+        return NotifyAsync();
+    }
+}

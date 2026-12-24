@@ -172,8 +172,14 @@ public class AssetRepository(AppDbContext context) : IAssetRepository
         var entity = await context.Assets.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (entity is null) return false;
 
+        var listingIds = await context.AssetListings.Where(x => x.AssetId == id).Select(x => x.Id).ToListAsync(cancellationToken);
+        var symbolIds = await context.MarketDataSymbols.Where(x => listingIds.Contains(x.AssetListingId)).Select(x => x.Id).ToListAsync(cancellationToken);
+        await AssetReferenceGuard.EnsureNoTradeOrDividendHistory(context, listingIds, cancellationToken);
+        await AssetReferenceGuard.EnsureNoQuotesOutside(context, symbolIds, listingIds, cancellationToken);
+        await AssetReferenceGuard.RemoveOwnQuotesReferencing(context, symbolIds, listingIds, cancellationToken);
+
         context.Assets.Remove(entity);
-        await context.SaveChangesAsync(cancellationToken);
+        await AssetReferenceGuard.SaveRemovalAsync(context, cancellationToken);
         return true;
     }
 }

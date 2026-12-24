@@ -1,5 +1,6 @@
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Exceptions;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
@@ -76,10 +77,15 @@ public class AssetController(
     [HttpDelete("{id:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeleteAsset(long id, CancellationToken cancellationToken)
     {
-        var deleted = await assetRepository.Delete(id, cancellationToken);
-        return deleted ? NoContent() : NotFound();
+        try
+        {
+            var deleted = await assetRepository.Delete(id, cancellationToken);
+            return deleted ? NoContent() : NotFound();
+        }
+        catch (AssetReferenceConflictException ex) { return ReferenceConflict(ex); }
     }
 
     // ----- Listings -----
@@ -123,10 +129,15 @@ public class AssetController(
     [HttpDelete("listings/{id:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeleteListing(long id, CancellationToken cancellationToken)
     {
-        var deleted = await listingRepository.Delete(id, cancellationToken);
-        return deleted ? NoContent() : NotFound();
+        try
+        {
+            var deleted = await listingRepository.Delete(id, cancellationToken);
+            return deleted ? NoContent() : NotFound();
+        }
+        catch (AssetReferenceConflictException ex) { return ReferenceConflict(ex); }
     }
 
     // ----- Market data symbols -----
@@ -167,10 +178,15 @@ public class AssetController(
     [HttpDelete("symbols/{id:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeleteSymbol(long id, CancellationToken cancellationToken)
     {
-        var deleted = await symbolRepository.Delete(id, cancellationToken);
-        return deleted ? NoContent() : NotFound();
+        try
+        {
+            var deleted = await symbolRepository.Delete(id, cancellationToken);
+            return deleted ? NoContent() : NotFound();
+        }
+        catch (AssetReferenceConflictException ex) { return ReferenceConflict(ex); }
     }
 
     // ----- Manual prices -----
@@ -210,6 +226,27 @@ public class AssetController(
 
         await priceQuoteRepository.Upsert(priceQuote, cancellationToken);
         return Ok();
+    }
+
+    // 409 with a stable machine-readable "reason" extension. Clients branch on the reason, not the message.
+    private ObjectResult ReferenceConflict(AssetReferenceConflictException exception)
+    {
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status409Conflict,
+            Title = "The record is still in use.",
+            Detail = exception.Message,
+            Type = "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+        };
+        problem.Extensions["reason"] = exception.Reason switch
+        {
+            AssetReferenceConflictReason.Transactions => "transactions",
+            AssetReferenceConflictReason.Dividends => "dividends",
+            AssetReferenceConflictReason.SavedPrices => "saved-prices",
+            AssetReferenceConflictReason.LastListing => "last-listing",
+            _ => "in-use",
+        };
+        return StatusCode(StatusCodes.Status409Conflict, problem);
     }
 
     // Currency codes must come from the predefined list; free-typed codes are rejected. An empty

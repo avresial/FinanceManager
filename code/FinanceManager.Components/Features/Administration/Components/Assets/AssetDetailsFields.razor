@@ -1,0 +1,56 @@
+@using FinanceManager.Domain.Assets.Dtos
+@using FinanceManager.Domain.Assets.Entities
+
+<div class="asset-fields">
+    <label class="asset-full">Name<input required @bind="Draft.Name" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+    <label>Type
+        <select @bind="Draft.Type" @bind:after="NotifyAsync">
+            @foreach (var type in Enum.GetValues<AssetType>()) { <option value="@type">@type</option> }
+        </select>
+    </label>
+    <label>ISIN<input @bind="Draft.Isin" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+</div>
+<details>
+    <summary>More</summary>
+    <div class="asset-fields">
+        <label>Issuer<input @bind="Draft.Issuer" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+        <label>Domicile<input @bind="Draft.Domicile" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+        <label>Base currency<AssetCurrencySelect @bind-Value="Draft.BaseCurrency" @bind-Value:after="NotifyAsync" Currencies="Currencies" /></label>
+        <label>Distribution policy
+            <select @bind="Draft.DistributionPolicy" @bind:after="NotifyAsync">
+                <option value="">Unspecified</option>
+                @foreach (var value in Enum.GetValues<DistributionPolicy>()) { <option value="@value">@value</option> }
+            </select>
+        </label>
+        <label>Benchmark index<input @bind="Draft.BenchmarkIndex" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+        <label>Replication
+            <select @bind="Draft.ReplicationMethod" @bind:after="NotifyAsync">
+                <option value="">Unspecified</option>
+                @foreach (var value in Enum.GetValues<ReplicationMethod>()) { <option value="@value">@value</option> }
+            </select>
+        </label>
+        <label>Expense ratio<input type="number" min="0" step="any" @bind="Draft.TotalExpenseRatio" @bind:after="NotifyAsync" /></label>
+        <label>UCITS
+            <select @bind="UcitsValue" @bind:after="NotifyAsync">
+                <option value="">Unspecified</option><option value="true">Yes</option><option value="false">No</option>
+            </select>
+        </label>
+        <label>Inception date<input type="date" @bind="Draft.InceptionDate" @bind:after="NotifyAsync" /></label>
+        <label>Share-class FIGI<input @bind="Draft.ShareClassFigi" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+        <label>Composite FIGI<input @bind="Draft.CompositeFigi" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public AssetDto Draft { get; set; } = null!;
+    [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private string UcitsValue
+    {
+        get => Draft.IsUcits switch { true => "true", false => "false", _ => "" };
+        set => Draft.IsUcits = bool.TryParse(value, out var parsed) ? parsed : null;
+    }
+
+    private Task NotifyAsync() => Changed.InvokeAsync();
+}

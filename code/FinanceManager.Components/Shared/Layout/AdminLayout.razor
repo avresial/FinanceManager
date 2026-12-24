@@ -87,7 +87,6 @@
             (string List, string Href)? editParent = section switch
             {
                 "EditLabel" => ("Labels", "Admin/Labels"),
-                "EditAsset" => ("Assets", "Admin/Assets"),
                 _ => null
             };
             if (editParent is (string listLabel, string listHref))
@@ -106,7 +105,6 @@
                 "Bonds" => "Bonds",
                 "Assets" => "Assets",
                 "Prices" => "Prices",
-                "AddAsset" => "Add asset",
                 "Dashboard" => "Dashboard",
                 "AddBondDetails" => "Add bond",
                 "AddLabel" => "Add label",

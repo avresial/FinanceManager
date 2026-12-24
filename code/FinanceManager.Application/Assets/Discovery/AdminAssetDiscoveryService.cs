@@ -112,6 +112,8 @@ public sealed class AdminAssetDiscoveryService(
         if (!string.IsNullOrWhiteSpace(draft.Isin) && await assets.GetByIsin(draft.Isin.Trim(), ct) is not null
             || !string.IsNullOrWhiteSpace(draft.ShareClassFigi) && await assets.GetByShareClassFigi(draft.ShareClassFigi.Trim(), ct) is not null)
             throw new ArgumentException("This asset already exists. Open its editor to add listings or symbols.");
+        if (draft.Listings is not { Count: > 0 })
+            throw new ArgumentException("Choose at least one listing.");
         await ValidateListings(draft.Listings, ct);
 
         var asset = draft.ToNewEntity();

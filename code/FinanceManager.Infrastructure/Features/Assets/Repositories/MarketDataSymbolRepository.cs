@@ -2,6 +2,7 @@ using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace FinanceManager.Infrastructure.Features.Assets.Repositories;
 
@@ -103,8 +104,62 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
         var entity = await context.MarketDataSymbols.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (entity is null) return false;
 
+        // Any quote that references the source keeps it, because a quote's own listing is not removed here.
+        await AssetReferenceGuard.EnsureNoQuotesOutside(context, [id], [], cancellationToken);
+
         context.MarketDataSymbols.Remove(entity);
-        await context.SaveChangesAsync(cancellationToken);
+        await AssetReferenceGuard.SaveRemovalAsync(context, cancellationToken);
         return true;
+    }
+
+    public async Task<MarketDataSymbol> SaveReplacement(MarketDataSymbol replacement, long replacedSymbolId, CancellationToken cancellationToken = default)
+    {
+        await using var transaction = context.Database.IsRelational()
+            ? await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+        var now = DateTimeOffset.UtcNow;
+        var replaced = await context.MarketDataSymbols.FirstOrDefaultAsync(
+                x => x.Id == replacedSymbolId && x.AssetListingId == replacement.AssetListingId,
+                cancellationToken)
+            ?? throw new KeyNotFoundException("The symbol to replace was not found on this listing. Refresh the queue and retry.");
+
+        MarketDataSymbol target;
+        if (replacement.Id == 0)
+        {
+            replacement.CreatedAt = now;
+            replacement.UpdatedAt = now;
+            context.MarketDataSymbols.Add(replacement);
+            target = replacement;
+        }
+        else
+        {
+            target = await context.MarketDataSymbols.FirstOrDefaultAsync(
+                    x => x.Id == replacement.Id && x.AssetListingId == replacement.AssetListingId, cancellationToken)
+                ?? throw new KeyNotFoundException("The symbol was removed during validation. Refresh the queue and retry.");
+            target.Provider = replacement.Provider;
+            target.Symbol = replacement.Symbol;
+            target.ProviderExchangeCode = replacement.ProviderExchangeCode;
+            target.ProviderInstrumentId = replacement.ProviderInstrumentId;
+            target.Currency = replacement.Currency;
+            target.IsPrimary = replacement.IsPrimary;
+            target.IsEnabled = replacement.IsEnabled;
+            target.LastValidatedAt = replacement.LastValidatedAt;
+            target.LastSuccessfulPriceFetchAt = replacement.LastSuccessfulPriceFetchAt;
+            target.LastError = replacement.LastError;
+            target.UpdatedAt = now;
+        }
+
+        // The replaced row is disabled, never deleted, so the quotes that reference it keep their history.
+        if (replaced.Id != target.Id)
+        {
+            replaced.IsEnabled = false;
+            replaced.IsPrimary = false;
+            replaced.UpdatedAt = now;
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+            await transaction.CommitAsync(cancellationToken);
+        return target;
     }
 }

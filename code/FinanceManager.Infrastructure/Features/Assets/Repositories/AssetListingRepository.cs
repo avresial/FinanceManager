@@ -1,7 +1,9 @@
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Exceptions;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace FinanceManager.Infrastructure.Features.Assets.Repositories;
 
@@ -152,11 +154,27 @@ public class AssetListingRepository(AppDbContext context) : IAssetListingReposit
 
     public async Task<bool> Delete(long id, CancellationToken cancellationToken = default)
     {
+        await using var transaction = context.Database.IsRelational()
+            ? await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
         var entity = await context.AssetListings.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (entity is null) return false;
 
+        // An asset keeps at least one listing. Deleting the asset itself is the way to remove its last one.
+        var hasOtherListing = await context.AssetListings.AnyAsync(x => x.AssetId == entity.AssetId && x.Id != id, cancellationToken);
+        if (!hasOtherListing)
+            throw new AssetReferenceConflictException(AssetReferenceConflictReason.LastListing);
+
+        var listingIds = new List<long> { id };
+        var symbolIds = await context.MarketDataSymbols.Where(x => x.AssetListingId == id).Select(x => x.Id).ToListAsync(cancellationToken);
+        await AssetReferenceGuard.EnsureNoTradeOrDividendHistory(context, listingIds, cancellationToken);
+        await AssetReferenceGuard.EnsureNoQuotesOutside(context, symbolIds, listingIds, cancellationToken);
+        await AssetReferenceGuard.RemoveOwnQuotesReferencing(context, symbolIds, listingIds, cancellationToken);
+
         context.AssetListings.Remove(entity);
-        await context.SaveChangesAsync(cancellationToken);
+        await AssetReferenceGuard.SaveRemovalAsync(context, cancellationToken);
+        if (transaction is not null)
+            await transaction.CommitAsync(cancellationToken);
         return true;
     }
 

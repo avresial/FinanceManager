@@ -1,7 +1,9 @@
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
 using Microsoft.Extensions.Logging;
+using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace FinanceManager.Components.Features.Administration.HttpClients;
 
@@ -16,11 +18,13 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
         await httpClient.GetFromJsonAsync<IncompleteAssetPage>($"{Base}/incomplete?page={page}&pageSize=20&search={Uri.EscapeDataString(search ?? string.Empty)}", ct)
         ?? throw new InvalidOperationException("The incomplete assets response was empty.");
 
-    public async Task<MarketDataSymbolDto> ValidateQueueSymbol(long listingId, MarketDataSymbolDto symbol, CancellationToken ct = default)
+    public async Task<MarketDataSymbolDto> ValidateQueueSymbol(long listingId, MarketDataSymbolDto symbol, CancellationToken ct = default, long? replaceSymbolId = null)
     {
-        using var response = await httpClient.PostAsJsonAsync($"{Base}/incomplete/listings/{listingId}/symbols", symbol, ct);
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException((await response.Content.ReadAsStringAsync(ct)).Trim('"'));
+        var path = $"{Base}/incomplete/listings/{listingId}/symbols";
+        if (replaceSymbolId is long id)
+            path += $"?replaceSymbolId={id}";
+        using var response = await httpClient.PostAsJsonAsync(path, symbol, ct);
+        await EnsureWriteAccepted(response, ct);
         return await response.Content.ReadFromJsonAsync<MarketDataSymbolDto>(cancellationToken: ct)
             ?? throw new InvalidOperationException("The symbol response was empty.");
     }
@@ -40,14 +44,10 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
     public Task<AssetDto> CreateExternalAsset(AssetDto asset, CancellationToken ct = default) =>
         PostDiscovery<AssetDto, AssetDto>("create", asset, ct);
 
-    public Task<AssetListingDto> AddExternalListing(long assetId, AssetListingDto listing, CancellationToken ct = default) =>
-        PostDiscovery<AssetListingDto, AssetListingDto>($"{assetId}/listings", listing, ct);
-
     private async Task<TResponse> PostDiscovery<TRequest, TResponse>(string path, TRequest request, CancellationToken ct)
     {
         using var response = await httpClient.PostAsJsonAsync($"{Base}/discovery/{path}", request, ct);
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException((await response.Content.ReadAsStringAsync(ct)).Trim('"'));
+        await EnsureWriteAccepted(response, ct);
         return await response.Content.ReadFromJsonAsync<TResponse>(cancellationToken: ct)
             ?? throw new InvalidOperationException("The external discovery response was empty.");
     }
@@ -69,44 +69,77 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
         }
     }
 
-    public async Task<AssetDto?> CreateAsset(AssetDto asset, CancellationToken cancellationToken = default)
+    public async Task<AssetDto?> ReadAsset(long id, CancellationToken cancellationToken = default)
     {
-        var response = await httpClient.PostAsJsonAsync(Base, asset, cancellationToken);
+        using var response = await httpClient.GetAsync($"{Base}/{id}", cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<AssetDto>(cancellationToken: cancellationToken);
+        return await response.Content.ReadFromJsonAsync<AssetDto>(cancellationToken: cancellationToken)
+            ?? throw new InvalidOperationException("The asset response was empty.");
     }
 
-    public async Task<bool> UpdateAsset(long id, AssetDto asset, CancellationToken cancellationToken = default) =>
-        (await httpClient.PutAsJsonAsync($"{Base}/{id}", asset, cancellationToken)).IsSuccessStatusCode;
+    public Task UpdateAsset(long id, AssetDto asset, CancellationToken ct = default) =>
+        WriteAsync(httpClient.PutAsJsonAsync($"{Base}/{id}", asset, ct), ct);
 
-    public async Task<bool> DeleteAsset(long id, CancellationToken cancellationToken = default) =>
-        (await httpClient.DeleteAsync($"{Base}/{id}", cancellationToken)).IsSuccessStatusCode;
+    public Task DeleteAsset(long id, CancellationToken ct = default) =>
+        WriteAsync(httpClient.DeleteAsync($"{Base}/{id}", ct), ct);
 
-    public async Task<AssetListingDto?> CreateListing(long assetId, AssetListingDto listing, CancellationToken cancellationToken = default)
+    public Task CreateListing(long assetId, AssetListingDto listing, CancellationToken ct = default) =>
+        WriteAsync(httpClient.PostAsJsonAsync($"{Base}/{assetId}/listings", listing, ct), ct);
+
+    public Task UpdateListing(long id, AssetListingDto listing, CancellationToken ct = default) =>
+        WriteAsync(httpClient.PutAsJsonAsync($"{Base}/listings/{id}", listing, ct), ct);
+
+    public Task DeleteListing(long id, CancellationToken ct = default) =>
+        WriteAsync(httpClient.DeleteAsync($"{Base}/listings/{id}", ct), ct);
+
+    public Task CreateSymbol(long listingId, MarketDataSymbolDto symbol, CancellationToken ct = default) =>
+        WriteAsync(httpClient.PostAsJsonAsync($"{Base}/listings/{listingId}/symbols", symbol, ct), ct);
+
+    public Task UpdateSymbol(long id, MarketDataSymbolDto symbol, CancellationToken ct = default) =>
+        WriteAsync(httpClient.PutAsJsonAsync($"{Base}/symbols/{id}", symbol, ct), ct);
+
+    public Task DeleteSymbol(long id, CancellationToken ct = default) =>
+        WriteAsync(httpClient.DeleteAsync($"{Base}/symbols/{id}", ct), ct);
+
+    private static async Task WriteAsync(Task<HttpResponseMessage> pending, CancellationToken ct)
     {
-        var response = await httpClient.PostAsJsonAsync($"{Base}/{assetId}/listings", listing, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<AssetListingDto>(cancellationToken: cancellationToken);
+        using var response = await pending;
+        await EnsureWriteAccepted(response, ct);
     }
 
-    public async Task<bool> UpdateListing(long id, AssetListingDto listing, CancellationToken cancellationToken = default) =>
-        (await httpClient.PutAsJsonAsync($"{Base}/listings/{id}", listing, cancellationToken)).IsSuccessStatusCode;
-
-    public async Task<bool> DeleteListing(long id, CancellationToken cancellationToken = default) =>
-        (await httpClient.DeleteAsync($"{Base}/listings/{id}", cancellationToken)).IsSuccessStatusCode;
-
-    public async Task<MarketDataSymbolDto?> CreateSymbol(long listingId, MarketDataSymbolDto symbol, CancellationToken cancellationToken = default)
+    private static async Task EnsureWriteAccepted(HttpResponseMessage response, CancellationToken ct)
     {
-        var response = await httpClient.PostAsJsonAsync($"{Base}/listings/{listingId}/symbols", symbol, cancellationToken);
+        if (response.IsSuccessStatusCode)
+            return;
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: ct);
+            var reason = problem.TryGetProperty("reason", out var value) ? value.GetString() : null;
+            throw new AssetRequestRejectedException(reason switch
+            {
+                "transactions" => "Deletion blocked by investment transactions.",
+                "dividends" => "Deletion blocked by dividend payments.",
+                "saved-prices" => "Deletion blocked by saved prices.",
+                "last-listing" => "An asset must keep at least one listing.",
+                _ => "The change conflicts with the current catalog. Reload the asset and try again."
+            }, reason);
+        }
+        if (response.StatusCode == HttpStatusCode.BadRequest)
+        {
+            var message = await response.Content.ReadAsStringAsync(ct);
+            if (response.Content.Headers.ContentType?.MediaType == "application/json")
+                message = JsonSerializer.Deserialize<JsonElement>(message) is { ValueKind: JsonValueKind.String } element
+                    ? element.GetString() ?? "" : "";
+            else if (response.Content.Headers.ContentType?.MediaType != "text/plain")
+                message = "";
+            throw new AssetRequestRejectedException(string.IsNullOrWhiteSpace(message) ? "Check the entered values and try again." : message);
+        }
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            throw new AssetRequestRejectedException("This item no longer exists. Reload the asset.");
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<MarketDataSymbolDto>(cancellationToken: cancellationToken);
     }
-
-    public async Task<bool> UpdateSymbol(long id, MarketDataSymbolDto symbol, CancellationToken cancellationToken = default) =>
-        (await httpClient.PutAsJsonAsync($"{Base}/symbols/{id}", symbol, cancellationToken)).IsSuccessStatusCode;
-
-    public async Task<bool> DeleteSymbol(long id, CancellationToken cancellationToken = default) =>
-        (await httpClient.DeleteAsync($"{Base}/symbols/{id}", cancellationToken)).IsSuccessStatusCode;
 
     public async Task<bool> AddManualPrice(long listingId, ManualPriceRequest request, CancellationToken cancellationToken = default) =>
         (await httpClient.PostAsJsonAsync($"{Base}/listings/{listingId}/prices/manual", request, cancellationToken)).IsSuccessStatusCode;
