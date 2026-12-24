@@ -64,7 +64,6 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     private async Task LoadAsync()
     {
         _hasLoadError = false;
-        _bonds = null;
         try
         {
             // Newest first, where a new bond appears too.
@@ -74,6 +73,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
         {
             Logger.LogError(ex, "Failed to load the bonds");
             _hasLoadError = true;
+            _bonds = null;
             return;
         }
 
@@ -108,9 +108,10 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
         {
             AfterRender("placed", false, _focusAfterClosing ?? (previous == _new ? "add" : $"bond-{previous}"));
             _focusAfterClosing = null;
-            // Nobody knows whether the last change was made, so the list may be out of date.
-            if (_card is { IsUncertain: true }) _ = LoadAgainAsync();
         }
+
+        // Nobody knows whether the last change was made, so the list may be out of date.
+        if (_card is { IsUncertain: true }) _ = LoadAgainAsync();
     }
 
     private async Task LoadAgainAsync()
@@ -227,7 +228,12 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
         if (key == _openKey)
         {
             // The same again starts anew.
-            if (_card is { IsBusy: false } card && await card.MayDiscardAsync() && key == _openKey) StartCard(_bonds?.Find(bond => bond.Id == _openId));
+            if (_card is not { IsBusy: false } card || !await card.MayDiscardAsync() || key != _openKey) return;
+            if (card.IsUncertain) await LoadAsync();
+            if (key != _openKey) return;
+            var bond = _bonds?.Find(bond => bond.Id == _openId);
+            if (key == _new || bond is not null) StartCard(bond);
+            else await CloseAsync();
             return;
         }
 

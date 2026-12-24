@@ -15,6 +15,8 @@ public class BondServiceTests
 
     public BondServiceTests()
     {
+        _bonds.Setup(x => x.InOneStepAsync(It.IsAny<Func<Task<BondDetails?>>>(), It.IsAny<CancellationToken>())).Returns((Func<Task<BondDetails?>> change, CancellationToken _) => change());
+        _bonds.Setup(x => x.InOneStepAsync(It.IsAny<Func<Task<bool>>>(), It.IsAny<CancellationToken>())).Returns((Func<Task<bool>> change, CancellationToken _) => change());
         _bonds.Setup(x => x.GetByIdAsync(7, It.IsAny<CancellationToken>())).ReturnsAsync(_bond);
         _bonds.Setup(x => x.UpdateAsync(_bond, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _bonds.Setup(x => x.DeleteAsync(7, It.IsAny<CancellationToken>())).ReturnsAsync(true);

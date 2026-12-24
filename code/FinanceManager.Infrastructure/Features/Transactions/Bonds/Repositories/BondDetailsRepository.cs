@@ -4,11 +4,22 @@ using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
 
 internal class BondDetailsRepository(AppDbContext context) : IBondDetailsRepository
 {
+    public async Task<T> InOneStepAsync<T>(Func<Task<T>> change, CancellationToken cancellationToken = default)
+    {
+        if (!context.Database.IsRelational()) return await change();
+
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var result = await change();
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
     public async Task<int> AddAsync(BondDetails bond, CancellationToken cancellationToken = default)
     {
         NormalizeCurrencyTracking(bond);

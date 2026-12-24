@@ -63,18 +63,20 @@ public class BondDetailsController(IBondDetailsRepository bondDetailsRepository,
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(BondDetails))]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Update([FromBody] UpdateBondDetails updateBondDetails, CancellationToken cancellationToken)
-    {
-        var bond = await bondDetailsRepository.GetByIdAsync(updateBondDetails.Id, cancellationToken);
-        if (bond is null)
-            return NotFound();
+    public Task<IActionResult> Update([FromBody] UpdateBondDetails updateBondDetails, CancellationToken cancellationToken) =>
+        // Saving writes the rates too, so a rate that is changed at the same time must not be written over.
+        bondDetailsRepository.InOneStepAsync<IActionResult>(async () =>
+        {
+            var bond = await bondDetailsRepository.GetByIdAsync(updateBondDetails.Id, cancellationToken);
+            if (bond is null)
+                return NotFound();
 
-        bond.Name = updateBondDetails.NameToUpdate;
-        bond.Issuer = updateBondDetails.IssuerToUpdate;
-        bond.UnitValue = updateBondDetails.UnitValueToUpdate;
+            bond.Name = updateBondDetails.NameToUpdate;
+            bond.Issuer = updateBondDetails.IssuerToUpdate;
+            bond.UnitValue = updateBondDetails.UnitValueToUpdate;
 
-        return await bondDetailsRepository.UpdateAsync(bond, cancellationToken) ? Ok(bond) : NotFound();
-    }
+            return await bondDetailsRepository.UpdateAsync(bond, cancellationToken) ? Ok(bond) : NotFound();
+        }, cancellationToken);
 
     [HttpDelete("{id:int}")]
     [Authorize(Roles = "Admin")]

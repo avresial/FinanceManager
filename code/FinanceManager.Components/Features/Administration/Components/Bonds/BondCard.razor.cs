@@ -6,12 +6,14 @@ using FinanceManager.Components.Features.Transactions.Bonds.Models;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Bonds.Commands;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Text.Json;
 
@@ -71,7 +73,7 @@ public partial class BondCard : ComponentBase
     public bool IsUncertain { get; private set; }
 
     /// <summary>Something is typed that is not saved.</summary>
-    public bool IsDirty => !_isDiscarded && !_isGone && _view != BondCardView.Read && _draft.ToText() != _untouched;
+    public bool IsDirty => !_isDiscarded && _view != BondCardView.Read && _draft.ToText() != _untouched;
 
     private bool IsLocked => IsBusy || IsUncertain || _isGone;
 
@@ -408,7 +410,7 @@ public partial class BondCard : ComponentBase
         return MakeAsync(Change(
             token => Bonds.UpdateCalculationMethod(_bond.Id, id, rate, token),
             stored => stored.CalculationMethods.Any(x => x.Id == id && IsSame(x, rate)),
-            (_, isReloaded) => Finish($"rate-{id}", "Saved.", isReloaded, isUndo, previous is null ? null : Undo),
+            (_, isReloaded) => Finish($"rate-{id}", "Saved.", isReloaded, isUndo, CanReturn(previous) ? Undo : null),
             retry));
 
         Task Undo() => ChangeRateAsync(id, previous!, Undo, isUndo: true);
@@ -445,11 +447,15 @@ public partial class BondCard : ComponentBase
             token => Bonds.RemoveCalculationMethod(_bond!.Id, id, token),
             stored => stored.CalculationMethods.All(x => x.Id != id),
             (_, isReloaded) => Finish($"rate-{_periods[Math.Min(place.Index, _periods.Count - 1)].Rate.Id}", DescribeRemoval(place.Item), isReloaded, isUndo,
-                place.Item is null ? null : Undo),
+                CanReturn(place.Item?.Rate) ? Undo : null),
             retry));
 
-        Task Undo() => AddRateAsync(place.Item.Rate, Undo, isUndo: true);
+        Task Undo() => AddRateAsync(place.Item!.Rate, Undo, isUndo: true);
     }
+
+    // Old data can hold rates that the API no longer takes: with a date that cannot be read, or with the last day of another.
+    private bool CanReturn([NotNullWhen(true)] BondCalculationMethod? rate) =>
+        rate is { DateOperator: DateOperator.UntilDate } && rate.GetLastDay() is DateOnly lastDay && _bond!.CalculationMethods.All(x => x.Id == rate.Id || x.GetLastDay() != lastDay);
 
     // What applies on the days of the removed rate now, read from the bond as it is stored.
     private string DescribeRemoval(BondRatePeriod? removed)

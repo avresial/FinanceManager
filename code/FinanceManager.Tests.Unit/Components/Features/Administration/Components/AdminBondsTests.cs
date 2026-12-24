@@ -365,6 +365,37 @@ public sealed class AdminBondsTests : IAsyncDisposable
         page.WaitForAssertion(() => Assert.Equal(["Birch 30", "Reed 26"], Names(page)));
     }
 
+    [Theory]
+    [InlineData(3, "?bond=3")]
+    [InlineData(2, "Admin/Bonds")]
+    public async Task NothingKnown_AndAnotherRowPicked_ReadsTheListAgain(int picked, string expected)
+    {
+        var page = Render("?bond=2");
+        (_api.LosesAnswers, _api.FailsReads) = (true, true);
+        await Delete(page, "Delete");
+        page.WaitForAssertion(() => Assert.StartsWith(_notConfirmed, Message(page)));
+
+        _api.FailsReads = false;
+        await Row(page, picked).ClickAsync(new());
+
+        page.WaitForAssertion(() => Assert.Equal(["Birch 30", "Reed 26"], Names(page)));
+        Assert.EndsWith(expected, Navigation.Uri);
+    }
+
+    [Theory]
+    [InlineData("2027-02-28")]
+    [InlineData("soon")]
+    public async Task OldRate_ThatCannotReturn_IsRemovedWithoutUndo(string lastDay)
+    {
+        Stored(2).CalculationMethods.Add(new() { Id = 24, DateValue = lastDay, Rate = 0.01m });
+        var page = Render("?bond=2");
+        await Spot(page, "rate-24").ClickAsync(new());
+        await Button(page, "Remove").ClickAsync(new());
+
+        Assert.Equal("Rate removed.", Message(page));
+        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "Undo");
+    }
+
     [Fact]
     public async Task WhileSaving_NothingElseHappens()
     {
@@ -576,6 +607,13 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.Equal("This bond no longer exists.", Message(page));
         Assert.Equal(["Birch 30", "Reed 26"], Names(page));
         Assert.Single(page.FindAll(".fm-bonds-panel--open"));
+
+        // What was typed is still there, so it is not thrown away without a question.
+        var dialogs = _context.Render<MudDialogProvider>();
+        var closing = page.InvokeAsync(page.Instance.OnEscapeAsync);
+        await Answer(dialogs, "Keep editing");
+        await closing;
+        Assert.Equal("4", Percent(page).GetAttribute("value"));
     }
 
     // ---- Helpers
