@@ -1,4 +1,5 @@
 using FinanceManager.Application.Labels.RecurringTransactions;
+using FinanceManager.Application.Labels.Renaming;
 using FinanceManager.Application.Labels.Seeders;
 using FinanceManager.Application.Labels.Setter;
 using FinanceManager.Application.Labels.Suggestions;
@@ -17,6 +18,7 @@ internal static class Registration
                 .AddSingleton<LabelAssignmentResponseParser>()
                 .AddSingleton<LabelAssignmentValidator>()
                 .AddScoped<ILabelSuggestionAiService, LabelSuggestionAiService>()
+                .AddScoped<ILabelRenameService, LabelRenameService>()
                 .AddScoped<IRecurringTransactionDetectorService, RecurringTransactionDetectorService>()
                 .AddScoped<FinancialLabelSeeder>()
                 .AddScoped<ISeeder, FinancialLabelSeeder>(sp => sp.GetRequiredService<FinancialLabelSeeder>());
