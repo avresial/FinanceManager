@@ -37,5 +37,6 @@ public interface IMarketDataSymbolRepository
     Task<MarketDataSymbol> SaveReplacement(MarketDataSymbol replacement, long replacedSymbolId, CancellationToken cancellationToken = default);
 
     /// <summary>Delete the symbol with the given id. Returns <c>false</c> when no such symbol exists.</summary>
+    /// <exception cref="Exceptions.AssetChangeRefusedException">The delete collided with another change.</exception>
     Task<bool> Delete(long id, CancellationToken cancellationToken = default);
 }

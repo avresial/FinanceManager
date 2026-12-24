@@ -52,6 +52,8 @@ public class AssetController(
             return BadRequest("Asset name is required.");
         if (!await IsKnownCurrency(dto.BaseCurrency, cancellationToken))
             return BadRequest("Base currency must be one of the predefined currencies.");
+        if (await FindAssetConflict(dto, 0, cancellationToken) is string conflict)
+            return BadRequest(conflict);
 
         var created = await assetRepository.Add(dto.ToNewEntity(), cancellationToken);
         return CreatedAtAction(nameof(GetAsset), new { id = created.Id }, created.ToDto());
@@ -89,6 +91,7 @@ public class AssetController(
             return deleted ? NoContent() : NotFound();
         }
         catch (AssetReferenceConflictException ex) { return ReferenceConflict(ex); }
+        catch (AssetChangeRefusedException ex) { return this.ChangeRefused(ex); }
     }
 
     // ----- Listings -----
@@ -199,6 +202,7 @@ public class AssetController(
             return deleted ? NoContent() : NotFound();
         }
         catch (AssetReferenceConflictException ex) { return ReferenceConflict(ex); }
+        catch (AssetChangeRefusedException ex) { return this.ChangeRefused(ex); }
     }
 
     // ----- Manual prices -----

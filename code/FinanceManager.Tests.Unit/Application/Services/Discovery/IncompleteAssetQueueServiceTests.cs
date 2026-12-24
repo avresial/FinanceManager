@@ -142,6 +142,8 @@ public class IncompleteAssetQueueServiceTests
         var old = new MarketDataSymbol { Id = 9, AssetListingId = 4, Provider = MarketDataProvider.AlphaVantage, Symbol = "OLD", IsEnabled = true, IsPrimary = true };
         _listing.MarketDataSymbols.Add(old);
         _symbols.Setup(x => x.Get(9L, It.IsAny<CancellationToken>())).ReturnsAsync(old);
+        _symbols.Setup(x => x.SaveReplacement(It.IsAny<MarketDataSymbol>(), 9, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((MarketDataSymbol symbol, long _, CancellationToken _) => symbol);
 
         var saved = await Service().ValidateAndSaveSymbolAsync(4, _draft, 9, TestContext.Current.CancellationToken);
 

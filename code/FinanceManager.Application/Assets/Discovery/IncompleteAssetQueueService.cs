@@ -66,7 +66,7 @@ public sealed class IncompleteAssetQueueService(
         entity.LastError = null;
         if (replaced is not null)
         {
-            await symbols.SaveReplacement(entity, replaced.Id, ct);
+            entity = await symbols.SaveReplacement(entity, replaced.Id, ct);
         }
         else if (existing is null) await symbols.Add(entity, ct);
         else

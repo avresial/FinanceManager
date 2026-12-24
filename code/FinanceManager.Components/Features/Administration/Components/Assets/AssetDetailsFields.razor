@@ -36,7 +36,7 @@
             </select>
         </label>
         <label>Inception date<input type="date" @bind="Draft.InceptionDate" @bind:after="NotifyAsync" /></label>
-        <label>Share-class FIGI<input maxlength="16" @bind="Draft.ShareClassFigi" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
+        <label>Share-class FIGI<input maxlength="16" @bind="Draft.ShareClassFigi" @bind:event="oninput" @bind:after="NotifyAsync" @attributes="@Issues.Input("share-class-figi")" /><AssetFieldError Issues="Issues" Field="share-class-figi" /></label>
         <label>Composite FIGI<input maxlength="16" @bind="Draft.CompositeFigi" @bind:event="oninput" @bind:after="NotifyAsync" /></label>
     </div>
 </details>

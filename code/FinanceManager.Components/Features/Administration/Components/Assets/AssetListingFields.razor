@@ -5,7 +5,7 @@
     <label>Exchange code<input required maxlength="16" @bind="Draft.ExchangeMic" @bind:event="oninput" @bind:after="NotifyAsync" @attributes="@Issues.Input("exchange-code")" /><AssetFieldError Issues="Issues" Field="exchange-code" /></label>
     <label>Exchange name<input maxlength="128" @bind="Draft.ExchangeName" @bind:event="oninput" @bind:after="NotifyAsync" @attributes="@Issues.Input("exchange-name")" /><AssetFieldError Issues="Issues" Field="exchange-name" /></label>
     <label>Trading currency
-        <AssetCurrencySelect Value="@Draft.TradingCurrency" ValueChanged="ChangeCurrencyAsync" Currencies="Currencies" MinorUnits @attributes="@Issues.Input("currency")" />
+        <AssetCurrencySelect Value="@Draft.TradingCurrency" ValueChanged="ChangeCurrencyAsync" Currencies="Currencies" MinorUnits Attributes="@Issues.Input("currency")" />
         <AssetFieldError Issues="Issues" Field="currency" />
     </label>
 </div>

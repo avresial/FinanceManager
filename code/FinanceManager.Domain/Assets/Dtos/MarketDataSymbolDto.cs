@@ -18,6 +18,7 @@ public class MarketDataSymbolDto
     public string? ProviderExchangeCode { get; set; }
     [StringLength(128)]
     public string? ProviderInstrumentId { get; set; }
+    [StringLength(3)]
     public string? Currency { get; set; }
     public bool IsPrimary { get; set; }
     public bool IsEnabled { get; set; } = true;

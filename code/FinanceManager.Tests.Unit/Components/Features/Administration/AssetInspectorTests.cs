@@ -195,16 +195,20 @@ public sealed class AssetInspectorTests
         Assert.Equal("Enter the ticker.", card.Find($"#{ticker.GetAttribute("aria-describedby")}").TextContent);
         ticker.Input("INKQ");
         Assert.Equal(3, card.FindAll("[aria-invalid=true]").Count);
+        card.Find("select[aria-invalid=true]").Change("GBX");
+        Assert.Empty(card.FindAll("select[aria-invalid]"));
+        Assert.Empty(card.FindAll("select[aria-describedby]"));
     }
 
     [Theory]
-    [InlineData(true, "The server couldn’t save the change. The saved data is unchanged.")]
-    [InlineData(false, "Couldn’t confirm the change")]
-    public async Task FailedSaveOnlyClaimsUnsavedWhenTheServerAnswered(bool answered, string expected)
+    [InlineData(HttpStatusCode.InternalServerError, "The server couldn’t save the change. The saved data is unchanged.")]
+    [InlineData(HttpStatusCode.GatewayTimeout, "Couldn’t confirm the change")]
+    [InlineData(null, "Couldn’t confirm the change")]
+    public async Task FailedSaveOnlyClaimsUnsavedWhenTheServerAnswered(HttpStatusCode? answer, string expected)
     {
         using var handler = new Handler((request, _) => request.Method == HttpMethod.Get
             ? Task.FromResult(Read(request.RequestUri!.AbsolutePath, Asset()))
-            : answered ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)) : throw new HttpRequestException("Response lost"));
+            : answer is HttpStatusCode status ? Task.FromResult(new HttpResponseMessage(status)) : throw new HttpRequestException("Response lost"));
         await using var context = Setup(handler);
         var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()));
         Button(card, "Edit details").Click();
@@ -259,6 +263,8 @@ public sealed class AssetInspectorTests
     [InlineData("transactions", "Deletion blocked by investment transactions.")]
     [InlineData("dividends", "Deletion blocked by dividend payments.")]
     [InlineData("saved-prices", "Deletion blocked by saved prices.")]
+    [InlineData("last-listing", "An asset must keep at least one listing.")]
+    [InlineData("concurrent-change", "Another change was made at the same moment. Reload the asset and try again.")]
     public async Task BlockedAssetDeletionNamesTheReason(string reason, string expected)
     {
         using var handler = new Handler((request, _) => Task.FromResult(request.Method == HttpMethod.Get

@@ -150,6 +150,11 @@ public class AssetControllerTests(OptionsProvider optionsProvider) : ControllerT
         (await Client.PostAsJsonAsync($"api/admin/assets/listings/{second.Id}/symbols", symbol, ct)).EnsureSuccessStatusCode();
         using var repeated = await Client.PostAsJsonAsync($"api/admin/assets/listings/{second.Id}/symbols", symbol, ct);
         Assert.Equal(HttpStatusCode.BadRequest, repeated.StatusCode);
+        symbol = new() { Provider = MarketDataProvider.Manual, Symbol = "INK.N", Currency = "GBP." };
+        using var overlong = await Client.PostAsJsonAsync($"api/admin/assets/listings/{second.Id}/symbols", symbol, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, overlong.StatusCode);
+        using var duplicate = await Client.PostAsJsonAsync("api/admin/assets", new AssetDto { Name = "Inkfen Shore", Isin = asset.Isin }, ct);
+        Assert.Contains("Another asset already uses this ISIN.", await duplicate.Content.ReadAsStringAsync(ct));
     }
 
     [Fact]

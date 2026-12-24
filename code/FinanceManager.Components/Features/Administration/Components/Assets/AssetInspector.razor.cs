@@ -6,6 +6,7 @@ using FinanceManager.Domain.Assets.Entities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
+using System.Net;
 using System.Text.Json;
 
 namespace FinanceManager.Components.Features.Administration.Components.Assets;
@@ -462,7 +463,12 @@ public partial class AssetInspector
             catch (Exception ex)
             {
                 // A failed response can follow a committed write. Reload before drawing a conclusion.
-                isRefused = ex is HttpRequestException { StatusCode: not null };
+                // A gateway can answer while the server is still working, so its answers settle nothing.
+                isRefused = ex is HttpRequestException
+                {
+                    StatusCode: not (null or HttpStatusCode.RequestTimeout or HttpStatusCode.BadGateway
+                        or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout)
+                };
             }
 
             var loaded = await Client.ReadAsset(Asset.Id);

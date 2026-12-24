@@ -13,7 +13,8 @@
     [Parameter] public EventCallback<string?> ValueChanged { get; set; }
     [Parameter] public IReadOnlyList<string> Currencies { get; set; } = [];
     [Parameter] public bool MinorUnits { get; set; }
-    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? Attributes { get; set; }
+    // Passed by name: a captured parameter would keep its last attributes once the caller has none.
+    [Parameter] public Dictionary<string, object>? Attributes { get; set; }
 
     private IEnumerable<string> Options => Currencies
         .Concat(MinorUnits ? DefaultCurrency.MinorQuoteUnits.Keys : [])

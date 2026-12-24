@@ -63,6 +63,10 @@ internal static class AssetReferenceGuard
         {
             throw new AssetReferenceConflictException(MapConstraint(exception)!.Value);
         }
+        catch (Exception exception) when (exception.IsWriteConflict())
+        {
+            throw new AssetChangeRefusedException(exception);
+        }
     }
 
     // Only the three known foreign keys become conflicts. Any other database failure is rethrown unchanged.

@@ -119,8 +119,7 @@ public class IncompleteAssetsControllerTests(OptionsProvider optionsProvider) : 
         var replacement = (await response.Content.ReadFromJsonAsync<MarketDataSymbolDto>(ct))!;
         Assert.True(replacement.IsPrimary);
         Assert.True(replacement.IsEnabled);
-        Assert.False(active.IsEnabled);
-        Assert.False(active.IsPrimary);
+        Assert.True(await db.MarketDataSymbols.AsNoTracking().SingleAsync(x => x.Id == active.Id, ct) is { IsEnabled: false, IsPrimary: false });
         Assert.Equal(active.Id, (await db.PriceQuotes.SingleAsync(ct)).MarketDataSymbolId);
 
         using var refused = await Client.DeleteAsync($"api/admin/assets/symbols/{active.Id}", ct);

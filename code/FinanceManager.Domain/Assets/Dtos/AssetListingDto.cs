@@ -16,6 +16,7 @@ public class AssetListingDto
     public string ExchangeMic { get; set; } = string.Empty;
     [StringLength(128)]
     public string ExchangeName { get; set; } = string.Empty;
+    [StringLength(3)]
     public string TradingCurrency { get; set; } = string.Empty;
     [StringLength(16)]
     public string? ListingFigi { get; set; }

@@ -12,8 +12,11 @@ public static class AssetAddValidator
     {
         List<AssetAddIssue> issues = [.. DetailsIssues(draft.Details)];
 
-        if (AssetAddCatalog.FindExisting(draft.Details.Isin, draft.Details.ShareClassFigi, catalog) is not null)
-            issues.Add(new("isin", "This asset already exists. Open it to add listings or price sources."));
+        const string exists = "This asset already exists. Open it to add listings or price sources.";
+        if (AssetAddCatalog.FindExisting(draft.Details.Isin, null, catalog) is not null)
+            issues.Add(new("isin", exists));
+        else if (AssetAddCatalog.FindExisting(null, draft.Details.ShareClassFigi, catalog) is not null)
+            issues.Add(new("share-class-figi", exists));
 
         var selected = draft.SelectedListings.ToList();
         if (selected.Count == 0)

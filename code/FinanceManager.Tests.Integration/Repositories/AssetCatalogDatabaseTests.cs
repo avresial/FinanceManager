@@ -58,6 +58,9 @@ public sealed class AssetCatalogDatabaseTests
             await TwoListingDeletesAtOnce_LeaveOneListing();
             await TwoReplacementsAtOnce_LeaveOnePrimary("A", "B");
             await TwoReplacementsAtOnce_LeaveOnePrimary("SAME", "SAME");
+            await SourceSwitchedOffDuringThePriceCheck_IsSwitchedOnAgain();
+            await SymbolTakenDuringThePriceCheck_IsRefused();
+            await AssetDeleteThatMeetsAListingDelete_IsRefused();
         }
         finally
         {
@@ -152,6 +155,64 @@ public sealed class AssetCatalogDatabaseTests
         Assert.False(sources.Single(x => x.Id == old.Id).IsEnabled);
     }
 
+    // The other source becomes the new one, while another administrator switches it off.
+    private async Task SourceSwitchedOffDuringThePriceCheck_IsSwitchedOnAgain()
+    {
+        var listing = (await AddAsset()).Listings[0];
+        var old = listing.MarketDataSymbols[0];
+        MarketDataSymbol other = new() { AssetListingId = listing.Id, Provider = old.Provider, Symbol = $"{old.Symbol}.OTHER", Currency = "EUR" };
+        await Save(other);
+        await using AppDbContext context = new(_options);
+
+        var result = await Replace(context, listing.Id, old.Id, other.Symbol, async () =>
+        {
+            await using AppDbContext otherContext = new(_options);
+            (await otherContext.MarketDataSymbols.SingleAsync(x => x.Id == other.Id, Ct)).IsEnabled = false;
+            await otherContext.SaveChangesAsync(Ct);
+        });
+
+        Assert.IsType<OkObjectResult>(result);
+        await using AppDbContext reading = new(_options);
+        Assert.True(await reading.MarketDataSymbols.SingleAsync(x => x.Id == other.Id, Ct) is { IsPrimary: true, IsEnabled: true });
+        Assert.False((await reading.MarketDataSymbols.SingleAsync(x => x.Id == old.Id, Ct)).IsEnabled);
+    }
+
+    private async Task SymbolTakenDuringThePriceCheck_IsRefused()
+    {
+        var asset = await AddAsset();
+        var old = asset.Listings[0].MarketDataSymbols[0];
+        var symbol = $"{old.Symbol}.TAKEN";
+        await using AppDbContext context = new(_options);
+
+        AssertRefused(await Replace(context, asset.Listings[0].Id, old.Id, symbol,
+            () => Save(new MarketDataSymbol { AssetListingId = asset.Listings[1].Id, Provider = old.Provider, Symbol = symbol, Currency = "EUR" })));
+
+        await using AppDbContext reading = new(_options);
+        Assert.True(await reading.MarketDataSymbols.SingleAsync(x => x.AssetListingId == asset.Listings[0].Id, Ct) is { IsPrimary: true, IsEnabled: true });
+    }
+
+    private async Task AssetDeleteThatMeetsAListingDelete_IsRefused()
+    {
+        var asset = await AddAsset();
+        await using var context = CreateContext(async () =>
+        {
+            await using AppDbContext other = new(_options);
+            Assert.IsType<NoContentResult>(await CreateController(other).DeleteListing(asset.Listings[0].Id, Ct));
+        });
+
+        AssertRefused(await CreateController(context).DeleteAsset(asset.Id, Ct));
+
+        await using AppDbContext reading = new(_options);
+        Assert.Equal(1, await reading.AssetListings.CountAsync(x => x.AssetId == asset.Id, Ct));
+    }
+
+    private static void AssertRefused(IActionResult result)
+    {
+        var refused = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status409Conflict, refused.StatusCode);
+        Assert.Equal("concurrent-change", Assert.IsType<ProblemDetails>(refused.Value).Extensions["reason"]);
+    }
+
     // Both changes have read before either is saved: one succeeds, and the other gets a 409 with a stable reason.
     private async Task Collide(Func<AppDbContext, Task<IActionResult>> change, Func<AppDbContext, Task<IActionResult>> otherChange)
     {
@@ -170,19 +231,22 @@ public sealed class AssetCatalogDatabaseTests
         });
         IActionResult[] results = [await change(context), await other!];
 
-        var refused = Assert.Single(results.OfType<ObjectResult>(), x => x.StatusCode == StatusCodes.Status409Conflict);
-        Assert.Equal("concurrent-change", Assert.IsType<ProblemDetails>(refused.Value).Extensions["reason"]);
+        AssertRefused(Assert.Single(results, x => x is ObjectResult { StatusCode: StatusCodes.Status409Conflict }));
         Assert.Single(results, x => x is NoContentResult or OkObjectResult);
     }
 
     private static AssetController CreateController(AppDbContext context) => new(new AssetRepository(context), new AssetListingRepository(context),
         new MarketDataSymbolRepository(context), Mock.Of<IPriceQuoteRepository>(), Mock.Of<ICurrencyRepository>());
 
-    private static Task<IActionResult> Replace(AppDbContext context, long listingId, long replacedId, string symbol)
+    private static Task<IActionResult> Replace(AppDbContext context, long listingId, long replacedId, string symbol, Func<Task>? duringPriceCheck = null)
     {
         var resolver = new Mock<IMarketDataSymbolResolver>();
         resolver.SetupGet(x => x.Provider).Returns(MarketDataProvider.AlphaVantage);
-        resolver.Setup(x => x.ValidateAsync(It.IsAny<MarketDataSymbolResolution>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        resolver.Setup(x => x.ValidateAsync(It.IsAny<MarketDataSymbolResolution>(), It.IsAny<CancellationToken>())).Returns(async () =>
+        {
+            if (duringPriceCheck is not null) await duringPriceCheck();
+            return true;
+        });
         var service = new IncompleteAssetQueueService(new AssetRepository(context), new AssetListingRepository(context),
             new MarketDataSymbolRepository(context), [resolver.Object]);
         return new IncompleteAssetsController(service)

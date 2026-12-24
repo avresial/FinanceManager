@@ -114,6 +114,21 @@ public sealed class AssetAddCardTests
         Assert.Equal(4, card.FindAll("[aria-invalid=true]").Count);
     }
 
+    [Theory]
+    [InlineData("QQ1234567890", null, "isin")]
+    [InlineData(null, "BBGQUILL0001", "share-class-figi")]
+    public void KnownAssetIsMarkedAtTheIdentifierThatMatched(string? isin, string? figi, string expected)
+    {
+        var draft = new AssetAddDraft();
+        draft.Details.Name = "Lunafold Orchard";
+        draft.Details.Isin = isin;
+        draft.Details.ShareClassFigi = figi;
+
+        var issues = AssetAddValidator.Validate(draft, [new AssetDto { Id = 1, Isin = "QQ1234567890", ShareClassFigi = "BBGQUILL0001" }]);
+
+        Assert.Equal(expected, Assert.Single(issues, x => x.Message.StartsWith("This asset already exists.")).Field);
+    }
+
     [Fact]
     public async Task UnconfirmedCreateKeepsTypedValuesProtected()
     {

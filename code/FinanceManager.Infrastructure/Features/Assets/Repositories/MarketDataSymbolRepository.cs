@@ -113,6 +113,8 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
 
     public Task<MarketDataSymbol> SaveReplacement(MarketDataSymbol replacement, long replacedSymbolId, CancellationToken cancellationToken = default) => context.InOneStepAsync(async () =>
     {
+        // Rows read before the price check can be out of date, and tracked ones would be returned as they were.
+        context.ChangeTracker.Clear();
         var now = DateTimeOffset.UtcNow;
         var replaced = await context.MarketDataSymbols.FirstOrDefaultAsync(
                 x => x.Id == replacedSymbolId && x.AssetListingId == replacement.AssetListingId,
