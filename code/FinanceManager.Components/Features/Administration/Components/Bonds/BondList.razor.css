@@ -1,0 +1,178 @@
+.fm-bonds-tools {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+
+.fm-bonds-tools input {
+    flex: 1;
+    min-width: 0;
+    height: 42px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--soft);
+}
+
+.fm-bonds-tools input::placeholder {
+    color: var(--dim);
+    opacity: 1;
+}
+
+.fm-bonds-add {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    height: 42px;
+    padding: 0 18px 0 13px;
+    border-radius: 9px;
+    background: var(--mud-palette-primary);
+    color: #201601;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.fm-bonds-add ::deep .mud-icon-root {
+    font-size: 19px;
+}
+
+.fm-bonds-add:disabled {
+    opacity: .5;
+}
+
+ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.fm-bonds-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) 106px 86px;
+    align-items: center;
+    column-gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--line);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.fm-bonds-row:focus-visible {
+    border-radius: 0;
+    outline-offset: -2px;
+}
+
+.fm-bonds-row[aria-expanded="true"] {
+    background: var(--soft);
+}
+
+.fm-bonds-row > span,
+.fm-bonds-name > span {
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fm-bonds-row > .fm-bonds-name {
+    display: contents;
+}
+
+.fm-bonds-name > span {
+    text-align: left;
+}
+
+.fm-bonds-issuer,
+.fm-bonds-dim,
+.fm-bonds-head {
+    color: var(--dim);
+}
+
+.fm-bonds-head {
+    min-height: 36px;
+    font-size: 13px;
+}
+
+.fm-bonds-none {
+    padding: 48px 0;
+    color: var(--dim);
+    text-align: center;
+}
+
+.fm-bonds-none button {
+    display: block;
+    min-height: 42px;
+    margin: 0 auto;
+    padding: 0 12px;
+    color: var(--ink);
+    font-weight: 500;
+}
+
+.fm-bonds-more {
+    min-height: 44px;
+    padding: 0 8px;
+    color: var(--ink);
+    font-weight: 500;
+}
+
+@media (hover: hover) {
+    .fm-bonds-add:hover:enabled {
+        background: color-mix(in srgb, var(--mud-palette-primary) 85%, #fff);
+    }
+
+    button.fm-bonds-row:hover,
+    .fm-bonds-none button:hover,
+    .fm-bonds-more:hover {
+        background: var(--soft);
+    }
+}
+
+@media (max-width: 599.98px) {
+    .fm-bonds-tools {
+        gap: 6px;
+    }
+
+    /* Smaller text makes iOS zoom into the field. */
+    .fm-bonds-tools input {
+        font-size: 16px;
+    }
+
+    .fm-bonds-add {
+        padding: 0 11px 0 8px;
+    }
+
+    .fm-bonds-row {
+        grid-template-columns: minmax(0, 1fr) 90px 70px;
+        column-gap: 6px;
+        min-height: 48px;
+        padding: 4px 0;
+        font-size: 13px;
+    }
+
+    .fm-bonds-row > .fm-bonds-name {
+        display: grid;
+        line-height: 1.35;
+    }
+
+    button .fm-bonds-name > span:first-child {
+        font-size: 14px;
+    }
+
+    .fm-bonds-head {
+        min-height: 34px;
+        font-size: 12px;
+    }
+
+    .fm-bonds-head .fm-bonds-issuer {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    button {
+        transition: background var(--fm-motion-appear) var(--fm-ease);
+    }
+}

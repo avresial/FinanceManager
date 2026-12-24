@@ -282,6 +282,26 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
     }
 
     [Fact]
+    public async Task UpdateName_RenamesTheLabelInTransactionRules()
+    {
+        var id = await AddLabel("Food");
+        _testDatabase!.Context.TransactionRules.Add(new()
+        {
+            UserId = 2,
+            Name = "Shops",
+            Order = 1,
+            ActionsJson = """[{"type":"setLabels","labels":["food"]}]"""
+        });
+        await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        Authorize("Admin", 1, UserRole.Admin);
+
+        Assert.True(await new FinancialLabelHttpClient(Client).UpdateName(id, "Groceries", TestContext.Current.CancellationToken));
+
+        var rule = await _testDatabase.Context.TransactionRules.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("""[{"type":"setLabels","labels":["Groceries"]}]""", rule.ActionsJson);
+    }
+
+    [Fact]
     public async Task UpdateName_ToSalaryWhenTheLabelIsMissing_RestoresIt()
     {
         var id = await AddLabel("Income");

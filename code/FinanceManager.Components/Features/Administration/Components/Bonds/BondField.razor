@@ -1,0 +1,28 @@
+@* A labelled field of the bond card, with what is wrong with it. *@
+<label class="fm-bond-field">
+    @Label
+    <input type="@Type" data-spot="@Spot" value="@Value" list="@List" inputmode="@InputMode" maxlength="@MaxLength" autocomplete="off"
+           aria-invalid="@(Error is null ? null : "true")" aria-describedby="@(Error is null ? null : $"bond-{Spot}-error")"
+           @oninput="args => ValueChanged.InvokeAsync(args.Value?.ToString() ?? string.Empty)" @onkeydown="OnKeyDownAsync" />
+    @if (Error is not null)
+    {
+        <span class="fm-bond-error" id="bond-@Spot-error">@Error</span>
+    }
+</label>
+
+@code {
+    [Parameter, EditorRequired] public string Spot { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Value { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string Type { get; set; } = "text";
+    [Parameter] public string? List { get; set; }
+    [Parameter] public string? InputMode { get; set; }
+    [Parameter] public int? MaxLength { get; set; }
+    [Parameter] public EventCallback OnEnter { get; set; }
+
+    // With Ctrl or Cmd, Enter belongs to the card: it saves from every field.
+    private Task OnKeyDownAsync(KeyboardEventArgs args) =>
+        args is { Key: "Enter", Repeat: false, CtrlKey: false, MetaKey: false } ? OnEnter.InvokeAsync() : Task.CompletedTask;
+}

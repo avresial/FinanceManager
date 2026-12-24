@@ -44,7 +44,6 @@
     "/Admin/Logs": "admin only; guest cannot open it",
     "/Admin/Prices": "admin only; guest cannot open it",
     "/Admin/Users": "admin only; guest cannot open it",
-    "/Admin/AddBondDetails": "admin only; guest cannot open it",
     "/Admin/AddAsset": "admin only; guest cannot open it",
     "/Admin/EditAsset/{Id:long}": "admin only; guest cannot open it",
     "/Admin/AddLabel": "admin only; guest cannot open it",

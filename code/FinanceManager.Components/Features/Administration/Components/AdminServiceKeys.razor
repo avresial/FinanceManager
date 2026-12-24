@@ -4,6 +4,7 @@
 @using Microsoft.AspNetCore.Authorization
 
 <PageTitle>Service Keys - Admin</PageTitle>
+<PageHeader Title="Service Keys" />
 
 @if (_isLoading)
 {
@@ -17,7 +18,6 @@ else
             <MudAlert Severity="Severity.Error">@message</MudAlert>
         }
 
-        <MudText Typo="Typo.h5">External Service Keys</MudText>
         <MudText Class="mud-text-secondary" Typo="Typo.body2">
             Configure API credentials for third-party integrations.
             Changes take effect immediately without redeployment.
