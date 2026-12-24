@@ -26,6 +26,7 @@ public sealed class SqliteLongEntryIdTests : IDisposable
         _connection.Open();
         _context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
         _context.Database.EnsureCreated();
+        _context.AddBonds(1);
     }
 
     [Fact]

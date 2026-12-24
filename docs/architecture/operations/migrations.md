@@ -134,3 +134,23 @@ Two unique indexes replace the old one, because the providers treat nulls differ
 Several rows without an amount stay allowed on both, as before, so the migration cannot fail on existing data.
 
 `Down` deletes no row and keeps ids and muted, cancelled and flagged states, but the currencies are lost. Rows that differ only by currency would break the old index, so all but one of them lose their `ReferenceAmount`. The previous build then treats those as saved before amounts were recorded. After another upgrade, the second currency can take its state from the remaining row. Restore a backup if the currencies must be kept.
+
+## Bond foreign key (#1371)
+
+`AddBondEntryBondForeignKey` adds a restricting foreign key from `BondEntries.BondDetailsId` to `Bonds`, with an index. It changes no row and cannot fail on existing data. A transaction that already lost its bond stays as it is:
+
+| Existing data | PostgreSQL | SQL Server |
+|---|---|---|
+| Every transaction has its bond | The key is validated. | The key is trusted. |
+| Some transactions have no bond | The key stays `NOT VALID`. | The key stays untrusted. |
+
+In both cases the key covers every new or changed row and every deletion of a bond. List transactions without a bond:
+
+```sql
+SELECT "EntryId", "UserId", "BondDetailsId" FROM "BondEntries" e
+WHERE NOT EXISTS (SELECT 1 FROM "Bonds" b WHERE b."Id" = e."BondDetailsId");
+```
+
+After they are repaired, the key can be validated with `ALTER TABLE "BondEntries" VALIDATE CONSTRAINT "FK_BondEntries_Bonds_BondDetailsId"` (PostgreSQL) or `ALTER TABLE [BondEntries] WITH CHECK CHECK CONSTRAINT [FK_BondEntries_Bonds_BondDetailsId]` (SQL Server).
+
+`Down` drops the key and the index.
