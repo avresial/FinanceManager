@@ -7,6 +7,7 @@
 @layout AdminLayout
 
 <PageTitle>@(_isNew ? "Add asset" : "Edit asset") - Admin</PageTitle>
+<PageHeader Title="@(_isNew ? "Add asset" : _asset is null ? "Edit asset" : $"Edit {_asset.Name}")" BackHref="Admin/Assets" BackLabel="Back to assets" />
 
 @if (_isLoading)
 {
@@ -30,8 +31,6 @@ else
             <MudAlert Severity="Severity.Success" ShowCloseIcon OnClose="@(() => _info.Remove(message))">@message</MudAlert>
         }
     </MudStack>
-
-    <MudText Typo="Typo.h5" Class="mb-3">@(_isNew ? "Add asset" : $"Edit {_asset.Name}")</MudText>
 
     <AdminAssetDiscovery Asset="_asset" IsNew="_isNew" Currencies="TradingCurrencyOptions" DraftChanged="ExternalDraftChanged" BusyChanged="@(busy => _isDiscovering = busy)" />
 
