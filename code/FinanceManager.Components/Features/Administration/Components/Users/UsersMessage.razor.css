@@ -33,11 +33,12 @@
     font-weight: 500;
 }
 
-/* In the middle of the list, beside the card. */
+/* In the middle of the list, also when the menu is closed. */
 @media (min-width: 1280px) {
     .fm-users-message {
-        left: calc((var(--mud-drawer-width-left) + 100vw - var(--card-width) - 12px) / 2);
-        max-width: calc(100vw - var(--card-width) - var(--mud-drawer-width-left) - 40px);
+        left: auto;
+        max-width: var(--list-width);
+        margin-left: calc(var(--list-width) / 2);
     }
 }
 
