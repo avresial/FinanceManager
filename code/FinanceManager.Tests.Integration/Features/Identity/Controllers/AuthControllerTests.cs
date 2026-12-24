@@ -167,13 +167,14 @@ public class AuthControllerTests(OptionsProvider optionsProvider) : ControllerTe
         var cookies = response.Headers.TryGetValues("Set-Cookie", out var values)
             ? values.ToArray()
             : [];
-        var setCookie = string.Join(";", cookies);
         var requestTokenCookie = cookies.Single(value => value.StartsWith(
             $"{AuthController.CsrfTokenCookieName}=", StringComparison.OrdinalIgnoreCase));
 
-        Assert.Contains(AuthController.CsrfTokenCookieName, setCookie);
-        Assert.Contains("fm_antiforgery", setCookie);
-        Assert.Contains("samesite=strict", setCookie, StringComparison.OrdinalIgnoreCase);
+        var antiforgeryCookie = Assert.Single(cookies, value =>
+            value.StartsWith("fm_antiforgery=", StringComparison.Ordinal));
+        Assert.Contains("samesite=lax", antiforgeryCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("httponly", antiforgeryCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=strict", requestTokenCookie, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("httponly", requestTokenCookie, StringComparison.OrdinalIgnoreCase);
     }
 

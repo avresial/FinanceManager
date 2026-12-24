@@ -46,6 +46,7 @@ public sealed class McpOAuthBridgeController(
 
         var sessionIdentity = new ClaimsIdentity(McpOAuthAuthentication.SessionScheme);
         sessionIdentity.AddClaim(new Claim(ClaimTypes.NameIdentifier, userId.ToString()));
+        sessionIdentity.AddClaim(new Claim(McpOAuthAuthentication.SessionIdClaim, Guid.NewGuid().ToString("N")));
         await HttpContext.SignInAsync(
             McpOAuthAuthentication.SessionScheme,
             new ClaimsPrincipal(sessionIdentity),

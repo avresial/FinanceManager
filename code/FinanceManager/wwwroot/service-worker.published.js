@@ -52,11 +52,12 @@ async function onFetch(event) {
     if (event.request.method === 'GET') {
         // For all navigation requests, try to serve index.html from cache,
         // unless that request is for an offline resource or a server-rendered
-        // endpoint (API routes, SignalR hubs).
+        // endpoint (API routes, SignalR hubs, OAuth endpoints).
         const shouldServeIndexHtml = event.request.mode === 'navigate'
             && !manifestUrlList.some(url => url === event.request.url)
             && !event.request.url.includes('/api/')
-            && !event.request.url.includes('/hubs/');
+            && !event.request.url.includes('/hubs/')
+            && !new URL(event.request.url).pathname.startsWith('/connect/');
 
         const request = shouldServeIndexHtml ? 'index.html' : event.request;
         const cache = await caches.open(cacheName);
