@@ -11,4 +11,10 @@ public interface IAtomicOperation
     /// An exception after <paramref name="operation"/> has returned comes from the commit, so the writes may be stored.
     /// </summary>
     Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Like <see cref="ExecuteAsync{T}"/>, for an operation that writes rows back from what it read: the operation fails instead of
+    /// overwriting a change that another request made to a read row in the meantime.
+    /// </summary>
+    Task<T> ExecuteRepeatableReadAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default);
 }
