@@ -136,7 +136,7 @@ button.asset-row:hover { background: var(--asset-fill); }
     font-size: 15px;
 }
 .asset-content ::deep .asset-fields .asset-field-error { display: block; margin-top: 4px; color: var(--asset-danger); }
-.asset-content ::deep .asset-fields [aria-invalid=true] { border-color: var(--asset-danger); }
+.asset-content ::deep .asset-fields :is(input:not([type=checkbox]), select)[aria-invalid=true] { border-color: var(--asset-danger); }
 .asset-content ::deep select option { background: var(--asset-panel); }
 .asset-content ::deep input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--mud-palette-primary); }
 
