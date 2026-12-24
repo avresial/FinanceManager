@@ -28,6 +28,10 @@ public sealed class AdminUsersTests : IAsyncDisposable
 {
     private const string _script = "./_content/FinanceManager.Components/Features/Administration/Components/AdminUsers.razor.js";
     private const string _notSaved = "Not saved. Nothing has changed. Try again.";
+    private const string _notConfirmed = "The server did not confirm this change, so it may or may not have been made. Reload the page to check.";
+    private const string _passwordNotConfirmed = "The server did not confirm the new password, so it may or may not be in use. You can safely save it again.";
+    private const string _codeNotConfirmed = "The server did not confirm this, so a code may exist. Check the Gift codes page before you create another.";
+    private const string _revokeNotConfirmed = "The server did not confirm this, so the code may still work. Try again, or check the Gift codes page.";
     private static readonly DateTime _today = new(2026, 7, 15, 0, 0, 0, DateTimeKind.Utc);
 
     private readonly BunitContext _context = new();
@@ -345,7 +349,8 @@ public sealed class AdminUsersTests : IAsyncDisposable
     [Theory]
     [InlineData(HttpStatusCode.NoContent, false, null)]
     [InlineData(HttpStatusCode.Conflict, false, "The code is no longer active, for example because it was already used. It cannot be undone.")]
-    [InlineData(HttpStatusCode.InternalServerError, true, "The code was not revoked and still works. Try again.")]
+    [InlineData(HttpStatusCode.Forbidden, true, "The code was not revoked and still works. Try again.")]
+    [InlineData(HttpStatusCode.InternalServerError, true, _revokeNotConfirmed)]
     public async Task GiftCode_Undo_RevokesTheCode(HttpStatusCode answer, bool staysVisible, string? message)
     {
         var page = Render("?user=2");
@@ -553,7 +558,8 @@ public sealed class AdminUsersTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.InternalServerError, null, _notSaved)]
+    [InlineData(HttpStatusCode.BadRequest, null, _notSaved)]
+    [InlineData(HttpStatusCode.InternalServerError, null, _notConfirmed)]
     [InlineData(HttpStatusCode.Conflict, "The last administrator stays.", "The last administrator stays.")]
     public async Task Remove_Fails_KeepsTheUser_ThenWorksAgain(HttpStatusCode status, string? body, string message)
     {
@@ -608,6 +614,43 @@ public sealed class AdminUsersTests : IAsyncDisposable
         Assert.DoesNotContain(_api.Requests, x => x.StartsWith("DELETE", StringComparison.Ordinal));
     }
 
+    // ---- Answers that never come
+
+    [Theory]
+    [InlineData("password", _passwordNotConfirmed, "New password saved for nora.lind@example.test.")]
+    [InlineData("role", _notConfirmed, "nora.lind@example.test is now an administrator.")]
+    [InlineData("gift", _codeNotConfirmed, "Gift code for Basic created.")]
+    [InlineData("remove", _notConfirmed, "nora.lind@example.test removed.")]
+    public async Task LostAnswer_NeverSaysThatNothingHasChanged_AndCanBeTriedAgain(string action, string message, string messageAfterwards)
+    {
+        var path = PathOf(action);
+        _api.Lose(path);
+        var page = Render("?user=2");
+        await Press(page, action);
+
+        Assert.Equal(message, page.Find("[data-message] span").TextContent);
+        Assert.Contains(2, Rows(page));
+        Assert.DoesNotContain("Administrator", Row(page, 2).TextContent);
+
+        _api.Repair(path);
+        await (action == "password" ? page.Find(".fm-user-password").SubmitAsync() : Press(page, action));
+        Assert.Equal(messageAfterwards, page.Find("[data-message] span").TextContent);
+    }
+
+    [Fact]
+    public async Task GiftCode_UndoWithoutAnAnswer_KeepsTheCodeAndTheUndo()
+    {
+        var page = Render("?user=2");
+        await page.Find(".fm-user-button").ClickAsync(new());
+        _api.Lose("revoke");
+
+        await page.Find("[data-message] button").ClickAsync(new());
+
+        Assert.Equal(_revokeNotConfirmed, page.Find("[data-message] span").TextContent);
+        Assert.Single(page.FindAll(".fm-user-code"));
+        Assert.Single(page.FindAll("[data-message] button"));
+    }
+
     // ---- Results that come late
 
     [Theory]
@@ -619,22 +662,21 @@ public sealed class AdminUsersTests : IAsyncDisposable
     [InlineData("gift", false, "nora.lind@example.test: " + _notSaved)]
     [InlineData("remove", true, "nora.lind@example.test removed.")]
     [InlineData("remove", false, "nora.lind@example.test: " + _notSaved)]
+    [InlineData("password", false, "nora.lind@example.test: " + _passwordNotConfirmed, null, true)]
+    [InlineData("role", false, "nora.lind@example.test: " + _notConfirmed, null, true)]
+    [InlineData("gift", false, "nora.lind@example.test: " + _codeNotConfirmed, null, true)]
+    [InlineData("remove", false, "nora.lind@example.test: " + _notConfirmed, null, true)]
     [InlineData("role", false, "nora.lind@example.test: Invented reason.", "Invented reason.")]
     [InlineData("remove", false, "nora.lind@example.test: Invented reason.", "Invented reason.")]
-    public async Task LateResult_NamesItsUser_AndLeavesTheOpenCardAlone(string action, bool isSaved, string message, string? refusal = null)
+    public async Task LateResult_NamesItsUser_AndLeavesTheOpenCardAlone(string action, bool isSaved, string message, string? refusal = null, bool isLost = false)
     {
-        var path = action switch { "password" => "UpdatePassword", "role" => "UpdateUserRole", "gift" => "gift-codes", _ => "Delete" };
+        var path = PathOf(action);
         var answer = _api.Hold(path);
-        if (!isSaved) _api.Fail(path);
+        if (isLost) _api.Lose(path);
+        else if (!isSaved) _api.Fail(path);
         if (refusal is not null) _api.Answers[path] = (HttpStatusCode.Conflict, refusal);
         var page = Render("?user=2");
-        var pressed = action switch
-        {
-            "password" => TypePassword(page, "Invented123"),
-            "role" => Action(page, "role-2").ClickAsync(new()),
-            "gift" => page.Find(".fm-user-button").ClickAsync(new()),
-            _ => ConfirmRemoval(),
-        };
+        var pressed = Press(page, action);
         page.WaitForAssertion(() => Assert.Contains(_api.Requests, x => x.Contains(path, StringComparison.Ordinal)));
         await Row(page, 3).ClickAsync(new());
         await Action(page, "password-3").ClickAsync(new());
@@ -648,13 +690,6 @@ public sealed class AdminUsersTests : IAsyncDisposable
         Assert.Equal(focused, Focused());
         Assert.EndsWith("?user=3", Navigation.Uri);
         Assert.Equal("true", Action(page, "password-3").GetAttribute("aria-expanded"));
-
-        async Task ConfirmRemoval()
-        {
-            var (dialogs, asked) = AskToRemove(page, 2);
-            await DialogButton(dialogs, "Remove").ClickAsync(new());
-            await asked;
-        }
     }
 
     [Fact]
@@ -702,6 +737,27 @@ public sealed class AdminUsersTests : IAsyncDisposable
 
     private int Focused() => _page.Invocations["focus"].Count + _page.Invocations["focusForm"].Count;
 
+    private static string PathOf(string action) =>
+        action switch { "password" => "UpdatePassword", "role" => "UpdateUserRole", "gift" => "gift-codes", _ => "Delete" };
+
+    private Task Press(IRenderedComponent<AdminUsers> page, string action)
+    {
+        return action switch
+        {
+            "password" => TypePassword(page, "Invented123"),
+            "role" => Action(page, "role-2").ClickAsync(new()),
+            "gift" => page.Find(".fm-user-button").ClickAsync(new()),
+            _ => ConfirmRemoval(),
+        };
+
+        async Task ConfirmRemoval()
+        {
+            var (dialogs, asked) = AskToRemove(page, 2);
+            await DialogButton(dialogs, "Remove").ClickAsync(new());
+            await asked;
+        }
+    }
+
     private static async Task TypePassword(IRenderedComponent<AdminUsers> page, string password)
     {
         await Action(page, "password-2").ClickAsync(new());
@@ -725,14 +781,22 @@ public sealed class AdminUsersTests : IAsyncDisposable
     private sealed class Api : HttpMessageHandler
     {
         private readonly Dictionary<string, TaskCompletionSource> _held = [];
+        private readonly HashSet<string> _lost = [];
 
         public List<UserDetails> Users { get; } = [];
         public List<string> Requests { get; } = [];
         public Dictionary<string, (HttpStatusCode Status, string? Body)> Answers { get; } = [];
         public string? Note { get; private set; }
 
-        public void Fail(string path) => Answers[path] = (HttpStatusCode.InternalServerError, "Details for nobody.");
-        public void Repair(string path) => Answers.Remove(path);
+        public void Fail(string path) => Answers[path] = (HttpStatusCode.Forbidden, "Details for nobody.");
+        /// <summary>The API makes the change, but the answer never arrives.</summary>
+        public void Lose(string path) => _lost.Add(path);
+        public void Repair(string path)
+        {
+            Answers.Remove(path);
+            _lost.Remove(path);
+        }
+
         public TaskCompletionSource Hold(string path) => _held[path] = new();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -741,6 +805,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
             Requests.Add($"{request.Method} {path}");
             foreach (var (part, answer) in _held)
                 if (path.Contains(part, StringComparison.Ordinal)) await answer.Task;
+            if (_lost.Any(part => path.Contains(part, StringComparison.Ordinal))) throw new HttpRequestException("The answer was lost.");
             foreach (var (part, (status, body)) in Answers)
                 if (path.Contains(part, StringComparison.Ordinal)) return new(status) { Content = new StringContent(body ?? string.Empty) };
 

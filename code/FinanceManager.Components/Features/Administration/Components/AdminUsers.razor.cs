@@ -28,6 +28,11 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     // Kept with the history entry of a person who was opened from the list: Back leads to the list.
     private const string _openedFromList = "opened-from-list";
     private const string _notSaved = "Not saved. Nothing has changed. Try again.";
+    // Without a confirmation the change may have been made after all, so these never say that nothing has changed.
+    private const string _notConfirmed = "The server did not confirm this change, so it may or may not have been made. Reload the page to check.";
+    private const string _passwordNotConfirmed = "The server did not confirm the new password, so it may or may not be in use. You can safely save it again.";
+    private const string _codeNotConfirmed = "The server did not confirm this, so a code may exist. Check the Gift codes page before you create another.";
+    private const string _revokeNotConfirmed = "The server did not confirm this, so the code may still work. Try again, or check the Gift codes page.";
     private const int _maxNoteLength = 200;
 
     private ElementReference _root;
@@ -221,6 +226,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     private Task CreateCodeAsync(UserDetails user, PricingLevel plan) => OnceAsync(UserPerson.GiftSpot(user, plan), async spot =>
     {
         GeneratedGiftCode? code = null;
+        var isRefused = false;
         try
         {
             code = await GiftCodes.Generate(new(plan, user.Login[..Math.Min(user.Login.Length, _maxNoteLength)]));
@@ -228,11 +234,12 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         catch (Exception ex)
         {
             Logger.LogError(ex, "Failed to create a {Plan} gift code for user {UserId}", plan, user.UserId);
+            isRefused = AdminSaveResult.IsRefusal((ex as HttpRequestException)?.StatusCode);
         }
 
         if (code is null)
         {
-            Tell(user, false, _notSaved, spot);
+            Tell(user, false, isRefused ? _notSaved : _codeNotConfirmed, spot);
             return;
         }
 
@@ -259,7 +266,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         if (isRevoked) Tell(user, true, null, spot, focus: spot);
         else if (status == HttpStatusCode.Conflict)
             Tell(user, false, "The code is no longer active, for example because it was already used. It cannot be undone.", spot, focus: spot);
-        else Tell(user, false, "The code was not revoked and still works. Try again.", spot, () => RevokeCodeAsync(user, plan, code), focus: spot);
+        else Tell(user, false, AdminSaveResult.IsRefusal(status) ? "The code was not revoked and still works. Try again." : _revokeNotConfirmed, spot, () => RevokeCodeAsync(user, plan, code), focus: spot);
     });
 
     private async Task CopyCodeAsync(UserDetails user, PricingLevel plan)
@@ -285,7 +292,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         var previous = user.UserRole;
         var result = await Users.UpdateRole(user.UserId, role);
         if (result.IsSaved) user.UserRole = role;
-        if (!result.IsSaved) Tell(user, false, result.Reason ?? _notSaved, spot, focus: isUndo ? spot : null);
+        if (!result.IsSaved) Tell(user, false, Problem(result, _notConfirmed), spot, focus: isUndo ? spot : null);
         else if (isUndo) Tell(user, true, null, spot, focus: spot);
         else Tell(user, true, $"{user.Login} is {(role == UserRole.Admin ? "now" : "no longer")} an administrator.", spot,
             () => ChangeRoleAsync(user, previous, isUndo: true));
@@ -307,7 +314,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         if (result.IsSaved) Tell(user, true, $"New password saved for {user.Login}.", spot, focus: spot);
         else
         {
-            Tell(user, false, result.Reason ?? _notSaved, "password-form");
+            Tell(user, false, Problem(result, _passwordNotConfirmed), "password-form");
             if (user == _open && _isPasswordOpen) FocusPassword();
         }
     });
@@ -326,7 +333,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         var result = await Users.Remove(user.UserId);
         if (!result.IsSaved)
         {
-            Tell(user, false, result.Reason ?? _notSaved, spot, focus: spot);
+            Tell(user, false, Problem(result, _notConfirmed), spot, focus: spot);
             return;
         }
 
@@ -339,6 +346,8 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         _focusAfterClosing = next;
         await CloseAsync();
     });
+
+    private static string Problem(AdminSaveResult result, string notConfirmed) => result.IsUnknown ? notConfirmed : result.Reason ?? _notSaved;
 
     // A press on something that is still being saved does nothing.
     private async Task OnceAsync(string spot, Func<string, Task> save)

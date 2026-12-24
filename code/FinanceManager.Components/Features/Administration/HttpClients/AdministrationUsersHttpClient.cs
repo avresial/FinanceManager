@@ -79,7 +79,8 @@ public class AdministrationUsersHttpClient(HttpClient httpClient)
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
-            return new(false);
+            // The request can have arrived although the answer did not.
+            return new(false, IsUnknown: true);
         }
     }
 }
