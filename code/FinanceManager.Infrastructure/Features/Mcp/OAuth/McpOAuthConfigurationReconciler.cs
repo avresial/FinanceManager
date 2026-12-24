@@ -19,7 +19,7 @@ internal sealed class McpOAuthConfigurationReconciler(
             {
                 ClientId = configuredClient.ClientId,
                 ClientType = ClientTypes.Public,
-                ConsentType = ConsentTypes.Implicit,
+                ConsentType = ConsentTypes.Explicit,
                 DisplayName = configuredClient.DisplayName
             };
             descriptor.Properties[_managedProperty] = JsonSerializer.SerializeToElement(true);

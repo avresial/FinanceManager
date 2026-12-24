@@ -16,6 +16,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Xunit;
+using static FinanceManager.Tests.Integration.Features.Mcp.McpOAuthConsentTestForm;
 
 namespace FinanceManager.Tests.Integration.Features.Mcp.Controllers;
 
@@ -25,7 +26,10 @@ public sealed class McpOAuthControllerTests : IDisposable
 {
     private const int _userId = 7842;
     private const string _userLogin = "mcp-user@example.com";
+    private const string _clientId = "finance-manager-mcp-test";
+    private const string _callback = "http://127.0.0.1:6274/oauth/callback";
     private readonly FinanceManagerApiTestApp _app;
+    private readonly TestClock _clock = new();
 
     public McpOAuthControllerTests()
     {
@@ -43,9 +47,16 @@ public sealed class McpOAuthControllerTests : IDisposable
         {
             services.RemoveAll<IUserRepository>();
             services.AddSingleton(users.Object);
+            services.AddSingleton<TimeProvider>(_clock);
         }, hostSettings: new Dictionary<string, string?>
         {
-            ["UseInMemoryDatabase"] = "true"
+            ["UseInMemoryDatabase"] = "true",
+            ["McpOAuth:Clients:0:RedirectUris:1"] = "http://127.0.0.1:6274/oauth/another-callback",
+            ["McpOAuth:Clients:1:RedirectUris:1"] = _callback,
+            ["McpOAuth:Clients:1:DisplayName"] = "<script>" + new string('x', 90) + "tail",
+            ["McpOAuth:Clients:2:ClientId"] = "finance-manager-mcp-default-callback",
+            ["McpOAuth:Clients:2:DisplayName"] = "Default Callback Test",
+            ["McpOAuth:Clients:2:RedirectUris:0"] = _callback
         });
 
         using var scope = _app.Services.CreateScope();
@@ -86,7 +97,8 @@ public sealed class McpOAuthControllerTests : IDisposable
         Assert.Contains("httponly", sessionCookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("samesite=lax", sessionCookie, StringComparison.OrdinalIgnoreCase);
 
-        var authorize = await browser.GetAsync(authorizationUrl, cancellationToken);
+        var fields = await ReadConsentForm(browser, authorizationUrl, cancellationToken);
+        var authorize = await SubmitDecision(browser, fields, "allow", cancellationToken);
         Assert.Equal(HttpStatusCode.Redirect, authorize.StatusCode);
         var callback = QueryHelpers.ParseQuery(authorize.Headers.Location!.Query);
         Assert.Equal("test-state", callback["state"]);
@@ -106,7 +118,9 @@ public sealed class McpOAuthControllerTests : IDisposable
         var refreshToken = token.GetProperty("refresh_token").GetString();
         Assert.False(string.IsNullOrWhiteSpace(refreshToken));
 
-        var refreshResponse = await browser.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        // A backchannel client can refresh without any browser cookies or consent form.
+        using var backchannel = CreateBrowser();
+        var refreshResponse = await backchannel.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token",
             ["client_id"] = "finance-manager-mcp-test",
@@ -143,7 +157,8 @@ public sealed class McpOAuthControllerTests : IDisposable
             "/api/Auth/oauth-bridge", BridgeForm(IssueJwt(), authorizationUrl, csrfToken), cancellationToken);
         Assert.Equal(HttpStatusCode.Redirect, bridge.StatusCode);
 
-        var authorize = await browser.GetAsync(authorizationUrl, cancellationToken);
+        var fields = await ReadConsentForm(browser, authorizationUrl, cancellationToken);
+        var authorize = await SubmitDecision(browser, fields, "allow", cancellationToken);
         var code = Assert.Single(QueryHelpers.ParseQuery(authorize.Headers.Location!.Query)["code"]);
         var token = await ExchangeCode(
             browser,
@@ -206,7 +221,8 @@ public sealed class McpOAuthControllerTests : IDisposable
         var validBridge = await browser.PostAsync(
             "/api/Auth/oauth-bridge", BridgeForm(IssueJwt(), valid, csrfToken), cancellationToken);
         Assert.Equal(HttpStatusCode.Redirect, validBridge.StatusCode);
-        var authorize = await browser.GetAsync(valid, cancellationToken);
+        var fields = await ReadConsentForm(browser, valid, cancellationToken);
+        var authorize = await SubmitDecision(browser, fields, "allow", cancellationToken);
         var code = Assert.Single(QueryHelpers.ParseQuery(authorize.Headers.Location!.Query)["code"]);
         var invalidVerifier = await ExchangeCode(
             browser,
@@ -218,6 +234,195 @@ public sealed class McpOAuthControllerTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, invalidVerifier.StatusCode);
         Assert.Equal("invalid_grant",
             (await invalidVerifier.Content.ReadFromJsonAsync<JsonElement>(cancellationToken)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task ExistingSession_AlwaysAsksAndDenialReturnsOriginalState()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl(_clientId, _callback, includePkce: true, out _);
+        await SignIn(browser, url, ct);
+
+        var firstForm = await ReadConsentForm(browser, url, ct);
+        var allowed = await SubmitDecision(browser, firstForm, "allow", ct);
+        Assert.Equal(HttpStatusCode.Redirect, allowed.StatusCode);
+        Assert.True(QueryHelpers.ParseQuery(allowed.Headers.Location!.Query).ContainsKey("code"));
+
+        var nextUrl = url.Replace("test-state", "next-state", StringComparison.Ordinal);
+        var nextForm = await ReadConsentForm(browser, nextUrl, ct);
+        var denied = await SubmitDecision(browser, nextForm, "deny", ct);
+
+        Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
+        Assert.Equal(_callback, denied.Headers.Location!.GetLeftPart(UriPartial.Path));
+        var callback = QueryHelpers.ParseQuery(denied.Headers.Location.Query);
+        Assert.Equal("access_denied", callback["error"]);
+        Assert.Equal("next-state", callback["state"]);
+        Assert.False(callback.ContainsKey("code"));
+        AssertRejected(await SubmitDecision(browser, nextForm, "allow", ct));
+    }
+
+    [Fact]
+    public async Task SameDecision_CanBeConsumedOnlyOnceEvenConcurrently()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl(_clientId, _callback, includePkce: true, out _);
+        await SignIn(browser, url, ct);
+        var fields = await ReadConsentForm(browser, url, ct);
+
+        var responses = await Task.WhenAll(
+            SubmitDecision(browser, fields, "allow", ct),
+            SubmitDecision(browser, fields, "allow", ct));
+
+        var allowed = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Redirect);
+        Assert.True(QueryHelpers.ParseQuery(allowed.Headers.Location!.Query).ContainsKey("code"));
+        AssertRejected(Assert.Single(responses, response => response != allowed));
+    }
+
+    [Fact]
+    public async Task ExpiredDecision_IsRejectedWithAnOtherwiseValidSession()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl(_clientId, _callback, includePkce: true, out _);
+        await SignIn(browser, url, ct);
+        var fields = await ReadConsentForm(browser, url, ct);
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+
+        AssertRejected(await SubmitDecision(browser, fields, "allow", ct));
+        await ReadConsentForm(browser, url, ct);
+    }
+
+    [Fact]
+    public async Task DecisionFromAnotherSession_IsRejectedEvenForTheSameUser()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl(_clientId, _callback, includePkce: true, out _);
+        await SignIn(browser, url, ct);
+        var fields = await ReadConsentForm(browser, url, ct);
+
+        await SignIn(browser, url, ct);
+
+        AssertRejected(await SubmitDecision(browser, fields, "allow", ct));
+    }
+
+    [Theory]
+    [InlineData("client_id", "finance-manager-mcp-test-no-pkce")]
+    [InlineData("redirect_uri", "http://127.0.0.1:6274/oauth/another-callback")]
+    [InlineData("scope", "mcp")]
+    [InlineData("code_challenge", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("state", "changed-state")]
+    public async Task DecisionWithChangedRequest_IsRejected(string field, string changedValue)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl(_clientId, _callback, includePkce: true, out _);
+        await SignIn(browser, url, ct);
+        var fields = await ReadConsentForm(browser, url, ct);
+        var changed = new Dictionary<string, string>(fields) { [field] = changedValue };
+
+        AssertRejected(await SubmitDecision(browser, changed, "allow", ct));
+
+        var original = await SubmitDecision(browser, fields, "allow", ct);
+        Assert.Equal(HttpStatusCode.Redirect, original.StatusCode);
+        Assert.True(QueryHelpers.ParseQuery(original.Headers.Location!.Query).ContainsKey("code"));
+    }
+
+    [Fact]
+    public async Task DecisionRequiresAntiforgeryAndPost()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl(_clientId, _callback, includePkce: true, out _);
+        await SignIn(browser, url, ct);
+        var fields = await ReadConsentForm(browser, url, ct);
+        AssertRejected(await browser.GetAsync(url + "&fm_consent_decision=allow", ct));
+
+        var withoutAntiforgery = new Dictionary<string, string>(fields);
+        Assert.True(withoutAntiforgery.Remove("__RequestVerificationToken"));
+        AssertRejected(await SubmitDecision(browser, withoutAntiforgery, "allow", ct));
+
+        var original = await SubmitDecision(browser, fields, "allow", ct);
+        Assert.Equal(HttpStatusCode.Redirect, original.StatusCode);
+        Assert.True(QueryHelpers.ParseQuery(original.Headers.Location!.Query).ContainsKey("code"));
+    }
+
+    [Fact]
+    public async Task NoninteractiveAuthorization_RequiresConsentEvenWithExistingSession()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl(_clientId, _callback, includePkce: true, out _);
+        await SignIn(browser, url, ct);
+
+        var response = await browser.GetAsync(url + "&prompt=none", ct);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(_callback, response.Headers.Location!.GetLeftPart(UriPartial.Path));
+        var callback = QueryHelpers.ParseQuery(response.Headers.Location.Query);
+        Assert.Equal("consent_required", callback["error"]);
+        Assert.Equal("test-state", callback["state"]);
+        Assert.False(callback.ContainsKey("code"));
+    }
+
+    [Fact]
+    public async Task ConsentUsesRegisteredCallbackWhenClientOmitsRedirectUri()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl("finance-manager-mcp-default-callback", null, includePkce: true, out _);
+        await SignIn(browser, url, ct);
+
+        var fields = await ReadConsentForm(browser, url, ct);
+        var denied = await SubmitDecision(browser, fields, "deny", ct);
+
+        Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
+        Assert.Equal(_callback, denied.Headers.Location!.GetLeftPart(UriPartial.Path));
+        var callback = QueryHelpers.ParseQuery(denied.Headers.Location.Query);
+        Assert.Equal("access_denied", callback["error"]);
+        Assert.Equal("test-state", callback["state"]);
+    }
+
+    [Fact]
+    public async Task DenialUsesValidatedFormPostCallbackWhenRequested()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl(_clientId, _callback, includePkce: true, out _) + "&response_mode=form_post";
+        await SignIn(browser, url, ct);
+        var fields = await ReadConsentForm(browser, url, ct);
+
+        var denied = await SubmitDecision(browser, fields, "deny", ct);
+
+        Assert.Equal(HttpStatusCode.OK, denied.StatusCode);
+        Assert.Contains("form-action http://127.0.0.1:6274",
+            Assert.Single(denied.Headers.GetValues("Content-Security-Policy")));
+        var html = await denied.Content.ReadAsStringAsync(ct);
+        Assert.Contains(_callback, html);
+        Assert.Contains("access_denied", html);
+        Assert.Contains("test-state", html);
+        Assert.DoesNotContain("name=\"code\"", html);
+    }
+
+    [Fact]
+    public async Task ConsentShowsRegistrationNameAsLimitedTextAndValidatedHost()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl("finance-manager-mcp-test-no-pkce", _callback, includePkce: false, out _);
+        await SignIn(browser, url, ct);
+
+        var response = await browser.GetAsync(url, ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync(ct);
+        Assert.Contains("&lt;script&gt;" + new string('x', 72), html);
+        Assert.DoesNotContain(new string('x', 73), html);
+        Assert.DoesNotContain("<script>", html);
+        Assert.Contains("The app supplied this name.", html);
+        Assert.Contains("<bdi>127.0.0.1:6274</bdi>", html);
     }
 
     [Fact]
@@ -300,6 +505,29 @@ public sealed class McpOAuthControllerTests : IDisposable
             .AccessToken;
     }
 
+    private async Task SignIn(HttpClient browser, string url, CancellationToken cancellationToken)
+    {
+        var csrfToken = await BootstrapCsrfToken(browser, cancellationToken);
+        var bridge = await browser.PostAsync(
+            "/api/Auth/oauth-bridge", BridgeForm(IssueJwt(), url, csrfToken), cancellationToken);
+        Assert.Equal(HttpStatusCode.Redirect, bridge.StatusCode);
+    }
+
+    private static void AssertRejected(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        private DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan duration) => _now += duration;
+    }
+
     private static async Task<string> BootstrapCsrfToken(HttpClient browser, CancellationToken cancellationToken)
     {
         var response = await browser.GetAsync("/api/Auth/csrf-token", cancellationToken);
@@ -327,7 +555,7 @@ public sealed class McpOAuthControllerTests : IDisposable
 
     private static string AuthorizationUrl(
         string clientId,
-        string redirectUri,
+        string? redirectUri,
         bool includePkce,
         out string? verifier,
         string resource = "http://localhost/mcp")
