@@ -1,271 +1,43 @@
 @page "/Admin/AiProviders"
 @attribute [Authorize(Roles = "Admin")]
 @layout AdminLayout
+@using FinanceManager.Components.Features.Administration.Components.AiProviders
 @using Microsoft.AspNetCore.Authorization
 
 <PageTitle>AI providers - Admin</PageTitle>
+<h1 class="visually-hidden" tabindex="-1">AI providers</h1>
 
 @if (_isLoading)
 {
     <MudProgressCircular Indeterminate Color="Color.Primary" />
 }
+else if (_editor is null)
+{
+    <MudAlert Severity="Severity.Error">Unable to load the AI providers. Refresh the page to try again.</MudAlert>
+}
 else
 {
-    <MudStack Spacing="4">
-        @foreach (var message in _errors)
-        {
-            <MudAlert Severity="Severity.Error">@message</MudAlert>
-        }
-
-        <MudText Typo="Typo.h5">AI Providers</MudText>
-        <MudText Class="mud-text-secondary" Typo="Typo.body2">
-            Configure the models and credentials used for AI features.
-            Changes take effect immediately without redeployment.
-            Values set here override environment variables and <code>appsettings.json</code>.
-        </MudText>
-
-        <MudGrid Spacing="3">
-            @foreach (var provider in _providers)
-            {
-                <MudItem xs="12" md="6">
-                    <MudCard Outlined Class="h-100">
-                        <MudCardHeader>
-                            <CardHeaderContent>
-                                <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-                                    <MudStack Spacing="0">
-                                        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
-                                            <CardInfoTooltip Text="Where AI requests are sent for this provider: endpoint, models, API key and timeout."
-                                                             AriaLabel="@($"About {provider.DisplayName} card")">
-                                                <MudText Typo="Typo.h6">@provider.DisplayName</MudText>
-                                            </CardInfoTooltip>
-                                            <MudSwitch T="bool" Value="@provider.IsEnabled"
-                                                       ValueChanged="@(v => provider.IsEnabled = v)"
-                                                       Disabled="@_savingProviders.Contains(provider.ProviderName)"
-                                                       Color="Color.Primary" />
-                                        </MudStack>
-                                        <MudText Class="mud-text-secondary" Typo="Typo.body2">@provider.Description</MudText>
-                                    </MudStack>
-                                    <MudStack Row AlignItems="AlignItems.Center" Spacing="1" Class="fm-card-info-actions">
-                                        <MudTooltip Text="Documentation">
-                                            <MudIconButton Icon="@Icons.Material.Filled.OpenInNew"
-                                                           Size="Size.Small"
-                                                           Href="@provider.DocsUrl"
-                                                           Target="_blank"
-                                                           aria-label="@($"Open {provider.DisplayName} documentation")" />
-                                        </MudTooltip>
-                                    </MudStack>
-                                </MudStack>
-                            </CardHeaderContent>
-                        </MudCardHeader>
-                        <MudCardContent>
-                            <MudStack Spacing="3">
-                                <MudTextField T="string" Label="Base URL"
-                                              Value="@provider.BaseUrl"
-                                              ValueChanged="@(v => provider.BaseUrl = v)"
-                                              Disabled="@_savingProviders.Contains(provider.ProviderName)"
-                                              Immediate
-                                              Variant="Variant.Outlined" />
-
-                                @{
-                                    var apiKeyVisible = _showApiKey.TryGetValue(provider.ProviderName, out var show) && show;
-                                }
-                                <MudTextField T="string" Label="@(provider.HasApiKey ? "API Key (set — enter new to replace)" : "API Key")"
-                                              Value="@provider.NewApiKey"
-                                              ValueChanged="@(v => provider.NewApiKey = v)"
-                                              Disabled="@_savingProviders.Contains(provider.ProviderName)"
-                                              Immediate
-                                              InputType="@(apiKeyVisible ? InputType.Text : InputType.Password)"
-                                              Variant="Variant.Outlined"
-                                              Adornment="Adornment.End"
-                                              AdornmentIcon="@(apiKeyVisible ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
-                                              OnAdornmentClick="@(() => ToggleApiKeyVisibility(provider.ProviderName))" />
-
-                                <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
-                                    @if (provider.HasApiKey)
-                                    {
-                                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
-                                        <MudText Typo="Typo.body2" Color="Color.Success">API key configured</MudText>
-                                    }
-                                    else if (string.Equals(provider.ProviderName, "Ollama", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        @* Ollama is a local runner and needs no key (see its description), so "no key" is not a warning. *@
-                                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Default" Size="Size.Small" />
-                                        <MudText Typo="Typo.body2" Class="mud-text-secondary">No API key needed</MudText>
-                                    }
-                                    else
-                                    {
-                                        <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" />
-                                        <MudText Typo="Typo.body2" Color="Color.Warning">No API key — using appsettings default</MudText>
-                                    }
-                                </MudStack>
-
-                                <MudNumericField T="int" Label="Timeout (seconds)"
-                                                 Value="@provider.RequestTimeoutSeconds"
-                                                 ValueChanged="@(v => provider.RequestTimeoutSeconds = v)"
-                                                 Disabled="@_savingProviders.Contains(provider.ProviderName)"
-                                                 Immediate
-                                                 Min="1" Max="3600"
-                                                 Variant="Variant.Outlined" />
-
-                                <MudExpansionPanels Elevation="0" Class="border rounded">
-                                    <MudExpansionPanel>
-                                        <TitleContent>
-                                            <MudText Typo="Typo.subtitle2">Models (@provider.Models.Count)</MudText>
-                                        </TitleContent>
-                                        <ChildContent>
-                                        <MudStack Spacing="2">
-                                            @if (provider.Models.Count == 0)
-                                            {
-                                                <MudText Class="mud-text-secondary" Typo="Typo.body2">No models configured.</MudText>
-                                            }
-                                            else
-                                            {
-                                                @foreach (var model in provider.Models)
-                                                {
-                                                    <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-                                                        <MudText Typo="Typo.body2"
-                                                                 Style="@(!model.IsEnabled ? "color: var(--mud-palette-text-disabled);" : "")">
-                                                            @model.ModelName
-                                                        </MudText>
-                                                        <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
-                                                            <MudSwitch T="bool" Value="@model.IsEnabled"
-                                                                       ValueChanged="@(_ => ToggleModelAsync(provider, model))"
-                                                                       Disabled="@_togglingModel.Contains(model.Id)"
-                                                                       Color="Color.Primary"
-                                                                       Size="Size.Small" />
-                                                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                                                           Color="Color.Error"
-                                                                           Size="Size.Small"
-                                                                           Disabled="@_deletingModel.Contains(model.Id)"
-                                                                           OnClick="@(() => DeleteModelAsync(provider, model))"
-                                                                           aria-label="@($"Delete model {model.ModelName}")" />
-                                                        </MudStack>
-                                                    </MudStack>
-                                                }
-                                            }
-
-                                            <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
-                                                <MudTextField T="string" Label="New model name"
-                                                              Value="@provider.NewModelName"
-                                                              ValueChanged="@(v => provider.NewModelName = v)"
-                                                              Immediate
-                                                              Variant="Variant.Outlined"
-                                                              Dense
-                                                              Style="flex:1" />
-                                                <MudIconButton Icon="@Icons.Material.Filled.Add"
-                                                               Color="Color.Primary"
-                                                               Disabled="@(_addingModel.Contains(provider.ProviderName) || string.IsNullOrWhiteSpace(provider.NewModelName))"
-                                                               OnClick="@(() => AddModelAsync(provider))"
-                                                               aria-label="@($"Add model to {provider.ProviderName}")" />
-                                            </MudStack>
-                                        </MudStack>
-                                        </ChildContent>
-                                    </MudExpansionPanel>
-                                </MudExpansionPanels>
-                            </MudStack>
-                        </MudCardContent>
-                        @if (provider.IsDirty)
-                        {
-                            <MudCardActions>
-                                <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                           OnClick="@(() => SaveProviderAsync(provider))"
-                                           Disabled="@_savingProviders.Contains(provider.ProviderName)">
-                                    @if (_savingProviders.Contains(provider.ProviderName))
-                                    {
-                                        <MudProgressCircular Size="Size.Small" Indeterminate Class="mr-2" />
-                                    }
-                                    Save
-                                </MudButton>
-                            </MudCardActions>
-                        }
-                    </MudCard>
-                </MudItem>
-            }
-        </MudGrid>
-
-        <MudDivider />
-
-        <MudText Typo="Typo.h5">Default Fallback Strategy</MudText>
-
-        <MudText Class="mud-text-secondary" Typo="Typo.body2">
-            Providers are tried in order. On failure or empty response the next entry is used.
-            Entries referencing a disabled provider or model are grayed out and will be skipped at runtime.
-        </MudText>
-
-        <MudTable Items="_fallbackEntries" Hover Dense>
-            <HeaderContent>
-                <MudTh>Order</MudTh>
-                <MudTh>Provider</MudTh>
-                <MudTh>Model</MudTh>
-                <MudTh>Actions</MudTh>
-            </HeaderContent>
-            <RowTemplate>
-                @{
-                    var isDisabled = IsProviderDisabledInFallback(context.ProviderName)
-                                     || IsModelDisabledInFallback(context.ProviderName, context.Model);
+    var board = _editor.Board;
+    @* The buttons only say what was pressed. The click is handled here, because a repeated click can land between two
+       buttons, or on another one, while the rows are moving. *@
+    <div @ref="_root" class="fm-ai-providers" @onclick="OnClickAsync" @onkeydown="_repeatedPress.Reset">
+        <AiAnswerOrder Board="board" Added="_addedToOrder" OnPress="NotePress" OnDrag="_repeatedPress.Reset" OnPlace="PlaceAsync">
+            <AddForm>
+                <AiAddToOrderForm Board="board" Form="_addForm" OnPress="NotePress" OnSubmit="SubmitAddFormAsync" OnCancel="CancelAddForm" />
+            </AddForm>
+        </AiAnswerOrder>
+        <section class="fm-ai-provider-list" aria-labelledby="fm-providers-title" data-flip="providers">
+            <div class="fm-ai-head"><h2 id="fm-providers-title">Providers</h2></div>
+            <ul>
+                @foreach (var provider in board.Providers)
+                {
+                    <AiProviderItem @key="provider.Name" Board="board" Provider="provider" IsOpen="_openProviders.Contains(provider.Name)"
+                                    Added="_addedToProvider" NewModel="@(_newModelForm?.Provider == provider ? _newModelForm : null)"
+                                    OnPress="NotePress" OnEnabledChanged="isEnabled => ApplyAsync(() => _editor.SetProviderEnabled(provider, isEnabled))"
+                                    OnNewModelSubmit="SubmitNewModelAsync" OnNewModelCancel="CancelNewModel"
+                                    OnSaveSettings="input => SaveSettingsAsync(provider, input)" />
                 }
-                <MudTd Style="@(isDisabled ? "opacity:0.4;" : "")">
-                    <MudStack Row Spacing="1">
-                        <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small"
-                                       Disabled="@(_fallbackEntries.IndexOf(context) == 0)"
-                                       OnClick="@(() => MoveFallbackEntry(context, -1))"
-                                       aria-label="Move fallback entry up" />
-                        <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small"
-                                       Disabled="@(_fallbackEntries.IndexOf(context) == _fallbackEntries.Count - 1)"
-                                       OnClick="@(() => MoveFallbackEntry(context, 1))"
-                                       aria-label="Move fallback entry down" />
-                    </MudStack>
-                </MudTd>
-                <MudTd Style="@(isDisabled ? "opacity:0.4;" : "")">
-                    <MudSelect T="string" Value="@context.ProviderName"
-                               ValueChanged="@(v => OnFallbackProviderChanged(context, v))"
-                               Variant="Variant.Outlined" Dense>
-                        @foreach (var p in _providers)
-                        {
-                            <MudSelectItem Value="@p.ProviderName">@p.ProviderName</MudSelectItem>
-                        }
-                    </MudSelect>
-                </MudTd>
-                <MudTd Style="@(isDisabled ? "opacity:0.4;" : "")">
-                    <MudSelect T="string" Value="@context.Model"
-                               ValueChanged="@(v => context.Model = v)"
-                               Variant="Variant.Outlined" Dense>
-                        @foreach (var m in ModelsForProvider(context.ProviderName))
-                        {
-                            <MudSelectItem Value="@m.ModelName">@m.ModelName</MudSelectItem>
-                        }
-                    </MudSelect>
-                </MudTd>
-                <MudTd>
-                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
-                                   OnClick="@(() => _fallbackEntries.Remove(context))"
-                                   aria-label="Remove fallback entry" />
-                </MudTd>
-            </RowTemplate>
-        </MudTable>
-
-        <MudButton Variant="Variant.Text" Color="Color.Primary"
-                   StartIcon="@Icons.Material.Filled.Add"
-                   Class="align-self-start" OnClick="AddFallbackEntry">Add Entry</MudButton>
-
-        @if (_fallbackEntries.Count == 0)
-        {
-            <MudAlert Severity="Severity.Info">No fallback entries configured. Add at least one provider and model.</MudAlert>
-        }
-
-        @if (FallbackDirty)
-        {
-            <MudStack Row Justify="Justify.FlexEnd">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                           OnClick="SaveFallbackAsync"
-                           Disabled="@_savingFallback">
-                    @if (_savingFallback)
-                    {
-                        <MudProgressCircular Size="Size.Small" Indeterminate Class="mr-2" />
-                    }
-                    Save Fallback Strategy
-                </MudButton>
-            </MudStack>
-        }
-    </MudStack>
+            </ul>
+        </section>
+    </div>
 }

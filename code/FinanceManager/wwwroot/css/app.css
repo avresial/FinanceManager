@@ -51,6 +51,11 @@ a, .btn-link {
     scroll-padding-bottom: var(--fm-bottom-bar-space);
 }
 
+/* Keeps what has the focus on the AI providers page clear of the app bar, and of its message at the bottom of a phone. */
+:root:has(.fm-ai-providers) {
+    scroll-padding: calc(var(--mud-appbar-height) + var(--fm-safe-top) + 14px) 0 calc(92px + var(--fm-bottom-bar-space));
+}
+
 .mud-main-content,
 .page {
     padding-bottom: var(--fm-bottom-bar-space);

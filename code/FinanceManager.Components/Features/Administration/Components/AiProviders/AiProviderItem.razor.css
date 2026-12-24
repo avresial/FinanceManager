@@ -1,0 +1,144 @@
+.fm-provider {
+    position: relative;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+    background: var(--mud-palette-background);
+}
+
+.fm-provider-line {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 60px;
+}
+
+.fm-provider-toggle {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: 60px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    text-align: left;
+}
+
+.fm-provider-toggle:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+.fm-provider-text {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 0;
+}
+
+.fm-provider-name,
+.fm-provider-state {
+    display: block;
+    line-height: 1.45;
+}
+
+.fm-provider-name {
+    font-weight: 500;
+}
+
+.fm-provider-state {
+    color: var(--mud-palette-text-secondary);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.fm-provider-dim {
+    color: var(--mud-palette-text-secondary);
+}
+
+.fm-provider-state.fm-provider-warning {
+    color: var(--fm-primary-text);
+}
+
+.fm-provider-toggle ::deep .fm-provider-arrow {
+    color: var(--mud-palette-text-secondary);
+}
+
+/* The switch: a full track with the thumb inside, ending at the edge of the column above the remove buttons. */
+.fm-provider-line ::deep .fm-provider-switch {
+    flex: none;
+    margin: 0 -8px 0 0;
+}
+
+.fm-provider-line ::deep .fm-provider-switch .mud-switch {
+    margin: 0;
+}
+
+.fm-provider-line ::deep .mud-switch-span {
+    width: 52px;
+    height: 44px;
+    padding: 12px 8px;
+}
+
+.fm-provider-line ::deep .mud-switch-span .mud-switch-track {
+    border-radius: 10px;
+    background-color: var(--mud-palette-gray-default);
+    opacity: 1;
+}
+
+.fm-provider-line ::deep .mud-switch-base {
+    top: 14px;
+    left: 10px;
+    padding: 0;
+    background: none;
+    color: #fff;
+}
+
+.fm-provider-line ::deep .mud-switch-base.mud-checked {
+    color: var(--mud-palette-primary-text) !important;
+    transform: translateX(16px);
+}
+
+.fm-provider-line ::deep .mud-switch-base.mud-checked + .mud-switch-track {
+    background-color: var(--mud-palette-primary);
+    opacity: 1;
+}
+
+.fm-provider-line ::deep .mud-switch-button .mud-switch-thumb-medium {
+    width: 16px;
+    height: 16px;
+    box-shadow: none;
+}
+
+/* The input covers the whole target, not only the thumb. */
+.fm-provider-line ::deep .mud-switch-button .mud-switch-input {
+    inset: -14px -26px -14px -10px;
+    width: 52px;
+    height: 44px;
+}
+
+.fm-provider-line ::deep .mud-switch-base.mud-checked .mud-switch-input {
+    left: -26px;
+}
+
+.fm-provider-line ::deep .mud-switch-span:has(:focus-visible) {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -8px;
+    border-radius: 16px;
+}
+
+.fm-provider-line ::deep .mud-switch-base,
+.fm-provider-line ::deep .mud-switch-track {
+    transition: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-provider-line ::deep .mud-switch-base {
+        transition: transform var(--fm-motion-pop) var(--fm-ease);
+    }
+
+    .fm-provider-line ::deep .mud-switch-track {
+        transition: background-color var(--fm-motion-close) var(--fm-ease);
+    }
+}

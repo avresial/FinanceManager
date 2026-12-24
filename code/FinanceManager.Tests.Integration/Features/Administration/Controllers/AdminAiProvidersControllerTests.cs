@@ -41,5 +41,6 @@ public class AdminAiProvidersControllerTests(OptionsProvider optionsProvider) : 
         var content = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("OpenRouter", content, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("test-model", content, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("secret", content, StringComparison.OrdinalIgnoreCase);
     }
 }

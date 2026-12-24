@@ -1,0 +1,84 @@
+.fm-add {
+    position: relative;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+    background: var(--mud-palette-background);
+}
+
+.fm-add ::deep .fm-add-open {
+    min-height: 60px;
+    color: var(--fm-primary-text);
+}
+
+.fm-add ::deep .fm-add-open .mud-button-label {
+    gap: 12px;
+}
+
+.fm-add ::deep .fm-add-open .mud-icon-root {
+    width: 30px;
+    font-size: 22px;
+}
+
+.fm-add-form {
+    display: grid;
+    grid-template-columns: 30px 180px minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+    padding: 12px 0 16px;
+}
+
+/* Beside the fields, below their labels. */
+.fm-add-form > :first-child {
+    margin-top: 29px;
+}
+
+.fm-add-wide {
+    grid-column: 2 / -1;
+}
+
+.fm-add-none {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    margin: 0;
+}
+
+.fm-add-warning {
+    margin: 0;
+    color: var(--fm-primary-text);
+    font-size: 13px;
+}
+
+.fm-add-option {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    font-size: 14px;
+}
+
+.fm-add-option > :first-child {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.fm-add-state {
+    flex: none;
+    color: var(--mud-palette-text-secondary);
+    font-size: 13px;
+}
+
+@media (max-width: 1099.98px) {
+    .fm-add-form {
+        grid-template-columns: 30px minmax(0, 1fr);
+    }
+
+    .fm-add-form > * {
+        grid-column: 2;
+    }
+
+    .fm-add-form > :first-child {
+        grid-column: 1;
+    }
+}

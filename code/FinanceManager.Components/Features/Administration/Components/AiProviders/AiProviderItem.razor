@@ -1,0 +1,50 @@
+@using FinanceManager.Components.Features.Administration.Models
+
+@* One provider: its state and switch, and below it, when open, its models and settings. *@
+<li class="fm-provider" data-flip="@($"provider:{Provider.Name}")">
+    <div class="fm-provider-line">
+        <button type="button" class="fm-provider-toggle" aria-expanded="@(IsOpen ? "true" : "false")" aria-controls="@($"provider-{Provider.Name}")"
+                data-focus="@($"provider:{Provider.Name}")" @onclick="() => OnPress.InvokeAsync(new(AiPressKind.ToggleProvider, Provider.Name))">
+            <span class="fm-provider-text">
+                <span class="fm-provider-name @(Provider.IsEnabled ? null : "fm-provider-dim")">@Provider.DisplayName</span>
+                <span class="fm-provider-state @(Provider is { IsEnabled: true, LacksApiKey: true } ? "fm-provider-warning" : null)">@State</span>
+            </span>
+            <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Class="fm-fold-arrow fm-provider-arrow" />
+        </button>
+        <MudSwitch T="bool" Class="fm-provider-switch" Value="Provider.IsEnabled" ValueChanged="OnEnabledChanged" Color="Color.Primary"
+                   Ripple="false" aria-label="@($"{Provider.DisplayName} on")" />
+    </div>
+    <div id="@($"provider-{Provider.Name}")">
+        <Fold Expanded="IsOpen">
+            <AiProviderModels Board="Board" Provider="Provider" Added="Added" Form="NewModel" OnPress="OnPress"
+                              OnSubmit="OnNewModelSubmit" OnCancel="OnNewModelCancel" />
+            <AiProviderSettings Provider="Provider" OnSave="OnSaveSettings" />
+        </Fold>
+    </div>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public AiProvidersBoard Board { get; set; } = default!;
+    [Parameter, EditorRequired] public AiProviderEntry Provider { get; set; } = default!;
+    [Parameter, EditorRequired] public bool IsOpen { get; set; }
+    /// <summary>The model that was just added to this provider; it stands out until its message goes away.</summary>
+    [Parameter] public AiModelKey? Added { get; set; }
+    /// <summary>The form for a new model; null while it is closed.</summary>
+    [Parameter] public AiNewModelForm? NewModel { get; set; }
+    [Parameter] public EventCallback<AiPress> OnPress { get; set; }
+    [Parameter] public EventCallback<bool> OnEnabledChanged { get; set; }
+    [Parameter] public EventCallback OnNewModelSubmit { get; set; }
+    [Parameter] public EventCallback OnNewModelCancel { get; set; }
+    [Parameter] public Func<AiProviderSettingsInput, Task<bool>> OnSaveSettings { get; set; } = _ => Task.FromResult(false);
+
+    private string State
+    {
+        get
+        {
+            var models = Board.ModelsOf(Provider).Count switch { 0 => "no models", 1 => "1 model", var count => $"{count} models" };
+            return !Provider.IsEnabled ? $"Off, {models}"
+                : Provider.NeedsApiKey ? $"{(Provider.HasApiKey ? "Key set" : "No key saved")}, {models}"
+                : char.ToUpperInvariant(models[0]) + models[1..];
+        }
+    }
+}
