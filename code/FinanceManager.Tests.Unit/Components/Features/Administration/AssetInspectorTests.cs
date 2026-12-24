@@ -235,6 +235,26 @@ public sealed class AssetInspectorTests
         Assert.DoesNotContain(true, dirty);
     }
 
+    [Fact]
+    public async Task ClearedSourceCurrencyIsConfirmedAsSaved()
+    {
+        var before = Asset();
+        before.Listings[1].MarketDataSymbols[0].Provider = MarketDataProvider.Manual;
+        var after = Asset();
+        after.Listings[1].MarketDataSymbols[0].Provider = MarketDataProvider.Manual;
+        after.Listings[1].MarketDataSymbols[0].Currency = null;
+        using var handler = new Handler((request, _) => Task.FromResult(request.Method == HttpMethod.Get
+            ? Read(request.RequestUri!.AbsolutePath, after) : new HttpResponseMessage(HttpStatusCode.NoContent)));
+        await using var context = Setup(handler);
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, before));
+        card.FindAll(".asset-line-button")[1].Click();
+        card.FindAll(".asset-editing .asset-line-button")[0].Click();
+        card.FindAll(".asset-symbol select")[1].Change("");
+        Button(card, "Save").Click();
+
+        card.WaitForAssertion(() => Assert.Contains("Price source saved.", card.Markup));
+    }
+
     [Theory]
     [InlineData("transactions", "Deletion blocked by investment transactions.")]
     [InlineData("dividends", "Deletion blocked by dividend payments.")]

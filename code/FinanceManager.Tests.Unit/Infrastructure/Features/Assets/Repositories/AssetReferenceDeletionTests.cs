@@ -170,6 +170,27 @@ public class AssetReferenceDeletionTests
     }
 
     [Fact]
+    public async Task SaveReplacement_WhenAnotherReplacementAlreadyTookPrimary_DoesNotAddASecondOne()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var repository = new MarketDataSymbolRepository(fixture.Context);
+        MarketDataSymbol Replacement(string symbol) => new()
+        {
+            AssetListingId = fixture.Listing.Id,
+            Provider = MarketDataProvider.TwelveData,
+            Symbol = symbol,
+            IsPrimary = true,
+            IsEnabled = true
+        };
+        await repository.SaveReplacement(Replacement("FIRST"), fixture.Symbol.Id, TestContext.Current.CancellationToken);
+
+        await repository.SaveReplacement(Replacement("SECOND"), fixture.Symbol.Id, TestContext.Current.CancellationToken);
+
+        var primary = await fixture.Context.MarketDataSymbols.SingleAsync(x => x.IsPrimary, TestContext.Current.CancellationToken);
+        Assert.Equal("FIRST", primary.Symbol);
+    }
+
+    [Fact]
     public async Task SaveReplacement_SourceOfAnotherListing_IsRefusedAndWritesNothing()
     {
         await using var fixture = await Fixture.CreateAsync();

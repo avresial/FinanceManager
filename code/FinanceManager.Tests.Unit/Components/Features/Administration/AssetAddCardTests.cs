@@ -84,7 +84,9 @@ public sealed class AssetAddCardTests
         if (mismatch)
         {
             card.WaitForAssertion(() => Assert.Contains("couldn't confirm whether the asset was saved", card.Markup));
+            Assert.True(card.Find("form > fieldset").HasAttribute("disabled"));
             Button(card, "Review asset").Click();
+            Assert.False(card.Find("form > fieldset").HasAttribute("disabled"));
             Assert.Contains("LUNA · XQVA · EUR", card.Find(".asset-add-review-row").TextContent);
             Assert.Null(created);
             Assert.DoesNotContain(true, dirty);
@@ -110,6 +112,27 @@ public sealed class AssetAddCardTests
         Assert.Equal("Enter a name.", card.Find($"#{name.GetAttribute("aria-describedby")}").TextContent);
         name.Input("Lunafold Orchard");
         Assert.Equal(4, card.FindAll("[aria-invalid=true]").Count);
+    }
+
+    [Fact]
+    public async Task UnconfirmedCreateKeepsTypedValuesProtected()
+    {
+        using var handler = new Handler((request, _) => request.RequestUri!.AbsolutePath.EndsWith("/create")
+            ? throw new HttpRequestException("Response lost")
+            : Task.FromResult(Json(Array.Empty<object>())));
+        await using var context = Setup(handler);
+        List<bool> dirty = [];
+        var card = context.Render<AssetAddCard>(p => p.Add(x => x.Catalog, Array.Empty<AssetDto>())
+            .Add(x => x.DirtyChanged, (bool changed) => dirty.Add(changed)));
+        Button(card, "Enter manually").Click();
+        Button(card, "Create asset").Click();
+        foreach (var value in new[] { "Lunafold Orchard", "LUNA", "XQVA", "Quill Exchange" })
+            card.Find("input[aria-invalid=true]").Input(value);
+        card.Find(".asset-add-listing-fields select").Change("GBX");
+        Button(card, "Create asset").Click();
+
+        card.WaitForAssertion(() => Assert.Contains("couldn't confirm whether the asset was saved", card.Markup));
+        Assert.Equal([true], dirty);
     }
 
     [Fact]

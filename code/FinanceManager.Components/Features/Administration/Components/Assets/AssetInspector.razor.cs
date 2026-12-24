@@ -131,7 +131,7 @@ public partial class AssetInspector
         string.IsNullOrWhiteSpace(listing.ExchangeName) ? listing.ExchangeMic : listing.ExchangeName;
 
     private static T Copy<T>(T dto) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(dto))!;
-    private static string? Currency(string? value) => string.Equals(value?.Trim(), "GBP.", StringComparison.OrdinalIgnoreCase) ? "GBX" : value?.Trim();
+    private static string? Currency(string? value) => string.Equals(value?.Trim(), "GBP.", StringComparison.OrdinalIgnoreCase) ? "GBX" : Clean(value);
     private string? DraftValue() => _details is not null ? JsonSerializer.Serialize(_details)
         : _listing is not null ? JsonSerializer.Serialize(_listing)
         : _symbol is not null ? JsonSerializer.Serialize(_symbol) : null;

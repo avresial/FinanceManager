@@ -156,6 +156,8 @@ public sealed partial class AdminAssets : IAsyncDisposable
         if (_adding || !await CanLeaveAsync())
             return;
 
+        _selection++;
+        _loadingAsset = false;
         _assetId = null;
         _asset = null;
         _entry = null;

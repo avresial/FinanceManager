@@ -348,14 +348,12 @@ public partial class AssetAddCard : ComponentBase, IDisposable
             }
 
             _saveState = AssetAddSaveState.Unconfirmed;
-            await ResetDirty();
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not read the catalog to confirm an asset create.");
             _saveState = AssetAddSaveState.Unconfirmed;
-            await ResetDirty();
         }
     }
 

@@ -58,6 +58,8 @@
             }
 
             <form @onsubmit="Create" novalidate>
+            @* What was sent stays as it was until it is confirmed or taken back for review. *@
+            <fieldset class="asset-add-body" disabled="@(_saveState == AssetAddSaveState.Unconfirmed)">
             <AssetDetailsFields Draft="_draft.Details" Currencies="_currencies" Issues="IssuesFor(null)" Changed="MarkEdited" />
 
             @foreach (var warning in AssetAddValidator.Warnings(_draft))
@@ -134,6 +136,8 @@
                     }
                 </div>
             }
+
+            </fieldset>
 
             <div class="asset-add-foot">
             @if (_error is not null) { <p class="asset-add-danger" role="alert">@_error</p> }

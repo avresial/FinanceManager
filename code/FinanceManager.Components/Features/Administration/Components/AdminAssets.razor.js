@@ -29,7 +29,7 @@ export function attach(root) {
 
     const keep = new MutationObserver(() => {
         const content = root.querySelector(".asset-content");
-        if (!isOpen || !content || content.querySelector("fieldset:disabled") || document.querySelector(".mud-dialog")) return;
+        if (!isOpen || !content || content.firstElementChild?.querySelector(":scope > fieldset:disabled") || document.querySelector(".mud-dialog")) return;
         if (isSubmitted && focusInvalid()) {
             isSubmitted = false;
             return;

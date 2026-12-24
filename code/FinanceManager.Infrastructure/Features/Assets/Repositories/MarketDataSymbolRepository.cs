@@ -149,6 +149,11 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
             target.UpdatedAt = now;
         }
 
+        // The caller chose primary before its price check; another replacement may have taken it since.
+        target.IsPrimary = target.IsPrimary && !await context.MarketDataSymbols.AnyAsync(
+            x => x.AssetListingId == target.AssetListingId && x.Id != target.Id && x.Id != replaced.Id && x.IsPrimary && x.IsEnabled,
+            cancellationToken);
+
         // The replaced row is disabled, never deleted, so the quotes that reference it keep their history.
         if (replaced.Id != target.Id)
         {

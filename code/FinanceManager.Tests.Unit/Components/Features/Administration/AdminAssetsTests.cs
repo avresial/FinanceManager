@@ -1,5 +1,6 @@
 using Bunit;
 using FinanceManager.Components.Features.Administration.Components;
+using FinanceManager.Components.Features.Administration.Components.Assets;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Domain.Assets.Dtos;
@@ -26,6 +27,7 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     private readonly BunitContext _context = new();
     private readonly Mock<IDialogService> _dialogs = new();
     private bool _catalogFails;
+    private TaskCompletionSource<HttpResponseMessage>? _pendingAsset;
 
     [Fact]
     public async Task EscapeClosesAnUntouchedCardWithoutAsking()
@@ -68,6 +70,22 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task LateAnswerForAnEarlierRowDoesNotReplaceTheCreatedAsset()
+    {
+        _pendingAsset = new();
+        var page = Render();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".asset-row").Count));
+        page.FindAll(".asset-row")[0].Click();
+        await Button(page, "＋ Add asset").ClickAsync(new());
+        var card = page.FindComponent<AssetAddCard>();
+        await page.InvokeAsync(() => card.Instance.OnCreated.InvokeAsync(_assets[1]));
+
+        await page.InvokeAsync(() => _pendingAsset.SetResult(Json(_assets[0])));
+
+        page.WaitForAssertion(() => Assert.Equal("Lunafold Orchard", page.Find(".asset-inspector h2").TextContent));
+    }
+
+    [Fact]
     public void FailedCatalogStaysVisibleWhenTheQueueLoads()
     {
         _catalogFails = true;
@@ -97,7 +115,9 @@ public sealed class AdminAssetsTests : IAsyncDisposable
         module.SetupModule("attach", _ => true).Mode = JSRuntimeMode.Loose;
         _context.Services.AddMudServices();
         _context.Services.AddSingleton(_dialogs.Object);
-        var http = new HttpClient(new Handler(Answer)) { BaseAddress = new("http://localhost/") };
+        var http = new HttpClient(new Handler(request => _pendingAsset is not null && request.RequestUri!.AbsolutePath == "/api/admin/assets/1"
+            ? _pendingAsset.Task : Task.FromResult(Answer(request))))
+        { BaseAddress = new("http://localhost/") };
         _context.Services.AddSingleton(new AssetHttpClient(http, NullLogger<AssetHttpClient>.Instance));
         _context.Services.AddSingleton(new CurrencyHttpClient(http));
         return _context.Render<AdminAssets>();
@@ -120,8 +140,8 @@ public sealed class AdminAssetsTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _context.DisposeAsync();
 
-    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+    private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> answer) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(answer(request));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => answer(request);
     }
 }
