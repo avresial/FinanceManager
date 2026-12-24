@@ -685,8 +685,43 @@ public sealed class AdminBondsTests : IAsyncDisposable
 
         _api.LosesRequests = false;
         await Button(page, "Try again").ClickAsync(new());
-        Assert.Equal(_stale, Message(page));
+        Assert.Equal("This bond was changed in the meantime. This is how it is stored now.", Message(page));
+        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent is "Undo" or "Try again" or "Save");
         Assert.Equal(4, Stored(2).CalculationMethods.Count);
+    }
+
+    [Theory]
+    [InlineData("details", false)]
+    [InlineData("details", true)]
+    [InlineData("rate", false)]
+    [InlineData("rate", true)]
+    [InlineData("removal", false)]
+    [InlineData("deletion", false)]
+    public async Task AnswerLost_AndChangedElsewhere_SaysSo_AndDoesNotOfferToTryAgain(string change, bool hasArrived)
+    {
+        var page = Render("?bond=2");
+        // With an answer lost and nothing readable, the other change comes before the bond is checked again.
+        (_api.LosesAnswers, _api.LosesRequests, _api.FailsReads) = (hasArrived, !hasArrived, true);
+        if (change == "deletion") await Delete(page, "Delete");
+        else
+        {
+            await Spot(page, change == "details" ? "details" : "rate-22").ClickAsync(new());
+            if (change == "details") Spot(page, "value").Input("130");
+            if (change == "rate") Percent(page).Input("4");
+            await Button(page, change == "removal" ? "Remove" : "Save").ClickAsync(new());
+        }
+
+        page.WaitForAssertion(() => Assert.Equal(_notConfirmed, Message(page)));
+        if (change == "details") Stored(2).UnitValue = 140;
+        else StoredRate(22).Rate = 0.09m;
+        (_api.LosesAnswers, _api.LosesRequests, _api.FailsReads) = (false, false, false);
+        await Button(page, "Check again").ClickAsync(new());
+
+        Assert.Equal("No answer came. This bond was changed in the meantime. Check it and try again.", Message(page));
+        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent is "Undo" or "Try again");
+        Assert.Single(_api.Changes);
+        if (change == "details") Assert.Equal("130", Spot(page, "value").GetAttribute("value"));
+        if (change == "rate") Assert.Equal("4", Percent(page).GetAttribute("value"));
     }
 
     [Fact]

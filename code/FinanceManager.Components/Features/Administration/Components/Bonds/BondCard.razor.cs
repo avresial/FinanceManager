@@ -612,7 +612,8 @@ public partial class BondCard : ComponentBase
     }
 
     // The change can still arrive, and what the bond shows can be somebody else's change. So this only tells what is stored now.
-    // Trying again is harmless: whichever of the two requests comes second is refused, because the bond has changed by then.
+    // Trying again is offered only while the bond is as it was: the new request would be based on what was read now, and so take
+    // back a change that nobody has told the user about.
     private async Task TellReadAgainAsync(BondChange change, BondDetails? stored)
     {
         IsBusy = false;
@@ -622,6 +623,7 @@ public partial class BondCard : ComponentBase
             return;
         }
 
+        var isChanged = stored.Version != _bond!.Version;
         KeepWithInput(stored);
         if (change.IsMade(stored))
         {
@@ -629,6 +631,11 @@ public partial class BondCard : ComponentBase
             Tell("No answer came. This is the bond as it is stored now.");
         }
         else if (IsRateGone()) Tell("No answer came. This rate is no longer stored. Save to add it again.", true);
+        else if (isChanged)
+        {
+            Tell("No answer came. This bond was changed in the meantime. Check it and try again.", true);
+            Script(change.IsDeletion ? "focus" : "restore", change.IsDeletion ? ["delete"] : []);
+        }
         else
         {
             Tell(change.IsDeletion ? "No answer came. The bond is still stored, but may still be deleted." : "No answer came. Your change is not stored now, but may still arrive.",
@@ -686,6 +693,16 @@ public partial class BondCard : ComponentBase
         if (stored is null && !change.IsCreation)
         {
             await TellGoneAsync();
+            return;
+        }
+
+        // The bond has it already: an earlier request whose answer was lost can have arrived after all.
+        if (stored is not null && stored.Version != _bond?.Version && change.IsMade(stored))
+        {
+            Keep(stored);
+            ShowRead("title");
+            Tell("This bond was changed in the meantime. This is how it is stored now.");
+            await OnSaved.InvokeAsync(stored);
             return;
         }
 
