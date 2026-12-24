@@ -271,26 +271,37 @@ sequenceDiagram
     participant MCP as MCP endpoint and tools
     participant Repo as User-scoped repositories
     Client->>OAuth: Discovery / authorization request with resource, scope, PKCE
-    OAuth-->>Browser: Login redirect when authorization session absent
-    Browser->>Browser: Sign in through ordinary UI
-    Browser->>Bridge: Form POST JWT and validated return URL with CSRF
-    Bridge->>Bridge: Validate JWT, non-guest user, return URL and CSRF
-    Bridge-->>Browser: Short-lived authorization session cookie and redirect
-    Browser->>OAuth: Resume connect/authorize
-    OAuth->>OAuth: Validate resource/scope and current user
-    OAuth-->>Client: Authorization code redirect
-    Client->>OAuth: Exchange code plus PKCE verifier at connect/token
-    OAuth-->>Client: Reference access token and optional refresh token
-    Client->>MCP: Tool request with OAuth access token
-    MCP->>MCP: Validate token, mcp scope and resource audience
-    MCP->>Repo: Resolve authenticated user and scoped operation
-    Repo-->>MCP: Results for authorized scope
-    MCP-->>Client: Tool result
+    opt No valid authorization session
+        OAuth-->>Browser: Redirect to sign in
+        Browser->>Browser: Sign in through ordinary UI
+        Browser->>Bridge: Submit the browser access token and return URL
+        Bridge->>Bridge: Validate non-guest user, return URL and antiforgery
+        Bridge-->>Browser: Set authorization session cookie and redirect
+        Browser->>OAuth: Resume connect/authorize
+    end
+    OAuth->>OAuth: Validate resource, scope and current user
+    OAuth-->>Browser: Show registered app, callback host and read permissions
+    Browser->>OAuth: Submit Allow or Don't allow
+    OAuth->>OAuth: Validate session, antiforgery and single-use request
+    alt User allows
+        OAuth-->>Client: Authorization code redirect with state
+        Client->>OAuth: Exchange code and PKCE verifier at connect/token
+        OAuth-->>Client: Reference access token and optional refresh token
+        Client->>MCP: Tool request with OAuth access token
+        MCP->>MCP: Validate token, mcp scope and resource audience
+        MCP->>Repo: Resolve authenticated user and scoped operation
+        Repo-->>MCP: Results for authorized scope
+        MCP-->>Client: Tool result
+    else User declines
+        OAuth-->>Client: access_denied redirect with state
+    end
 ```
 
 Evidence: [MCP registration/mapping](../../code/FinanceManager.Api/Features/Mcp/McpFeatureExtensions.cs), [security](../../code/FinanceManager.Api/ApiSecurityExtensions.cs) and [OpenIddict setup](../../code/FinanceManager.Api/Features/Mcp/OAuth/McpOAuthServiceCollectionExtensions.cs), [authorize controller](../../code/FinanceManager.Api/Features/Mcp/Controllers/McpOAuthController.cs), [bridge](../../code/FinanceManager.Api/Features/Mcp/Controllers/McpOAuthBridgeController.cs), [return URL/token validation](../../code/FinanceManager.Api/Features/Mcp/OAuth/McpOAuthAuthentication.cs), [McpUserContext](../../code/FinanceManager.Api/Features/Mcp/McpUserContext.cs), [tool groups](../../code/FinanceManager.Api/Features/Mcp/Tools).
 
-MCP uses stateless HTTP transport and tool groups for identity (`who_am_i`), transactions (`list_transactions`, `get_transaction`, addressed by `kind` and `transactionId`), investments (`get_investment_portfolio`), and reference data (`list_reference_data`). The transaction tools merge the owner cash, bond and investment streams newest first (posting time, then id, then kind), match `query` only against descriptions and labels, and never expose or search the cash counterparty or a trade note. Server instructions ask the client to call `who_am_i` before user-specific work; tool-side identity scoping is the enforceable boundary. Authorization uses reference tokens and validates persisted authorization/token entries. Ordinary browser JWTs are only used to establish the short-lived bridge session; the MCP endpoint requires its dedicated policy, `mcp` scope, and configured resource audience. The authorize controller rejects invalid resource/scopes; the bridge rejects guest identities and return URLs outside the configured authorization origin/path. PKCE plain is disabled; configured clients control PKCE requirements.
+MCP uses stateless HTTP transport and tool groups for identity (`who_am_i`), transactions (`list_transactions`, `get_transaction`, addressed by `kind` and `transactionId`), investments (`get_investment_portfolio`), and reference data (`list_reference_data`). The transaction tools merge the owner cash, bond and investment streams newest first (posting time, then id, then kind), match `query` only against descriptions and labels, and never expose or search the cash counterparty or a trade note. Server instructions ask the client to call `who_am_i` before user-specific work; tool-side identity scoping is the enforceable boundary. Authorization uses reference tokens and validates persisted authorization/token entries. Ordinary browser JWTs are only used to establish the short-lived bridge session; the MCP endpoint requires its dedicated policy, `mcp` scope, and configured resource audience. Each new authorization requires consent, including with a valid bridge session. The five-minute decision is bound to the signed-in user, the bridge session and the exact request. It can be submitted only once. The page uses antiforgery and disallows framing. OpenIddict handles the validated callback and token exchange. A refresh for an existing connection does not require consent. The authorize controller rejects invalid resource/scopes; the bridge rejects guest identities and return URLs outside the configured authorization origin/path. PKCE plain is disabled; configured clients control PKCE requirements.
+
+Consent page examples with invented data are available for [desktop dark](concepts/screenshots/mcp-consent-1280-dark.png), [mobile dark](concepts/screenshots/mcp-consent-390-dark.png) and [desktop light](concepts/screenshots/mcp-consent-1280-light.png).
 
 When `McpOAuth:Enabled` is false, the MCP endpoint/discovery mappings return 404 and authorization/bridge actions are disabled. The committed Production overlay sets it false; enabling it requires valid clients, issuer/resource URLs and production signing/encryption certificates. Configuration does not establish that a production rollout has occurred. [MCP tests](../../code/FinanceManager.Tests.Integration/Features/Mcp) cover selected endpoint/security behavior; [integrations](concepts/integrations.md) provides configuration details.
 

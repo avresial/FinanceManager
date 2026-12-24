@@ -4,17 +4,21 @@ using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Infrastructure.Features.Mcp.OAuth;
 using Microsoft.AspNetCore;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
+using OpenIddict.Server;
 using OpenIddict.Server.AspNetCore;
 using System.Security.Claims;
 using static OpenIddict.Abstractions.OpenIddictConstants;
+using static OpenIddict.Server.OpenIddictServerEvents;
 
 namespace FinanceManager.Api.Features.Mcp.Controllers;
 
@@ -23,7 +27,11 @@ namespace FinanceManager.Api.Features.Mcp.Controllers;
 [EnableRateLimiting(RateLimitingServiceCollectionExtension.AuthPolicy)]
 public sealed class McpOAuthController(
     IOptions<McpOAuthOptions> options,
-    IUserRepository users) : ControllerBase
+    IUserRepository users,
+    IOpenIddictApplicationManager applications,
+    IAntiforgery antiforgery,
+    IOptions<AntiforgeryOptions> antiforgeryOptions,
+    McpOAuthConsentStore consent) : ControllerBase
 {
     [AcceptVerbs("GET", "POST")]
     [Route("connect/authorize")]
@@ -32,8 +40,26 @@ public sealed class McpOAuthController(
         if (!options.Value.Enabled)
             return NotFound();
 
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["Referrer-Policy"] = "no-referrer";
+
         var request = HttpContext.GetOpenIddictServerRequest()
             ?? throw new InvalidOperationException("The OAuth authorization request is unavailable.");
+        // Use the effective URI from OpenIddict, including the registered default when omitted.
+        var validation = HttpContext.Features.Get<OpenIddictServerAspNetCoreFeature>()?.Transaction
+            ?.GetProperty<ValidateAuthorizationRequestContext>(typeof(ValidateAuthorizationRequestContext).FullName!);
+        if (!Uri.TryCreate(validation?.RedirectUri, UriKind.Absolute, out var redirectUri))
+            return BadRequest("The authorization request has no validated redirect URI.");
+
+        // Browsers can apply form-action to both the POST and the subsequent redirect.
+        var callbackOrigin = new UriBuilder(redirectUri) { Host = redirectUri.IdnHost }.Uri
+            .GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
+        if (request.ResponseMode is ResponseModes.FormPost)
+        {
+            Response.Headers["Content-Security-Policy"] =
+                $"default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action {callbackOrigin}";
+        }
+
         var resources = request.GetResources().ToArray();
         if (resources.Length != 1 ||
             !string.Equals(resources[0], options.Value.Resource, StringComparison.Ordinal))
@@ -48,17 +74,68 @@ public sealed class McpOAuthController(
             return OAuthError(Errors.InvalidScope, "The MCP scope is required and no other scopes are supported.");
         }
 
+        var form = HttpMethods.IsPost(Request.Method)
+            ? await Request.ReadFormAsync(cancellationToken)
+            : null;
+        var parameters = form is null
+            ? Request.Query.AsEnumerable()
+            : form.AsEnumerable();
+        var antiforgeryField = antiforgeryOptions.Value.FormFieldName;
+        var oauthParameters = parameters
+            .Where(pair => !McpOAuthConsentPage.IsDecisionField(pair.Key, antiforgeryField))
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .ToArray();
+        var isDecision = oauthParameters.Length != parameters.Count();
+        if (isDecision && (form is null || Request.QueryString.HasValue))
+            return InvalidDecision();
+
+        if (request.HasPromptValue(PromptValues.None))
+            return OAuthError(Errors.ConsentRequired, "This request requires your consent.");
+
         var session = await HttpContext.AuthenticateAsync(McpOAuthAuthentication.SessionScheme);
+        var sessionId = session.Principal?.FindFirstValue(McpOAuthAuthentication.SessionIdClaim);
         var subject = session.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!session.Succeeded || !int.TryParse(subject, out var userId))
-            return RedirectToLogin();
+        if (!session.Succeeded || string.IsNullOrEmpty(sessionId) || !int.TryParse(subject, out var userId))
+            return isDecision ? InvalidDecision() : RedirectToLogin(oauthParameters);
 
         var user = await users.GetUser(userId);
         if (user is null)
         {
             await HttpContext.SignOutAsync(McpOAuthAuthentication.SessionScheme);
-            return RedirectToLogin();
+            return isDecision ? InvalidDecision() : RedirectToLogin(oauthParameters);
         }
+
+        // Antiforgery uses the cookie-authenticated identity that will receive the grant.
+        HttpContext.User = session.Principal!;
+        if (!isDecision)
+        {
+            var client = await applications.FindByClientIdAsync(request.ClientId!, cancellationToken);
+            if (client is null)
+                return BadRequest("The client is no longer registered.");
+
+            var appName = await applications.GetDisplayNameAsync(client, cancellationToken);
+            var nonce = consent.Create(userId, sessionId, redirectUri.OriginalString, oauthParameters);
+            Response.Headers["X-Frame-Options"] = "DENY";
+            var tokens = antiforgery.GetAndStoreTokens(HttpContext);
+            Response.Headers["Content-Security-Policy"] =
+                $"default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' {callbackOrigin}";
+            return Content(McpOAuthConsentPage.Render(
+                appName, user.Login, redirectUri, scopes.Contains(Scopes.OfflineAccess), oauthParameters, nonce, tokens),
+                "text/html; charset=utf-8");
+        }
+
+        if (form is null ||
+            !form.TryGetValue(McpOAuthConsentPage.DecisionField, out var decision) || decision.Count != 1 ||
+            decision[0] is not ("allow" or "deny") ||
+            !form.TryGetValue(McpOAuthConsentPage.NonceField, out var nonceField) || nonceField.Count != 1 ||
+            !await antiforgery.IsRequestValidAsync(HttpContext) ||
+            !consent.TryConsume(nonceField.ToString(), userId, sessionId, redirectUri.OriginalString, oauthParameters))
+        {
+            return InvalidDecision();
+        }
+
+        if (decision[0] == "deny")
+            return OAuthError(Errors.AccessDenied, "The user declined the connection.");
 
         var identity = new ClaimsIdentity(
             TokenValidationParameters.DefaultAuthenticationType,
@@ -77,9 +154,13 @@ public sealed class McpOAuthController(
         return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
-    private IActionResult RedirectToLogin()
+    private IActionResult InvalidDecision() =>
+        BadRequest("This connection request is no longer valid. Start again from the app.");
+
+    private IActionResult RedirectToLogin(KeyValuePair<string, StringValues>[] parameters)
     {
-        var returnUrl = Request.GetEncodedUrl();
+        var returnUrl = UriHelper.BuildAbsolute(
+            Request.Scheme, Request.Host, Request.PathBase, Request.Path, QueryString.Create(parameters));
         if (!McpOAuthReturnUrlValidator.IsValid(returnUrl, options.Value))
             return OAuthError(Errors.InvalidRequest, "The authorization request origin is invalid.");
 
