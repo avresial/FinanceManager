@@ -400,8 +400,9 @@ public partial class AssetInspector
                 && Currency(x.Currency) == Currency(draft.Currency)
                 && Clean(x.ProviderExchangeCode) == Clean(draft.ProviderExchangeCode)
                 && Clean(x.ProviderInstrumentId) == Clean(draft.ProviderInstrumentId)
-                && (check || x.IsPrimary == draft.IsPrimary)
-                && (!expectedPrimary || x.IsPrimary)) == 1
+                && (check || x.IsPrimary == draft.IsPrimary)) == 1
+                // The server gives primary to the new source, unless another enabled source already has it.
+                && (!expectedPrimary || sources.Any(x => (x.Id != previous!.Id || SameKey(x, draft)) && x.IsPrimary && x.IsEnabled))
                 && (!replacement || sources.Any(x => x.Id == previous!.Id && (!x.IsEnabled || SameKey(x, draft))))
                 && (!check || checkedResponse || replacement || !listing.MarketDataSymbols.Any(x => SameKey(x, draft) && x.IsEnabled));
         }, () => checkedResponse ? "Recent price found. Price source saved." : "Price source saved.", keepListing: true);

@@ -90,6 +90,8 @@ public sealed class AssetAddCardTests
             Assert.Contains("LUNA · XQVA · EUR", card.Find(".asset-add-review-row").TextContent);
             Assert.Null(created);
             Assert.DoesNotContain(true, dirty);
+            card.Find(".asset-add-review-row input").Change(false);
+            Assert.Equal([true], dirty);
         }
         else
         {

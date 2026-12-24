@@ -103,7 +103,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         !_dirty || await Dialogs.ShowMessageBoxAsync("Discard changes?", "Your edits will be lost.",
             yesText: "Discard", cancelText: "Keep editing") == true;
 
-    private void ToggleCandidate(AssetAddListing item, bool selected)
+    private async Task ToggleCandidate(AssetAddListing item, bool selected)
     {
         item.Selected = selected;
         if (selected && AssetAddValidator.MissingListingFields(item.Listing).Count > 0)
@@ -111,7 +111,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         if (selected && _removed == item)
             _removed = null;
         _draft.EnsurePrimary();
-        Recheck();
+        await MarkEdited();
     }
 
     // Once Create has pointed out problems, each correction removes its own message.
@@ -183,23 +183,23 @@ public partial class AssetAddCard : ComponentBase, IDisposable
     }
 
     // Removing keeps the listing object so Undo restores it as it was; the last selected listing cannot be removed.
-    private void RemoveListing(AssetAddListing item)
+    private async Task RemoveListing(AssetAddListing item)
     {
         if (_draft.SelectedListings.Count() <= 1) return;
         item.Selected = false;
         item.Expanded = false;
         _draft.EnsurePrimary();
         _removed = item;
-        Recheck();
+        await MarkEdited();
     }
 
-    private void UndoRemove()
+    private async Task UndoRemove()
     {
         if (_removed is null) return;
         _removed.Selected = true;
         _draft.EnsurePrimary();
         _removed = null;
-        Recheck();
+        await MarkEdited();
     }
 
     private async Task FindSymbols(AssetAddListing item)

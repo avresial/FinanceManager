@@ -179,6 +179,7 @@ public class AssetReferenceDeletionTests
             AssetListingId = fixture.Listing.Id,
             Provider = MarketDataProvider.TwelveData,
             Symbol = symbol,
+            Currency = "PLN",
             IsPrimary = true,
             IsEnabled = true
         };
@@ -188,6 +189,30 @@ public class AssetReferenceDeletionTests
 
         var primary = await fixture.Context.MarketDataSymbols.SingleAsync(x => x.IsPrimary, TestContext.Current.CancellationToken);
         Assert.Equal("FIRST", primary.Symbol);
+    }
+
+    [Fact]
+    public async Task SaveReplacement_WhenTheReplacedSourceBecamePrimarySince_InheritsIt()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var replacement = new MarketDataSymbol { AssetListingId = fixture.Listing.Id, Provider = MarketDataProvider.TwelveData, Symbol = "NEW", Currency = "PLN", IsPrimary = false };
+
+        var saved = await new MarketDataSymbolRepository(fixture.Context).SaveReplacement(replacement, fixture.Symbol.Id, TestContext.Current.CancellationToken);
+
+        Assert.True(saved.IsPrimary);
+    }
+
+    [Fact]
+    public async Task SaveReplacement_WhenTheListingCurrencyChangedSince_IsRefusedAndKeepsTheSource()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var replacement = new MarketDataSymbol { AssetListingId = fixture.Listing.Id, Provider = MarketDataProvider.TwelveData, Symbol = "NEW", Currency = "EUR" };
+
+        await Assert.ThrowsAsync<AssetChangeRefusedException>(() =>
+            new MarketDataSymbolRepository(fixture.Context).SaveReplacement(replacement, fixture.Symbol.Id, TestContext.Current.CancellationToken));
+
+        Assert.True((await fixture.Context.MarketDataSymbols.SingleAsync(x => x.Id == fixture.Symbol.Id, TestContext.Current.CancellationToken)).IsEnabled);
+        Assert.False(await fixture.Context.MarketDataSymbols.AnyAsync(x => x.Symbol == "NEW", TestContext.Current.CancellationToken));
     }
 
     [Fact]

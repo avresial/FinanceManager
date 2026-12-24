@@ -182,6 +182,28 @@ public sealed class AssetInspectorTests
     }
 
     [Fact]
+    public async Task ReplacementIsConfirmedWhenAnotherEnabledSourceKeepsPrimary()
+    {
+        MarketDataSymbolDto Other() => new() { Id = 15, AssetListingId = 12, Provider = MarketDataProvider.TwelveData, Symbol = "INK.B", Currency = "EUR", IsPrimary = true };
+        var before = Asset();
+        before.Listings[1].MarketDataSymbols.Add(Other());
+        var after = Asset();
+        after.Listings[1].MarketDataSymbols[0].IsEnabled = after.Listings[1].MarketDataSymbols[0].IsPrimary = false;
+        after.Listings[1].MarketDataSymbols.AddRange([Other(),
+            new() { Id = 16, AssetListingId = 12, Provider = MarketDataProvider.AlphaVantage, Symbol = "INK.NEW", Currency = "EUR" }]);
+        using var handler = new Handler((request, _) => Task.FromResult(request.Method == HttpMethod.Get
+            ? Read(request.RequestUri!.AbsolutePath, after) : Json(after.Listings[1].MarketDataSymbols[^1])));
+        await using var context = Setup(handler);
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, before));
+        card.FindAll(".asset-line-button")[1].Click();
+        card.FindAll(".asset-editing .asset-line-button")[0].Click();
+        card.Find(".asset-symbol input:not([type=checkbox])").Input("INK.NEW");
+        Button(card, "Check and save").Click();
+
+        card.WaitForAssertion(() => Assert.Contains("Recent price found. Price source saved.", card.Markup));
+    }
+
+    [Fact]
     public async Task InvalidFieldsAreMarkedUntilCorrected()
     {
         using var handler = new Handler((request, _) => Task.FromResult(Read(request.RequestUri!.AbsolutePath, Asset())));

@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Exceptions;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -121,6 +122,11 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
                 cancellationToken)
             ?? throw new KeyNotFoundException("The symbol to replace was not found on this listing. Refresh the queue and retry.");
 
+        // The price was checked in the replacement's currency. If the listing has another one by now, that check says nothing.
+        var currency = await context.AssetListings.Where(x => x.Id == replacement.AssetListingId).Select(x => x.TradingCurrency).SingleAsync(cancellationToken);
+        if (currency != replacement.Currency)
+            throw new AssetChangeRefusedException();
+
         MarketDataSymbol target;
         if (replacement.Id == 0)
         {
@@ -147,8 +153,8 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
             target.UpdatedAt = now;
         }
 
-        // The caller chose primary before its price check; another replacement may have taken it since.
-        target.IsPrimary = target.IsPrimary && !await context.MarketDataSymbols.AnyAsync(
+        // The caller chose primary before its price check; another change may have moved it since.
+        target.IsPrimary = (target.IsPrimary || replaced.IsPrimary) && !await context.MarketDataSymbols.AnyAsync(
             x => x.AssetListingId == target.AssetListingId && x.Id != target.Id && x.Id != replaced.Id && x.IsPrimary && x.IsEnabled,
             cancellationToken);
 
