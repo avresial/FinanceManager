@@ -1,9 +1,7 @@
-/* The hard rule of this page: opening, changing or closing a person never moves anything in the list. The size of the list
-   depends on the window only, and what is written in its rows ends before the card. */
+/* The hard rule of this page: opening, changing or closing a person never moves anything in the list. The list has a fixed
+   width that leaves room for the card from 1280 px. */
 .fm-users {
-    --card-width: 440px;
-    /* What the text of the list leaves free for the card: its width and the space beside it. */
-    --card-space: calc(var(--card-width) + 12px);
+    --list-width: 540px;
     --appbar: calc(var(--mud-appbar-height, 64px) + var(--fm-safe-top));
     --strong: #333;
     --dim: #666;
@@ -72,26 +70,29 @@
 }
 
 .fm-users-list {
-    max-width: 1180px;
-    margin: 0 auto;
+    max-width: var(--list-width);
 }
 
+/* Without left and right it starts where the list does, so it follows the list when the menu opens or closes. */
 .fm-users-panel {
     position: fixed;
     z-index: 4;
     top: calc(var(--appbar) + 12px);
-    right: 12px;
     display: flex;
-    width: var(--card-width);
+    width: 440px;
     max-height: calc(100dvh - var(--appbar) - 24px);
+    margin-left: calc(var(--list-width) + 16px);
     border-radius: 16px;
     background: var(--raised);
     box-shadow: var(--card-shadow);
+    /* On a wide screen it does not reach the edge, so it fades as well. */
+    opacity: 0;
     transform: translateX(calc(100% + 40px));
     visibility: hidden;
 }
 
 .fm-users-panel--open {
+    opacity: 1;
     transform: none;
     visibility: visible;
 }
@@ -142,10 +143,12 @@
         flex-direction: column;
         width: auto;
         max-height: none;
+        margin-left: 0;
         padding: var(--fm-safe-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
         border-radius: 0;
         background: var(--mud-palette-background);
         box-shadow: none;
+        opacity: 1;
         transform: translateY(100%);
     }
 
@@ -184,10 +187,10 @@
 /* Only the card moves. */
 @media (prefers-reduced-motion: no-preference) {
     .fm-users-panel {
-        transition: transform 320ms var(--card-ease), visibility 320ms;
+        transition: transform 320ms var(--card-ease), opacity 320ms var(--card-ease), visibility 320ms;
     }
 
     .fm-users-panel--open {
-        transition: transform var(--fm-motion-sheet-in) var(--card-ease), visibility 0s;
+        transition: transform var(--fm-motion-sheet-in) var(--card-ease), opacity var(--fm-motion-sheet-in) var(--card-ease), visibility 0s;
     }
 }
