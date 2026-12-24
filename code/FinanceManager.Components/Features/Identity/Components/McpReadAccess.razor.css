@@ -1,0 +1,31 @@
+.mcp-read-access {
+    margin-bottom: 1.25rem;
+}
+
+h2 {
+    margin: 0 0 .5rem;
+    font-size: 1rem;
+    font-weight: 650;
+}
+
+ul {
+    padding: 0;
+    margin: 0 0 .75rem;
+    list-style: none;
+}
+
+li {
+    display: flex;
+    align-items: baseline;
+    gap: .75rem;
+    padding: .625rem 0;
+    border-top: 1px solid var(--auth-line);
+}
+
+li::before { content: "•"; color: var(--auth-focus); }
+li:last-child { border-bottom: 1px solid var(--auth-line); font-weight: 600; }
+
+p {
+    color: var(--auth-muted);
+    font-size: .875rem;
+}

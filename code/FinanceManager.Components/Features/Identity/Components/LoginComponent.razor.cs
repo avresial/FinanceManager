@@ -1,6 +1,4 @@
 using Blazored.LocalStorage;
-using FinanceManager.Components.Features.Identity.Models;
-using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
@@ -15,15 +13,9 @@ namespace FinanceManager.Components.Features.Identity.Components;
 public partial class LoginComponent
 {
     private const string _guestLogin = "Guest";
-    private bool _success;
-    private string[] _errors = [];
-
-    // Login failure is shown separately from _errors: _errors is two-way bound to the MudForm's field validation
-    // (@bind-Errors) and gets overwritten whenever the form re-validates, which would silently clobber this message.
     private string? _loginError;
-    private MudForm? _form;
-    private LoginModel _loginModel = new();
-    private bool _isProcessing = false;
+    private bool _isProcessing;
+    private bool IsAppSignIn => !string.IsNullOrWhiteSpace(ReturnUrl);
 
     [Inject] public required ILogger<LoginComponent> Logger { get; set; }
     [Inject] public required IConfiguration Configuration { get; set; }
@@ -37,17 +29,6 @@ public partial class LoginComponent
 
     protected override async Task OnInitializedAsync()
     {
-#if DEBUG
-        //await LoginService.Login("guest", "GuestPassword");
-        //Navigation.NavigateTo("");
-
-        //Navigation.NavigateTo("UserSettings");
-
-        //await LoginService.Login("admin", "admin");
-        //Navigation.NavigateTo("Admin/Dashboard");
-        //return;
-#endif
-
         await NotifyIfSessionExpired();
 
         bool firstVisit = !(await LocalStorageService.ContainKeyAsync("isThisFirstVisit"));
@@ -79,20 +60,15 @@ public partial class LoginComponent
         Snackbar.Add("Your session has expired, please sign in again.", Severity.Info);
     }
 
-    private async Task Login()
+    private async Task Login(Dictionary<string, string> fields)
     {
-        if (_loginModel.Login is null || _loginModel.Password is null) return;
-        if (_form is null) return;
-
         if (_isProcessing) return;
         _isProcessing = true;
         _loginError = null;
 
         try
         {
-            await _form.Validate();
-
-            var loginResult = await LoginService.Login(_loginModel.Login, _loginModel.Password);
+            var loginResult = await LoginService.Login(fields["username"], fields["password"]);
 
             if (loginResult.IsSuccess)
             {
@@ -155,19 +131,20 @@ public partial class LoginComponent
         return true;
     }
 
-
     private async Task LogGuest()
     {
-        var guestPassword = Configuration["GuestAccount:Password"] ?? "GuestPassword";
-        await LoginService.Login(_guestLogin, guestPassword);
-        Navigation.NavigateTo("");
-    }
+        if (_isProcessing) return;
 
-    private async Task OnKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
+        _isProcessing = true;
+        try
         {
-            await Login();
+            var guestPassword = Configuration["GuestAccount:Password"] ?? "GuestPassword";
+            await LoginService.Login(_guestLogin, guestPassword);
+            Navigation.NavigateTo("");
+        }
+        finally
+        {
+            _isProcessing = false;
         }
     }
 }

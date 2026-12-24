@@ -138,7 +138,7 @@ cd /tmp/pw-scratch && PORT=$PORT TARGET='Transactions' node ui-shot.mjs
 ## Guest login facts (for reference)
 
 - Preferred trigger: **`/DevelopLogin/guest`** (optionally `/DevelopLogin/guest/{page}` to deep-link), the develop-only auto test login documented in `AGENTS.md`. It is disabled (404) in Production/Release.
-- Manual fallback: the **"Check out demo"** link/button on the landing and login pages. Equivalent to `POST /api/Login` with `{"userName":"guest","password":"GuestPassword"}`. Either way the JWT is stored under `localStorage["userSession"]`.
+- Manual fallback: **"Check out demo"** on the landing page or **"Try the demo"** on the sign-in page. Equivalent to `POST /api/Login` with `{"userName":"guest","password":"GuestPassword"}`. Either way the JWT is stored under `localStorage["userSession"]`.
 - After login you land on the dashboard (`/`) unless you deep-linked. The demo is pooled (no accounts): the menu lists Dashboard and the Money, Wealth and Tools groups; Settings and Log out are behind the account button at its foot (the button inside `nav-user-menu`). Old account links such as `/AccountDetails/{id}` redirect to `/Transactions`.
 
 ## Gotchas (these will bite you)

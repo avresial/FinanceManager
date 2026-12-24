@@ -1,0 +1,172 @@
+.auth-page {
+    color-scheme: light dark;
+    --auth-canvas: #faf8f3;
+    --auth-text: #23201b;
+    --auth-muted: #60584d;
+    --auth-line: #d7d0c3;
+    --auth-accent: #ffb528;
+    --auth-focus: #805100;
+    --auth-button: #efeae0;
+    --auth-field: #fffdf9;
+    --auth-field-border: #8d8477;
+    --auth-error: #a12621;
+    background: var(--auth-canvas);
+    color: var(--auth-text);
+    min-height: 100dvh;
+    padding-bottom: 3rem;
+    font: 400 .9375rem / 1.5 Roboto, system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+    .auth-page {
+        --auth-canvas: #121212;
+        --auth-text: #efede8;
+        --auth-muted: #bcb8af;
+        --auth-line: #393632;
+        --auth-focus: #ffbe48;
+        --auth-button: #292623;
+        --auth-field: #22201e;
+        --auth-field-border: #817a71;
+        --auth-error: #ff9a94;
+    }
+}
+
+.auth-brand {
+    padding: 1.125rem clamp(1rem, 3vw, 1.5rem);
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+.auth-column {
+    width: min(22.5rem, calc(100% - 2rem));
+    margin: clamp(1.25rem, 9vh, 5rem) auto 0;
+}
+
+.auth-wide {
+    width: min(32.5rem, calc(100% - 2rem));
+}
+
+@media (max-width: 599px) {
+    .auth-brand { padding-inline: 1rem; }
+}
+
+h1 {
+    margin: 0 0 1.375rem;
+    font-size: 1.75rem;
+    line-height: 1.2;
+    font-weight: 550;
+    letter-spacing: -.02em;
+}
+
+.auth-page ::deep a,
+.auth-page ::deep .auth-link {
+    color: var(--auth-focus);
+    font-weight: 500;
+}
+
+.auth-page ::deep a:hover,
+.auth-page ::deep .auth-link:hover {
+    text-decoration: underline;
+}
+
+.auth-page ::deep :focus-visible {
+    outline: 2px solid var(--auth-focus);
+    outline-offset: 3px;
+}
+
+.auth-page h1:focus { outline: none; }
+
+.auth-page ::deep .auth-form {
+    display: grid;
+    gap: 1rem;
+}
+
+.auth-page ::deep .auth-field {
+    display: grid;
+    gap: .375rem;
+    font-size: .8125rem;
+    color: var(--auth-muted);
+}
+
+.auth-page ::deep .auth-field input {
+    width: 100%;
+    min-height: 46px;
+    padding: 0 .75rem;
+    border: 1px solid var(--auth-field-border);
+    border-radius: .5625rem;
+    background: var(--auth-field);
+    color: var(--auth-text);
+    font: inherit;
+    font-size: 1rem;
+}
+
+.auth-page ::deep .auth-password {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 46px;
+    align-items: center;
+}
+
+.auth-page ::deep .auth-password input {
+    grid-area: 1 / 1 / 2 / 3;
+    padding-inline-end: 46px;
+}
+
+.auth-page ::deep .auth-password button {
+    grid-area: 1 / 2;
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    color: var(--auth-muted);
+    border-radius: .5625rem;
+}
+
+.auth-page ::deep .auth-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    min-height: 44px;
+    padding: .5rem 1rem;
+    border-radius: .5625rem;
+    background: var(--auth-accent);
+    color: #201500;
+    font-weight: 600;
+    text-align: center;
+}
+
+.auth-page ::deep .auth-primary:hover { background: #ffc452; text-decoration: none; }
+.auth-page ::deep .auth-primary:disabled { opacity: .7; cursor: wait; }
+.auth-page ::deep .auth-full { width: 100%; }
+
+.auth-page ::deep .auth-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 1.25rem;
+    margin-top: .625rem;
+}
+
+.auth-page ::deep .auth-links-grid {
+    display: grid;
+    grid-template-columns: 1fr auto;
+}
+
+.auth-page ::deep .auth-links-grid > :last-child {
+    grid-column: 1 / -1;
+    justify-content: center;
+    border-top: 1px solid var(--auth-line);
+    margin-top: .25rem;
+}
+
+.auth-page ::deep .auth-links > * {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: .875rem;
+}
+
+.auth-page ::deep .auth-field input:user-invalid,
+.auth-page ::deep .auth-field input[aria-invalid="true"] { border-color: var(--auth-error); }
+
+.auth-page ::deep .auth-error { color: var(--auth-error); }
+.auth-page ::deep .auth-copy { color: var(--auth-muted); margin-bottom: 1rem; }

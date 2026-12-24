@@ -1,0 +1,67 @@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+
+<form class="auth-form" method="post" @ref="_form" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+    @ChildContent
+    @if (!string.IsNullOrWhiteSpace(Error))
+    {
+        <p id="@ErrorId" class="auth-error" tabindex="-1" role="alert" data-testid="@ErrorId">@Error</p>
+    }
+    <button class="auth-primary" type="submit" disabled="@(_submitting || Disabled)" aria-busy="@(_submitting ? "true" : null)" data-testid="@SubmitId">
+        @(_submitting ? BusyText : SubmitText)
+    </button>
+</form>
+
+@code {
+    [Inject] public required IJSRuntime JS { get; set; }
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback<Dictionary<string, string>> OnSubmit { get; set; }
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = default!;
+    [Parameter, EditorRequired] public string BusyText { get; set; } = default!;
+    [Parameter, EditorRequired] public string SubmitId { get; set; } = default!;
+    [Parameter, EditorRequired] public string ErrorId { get; set; } = default!;
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private ElementReference _form;
+    private IJSObjectReference? _module;
+    private bool _submitting;
+    private bool _focusError;
+
+    private async Task SubmitAsync()
+    {
+        if (_submitting || Disabled)
+            return;
+
+        _submitting = true;
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/FinanceManager.Components/Features/Identity/Components/AuthForm.razor.js");
+            var values = await _module.InvokeAsync<Dictionary<string, string>>("readFields", _form);
+            await OnSubmit.InvokeAsync(values);
+            _focusError = true;
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusError && _module is not null)
+        {
+            _focusError = false;
+            if (Error is not null)
+                await _module.InvokeVoidAsync("focusError", _form);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+            await _module.DisposeAsync();
+    }
+}

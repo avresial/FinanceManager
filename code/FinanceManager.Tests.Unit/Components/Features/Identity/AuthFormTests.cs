@@ -1,0 +1,68 @@
+using Bunit;
+using FinanceManager.Components.Features.Identity.Components;
+
+namespace FinanceManager.Tests.Unit.Components.Features.Identity;
+
+[Trait("Category", "Unit")]
+public sealed class AuthFormTests : BunitContext
+{
+    private const string _modulePath = "./_content/FinanceManager.Components/Features/Identity/Components/AuthForm.razor.js";
+
+    [Fact]
+    public async Task Submit_UsesBrowserValuesAndFocusesTheRenderedError()
+    {
+        var fields = new Dictionary<string, string>
+        {
+            ["username"] = "example@example.invalid",
+            ["password"] = "example-password",
+        };
+        var module = JSInterop.SetupModule(_modulePath);
+        module.Setup<Dictionary<string, string>>("readFields", _ => true).SetResult(fields);
+        var focus = module.SetupVoid("focusError", _ => true);
+        focus.SetVoidResult();
+
+        Dictionary<string, string>? submitted = null;
+        var form = Render<AuthForm>(parameters => parameters
+            .Add(component => component.SubmitText, "Sign in")
+            .Add(component => component.BusyText, "Signing in…")
+            .Add(component => component.SubmitId, "login-submit")
+            .Add(component => component.ErrorId, "login-error")
+            .Add(component => component.Error, "Incorrect username or password.")
+            .Add(component => component.OnSubmit, (Dictionary<string, string> values) => submitted = values));
+
+        Assert.Equal("post", form.Find("form").GetAttribute("method"));
+        Assert.Equal("submit", form.Find("button").GetAttribute("type"));
+
+        await form.Find("form").SubmitAsync();
+
+        Assert.Equal(fields, submitted);
+        Assert.Equal("Incorrect username or password.", form.Find("[role=alert]").TextContent);
+        Assert.Single(focus.Invocations);
+    }
+
+    [Fact]
+    public async Task Submit_WhilePending_ReadsFieldsOnce()
+    {
+        var module = JSInterop.SetupModule(_modulePath);
+        var read = module.Setup<Dictionary<string, string>>("readFields", _ => true);
+        var submitCount = 0;
+        var form = Render<AuthForm>(parameters => parameters
+            .Add(component => component.SubmitText, "Sign in")
+            .Add(component => component.BusyText, "Signing in…")
+            .Add(component => component.SubmitId, "login-submit")
+            .Add(component => component.ErrorId, "login-error")
+            .Add(component => component.OnSubmit, (Dictionary<string, string> _) => submitCount++));
+
+        var firstSubmit = form.Find("form").SubmitAsync();
+        Assert.True(form.Find("button").HasAttribute("disabled"));
+        Assert.Equal("Signing in…", form.Find("button").TextContent.Trim());
+        await form.Find("form").SubmitAsync();
+
+        read.SetResult([]);
+        await firstSubmit;
+
+        Assert.Equal(1, submitCount);
+        Assert.Single(read.Invocations);
+        Assert.False(form.Find("button").HasAttribute("disabled"));
+    }
+}
