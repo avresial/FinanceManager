@@ -15,7 +15,7 @@ public class EodhdClientTests
     private static readonly DateTime _start = new(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime _end = new(2024, 1, 31, 0, 0, 0, DateTimeKind.Utc);
 
-    private static EodhdClient CreateClient(MockHttpMessageHandler handler, string apiKey = "test-key")
+    private static EodhdClient CreateClient(MockHttpMessageHandler handler, string apiKey = "test-key", bool isEnabled = true)
     {
         var httpClient = new HttpClient(handler);
         var logger = LoggerFactory.Create(b => { }).CreateLogger<EodhdClient>();
@@ -24,9 +24,21 @@ public class EodhdClientTests
             ServiceName = "Eodhd",
             BaseUrl = "https://eodhd.com/api",
             ApiKey = apiKey,
-            IsEnabled = true,
+            IsEnabled = isEnabled,
         };
         return new EodhdClient(httpClient, logger, new StubExternalServiceConfigService(config));
+    }
+
+    [Fact]
+    public async Task GetDailySeries_WhenDisabled_SkipsRequest()
+    {
+        var handler = new MockHttpMessageHandler(response: """[{"date":"2024-01-02","close":12}]""");
+        var client = CreateClient(handler, isEnabled: false);
+
+        var prices = await client.GetDailySeries("TEST", "ZZ0000000010", _start, _end, _usd, TestContext.Current.CancellationToken);
+
+        Assert.Null(handler.LastRequestUri);
+        Assert.Empty(prices);
     }
 
     [Fact]

@@ -66,7 +66,7 @@ flowchart TB
     UR -->|"unknown / ≤ 0"| NF6[NotFound]
 ```
 
-`GetPricePerUnitResultAsync` returns the typed result above with the USD fallback enabled. The scalar wrappers turn anything but `Success` into `0`: `GetPricePerUnitAsync` keeps the fallback and `GetPriceInTargetCurrencyAsync` disables it. A stored quote is enough to price a listing; a missing or disabled symbol only prevents fetching a new one.
+`GetPricePerUnitResultAsync` returns the typed result above with the USD fallback enabled. The scalar wrappers turn anything but `Success` into `0`: `GetPricePerUnitAsync` keeps the fallback and `GetPriceInTargetCurrencyAsync` disables it. A stored quote is enough to price a listing; a missing or disabled symbol only prevents fetching a new one. A provider switched off on the Service Keys page is skipped without recording a fetch failure, and the discovery caches are keyed on the OpenFIGI switch, so changes apply without a restart. The shared service configuration is always read from the main database.
 
 ```mermaid
 flowchart LR
