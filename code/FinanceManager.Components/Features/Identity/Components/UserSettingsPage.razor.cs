@@ -157,7 +157,6 @@ public partial class UserSettingsPage : IDisposable
         _currencies = await CurrencyHttpClient.GetAll();
         if (!_currencies.Any(currency => currency.Id == _currencyId))
             _currencyId = DefaultCurrency.PLN.Id;
-        // A save whose answer came after its page was left is not in the shared settings yet.
         if (!IsInactive && _currencies.Find(currency => currency.Id == _currencyId) is Currency current)
             UserSettingsService.SetCurrency(current);
     }
@@ -508,7 +507,14 @@ public partial class UserSettingsPage : IDisposable
         try
         {
             var saved = await save();
-            if (IsInactive) return;
+            if (_sessionEnded) return;
+            if (_isDisposed)
+            {
+                // Other pages still need the new value. A closed page no longer hears about a sign-out, so it compares the user.
+                if (saved && (await LoginService.GetLoggedUser())?.UserId == _loggedUser!.UserId) apply();
+                return;
+            }
+
             if (saved)
             {
                 apply();

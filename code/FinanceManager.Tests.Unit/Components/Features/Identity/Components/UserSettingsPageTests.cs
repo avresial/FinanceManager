@@ -182,10 +182,8 @@ public class UserSettingsPageTests
         Assert.Null(messages.Current);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Currency_IgnoresLateSaveAfterSignOutOrDisposal(bool signOut)
+    [Fact]
+    public async Task Currency_IgnoresLateSaveAfterSignOut()
     {
         var users = CreateUsers();
         var usd = DefaultCurrency.USD;
@@ -195,15 +193,51 @@ public class UserSettingsPageTests
         var (page, login, messages, _) = RenderPage(context, users);
         await page.Find("[aria-label$='Change currency']").ClickAsync(new MouseEventArgs());
         var save = Option(page, "USD").ClickAsync(new MouseEventArgs());
-        users.Verify(x => x.UpdatePreferredCurrency(7, usd.Id), Times.Once);
 
-        if (signOut) login.Raise(x => x.LogginStateChanged += null, false);
-        else await context.DisposeComponentsAsync();
+        // The same user signs in again before the answer, so comparing the user alone would not be enough.
+        login.Raise(x => x.LogginStateChanged += null, false);
+        await context.DisposeComponentsAsync();
         pending.SetResult(true);
         await save;
 
         Assert.Null(messages.Current);
         Assert.Equal(DefaultCurrency.PLN.Id, context.Services.GetRequiredService<UserSettingsService>().GetCurrency().Id);
+    }
+
+    [Theory]
+    [InlineData(7, "saved", true)]
+    [InlineData(7, "refused", false)]
+    [InlineData(7, "failed", false)]
+    [InlineData(null, "saved", false)]
+    [InlineData(8, "saved", false)]
+    public async Task Preferences_SavedAfterThePageIsLeftReachOtherPagesOnlyForTheSameUser(int? userIdAtAnswer, string answer, bool isShared)
+    {
+        var oldBenchmark = new InstrumentSearchResultDto(42, "FERN", "Demo Market", "PLN", "Fern Index");
+        foreach (var isCurrency in new[] { true, false })
+        {
+            var pending = new TaskCompletionSource<bool>();
+            var users = CreateUsers(oldBenchmark.ListingId);
+            users.Setup(x => x.UpdatePreferredCurrency(7, DefaultCurrency.USD.Id)).Returns(pending.Task);
+            users.Setup(x => x.UpdatePreferredBenchmark(7, null)).Returns(pending.Task);
+            await using var context = new BunitContext();
+            var (page, login, messages, _) = RenderPage(context, users, request => request.RequestUri!.AbsolutePath.EndsWith("/42")
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(oldBenchmark) } : null);
+            var settings = context.Services.GetRequiredService<UserSettingsService>();
+            Assert.Equal(oldBenchmark, await settings.GetBenchmarkAsync());
+            await page.Find($"[aria-label*='Change {(isCurrency ? "currency" : "benchmark")}']").ClickAsync(new MouseEventArgs());
+            var save = Option(page, isCurrency ? "USD" : "Polish inflation").ClickAsync(new MouseEventArgs());
+
+            await context.DisposeComponentsAsync();
+            login.Setup(x => x.GetLoggedUser()).ReturnsAsync(userIdAtAnswer is int userId
+                ? new UserSession { UserId = userId, UserName = "demo@example.test", UserRole = UserRole.User, Password = string.Empty } : null);
+            if (answer == "failed") pending.SetException(new HttpRequestException());
+            else pending.SetResult(answer == "saved");
+            await save;
+
+            Assert.Null(messages.Current);
+            Assert.Equal(isCurrency && isShared ? DefaultCurrency.USD.Id : DefaultCurrency.PLN.Id, settings.GetCurrency().Id);
+            Assert.Equal(!isCurrency && isShared ? null : oldBenchmark, await settings.GetBenchmarkAsync());
+        }
     }
 
     [Fact]
@@ -400,7 +434,7 @@ public class UserSettingsPageTests
     }
 
     [Fact]
-    public async Task Currency_SavedAfterThePageWasLeftIsUsedOnceSettingsOpenAgain()
+    public async Task Currency_IsBroughtUpToDateWhenSettingsOpen()
     {
         var users = CreateUsers();
         users.Setup(x => x.GetUser(7)).ReturnsAsync(new User { UserId = 7, Login = "demo@example.test", CreationDate = DateTime.UnixEpoch, PreferredCurrencyId = DefaultCurrency.USD.Id });
