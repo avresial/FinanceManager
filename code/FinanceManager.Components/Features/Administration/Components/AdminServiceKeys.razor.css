@@ -161,12 +161,6 @@ button.service-row:hover {
     overflow-wrap: anywhere;
 }
 
-.service-once > code {
-    display: block;
-    margin-block: 4px 8px;
-    user-select: all;
-}
-
 @media (max-width: 1279.98px) {
     .service-register:has(~ div .service-panel) {
         visibility: hidden;

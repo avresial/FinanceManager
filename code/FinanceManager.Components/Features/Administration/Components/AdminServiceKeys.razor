@@ -6,7 +6,7 @@
 
 <PageTitle>Service Keys - Admin</PageTitle>
 <PageHeader Title="Service Keys" />
-<NavigationLock OnBeforeInternalNavigation="OnLeavingAsync" ConfirmExternalNavigation="@HasUnsavedWork" />
+<NavigationLock OnBeforeInternalNavigation="OnLeavingAsync" ConfirmExternalNavigation="@(HasUnsavedWork || _busy)" />
 
 <div @ref="_root" class="fm-content-position fm-content-position--with-card" @onkeydown="HandleKeyAsync">
     <section class="service-register" aria-label="Service keys">
@@ -91,7 +91,8 @@
                         {
                             <div class="service-once" data-testid="generated-maintenance-key">
                                 <strong>Copy it now. It is shown only once.</strong>
-                                <code>@_generatedMaintenanceKey</code>
+                                <MudTextField T="string" Value="_generatedMaintenanceKey" ReadOnly Lines="2" Label="New key"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" spellcheck="false" />
                                 <small>Save it in GitHub as <code>MAINTENANCE_API_KEY</code>.</small>
                                 <div class="service-actions">
                                     <MudButton OnClick="FinishShowingGeneratedKey">Done</MudButton>

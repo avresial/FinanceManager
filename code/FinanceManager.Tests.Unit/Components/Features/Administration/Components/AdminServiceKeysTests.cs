@@ -3,6 +3,7 @@ using FinanceManager.Components.Features.Administration.Components;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Domain.Administration;
 using FinanceManager.Tests.Unit.Components.Shared;
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using MudBlazor;
@@ -19,6 +20,7 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
     private UpdateServiceKeyRequest? _update;
     private bool _saveFails;
     private bool _maintenanceStatusFails;
+    private readonly TaskCompletionSource<GeneratedMaintenanceKeyResponse> _generatedKey = new();
     private readonly Mock<IDialogService> _dialogs = new();
 
     [Fact]
@@ -130,6 +132,34 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
         _dialogs.VerifyAll();
     }
 
+    [Fact]
+    public void CreatingAKeyGuardsReloadAndShowsTheKeyInAReadOnlyField()
+    {
+        const string key = "demo-key-shown-once";
+        var page = Render();
+        page.Find("[data-service=maintenance]").Click();
+        Assert.False(ConfirmsReload());
+
+        page.Find("[data-testid=generate-maintenance-key]").Click();
+        Assert.True(ConfirmsReload());
+
+        _generatedKey.SetResult(new(key, DateTimeOffset.UnixEpoch));
+
+        page.WaitForAssertion(() =>
+        {
+            var field = page.Find("[data-testid=generated-maintenance-key] textarea");
+            Assert.True(field.HasAttribute("readonly"));
+            Assert.Equal(key, field.GetAttribute("value") ?? field.TextContent);
+        });
+        Assert.True(ConfirmsReload());
+
+        page.FindAll("button").Single(button => button.TextContent.Trim() == "Done").Click();
+        Assert.DoesNotContain(key, page.Markup);
+        Assert.False(ConfirmsReload());
+
+        bool ConfirmsReload() => page.FindComponent<NavigationLock>().Instance.ConfirmExternalNavigation;
+    }
+
     private IRenderedComponent<AdminServiceKeys> Render()
     {
         _context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -162,6 +192,8 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
                 return new(_saveFails ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.NoContent);
             case "/api/admin/maintenance-key" when _maintenanceStatusFails:
                 return new(HttpStatusCode.ServiceUnavailable);
+            case "/api/admin/maintenance-key" when request.Method == HttpMethod.Post:
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(await _generatedKey.Task) };
             case "/api/admin/maintenance-key":
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new MaintenanceKeyStatusResponse(false, null)) };
             default:
