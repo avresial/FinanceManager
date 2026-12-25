@@ -8,6 +8,11 @@ internal static class PriceQuoteCoverage
 {
     public const int FetchLookbackDays = 7;
 
+    private static readonly TimeSpan _failedFetchCooldown = TimeSpan.FromMinutes(15);
+
+    public static bool FailedRecently(MarketDataSymbol symbol) =>
+        symbol.LastError is not null && DateTimeOffset.UtcNow - symbol.UpdatedAt < _failedFetchCooldown;
+
     public static bool NeedsFetch(IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end)
     {
         // A weekend-only window can never become covered — providers publish no Saturday or Sunday

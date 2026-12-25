@@ -22,7 +22,6 @@ public class PriceQuoteIngestionService(
     IExternalServiceConfigService configService,
     ILogger<PriceQuoteIngestionService> logger) : IPriceQuoteIngestionService
 {
-    private static readonly TimeSpan _failedFetchCooldown = TimeSpan.FromMinutes(15);
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> _fetchLocks = new();
 
     public async Task FetchAndStoreAsync(AssetListing listing, DateTime start, DateTime end, CancellationToken ct = default)
@@ -66,7 +65,10 @@ public class PriceQuoteIngestionService(
             var existing = await priceQuoteRepository.GetRange(
                 listing.Id, PriceQuoteCoverage.DayStart(start), PriceQuoteCoverage.DayEnd(end), ct);
             if (!PriceQuoteCoverage.NeedsFetch(existing, start.Date, end.Date))
+            {
+                await FillGapAsync(listing, existing, start, ct);
                 return;
+            }
 
             foreach (var symbol in symbols)
             {
@@ -80,20 +82,41 @@ public class PriceQuoteIngestionService(
         }
     }
 
+    /// <summary>Sends at most one request for the days missing between stored prices, to a source next to a gap.</summary>
+    private async Task FillGapAsync(AssetListing listing, IReadOnlyList<PriceQuote> existing, DateTime start, CancellationToken ct)
+    {
+        // Without provider selection the source of a price is unknown.
+        if (!priceSource.SupportsProviderSelection) return;
+
+        // The listing was loaded before the lock, so its symbols may not show what a concurrent call asked for.
+        foreach (var symbol in PriceGaps.SourcesToAsk(existing, await symbolRepository.GetByListing(listing.Id, ct)))
+        {
+            if (!(await configService.GetServiceAsync(symbol.Provider.ToString(), ct)).IsEnabled) continue;
+
+            // The request runs through today, so it can be remembered as "every day since", and a working source has
+            // something to return even if the only missing day is a holiday. It repeats the days asked for earlier, so
+            // that charts with different starts do not take turns asking.
+            if (PriceGaps.AskedFrom(symbol) is DateTime askedFrom && askedFrom < start) start = askedFrom;
+            await TryFetchFromSymbolAsync(listing, symbol, start, MarketCalendar.LastMarketDay(DateTime.UtcNow), ct, gapsOnly: true);
+            return;
+        }
+    }
+
     /// <summary>Returns true when quotes were stored from <paramref name="symbol"/>; false moves on to the next source.</summary>
     private async Task<bool> TryFetchFromSymbolAsync(
         AssetListing listing,
         MarketDataSymbol symbol,
         DateTime start,
         DateTime end,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool gapsOnly = false)
     {
         // A switched-off provider is not a failed one: recording a failure would mark the symbol as broken
         // and keep it in cooldown after the service is switched on again.
         if (!(await configService.GetServiceAsync(symbol.Provider.ToString(), ct)).IsEnabled)
             return false;
 
-        if (symbol.LastError is not null && DateTimeOffset.UtcNow - symbol.UpdatedAt < _failedFetchCooldown)
+        if (PriceQuoteCoverage.FailedRecently(symbol))
         {
             logger.LogDebug(
                 "Skipping price fetch for listing {ListingId} provider {Provider}: last attempt failed at {UpdatedAt}.",
@@ -152,8 +175,16 @@ public class PriceQuoteIngestionService(
         if (quotes.Count == 0)
             return false;
 
+        if (gapsOnly)
+        {
+            var stored = await priceQuoteRepository.GetRange(listing.Id, PriceQuoteCoverage.DayStart(start), PriceQuoteCoverage.DayEnd(end), ct);
+            quotes = PriceGaps.SelectStorable(stored, quotes, symbol);
+        }
+
         await priceQuoteRepository.UpsertRange(quotes, ct);
         await symbolRepository.RecordFetchResult(symbol.Id, DateTimeOffset.UtcNow, null, ct);
+        if (gapsOnly)
+            await symbolRepository.RecordPricesAsked(symbol.Id, DateOnly.FromDateTime(start), DateTimeOffset.UtcNow, ct);
         return true;
     }
 }

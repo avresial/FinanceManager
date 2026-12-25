@@ -70,7 +70,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    R["GetPricePerUnitSeriesAsync(listing, currency, range)"] --> QS["Quotes in range<br/>(ingest once if coverage is missing)<br/>+ seed quote before the range"]
+    R["GetPricePerUnitSeriesAsync(listing, currency, range)"] --> QS["Quotes in range<br/>(ingest once if a price is missing)<br/>+ seed quote before the range"]
     QS --> FXP["Per source currency other than the target:<br/>one range FX request"]
     FXP --> FILL["Carry each rate forward<br/>(not onto today) · backfill leading<br/>days with the earliest rate"]
     FXP -->|"no rate anywhere in range"| ONE["One whole-range conversion at the end date<br/>(may use the USD fallback)"]
@@ -91,7 +91,9 @@ flowchart TB
     SY -->|none| X2["return (listing surfaces as incomplete)"]
     SY --> LK["Lock per listing (in-process)"]
     LK --> RC{"Stored quotes cover both edges?<br/>(7-day boundary rule)"}
-    RC -->|yes| X3[return]
+    RC -->|yes| GAP{"Day missing between stored prices that<br/>a source next to it was not asked for? (A11)"}
+    GAP -->|no| X3[return]
+    GAP -->|yes| ASK["One request to that source, through today"] --> KEEP["Store own prices and days next to them (A12) ·<br/>remember the asked period"]
     RC -->|no| LOOP["Next symbol"]
     LOOP --> CD{"Failed < 15 min ago?"}
     CD -->|yes| LOOP
@@ -167,11 +169,14 @@ The checks are independent: a listing that prices fine but has no venue stays in
 | A8 | `(Ticker, ExchangeMic, TradingCurrency)` is unique only for complete listings (filtered index) | [AssetListingConfiguration.cs](../../../code/FinanceManager.Infrastructure/Persistence/Configurations/AssetListingConfiguration.cs) |
 | A9 | No provider HTTP runs inside a catalog database operation | [ValidatedInstrumentImport.cs](../../../code/FinanceManager.Domain/Assets/Discovery/ValidatedInstrumentImport.cs) |
 | A10 | Quota-counted Alpha Vantage and Twelve Data calls have local budgets and no automatic HTTP retries | [integrations](../concepts/integrations.md#instrument-import-symbol-searches) |
+| A11 | When both ends of a period are covered, trading days missing between two stored prices are asked for, with at most one request per call, and only from the source that supplied the nearest automatic price before or after them. If that source is gone or disabled, the gap stays. A source that answered is not asked for the same days again for 30 days, or for 1 day if the day was under 3 days old at the time (late publishing). The answered period is stored on the symbol (`PricesAskedFrom`, `PricesAskedAt`; null = never asked) and cleared when its provider, symbol or listing changes; failures are not remembered (A4) | [PriceGaps.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceGaps.cs), [MarketDataSymbolRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/MarketDataSymbolRepository.cs) |
+| A12 | A gap request replaces the source's own prices and fills days next to them. It never touches manual prices or prices of another source, whose closes can be on another scale | same |
 
 ## Edge cases
 
 | Situation | Behaviour |
 | --- | --- |
+| Exchange holiday, or a day the source does not have (Alpha Vantage returns only about its latest 100 trading days) | One request, then rule A11; the gap stays |
 | Listing has no enabled symbol | No new fetch; a stored quote on or before the price day still prices it, otherwise `NotFound`; listing appears in the Incomplete tab |
 | Neither symbol nor listing names a currency | That symbol is skipped with a warning |
 | Provider returns nothing / errors / times out | Error recorded on the symbol; next symbol by priority |
@@ -192,7 +197,7 @@ The checks are independent: a listing that prices fine but has no venue stays in
 
 ## Tests that prove it
 
-- Pricing: `InvestmentPriceProviderTests`, `PriceQuoteNormalizerTests`, `FallbackStockPriceSourceTests`, `InvestmentPriceBackfillServiceTests` (Tests.Unit/Application/Services/Assets, …/Stocks).
+- Pricing: `InvestmentPriceProviderTests`, `PriceGapTests`, `PriceQuoteNormalizerTests`, `FallbackStockPriceSourceTests`, `InvestmentPriceBackfillServiceTests` (Tests.Unit/Application/Services/Assets, …/Stocks). Stored asked period: `AddMarketDataSymbolAskedPeriodMigrationTests` (Tests.Integration).
 - Discovery and symbols: `MarketDataSymbolResolutionServiceTests`, `InstrumentImportServiceTests`, `AdminAssetDiscoveryServiceTests`, `IncompleteAssetQueueServiceTests`, `InstrumentCatalogMatcherTests`.
 - Providers and budgets: `AlphaVantage*Tests`, `TwelveData*Tests`, `Eodhd*Tests`, `OpenFigiClientTests` (Tests.Unit/Infrastructure/Features/Assets/Providers).
 - HTTP: `AdminAssetDiscoveryControllerTests`, `IncompleteAssetsControllerTests`, `InvestmentInstrumentDiscoveryControllerTests`, `PriceBackfillControllerTests` (Tests.Integration).
