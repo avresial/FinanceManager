@@ -1,131 +1,102 @@
-@using FinanceManager.Domain.Administration.Logging
 @page "/Admin/Logs"
 @attribute [Authorize(Roles = "Admin")]
 @layout AdminLayout
-
-@using FinanceManager.Domain.Identity.Entities
 @using Microsoft.AspNetCore.Authorization
-@implements IAsyncDisposable
 
 <PageTitle>Logs - Admin</PageTitle>
 <PageHeader Title="Logs" />
 
-<MudStack Spacing="3">
-    <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="flex-wrap">
-        <MudSpacer />
-        <MudTooltip Text="Export current page as JSON">
-            <MudIconButton Icon="@Icons.Material.Filled.FileDownload" Color="Color.Primary"
-                           Disabled="@(!CanExport)" OnClick="ExportPageAsync"
-                           Size="Size.Small" aria-label="Export current log page as JSON" />
-        </MudTooltip>
-        <MudToggleGroup T="string" SelectionMode="SelectionMode.SingleSelection" Color="Color.Primary"
-                        Outlined="true" Dense="true" Value="@_levelFilter" ValueChanged="OnLevelChanged">
-            <MudToggleItem Value="@("all")" title="All logs" aria-label="All logs">
-                <span class="d-flex align-center">
-                    <MudIcon Icon="@Icons.Material.Filled.FormatListBulleted" Size="Size.Small" />
-                    <span class="d-none d-sm-inline ms-1">All</span>
-                </span>
-            </MudToggleItem>
-            <MudToggleItem Value="@("warning")" title="Warnings" aria-label="Warnings">
-                <span class="d-flex align-center">
-                    <MudIcon Icon="@Icons.Material.Filled.Warning" Size="Size.Small" />
-                    <span class="d-none d-sm-inline ms-1">Warning</span>
-                </span>
-            </MudToggleItem>
-            <MudToggleItem Value="@("error")" title="Errors" aria-label="Errors">
-                <span class="d-flex align-center">
-                    <MudIcon Icon="@Icons.Material.Filled.Error" Size="Size.Small" />
-                    <span class="d-none d-sm-inline ms-1">Error</span>
-                </span>
-            </MudToggleItem>
-        </MudToggleGroup>
-    </MudStack>
-
-    @if (_loadError is not null)
-    {
-        <MudAlert Severity="Severity.Error" Dense>@_loadError</MudAlert>
-    }
-
-    @if (_loading)
-    {
-        <MudProgressLinear Color="Color.Primary" Indeterminate />
-    }
-    else if (_loadError is null && _page.Count == 0)
-    {
-        <MudPaper Outlined Class="pa-3">
-            <MudText Class="mud-text-secondary" Typo="Typo.body2">
-                No log entries match the current filter.
-            </MudText>
-        </MudPaper>
-    }
-    else
-    {
-        <MudStack Spacing="2">
-            @foreach (var entry in _page)
+<div class="fm-logs fm-content-position fm-content-position--with-card" @ref="_root">
+    <section class="fm-logs-list" aria-label="Application logs">
+        <div class="fm-logs-bar" role="group" aria-label="Severity">
+            <button type="button" class="fm-logs-filter" aria-pressed="@(_levelFilter == "all" ? "true" : "false")" aria-disabled="@(_loading ? "true" : "false")" @onclick='() => ChangeLevelAsync("all")'>All</button>
+            <button type="button" class="fm-logs-filter" aria-pressed="@(_levelFilter == "warning" ? "true" : "false")" aria-disabled="@(_loading ? "true" : "false")" @onclick='() => ChangeLevelAsync("warning")'>Warnings</button>
+            <button type="button" class="fm-logs-filter" aria-pressed="@(_levelFilter == "error" ? "true" : "false")" aria-disabled="@(_loading ? "true" : "false")" @onclick='() => ChangeLevelAsync("error")'>Errors</button>
+            <span class="fm-logs-spacer"></span>
+            @if (_offerRefresh)
             {
-                <MudPaper Outlined Class="pa-2" Style="overflow:hidden">
-                    <MudStack Spacing="1" Style="min-width:0">
-                        <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="flex-wrap">
-                            <MudChip T="string" Size="Size.Small" Color="@LevelColor(entry.Level)" Variant="Variant.Filled" Class="ma-0">
-                                @entry.Level.ToString()
-                            </MudChip>
-                            <MudText Class="mud-text-secondary" Typo="Typo.caption">
-                                @entry.TimestampUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
-                            </MudText>
-                            <div class="d-flex align-center gap-2" style="flex:1 1 240px;min-width:0">
-                                <MudText Class="mud-text-secondary" Typo="Typo.caption" title="@entry.Category"
-                                         Style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                                    @entry.Category
-                                </MudText>
-                                <div class="flex-shrink-0">
-                                    <MudTooltip Text="Copy log details">
-                                        <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Color="Color.Default"
-                                                       OnClick="@(() => CopyDetailsAsync(entry))"
-                                                       Size="Size.Small" aria-label="@($"Copy log details for entry {entry.Id}")" />
-                                    </MudTooltip>
-                                </div>
-                            </div>
-                        </MudStack>
-
-                        <MudText Typo="Typo.body2" Style="overflow-wrap:anywhere;word-break:break-word">
-                            @entry.Message
-                        </MudText>
-
-                        @if (!string.IsNullOrEmpty(entry.Exception))
-                        {
-                            <div>
-                                <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary"
-                                           StartIcon="@(IsExpanded(entry.Id) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
-                                           OnClick="@(() => ToggleExpand(entry.Id))"
-                                           aria-label="@(IsExpanded(entry.Id) ? "Hide details" : "Show details")">
-                                    @(IsExpanded(entry.Id) ? "Hide details" : "Show details")
-                                </MudButton>
-                            </div>
-                            <MudCollapse Expanded="@IsExpanded(entry.Id)">
-                                <MudText Typo="Typo.caption" Color="Color.Error"
-                                         Style="display:block;font-family:monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-width:100%;max-height:240px;overflow:auto">
-                                    @entry.Exception
-                                </MudText>
-                            </MudCollapse>
-                        }
-                    </MudStack>
-                </MudPaper>
+                <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" Disabled="@_loading" data-log-load OnClick="ShowNewAsync"
+                               title="Refresh logs" aria-label="Refresh logs" />
             }
-        </MudStack>
-    }
+            <MudIconButton Icon="@Icons.Material.Filled.FileDownload" Size="Size.Small" Disabled="@(!CanExport)" OnClick="ExportPageAsync"
+                           title="Export these events as JSON" aria-label="Export these events as JSON" />
+        </div>
 
-    @if (_loadError is null)
-    {
-        <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="flex-wrap">
-            <MudText Class="mud-text-secondary" Typo="Typo.caption">
-                Showing @FromDisplay()&ndash;@ToDisplay() of @_totalCount
-            </MudText>
-            <MudSpacer />
-            <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" Disabled="@(_skip <= 0 || _loading)"
-                           OnClick="PrevPage" Size="Size.Small" aria-label="Previous page" />
-            <MudText Typo="Typo.body2">Page @CurrentPage / @TotalPages</MudText>
-            <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" Disabled="@(_skip + _take >= _totalCount || _loading)"
-                           OnClick="NextPage" Size="Size.Small" aria-label="Next page" />
-        </MudStack>
-    }
-</MudStack>
+        <div class="fm-logs-bar fm-logs-pages" role="group" aria-label="Log pages">
+            @if (_loadError is null && !_loading)
+            {
+                <small>@(_page.Count == 0 ? 0 : _skip + 1)&ndash;@(_page.Count == 0 ? 0 : _skip + _page.Count) of @_totalCount</small>
+            }
+            <span class="fm-logs-new" role="status">
+                @if (PendingCount > 0)
+                {
+                    <button type="button" disabled="@_loading" data-log-load @onclick="ShowNewAsync" aria-label="@($"Show {PendingCount} new events")">@PendingCount new</button>
+                }
+            </span>
+            <span class="fm-logs-spacer"></span>
+            <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" Size="Size.Small"
+                           Disabled="@(_loading || _loadError is not null || _skip == 0)" data-log-load OnClick="PreviousPageAsync"
+                           title="Newer page" aria-label="Newer page" />
+            <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
+                           Disabled="@(_loading || _loadError is not null || _skip + _take >= _totalCount)" data-log-load OnClick="NextPageAsync"
+                           title="Older page" aria-label="Older page" />
+        </div>
+
+        @if (_loading || (_loadError is null && _groups.Count > 0))
+        {
+            <div class="fm-logs-row fm-logs-head" aria-hidden="true">
+                <span>Times</span><span>Level</span><span>Message</span><span>Last seen</span>
+            </div>
+        }
+
+        @if (_loading)
+        {
+            <div role="status">
+                <span class="visually-hidden">Loading logs…</span>
+                @for (var row = 0; row < 8; row++)
+                {
+                    <div class="fm-logs-skeleton" aria-hidden="true"></div>
+                }
+            </div>
+        }
+        else if (_loadError is not null)
+        {
+            <MudAlert Severity="Severity.Error">@_loadError</MudAlert>
+            <MudButton Color="Color.Primary" data-log-load OnClick="LoadPageAsync">Try again</MudButton>
+        }
+        else if (_groups.Count == 0)
+        {
+            <p class="fm-logs-state" role="status">No log entries match the current filter.</p>
+        }
+        else
+        {
+            @foreach (var group in _groups)
+            {
+                var latest = group[0];
+                <button @key="latest.Id" type="button" class="fm-logs-row" data-log-row
+                        aria-pressed="@(group == _selected ? "true" : "false")" aria-controls="fm-log-details"
+                        aria-label="@($"{latest.Level}: {latest.Message}. {group.Count} occurrences. Last seen {FormatTimestamp(latest.TimestampUtc)}")"
+                        @onclick="() => Open(group)">
+                    <b>@group.Count</b>
+                    <span class="fm-logs-level" data-level="@latest.Level">@latest.Level</span>
+                    <span class="fm-logs-message">@latest.Message</span>
+                    <time datetime="@latest.TimestampUtc.ToString("O")">@FormatTimestamp(latest.TimestampUtc)</time>
+                </button>
+            }
+            <p class="fm-logs-scope">Counts cover only the events loaded on this page.</p>
+        }
+    </section>
+
+    <div>
+        <aside id="fm-log-details" class="fm-logs-panel" data-open="@(_selected is not null ? "true" : "false")"
+               aria-label="Log details" inert="@(_selected is null)">
+            @if (_shown is not null)
+            {
+                var entry = _shown[_occurrenceIndex];
+                <AdminLogDetails Entry="entry" OccurrenceIndex="_occurrenceIndex" OccurrenceCount="_shown.Count"
+                                 OnClose="Close" OnCopy="() => CopyDetailsAsync(entry)"
+                                 OnNewer="() => Step(-1)" OnOlder="() => Step(1)" />
+            }
+        </aside>
+    </div>
+</div>

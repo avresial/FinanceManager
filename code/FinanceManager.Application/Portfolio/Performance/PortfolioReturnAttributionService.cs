@@ -1,5 +1,6 @@
 using FinanceManager.Application.Currencies.ExchangeRates;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
+using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
@@ -15,12 +16,14 @@ namespace FinanceManager.Application.Portfolio.Performance;
 /// Attributes the selected portfolio value change without overlapping components. Buy and sell
 /// rows are the current investment model's external cash-impact representation established by #729;
 /// known transaction fees are separated, and the remaining market/valuation effect is calculated as
-/// the reconciliation residual after currency translation.
+/// the reconciliation residual after currency translation. Each investment and bond is attributed on its
+/// own and the totals are their sums; prices, rates and names are loaded once for all of them.
 /// </summary>
 public class PortfolioReturnAttributionService(
     IBondTransactionReader bondTransactionReader,
     IInvestmentTransactionRepository investmentTransactionRepository,
     IInvestmentPriceProvider investmentPriceProvider,
+    IAssetListingRepository assetListingRepository,
     BondDashboardContext bondDashboardContext,
     ICurrencyExchangeService currencyExchangeService) : IPortfolioReturnAttributionService
 {
@@ -65,7 +68,7 @@ public class PortfolioReturnAttributionService(
             endDate,
             cancellationToken);
 
-        if (!TryConvertFlows(ledger.Movements, currency, ratesByCurrency, out var externalCashMovement, out var feeEffect))
+        if (!TryConvertFlows(ledger.Movements, currency, ratesByCurrency, out var cashMovements, out var fees))
             return PortfolioReturnAttributionResult.Unavailable(startDate, endDate);
 
         var openingHoldings = startDate == DateTime.MinValue.Date
@@ -76,12 +79,12 @@ public class PortfolioReturnAttributionService(
             investmentTransactionRepository, userId, DateOnly.FromDateTime(endDate), cancellationToken);
 
         var prices = new PortfolioPriceCache(investmentPriceProvider, currency);
-        var (openingStockValue, openingStockComplete) = await prices.GetHoldingsValueAsync(openingHoldings, startDate, cancellationToken);
-        var (endingStockValue, endingStockComplete) = await prices.GetHoldingsValueAsync(endingHoldings, endDate, cancellationToken);
+        var (openingStockValues, openingStockComplete) = await prices.GetHoldingValuesAsync(openingHoldings, startDate, cancellationToken);
+        var (endingStockValues, endingStockComplete) = await prices.GetHoldingValuesAsync(endingHoldings, endDate, cancellationToken);
         if (!openingStockComplete || !endingStockComplete)
             return PortfolioReturnAttributionResult.Unavailable(startDate, endDate);
 
-        var (investmentFxEffect, investmentFxComplete) = await PortfolioFxEffectCalculator.GetInvestmentEffectAsync(
+        var (investmentFxEffects, investmentFxComplete) = await PortfolioFxEffectCalculator.GetInvestmentEffectsAsync(
             ledger.QuantityChanges,
             openingHoldings,
             listingCurrencies,
@@ -93,31 +96,30 @@ public class PortfolioReturnAttributionService(
         if (!investmentFxComplete)
             return PortfolioReturnAttributionResult.Unavailable(startDate, endDate);
 
-        if (!bonds.TryValue(bonds.Range.Opening, ratesByCurrency, currency, DateOnly.FromDateTime(startDate), out var openingBondValue)
-            || !bonds.TryValue(bonds.EndingPositions, ratesByCurrency, currency, DateOnly.FromDateTime(endDate), out var endingBondValue))
+        if (!bonds.TryGetValues(bonds.Range.Opening, ratesByCurrency, currency, DateOnly.FromDateTime(startDate), out var openingBondValues)
+            || !bonds.TryGetValues(bonds.EndingPositions, ratesByCurrency, currency, DateOnly.FromDateTime(endDate), out var endingBondValues))
             return PortfolioReturnAttributionResult.Unavailable(startDate, endDate);
 
-        if (!PortfolioFxEffectCalculator.TryGetBondEffect(
+        if (!PortfolioFxEffectCalculator.TryGetBondEffects(
                 bonds,
                 currency,
                 startDate,
                 endDate,
                 ratesByCurrency,
-                out var bondFxEffect))
+                out var bondFxEffects))
             return PortfolioReturnAttributionResult.Unavailable(startDate, endDate);
 
-        var fxEffect = investmentFxEffect + bondFxEffect;
-        var totalChange = openingStockValue + openingBondValue;
-        var endingValue = endingStockValue + endingBondValue;
-        totalChange = endingValue - totalChange;
-        var marketEffect = totalChange - externalCashMovement - feeEffect - fxEffect;
+        var investments = new Components(openingStockValues, endingStockValues, cashMovements.Investments, fees, investmentFxEffects);
+        var assets = (await assetListingRepository.GetByIds(investments.Ids, cancellationToken)).ToDictionary(listing => listing.Id, listing => listing.Asset);
+        var bondComponents = new Components(openingBondValues, endingBondValues, cashMovements.Bonds, new Dictionary<long, decimal>(), bondFxEffects);
 
         return PortfolioReturnAttributionResult.Available(
-            totalChange,
-            externalCashMovement,
-            marketEffect,
-            feeEffect,
-            fxEffect,
+            [
+                .. investments.Ids
+                    .GroupBy(listingId => assets[listingId].Id)
+                    .Select(asset => investments.ToRow(asset.Key, false, assets[asset.First()].Name, [.. asset])),
+                .. bondComponents.Ids.Select(id => bondComponents.ToRow(id, true, bonds.Details[(int)id].Name, [id])),
+            ],
             startDate,
             endDate);
     }
@@ -150,21 +152,25 @@ public class PortfolioReturnAttributionService(
         IEnumerable<PortfolioMovement> movements,
         Currency targetCurrency,
         IReadOnlyDictionary<string, IReadOnlyDictionary<DateTime, decimal>> ratesByCurrency,
-        out decimal externalCashMovement,
-        out decimal feeEffect)
+        out (Dictionary<long, decimal> Investments, Dictionary<long, decimal> Bonds) cashMovements,
+        out Dictionary<long, decimal> fees)
     {
-        externalCashMovement = 0m;
-        feeEffect = 0m;
-        foreach (var flow in movements.OrderBy(x => x.Date).ThenBy(x => x.SourceId))
+        cashMovements = ([], []);
+        fees = [];
+        foreach (var flow in movements)
         {
             var signedAmount = flow.Kind is PortfolioMovementKind.Sale or PortfolioMovementKind.BondWithdrawal or PortfolioMovementKind.Fee
                 ? -flow.Amount : flow.Amount;
             if (!TryConvert(signedAmount, flow.Currency, flow.Date, targetCurrency, ratesByCurrency, out var converted))
                 return false;
-            if (flow.Kind is PortfolioMovementKind.Fee or PortfolioMovementKind.FeeRebate)
-                feeEffect += converted;
-            else
-                externalCashMovement += converted;
+
+            var amounts = flow.Kind switch
+            {
+                PortfolioMovementKind.Fee or PortfolioMovementKind.FeeRebate => fees,
+                PortfolioMovementKind.BondContribution or PortfolioMovementKind.BondWithdrawal => cashMovements.Bonds,
+                _ => cashMovements.Investments,
+            };
+            amounts[flow.InstrumentId] = amounts.GetValueOrDefault(flow.InstrumentId) + converted;
         }
 
         return true;
@@ -194,5 +200,28 @@ public class PortfolioReturnAttributionService(
 
         converted = 0m;
         return false;
+    }
+
+    /// <summary>The converted amounts of one kind of instrument, keyed by listing or bond id.</summary>
+    private sealed record Components(
+        IReadOnlyDictionary<long, decimal> OpeningValues,
+        IReadOnlyDictionary<long, decimal> EndingValues,
+        IReadOnlyDictionary<long, decimal> CashMovements,
+        IReadOnlyDictionary<long, decimal> Fees,
+        IReadOnlyDictionary<long, decimal> FxEffects)
+    {
+        public long[] Ids { get; } =
+            [.. OpeningValues.Keys.Union(EndingValues.Keys).Union(CashMovements.Keys).Union(Fees.Keys).Union(FxEffects.Keys)];
+
+        public PortfolioReturnAttributionRow ToRow(long id, bool isBond, string name, IReadOnlyList<long> sourceIds)
+        {
+            var cashMovement = Sum(CashMovements);
+            var fees = Sum(Fees);
+            var fxEffect = Sum(FxEffects);
+            var marketEffect = Sum(EndingValues) - Sum(OpeningValues) - cashMovement - fees - fxEffect;
+            return new(id, isBond, name, cashMovement, marketEffect, fees, fxEffect);
+
+            decimal Sum(IReadOnlyDictionary<long, decimal> amounts) => sourceIds.Sum(sourceId => amounts.GetValueOrDefault(sourceId));
+        }
     }
 }

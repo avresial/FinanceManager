@@ -12,7 +12,8 @@ internal sealed class ActionEditorModel
 
     public static ActionEditorModel FromDto(TransactionRuleActionDto source) => new()
     {
-        Type = source.Type,
+        // The API also accepts "labels"; unchanged, the editor would not show the labels and would save none.
+        Type = source.Type.Trim().ToLowerInvariant() is "setlabels" or "labels" ? "SetLabels" : source.Type,
         Value = source.Value,
         LabelsText = string.Join(",", source.Labels),
         ReplaceExisting = source.ReplaceExisting

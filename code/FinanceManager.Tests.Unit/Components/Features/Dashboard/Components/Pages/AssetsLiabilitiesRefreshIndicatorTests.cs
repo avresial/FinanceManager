@@ -22,7 +22,7 @@ public class AssetsLiabilitiesRefreshIndicatorTests
 {
     // Opening the page revalidates silently; only a range the user picks shows the indicator. #985
     [Fact]
-    public async Task AssetsPage_PortfolioCards_ShowIndicatorOnlyForUserRangeChange()
+    public async Task AssetsPage_InvestmentEarnings_ShowsIndicatorOnlyForUserRangeChange()
     {
         var timeout = TimeSpan.FromSeconds(10);
         var ct = Xunit.TestContext.Current.CancellationToken;
@@ -40,26 +40,26 @@ public class AssetsLiabilitiesRefreshIndicatorTests
         var cut = context.Render<AssetsPage>();
         // Starting an HTTP request need not cause a render. Wait on the handler for requests and bUnit for markup.
         await handler.Started.WaitAsync(timeout, ct);
-        Assert.Equal(3, handler.Requests);
+        Assert.Equal(2, handler.Requests);
         Assert.Empty(cut.FindAll(".fm-refreshing-frame[aria-busy='true']"));
 
         handler.Complete();
         await cut.WaitForAssertionAsync(() =>
         {
-            Assert.Contains("20.00%", cut.Markup);
-            Assert.Single(cut.FindAll("[data-testid='return-attribution-total']"));
+            Assert.Contains("+10.00%", cut.Markup);
+            Assert.Single(cut.FindAll("[data-testid='investment-earnings-total']"));
         }, timeout);
         Assert.Empty(cut.FindAll(".fm-refreshing-frame[aria-busy='true']"));
 
         handler.Block();
         await cut.InvokeAsync(() => cut.Instance.DateChanged((DateTime.UtcNow.Date.AddDays(-90), DateTime.UtcNow)));
         await handler.Started.WaitAsync(timeout, ct);
-        Assert.Equal(6, handler.Requests);
-        await cut.WaitForAssertionAsync(() => Assert.Equal(2, cut.FindAll(".fm-refreshing-frame[aria-busy='true']").Count), timeout);
+        Assert.Equal(4, handler.Requests);
+        await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll(".fm-refreshing-frame[aria-busy='true']")), timeout);
 
         handler.Complete();
         await cut.WaitForAssertionAsync(() => Assert.Empty(cut.FindAll(".fm-refreshing-frame[aria-busy='true']")), timeout);
-        Assert.Equal(6, handler.Requests);
+        Assert.Equal(4, handler.Requests);
     }
 
     private sealed class PortfolioHandler : HttpMessageHandler
@@ -81,15 +81,13 @@ public class AssetsLiabilitiesRefreshIndicatorTests
             var release = Volatile.Read(ref _release);
             var started = Volatile.Read(ref _started);
             var count = Interlocked.Increment(ref _requests);
-            if (count % 3 == 0) started.TrySetResult();
+            if (count % 2 == 0) started.TrySetResult();
             await release.Task.WaitAsync(cancellationToken);
             var start = DateTime.UtcNow.Date.AddDays(-30);
             var end = DateTime.UtcNow;
-            object model = request.RequestUri!.AbsolutePath.Contains("GetMoneyWeightedReturn", StringComparison.Ordinal)
-                ? new MoneyWeightedReturnResult(0.2m, MoneyWeightedReturnStatus.Available, start, end)
-                : request.RequestUri.AbsolutePath.Contains("GetTimeWeightedReturn", StringComparison.Ordinal)
-                    ? new TimeWeightedReturnResult(0.1m, TimeWeightedReturnStatus.Available, start, end)
-                    : PortfolioReturnAttributionResult.Available(100m, 0m, 100m, 0m, 0m, start, end);
+            object model = request.RequestUri!.AbsolutePath.Contains("GetTimeWeightedReturn", StringComparison.Ordinal)
+                ? new TimeWeightedReturnResult(0.1m, TimeWeightedReturnStatus.Available, start, end)
+                : PortfolioReturnAttributionResult.Available([new(1, false, "Fund", 0m, 100m, 0m, 0m)], start, end);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(model) };
         }
     }
