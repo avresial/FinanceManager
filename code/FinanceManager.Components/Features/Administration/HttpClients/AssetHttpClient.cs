@@ -124,7 +124,7 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
                 "dividends" => "Deletion blocked by dividend payments.",
                 "saved-prices" => "Deletion blocked by saved prices.",
                 "concurrent-change" => "Another change was made at the same moment. Reload the asset and try again.",
-                "listings" => "It has listings now. Delete it again to delete them too.",
+                "listings" => "It has listings now. To delete them too, use Delete asset on its card.",
                 "last-listing" => "An asset must keep at least one listing.",
                 _ => "The change conflicts with the current catalog. Reload the asset and try again."
             }, reason);

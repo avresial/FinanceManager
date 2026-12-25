@@ -543,6 +543,69 @@ public sealed class AdminBondsTests : IAsyncDisposable
         page.WaitForAssertion(() => Assert.Equal("Larch 39", Title(page)));
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, false)]
+    [InlineData(HttpStatusCode.Conflict, true)]
+    public async Task TypedFieldChangedElsewhere_SaveFailsForAnotherReason_KeepsTheNewerBond_AndOffersNoTryAgain(HttpStatusCode status, bool failsReads)
+    {
+        var page = await TypeOverAChangeElsewhere();
+        _api.Refusal = (status, "This bond was changed in the meantime. Check it and try again.");
+        _api.FailsReads = failsReads;
+
+        await Button(page, "Save").ClickAsync(new());
+
+        Assert.Equal(_stale, Message(page));
+        Assert.Null(_messages.Current?.ActionName);
+        Assert.Contains("Larch 39", Names(page));
+        Assert.Equal("Larch 39", Title(page));
+        Assert.Equal("4", Percent(page).GetAttribute("value"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TypedFieldChangedElsewhere_OpeningAnotherRate_StartsFromTheNewerBond(bool isRateGone)
+    {
+        var page = await TypeOverAChangeElsewhere(() =>
+        {
+            if (isRateGone) Stored(2).CalculationMethods.RemoveAll(rate => rate.Id == 23);
+            else StoredRate(23).Rate = 0.06m;
+        });
+        var dialogs = _context.Render<MudDialogProvider>();
+        var opening = Spot(page, "rate-23").ClickAsync(new());
+        await Answer(dialogs, "Discard");
+        await opening;
+
+        page.WaitForAssertion(() => Assert.Equal("Larch 39", Title(page)));
+        if (isRateGone)
+        {
+            Assert.Empty(page.FindAll(".fm-bond-rate input[inputmode]"));
+            return;
+        }
+
+        Assert.Equal("6", Percent(page).GetAttribute("value"));
+        Percent(page).Input("7");
+        await Button(page, "Save").ClickAsync(new());
+        Assert.Equal("Saved.", Message(page));
+    }
+
+    // The card has read the other change while the same rate was being typed.
+    private async Task<IRenderedComponent<AdminBonds>> TypeOverAChangeElsewhere(Action? alsoChange = null)
+    {
+        Stored(2).CalculationMethods.Add(new() { Id = 24, DateValue = "soon", Rate = 0.01m });
+        var page = Render("?bond=2");
+        await Spot(page, "rate-24").ClickAsync(new());
+        await Button(page, "Remove").ClickAsync(new());
+        await EditRate(page, 22, "4");
+        _api.BeforeNextRead = () =>
+        {
+            (Stored(2).Name, StoredRate(22).Rate) = ("Larch 39", 0.02m);
+            alsoChange?.Invoke();
+        };
+        await page.InvokeAsync(() => _messages.SendDeletesAsync());
+        return page;
+    }
+
     [Fact]
     public async Task HeldRateDelete_ShowsThePeriodsWithoutThatRate()
     {

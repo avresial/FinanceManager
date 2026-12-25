@@ -293,9 +293,15 @@ public partial class BondCard : ComponentBase, IDisposable
 
     // ---- Moving between reading and changing
 
-    private void ShowRead(string spot)
+    // What was typed is given up or refused, so the bond is shown as it is stored now.
+    private void TakeOverConflicting()
     {
         if (_conflicting is not null) Keep(_conflicting);
+    }
+
+    private void ShowRead(string spot)
+    {
+        TakeOverConflicting();
         _view = BondCardView.Read;
         _draft = new();
         _rateId = null;
@@ -324,6 +330,17 @@ public partial class BondCard : ComponentBase, IDisposable
     private void EditRate(BondCalculationMethod? rate)
     {
         if (IsLocked || _bond is null) return;
+        // The row can come from before the bond was read again.
+        if (rate is not null)
+        {
+            rate = _bond.CalculationMethods.Find(x => x.Id == rate.Id);
+            if (rate is null)
+            {
+                ShowRead("title");
+                return;
+            }
+        }
+
         _rateId = rate?.Id;
         var next = AdminBondRates.GetNextLastDay(Periods.Max(period => period.LastDay) ?? _bond.StartEmissionDate.AddDays(-1));
         var draft = rate is null ? NewRate(next) : ToDraft(rate);
@@ -404,7 +421,9 @@ public partial class BondCard : ComponentBase, IDisposable
 
     private async Task LeaveInputAsync(Action next)
     {
-        if (!IsLocked && await MayDiscardAsync()) next();
+        if (IsLocked || !await MayDiscardAsync()) return;
+        TakeOverConflicting();
+        next();
     }
 
     private Task CancelAsync()
@@ -792,7 +811,7 @@ public partial class BondCard : ComponentBase, IDisposable
 
     private async Task TellRefusedAsync(BondChange change, string? reason)
     {
-        var stored = _bond;
+        var stored = _conflicting ?? _bond;
         // A reason means that the bond is not as it was shown.
         if (reason is not null && _bond is not null)
         {
@@ -831,6 +850,8 @@ public partial class BondCard : ComponentBase, IDisposable
             return;
         }
 
+        // Trying again at once would take back a change that the user has not been told about.
+        if (stored is not null && stored.Version != _bond?.Version) reason ??= "This bond was changed in the meantime. Check it and try again.";
         if (stored is not null) KeepWithInput(stored);
         if (IsRateGone()) Tell("Not saved. This rate was removed in the meantime. Save to add it again.", true);
         else if (reason is not null) Tell($"Not saved. {reason}", true);

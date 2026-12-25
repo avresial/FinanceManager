@@ -250,7 +250,7 @@ public sealed class AdminAssetsTests : IAsyncDisposable
         await page.InvokeAsync(() => messages.SendDeletesAsync());
 
         Assert.False(_isDeleted);
-        Assert.Equal("Inkfen Water was not deleted. It has listings now. Delete it again to delete them too.", messages.Current?.Text);
+        Assert.Equal("Inkfen Water was not deleted. It has listings now. To delete them too, use Delete asset on its card.", messages.Current?.Text);
         page.WaitForAssertion(() => Assert.Contains("INK", page.Find(".asset-inspector").TextContent));
 
         // Now it asks.
