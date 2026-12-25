@@ -1,0 +1,55 @@
+@using FinanceManager.Components.Features.Administration.Models
+@using FinanceManager.Components.Features.Administration.Services
+
+@* The last day and the percentage of one rate. *@
+<div class="fm-bond-rate @(OnRemove.HasDelegate ? "fm-bond-rate--removable" : null)" data-reveal>
+    <div>
+        <input type="date" data-spot="@Rate.LastDaySpot" value="@Rate.LastDay" aria-label="@($"Last day{Number}")"
+               aria-invalid="@(LastDayError is null ? null : "true")" aria-describedby="@(LastDayError is null ? null : $"bond-{Rate.LastDaySpot}-error")"
+               @oninput="args => ChangeAsync(() => Rate.LastDay = args.Value?.ToString() ?? string.Empty, Rate.LastDaySpot)" @onkeydown="OnKeyDownAsync" />
+        @if (LastDayError is not null)
+        {
+            <span class="fm-bond-error" id="bond-@Rate.LastDaySpot-error">@LastDayError</span>
+        }
+    </div>
+    <div>
+        <input type="text" inputmode="decimal" autocomplete="off" data-spot="@Rate.PercentSpot" value="@Rate.Percent" aria-label="@($"Annual percentage{Number}")"
+               aria-invalid="@(PercentError is null ? null : "true")" aria-describedby="@($"bond-{Rate.PercentSpot}-error bond-{Rate.PercentSpot}-hint")"
+               @oninput="args => ChangeAsync(() => Rate.Percent = args.Value?.ToString() ?? string.Empty, Rate.PercentSpot)" @onkeydown="OnKeyDownAsync" />
+        @if (PercentError is not null)
+        {
+            <span class="fm-bond-error" id="bond-@Rate.PercentSpot-error">@PercentError</span>
+        }
+        @if (AdminBondRates.GetFractionHint(Rate.Percent) is string hint)
+        {
+            <span class="fm-bond-low" id="bond-@Rate.PercentSpot-hint">@hint</span>
+        }
+    </div>
+    @if (OnRemove.HasDelegate)
+    {
+        <button type="button" aria-label="@($"Remove rate{Number}")" @onclick="OnRemove"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public BondRateDraft Rate { get; set; } = default!;
+    /// <summary>The place in a form with several rates.</summary>
+    [Parameter] public int? Place { get; set; }
+    [Parameter] public string? LastDayError { get; set; }
+    [Parameter] public string? PercentError { get; set; }
+    /// <summary>Tells which field was typed into.</summary>
+    [Parameter] public EventCallback<string> OnChanged { get; set; }
+    [Parameter] public EventCallback OnEnter { get; set; }
+    [Parameter] public EventCallback OnRemove { get; set; }
+
+    private string? Number => Place is int place ? $" {place}" : null;
+
+    private Task ChangeAsync(Action change, string spot)
+    {
+        change();
+        return OnChanged.InvokeAsync(spot);
+    }
+
+    private Task OnKeyDownAsync(KeyboardEventArgs args) =>
+        args is { Key: "Enter", Repeat: false, CtrlKey: false, MetaKey: false } ? OnEnter.InvokeAsync() : Task.CompletedTask;
+}

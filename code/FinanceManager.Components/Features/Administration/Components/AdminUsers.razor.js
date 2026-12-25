@@ -10,7 +10,6 @@ export function attach(root, page) {
     const signal = stop.signal;
     const list = root.querySelector(".fm-users-list");
     const panel = root.querySelector(".fm-users-panel");
-    const outside = [...document.querySelectorAll(".mud-appbar, .mud-drawer")];
     const isOpen = () => panel.classList.contains("fm-users-panel--open");
     const token = name => getComputedStyle(root).getPropertyValue(`--fm-${name}`).trim();
     const spot = name => name && [...root.querySelectorAll("[data-spot]")].find(element => element.dataset.spot === name);
@@ -54,7 +53,8 @@ export function attach(root, page) {
             event.preventDefault();
             isKeyboard = false;
         }
-        if (event.key !== "Escape" || document.querySelector(".mud-dialog")) return;
+        // An open dialog or account menu closes first.
+        if (event.key !== "Escape" || document.querySelector(".mud-dialog, .fm-menu-drawer [aria-expanded=true]")) return;
         const from = [["[data-message]", "message"], ["[data-spot=password-form]", "password"], [".fm-users-search", "search"]]
             .find(([area]) => event.target.closest?.(area))?.[1];
         if (from === "search") event.preventDefault();
@@ -62,10 +62,10 @@ export function attach(root, page) {
         page.invokeMethodAsync("OnEscapeAsync", from ?? "");
     }, { capture: true, signal });
 
-    // ---- Under 1280 px the person covers the page, so nothing behind can be reached.
+    // ---- Under 1280 px the person covers the page, so nothing behind can be reached. The app bar and the menus are hidden in app.css.
     const cover = () => {
         const covers = isOpen() && !beside.matches;
-        for (const element of [list, ...outside]) element.inert = covers;
+        list.inert = covers;
         if (covers) panel.setAttribute("role", "dialog");
         else panel.removeAttribute("role");
     };
@@ -156,7 +156,6 @@ export function attach(root, page) {
         detach() {
             stop.abort();
             seen.disconnect();
-            for (const element of outside) element.inert = false;
             history.scrollRestoration = "auto";
         }
     };

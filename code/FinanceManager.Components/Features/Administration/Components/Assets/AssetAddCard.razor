@@ -1,0 +1,186 @@
+@using FinanceManager.Domain.Assets.Discovery
+@using FinanceManager.Domain.Assets.Dtos
+@using FinanceManager.Domain.Assets.Entities
+
+<div class="asset-add" aria-labelledby="asset-add-title">
+    <div class="asset-add-head">
+        <h2 id="asset-add-title" tabindex="-1">Add asset</h2>
+    </div>
+
+    <fieldset class="asset-add-body" disabled="@IsBusy">
+        @if (_error is not null && _step == AssetAddStep.Search)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-3" role="alert">@_error</MudAlert>
+        }
+
+        @if (_step == AssetAddStep.Search)
+        {
+            <div class="asset-add-row">
+                <MudTextField T="string" @bind-Value="_query" Label="Name, ticker or ISIN" MaxLength="200" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              OnKeyDown="SearchKeyDown" Immediate Class="asset-add-grow" aria-label="Search for an asset" />
+                <button type="button" class="asset-primary" @onclick="Search" disabled="@string.IsNullOrWhiteSpace(_query)">Search</button>
+            </div>
+
+            @if (_searched && _results.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="asset-add-muted">No external matches. Try an ISIN or another ticker, or enter the asset manually.</MudText>
+            }
+
+            @foreach (var result in _results)
+            {
+                var existing = AssetAddCatalog.FindExisting(result.Isin, result.ShareClassFigi, Catalog);
+                <div class="asset-add-line" @key="result">
+                    <div class="asset-add-line-text">
+                        <strong>@result.DisplayName</strong>
+                        <small class="asset-add-muted">@(result.Isin ?? "No ISIN") · @result.Ticker · @(result.ExchangeMic ?? result.ExchangeCode ?? "Unknown venue") · @(result.TradingCurrency ?? "Unknown currency")</small>
+                    </div>
+                    @if (existing is AssetDto found)
+                    {
+                        <button type="button" class="asset-add-edit" @onclick="() => OnOpenExisting.InvokeAsync(found.Id)">In Assets · Open</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="asset-primary" @onclick="() => Choose(result)">Choose</button>
+                    }
+                </div>
+            }
+
+            <div class="asset-add-footer-start">
+                <button type="button" class="asset-add-edit" @onclick="EnterManually">Enter manually</button>
+            </div>
+        }
+
+        @if (_step == AssetAddStep.Review)
+        {
+            @if (_currencyError is not null)
+            {
+                <MudText Typo="Typo.body2" Class="asset-add-warn mb-2" role="status">@_currencyError</MudText>
+            }
+
+            <form @onsubmit="Create" novalidate>
+            @* What was sent stays as it was until it is confirmed or taken back for review. *@
+            <fieldset class="asset-add-body" disabled="@(_saveState == AssetAddSaveState.Unconfirmed)">
+            <AssetDetailsFields Draft="_draft.Details" Currencies="_currencies" Issues="IssuesFor(null)" Changed="MarkEdited" />
+
+            @foreach (var warning in AssetAddValidator.Warnings(_draft))
+            {
+                <MudText Typo="Typo.body2" Class="asset-add-muted mt-2">@warning</MudText>
+            }
+
+            <div class="asset-add-section">
+                <MudText Typo="Typo.subtitle2">Listings</MudText>
+                <button type="button" class="asset-add-edit" @onclick="AddListing">Add listing</button>
+            </div>
+
+            @if (_removed is not null)
+            {
+                <div class="asset-add-undo" role="status">
+                    <span>Removed @_removed.Label.</span>
+                    <button type="button" class="asset-add-edit" @onclick="UndoRemove">Undo</button>
+                </div>
+            }
+
+            @foreach (var item in _draft.Listings)
+            {
+                <div class="asset-add-listing @(item.Expanded ? "is-open" : null)" @key="item.Key">
+                    <div class="asset-add-review-row">
+                        <label>
+                            <input type="checkbox" checked="@item.Selected" @onchange="args => ToggleCandidate(item, args.Value is true)"
+                                   aria-label="@($"Include {item.Label}")" />
+                            <span title="@($"{item.Label} · {ListingStatus(item)}")">@item.Label · @ListingStatus(item)</span>
+                        </label>
+                        @if (item.Selected)
+                        {
+                            <button type="button" class="asset-add-edit" @onclick="() => ToggleEdit(item)" aria-expanded="@(item.Expanded ? "true" : "false")">@(item.Expanded ? "Done" : "Edit")</button>
+                        }
+                    </div>
+
+                    @if (item.Selected && item.Expanded)
+                    {
+                        <div class="asset-add-listing-fields">
+                            <AssetListingFields Draft="item.Listing" Currencies="_currencies" Issues="IssuesFor(item.Key)" Changed="() => ListingEdited(item)" />
+
+                            <div class="asset-add-actions">
+                                @if (item.SymbolError is not null)
+                                {
+                                    <small class="asset-add-warn" role="alert">@item.SymbolError</small>
+                                }
+                                @if (item.HasSource)
+                                {
+                                    <button type="button" class="asset-add-edit" @onclick="() => RemoveSource(item)">Remove price source</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="asset-add-edit" @onclick="() => FindSymbols(item)">Find symbol</button>
+                                }
+                                <button type="button" class="asset-add-edit asset-add-danger" @onclick="() => RemoveListing(item)" disabled="@(_draft.SelectedListings.Count() <= 1)">Remove listing</button>
+                            </div>
+
+                            @foreach (var suggestion in item.Suggestions)
+                            {
+                                @if (suggestion.Status == "resolved" && suggestion.Symbol is not null)
+                                {
+                                    <div class="asset-add-line">
+                                        <div class="asset-add-line-text">
+                                            <small>@suggestion.Provider · @suggestion.Symbol</small>
+                                        </div>
+                                        <button type="button" class="asset-primary" @onclick="() => UseSuggestion(item, suggestion)">Use</button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <small class="asset-add-muted">@suggestion.Provider: @(suggestion.Error ?? suggestion.Status)</small>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            </fieldset>
+
+            <div class="asset-add-foot">
+            @if (_error is not null) { <p class="asset-add-danger" role="alert">@_error</p> }
+            @if (_issues.Count > 0)
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">
+                    @(_issues.FirstOrDefault(x => x.Field == "listings")?.Message ?? "Fix the marked fields.")
+                    @if (ExistingAsset() is AssetDto existing)
+                    {
+                        <button type="button" class="asset-add-edit" @onclick="() => OnOpenExisting.InvokeAsync(existing.Id)">Open existing asset</button>
+                    }
+                </MudAlert>
+            }
+            @if (_saveState == AssetAddSaveState.Checking)
+            {
+                <MudText Typo="Typo.body2" Class="asset-add-muted mt-3" role="status">Checking what was saved…</MudText>
+            }
+            @if (_saveState == AssetAddSaveState.NotSaved)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mt-3" role="alert">
+                    @(_saveReason ?? "Nothing was saved.") Your entries are kept.
+                </MudAlert>
+            }
+            @if (_saveState == AssetAddSaveState.Unconfirmed)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mt-3" role="alert">
+                    We couldn't confirm whether the asset was saved. Check again before creating another one.
+                    <div class="asset-add-actions">
+                        <button type="button" class="asset-primary" @onclick="ConfirmAgain">Check again</button>
+                        <button type="button" class="asset-add-edit" @onclick="ReviewAgain">Review asset</button>
+                    </div>
+                </MudAlert>
+            }
+
+            @if (_saveState is AssetAddSaveState.Idle or AssetAddSaveState.Saving or AssetAddSaveState.NotSaved)
+            {
+                <div class="asset-add-footer">
+                    <button type="button" @onclick="CancelReviewAsync">Cancel</button>
+                    <button type="submit" class="asset-primary">@(_saveState == AssetAddSaveState.Saving ? "Creating…" : "Create asset")</button>
+                </div>
+            }
+            </div>
+            </form>
+        }
+    </fieldset>
+</div>

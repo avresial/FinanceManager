@@ -1,6 +1,7 @@
 using Bunit;
 using FinanceManager.Components.Features.Administration.Components;
 using FinanceManager.Components.Features.Labels.HttpClients;
+using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
@@ -40,6 +41,19 @@ public class AdminAddLabelPageTests
         await Submit(page);
 
         page.WaitForAssertion(() => Assert.Equal(_reason, Assert.Single(page.FindAll(".mud-alert-message")).TextContent.Trim()));
+    }
+
+    [Fact]
+    public async Task Title_LeadsBackToTheLabels()
+    {
+        using var handler = new Handler();
+        await using var context = Context(handler);
+        var appBar = context.Render<SectionOutlet>(parameters => parameters.Add(x => x.SectionName, "page-title"));
+
+        context.Render<AdminAddLabelPage>();
+
+        Assert.Equal("Add label", appBar.Find("h1").TextContent);
+        Assert.Equal("Admin/Labels", appBar.Find("[data-testid='page-back']").GetAttribute("href"));
     }
 
     private static async Task Submit(IRenderedComponent<AdminAddLabelPage> page)
