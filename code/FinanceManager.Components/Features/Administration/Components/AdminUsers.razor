@@ -17,29 +17,31 @@ else if (_users is null)
 }
 else
 {
-    <div @ref="_root" class="fm-users">
+    <div @ref="_root" class="fm-users fm-content-position fm-content-position--with-card">
         <section class="fm-users-list" aria-label="Users">
             <UserList AllUsers="_users" Users="_listed" Limit="_limit" UtcNow="Clock.UtcNow" OpenUserId="_open?.UserId" OwnUserId="_ownUserId"
                       Search="@_search" SearchChanged="Find" OnClearSearch="ClearSearch" Filter="_filter" FilterChanged="Show"
                       OnPick="PickAsync" OnReach="Reach" OnRest="Follow" OnMore="ShowMore" />
         </section>
         @* The person stays in the card while it slides out. *@
-        <aside id="fm-users-panel" class="fm-users-panel @(_open is null ? null : "fm-users-panel--open")" aria-label="The chosen user" inert="@(_open is null)">
-            @if (_shown is not null)
-            {
-                <button type="button" class="fm-users-back" data-guard="500" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.ArrowBack" />Back to users</button>
-                <button type="button" class="fm-users-close" data-guard="500" aria-label="Close" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
-                <div class="fm-users-person">
-                    <UserPerson @key="_shown.UserId" User="_shown" UtcNow="Clock.UtcNow" IsOwn="_shown.UserId == _ownUserId"
-                                Profile="_profiles.GetValueOrDefault(_shown.UserId)" IsLoadingProfile="!_profiles.ContainsKey(_shown.UserId)"
-                                CodeFor="plan => _codes.GetValueOrDefault((_shown.UserId, plan))?.Code" BusyKeys="_busy" IsPasswordOpen="_isPasswordOpen"
-                                OnCreateCode="plan => CreateCodeAsync(_shown, plan)" OnCopyCode="plan => CopyCodeAsync(_shown, plan)"
-                                OnToggleRole="() => ToggleRoleAsync(_shown)" OnTogglePassword="TogglePassword"
-                                OnSavePassword="password => SavePasswordAsync(_shown, password)" OnRejectPassword="FocusPassword"
-                                OnRemove="() => RemoveAsync(_shown)" />
-                </div>
-            }
-        </aside>
+        <div>
+            <aside id="fm-users-panel" class="fm-users-panel @(_open is null ? null : "fm-users-panel--open")" aria-label="The chosen user" inert="@(_open is null)">
+                @if (_shown is not null)
+                {
+                    <button type="button" class="fm-users-back" data-guard="500" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.ArrowBack" />Back to users</button>
+                    <button type="button" class="fm-users-close" data-guard="500" aria-label="Close" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
+                    <div class="fm-users-person">
+                        <UserPerson @key="_shown.UserId" User="_shown" UtcNow="Clock.UtcNow" IsOwn="_shown.UserId == _ownUserId"
+                                    Profile="_profiles.GetValueOrDefault(_shown.UserId)" IsLoadingProfile="!_profiles.ContainsKey(_shown.UserId)"
+                                    CodeFor="plan => _codes.GetValueOrDefault((_shown.UserId, plan))?.Code" BusyKeys="_busy" IsPasswordOpen="_isPasswordOpen"
+                                    OnCreateCode="plan => CreateCodeAsync(_shown, plan)" OnCopyCode="plan => CopyCodeAsync(_shown, plan)"
+                                    OnToggleRole="() => ToggleRoleAsync(_shown)" OnTogglePassword="TogglePassword"
+                                    OnSavePassword="password => SavePasswordAsync(_shown, password)" OnRejectPassword="FocusPassword"
+                                    OnRemove="() => RemoveAsync(_shown)" />
+                    </div>
+                }
+            </aside>
+        </div>
         <div role="status">
             @if (_notice is not null)
             {
