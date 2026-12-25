@@ -375,8 +375,11 @@ public class UserSettingsPageTests
 
         Assert.Empty(page.FindAll("[role=combobox]"));
         Assert.Equal(choice == "USD", page.Find("[aria-label='Change password']").HasAttribute("disabled"));
+        Assert.Equal(choice == "USD", page.Find(".delete-account").HasAttribute("disabled"));
         pending.SetResult(true);
         await click;
+        Assert.False(page.Find(".delete-account").HasAttribute("disabled"));
+        Assert.StartsWith($"Currency: {choice}", page.Find("[aria-label$='Change currency']").GetAttribute("aria-label"));
         Assert.Equal(choice == "USD" ? "Amounts are now in USD." : null, messages.Current?.Text);
     }
 
@@ -460,6 +463,58 @@ public class UserSettingsPageTests
         await deleting;
 
         Assert.Null(messages.Current);
+    }
+
+    [Theory]
+    [InlineData(7, true, 1, false)]
+    [InlineData(7, false, 0, true)]
+    [InlineData(8, true, 0, false)]
+    [InlineData(8, false, 0, false)]
+    [InlineData(null, true, 0, false)]
+    public async Task DeleteAccount_AnsweredAfterThePageIsLeftActsOnlyForTheSameUser(int? userIdAtAnswer, bool isDeleted, int logouts, bool isTold)
+    {
+        var users = CreateUsers();
+        var pending = new TaskCompletionSource<bool>();
+        users.Setup(x => x.Delete(7)).Returns(pending.Task);
+        await using var context = new BunitContext();
+        var (page, login, messages, dialogs) = RenderPage(context, users);
+        await page.Find(".delete-account").ClickAsync(new MouseEventArgs());
+        await dialogs.Find("input").InputAsync(new() { Value = "delete my account" });
+        var deleting = dialogs.FindAll("button").Single(x => x.TextContent.Trim() == "Delete account").ClickAsync(new MouseEventArgs());
+
+        page.Instance.Dispose();
+        login.Setup(x => x.GetLoggedUser()).ReturnsAsync(userIdAtAnswer is int userId
+            ? new UserSession { UserId = userId, UserName = "demo@example.test", UserRole = UserRole.User, Password = string.Empty } : null);
+        pending.SetResult(isDeleted);
+        await deleting;
+
+        login.Verify(x => x.Logout(), Times.Exactly(logouts));
+        Assert.Equal(isTold ? "Could not delete the account." : null, messages.Current?.Text);
+    }
+
+    [Fact]
+    public async Task GiftCode_RefusedOnARetryShowsThePlanTheLostAnswerMayHaveBrought()
+    {
+        var users = CreateUsers();
+        var upgraded = new User { UserId = 7, Login = "demo@example.test", CreationDate = DateTime.UnixEpoch };
+        var sent = 0;
+        await using var context = new BunitContext();
+        var (page, _, messages, _) = RenderPage(context, users, request =>
+        {
+            if (request.RequestUri?.AbsolutePath != "/api/gift-codes/redeem") return null;
+            users.Setup(x => x.GetUser(7)).ReturnsAsync(upgraded);
+            return ++sent == 1 ? throw new HttpRequestException()
+                : new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create("Invented refusal") };
+        });
+        await page.Find("[aria-label='Enter a gift code']").ClickAsync(new MouseEventArgs());
+        await page.Find("input[aria-label='Gift code']").InputAsync(new() { Value = "DEMO-CODE" });
+        await page.Find(".gift-code").SubmitAsync();
+        users.Verify(x => x.NotifyUserChanged(It.IsAny<User>()), Times.Never);
+
+        await page.InvokeAsync(() => messages.ActAsync(messages.Current!));
+
+        Assert.Contains("Invented refusal", page.Find("#gift-feedback").TextContent);
+        users.Verify(x => x.NotifyUserChanged(upgraded), Times.Once);
     }
 
     [Fact]

@@ -198,6 +198,10 @@ public partial class UserSettingsPage : IDisposable
         LoginService.LogginStateChanged -= OnLoginStateChanged;
     }
 
+    // A closed page no longer hears about a sign-out, so the user is compared as well.
+    private async Task<bool> HasSessionEndedAsync() =>
+        _sessionEnded || (await LoginService.GetLoggedUser())?.UserId != _loggedUser!.UserId;
+
     private async Task ReloadAsync()
     {
         await LoadAsync();
@@ -412,6 +416,8 @@ public partial class UserSettingsPage : IDisposable
     {
         await RedeemGiftCode();
         StateHasChanged();
+        // The first attempt may have used the code before its answer was lost, so the plan can be new after a refusal.
+        if (_fieldError is not null) await LoadPartsAsync(("your plan", RefreshPlanAsync));
     }
 
     private static async Task<string?> ReadRedemptionErrorAsync(HttpContent content)
@@ -510,8 +516,8 @@ public partial class UserSettingsPage : IDisposable
             if (_sessionEnded) return;
             if (_isDisposed)
             {
-                // Other pages still need the new value. A closed page no longer hears about a sign-out, so it compares the user.
-                if (saved && (await LoginService.GetLoggedUser())?.UserId == _loggedUser!.UserId) apply();
+                // Other pages still need the new value.
+                if (saved && !await HasSessionEndedAsync()) apply();
                 return;
             }
 
@@ -568,14 +574,10 @@ public partial class UserSettingsPage : IDisposable
         new(benchmark?.Ticker ?? BenchmarkName(null), benchmark?.ExchangeName, benchmark?.ListingId == _benchmarkId,
             () => ChooseAsync(() => SaveBenchmarkAsync(benchmark)));
 
-    private Task OpenDeleteConfirmation()
-    {
-        // A save that ends now must not take the focus from the question.
-        _restoreFocus = Editor.None;
-        return DialogService.ShowAsync<DeleteAccountDialog>(string.Empty,
+    private Task OpenDeleteConfirmation() =>
+        DialogService.ShowAsync<DeleteAccountDialog>(string.Empty,
             new DialogParameters<DeleteAccountDialog> { { dialog => dialog.Delete, DeleteMyAccount } },
             new DialogOptions { BackdropClick = false, CloseOnEscapeKey = true });
-    }
 
     private async Task DeleteMyAccount()
     {
@@ -585,7 +587,7 @@ public partial class UserSettingsPage : IDisposable
         {
             await Messages.SendDeletesAsync(TimeSpan.FromSeconds(5));
             var isDeleted = await UserService.Delete(_loggedUser.UserId);
-            if (_sessionEnded) return;
+            if (await HasSessionEndedAsync()) return;
             if (!isDeleted)
             {
                 Messages.ShowError("Could not delete the account.", _isDisposed ? null : () => InvokeAsync(OpenDeleteConfirmation));
@@ -594,13 +596,13 @@ public partial class UserSettingsPage : IDisposable
         }
         catch (AdministratorProtectedException ex)
         {
-            if (!_sessionEnded) Messages.ShowError(ex.Message);
+            if (!await HasSessionEndedAsync()) Messages.ShowError(ex.Message);
             return;
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not confirm account deletion");
-            if (!_sessionEnded) Messages.ShowError("Could not confirm account deletion.", _isDisposed ? null : () => InvokeAsync(OpenDeleteConfirmation));
+            if (!await HasSessionEndedAsync()) Messages.ShowError("Could not confirm account deletion.", _isDisposed ? null : () => InvokeAsync(OpenDeleteConfirmation));
             return;
         }
 

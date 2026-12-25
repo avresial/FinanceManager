@@ -167,7 +167,7 @@
             </div>
         </section>
 
-        <button type="button" class="setting-action delete-account" @onclick="OpenDeleteConfirmation">Delete account</button>
+        <button type="button" class="setting-action delete-account" disabled="@IsSaving" @onclick="OpenDeleteConfirmation">Delete account</button>
     }
     else if (_isLoadingPage)
     {

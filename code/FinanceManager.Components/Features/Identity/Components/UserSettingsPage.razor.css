@@ -197,6 +197,9 @@
 
 .settings .delete-account {
     margin: 14px 0 0 140px;
+}
+
+.settings .delete-account:not(:disabled) {
     color: var(--mud-palette-error);
 }
 
