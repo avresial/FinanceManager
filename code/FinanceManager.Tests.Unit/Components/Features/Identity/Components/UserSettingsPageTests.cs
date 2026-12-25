@@ -492,8 +492,11 @@ public class UserSettingsPageTests
         Assert.Equal(isTold ? "Could not delete the account." : null, messages.Current?.Text);
     }
 
-    [Fact]
-    public async Task GiftCode_RefusedOnARetryShowsThePlanTheLostAnswerMayHaveBrought()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task GiftCode_RefusedOnASecondAttemptShowsThePlanTheFirstMayHaveBrought(bool fromMessage, bool isOnlyPlanLost)
     {
         var users = CreateUsers();
         var upgraded = new User { UserId = 7, Login = "demo@example.test", CreationDate = DateTime.UnixEpoch };
@@ -502,8 +505,8 @@ public class UserSettingsPageTests
         var (page, _, messages, _) = RenderPage(context, users, request =>
         {
             if (request.RequestUri?.AbsolutePath != "/api/gift-codes/redeem") return null;
-            users.Setup(x => x.GetUser(7)).ReturnsAsync(upgraded);
-            return ++sent == 1 ? throw new HttpRequestException()
+            users.Setup(x => x.GetUser(7)).ReturnsAsync(sent == 0 && isOnlyPlanLost ? null : upgraded);
+            return ++sent == 1 ? isOnlyPlanLost ? new HttpResponseMessage(HttpStatusCode.OK) : throw new HttpRequestException()
                 : new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create("Invented refusal") };
         });
         await page.Find("[aria-label='Enter a gift code']").ClickAsync(new MouseEventArgs());
@@ -511,7 +514,8 @@ public class UserSettingsPageTests
         await page.Find(".gift-code").SubmitAsync();
         users.Verify(x => x.NotifyUserChanged(It.IsAny<User>()), Times.Never);
 
-        await page.InvokeAsync(() => messages.ActAsync(messages.Current!));
+        if (fromMessage) await page.InvokeAsync(() => messages.ActAsync(messages.Current!));
+        else await page.Find(".gift-code").SubmitAsync();
 
         Assert.Contains("Invented refusal", page.Find("#gift-feedback").TextContent);
         users.Verify(x => x.NotifyUserChanged(upgraded), Times.Once);

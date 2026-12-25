@@ -44,6 +44,7 @@ public partial class UserSettingsPage : IDisposable
     private bool _savingPreference;
     private bool _isSavingPassword;
     private bool _isRedeemingGiftCode;
+    private bool _isPlanUnconfirmed;
     private bool IsSaving => _savingPreference || _isSavingPassword || _isRedeemingGiftCode;
     private string? _currentPassword;
     private string? _newPassword;
@@ -220,6 +221,7 @@ public partial class UserSettingsPage : IDisposable
             ?? throw new InvalidOperationException("No user was returned.");
         if (IsInactive) return;
         _userData = refreshedUser;
+        _isPlanUnconfirmed = false;
         UserService.NotifyUserChanged(refreshedUser);
         await LoadCapacityAsync();
     }
@@ -378,14 +380,13 @@ public partial class UserSettingsPage : IDisposable
             if (!response.IsSuccessStatusCode)
             {
                 if ((int)response.StatusCode >= 500) response.EnsureSuccessStatusCode();
-                _focusField = true;
-                if ((int)response.StatusCode == 429)
-                {
-                    _fieldError = "Too many attempts. Try again in a few minutes.";
-                    return;
-                }
-                var error = await ReadRedemptionErrorAsync(response.Content);
+                var error = (int)response.StatusCode == 429
+                    ? "Too many attempts. Try again in a few minutes."
+                    : await ReadRedemptionErrorAsync(response.Content);
                 _fieldError = string.IsNullOrWhiteSpace(error) ? "Check the gift code and try again." : error;
+                // An earlier attempt may have used the code before its answer was lost.
+                if (_isPlanUnconfirmed) await LoadPartsAsync(("your plan", RefreshPlanAsync));
+                _focusField = true;
                 return;
             }
 
@@ -398,6 +399,7 @@ public partial class UserSettingsPage : IDisposable
         }
         catch (Exception ex)
         {
+            _isPlanUnconfirmed = true;
             // A code works once, so sending it again is safe when nobody knows whether it arrived.
             if (!isRedeemed)
                 ShowEditorError("Could not redeem the gift code.", RetryGiftCodeAsync);
@@ -416,8 +418,6 @@ public partial class UserSettingsPage : IDisposable
     {
         await RedeemGiftCode();
         StateHasChanged();
-        // The first attempt may have used the code before its answer was lost, so the plan can be new after a refusal.
-        if (_fieldError is not null) await LoadPartsAsync(("your plan", RefreshPlanAsync));
     }
 
     private static async Task<string?> ReadRedemptionErrorAsync(HttpContent content)
