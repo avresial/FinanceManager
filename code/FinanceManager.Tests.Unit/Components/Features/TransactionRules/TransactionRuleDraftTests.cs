@@ -45,6 +45,18 @@ public class TransactionRuleDraftTests
     }
 
     [Fact]
+    public void LoadFrom_LabelsActionType_KeepsTheLabels()
+    {
+        var draft = new TransactionRuleDraft();
+
+        draft.LoadFrom(Rule() with { Actions = [new() { Type = "labels", Labels = ["Bills"] }] });
+
+        var action = Assert.Single(draft.ToUpdateCommand().Actions);
+        Assert.Equal("SetLabels", action.Type);
+        Assert.Equal(["Bills"], action.Labels);
+    }
+
+    [Fact]
     public void Reset_ClearsEditingState()
     {
         var draft = new TransactionRuleDraft();
