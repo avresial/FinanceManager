@@ -9,7 +9,7 @@
     transform: translateX(-50%);
 }
 
-/* On a phone it covers the page title and leaves the buttons beside it free, where the browser can tell their place. */
+/* On a phone there is no room beside the title and its buttons, so it covers the whole top bar. */
 @media (max-width: 959.98px) {
     .fm-status {
         top: calc(4px + var(--fm-safe-top));
@@ -17,11 +17,5 @@
         left: 8px;
         max-width: none;
         transform: none;
-    }
-
-    @supports (right: anchor(--fm-appbar-actions left)) {
-        .fm-status {
-            right: min(calc(anchor(--fm-appbar-actions left, 0px) + 8px), 40vw);
-        }
     }
 }

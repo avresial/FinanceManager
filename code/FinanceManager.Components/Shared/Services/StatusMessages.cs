@@ -114,7 +114,7 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
         Changed?.Invoke();
     }
 
-    /// <summary>Takes a message away. Does nothing when it is no longer there.</summary>
+    /// <summary>Takes a message away, also one that still waits. Does nothing when it is no longer there.</summary>
     public void Close(StatusMessage message)
     {
         if (message == _notice) _notice = null;
@@ -124,20 +124,20 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
             Clear();
             ShowNext();
         }
-        else return;
+        else
+        {
+            // One that still waits is over before it was told.
+            KeepWaiting(problem => problem != message);
+            return;
+        }
+
         Changed?.Invoke();
     }
 
     /// <summary>The user left the page, and with it whatever its buttons worked on. A held delete stays.</summary>
     public void LeavePage()
     {
-        if (_waitingProblems.Any(problem => problem.EndsWithPage))
-        {
-            var kept = _waitingProblems.Where(problem => !problem.EndsWithPage).ToList();
-            _waitingProblems.Clear();
-            kept.ForEach(_waitingProblems.Enqueue);
-        }
-
+        KeepWaiting(problem => !problem.EndsWithPage);
         if (_told is { EndsWithPage: true }) Close(_told);
     }
 
@@ -202,6 +202,13 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
         if (_told == _failedDelete) _failedDelete = null;
         _told = null;
         _left = TimeSpan.Zero;
+    }
+
+    private void KeepWaiting(Func<StatusMessage, bool> isKept)
+    {
+        var kept = _waitingProblems.Where(isKept).ToList();
+        _waitingProblems.Clear();
+        kept.ForEach(_waitingProblems.Enqueue);
     }
 
     private void ShowNext()

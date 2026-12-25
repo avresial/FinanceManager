@@ -139,6 +139,20 @@ public sealed class StatusMessagesTests : IDisposable
     }
 
     [Fact]
+    public void AnErrorThatIsOverWhileItWaitsBehindAnUndo_IsNotTold()
+    {
+        Delete("Rent");
+        var failedCheck = _messages.ShowError("The check failed.", () => Task.CompletedTask);
+        _messages.ShowError("Not saved.");
+
+        _messages.Close(failedCheck);
+
+        Assert.Equal("Rent deleted.", _messages.Current?.Text);
+        _clock.Advance(_undoTime);
+        Assert.Equal("Not saved.", _messages.Current?.Text);
+    }
+
+    [Fact]
     public void FailedRefresh_IsNotAFailedDelete()
     {
         Delete("Rent", deleted: () => throw new HttpRequestException());

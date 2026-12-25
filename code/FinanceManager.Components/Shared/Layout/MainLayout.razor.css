@@ -12,8 +12,6 @@
 }
 
 .fm-appbar-actions {
-    /* Where the status bar ends on a phone. */
-    anchor-name: --fm-appbar-actions;
     display: flex;
     align-items: center;
     gap: 4px;

@@ -565,9 +565,9 @@ code {
     }
 }
 
-/* On a phone it stands in for the page title. */
+/* On a phone it stands in for the page title and its buttons, whose edges would show around it. */
 @media (max-width: 959.98px) {
-    :root:has(.fm-status-message) .fm-appbar-title {
+    :root:has(.fm-status-message) :is(.fm-appbar-title, .fm-appbar-actions) {
         opacity: 0;
     }
 }
@@ -576,7 +576,6 @@ code {
 @media (max-width: 1279.98px) {
     body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) .fm-status {
         top: calc(var(--fm-appbar-space) + 8px);
-        right: 8px;
     }
 }
 
