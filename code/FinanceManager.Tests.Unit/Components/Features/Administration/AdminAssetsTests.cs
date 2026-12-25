@@ -113,6 +113,22 @@ public sealed class AdminAssetsTests : IAsyncDisposable
         Assert.Null(messages.Current);
     }
 
+    [Fact]
+    public async Task LeavingBeforeAnAssetLoadFailsDoesNotOfferARetry()
+    {
+        _pendingAsset = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var page = Render();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".asset-row").Count));
+        var pendingClick = page.FindAll(".asset-row")[0].ClickAsync(new());
+        page.WaitForElement("[aria-label='Loading asset']");
+
+        await _context.DisposeComponentsAsync();
+        _pendingAsset.SetResult(new(HttpStatusCode.ServiceUnavailable));
+        await pendingClick;
+
+        Assert.Null(_context.Services.GetRequiredService<StatusMessages>().Current);
+    }
+
     private void SetAnswer(bool? answer) => _dialogs.Setup(x => x.ShowMessageBoxAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
         It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DialogOptions>())).ReturnsAsync(answer);
 

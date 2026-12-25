@@ -224,7 +224,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
             item.SymbolIdentity = identity;
             if (!results.Any(x => x.Status == "resolved" && x.Symbol is not null))
                 item.SymbolError = "No provider found this symbol. Check the ticker and venue, then find it again.";
-        }, error => item.SymbolError = error);
+        });
     }
 
     private async Task UseSuggestion(AssetAddListing item, MarketDataSymbolResolution suggestion)
@@ -247,8 +247,23 @@ public partial class AssetAddCard : ComponentBase, IDisposable
 
     private async Task RemoveSource(AssetAddListing item)
     {
+        var sources = item.Listing.MarketDataSymbols.ToArray();
+        var identity = AssetAddNormalizer.ListingIdentity(item.Listing);
+        var sourceIdentity = item.SymbolIdentity;
         item.ClearSymbols();
         await MarkEdited();
+        if (_isDisposed) return;
+
+        ClearFeedback();
+        _feedback = Messages.Show("Price source removed.", () => OnPageAsync(async () =>
+        {
+            if (item.HasSource || identity != AssetAddNormalizer.ListingIdentity(item.Listing))
+                return;
+            item.Listing.MarketDataSymbols.AddRange(sources);
+            item.SymbolIdentity = sourceIdentity;
+            await MarkEdited();
+            if (!_isDisposed) Messages.Show("Price source restored.");
+        }));
     }
 
     private InstrumentDiscoveryResultDto ToInstrument(AssetAddListing item) => new()
@@ -399,7 +414,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         return $"{symbol.Provider} {symbol.Symbol}";
     }
 
-    private async Task Run(Func<Task> action, Action<string>? onError = null)
+    private async Task Run(Func<Task> action)
     {
         if (_busy) return;
         _busy = true;
@@ -413,9 +428,8 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         catch (Exception ex)
         {
             // Only an answer from the server is worth showing as it is; a lost connection has no useful text of its own.
-            var message = ex is AssetRequestRejectedException ? ex.Message : "Couldn’t complete the request. Try again.";
-            if (onError is null) ShowError(message, () => Run(action));
-            else onError(message);
+            var message = ex is AssetRequestRejectedException ? ex.Message : "Couldn’t complete the request.";
+            ShowError(message, () => Run(action));
             Logger.LogWarning(ex, "An add-asset request failed.");
         }
         finally

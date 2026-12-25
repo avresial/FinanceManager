@@ -40,15 +40,17 @@ public sealed partial class AdminAssets : IAsyncDisposable
     [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
 
     private bool PanelOpen => _adding || (_assetId is long id && !Messages.IsDeleted(("admin-asset", id)));
-    private string AttentionLabel => _queue is { } queue ? $"Needs attention · {queue.TotalCount}" : "Needs attention";
+    private string AttentionLabel => _queue is null ? "Needs attention" : $"Needs attention · {VisibleQueueCount}";
     private IReadOnlyList<AssetDto> FilteredAssets => _catalog?.Where(asset =>
         !Messages.IsDeleted(("admin-asset", asset.Id)) && (asset.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)
         || asset.Isin?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) == true)).ToArray() ?? [];
     private IEnumerable<AssetDto> VisibleAssets => FilteredAssets.Skip((_page - 1) * _pageSize).Take(_pageSize);
-    private IEnumerable<IncompleteAssetItem> VisibleQueue => _queue?.Items.Where(entry =>
-        !Messages.IsDeleted(("admin-asset", entry.AssetId)) &&
-        (entry.ListingId is not long id || !Messages.IsDeleted(("admin-asset-listing", id)))) ?? [];
-    private int PageCount => (int)Math.Ceiling((_needsAttention ? _queue?.TotalCount ?? 0 : FilteredAssets.Count) / (double)_pageSize);
+    private IEnumerable<IncompleteAssetItem> VisibleQueue => _queue?.Items.Where(entry => !IsHidden(entry)) ?? [];
+    private int VisibleQueueCount => _queue is IncompleteAssetPage queue ? queue.TotalCount - queue.Items.Count(IsHidden) : 0;
+    private int PageCount => (int)Math.Ceiling((_needsAttention ? VisibleQueueCount : FilteredAssets.Count) / (double)_pageSize);
+
+    private bool IsHidden(IncompleteAssetItem entry) => Messages.IsDeleted(("admin-asset", entry.AssetId)) ||
+        (entry.ListingId is long id && Messages.IsDeleted(("admin-asset-listing", id)));
 
     protected override Task OnInitializedAsync()
     {
