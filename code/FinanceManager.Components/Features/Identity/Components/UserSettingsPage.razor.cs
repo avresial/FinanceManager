@@ -10,6 +10,7 @@ using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Exceptions;
 using FinanceManager.Domain.Identity.GiftCodes;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Identity.Validation;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
@@ -218,18 +219,8 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
             yield break;
         }
 
-#if DEBUG
-        yield break;
-#else
-        if (pw.Length < 8)
-            yield return "Password must be at least of length 8";
-        if (!System.Text.RegularExpressions.Regex.IsMatch(pw, @"[A-Z]"))
-            yield return "Password must contain at least one capital letter";
-        if (!System.Text.RegularExpressions.Regex.IsMatch(pw, @"[a-z]"))
-            yield return "Password must contain at least one lowercase letter";
-        if (!System.Text.RegularExpressions.Regex.IsMatch(pw, @"[0-9]"))
-            yield return "Password must contain at least one digit";
-#endif
+        if (!NewPasswordRule.IsMet(pw))
+            yield return NewPasswordRule.Error;
     }
 
     private async Task RedeemGiftCode()

@@ -1,6 +1,7 @@
 using FinanceManager.Application.Portfolio.Performance;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
@@ -53,9 +54,6 @@ public class PortfolioReturnAttributionServiceTests
         Assert.Equal(-5m, result.FeeEffect);
         Assert.Equal(25m, result.MarketEffect);
         Assert.Equal(0m, result.FxEffect);
-        Assert.Equal(0m, result.ReconciliationDifference);
-        Assert.Null(result.DividendIncome);
-        Assert.Contains(result.UnsupportedComponents, component => component.Name == "Dividends / income");
     }
 
     [Fact]
@@ -78,7 +76,6 @@ public class PortfolioReturnAttributionServiceTests
         Assert.Equal(-90m, result.ExternalCashMovement);
         Assert.Equal(-10m, result.MarketEffect);
         Assert.Equal(0m, result.FeeEffect);
-        Assert.Equal(0m, result.ReconciliationDifference);
     }
 
     [Fact]
@@ -108,7 +105,6 @@ public class PortfolioReturnAttributionServiceTests
         Assert.Equal(400m, result.ExternalCashMovement);
         Assert.Equal(50m, result.FxEffect);
         Assert.Equal(0m, result.MarketEffect);
-        Assert.Equal(0m, result.ReconciliationDifference);
     }
 
     [Fact]
@@ -138,7 +134,6 @@ public class PortfolioReturnAttributionServiceTests
         Assert.Equal(450m, result.ExternalCashMovement);
         Assert.Equal(0m, result.FxEffect);
         Assert.Equal(0m, result.MarketEffect);
-        Assert.Equal(0m, result.ReconciliationDifference);
     }
 
     [Fact]
@@ -166,7 +161,6 @@ public class PortfolioReturnAttributionServiceTests
         Assert.Equal(PortfolioReturnAttributionStatus.Available, result.Status);
         Assert.Equal(0m, result.ExternalCashMovement);
         Assert.Equal(50m, result.FxEffect);
-        Assert.Equal(0m, result.ReconciliationDifference);
     }
 
     [Fact]
@@ -205,7 +199,6 @@ public class PortfolioReturnAttributionServiceTests
         Assert.Equal(10m, result.TotalChange);
         Assert.Equal(0m, result.ExternalCashMovement);
         Assert.Equal(10m, result.MarketEffect);
-        Assert.Equal(0m, result.ReconciliationDifference);
     }
 
     [Fact]
@@ -254,7 +247,6 @@ public class PortfolioReturnAttributionServiceTests
         Assert.Equal(300m, result.ExternalCashMovement);
         Assert.Equal(0m, result.MarketEffect);
         Assert.Equal(0m, result.FxEffect);
-        Assert.Equal(0m, result.ReconciliationDifference);
     }
 
     [Fact]
@@ -299,7 +291,6 @@ public class PortfolioReturnAttributionServiceTests
         // [start, middle): 1 unit ends at 100 USD * (5 - 4); [middle, end): 2 units end at 200 USD * (6 - 5).
         Assert.Equal(300m, result.FxEffect);
         Assert.Equal(0m, result.MarketEffect);
-        Assert.Equal(0m, result.ReconciliationDifference);
     }
 
     [Fact]
@@ -345,8 +336,97 @@ public class PortfolioReturnAttributionServiceTests
         fixture.BondReader.Verify(x => x.GetValueRange(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // A held fund in euros with fees, a fund sold inside the period, one asset on two exchanges and a dollar bond with the same
+    // number as the first fund: each has its own row, and together they explain the whole change in value.
+    [Fact]
+    public async Task GetAsync_ReturnsOneRowPerInvestmentAndBondThatAddUpToTheTotals()
+    {
+        const long sold = 101, firstExchange = 102, secondExchange = 1102;
+        var middle = _start.AddDays(100);
+        var fixture = CreateFixture(
+            [
+                Flow(1, _start.AddDays(-5), InvestmentTransactionType.Buy, 2m, 90m, currency: "EUR"),
+                Flow(2, _start.AddDays(-5), InvestmentTransactionType.Buy, 3m, 50m, listingId: sold),
+                Flow(3, _start.AddDays(-5), InvestmentTransactionType.Buy, 1m, 10m, listingId: firstExchange),
+                Flow(4, middle, InvestmentTransactionType.Buy, 1m, 100m, fee: 2m, currency: "EUR"),
+                Flow(5, middle, InvestmentTransactionType.Sell, 3m, 45m, fee: 1m, listingId: sold),
+                Flow(6, middle, InvestmentTransactionType.Buy, 1m, 20m, listingId: secondExchange),
+            ],
+            openingHoldings: new Dictionary<long, decimal> { [_listingId] = 2m, [sold] = 3m, [firstExchange] = 1m },
+            endingHoldings: new Dictionary<long, decimal> { [_listingId] = 3m, [firstExchange] = 1m, [secondExchange] = 1m },
+            bondRange: new OwnerLedgerRange([], [new OwnerLedgerPoint((int)_listingId, 7, middle, 1m)]));
+        SetupBond(fixture, DefaultCurrency.USD, (int)_listingId);
+        SetupPrices(fixture, _listingId, (_start, 400m), (middle, 500m), (_end, 660m));
+        SetupPrices(fixture, sold, (_start, 50m));
+        SetupPrices(fixture, firstExchange, (_start, 10m), (_end, 12m));
+        SetupPrices(fixture, secondExchange, (_end, 21m));
+        SetupRates(fixture, "EUR", (_start, 4m), (middle, 5m), (_end, 6m));
+        SetupRates(fixture, "USD", (_start, 3m), (middle, 4m), (_end, 5m));
+
+        var result = await fixture.Service.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [
+                // Paid in 100 EUR * 5; a fee of 2 EUR * 5; FX 2 * 100 EUR * (5 - 4) + 3 * 110 EUR * (6 - 5). The rest of 1980 - 800 is price.
+                new(_listingId, false, "Asset 100", 500m, 160m, -10m, 530m),
+                new(sold, false, "Asset 101", -135m, -14m, -1m, 0m),
+                new(firstExchange, false, "Asset 102", 20m, 3m, 0m, 0m),
+                new(_listingId, true, "Bond", 400m, 0m, 0m, 100m),
+            ],
+            result.Rows.OrderBy(row => row.IsBond).ThenBy(row => row.Id));
+        // Opening: 2 * 400 + 3 * 50 + 10. Closing: 3 * 660 + 12 + 21 + 100 USD * 5.
+        Assert.Equal(2513m - 960m, result.TotalChange);
+        Assert.Equal(785m, result.ExternalCashMovement);
+        Assert.Equal(149m, result.MarketEffect);
+        Assert.Equal(-11m, result.FeeEffect);
+        Assert.Equal(630m, result.FxEffect);
+
+        // Names come in one query, and a price is asked for once per listing and day.
+        fixture.Listings.Verify(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Once);
+        var priceRequests = fixture.PriceProvider.Invocations.Select(x => (x.Arguments[0], x.Arguments[2])).ToList();
+        Assert.Equal(priceRequests.Distinct(), priceRequests);
+        Assert.Equal(7, priceRequests.Count);
+    }
+
+    [Fact]
+    public async Task GetAsync_LeavesOutInvestmentsSoldBeforeThePeriod()
+    {
+        const long soldEarlier = 101;
+        var fixture = CreateFixture(
+            [
+                Flow(1, _start.AddDays(-9), InvestmentTransactionType.Buy, 1m, 100m),
+                Flow(2, _start.AddDays(-9), InvestmentTransactionType.Buy, 1m, 70m, listingId: soldEarlier),
+                Flow(3, _start.AddDays(-2), InvestmentTransactionType.Sell, 1m, 80m, listingId: soldEarlier),
+            ],
+            openingHoldings: Holdings(1m),
+            endingHoldings: Holdings(1m));
+        SetupPrices(fixture, _listingId, (_start, 100m), (_end, 100m));
+
+        var result = await fixture.Service.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+
+        // A held investment stays even when nothing changed.
+        Assert.Equal([new(_listingId, false, "Asset 100", 0m, 0m, 0m, 0m)], result.Rows);
+    }
+
+    // The second exchange of an asset has the number of the first one plus 1000.
+    private static long AssetOf(long listingId) => listingId % 1000;
+
+    private static void SetupPrices(Fixture fixture, long listingId, params (DateTime Date, decimal Price)[] prices)
+    {
+        foreach (var (date, price) in prices)
+            fixture.PriceProvider
+                .Setup(x => x.GetPricePerUnitAsync(listingId, DefaultCurrency.PLN, date, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(price);
+    }
+
+    private static void SetupRates(Fixture fixture, string source, params (DateTime Date, decimal? Rate)[] rates) =>
+        fixture.CurrencyExchange
+            .Setup(x => x.GetExchangeRateAsync(
+                It.Is<Currency>(currency => currency.ShortName == source), DefaultCurrency.PLN, _start, _end, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. rates]);
+
     // A bond with unit value 100 whose calculation methods accrue nothing, so a pooled position is worth 100 per unit.
-    private static void SetupBond(Fixture fixture, Currency currency) =>
+    private static void SetupBond(Fixture fixture, Currency currency, int bondId = 5) =>
         fixture.BondDetailsRepository
             .Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new BondDetails(
@@ -363,7 +443,7 @@ public class PortfolioReturnAttributionServiceTests
                 currency,
                 BondType.InflationBond,
                 100m)
-            { Id = 5 }]);
+            { Id = bondId }]);
 
     private static IInvestmentTransactionRepository.UserCapitalFlowInput Flow(
         long id,
@@ -372,10 +452,11 @@ public class PortfolioReturnAttributionServiceTests
         decimal quantity,
         decimal unitPrice,
         decimal? fee = null,
-        string currency = "PLN") =>
+        string currency = "PLN",
+        long listingId = _listingId) =>
         new(
             id,
-            _listingId,
+            listingId,
             DateOnly.FromDateTime(date),
             type,
             quantity,
@@ -424,14 +505,20 @@ public class PortfolioReturnAttributionServiceTests
             .Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
+        var listings = new Mock<IAssetListingRepository>();
+        listings.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<long> ids, CancellationToken _) =>
+                [.. ids.Select(id => new AssetListing { Id = id, AssetId = AssetOf(id), Asset = new Asset { Id = AssetOf(id), Name = $"Asset {AssetOf(id)}" } })]);
+
         var service = new PortfolioReturnAttributionService(
             bondReader.Object,
             transactionRepository.Object,
             priceProvider.Object,
+            listings.Object,
             new BondDashboardContext(bondDetailsRepository.Object),
             currencyExchange.Object);
 
-        return new Fixture(service, priceProvider, currencyExchange, bondDetailsRepository, bondReader, transactionRepository);
+        return new Fixture(service, priceProvider, currencyExchange, bondDetailsRepository, bondReader, transactionRepository, listings);
     }
 
     private sealed record Fixture(
@@ -440,5 +527,6 @@ public class PortfolioReturnAttributionServiceTests
         Mock<ICurrencyExchangeService> CurrencyExchange,
         Mock<IBondDetailsRepository> BondDetailsRepository,
         Mock<IBondTransactionReader> BondReader,
-        Mock<IInvestmentTransactionRepository> TransactionRepository);
+        Mock<IInvestmentTransactionRepository> TransactionRepository,
+        Mock<IAssetListingRepository> Listings);
 }

@@ -76,8 +76,8 @@ public class OverviewPagesInitialRangeTests
         context.Services.AddSingleton(settings.Object);
         context.Services.AddSingleton(new DashboardCardVisibilityService(Mock.Of<ISnapshotService>(),
             Mock.Of<ILoginService>(), NullLogger<DashboardCardVisibilityService>.Instance));
-        context.Services.AddSingleton(new AssetsPageCardsRequestCoordinator(new AssetsHttpClient(new HttpClient(returnsHandler ?? new HttpClientHandler()) { BaseAddress = new Uri("http://localhost/") }),
-            NullLogger<AssetsPageCardsRequestCoordinator>.Instance));
+        context.Services.AddSingleton(new AssetsHttpClient(new HttpClient(returnsHandler ?? new HttpClientHandler()) { BaseAddress = new Uri("http://localhost/") }));
+        context.Services.AddSingleton<AssetsPageCardsRequestCoordinator>();
         // Its own handler: the empty-state check must not count among the requests of the cards under test.
         context.Services.AddSingleton(new TransactionLogHttpClient(new HttpClient(new OverviewPresenceHandler()) { BaseAddress = new Uri("http://localhost/") }));
         context.Services.AddSingleton(Mock.Of<ILoginService>());
@@ -87,10 +87,7 @@ public class OverviewPagesInitialRangeTests
         context.ComponentFactories.AddStub<AssetsTimeSeriesCardContainer>();
         context.ComponentFactories.AddStub<AssetsDistributionOverviewCard>();
         if (returnsHandler is null)
-        {
-            context.ComponentFactories.AddStub<PortfolioReturnCardContainer>();
-            context.ComponentFactories.AddStub<PortfolioReturnAttributionCardContainer>();
-        }
+            context.ComponentFactories.AddStub<InvestmentEarningsCardContainer>();
         context.ComponentFactories.AddStub<InvestmentPaycheckEstimatorCard>();
         context.ComponentFactories.AddStub<InvestmentRateCard>();
         context.ComponentFactories.AddStub<DiversificationProxyCard>();

@@ -170,6 +170,20 @@ public class PasswordResetControllerTests : ControllerTests
         Assert.Equal(HttpStatusCode.BadRequest, second.StatusCode);
     }
 
+    [Theory]
+    [InlineData(11, HttpStatusCode.BadRequest)]
+    [InlineData(12, HttpStatusCode.OK)]
+    public async Task ResetPassword_AsksForTwelveCharacters(int length, HttpStatusCode expected)
+    {
+        var rawToken = $"length-token-{length}";
+        await AddResetToken(rawToken);
+
+        var reset = await Client.PostAsJsonAsync("api/PasswordReset/reset-password",
+            new ResetPasswordRequest(rawToken, new string('p', length)), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, reset.StatusCode);
+    }
+
     private async Task AddResetToken(string rawToken)
     {
         await _tokenRepository!.Add(new PasswordResetToken

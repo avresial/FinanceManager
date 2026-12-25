@@ -1,4 +1,5 @@
 using FinanceManager.Application.Alerts.Models;
+using FinanceManager.Components.Features.Alerts.Components;
 using FinanceManager.Components.Features.Alerts.HttpClients;
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Shared.Services;
@@ -29,9 +30,16 @@ public partial class FinancialAlertsCard : IDisposable
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required ISnapshotRefreshCoordinator Coordinator { get; set; }
     [Inject] public required ILogger<FinancialAlertsCard> Logger { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
+
+    // An alert the user deleted is still on the server for as long as that can be undone.
+    private List<AlertEvaluationOutcome> Listed => _triggered.FindAll(outcome => !Messages.IsDeleted(AlertPresentation.KeyOf(outcome.AlertId)));
+
+    private void ShowListed() => _ = InvokeAsync(StateHasChanged);
 
     protected override async Task OnInitializedAsync()
     {
+        Messages.Changed += ShowListed;
         var version = _gate.Claim();
         try
         {
@@ -163,6 +171,7 @@ public partial class FinancialAlertsCard : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        Messages.Changed -= ShowListed;
         _gate.Claim();
         Interlocked.Increment(ref _detailRequestVersion);
     }

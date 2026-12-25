@@ -1,0 +1,331 @@
+.earnings {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    container-type: inline-size;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--mud-palette-text-primary);
+}
+
+.earnings-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    padding: 12px 16px 14px;
+}
+
+.gain {
+    color: var(--mud-palette-success);
+}
+
+.loss {
+    color: var(--mud-palette-error);
+}
+
+.earnings b {
+    font-weight: 500;
+}
+
+/* The total and the return share a line when they fit; the title always has its own. */
+.earnings-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: 12px;
+}
+
+.earnings-title {
+    flex: 0 0 100%;
+}
+
+.earnings-title ::deep h2 {
+    font-size: 1.125rem;
+    font-weight: 500;
+    line-height: 1.5;
+}
+
+.earnings-total {
+    font-size: 2.25rem;
+    font-weight: 500;
+    line-height: 38px;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+}
+
+.earnings-total small {
+    font-size: 1rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--mud-palette-text-secondary);
+}
+
+.earnings-return {
+    white-space: nowrap;
+    color: var(--mud-palette-text-secondary);
+}
+
+.earnings-return b {
+    color: var(--mud-palette-text-primary);
+}
+
+.earnings-list {
+    flex: 1;
+    min-height: 0;
+    margin: 0 -8px;
+    padding-bottom: 2px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+
+.earnings-row {
+    display: grid;
+    grid-template-columns: minmax(0, 160px) minmax(0, 1fr) max(88px, var(--amount));
+    gap: 12px;
+    align-items: center;
+    width: 100%;
+    height: 30px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.earnings-row:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.earnings-row:focus-visible {
+    outline: 2px solid var(--mud-palette-text-primary);
+    outline-offset: -2px;
+}
+
+.earnings-row[aria-pressed=true] {
+    background: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
+}
+
+.earnings-row b {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.earnings-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.earnings-track {
+    position: relative;
+    height: 14px;
+}
+
+/* The zero line reaches past the bar, so the rows join into one line. */
+.earnings-track::before {
+    content: "";
+    position: absolute;
+    inset: -8px auto -8px var(--zero);
+    width: 1px;
+    background: var(--mud-palette-text-secondary);
+}
+
+.earnings-track i {
+    position: absolute;
+    inset-block: 0;
+    border-radius: 3px;
+    background: currentColor;
+}
+
+.earnings-track i.gain,
+.earnings-track i.loss {
+    min-width: 2px;
+}
+
+.earnings-reasons-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--mud-palette-divider);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    color: var(--mud-palette-text-secondary);
+}
+
+.earnings-reasons-head b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--mud-palette-text-primary);
+}
+
+/* Fixed shares, so the columns stay in place when another row is chosen. */
+.earnings-reasons dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 0.9fr);
+    gap: 8px;
+    margin: 0;
+    padding-top: 4px;
+    white-space: nowrap;
+}
+
+.earnings-reasons dt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    line-height: 18px;
+    color: var(--mud-palette-text-secondary);
+}
+
+.earnings-reasons dd {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 22px;
+}
+
+.earnings-message {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    text-align: center;
+    text-wrap: balance;
+    color: var(--mud-palette-text-secondary);
+}
+
+.earnings-message b {
+    font-size: 1rem;
+    color: var(--mud-palette-text-primary);
+}
+
+@container (max-width: 480px) {
+    .earnings-total {
+        font-size: 1.875rem;
+    }
+
+    .earnings-row {
+        grid-template-columns: minmax(0, 1fr) 72px max(82px, var(--amount));
+        gap: 8px;
+    }
+}
+
+@container (max-width: 335px) {
+    .earnings-row {
+        grid-template-columns: minmax(0, 1fr) 48px max(72px, var(--amount));
+    }
+
+    .earnings-reasons dl {
+        grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.15fr) minmax(0, 0.95fr);
+        gap: 6px;
+        letter-spacing: 0;
+    }
+
+    .earnings-reasons dt {
+        font-size: 0.6875rem;
+    }
+
+    .earnings-reasons dd {
+        font-size: 0.8125rem;
+    }
+}
+
+/* Full width: the figures on the left, the investments beside them. */
+@container (min-width: 900px) {
+    .earnings-body {
+        display: grid;
+        grid-template-columns: 320px minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        column-gap: 40px;
+        padding: 20px 24px 18px;
+    }
+
+    .earnings-head {
+        display: block;
+    }
+
+    .earnings-total {
+        font-size: 2.5rem;
+        line-height: 52px;
+    }
+
+    .earnings-list {
+        display: grid;
+        grid-row: 1 / 3;
+        grid-column: 2;
+        align-content: safe center;
+        margin: 0 -8px 0 0;
+        padding: 0;
+    }
+
+    .earnings-row {
+        grid-template-columns: 240px minmax(0, 1fr) max(96px, var(--amount));
+        height: 46px;
+    }
+
+    .earnings-track {
+        height: 18px;
+    }
+
+    .earnings-track::before {
+        inset-block: -14px;
+    }
+
+    .earnings-reasons {
+        align-self: end;
+    }
+
+    .earnings-reasons-head {
+        padding: 0 0 8px;
+        border: 0;
+    }
+
+    .earnings-reasons dl {
+        display: block;
+        padding: 0;
+    }
+
+    .earnings-reasons dl > div {
+        display: flex;
+        justify-content: space-between;
+        padding: 8px 0;
+        border-top: 1px solid var(--mud-palette-divider);
+    }
+
+    .earnings-reasons dt,
+    .earnings-reasons dd {
+        font-size: 0.875rem;
+        line-height: 20px;
+    }
+
+    .earnings-message {
+        grid-column: 1 / 3;
+    }
+}
+
+/* On phones the card grows with its list instead of scrolling inside. */
+@media (max-width: 959.98px) {
+    .earnings-list {
+        overflow: visible;
+    }
+
+    .earnings-row {
+        height: 42px;
+    }
+
+    .earnings-track::before {
+        inset-block: -14px;
+    }
+
+    .earnings-message {
+        min-height: 240px;
+    }
+}

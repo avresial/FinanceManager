@@ -565,6 +565,45 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
     }
 
     [Fact]
+    public async Task GetReturnAttribution_ReturnsRowsForHeldAndSoldInvestmentsAndBondsThatAddUp()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedInvestmentHoldings(userId: 1, listingId: 206, ticker: "HELD", buyQuantity: 5m, buyUnitPrice: 90m, currentPrice: 100m);
+        await SeedInvestmentHoldings(userId: 1, listingId: 207, ticker: "SOLD", buyQuantity: 2m, buyUnitPrice: 50m, currentPrice: 60m);
+        _testDatabase.Context.InvestmentTransactions.Add(new InvestmentTransaction
+        {
+            UserId = 1,
+            AssetListingId = 207,
+            Type = InvestmentTransactionType.Sell,
+            Quantity = 2m,
+            UnitPrice = 45m,
+            Fee = 3m,
+            Currency = "USD",
+            TradeDate = DateOnly.FromDateTime(_nowUtc.AddDays(-2))
+        });
+        var bond = CreateBondDetails(1, _nowUtc);
+        bond.Currency = DefaultCurrency.USD;
+        _testDatabase.Context.Bonds.Add(bond);
+        _testDatabase.Context.BondEntries.Add(new BondEntry(1, _nowUtc.AddDays(-4), 2m, 1) { UserId = 1 });
+        await _testDatabase.Context.SaveChangesAsync(ct);
+        Authorize("TestUser", 1, UserRole.User);
+
+        var result = await new AssetsHttpClient(Client).GetReturnAttribution(1, DefaultCurrency.USD, _nowUtc.AddDays(-10).Date, _nowUtc, ct);
+
+        Assert.True(result.IsAvailable);
+        Assert.Equal(3, result.Rows.Count);
+        Assert.Equal(new(206, false, "Asset 206", 450m, 50m, 0m, 0m), result.Rows.Single(row => row.Id == 206));
+        Assert.Equal(new(207, false, "Asset 207", 10m, -7m, -3m, 0m), result.Rows.Single(row => row.Id == 207));
+        var bondRow = Assert.Single(result.Rows, row => row.IsBond);
+        Assert.Equal(bond.Name, bondRow.Name);
+        Assert.Equal(460m + bondRow.ExternalCashMovement, result.ExternalCashMovement);
+        Assert.Equal(43m + bondRow.MarketEffect, result.MarketEffect);
+        Assert.Equal(-3m, result.FeeEffect);
+        // Both investments and the bond started from nothing, so the change is what is held at the end.
+        Assert.Equal(500m + bondRow.ExternalCashMovement + bondRow.MarketEffect, result.TotalChange);
+    }
+
+    [Fact]
     public async Task PortfolioReturns_DoNotIncludeOtherUsersTrades()
     {
         await SeedInvestmentHoldings(userId: 2, listingId: 205);

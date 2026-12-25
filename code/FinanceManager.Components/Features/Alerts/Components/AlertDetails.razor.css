@@ -1,0 +1,114 @@
+dl {
+    margin: 0;
+}
+
+dl > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 42px;
+    border-bottom: 1px solid var(--line);
+}
+
+dt {
+    flex: none;
+    color: var(--dim);
+    font-weight: 400;
+}
+
+dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-align: right;
+}
+
+.fm-alert-current,
+.fm-alert-hit {
+    font-weight: 500;
+}
+
+.fm-alert-hit {
+    color: var(--accent);
+}
+
+h3 {
+    margin: 20px 0 8px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.45;
+}
+
+ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* The hover surface is a little wider than the lines. */
+a {
+    position: relative;
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    min-height: 40px;
+    margin: 0 -8px;
+    padding: 0 8px;
+    color: inherit;
+    text-decoration: none;
+}
+
+a::before {
+    content: "";
+    position: absolute;
+    inset: 0 8px auto;
+    border-top: 1px solid var(--line);
+}
+
+a > :first-child {
+    color: var(--dim);
+    font-size: 13px;
+}
+
+a > :nth-child(2) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+a > :last-child {
+    white-space: nowrap;
+}
+
+a:focus-visible,
+.fm-alert-more:focus-visible {
+    outline-offset: -2px;
+}
+
+.fm-alert-more {
+    min-height: 40px;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+@media (hover: hover) {
+    a:hover {
+        border-radius: 8px;
+        background: var(--fill);
+    }
+
+    a:hover > :nth-child(2),
+    .fm-alert-more:hover {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+}
+
+@media (max-width: 959.98px) {
+    a,
+    .fm-alert-more {
+        min-height: 44px;
+    }
+}
