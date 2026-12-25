@@ -3,7 +3,7 @@
 @* The sizing hooks live on a plain wrapper: scoped CSS is stamped on markup elements, not on a child component's root. *@
 <div class="@(Height is null ? "fm-dividend-sizer" : "fm-dividend-sizer fm-dividend-sizer--sized")" style="@(Height is null ? null : $"--fm-card-height:{Height}")">
 <MudCard Outlined="true" Class="fm-dividend-card rounded-lg d-flex flex-column">
-    <section aria-label="Dividend income" class="d-flex flex-column overflow-hidden" inert="@(_editVisible || _confirmingDelete)">
+    <section aria-label="Dividend income" class="d-flex flex-column overflow-hidden" inert="@_editVisible">
         <CardHeader Title="Dividend income" Subtitle="@Subtitle" InfoText="Recorded payouts do not change balances or investment returns.">
             <Actions>
                 <MudButton @ref="_recordButton" Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Size="Size.Small"
@@ -22,14 +22,14 @@
                 {
                     <MudAlert Severity="Severity.Error" Class="my-3">@_error <MudButton OnClick="ReloadHistoryAsync">Retry</MudButton></MudAlert>
                 }
-                @if (_payments.Count == 0 && _error is null)
+                @if (Payments.Count == 0 && _error is null)
                 {
                     <MudAlert Severity="Severity.Info">No dividend payments yet.</MudAlert>
                 }
-                else if (_payments.Count > 0)
+                else if (Payments.Count > 0)
                 {
                     <ul class="dividend-list" aria-label="Dividend payment history">
-                        @foreach (var payment in _payments)
+                        @foreach (var payment in Payments)
                         {
                             <li @key="payment.Id">
                                 <div class="dividend-holding">
@@ -44,7 +44,7 @@
                                 <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Disabled="@Busy"
                                          AriaLabel="@($"Actions for {payment.Ticker} on {DateFormatter.Format(payment.PaymentDate)}")">
                                     <MudMenuItem OnClick="@(() => ShowEdit(payment))" aria-label="@($"Edit dividend {payment.Ticker} on {DateFormatter.Format(payment.PaymentDate)}")">Edit</MudMenuItem>
-                                    <MudMenuItem OnClick="@(() => ConfirmDeleteAsync(payment))" aria-label="@($"Delete dividend {payment.Ticker} on {DateFormatter.Format(payment.PaymentDate)}")">Delete</MudMenuItem>
+                                    <MudMenuItem OnClick="@(() => Delete(payment))" aria-label="@($"Delete dividend {payment.Ticker} on {DateFormatter.Format(payment.PaymentDate)}")">Delete</MudMenuItem>
                                 </MudMenu>
                             </li>
                         }

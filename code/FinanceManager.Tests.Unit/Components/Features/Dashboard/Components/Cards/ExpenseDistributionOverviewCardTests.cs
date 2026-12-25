@@ -2,11 +2,13 @@ using Bunit;
 using FinanceManager.Components.Features.Dashboard.Components.Cards;
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
+using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -23,7 +25,6 @@ public class ExpenseDistributionOverviewCardTests
     private static readonly DateTime _end = _start.AddDays(30).AddHours(12);
     private static readonly string _key = $"expense-distribution:1:{DefaultCurrency.PLN.Id}";
     private readonly Mock<ISnapshotService> _snapshots = new();
-    private readonly Mock<ISnackbar> _snackbar = new();
     private static readonly TimeSpan _wait = TimeSpan.FromSeconds(5);
 
     [Fact]
@@ -86,14 +87,14 @@ public class ExpenseDistributionOverviewCardTests
         handler.Complete(0, []);
         cut.WaitForAssertion(() => Assert.Empty(View(cut).Data), _wait);
         await Drain(cut);
-        VerifyNoSnackbar();
+        Assert.Null(Told(context));
         _snapshots.Verify(x => x.SetAsync(_key, It.Is<ExpenseDistributionSnapshot>(s => s.Items.Count == 0)), Times.Once);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task FailedRefresh_PreservesSnapshotSilently_OrShowsSnackbarWhenNothingPainted(bool stored)
+    public async Task FailedRefresh_PreservesSnapshotSilently_OrTellsItWhenNothingPainted(bool stored)
     {
         if (stored) Stored(10);
         var handler = new DistributionHandler();
@@ -109,14 +110,14 @@ public class ExpenseDistributionOverviewCardTests
         }, _wait);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<ExpenseDistributionSnapshot>()), Times.Never);
         await Drain(cut);
-        if (stored) VerifyNoSnackbar();
-        else _snackbar.Verify(x => x.Add("Unable to load expense distribution.", Severity.Error, It.IsAny<Action<SnackbarOptions>>(), It.IsAny<string>()), Times.Once);
+        if (stored) Assert.Null(Told(context));
+        else Assert.Equal((StatusMessageKind.Problem, "Unable to load expense distribution."), (Told(context)!.Kind, Told(context)!.Text));
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task NullResponse_PreservesSnapshotSilently_OrShowsSnackbarWhenNothingPainted(bool stored)
+    public async Task NullResponse_PreservesSnapshotSilently_OrTellsItWhenNothingPainted(bool stored)
     {
         if (stored) Stored(10);
         var handler = new DistributionHandler();
@@ -132,8 +133,8 @@ public class ExpenseDistributionOverviewCardTests
         }, _wait);
         await Drain(cut);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<ExpenseDistributionSnapshot>()), Times.Never);
-        if (stored) VerifyNoSnackbar();
-        else _snackbar.Verify(x => x.Add("Unable to load expense distribution.", Severity.Error, It.IsAny<Action<SnackbarOptions>>(), It.IsAny<string>()), Times.Once);
+        if (stored) Assert.Null(Told(context));
+        else Assert.Equal((StatusMessageKind.Problem, "Unable to load expense distribution."), (Told(context)!.Kind, Told(context)!.Text));
     }
 
     [Theory]
@@ -250,7 +251,7 @@ public class ExpenseDistributionOverviewCardTests
         handler.Complete(0, Items(20));
         cut.WaitForAssertion(() => Assert.Equal(20, View(cut).Data.Single().Value), _wait);
         await Drain(cut);
-        VerifyNoSnackbar();
+        Assert.Null(Told(context));
     }
 
     private void Stored(decimal value) =>
@@ -269,7 +270,7 @@ public class ExpenseDistributionOverviewCardTests
         var context = new BunitContext();
         context.ComponentFactories.AddStub<ExpenseDistributionOverviewCardView>();
         context.Services.AddLogging();
-        context.Services.AddSingleton(_snackbar.Object);
+        context.AddStatusMessages();
         var login = new Mock<ILoginService>();
         login.Setup(x => x.GetLoggedUser()).ReturnsAsync(new UserSession { UserId = 1, UserName = "tester", Password = "", UserRole = UserRole.User });
         var settings = new Mock<ISettingsService>();
@@ -291,8 +292,7 @@ public class ExpenseDistributionOverviewCardTests
             stub.Instance.Parameters.Get(x => x.CurrencyShortName));
     }
 
-    private void VerifyNoSnackbar() =>
-        _snackbar.Verify(x => x.Add(It.IsAny<string>(), It.IsAny<Severity>(), It.IsAny<Action<SnackbarOptions>>(), It.IsAny<string>()), Times.Never);
+    private static StatusMessage? Told(BunitContext context) => context.Services.GetRequiredService<StatusMessages>().Current;
 
     private static Task Drain(IRenderedComponent<ExpenseDistributionOverviewCard> cut) => cut.InvokeAsync(async () => await Task.Delay(50));
     private static List<NameValueResult> Items(decimal value) => [new("Food", value)];

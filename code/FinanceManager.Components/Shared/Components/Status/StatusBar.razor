@@ -1,0 +1,98 @@
+@using FinanceManager.Components.Shared.Models
+@using FinanceManager.Components.Shared.Services
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+
+@* Both regions are always there, because screen readers only announce what is added to a region they already know. *@
+<div @ref="_root" class="fm-status">
+    <div role="status">
+        @if (Messages.Current is { Kind: not StatusMessageKind.Problem } message)
+        {
+            <StatusBarMessage @key="message" Message="message" />
+        }
+    </div>
+    <div role="alert">
+        @if (Messages.Current is { Kind: StatusMessageKind.Problem } problem)
+        {
+            <StatusBarMessage @key="problem" Message="problem" />
+        }
+    </div>
+</div>
+
+@code {
+    [Inject] public required StatusMessages Messages { get; set; }
+    [Inject] public required NavigationManager Navigation { get; set; }
+    [Inject] public required IJSRuntime JS { get; set; }
+
+    private ElementReference _root;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _keys;
+    private bool _isDisposed;
+    private string _path = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        _path = PathOf(Navigation.Uri);
+        Messages.Changed += Refresh;
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/FinanceManager.Components/Shared/Components/Status/StatusBar.razor.js");
+            if (_module is not null && !_isDisposed) _keys = await _module.InvokeAsync<IJSObjectReference>("attach", _root);
+            // The layout was left while the script attached itself.
+            if (_isDisposed) await DetachAsync();
+        }
+        catch (JSException)
+        {
+            // Without the script only the Ctrl+Z shortcut is missing; the messages and their buttons work.
+        }
+    }
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    // Only another page counts: a query says what is open on the same one.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        var path = PathOf(args.Location);
+        if (path == _path) return;
+        _path = path;
+        Messages.LeavePage();
+    }
+
+    private static string PathOf(string uri) => new Uri(uri).AbsolutePath;
+
+    public async ValueTask DisposeAsync()
+    {
+        _isDisposed = true;
+        Messages.Changed -= Refresh;
+        Navigation.LocationChanged -= OnLocationChanged;
+        await DetachAsync();
+    }
+
+    private async Task DetachAsync()
+    {
+        try
+        {
+            if (_keys is not null)
+            {
+                await _keys.InvokeVoidAsync("detach");
+                await _keys.DisposeAsync();
+                _keys = null;
+            }
+
+            if (_module is not null) await _module.DisposeAsync();
+            _module = null;
+        }
+        catch (JSDisconnectedException)
+        {
+            // The browser is gone, and its listeners with it.
+        }
+    }
+}

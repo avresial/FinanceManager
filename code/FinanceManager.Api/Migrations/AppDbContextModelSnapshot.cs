@@ -1216,6 +1216,8 @@ namespace FinanceManager.Api.Migrations
 
                     b.HasKey("EntryId");
 
+                    b.HasIndex("BondDetailsId");
+
                     b.HasIndex("UserId", "PostingDate", "EntryId")
                         .HasDatabaseName("IX_BondEntries_OwnerDateId");
 
@@ -1729,6 +1731,16 @@ namespace FinanceManager.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Currency");
+                });
+
+            modelBuilder.Entity("FinanceManager.Domain.Transactions.Bonds.Entities.BondEntry", b =>
+                {
+                    b.HasOne("FinanceManager.Domain.Transactions.Bonds.Entities.BondDetails", null)
+                        .WithMany()
+                        .HasForeignKey("BondDetailsId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_BondEntries_Bonds_BondDetailsId");
                 });
 
             modelBuilder.Entity("FinanceManager.Domain.Transactions.Investments.Entities.InvestmentTransaction", b =>

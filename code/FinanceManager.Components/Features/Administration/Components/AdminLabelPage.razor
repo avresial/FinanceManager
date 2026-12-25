@@ -13,13 +13,6 @@
 }
 else
 {
-    <MudStack Spacing="2">
-        @foreach (var message in _errors)
-        {
-            <MudAlert Severity="Severity.Error">@message</MudAlert>
-        }
-    </MudStack>
-
     <MudGrid Spacing="3" Class="mt-1">
         <MudItem xs="12" md="@(_showSuggestions ? 7 : 12)">
             <MudStack Spacing="2">
@@ -53,7 +46,7 @@ else
                             <MudTd DataLabel="Action">
                                 <MudMenu Label="Action" Variant="Variant.Text">
                                     <MudMenuItem Label="Edit" Href=@($"Admin/EditLabel/{context.Id}") />
-                                    <MudMenuItem Label="Remove" OnClick="@(() => RemoveLabel(context))" />
+                                    <MudMenuItem Label="Remove" OnClick="@(() => AskToRemoveLabel(context))" />
                                 </MudMenu>
                             </MudTd>
                         </RowTemplate>
@@ -69,7 +62,7 @@ else
                 else
                 {
                     <MudAlert Severity="Severity.Info">
-                        No labels found.
+                        @(_hasLoadError ? "The labels could not be loaded." : "No labels found.")
                     </MudAlert>
                 }
             </MudStack>
@@ -86,11 +79,6 @@ else
                         <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="CloseSuggestions"
                                        aria-label="Close AI suggestions" />
                     </MudStack>
-
-                    @foreach (var message in _suggestionErrors)
-                    {
-                        <MudAlert Severity="Severity.Error" Dense>@message</MudAlert>
-                    }
 
                     @if (_isLoadingSuggestions)
                     {

@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Labels.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Labels.Entities;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
@@ -8,9 +9,7 @@ namespace FinanceManager.Components.Features.Administration.Components;
 public partial class EditLabelPage : ComponentBase
 {
     private bool _isUpdatingName;
-    private readonly List<string> _errors = [];
-    private readonly List<string> _warnings = [];
-    private readonly List<string> _info = [];
+    private bool _hasLoadError;
 
     private MudForm? _nameForm;
     private FinancialLabel? _labelData;
@@ -22,22 +21,21 @@ public partial class EditLabelPage : ComponentBase
 
     [Inject] public required FinancialLabelHttpClient FinancialLabelHttpClient { get; set; }
 
+    [Inject] public required StatusMessages Messages { get; set; }
+
     [Parameter] public required int LabelId { get; set; }
 
     protected override async Task OnParametersSetAsync()
     {
         _isLoadingPage = true;
         _labelData = null;
-        _errors.Clear();
-        _warnings.Clear();
-        _info.Clear();
+        _hasLoadError = false;
 
         try
         {
             _labelData = await FinancialLabelHttpClient.Get(LabelId);
             if (_labelData is null)
             {
-                _errors.Add("Label not found.");
                 _isLoadingPage = false;
                 return;
             }
@@ -48,7 +46,7 @@ public partial class EditLabelPage : ComponentBase
         }
         catch (Exception)
         {
-            _errors.Add("Failed to load label data. Please try again.");
+            _hasLoadError = true;
         }
 
         _isLoadingPage = false;
@@ -63,12 +61,11 @@ public partial class EditLabelPage : ComponentBase
 
         if (!result)
         {
-            _errors.Insert(0, "Failed to set classification.");
+            Messages.ShowError("Failed to set classification.");
             return;
         }
 
-        _errors.Clear();
-        _info.Insert(0, $"Classification set to '{_selectedClassification}'.");
+        Messages.Show($"Classification set to '{_selectedClassification}'.");
 
         _labelData = await FinancialLabelHttpClient.Get(_labelData.Id);
         if (_labelData is not null)
@@ -104,17 +101,15 @@ public partial class EditLabelPage : ComponentBase
 
                 // The page may have navigated to another label while the request ran.
                 if (_labelData is null || _labelData.Id != submittedLabelId) return;
-                _errors.Clear();
-                _info.Clear();
                 if (!result)
                 {
-                    _errors.Insert(0, failure);
+                    Messages.ShowError(failure);
                     return;
                 }
                 else
                 {
                     _labelData.Name = submittedName;
-                    _info.Insert(0, "Name changed successfully.");
+                    Messages.Show("Name changed successfully.");
                 }
             }
         }
