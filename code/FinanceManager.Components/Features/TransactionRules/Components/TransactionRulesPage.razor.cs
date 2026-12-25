@@ -2,6 +2,7 @@ using FinanceManager.Application.TransactionRules.Services;
 using FinanceManager.Components.Features.TransactionRules.HttpClients;
 using FinanceManager.Components.Features.TransactionRules.Models;
 using FinanceManager.Components.Features.TransactionRules.Services;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.TransactionRules;
 using FinanceManager.Domain.TransactionRules.Commands;
 using FinanceManager.Domain.TransactionRules.Dtos;
@@ -18,17 +19,16 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     private List<TransactionRuleDto> _rules = [];
     private readonly TransactionRuleDraft _draft = new();
     private Guid? _expandedId;
-    private Guid? _confirmDeleteId;
     private Guid? _confirmEnableId;
     private int _switchVersion;
     private bool _isCreating;
     private bool _isReordering;
-    private bool _isDeleting;
     private bool _isToggling;
     private bool _testEnabled;
     private int _previewVersion;
 
-    private bool IsBusy => _isSaving || _isTesting || _isReordering || _isDeleting || _isToggling || _isApplying || _isPreviewing;
+    private bool IsBusy => _isSaving || _isTesting || _isReordering || _isToggling || _isApplying || _isPreviewing;
+    private List<TransactionRuleDto> Rules => [.. _rules.Where(rule => !Messages.IsDeleted(KeyOf(rule)))];
     private TransactionRuleDto? ExpandedRule => _rules.FirstOrDefault(rule => rule.Id == _expandedId);
     private bool _isLoading = true;
     private bool _isSaving;
@@ -36,7 +36,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     private bool _isApplying;
     private bool _isPreviewing;
     private bool _confirmApply;
-    private string? _error;
+    private bool _hasLoadError;
     private TransactionRuleApplyResultDto? _applyResult;
     private TransactionRuleEngineResult? _preview;
     private List<TransactionRuleTestResultDto>? _testResults;
@@ -52,10 +52,19 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     private TransactionDirection _previewDirection = TransactionDirection.Expense;
 
     [Inject] public required TransactionRuleHttpClient HttpClient { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required IJSRuntime JsRuntime { get; set; }
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override Task OnInitializedAsync()
+    {
+        Messages.Changed += Refresh;
+        return LoadAsync();
+    }
+
+    // A rule disappears when it is deleted and comes back after Undo.
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    private static object KeyOf(TransactionRuleDto rule) => ("rule", rule.Id);
 
     // The enable switch is re-keyed to snap back off, which destroys the focused element; put focus where the user can continue.
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -84,6 +93,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Messages.Changed -= Refresh;
         if (_focusModule is null) return;
 
         try
@@ -99,16 +109,23 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     private async Task LoadAsync()
     {
         _isLoading = true;
-        _error = null;
+        _hasLoadError = false;
         try
         {
             _rules = (await HttpClient.GetAsync()).OrderBy(rule => rule.Order).ToList();
         }
         catch (Exception)
         {
-            _error = "Unable to load transaction automation rules.";
+            _hasLoadError = true;
+            Messages.ShowError("Unable to load the rules.", TryLoadAgainAsync);
         }
         _isLoading = false;
+    }
+
+    private async Task TryLoadAgainAsync()
+    {
+        await LoadAsync();
+        StateHasChanged();
     }
 
     private async Task RefreshAsync()
@@ -117,7 +134,6 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
 
         await ResetForm();
         _expandedId = null;
-        _confirmDeleteId = null;
         _confirmEnableId = null;
         InvalidatePreview();
         await LoadAsync();
@@ -129,7 +145,6 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
 
         await ResetForm();
         _expandedId = null;
-        _confirmDeleteId = null;
         _isCreating = true;
     }
 
@@ -137,7 +152,6 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     {
         var wasExpanded = _expandedId == rule.Id;
         await ResetForm();
-        _confirmDeleteId = null;
         _confirmEnableId = null;
         _expandedId = wasExpanded ? null : rule.Id;
     }
@@ -148,10 +162,9 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     {
         if (IsBusy) return;
 
-        _error = null;
         if (!_draft.HasName)
         {
-            _error = "Rule name is required.";
+            Messages.ShowError("Rule name is required.");
             return;
         }
 
@@ -165,13 +178,13 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
             {
                 saved = await HttpClient.UpdateAsync(id, _draft.ToUpdateCommand());
                 if (saved is null) throw new InvalidOperationException();
-                Snackbar.Add("Rule updated.", Severity.Success);
+                Messages.Show("Rule updated.");
             }
             else
             {
                 saved = await HttpClient.CreateAsync(_draft.ToCreateCommand());
                 if (saved is null) throw new InvalidOperationException();
-                Snackbar.Add("Rule created.", Severity.Success);
+                Messages.Show("Rule created.");
             }
 
             _expandedId = saved.Id;
@@ -181,11 +194,11 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         }
         catch (FormatException ex)
         {
-            _error = ex.Message;
+            Messages.ShowError(ex.Message);
         }
         catch (Exception)
         {
-            _error = "Unable to save this rule. Check the condition and action values.";
+            Messages.ShowError("Unable to save this rule. Check the condition and action values.");
         }
         finally
         {
@@ -193,7 +206,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         }
     }
 
-    // Required fields (e.g. a condition's text) are flagged inline; the page-level message only points at them.
+    // Required fields (e.g. a condition's text) are flagged inline; the message only points at them.
     private async Task<bool> IsEditorValidAsync()
     {
         if (_ruleForm is null) return true;
@@ -201,7 +214,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         await _ruleForm.ValidateAsync();
         if (_ruleForm.IsValid) return true;
 
-        _error = "Fill in the highlighted fields.";
+        Messages.ShowError("Fill in the highlighted fields.");
         return false;
     }
 
@@ -212,10 +225,9 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     {
         if (IsBusy) return;
 
-        _error = null;
         if (!_draft.HasName)
         {
-            _error = "Rule name is required.";
+            Messages.ShowError("Rule name is required.");
             return;
         }
 
@@ -228,7 +240,6 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     {
         if (IsBusy) return;
 
-        _error = null;
         _testResults = null;
         _isTesting = true;
         var editorVersion = _editorVersion;
@@ -244,7 +255,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         catch (Exception)
         {
             if (editorVersion == _editorVersion)
-                _error = "Unable to test this rule. Check the condition and action values.";
+                Messages.ShowError("Unable to test this rule. Check the condition and action values.");
         }
         finally
         {
@@ -289,7 +300,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         {
             if (!await HttpClient.SetEnabledAsync(rule.Id, enabled))
             {
-                Snackbar.Add("Unable to update this rule.", Severity.Error);
+                Messages.ShowError("Unable to update this rule.");
                 return;
             }
 
@@ -299,7 +310,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         }
         catch (Exception)
         {
-            Snackbar.Add("Unable to update this rule.", Severity.Error);
+            Messages.ShowError("Unable to update this rule.");
         }
         finally
         {
@@ -311,48 +322,32 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     {
         if (IsBusy) return;
 
-        _isDeleting = true;
-        try
-        {
-            if (!await HttpClient.DeleteAsync(rule.Id))
-            {
-                Snackbar.Add("Unable to delete this rule.", Severity.Error);
-                return;
-            }
-
-            await ResetForm();
-            _expandedId = null;
-            _confirmDeleteId = null;
-            InvalidatePreview();
-            await LoadAsync();
-            Snackbar.Add("Rule deleted.", Severity.Success);
-        }
-        catch (Exception)
-        {
-            Snackbar.Add("Unable to delete this rule.", Severity.Error);
-        }
-        finally
-        {
-            _isDeleting = false;
-        }
+        await ResetForm();
+        _expandedId = null;
+        InvalidatePreview();
+        Messages.Delete(KeyOf(rule), rule.Name, async () => await HttpClient.DeleteAsync(rule.Id) ? null : "The server refused it.");
     }
 
     private async Task MoveAsync(TransactionRuleDto rule, int offset)
     {
         if (IsBusy) return;
 
-        var current = _rules.OrderBy(x => x.Order).ToList();
-        var index = current.FindIndex(x => x.Id == rule.Id);
-        var target = index + offset;
-        if (index < 0 || target < 0 || target >= current.Count) return;
-        (current[index], current[target]) = (current[target], current[index]);
+        var shown = Rules;
+        var target = shown.FindIndex(x => x.Id == rule.Id) + offset;
+        if (target < 0 || target >= shown.Count) return;
         _isReordering = true;
         try
         {
+            // The server wants every rule it has, so a deleted one is settled first; it may also turn out to stay.
+            await Messages.SendDeletesAsync();
+            var current = Rules;
+            var index = current.FindIndex(x => x.Id == rule.Id);
+            var other = current.FindIndex(x => x.Id == shown[target].Id);
+            (current[index], current[other]) = (current[other], current[index]);
             var reordered = await HttpClient.ReorderAsync(current.Select(x => x.Id).ToList());
             if (reordered is null)
             {
-                Snackbar.Add("Unable to reorder rules.", Severity.Error);
+                Messages.ShowError("Unable to reorder rules.");
                 return;
             }
 
@@ -361,7 +356,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         }
         catch (Exception)
         {
-            Snackbar.Add("Unable to reorder rules.", Severity.Error);
+            Messages.ShowError("Unable to reorder rules.");
         }
         finally
         {
@@ -421,13 +416,15 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         _applyResult = null;
         try
         {
+            // A rule the user has deleted must not run.
+            if (!await Messages.SendDeletesAsync()) return;
             _applyResult = await HttpClient.ApplyAsync(new ApplyTransactionRules(true));
             if (_applyResult is null) throw new InvalidOperationException();
-            Snackbar.Add("Rules applied to existing transactions.", Severity.Success);
+            Messages.Show("Rules applied to existing transactions.");
         }
         catch (Exception)
         {
-            _error = "Unable to apply rules to existing transactions.";
+            Messages.ShowError("Unable to apply rules to existing transactions.");
         }
         finally
         {
@@ -440,11 +437,11 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         if (IsBusy) return;
 
         _isPreviewing = true;
-        _error = null;
         _preview = null;
         var previewVersion = _previewVersion;
         try
         {
+            await Messages.SendDeletesAsync();
             var preview = await HttpClient.PreviewAsync(new TransactionRulePreviewFacts(
                 _previewContractor, _previewDescription, _previewAmount, _previewDirection, []));
             if (preview is null) throw new InvalidOperationException();
@@ -454,7 +451,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         catch (Exception)
         {
             if (previewVersion == _previewVersion)
-                _error = "Unable to preview the current rules.";
+                Messages.ShowError("Unable to preview the current rules.");
         }
         finally
         {

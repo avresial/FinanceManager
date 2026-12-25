@@ -2,11 +2,13 @@ using Bunit;
 using FinanceManager.Application.TransactionRules.Services;
 using FinanceManager.Components.Features.TransactionRules.Components;
 using FinanceManager.Components.Features.TransactionRules.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.TransactionRules;
 using FinanceManager.Domain.TransactionRules.Commands;
 using FinanceManager.Domain.TransactionRules.Conditions;
 using FinanceManager.Domain.TransactionRules.Dtos;
 using FinanceManager.Domain.TransactionRules.Models;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Services;
@@ -18,6 +20,9 @@ namespace FinanceManager.Tests.Unit.Components.Features.TransactionRules;
 [Trait("Category", "Unit")]
 public sealed class TransactionRulesPageTests
 {
+    private readonly ManualTimeProvider _clock = new();
+    private StatusMessages _messages = default!;
+
     [Fact]
     public async Task EmptyRules_HidesApplyAndPreviewSections()
     {
@@ -66,8 +71,6 @@ public sealed class TransactionRulesPageTests
 
         cut.Find(".rule-row").Click();
         cut.Find("button[aria-label='Delete Bills rule']").Click();
-        Assert.False(handler.Deleted);
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Confirm delete").Click();
 
         cut.WaitForAssertion(() =>
         {
@@ -75,6 +78,49 @@ public sealed class TransactionRulesPageTests
             Assert.DoesNotContain("Apply to existing cash transactions", cut.Markup);
             Assert.DoesNotContain("Test the full sequence", cut.Markup);
         });
+        Assert.False(handler.Deleted);
+
+        _clock.Advance(StatusMessagesSetup.UndoTime);
+        cut.WaitForAssertion(() => Assert.True(handler.Deleted));
+    }
+
+    [Fact]
+    public async Task UndoAfterDelete_BringsTheRuleBackToItsPlace()
+    {
+        var first = BillsRule();
+        var handler = new RulesHandler(first) { AdditionalRules = [BillsRule() with { Name = "Second rule", Order = 2 }] };
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionRulesPage>();
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".rule-row").Count));
+
+        cut.FindAll(".rule-row")[0].Click();
+        cut.Find("button[aria-label='Delete Bills rule']").Click();
+        cut.WaitForAssertion(() => Assert.Equal("Rule 01: Second rule", cut.Find(".rule-row").GetAttribute("aria-label")));
+        Assert.Equal("Bills rule deleted.", _messages.Current?.Text);
+        await cut.InvokeAsync(_messages.PressAsync);
+
+        cut.WaitForAssertion(() => Assert.Equal(["Rule 01: Bills rule", "Rule 02: Second rule"], cut.FindAll(".rule-row").Select(row => row.GetAttribute("aria-label"))));
+        _clock.Advance(StatusMessagesSetup.UndoTime);
+        Assert.False(handler.Deleted);
+    }
+
+    [Fact]
+    public async Task ApplyingTheRules_FirstSendsADelete_AndStopsWhenItFails()
+    {
+        var handler = new RulesHandler(BillsRule()) { FailDelete = true, AdditionalRules = [BillsRule() with { Name = "Second rule", Order = 2 }] };
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionRulesPage>();
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".rule-row").Count));
+        cut.FindAll(".rule-row")[0].Click();
+        cut.Find("button[aria-label='Delete Bills rule']").Click();
+
+        var confirm = cut.FindComponents<MudCheckBox<bool>>().Single();
+        await cut.InvokeAsync(() => confirm.Instance.ValueChanged.InvokeAsync(true));
+        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Apply to all cash transactions").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("Couldn't delete Bills rule. The server refused it.", _messages.Current?.Text));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".rule-row").Count));
+        Assert.Null(handler.LastApply);
     }
 
     [Fact]
@@ -530,8 +576,9 @@ public sealed class TransactionRulesPageTests
         var handler = new RulesHandler() { FailRuleLoad = true };
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Unable to load transaction automation rules.", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("The rules could not be loaded.", cut.Markup));
         Assert.DoesNotContain("No automation rules yet", cut.Markup);
+        Assert.Equal("Try again", _messages.Current?.ActionName);
     }
 
     [Theory]
@@ -579,12 +626,13 @@ public sealed class TransactionRulesPageTests
         new("PAYPRO", "Purchase", 25m, TransactionDirection.Expense, ["Income"]),
         new("PAYPRO", "Purchase", 25m, TransactionDirection.Expense, ["Income", "Salary"]), true);
 
-    private static BunitContext CreateContext(RulesHandler handler)
+    private BunitContext CreateContext(RulesHandler handler)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging();
         context.Services.AddMudServices();
+        _messages = context.AddStatusMessages(_clock);
         var httpClient = new HttpClient(handler)
         {
             BaseAddress = new Uri("http://localhost/")
@@ -629,6 +677,7 @@ public sealed class TransactionRulesPageTests
         public List<bool> EnabledRequests { get; } = [];
         public bool FailRuleLoad { get; init; }
         public bool FailReorder { get; init; }
+        public bool FailDelete { get; init; }
         public bool Deleted { get; private set; }
         public List<TransactionRuleDto> AdditionalRules { get; init; } = [];
         public IReadOnlyList<Guid>? LastReorder { get; private set; }
@@ -713,6 +762,7 @@ public sealed class TransactionRulesPageTests
 
             if (request.Method == HttpMethod.Delete)
             {
+                if (FailDelete) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
                 Deleted = true;
                 _rules.Clear();
             }
