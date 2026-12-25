@@ -105,7 +105,7 @@ public class InvestmentPriceProvider(
         var endDate = end.Date;
 
         var existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
-        if (NeedsFetch(existing, startDate, endDate))
+        if (IsPriceMissing(listing, existing, startDate, endDate))
         {
             await quoteIngestion.FetchAndStoreAsync(listing, startDate, endDate, ct);
             existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
@@ -220,7 +220,7 @@ public class InvestmentPriceProvider(
         // Coverage check before the fetch path, mirroring GetPricePerUnitSeriesAsync: an
         // already-covered listing skips the per-symbol lock and the provider chain entirely.
         var existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
-        if (!NeedsFetch(existing, startDate, endDate))
+        if (!IsPriceMissing(listing, existing, startDate, endDate))
             return existing.Count > 0;
 
         await quoteIngestion.FetchAndStoreAsync(listing, startDate, endDate, ct);
@@ -228,6 +228,9 @@ public class InvestmentPriceProvider(
         existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
         return existing.Count > 0;
     }
+
+    private static bool IsPriceMissing(AssetListing listing, IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end) =>
+        NeedsFetch(existing, start, end) || PriceGaps.SourcesToAsk(existing, listing.MarketDataSymbols).Count > 0;
 
     // FX gaps (weekends, holidays, dates past the exchange service's per-call resolution cap)
     // reuse the nearest known rate in the range: forward-fill first, then backfill the leading

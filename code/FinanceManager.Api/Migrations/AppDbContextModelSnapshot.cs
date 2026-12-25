@@ -426,6 +426,12 @@ namespace FinanceManager.Api.Migrations
                     b.Property<DateTimeOffset?>("LastValidatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("PricesAskedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("PricesAskedFrom")
+                        .HasColumnType("date");
+
                     b.Property<int>("Provider")
                         .HasColumnType("integer");
 

@@ -1,0 +1,18 @@
+@* The two buttons for all alerts: on the edges of the list, and on small screens in the top bar. *@
+<div class="fm-alert-tools @(IsInTopBar ? "fm-alert-tools--bar" : null)">
+    <button type="button" class="fm-alert-check" title="Check all alerts now" aria-label="Check now" disabled="@IsDisabled"
+            aria-busy="@(IsChecking ? "true" : null)" @onclick="OnCheck">
+        <MudIcon Icon="@Icons.Material.Filled.Refresh" /><span>Check now</span>
+    </button>
+    <button type="button" class="fm-alert-new" data-guard data-spot="alert-new" disabled="@IsDisabled" @onclick="OnNew">
+        <MudIcon Icon="@Icons.Material.Filled.Add" />New alert
+    </button>
+</div>
+
+@code {
+    [Parameter] public bool IsInTopBar { get; set; }
+    [Parameter] public bool IsDisabled { get; set; }
+    [Parameter] public bool IsChecking { get; set; }
+    [Parameter] public EventCallback OnCheck { get; set; }
+    [Parameter] public EventCallback OnNew { get; set; }
+}

@@ -866,7 +866,7 @@ public class InvestmentPriceProviderTests
     }
 
     /// <summary>Minimal in-memory <see cref="IPriceQuoteRepository"/> so fetch→store→read flows are exercised end-to-end.</summary>
-    private sealed class InMemoryPriceQuoteRepository : IPriceQuoteRepository
+    internal sealed class InMemoryPriceQuoteRepository : IPriceQuoteRepository
     {
         private readonly List<PriceQuote> _quotes = [];
         private long _nextId = 1;

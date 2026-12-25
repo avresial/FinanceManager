@@ -45,6 +45,7 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
             existing.IsPrimary = symbol.IsPrimary;
             existing.IsEnabled = symbol.IsEnabled;
             existing.UpdatedAt = DateTimeOffset.UtcNow;
+            ForgetAskedPricesOfAnotherSource(existing);
             await context.SaveChangesAsync(cancellationToken);
             return existing;
         }
@@ -80,6 +81,32 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
         return true;
     }
 
+    public async Task RecordPricesAsked(long id, DateOnly from, DateTimeOffset askedAt, CancellationToken cancellationToken = default)
+    {
+        var symbol = await context.MarketDataSymbols.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (symbol is null) return;
+
+        symbol.PricesAskedFrom = from;
+        symbol.PricesAskedAt = askedAt;
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
+    // What a source answered before says nothing about another provider, symbol or listing.
+    // Both are always written: a fetch can have stored a period after this row was read.
+    private void ForgetAskedPricesOfAnotherSource(MarketDataSymbol symbol)
+    {
+        var entry = context.Entry(symbol);
+        if (!entry.Property(x => x.Provider).IsModified
+            && !entry.Property(x => x.Symbol).IsModified
+            && !entry.Property(x => x.AssetListingId).IsModified)
+            return;
+
+        symbol.PricesAskedFrom = null;
+        symbol.PricesAskedAt = null;
+        entry.Property(x => x.PricesAskedFrom).IsModified = true;
+        entry.Property(x => x.PricesAskedAt).IsModified = true;
+    }
+
     public async Task<bool> Update(MarketDataSymbol symbol, CancellationToken cancellationToken = default)
     {
         var existing = await context.MarketDataSymbols.FirstOrDefaultAsync(x => x.Id == symbol.Id, cancellationToken);
@@ -94,6 +121,7 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
         existing.IsEnabled = symbol.IsEnabled;
         existing.LastValidatedAt = symbol.LastValidatedAt;
         existing.LastError = symbol.LastError;
+        ForgetAskedPricesOfAnotherSource(existing);
         existing.UpdatedAt = DateTimeOffset.UtcNow;
         await context.SaveChangesAsync(cancellationToken);
         return true;
@@ -151,6 +179,7 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
             target.LastSuccessfulPriceFetchAt = replacement.LastSuccessfulPriceFetchAt;
             target.LastError = replacement.LastError;
             target.UpdatedAt = now;
+            ForgetAskedPricesOfAnotherSource(target);
         }
 
         // The caller chose primary before its price check; another change may have moved it since.

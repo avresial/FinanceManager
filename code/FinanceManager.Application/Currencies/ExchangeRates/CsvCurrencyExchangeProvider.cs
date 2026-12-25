@@ -14,6 +14,9 @@ internal sealed class CsvCurrencyExchangeProvider(
     IConfiguration configuration,
     ILogger<CsvCurrencyExchangeProvider> logger) : ICurrencyExchangeRateProvider
 {
+    // Covers weekends and a Christmas closure that runs into a weekend.
+    private const int _maxCarryForwardDays = 5;
+
     private static readonly ConcurrentDictionary<string, List<(DateTime Date, decimal Close)>> _csvCache = new();
 
     public Task<CurrencyExchangeRateProviderResult> GetExchangeRateAsync(
@@ -45,7 +48,7 @@ internal sealed class CsvCurrencyExchangeProvider(
             var direct = await TryLoadCsvAsync(csvDirectory, fromCurrency.ShortName, toCurrency.ShortName, cancellationToken);
             if (direct is not null)
             {
-                var entry = direct.FirstOrDefault(x => x.Date.Date <= date.Date);
+                var entry = direct.FirstOrDefault(x => IsWithinCarryForwardWindow(x.Date));
                 if (entry != default)
                     return new(CurrencyExchangeRateProviderStatus.Success, entry.Close);
             }
@@ -53,12 +56,15 @@ internal sealed class CsvCurrencyExchangeProvider(
             var inverse = await TryLoadCsvAsync(csvDirectory, toCurrency.ShortName, fromCurrency.ShortName, cancellationToken);
             if (inverse is not null)
             {
-                var entry = inverse.FirstOrDefault(x => x.Date.Date <= date.Date);
+                var entry = inverse.FirstOrDefault(x => IsWithinCarryForwardWindow(x.Date));
                 if (entry != default && entry.Close != 0)
                     return new(CurrencyExchangeRateProviderStatus.Success, 1m / entry.Close);
             }
 
             return new(CurrencyExchangeRateProviderStatus.NotFound);
+
+            bool IsWithinCarryForwardWindow(DateTime rowDate) =>
+                (date.Date - rowDate.Date).Days is >= 0 and <= _maxCarryForwardDays;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

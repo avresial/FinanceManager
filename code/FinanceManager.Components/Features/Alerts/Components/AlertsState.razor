@@ -1,0 +1,15 @@
+@* What the page shows instead of the list: an icon, what is the matter, and one way on. *@
+<div class="fm-alerts-state" role="status">
+    <span aria-hidden="true"><MudIcon Icon="@Icon" /></span>
+    <h2>@Title</h2>
+    <p>@Text</p>
+    <button type="button" class="fm-alert-button fm-alert-button--primary" data-guard data-spot="alert-new" @onclick="OnAction">@ActionText</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Icon { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Text { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string ActionText { get; set; } = string.Empty;
+    [Parameter] public EventCallback OnAction { get; set; }
+}

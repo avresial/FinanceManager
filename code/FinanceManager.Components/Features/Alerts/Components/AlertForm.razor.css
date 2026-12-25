@@ -1,0 +1,128 @@
+/* Its two parts are the scrolling middle and the foot of the card. */
+form {
+    display: contents;
+}
+
+.fm-alert-body {
+    display: grid;
+    align-content: start;
+    gap: 14px;
+    padding-top: 2px;
+    padding-bottom: 6px;
+}
+
+label {
+    display: block;
+    min-width: 0;
+}
+
+label > span:first-child {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--dim);
+    font-size: 13px;
+}
+
+input,
+select {
+    width: 100%;
+    height: 46px;
+    padding: 0 12px;
+    border: 1px solid var(--field-line);
+    border-radius: 9px;
+    background: var(--field);
+    /* Smaller text makes iOS zoom into the field. */
+    font-size: 16px;
+}
+
+select {
+    padding-right: 34px;
+    appearance: none;
+    background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23999'%3E%3Cpath d='m7 10 5 5 5-5z'/%3E%3C/svg%3E") no-repeat right 8px center / 24px;
+}
+
+option {
+    background: var(--raised);
+    color: var(--strong);
+}
+
+input::placeholder {
+    color: var(--dim);
+    opacity: 1;
+}
+
+input:hover,
+select:hover {
+    border-color: var(--dim);
+}
+
+input:focus,
+select:focus-visible {
+    border-color: transparent;
+    border-radius: 9px;
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -1px;
+}
+
+[aria-invalid="true"] {
+    border-color: var(--mud-palette-error);
+}
+
+.fm-alert-limit {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 104px;
+    gap: 12px;
+}
+
+.fm-alert-limit > :only-child {
+    grid-column: 1 / -1;
+}
+
+label .fm-alert-error:not(:empty) {
+    display: block;
+    margin-top: 5px;
+}
+
+.fm-alert-hint {
+    color: var(--accent);
+}
+
+.fm-alert-error button {
+    min-height: 32px;
+    color: var(--accent);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.fm-alert-foot {
+    flex-wrap: wrap;
+}
+
+.fm-alert-foot > .fm-alert-error:not(:empty) {
+    flex: 0 0 100%;
+    padding-bottom: 4px;
+}
+
+.fm-alert-spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-alert-spinner {
+        animation: fm-alert-spin 800ms linear infinite;
+    }
+
+    @keyframes fm-alert-spin {
+        to { transform: rotate(360deg); }
+    }
+}
+
+/* The empty place for an error takes no room in the row of buttons. */
+.fm-alert-foot > p:empty {
+    margin-right: -8px;
+}
