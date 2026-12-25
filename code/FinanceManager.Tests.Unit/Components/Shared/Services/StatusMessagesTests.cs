@@ -115,7 +115,7 @@ public sealed class StatusMessagesTests : IDisposable
 
         Assert.False(_messages.IsDeleted("Rent"));
         Assert.Equal(StatusMessageKind.Problem, _messages.Current?.Kind);
-        Assert.Equal("Couldn't delete Rent. It is still used.", _messages.Current?.Text);
+        Assert.Equal("Rent was not deleted. It is still used.", _messages.Current?.Text);
         _clock.Advance(60_000);
         Assert.NotNull(_messages.Current);
 
@@ -126,8 +126,8 @@ public sealed class StatusMessagesTests : IDisposable
     }
 
     [Theory]
-    [InlineData(null, "Couldn't delete Rent. The server did not answer.")]
-    [InlineData(HttpStatusCode.InternalServerError, "Couldn't delete Rent. The server could not do it.")]
+    [InlineData(null, "Rent was not deleted. The server did not answer.")]
+    [InlineData(HttpStatusCode.InternalServerError, "Rent was not deleted. The server could not do it.")]
     [InlineData(HttpStatusCode.NotFound, null)]
     public void FailedRequest_IsTold_UnlessTheRecordIsGone(HttpStatusCode? status, string? expected)
     {
@@ -157,7 +157,7 @@ public sealed class StatusMessagesTests : IDisposable
         Assert.Equal("Food deleted.", _messages.Current?.Text);
 
         _clock.Advance(_undoTime);
-        Assert.Equal("Couldn't delete Rent. It is still used.", _messages.Current?.Text);
+        Assert.Equal("Rent was not deleted. It is still used.", _messages.Current?.Text);
         _messages.Close(_messages.Current!);
         Assert.Equal("The chart did not load.", _messages.Current?.Text);
     }
@@ -210,7 +210,7 @@ public sealed class StatusMessagesTests : IDisposable
         Assert.True(await _messages.SendDeletesAsync());
 
         Assert.Equal(["Rent", "Food"], _sent);
-        Assert.Equal("Couldn't delete Rent. No.", _messages.Current?.Text);
+        Assert.Equal("Rent was not deleted. No.", _messages.Current?.Text);
     }
 
     [Fact]

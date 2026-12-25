@@ -13,6 +13,7 @@ using FinanceManager.Components.Features.Transactions.Components;
 using FinanceManager.Components.Features.Transactions.Investments.Components;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Discovery;
@@ -21,6 +22,7 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Shared.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -213,16 +215,17 @@ public class AddTransactionDialogTests
     public async Task AcceptingThePromptWhileAnotherFormIsSaving_OffersItAgain()
     {
         await using var context = CreateContext();
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
-        var provider = context.Render<MudSnackbarProvider>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         var cut = RenderOnInvestment(context);
         await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell));
-        var first = Assert.Single(snackbar.ShownSnackbars);
+        var first = messages.Current;
+        Assert.NotNull(first);
         await cut.InvokeAsync(() => cut.FindComponent<InvestmentTransactionFormBody>().Instance.IsSavingChanged.InvokeAsync(true));
 
-        await provider.InvokeAsync(() => provider.FindAll("button").Single(button => button.TextContent.Trim() == "Record cash").Click());
+        await cut.InvokeAsync(messages.PressAsync);
 
-        Assert.NotSame(first, Assert.Single(snackbar.ShownSnackbars));
+        Assert.NotSame(first, messages.Current);
+        Assert.Equal("Record cash", messages.Current?.ActionName);
         AssertShown(cut, "investment");
         Assert.Empty(cut.FindComponents<AddCurrencyEntry>());
     }
@@ -384,18 +387,15 @@ public class AddTransactionDialogTests
     {
         var http = RecordingHttpHandler.ForEntryForms();
         await using var context = CreateContext(http);
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
-        var provider = context.Render<MudSnackbarProvider>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         var cut = RenderOnInvestment(context);
 
         await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell, quantity: 10m, unitPrice: 25m, fee: 5m));
 
-        var prompt = Assert.Single(snackbar.ShownSnackbars);
-        Assert.Equal("Sale added. Record the 245.00 USD proceeds as cash?", prompt.Message);
-        // The prompt is neutral and carries the class that scopes its one-line action style in app.css.
-        Assert.Equal(Severity.Normal, prompt.Severity);
-        provider.WaitForAssertion(() => Assert.Single(provider.FindAll(".fm-sale-proceeds-prompt")));
-        provider.WaitForAssertion(() => Assert.Single(provider.FindAll("button"), button => button.TextContent.Trim() == "Record cash"));
+        var prompt = messages.Current!;
+        Assert.Equal("Sale added. Record the 245.00 USD proceeds as cash?", prompt.Text);
+        // It waits for an answer; nothing is lost when it is overlooked for a while.
+        Assert.Equal(("Record cash", null), (prompt.ActionName, prompt.Duration));
         Assert.DoesNotContain(http.Requests, request => request.Method == HttpMethod.Post && request.PathAndQuery.Contains("/cash", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -403,71 +403,70 @@ public class AddTransactionDialogTests
     public async Task ASavedBuy_IsAnnouncedPlainly_WithoutAPrompt()
     {
         await using var context = CreateContext();
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         var cut = RenderOnInvestment(context);
 
         await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Buy));
 
-        Assert.Equal("Transaction added.", Assert.Single(snackbar.ShownSnackbars).Message);
+        Assert.Equal("Transaction added.", messages.Current?.Text);
     }
 
     [Fact]
     public async Task ASaleWithNoProceeds_IsAnnouncedPlainly_WithoutAPrompt()
     {
         await using var context = CreateContext();
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         var cut = RenderOnInvestment(context);
 
         await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell, quantity: 1m, unitPrice: 5m, fee: 5m));
 
-        Assert.Equal("Transaction added.", Assert.Single(snackbar.ShownSnackbars).Message);
+        Assert.Equal("Transaction added.", messages.Current?.Text);
     }
 
     [Fact]
     public async Task AnUnpricedInstrument_IsAnnouncedByTheForm_NotAgainByTheDialog()
     {
         await using var context = CreateContext();
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         var cut = RenderOnInvestment(context);
 
         await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Buy) with { AutomaticPricesAvailable = false });
 
-        Assert.Empty(snackbar.ShownSnackbars);
+        Assert.Null(messages.Current);
     }
 
     [Fact]
     public async Task ASecondSale_ReplacesThePreviousPrompt()
     {
         await using var context = CreateContext();
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         var cut = RenderOnInvestment(context);
 
         await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell, quantity: 1m, unitPrice: 100m));
         await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell, quantity: 3m, unitPrice: 100m));
 
-        Assert.Equal("Sale added. Record the 300.00 USD proceeds as cash?", Assert.Single(snackbar.ShownSnackbars).Message);
+        Assert.Equal("Sale added. Record the 300.00 USD proceeds as cash?", messages.Current?.Text);
     }
 
     [Fact]
     public async Task TheDialogLeaving_TakesItsPromptAway()
     {
         await using var context = CreateContext();
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         var cut = RenderOnInvestment(context);
         await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell));
-        Assert.Single(snackbar.ShownSnackbars);
+        Assert.NotNull(messages.Current);
 
         cut.Instance.Dispose();
 
-        Assert.Empty(snackbar.ShownSnackbars);
+        Assert.Null(messages.Current);
     }
 
     [Fact]
     public async Task AcceptingThePrompt_ReopensTheDialogOnCash_PrefilledWithTheProceeds()
     {
         await using var context = CreateContext();
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
-        var provider = context.Render<MudSnackbarProvider>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         var visible = true;
         var cut = context.Render<AddTransactionDialog>(p => p
             .Add(x => x.Visible, true)
@@ -478,9 +477,8 @@ public class AddTransactionDialogTests
         Assert.False(visible);
         cut.Render(p => p.Add(x => x.Visible, false));
 
-        Assert.Single(snackbar.ShownSnackbars);
-        provider.WaitForAssertion(() => Assert.Single(provider.FindAll("button"), button => button.TextContent.Trim() == "Record cash"));
-        await provider.InvokeAsync(() => provider.FindAll("button").Single(button => button.TextContent.Trim() == "Record cash").Click());
+        Assert.NotNull(messages.Current);
+        await cut.InvokeAsync(messages.PressAsync);
         Assert.True(visible);
         cut.Render(p => p.Add(x => x.Visible, true));
 
@@ -496,10 +494,10 @@ public class AddTransactionDialogTests
     public async Task OpeningTheDialogLater_StartsOnTheInitialKind_WithoutTheProceeds()
     {
         await using var context = CreateContext();
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         var cut = RenderOnInvestment(context);
         await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell));
-        Assert.Single(snackbar.ShownSnackbars);
+        Assert.NotNull(messages.Current);
         cut.Render(p => p.Add(x => x.Visible, false));
 
         cut.Render(p => p.Add(x => x.Visible, true));
@@ -557,7 +555,7 @@ public class AddTransactionDialogTests
         var handler = RecordingHttpHandler.ForEntryForms(
             holdings: [new DividendHoldingOption(42, "Vanguard FTSE All-World", "VWCE", "XLON", "USD")]);
         await using var context = CreateContext(handler);
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         var saved = 0;
         bool? visible = null;
         var cut = context.Render<AddTransactionDialog>(p => p
@@ -589,7 +587,7 @@ public class AddTransactionDialogTests
         Assert.Equal(125.50m, payload.Amount);
         Assert.Equal("USD", payload.Currency);
         Assert.Equal("Quarterly payout", payload.Notes);
-        Assert.Contains(snackbar.ShownSnackbars, s => s.Message == "Dividend recorded.");
+        Assert.Equal("Dividend recorded.", messages.Current?.Text);
         Assert.Equal(1, saved);
         Assert.False(visible);
     }
@@ -602,7 +600,7 @@ public class AddTransactionDialogTests
         var postCancelled = false;
         using var handler = new DelayedSaveHandler(postStarted, postResponse, () => postCancelled = true);
         await using var context = CreateContext(handler);
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         var saved = 0;
         bool? visible = null;
         var cut = context.Render<AddTransactionDialog>(p => p
@@ -632,7 +630,7 @@ public class AddTransactionDialogTests
             Assert.False(visible);
         });
         Assert.False(postCancelled);
-        Assert.Contains(snackbar.ShownSnackbars, s => s.Message == "Dividend recorded.");
+        Assert.Equal("Dividend recorded.", messages.Current?.Text);
     }
 
     [Fact]
@@ -691,6 +689,7 @@ public class AddTransactionDialogTests
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
+        context.AddStatusMessages();
         var http = handler is null
             ? RecordingHttpHandler.ForEntryForms().CreateClient()
             : new HttpClient(handler, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") };

@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
@@ -34,10 +35,9 @@ public partial class AdminServiceKeys : ComponentBase
 
     [Inject] public AdminServiceKeysHttpClient ApiClient { get; set; } = default!;
     [Inject] public AdminMaintenanceKeyHttpClient MaintenanceKeyClient { get; set; } = default!;
-    [Inject] public ISnackbar Snackbar { get; set; } = default!;
+    [Inject] public StatusMessages Messages { get; set; } = default!;
 
     private bool _isLoading = true;
-    private readonly List<string> _errors = [];
     private readonly List<ServiceModel> _services = [];
     private readonly HashSet<string> _savingServices = [];
     private readonly Dictionary<string, bool> _showApiKey = [];
@@ -54,7 +54,6 @@ public partial class AdminServiceKeys : ComponentBase
     private async Task LoadAsync()
     {
         _isLoading = true;
-        _errors.Clear();
         try
         {
             var response = await ApiClient.GetConfigurationAsync();
@@ -72,7 +71,11 @@ public partial class AdminServiceKeys : ComponentBase
         }
         catch (Exception ex)
         {
-            _errors.Add($"Failed to load configuration: {ex.Message}");
+            Messages.ShowError($"Failed to load configuration: {ex.Message}", async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
         }
         finally
         {
@@ -111,11 +114,11 @@ public partial class AdminServiceKeys : ComponentBase
             service.HasApiKey = service.HasApiKey || !string.IsNullOrWhiteSpace(service.NewApiKey);
             service.NewApiKey = string.Empty;
             service.CaptureSnapshot();
-            Snackbar.Add($"{service.DisplayName} saved.", Severity.Success);
+            Messages.Show($"{service.DisplayName} saved.");
         }
         catch (Exception)
         {
-            _errors.Add($"Unable to save {service.DisplayName}. Please try again.");
+            Messages.ShowError($"Unable to save {service.DisplayName}. Please try again.");
         }
         finally
         {
@@ -136,17 +139,17 @@ public partial class AdminServiceKeys : ComponentBase
             var generated = await MaintenanceKeyClient.GenerateAsync();
             if (generated is null)
             {
-                _errors.Add("Failed to generate the maintenance key: empty response.");
+                Messages.ShowError("Failed to generate the maintenance key: empty response.");
                 return;
             }
 
             _generatedMaintenanceKey = generated.Key;
             _maintenanceKeyStatus = new MaintenanceKeyStatusResponse(true, generated.CreatedAt);
-            Snackbar.Add("Maintenance key generated. Copy it now — it will not be shown again.", Severity.Success);
+            Messages.Show("Maintenance key generated. Copy it now — it will not be shown again.");
         }
         catch (Exception ex)
         {
-            _errors.Add($"Failed to generate the maintenance key: {ex.Message}");
+            Messages.ShowError($"Failed to generate the maintenance key: {ex.Message}");
         }
         finally
         {
@@ -162,12 +165,11 @@ public partial class AdminServiceKeys : ComponentBase
             var revoked = await MaintenanceKeyClient.RevokeAsync();
             _generatedMaintenanceKey = null;
             _maintenanceKeyStatus = new MaintenanceKeyStatusResponse(false, null);
-            Snackbar.Add(revoked ? "Maintenance key revoked." : "There was no maintenance key to revoke.",
-                revoked ? Severity.Success : Severity.Info);
+            Messages.Show(revoked ? "Maintenance key revoked." : "There was no maintenance key to revoke.");
         }
         catch (Exception ex)
         {
-            _errors.Add($"Failed to revoke the maintenance key: {ex.Message}");
+            Messages.ShowError($"Failed to revoke the maintenance key: {ex.Message}");
         }
         finally
         {

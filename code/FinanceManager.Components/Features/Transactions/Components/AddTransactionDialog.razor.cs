@@ -1,5 +1,7 @@
 using FinanceManager.Components.Features.Transactions.Cash.Models;
 using FinanceManager.Components.Features.Transactions.Investments.Services;
+using FinanceManager.Components.Shared.Models;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Identity.Services;
@@ -19,9 +21,9 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
     private CashEntryPrefill? _cashPrefill;
     private bool _openWithPrefill;
     private int _formVersion;
-    private Snackbar? _proceedsPrompt;
+    private StatusMessage? _proceedsPrompt;
 
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
 
     [Inject] public required ISettingsService SettingsService { get; set; }
 
@@ -90,7 +92,7 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
             OfferProceeds(proceeds);
         // The form already said an unpriced instrument was added.
         else if (trade.AutomaticPricesAvailable)
-            Snackbar.Add("Transaction added.", Severity.Success);
+            Messages.Show("Transaction added.");
 
         return Task.CompletedTask;
     }
@@ -98,19 +100,8 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
     private void OfferProceeds(CashEntryPrefill proceeds)
     {
         RemoveProceedsPrompt();
-        _proceedsPrompt = Snackbar.Add($"Sale added. Record the {proceeds.Amount:N2} {proceeds.CurrencyCode} proceeds as cash?", Severity.Normal, config =>
-        {
-            // Appended: the property already holds MudBlazor's severity classes. Scopes the one-line action style in app.css.
-            config.SnackbarTypeClass += " fm-sale-proceeds-prompt";
-            config.Icon = Icons.Material.Filled.CheckCircle;
-            config.IconColor = Color.Success;
-            config.Action = "Record cash";
-            config.ActionVariant = Variant.Text;
-            config.ActionColor = Color.Inherit;
-            config.ShowCloseIcon = true;
-            config.RequireInteraction = true;
-            config.OnClick = _ => InvokeAsync(() => RecordProceedsAsync(proceeds));
-        });
+        _proceedsPrompt = Messages.Show($"Sale added. Record the {proceeds.Amount:N2} {proceeds.CurrencyCode} proceeds as cash?", "Record cash",
+            () => InvokeAsync(() => RecordProceedsAsync(proceeds)));
     }
 
     private async Task RecordProceedsAsync(CashEntryPrefill proceeds)
@@ -136,12 +127,12 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
         await VisibleChanged.InvokeAsync(true);
     }
 
-    // The prompt outlives the page in the snackbar provider; its action would reach a dialog that is gone.
+    // The prompt outlives the dialog in the status bar; its action would reach a dialog that is gone.
     public void Dispose() => RemoveProceedsPrompt();
 
     private void RemoveProceedsPrompt()
     {
-        if (_proceedsPrompt is not null) Snackbar.Remove(_proceedsPrompt);
+        if (_proceedsPrompt is not null) Messages.Close(_proceedsPrompt);
         _proceedsPrompt = null;
     }
 }

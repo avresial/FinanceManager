@@ -3,6 +3,7 @@ using FinanceManager.Components.Features.Assets.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Identity.HttpClients;
 using FinanceManager.Components.Features.Identity.Services;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
@@ -22,9 +23,6 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
     private const string _sectionClass = "settings-section";
     private const string _requiredDeleteConfirmation = "delete my account";
 
-    private readonly List<string> _errors = [];
-    private readonly List<string> _warnings = [];
-    private readonly List<string> _info = [];
 
     private UserSession? _loggedUser;
     private Domain.Identity.Entities.User? _userData;
@@ -63,7 +61,7 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
     [Inject] public required GiftCodeHttpClient GiftCodeHttpClient { get; set; }
     [Inject] public required NavigationManager NavigationManager { get; set; }
     [Inject] public required IScrollSpyFactory ScrollSpyFactory { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required ILogger<UserSettingsPage> Logger { get; set; }
 
     protected override async Task OnInitializedAsync()
@@ -93,7 +91,7 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _errors.Insert(0, ex.Message);
+            Messages.ShowError(ex.Message);
         }
 
         _selectedCurrencyId = _currencies.Any(x => x.Id == _userData.PreferredCurrencyId)
@@ -109,7 +107,7 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _errors.Insert(0, ex.Message);
+            Messages.ShowError(ex.Message);
         }
         _isLoadingPage = false;
     }
@@ -156,39 +154,37 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
     {
         if (_loggedUser is null || _isSavingPreferences) return;
 
-        _errors.Clear();
         _isSavingPreferences = true;
         var submittedCurrencyId = _selectedCurrencyId;
         var submittedBenchmark = _selectedBenchmark;
+        var isSaved = true;
         try
         {
             if (submittedCurrencyId != _initialCurrencyId)
-                await UpdatePreferredCurrency(submittedCurrencyId);
+                isSaved = await UpdatePreferredCurrency(submittedCurrencyId);
             if (submittedBenchmark?.ListingId != _initialBenchmark?.ListingId)
-                await UpdatePreferredBenchmark(submittedBenchmark);
+                isSaved &= await UpdatePreferredBenchmark(submittedBenchmark);
         }
         finally
         {
             _isSavingPreferences = false;
         }
 
-        if (_errors.Count == 0)
-            Snackbar.Add("Preferences saved.", Severity.Success);
+        if (isSaved)
+            Messages.Show("Preferences saved.");
     }
 
     private async Task SavePasswordAsync()
     {
         if (_loggedUser is null || _isSavingPassword || !CanChangePassword) return;
 
-        _errors.Clear();
-        _warnings.Clear();
         _isSavingPassword = true;
         try
         {
             var changed = await UserService.UpdatePassword(_loggedUser.UserId, _newPassword!, _currentPassword);
             if (!changed)
             {
-                _errors.Insert(0, "Failed to change password. Check that your current password is correct.");
+                Messages.ShowError("Failed to change password. Check that your current password is correct.");
                 return;
             }
 
@@ -196,7 +192,7 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
             _newPassword = null;
             _confirmPassword = null;
             _passwordFormVersion++;
-            Snackbar.Add("Password changed.", Severity.Success);
+            Messages.Show("Password changed.");
         }
         finally
         {
@@ -238,9 +234,6 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
     {
         if (_loggedUser is null || _userData is null || _isRedeemingGiftCode || string.IsNullOrWhiteSpace(_giftCode)) return;
 
-        _errors.Clear();
-        _warnings.Clear();
-        _info.Clear();
         _isRedeemingGiftCode = true;
         try
         {
@@ -249,11 +242,11 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
             {
                 if ((int)response.StatusCode == 429)
                 {
-                    _errors.Insert(0, "Too many redemption attempts. Please wait a few minutes before trying again.");
+                    Messages.ShowError("Too many redemption attempts. Please wait a few minutes before trying again.");
                     return;
                 }
                 var error = await ReadRedemptionErrorAsync(response.Content);
-                _errors.Insert(0, string.IsNullOrWhiteSpace(error)
+                Messages.ShowError(string.IsNullOrWhiteSpace(error)
                     ? "This gift code could not be redeemed. Check the code and try again."
                     : error);
                 return;
@@ -263,18 +256,18 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
             var refreshedUser = await UserService.GetUser(_loggedUser.UserId);
             if (refreshedUser is null)
             {
-                _errors.Insert(0, "Gift code redeemed, but your account could not be refreshed. Reload the page to see your new plan.");
+                Messages.ShowError("Gift code redeemed, but your account could not be refreshed. Reload the page to see your new plan.");
                 return;
             }
 
             _userData = refreshedUser;
             UserService.NotifyUserChanged(refreshedUser);
             _recordCapacity = await UserService.GetRecordCapacity(_loggedUser.UserId);
-            _info.Insert(0, $"Gift code redeemed. Your lifetime {refreshedUser.PricingLevel} plan is now active.");
+            Messages.Show($"Gift code redeemed. Your lifetime {refreshedUser.PricingLevel} plan is now active.");
         }
         catch (Exception ex)
         {
-            _errors.Insert(0, "Could not confirm redemption. Refresh the page to check your tier before trying again.");
+            Messages.ShowError("Could not confirm redemption. Refresh the page to check your tier before trying again.");
             // Code values are deliberately excluded from logs.
             Logger.LogError(ex, "Failed to redeem gift code for user {UserId}", _loggedUser.UserId);
         }
@@ -313,15 +306,15 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
         return body;
     }
 
-    private async Task UpdatePreferredCurrency(int submittedCurrencyId)
+    private async Task<bool> UpdatePreferredCurrency(int submittedCurrencyId)
     {
-        if (_loggedUser is null) return;
+        if (_loggedUser is null) return false;
 
         var result = await UserService.UpdatePreferredCurrency(_loggedUser.UserId, submittedCurrencyId);
         if (!result)
         {
-            _errors.Insert(0, "Failed to change preferred currency.");
-            return;
+            Messages.ShowError("Failed to change preferred currency.");
+            return false;
         }
 
         _initialCurrencyId = submittedCurrencyId;
@@ -329,26 +322,25 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
         if (selectedCurrency is not null)
         {
             UserSettingsService.SetCurrency(selectedCurrency);
-            _info.Insert(0, $"Preferred currency changed to {selectedCurrency.ShortName}.");
         }
+
+        return true;
     }
 
-    private async Task UpdatePreferredBenchmark(InstrumentSearchResultDto? submittedBenchmark)
+    private async Task<bool> UpdatePreferredBenchmark(InstrumentSearchResultDto? submittedBenchmark)
     {
-        if (_loggedUser is null) return;
+        if (_loggedUser is null) return false;
 
         var result = await UserService.UpdatePreferredBenchmark(_loggedUser.UserId, submittedBenchmark?.ListingId);
         if (!result)
         {
-            _errors.Insert(0, "Failed to change investment benchmark.");
-            return;
+            Messages.ShowError("Failed to change investment benchmark.");
+            return false;
         }
 
         _initialBenchmark = submittedBenchmark;
         UserSettingsService.SetBenchmark(submittedBenchmark);
-        _info.Insert(0, submittedBenchmark is null
-            ? "Investment benchmark changed to Polish inflation."
-            : $"Investment benchmark changed to {submittedBenchmark.Ticker}.");
+        return true;
     }
 
     private void OnBenchmarkChanged(InstrumentSearchResultDto? benchmark)
@@ -373,21 +365,21 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
         _isDeletingAccount = true;
         try
         {
+            // Whatever still waits for its Undo goes with the account.
+            await Messages.SendDeletesAsync(TimeSpan.FromSeconds(5));
             var result = await UserService.Delete(_loggedUser.UserId);
             if (!result)
             {
-                _errors.Insert(0, "Failed to remove user.");
+                Messages.ShowError("Failed to remove user.");
                 return;
             }
 
-            _errors.Clear();
             await LoginService.Logout();
             NavigationManager.NavigateTo("/");
         }
         catch (AdministratorProtectedException ex)
         {
-            _errors.Clear();
-            _errors.Insert(0, ex.Message);
+            Messages.ShowError(ex.Message);
         }
         finally
         {

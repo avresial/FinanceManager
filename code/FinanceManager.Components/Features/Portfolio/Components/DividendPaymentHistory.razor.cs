@@ -1,9 +1,10 @@
 using FinanceManager.Components.Features.Currencies.HttpClients;
+using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Portfolio.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
-using FinanceManager.Components.Shared.Components.Dialogs;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -18,8 +19,7 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
     [Parameter] public string DefaultCurrency { get; set; } = string.Empty;
     [Inject] public required DividendPaymentHttpClient DividendPaymentHttpClient { get; set; }
     [Inject] public required CurrencyHttpClient CurrencyHttpClient { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
-    [Inject] public required IDialogService DialogService { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     // Publishes that holdings or dividends changed, so the navigation menu re-evaluates its cached "Assets" link.
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
     private const int _historyPageSize = 20;
@@ -34,15 +34,22 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
     private bool _hasMore;
     private string? _error;
     private bool _editVisible;
-    private bool _confirmingDelete;
+    private bool _isDisposed;
     private DividendPaymentDto? _editingPayment;
     private bool _savingEdit;
     private MudButton? _recordButton;
     // One-shot focus move, applied after the render that makes the target available.
     private bool _focusRecordButton;
-    private bool Busy => _isLoading || _isHistoryLoading || _savingEdit || _confirmingDelete;
+    private bool Busy => _isLoading || _isHistoryLoading || _savingEdit;
 
-    protected override Task OnInitializedAsync() => ReloadHistoryAsync();
+    // The same payments are on the Transactions page, so one deleted there is gone here too.
+    private List<DividendPaymentDto> Payments => [.. _payments.Where(payment => !Messages.IsDeleted(KeyOf(payment)))];
+
+    protected override Task OnInitializedAsync()
+    {
+        Messages.Changed += Refresh;
+        return ReloadHistoryAsync();
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -131,11 +138,12 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
     {
         get
         {
-            if (_isLoading || _payments.Count == 0) return "Cash received from your holdings";
+            var payments = Payments;
+            if (_isLoading || payments.Count == 0) return "Cash received from your holdings";
             if (_hasMore) return "Latest payments";
-            var totals = _payments.GroupBy(x => x.Currency, StringComparer.OrdinalIgnoreCase).OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+            var totals = payments.GroupBy(x => x.Currency, StringComparer.OrdinalIgnoreCase).OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(x => MoneyFormatter.Format(x.Sum(p => p.Amount), x.Key));
-            return $"{(_payments.Count == 1 ? "1 payment" : $"{_payments.Count} payments")} · total {string.Join(" · ", totals)}";
+            return $"{(payments.Count == 1 ? "1 payment" : $"{payments.Count} payments")} · total {string.Join(" · ", totals)}";
         }
     }
 
@@ -159,29 +167,30 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
         await ReloadHistoryAsync();
     }
 
-    private async Task ConfirmDeleteAsync(DividendPaymentDto payment)
+    private void Delete(DividendPaymentDto payment)
     {
         if (Busy) return;
-        var ct = _lifetime.Token;
-        _confirmingDelete = true;
-        try
+        Messages.Delete(KeyOf(payment), $"{payment.Ticker} dividend", async () =>
         {
-            var parameters = new DialogParameters<ConfirmDeleteDialog> { { x => x.Title, "Delete dividend" }, { x => x.Message, $"Delete {payment.Ticker} dividend received on {DateFormatter.Format(payment.PaymentDate)}?" } };
-            var dialog = await DialogService.ShowAsync<ConfirmDeleteDialog>("Delete dividend", parameters);
-            var result = await dialog.Result;
-            if (ct.IsCancellationRequested || result is null || result.Canceled) return;
-            await DividendPaymentHttpClient.DeleteAsync(payment.Id, ct);
-            if (ct.IsCancellationRequested) return;
-            Snackbar.Add("Dividend removed.", Severity.Success);
+            await DividendPaymentHttpClient.DeleteAsync(payment.Id);
+            return null;
+        }, async () =>
+        {
             await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
+            if (_isDisposed) return;
             await ReloadHistoryAsync();
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (HttpRequestException ex) { if (!ct.IsCancellationRequested) Snackbar.Add(ex.Message, Severity.Error); }
-        finally { if (!ct.IsCancellationRequested) _confirmingDelete = false; }
+            StateHasChanged();
+        });
     }
+
+    private static string KeyOf(DividendPaymentDto payment) => TransactionHistoryItem.KeyOf(TransactionKind.Dividend, payment.Id);
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
     public void Dispose()
     {
+        _isDisposed = true;
+        Messages.Changed -= Refresh;
         _historyGate.Claim();
         _lifetime.Cancel();
         _lifetime.Dispose();

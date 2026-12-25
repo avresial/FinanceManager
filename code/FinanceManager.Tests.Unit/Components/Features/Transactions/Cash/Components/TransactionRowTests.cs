@@ -6,9 +6,11 @@ using FinanceManager.Components.Features.Transactions.Cash.Components.Transactio
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -77,7 +79,8 @@ public class TransactionRowTests
     public async Task Row_OffersEditAndDelete_AndDeletesThroughTheOwnerRoute()
     {
         var handler = new RecordingHttpHandler();
-        await using var context = CreateContext(handler);
+        var clock = new ManualTimeProvider();
+        await using var context = CreateContext(handler, clock);
         var cut = context.Render<TransactionRow>(p => p
             .Add(x => x.Entry, new CashEntry(7, new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), -20m) { Description = "Groceries" })
             .Add(x => x.Currency, "PLN")
@@ -87,8 +90,10 @@ public class TransactionRowTests
 
         Assert.Contains(cut.FindAll("button"), button => button.TextContent.Trim() == "Edit");
         cut.FindAll("button").Single(button => button.TextContent.Trim() == "Delete").Click();
-        // The confirm button is labelled like the row action that opened it; it renders after the row.
-        cut.FindAll("button").Last(button => button.TextContent.Trim() == "Delete").Click();
+
+        Assert.Equal("Groceries deleted.", context.Services.GetRequiredService<StatusMessages>().Current?.Text);
+        Assert.Empty(handler.Requests);
+        clock.Advance(StatusMessagesSetup.UndoTime);
 
         cut.WaitForAssertion(() => Assert.Equal(1, published));
         var request = Assert.Single(handler.Requests);
@@ -233,11 +238,12 @@ public class TransactionRowTests
             .Add(x => x.InitiallyExpanded, initiallyExpanded));
     }
 
-    private static BunitContext CreateContext(RecordingHttpHandler? handler = null)
+    private static BunitContext CreateContext(RecordingHttpHandler? handler = null, ManualTimeProvider? clock = null)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
+        context.AddStatusMessages(clock);
         context.Services.AddSingleton(new TransactionDataSynchronizationService());
         context.Services.AddSingleton(NullLogger<TransactionRow>.Instance);
         context.Services.AddSingleton(new CashTransactionsHttpClient((handler ?? new RecordingHttpHandler()).CreateClient()));

@@ -118,7 +118,7 @@ public sealed class TransactionRulesPageTests
         await cut.InvokeAsync(() => confirm.Instance.ValueChanged.InvokeAsync(true));
         cut.FindAll("button").Single(button => button.TextContent.Trim() == "Apply to all cash transactions").Click();
 
-        cut.WaitForAssertion(() => Assert.Equal("Couldn't delete Bills rule. The server refused it.", _messages.Current?.Text));
+        cut.WaitForAssertion(() => Assert.Equal("Bills rule was not deleted. The server refused it.", _messages.Current?.Text));
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".rule-row").Count));
         Assert.Null(handler.LastApply);
     }

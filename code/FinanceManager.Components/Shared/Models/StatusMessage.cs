@@ -11,7 +11,7 @@ public sealed class StatusMessage(StatusMessageKind kind, string text, string? a
     /// <summary>How long it stays when nobody points at it; null means until it is answered, closed or replaced.</summary>
     public TimeSpan? Duration { get; } = kind switch
     {
-        StatusMessageKind.Done => TimeSpan.FromSeconds(5),
+        StatusMessageKind.Done when action is null => TimeSpan.FromSeconds(5),
         StatusMessageKind.Undo => TimeSpan.FromSeconds(7),
         StatusMessageKind.Problem when action is null => TimeSpan.FromSeconds(7),
         _ => null

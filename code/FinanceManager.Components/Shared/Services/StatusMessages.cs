@@ -42,6 +42,10 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
         ? new(StatusMessageKind.Done, text)
         : new(StatusMessageKind.Undo, text, "Undo", undo) { EndsWithPage = true });
 
+    /// <summary>Tells that something worked and offers what comes next. It stays until it is answered, closed or replaced.</summary>
+    public StatusMessage Show(string text, string actionName, Func<Task> action) =>
+        Tell(new(StatusMessageKind.Done, text, actionName, action) { EndsWithPage = true });
+
     /// <summary>
     /// Tells that something failed. With <paramref name="tryAgain"/> it stays until it is answered. It never takes away an Undo:
     /// it waits until that is over.
@@ -64,13 +68,14 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
     /// <param name="name">How the messages call the record; it starts a sentence.</param>
     /// <param name="send">Sends the delete. Returns null when it worked, else a sentence that says why not. It may also throw.</param>
     /// <param name="deleted">Runs once the server has deleted it. The page may be gone by then.</param>
-    public void Delete(object key, string name, Func<Task<string?>> send, Func<Task>? deleted = null)
+    /// <param name="verb">What the messages call it when it is not a delete, such as "revoke". It has to end in "e".</param>
+    public void Delete(object key, string name, Func<Task<string?>> send, Func<Task>? deleted = null, string verb = "delete")
     {
         if (!_deleted.Add(key)) return;
         Release();
-        var delete = new HeldDelete(key, name, send, deleted);
+        var delete = new HeldDelete(key, name, verb, send, deleted);
         _held = delete;
-        SetTold(new(StatusMessageKind.Undo, $"{name} deleted.", "Undo", () =>
+        SetTold(new(StatusMessageKind.Undo, $"{name} {verb}d.", "Undo", () =>
         {
             _deleted.Remove(key);
             Show($"{name} is back.");
@@ -247,7 +252,7 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
         }
 
         _deleted.Remove(delete.Key);
-        _failedDelete = TellProblem(new(StatusMessageKind.Problem, $"Couldn't delete {delete.Name}. {problem}", "Try again", () =>
+        _failedDelete = TellProblem(new(StatusMessageKind.Problem, $"{delete.Name} was not {delete.Verb}d. {problem}", "Try again", () =>
         {
             if (_deleted.Add(delete.Key)) Send(delete);
             return Task.CompletedTask;

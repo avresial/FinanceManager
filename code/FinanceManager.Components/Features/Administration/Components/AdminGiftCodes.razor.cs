@@ -1,22 +1,23 @@
 using FinanceManager.Components.Features.Identity.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.GiftCodes;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using MudBlazor;
+using System.Net;
 
 namespace FinanceManager.Components.Features.Administration.Components;
 
-public partial class AdminGiftCodes : ComponentBase
+public partial class AdminGiftCodes : ComponentBase, IDisposable
 {
     private const int _pageSize = 50;
-    private readonly List<string> _errors = [];
     private List<GiftCodeDto> _giftCodes = [];
     private PricingLevel _pricingLevel = PricingLevel.Basic;
     private string? _note;
     private GeneratedGiftCode? _generated;
-    private string? _successMessage;
+    private bool _hasLoadError;
     private bool _isLoading;
     private bool _isBusy;
     private bool _hasNextPage;
@@ -24,17 +25,25 @@ public partial class AdminGiftCodes : ComponentBase
 
     [Inject] public required GiftCodeHttpClient GiftCodeHttpClient { get; set; }
     [Inject] public required IJSRuntime JSRuntime { get; set; }
-    [Inject] public required IDialogService DialogService { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required ILogger<AdminGiftCodes> Logger { get; set; }
 
-    protected override Task OnInitializedAsync() => LoadPageAsync();
+    protected override Task OnInitializedAsync()
+    {
+        Messages.Changed += OnMessagesChanged;
+        return LoadPageAsync();
+    }
+
+    public void Dispose() => Messages.Changed -= OnMessagesChanged;
+
+    private void OnMessagesChanged() => _ = InvokeAsync(StateHasChanged);
 
     private async Task LoadPageAsync()
     {
         if (_isBusy || _isLoading) return;
         _isBusy = true;
         _isLoading = true;
-        _errors.Clear();
+        _hasLoadError = false;
         try
         {
             _giftCodes = await GiftCodeHttpClient.GetAdminGiftCodes(_page * _pageSize, _pageSize) ?? [];
@@ -43,7 +52,8 @@ public partial class AdminGiftCodes : ComponentBase
         catch (Exception ex)
         {
             Logger.LogError(ex, "Failed to load gift code audit page {Page}", _page + 1);
-            _errors.Add("Gift code history could not be loaded. Please try again.");
+            _hasLoadError = true;
+            Messages.ShowError("Gift code history could not be loaded.", RefreshAsync);
         }
         finally
         {
@@ -55,20 +65,18 @@ public partial class AdminGiftCodes : ComponentBase
     private async Task GenerateAsync()
     {
         if (_isBusy || _pricingLevel is not (PricingLevel.Basic or PricingLevel.Premium)) return;
-        _errors.Clear();
-        _successMessage = null;
         _generated = null;
         _isBusy = true;
         try
         {
             _generated = await GiftCodeHttpClient.Generate(new GenerateGiftCode(_pricingLevel, _note?.Trim()));
             _note = null;
-            _successMessage = $"Generated a lifetime {_pricingLevel} gift code.";
+            Messages.Show($"Generated a lifetime {_pricingLevel} gift code.");
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Failed to generate a {PricingLevel} gift code", _pricingLevel);
-            _errors.Add("Gift code could not be generated. Please try again.");
+            Messages.ShowError("Gift code could not be generated. Please try again.");
             _isBusy = false;
             return;
         }
@@ -80,7 +88,7 @@ public partial class AdminGiftCodes : ComponentBase
         catch (Exception ex)
         {
             Logger.LogError(ex, "Gift code was generated, but the audit list could not be refreshed");
-            _errors.Add("The code was generated, but gift code history could not be refreshed.");
+            Messages.ShowError("The code was generated, but gift code history could not be refreshed.");
         }
         finally
         {
@@ -100,71 +108,37 @@ public partial class AdminGiftCodes : ComponentBase
         try
         {
             await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", _generated.Code);
-            _successMessage = "Gift code copied.";
+            Messages.Show("Gift code copied.");
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not copy a generated gift code to the clipboard");
-            _errors.Add("Clipboard access failed. Select and copy the code manually.");
+            Messages.ShowError("Clipboard access failed. Select and copy the code manually.");
         }
     }
 
-    private async Task RevokeAsync(GiftCodeDto giftCode)
+    private void Revoke(GiftCodeDto giftCode)
     {
-        if (_isBusy || giftCode.State != GiftCodeState.Active) return;
-        var confirmed = await DialogService.ShowMessageBoxAsync("Revoke gift code",
-            $"Revoke gift code #{giftCode.Id} ending in {giftCode.CodeSuffix}? Its lifetime {giftCode.PricingLevel} upgrade will no longer be redeemable.",
-            yesText: "Revoke", cancelText: "Cancel");
-        if (confirmed != true) return;
-        if (_isBusy || giftCode.State != GiftCodeState.Active) return;
-
-        _errors.Clear();
-        _successMessage = null;
-        _isBusy = true;
-        try
+        if (_isBusy || StateOf(giftCode) != GiftCodeState.Active) return;
+        Messages.Delete(KeyOf(giftCode), $"Gift code ending in {giftCode.CodeSuffix}", async () =>
         {
             using var response = await GiftCodeHttpClient.Revoke(giftCode.Id);
-            if (response.IsSuccessStatusCode)
-            {
-                _successMessage = $"Gift code ending in {giftCode.CodeSuffix} was revoked.";
-                try
-                {
-                    await LoadPageWhileBusyAsync();
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError(ex, "Gift code {GiftCodeId} was revoked, but the audit list could not be refreshed", giftCode.Id);
-                    _errors.Add("The code was revoked, but gift code history could not be refreshed.");
-                }
-            }
-            else if ((int)response.StatusCode == 409)
-            {
-                _errors.Add("This gift code is no longer active and cannot be revoked.");
-                try
-                {
-                    await LoadPageWhileBusyAsync();
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError(ex, "Could not refresh history after gift code {GiftCodeId} could not be revoked", giftCode.Id);
-                    _errors.Add("Gift code history could not be refreshed.");
-                }
-            }
-            else
-            {
-                Logger.LogWarning("Gift code revocation failed with status {StatusCode} for gift code {GiftCodeId}", response.StatusCode, giftCode.Id);
-                _errors.Add("Gift code could not be revoked. Please refresh and try again.");
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to revoke gift code {GiftCodeId}", giftCode.Id);
-            _errors.Add("Gift code could not be revoked. Please try again.");
-        }
-        finally
-        {
-            _isBusy = false;
-        }
+            if (response.IsSuccessStatusCode) return null;
+            Logger.LogWarning("Gift code revocation failed with status {StatusCode} for gift code {GiftCodeId}", response.StatusCode, giftCode.Id);
+            return response.StatusCode == HttpStatusCode.Conflict ? "It is no longer active." : "The server could not do it.";
+        }, RefreshAsync, verb: "revoke");
+    }
+
+    // A code the user has just revoked is shown so before the server knows, because Undo is still possible.
+    private GiftCodeState StateOf(GiftCodeDto giftCode) =>
+        giftCode.State == GiftCodeState.Active && Messages.IsDeleted(KeyOf(giftCode)) ? GiftCodeState.Revoked : giftCode.State;
+
+    private static object KeyOf(GiftCodeDto giftCode) => ("gift-code", giftCode.Id);
+
+    private async Task RefreshAsync()
+    {
+        await LoadPageAsync();
+        StateHasChanged();
     }
 
     private async Task PreviousPageAsync()
