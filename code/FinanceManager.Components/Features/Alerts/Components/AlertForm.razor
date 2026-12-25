@@ -97,7 +97,7 @@
         @if (NeedsCurrency)
         {
             @* This alert opens as a form, so there is no other place for it. *@
-            <button type="button" class="fm-alert-button fm-alert-button--danger" data-guard data-spot="delete" @onclick="OnDelete">Delete</button>
+            <button type="button" class="fm-alert-button fm-alert-button--danger" data-guard data-spot="delete" aria-busy="@(IsSaving ? "true" : null)" @onclick="OnDelete">Delete</button>
         }
         <button type="button" class="fm-alert-button fm-alert-button--quiet" data-guard @onclick="OnCancel">Cancel</button>
         <button type="submit" class="fm-alert-button fm-alert-button--primary" data-guard aria-busy="@(IsSaving ? "true" : null)">

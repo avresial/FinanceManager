@@ -1,7 +1,7 @@
 <FinancialAlertsCardView Height="@Height"
                          IsLoading="_isLoading"
                          HasError="_hasError"
-                         ConfiguredCount="_configuredCount - (_triggered.Count - Listed.Count)"
+                         ConfiguredCount="Math.Max(Listed.Count, _configuredCount - (_triggered.Count - Listed.Count))"
                          Triggered="Listed"
                          SelectedAlert="_selectedAlert"
                          IsLoadingDetail="_isLoadingDetail"

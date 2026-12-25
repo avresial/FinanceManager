@@ -160,7 +160,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     private async Task LoadAgainAsync()
     {
         await RefreshAsync();
-        AfterRender("focusIfKeyboard", _newSpot);
+        if (_openKey is null) AfterRender("focusIfKeyboard", _newSpot);
     }
 
     private async Task<RefreshResult> RefreshAsync()
@@ -308,7 +308,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
         _openKey = key;
         if (key is null)
         {
-            AfterRender("placed", false, true, null, _focusAfterClosing ?? SpotOf(previous!));
+            AfterRender("placed", false, true, null, _focusAfterClosing ?? (Find(previous!) is null ? _newSpot : SpotOf(previous!)));
             _focusAfterClosing = null;
             return;
         }
@@ -493,8 +493,13 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
             if (Find(alert.Id.ToString()) is FinancialAlertDto now && now.IsEnabled != isEnabled)
                 Messages.ShowError($"{alert.Title} is still {(now.IsEnabled ? "on" : "off")}.");
         }
-        else if (refresh == RefreshResult.Failed)
-            _checkProblem = Messages.ShowError($"The server did not confirm this, so {alert.Title} may be on or off.", CheckAsync);
+        else
+        {
+            var problem = $"The server did not confirm this, so {alert.Title} may be on or off.";
+            // On another page nobody can check the alerts.
+            if (_isDisposed) Messages.ShowError(problem);
+            else _checkProblem = Messages.ShowError(problem, CheckAsync);
+        }
     }
 
     private async Task DeleteAsync()

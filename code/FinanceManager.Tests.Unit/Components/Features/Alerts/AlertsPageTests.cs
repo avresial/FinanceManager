@@ -304,6 +304,21 @@ public sealed class AlertsPageTests
     }
 
     [Fact]
+    public async Task LeavingWhileSwitching_StillTellsThatItIsUnclear()
+    {
+        var handler = new AlertsHandler { DelayChange = true, ChangeStatus = HttpStatusCode.InternalServerError };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        Switch(Loaded(context)).Click();
+
+        await LeaveAsync(context);
+        handler.CompleteChange();
+
+        SpinWait.SpinUntil(() => _messages.Current is not null, TimeSpan.FromSeconds(5));
+        Assert.Contains("Fresh alert may be on or off", Message);
+        Assert.Null(_messages.Current?.ActionName);
+    }
+
+    [Fact]
     public async Task LeavingWhileLoading_StaysAway_WhenTheOpenAlertIsGone()
     {
         var handler = new AlertsHandler { DelayEvaluation = true };
