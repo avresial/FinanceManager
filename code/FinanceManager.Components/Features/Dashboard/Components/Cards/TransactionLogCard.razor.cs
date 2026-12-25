@@ -26,6 +26,7 @@ public partial class TransactionLogCard : IDisposable
     private int? _userId;
     private IReadOnlyList<TransactionHistoryItem> _entries = [];
     private List<TransactionDayGroup> _dayGroups = [];
+    private bool _hasOlderEntries;
     private TransactionRowEnrichment _enrichment = default!;
     private readonly RefreshVersionGate _refreshGate = new();
 
@@ -39,9 +40,24 @@ public partial class TransactionLogCard : IDisposable
     [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required DashboardCardsSnapshotStore SnapshotStore { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
 
-    protected override void OnInitialized() =>
+    protected override void OnInitialized()
+    {
         _enrichment = new(BondDetailsHttpClient, InvestmentValuationHttpClient, SettingsService, Logger);
+        Messages.Changed += OnMessagesChanged;
+    }
+
+    // An entry deleted on the transactions page is hidden here as well while it can still be undone.
+    private void OnMessagesChanged() => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        GroupEntries();
+        StateHasChanged();
+    });
+
+    private void GroupEntries() => _dayGroups = TransactionDayGroup.Build(
+        [.. _entries.Where(entry => !Messages.IsDeleted(entry.Key))], lastDayMayContinue: _hasOlderEntries);
 
     protected override async Task OnInitializedAsync()
     {
@@ -91,7 +107,8 @@ public partial class TransactionLogCard : IDisposable
 
         var page = TransactionLogHttpClient.ToHistoryPage(data);
         _entries = page.Items;
-        _dayGroups = TransactionDayGroup.Build(_entries, lastDayMayContinue: page.NextCursor is not null);
+        _hasOlderEntries = page.NextCursor is not null;
+        GroupEntries();
         _isLoading = false;
         _hasError = false;
         _enrichment.Reset();
@@ -116,6 +133,7 @@ public partial class TransactionLogCard : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        Messages.Changed -= OnMessagesChanged;
         _enrichment.Dispose();
     }
 }

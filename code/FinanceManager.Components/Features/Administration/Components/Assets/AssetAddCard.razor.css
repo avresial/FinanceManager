@@ -1,0 +1,128 @@
+/* Colours come from the parent's --asset-* variables; the fallbacks keep the card readable on its own. */
+
+.asset-add {
+    min-width: 0;
+}
+
+.asset-add-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    padding-right: 36px;
+}
+
+.asset-add-body {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+}
+
+.asset-add-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.asset-add-grow {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.asset-add-muted {
+    color: var(--asset-muted, #6b6b6b);
+    overflow-wrap: anywhere;
+}
+
+.asset-add-warn {
+    color: var(--asset-accent, #b45309);
+    overflow-wrap: anywhere;
+}
+
+.asset-add-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    min-height: 44px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--asset-line, rgba(128, 128, 128, 0.3));
+}
+
+.asset-add-line-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.asset-add-line-text strong,
+.asset-add-line-text small {
+    overflow-wrap: anywhere;
+}
+
+.asset-add-listing {
+    padding-top: 4px;
+}
+
+.asset-add-listing-fields {
+    margin: 4px 0 12px;
+    padding: 4px 0 4px 12px;
+    border-left: 2px solid var(--asset-accent, #b45309);
+}
+
+.asset-add-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.asset-add-section {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 16px;
+}
+
+.asset-add-undo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+    color: var(--asset-muted, #6b6b6b);
+}
+
+.asset-add button { min-height: 42px; }
+.asset-add button:disabled { opacity: .5; }
+.asset-add .asset-add-danger { margin-bottom: 0; color: var(--asset-danger); }
+.asset-add-footer-start { margin-top: 8px; }
+
+/* Create and everything it answers stay in view when the card is taller than the window. */
+.asset-add-foot {
+    position: sticky;
+    bottom: -16px;
+    margin-top: 12px;
+    padding-block: 10px;
+    border-top: 1px solid var(--asset-line);
+    background: var(--asset-panel);
+}
+
+.asset-add-footer { display: flex; justify-content: flex-end; align-items: center; gap: 16px; }
+
+@media (max-width: 1279.98px) {
+    .asset-add-head { padding-right: 0; }
+}
+
+.asset-add-review-row { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.asset-add-review-row label { display: flex; flex: 1; align-items: center; min-width: 0; gap: 8px; }
+.asset-add-review-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.asset-add-review-row input { flex: none; width: 18px; height: 18px; accent-color: var(--mud-palette-primary); }
+.asset-add-edit { min-height: 44px; color: var(--asset-accent); padding-inline: 5px; }
+.asset-add h2:focus { outline: none; }

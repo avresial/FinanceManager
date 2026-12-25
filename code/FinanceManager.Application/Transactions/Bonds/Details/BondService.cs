@@ -53,9 +53,8 @@ public class BondService(IBondDetailsRepository bondDetailsRepository) : IBondSe
         {
             if (await FindAsync(bondDetailsId, version, cancellationToken) is null) return false;
 
-            // No foreign key protects the transactions: they would lose the name and the value of the bond.
             if (await bondDetailsRepository.HasTransactionsAsync(bondDetailsId, cancellationToken))
-                throw new BondChangeRefusedException("This bond has transactions, so it can't be deleted.");
+                throw new BondChangeRefusedException(BondChangeRefusedException.HasTransactions);
 
             return await bondDetailsRepository.DeleteAsync(bondDetailsId, cancellationToken);
         }, cancellationToken);

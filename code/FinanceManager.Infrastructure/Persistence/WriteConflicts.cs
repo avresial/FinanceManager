@@ -22,4 +22,10 @@ internal static class WriteConflicts
 
         return false;
     }
+
+    /// <summary>Whether a save was refused because a unique key it needs is already used.</summary>
+    public static bool IsDuplicateKey(this Exception exception) => exception is DbUpdateException
+    {
+        InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } or SqlException { Number: 2601 or 2627 }
+    };
 }

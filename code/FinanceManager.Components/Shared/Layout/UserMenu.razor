@@ -5,7 +5,7 @@
         @* MudMenu's own button is the only control. A button in ActivatorContent would sit inside a second focusable one, and a
            button outside the menu would lose its arrow keys. What it looks like is drawn over it below. *@
         <MudMenu @ref="_menu" Label="Account" AriaLabel="@($"Account menu {Description}".Trim())" Open="_isOpen" OpenChanged="OnOpenChangedAsync"
-                 FullWidth="true" AnchorOrigin="Origin.TopLeft" TransformOrigin="Origin.BottomLeft" LockScroll="false" data-testid="nav-user-menu"
+                 FullWidth="true" AnchorOrigin="Origin.TopLeft" TransformOrigin="Origin.BottomLeft" LockScroll="false" PopoverClass="fm-user-popover" data-testid="nav-user-menu"
                  Class="@(NavDestinations.Settings.Matches(Navigation.ToBaseRelativePath(Navigation.Uri)) ? "fm-user-menu--active" : null)">
             @if (Area == NavArea.Admin)
             {

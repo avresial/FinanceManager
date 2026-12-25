@@ -1,0 +1,9 @@
+@if (Issues.Message(Field) is string message)
+{
+    <small id="@Issues.Id(Field)" class="asset-field-error">@message</small>
+}
+
+@code {
+    [Parameter, EditorRequired] public AssetFieldIssues Issues { get; set; } = AssetFieldIssues.None;
+    [Parameter, EditorRequired] public string Field { get; set; } = null!;
+}

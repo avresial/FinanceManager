@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Transactions.Bonds;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
@@ -17,7 +18,7 @@ public partial class BondRedemptionReview : ComponentBase, IDisposable
 
     [Inject] public required BondTransactionsHttpClient Client { get; set; }
     [Inject] public required ILogger<BondRedemptionReview> Logger { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Parameter, EditorRequired] public EventCallback OnSaved { get; set; }
 
     private async Task ToggleAsync()
@@ -77,7 +78,7 @@ public partial class BondRedemptionReview : ComponentBase, IDisposable
         }
 
         _open = false;
-        Snackbar.Add($"Updated the final sale of {sale.Name}.", Severity.Success);
+        Messages.Show($"Updated the final sale of {sale.Name}.");
         await OnSaved.InvokeAsync();
     }
 

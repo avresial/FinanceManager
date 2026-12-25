@@ -15,5 +15,7 @@ public abstract record TransactionHistoryItem
     public abstract DateTime Date { get; }
 
     /// <summary>Unique across account kinds, whose entry IDs can collide.</summary>
-    public string Key => $"{Kind}-{EntryId}";
+    public string Key => KeyOf(Kind, EntryId);
+
+    public static string KeyOf(TransactionKind kind, long entryId) => $"{kind}-{entryId}";
 }

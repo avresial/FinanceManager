@@ -18,6 +18,7 @@ public class MainLayoutTests
     private const string _toggle = "[aria-label='Toggle navigation menu']";
     private const string _more = "[data-testid='nav-more']";
     private readonly Mock<ILocalStorageService> _storage = new();
+    private readonly Mock<ILoginService> _login = new();
     private Func<Breakpoint, Task> _resize = _ => Task.CompletedTask;
 
     [Fact]
@@ -154,6 +155,24 @@ public class MainLayoutTests
         Assert.Single(cut.FindAll(".fm-main #page"));
     }
 
+    [Fact]
+    public async Task SigningOut_FirstSendsTheDeleteThatCanStillBeUndone()
+    {
+        await using var context = CreateContext(Breakpoint.Lg);
+        var steps = new List<string>();
+        _login.Setup(x => x.Logout()).Callback(() => steps.Add("signed out")).Returns(Task.CompletedTask);
+        context.Services.GetRequiredService<StatusMessages>().Delete("rent", "Rent", () =>
+        {
+            steps.Add("deleted");
+            return Task.FromResult<string?>(null);
+        });
+        var cut = context.Render<MainLayout>();
+
+        await cut.InvokeAsync(() => cut.FindComponent<UserMenu>().Instance.OnLogOut.InvokeAsync());
+
+        Assert.Equal(["deleted", "signed out"], steps);
+    }
+
     private static MudDrawer Drawer(IRenderedComponent<MainLayout> cut) => cut.FindComponent<MudDrawer>().Instance;
 
     private static bool IsOpen(IRenderedComponent<MainLayout> cut) => Drawer(cut).GetState(x => x.Open);
@@ -165,7 +184,8 @@ public class MainLayoutTests
         var authorization = context.AddAuthorization().SetAuthorized("guest");
         if (isAdmin) authorization.SetRoles("Admin");
         context.Services.AddMudServices();
-        context.Services.AddSingleton(Mock.Of<ILoginService>());
+        context.Services.AddSingleton(_login.Object);
+        context.Services.AddScoped<StatusMessages>();
         context.Services.AddSingleton(Mock.Of<IUserService>());
         context.Services.AddSingleton(Mock.Of<ISettingsService>());
         context.Services.AddSingleton(_storage.Object);

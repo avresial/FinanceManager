@@ -12,7 +12,7 @@
 
 **FinanceManager** is an open-source personal finance tracker built with Blazor WebAssembly and ASP.NET Core. It brings cash, loans, stocks, ETFs and bonds together in one place, with dashboards, portfolio analytics, cash flow forecasting, AI-generated insights and live market data.
 
-> **[Live App](https://financemanager.mikikarkowski.dev/login)** — use **Check out demo** to explore a pre-filled guest account without signing up.
+> **[Live App](https://financemanager.mikikarkowski.dev/login)** — use **Try the demo** to explore a pre-filled guest account without signing up.
 
 ---
 

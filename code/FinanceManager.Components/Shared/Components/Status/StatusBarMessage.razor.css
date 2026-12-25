@@ -1,0 +1,160 @@
+.fm-status-message {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: 100%;
+    min-height: 36px;
+    padding: 0 16px 0 12px;
+    border-radius: 18px;
+    background: var(--mud-palette-surface);
+    box-shadow: 0 0 0 1px var(--mud-palette-lines-default), 0 4px 12px rgba(0, 0, 0, .2);
+    color: var(--mud-palette-text-primary);
+    font-size: .875rem;
+    line-height: 1.25rem;
+}
+
+.fm-status-message:has(button) {
+    padding-right: 4px;
+}
+
+.fm-status-message ::deep .fm-status-icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+    color: var(--mud-palette-success);
+}
+
+.fm-status-message--problem ::deep .fm-status-icon {
+    color: var(--mud-palette-error);
+}
+
+.fm-status-text {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 0;
+    overflow-wrap: anywhere;
+}
+
+.fm-status-message button {
+    position: relative;
+    flex: none;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 14px;
+    color: var(--fm-primary-text);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.fm-status-message .fm-status-close {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    color: var(--mud-palette-text-secondary);
+}
+
+.fm-status-close ::deep .mud-icon-root {
+    font-size: 18px;
+}
+
+/* As tall as a finger, while the bar stays slim. */
+.fm-status-message button::before {
+    position: absolute;
+    inset: -8px 0;
+    content: "";
+}
+
+.fm-status-message button:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.fm-status-message button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+/* Without motion a tick stands in for the ring. */
+.fm-status-ring {
+    display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-status-message {
+        animation: fm-status-appear .22s var(--fm-ease);
+    }
+
+    .fm-status-ring {
+        display: block;
+        flex: none;
+        width: 18px;
+        height: 18px;
+        transform: rotate(-90deg);
+    }
+
+    .fm-status-ring ~ ::deep .fm-status-icon {
+        display: none;
+    }
+
+    .fm-status-ring circle {
+        fill: none;
+        stroke: var(--mud-palette-lines-default);
+        stroke-width: 2.5;
+    }
+
+    .fm-status-ring .fm-status-ring-left {
+        stroke: var(--mud-palette-primary);
+        stroke-dasharray: 47.1;
+        animation: fm-status-run-out linear forwards;
+    }
+
+    .fm-status-message:focus-within .fm-status-ring-left {
+        animation-play-state: paused;
+    }
+}
+
+/* After a tap a finger still counts as pointing, while the time goes on. */
+@media (hover: hover) {
+    .fm-status-message:hover .fm-status-ring-left {
+        animation-play-state: paused;
+    }
+}
+
+@media (max-width: 959.98px) {
+    .fm-status-message {
+        width: 100%;
+        min-height: 48px;
+        border-radius: 24px;
+    }
+
+    /* Two lines, so it stays off the content. A tap shows the rest. */
+    .fm-status-message:not(:hover, :focus-within) .fm-status-text {
+        display: -webkit-box;
+        overflow: hidden;
+        padding: 0;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+
+    .fm-status-message button {
+        min-width: 32px;
+        height: 32px;
+        border-radius: 16px;
+    }
+}
+
+@keyframes fm-status-appear {
+    from {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+}
+
+@keyframes fm-status-run-out {
+    to {
+        stroke-dashoffset: 47.1;
+    }
+}
