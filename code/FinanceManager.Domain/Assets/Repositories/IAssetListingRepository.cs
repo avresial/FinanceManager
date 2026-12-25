@@ -29,5 +29,6 @@ public interface IAssetListingRepository
     Task<bool> Update(AssetListing listing, CancellationToken cancellationToken = default);
 
     /// <summary>Delete the listing with the given id. Returns <c>false</c> when no such listing exists.</summary>
+    /// <exception cref="Exceptions.AssetChangeRefusedException">The delete collided with another change.</exception>
     Task<bool> Delete(long id, CancellationToken cancellationToken = default);
 }

@@ -1,115 +1,273 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
-using FinanceManager.Components.Shared.Components.Dialogs;
 using FinanceManager.Domain.Assets.Dtos;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 using MudBlazor;
 
 namespace FinanceManager.Components.Features.Administration.Components;
 
-public partial class AdminAssets : ComponentBase
+public sealed partial class AdminAssets : IAsyncDisposable
 {
+    private const int _pageSize = 20;
+    private List<AssetDto>? _catalog;
+    private IncompleteAssetPage? _queue;
+    private AssetDto? _asset;
+    private IncompleteAssetItem? _entry;
+    private long? _assetId;
+    private long _selection;
+    private string? _catalogError;
+    private string? _queueError;
+    private string _search = "";
+    private int _page = 1;
+    private int _queueRequest;
+    private bool _needsAttention;
+    private bool _queueLoading;
+    private bool _adding;
+    private bool _loadingAsset;
+    private bool _dirty;
+    private bool _panelBusy;
+    private bool _isPlacing;
+    private bool _isAttaching;
+    private bool _isDisposed;
+    private ElementReference _root;
+    private IJSObjectReference? _script;
+
+    [Inject] private AssetHttpClient Client { get; set; } = null!;
+    [Inject] private IDialogService Dialogs { get; set; } = null!;
+    [Inject] private ISnackbar Notices { get; set; } = null!;
+    [Inject] private IJSRuntime JS { get; set; } = null!;
     [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
 
-    private bool _isLoading = true;
-    private string? _loadError;
-    private int _elementsPerPage = 20;
-    private int _pagesCount;
-    private string _searchText = string.Empty;
+    private string? Error => _catalogError ?? (_needsAttention ? _queueError : null);
+    private bool PanelOpen => _adding || _assetId.HasValue;
+    private string AttentionLabel => _queue is { } queue ? $"Needs attention · {queue.TotalCount}" : "Needs attention";
+    private IReadOnlyList<AssetDto> FilteredAssets => _catalog?.Where(asset =>
+        asset.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)
+        || asset.Isin?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) == true).ToArray() ?? [];
+    private IEnumerable<AssetDto> VisibleAssets => FilteredAssets.Skip((_page - 1) * _pageSize).Take(_pageSize);
+    private int PageCount => (int)Math.Ceiling((_needsAttention ? _queue?.TotalCount ?? 0 : FilteredAssets.Count) / (double)_pageSize);
 
-    private readonly List<string> _errors = [];
-    private IReadOnlyList<AssetDto> _allElements = [];
-    private IReadOnlyList<AssetDto> _filteredElements = [];
-    private IEnumerable<AssetDto> _pagedElements = [];
-
-    public MudTable<AssetDto>? Table { get; set; }
-    public int SelectedPage { get; set; } = 1;
-
-    [Inject] public required AssetHttpClient AssetHttpClient { get; set; }
-    [Inject] public required IDialogService DialogService { get; set; }
-
-    protected override Task OnInitializedAsync() => ReloadAssetsAsync();
-
-    private async Task ReloadAssetsAsync()
+    protected override Task OnInitializedAsync()
     {
-        _isLoading = true;
-        _loadError = null;
+        _needsAttention = Tab is "incomplete";
+        return ReloadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _isAttaching = true;
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/FinanceManager.Components/Features/Administration/Components/AdminAssets.razor.js");
+            if (_isDisposed) return;
+            _script = await module.InvokeAsync<IJSObjectReference>("attach", _root);
+            _isAttaching = false;
+            // The page was left while the script attached itself.
+            if (_isDisposed) await DetachAsync();
+        }
+        if (_isPlacing && !_isAttaching && _script is not null)
+        {
+            _isPlacing = false;
+            await _script.InvokeVoidAsync("placed", PanelOpen);
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        _catalogError = null;
         try
         {
-            _allElements = await AssetHttpClient.GetAssets();
-            ApplyFilter();
+            _catalog = (await Client.GetAssets()).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id).ToList();
         }
         catch (Exception)
         {
-            _loadError = "Unable to load assets. Refresh the page to try again.";
+            _catalogError = "Couldn’t load assets.";
+        }
+        await RefreshQueueAsync();
+    }
+
+    private async Task RefreshQueueAsync()
+    {
+        var request = ++_queueRequest;
+        _queueLoading = true;
+        try
+        {
+            var queue = await Client.GetIncomplete(_needsAttention ? _page : 1, _needsAttention ? _search : null);
+            if (request != _queueRequest)
+                return;
+
+            var lastPage = Math.Max(1, (queue.TotalCount + _pageSize - 1) / _pageSize);
+            if (_needsAttention && _page > lastPage)
+            {
+                _page = lastPage;
+                await RefreshQueueAsync();
+                return;
+            }
+            _queue = queue;
+            _queueError = null;
+        }
+        catch (Exception)
+        {
+            if (request == _queueRequest)
+                _queueError = "Couldn’t load the assets that need attention.";
         }
         finally
         {
-            _isLoading = false;
+            if (request == _queueRequest)
+                _queueLoading = false;
         }
     }
 
-    private void PageChanged(int i)
+    private async Task SearchAsync(string? value)
     {
-        SelectedPage = i;
-        _pagedElements = PageItems(i);
+        _search = value ?? "";
+        _page = 1;
+        if (_needsAttention)
+            await RefreshQueueAsync();
     }
 
-    private void OnSearchChanged(string value)
+    private Task SwitchAsync(bool needsAttention)
     {
-        _searchText = value ?? string.Empty;
-        SelectedPage = 1;
-        ApplyFilter();
+        _needsAttention = needsAttention;
+        return needsAttention ? SearchAsync(_search) : RefreshAfterSwitchAsync();
     }
 
-    private async Task DeleteAsset(AssetDto asset)
+    private Task RefreshAfterSwitchAsync()
     {
-        var parameters = new DialogParameters<ConfirmDeleteDialog>
-        {
-            { x => x.Title, "Delete asset" },
-            { x => x.Message, $"Delete \"{asset.Name}\" and all its listings? This cannot be undone." }
-        };
-        var dialog = await DialogService.ShowAsync<ConfirmDeleteDialog>("Delete asset", parameters);
-        var result = await dialog.Result;
-        if (result is null || result.Canceled) return;
+        _page = 1;
+        return RefreshQueueAsync();
+    }
 
-        if (!await AssetHttpClient.DeleteAsset(asset.Id))
-        {
-            _errors.Add($"Failed to delete asset {asset.Name}");
+    private async Task PageAsync(int page)
+    {
+        _page = page;
+        if (_needsAttention)
+            await RefreshQueueAsync();
+    }
+
+    private async Task<bool> CanLeaveAsync() =>
+        !_panelBusy && (!_dirty || await Dialogs.ShowMessageBoxAsync("Discard changes?", "Your edits will be lost.",
+            yesText: "Discard", cancelText: "Keep editing") == true);
+
+    private async Task AddAsync()
+    {
+        if (_adding || !await CanLeaveAsync())
             return;
-        }
 
-        _allElements = _allElements.Where(item => item.Id != asset.Id).ToList();
-        ApplyFilter();
+        _selection++;
+        _loadingAsset = false;
+        _assetId = null;
+        _asset = null;
+        _entry = null;
+        _dirty = false;
+        _adding = true;
+        _isPlacing = true;
     }
 
-    private IEnumerable<AssetDto> PageItems(int page) =>
-        _filteredElements.Skip((page - 1) * _elementsPerPage).Take(_elementsPerPage).ToList();
+    private Task OpenExistingAsync(long id) => OpenAsync(id);
 
-    private void ApplyFilter()
+    private async Task OpenAsync(long id, IncompleteAssetItem? entry = null)
     {
-        var query = _searchText.Trim();
-        _filteredElements = string.IsNullOrWhiteSpace(query)
-            ? _allElements
-            : _allElements
-                .Where(item =>
-                    item.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                    (item.Isin?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
-                .ToList();
-
-        _pagesCount = _filteredElements.Count == 0
-            ? 0
-            : (int)Math.Ceiling((double)_filteredElements.Count / _elementsPerPage);
-
-        if (_pagesCount == 0)
-        {
-            SelectedPage = 1;
-            _pagedElements = [];
+        if (_assetId == id && _entry?.ListingId == entry?.ListingId && (_entry is null) == (entry is null))
             return;
-        }
+        if (!await CanLeaveAsync())
+            return;
 
-        if (SelectedPage > _pagesCount)
-            SelectedPage = _pagesCount;
-
-        _pagedElements = PageItems(SelectedPage);
+        _selection++;
+        _adding = false;
+        _dirty = false;
+        _asset = null;
+        _assetId = id;
+        _entry = entry;
+        _isPlacing = true;
+        await LoadSelectedAsync();
     }
+
+    private async Task LoadSelectedAsync()
+    {
+        if (_assetId is not long id)
+            return;
+        var selection = _selection;
+        _loadingAsset = true;
+        var result = await Client.GetAsset(id);
+        if (_selection == selection)
+        {
+            _asset = result;
+            _loadingAsset = false;
+        }
+    }
+
+    private async Task CreatedAsync(AssetDto asset)
+    {
+        _assetId = asset.Id;
+        _adding = false;
+        _dirty = false;
+        await ApplyAssetAsync(asset);
+        Notices.Add("Asset saved.", Severity.Success);
+    }
+
+    private async Task ApplyAssetAsync(AssetDto asset)
+    {
+        if (_assetId == asset.Id)
+            _asset = asset;
+        await ReloadAsync();
+        if (_catalog is not null && !_needsAttention)
+            _page = Math.Min(_page, Math.Max(PageCount, 1));
+    }
+
+    private Task SetDirty(bool dirty)
+    {
+        _dirty = dirty;
+        return Task.CompletedTask;
+    }
+
+    private void SetPanelBusy(bool busy) => _panelBusy = busy;
+
+    private async Task CloseAsync()
+    {
+        if (!PanelOpen || !await CanLeaveAsync())
+            return;
+
+        ResetPanel();
+    }
+
+    private void ResetPanel()
+    {
+        _selection++;
+        _adding = _dirty = false;
+        _isPlacing = true;
+        _assetId = null;
+        _asset = null;
+        _entry = null;
+    }
+
+    private async Task DeletedAsync()
+    {
+        ResetPanel();
+        await ReloadAsync();
+        _page = Math.Min(_page, Math.Max(PageCount, 1));
+        Notices.Add("Asset deleted.", Severity.Success);
+    }
+
+    private Task HandleKey(KeyboardEventArgs args) => args.Key == "Escape" ? CloseAsync() : Task.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        _isDisposed = true;
+        await DetachAsync();
+    }
+
+    private async Task DetachAsync()
+    {
+        if (_script is not IJSObjectReference script) return;
+        _script = null;
+        await script.InvokeVoidAsync("detach");
+        await script.DisposeAsync();
+    }
+
+    private static string ListingLabel(IncompleteAssetItem entry) => entry.ListingId is null
+        ? "No listing"
+        : string.Join(" · ", new[] { entry.Ticker, entry.ExchangeMic, entry.TradingCurrency }.Where(x => !string.IsNullOrWhiteSpace(x)));
 }

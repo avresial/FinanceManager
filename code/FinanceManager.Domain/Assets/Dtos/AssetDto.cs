@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Assets.Entities;
+using System.ComponentModel.DataAnnotations;
 
 namespace FinanceManager.Domain.Assets.Dtos;
 
@@ -12,15 +13,22 @@ namespace FinanceManager.Domain.Assets.Dtos;
 public class AssetDto
 {
     public long Id { get; set; }
+    [StringLength(256)]
     public string Name { get; set; } = string.Empty;
     public AssetType Type { get; set; }
+    [StringLength(12)]
     public string? Isin { get; set; }
+    [StringLength(16)]
     public string? ShareClassFigi { get; set; }
+    [StringLength(16)]
     public string? CompositeFigi { get; set; }
+    [StringLength(128)]
     public string? Issuer { get; set; }
+    [StringLength(64)]
     public string? Domicile { get; set; }
     public string? BaseCurrency { get; set; }
     public DistributionPolicy? DistributionPolicy { get; set; }
+    [StringLength(128)]
     public string? BenchmarkIndex { get; set; }
     public ReplicationMethod? ReplicationMethod { get; set; }
     public decimal? TotalExpenseRatio { get; set; }
