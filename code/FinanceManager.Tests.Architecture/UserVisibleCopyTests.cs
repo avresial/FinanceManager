@@ -18,11 +18,16 @@ public partial class UserVisibleCopyTests
         ["Features/Identity/Components/ForgotPasswordComponent.razor"] = ["Enter the email for your account"],
         ["Features/Identity/Components/RegisterPage.razor"] = ["Create account"],
         ["Features/Identity/Components/RegisterComponent.razor"] = ["Create account", "Creating account", "Account created.", "I have an account"],
+        ["Features/Identity/Components/DeleteAccountDialog.razor"] =
+        [
+            "Delete account",
+            "delete my account",
+            "Permanently delete this account and all associated financial data.",
+        ],
         ["Features/Identity/Components/UserSettingsPage.razor"] =
         [
             "<section aria-labelledby=\"account-heading\">",
             "<h2 id=\"account-heading\">Account</h2>",
-            "Permanently delete this account and all associated financial data.",
             "Delete account",
         ],
         ["Features/Identity/Components/LoginComponent.razor"] = ["Create account"],

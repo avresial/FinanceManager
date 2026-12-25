@@ -2,6 +2,7 @@ using FinanceManager.Application.Identity.Users;
 using FinanceManager.Components.Features.Assets.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Identity.HttpClients;
+using FinanceManager.Components.Features.Identity.Models;
 using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
@@ -24,9 +25,6 @@ namespace FinanceManager.Components.Features.Identity.Components;
 
 public partial class UserSettingsPage : IDisposable
 {
-    private const string _requiredDeleteConfirmation = "delete my account";
-    private readonly DialogOptions _deleteDialogOptions = new() { BackdropClick = false, CloseOnEscapeKey = false };
-
     private enum Editor { None, Currency, Benchmark, Password, GiftCode }
 
     private UserSession? _loggedUser;
@@ -44,15 +42,13 @@ public partial class UserSettingsPage : IDisposable
     private bool _sessionEnded;
     private bool IsInactive => _isDisposed || _sessionEnded;
     private bool _savingPreference;
-    private bool _showDeleteConfirmation;
-    private bool _isDeletingAccount;
     private bool _isSavingPassword;
     private bool _isRedeemingGiftCode;
-    private string? _deleteConfirmation;
     private string? _currentPassword;
     private string? _newPassword;
     private bool _showPasswords;
     private string? _fieldError;
+    private bool _isNewPasswordRefused;
     private string _giftCode = string.Empty;
     private Editor _editor;
     private Editor _restoreFocus;
@@ -62,7 +58,7 @@ public partial class UserSettingsPage : IDisposable
     private ElementReference _benchmarkButton;
     private ElementReference _passwordButton;
     private ElementReference _giftButton;
-    private MudAutocomplete<InstrumentSearchResultDto>? _benchmarkSearch;
+    private SettingPicker? _benchmarkPicker;
     private StatusMessage? _editorError;
     private StatusMessage? _preferenceMessage;
 
@@ -75,6 +71,7 @@ public partial class UserSettingsPage : IDisposable
     [Inject] public required NavigationManager NavigationManager { get; set; }
     [Inject] public required HttpClient Http { get; set; }
     [Inject] public required IJSRuntime JS { get; set; }
+    [Inject] public required IDialogService DialogService { get; set; }
     [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required ILogger<UserSettingsPage> Logger { get; set; }
 
@@ -197,7 +194,7 @@ public partial class UserSettingsPage : IDisposable
 
     private async Task ReloadAfterRedemptionAsync()
     {
-        CloseEditor();
+        CancelEditor();
         await LoadPartsAsync(("your updated plan", RefreshPlanAsync));
     }
 
@@ -224,7 +221,20 @@ public partial class UserSettingsPage : IDisposable
         }
     }
 
-    private bool InvalidNewPassword => !string.IsNullOrEmpty(_newPassword) && !NewPasswordRule.IsMet(_newPassword);
+    private string? FeedbackClass => _fieldError is null ? null : "refused";
+
+    private void ClearFieldError()
+    {
+        _fieldError = null;
+        _isNewPasswordRefused = false;
+    }
+
+    private void CheckNewPassword()
+    {
+        if (string.IsNullOrEmpty(_newPassword) || NewPasswordRule.IsMet(_newPassword)) return;
+        _fieldError = NewPasswordRule.Error;
+        _isNewPasswordRefused = true;
+    }
 
     private bool CanChangePassword => !string.IsNullOrEmpty(_currentPassword) &&
         _newPassword is string password && NewPasswordRule.IsMet(password);
@@ -232,31 +242,35 @@ public partial class UserSettingsPage : IDisposable
     private void OpenEditor(Editor editor)
     {
         if (_isSavingPassword || _isRedeemingGiftCode || _savingPreference) return;
-        CloseEditor();
-        _restoreFocus = Editor.None;
+        CloseEditor(restoreFocus: false);
         _editor = editor;
         _focusField = editor is Editor.Password or Editor.GiftCode;
     }
 
-    private void CloseEditor()
+    private void CancelEditor() => CloseEditor(restoreFocus: true);
+
+    private void CloseEditor(bool restoreFocus)
     {
         if (_isSavingPassword || _isRedeemingGiftCode) return;
-        _restoreFocus = _editor;
+        _restoreFocus = restoreFocus ? _editor : Editor.None;
         _editor = Editor.None;
         _focusField = false;
-        _currentPassword = _newPassword = _fieldError = null;
+        _currentPassword = _newPassword = null;
+        ClearFieldError();
         _showPasswords = false;
         _giftCode = string.Empty;
-        if (_editorError is not null)
-        {
-            Messages.Close(_editorError);
-            _editorError = null;
-        }
+        CloseEditorError();
+    }
+
+    private void CloseEditorError()
+    {
+        if (_editorError is not null) Messages.Close(_editorError);
+        _editorError = null;
     }
 
     private void HandleEditorKey(KeyboardEventArgs args)
     {
-        if (args.Key == "Escape") CloseEditor();
+        if (args.Key == "Escape") CancelEditor();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -284,8 +298,8 @@ public partial class UserSettingsPage : IDisposable
     {
         if (_loggedUser is null || _isSavingPassword || !CanChangePassword) return;
 
-        if (_editorError is not null) Messages.Close(_editorError);
-        _fieldError = null;
+        CloseEditorError();
+        ClearFieldError();
         _isSavingPassword = true;
         try
         {
@@ -294,7 +308,7 @@ public partial class UserSettingsPage : IDisposable
             if (changed)
             {
                 _isSavingPassword = false;
-                CloseEditor();
+                CancelEditor();
                 Messages.Show("Password changed.");
                 return;
             }
@@ -316,7 +330,7 @@ public partial class UserSettingsPage : IDisposable
     private void ShowEditorError(string text, Func<Task>? retry = null, bool refocus = true)
     {
         if (_isDisposed) return;
-        if (_editorError is not null) Messages.Close(_editorError);
+        CloseEditorError();
         _focusField = refocus;
         _editorError = Messages.ShowError(text, retry is null ? null : () => InvokeAsync(retry));
     }
@@ -331,8 +345,8 @@ public partial class UserSettingsPage : IDisposable
     {
         if (_loggedUser is null || _userData is null || _isRedeemingGiftCode || string.IsNullOrWhiteSpace(_giftCode)) return;
 
-        if (_editorError is not null) Messages.Close(_editorError);
-        _fieldError = null;
+        CloseEditorError();
+        ClearFieldError();
         _isRedeemingGiftCode = true;
         try
         {
@@ -355,7 +369,7 @@ public partial class UserSettingsPage : IDisposable
             _giftCode = string.Empty;
             await RefreshPlanAsync();
             _isRedeemingGiftCode = false;
-            CloseEditor();
+            CancelEditor();
             Messages.Show($"Gift code redeemed. Your lifetime {_userData.PricingLevel} plan is now active.");
         }
         catch (Exception ex)
@@ -402,17 +416,21 @@ public partial class UserSettingsPage : IDisposable
     }
 
     private static string CurrencyName(Currency? currency) =>
-        currency is null ? string.Empty : $"{currency.ShortName} ({currency.Symbol})";
+        currency is null ? string.Empty : CurrencySign(currency) is string sign ? $"{currency.ShortName} ({sign})" : currency.ShortName;
 
-    private Task<IEnumerable<Currency>> SearchCurrenciesAsync(string text, CancellationToken cancellationToken) =>
-        Task.FromResult(_currencies.Where(currency => CurrencyName(currency).Contains(text ?? string.Empty,
-            StringComparison.OrdinalIgnoreCase)));
+    // Some currencies have no sign of their own and repeat the name.
+    private static string? CurrencySign(Currency currency) => currency.Symbol == currency.ShortName ? null : currency.Symbol;
 
-    private Task SelectCurrencyAsync(Currency? currency)
+    private Task<IReadOnlyList<SettingOption>?> FindCurrenciesAsync(string text, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<SettingOption>?>([.. _currencies
+            .Where(currency => CurrencyName(currency).Contains(text.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Select(currency => new SettingOption(currency.ShortName, CurrencySign(currency), currency.Id == _currencyId,
+                () => ChooseAsync(() => SaveCurrencyAsync(currency.Id))))]);
+
+    private Task ChooseAsync(Func<Task> save)
     {
-        if (currency is null || _editor != Editor.Currency || _savingPreference) return Task.CompletedTask;
-        CloseEditor();
-        return SaveCurrencyAsync(currency.Id);
+        CancelEditor();
+        return save();
     }
 
     private Task SaveCurrencyAsync(int id, bool undo = false)
@@ -429,13 +447,6 @@ public partial class UserSettingsPage : IDisposable
                 UserSettingsService.SetCurrency(currency);
             },
             () => SaveCurrencyAsync(id, undo), undo ? null : () => SaveCurrencyAsync(previous, undo: true));
-    }
-
-    private Task SelectBenchmarkAsync(InstrumentSearchResultDto? benchmark)
-    {
-        if (_editor != Editor.Benchmark || _savingPreference) return Task.CompletedTask;
-        CloseEditor();
-        return SaveBenchmarkAsync(benchmark);
     }
 
     private Task SaveBenchmarkAsync(InstrumentSearchResultDto? benchmark, bool undo = false)
@@ -491,98 +502,65 @@ public partial class UserSettingsPage : IDisposable
     private static string BenchmarkName(InstrumentSearchResultDto? benchmark) =>
         benchmark is null ? "Polish inflation" : $"{benchmark.Ticker} — {benchmark.ExchangeName}";
 
-    private async Task<IEnumerable<InstrumentSearchResultDto>> SearchBenchmarksAsync(string value, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<SettingOption>?> FindBenchmarksAsync(string text, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(value)) return [];
+        text = text.Trim();
+        // Without a text it offers the default and the current choice.
+        if (text.Length == 0) return [.. new[] { null, _benchmark }.Distinct().Select(BenchmarkOption)];
+
+        await Task.Delay(300, cancellationToken);
         try
         {
-            var results = await InstrumentSearchHttpClient.SearchListingsAsync(value, cancellationToken: cancellationToken, throwOnFailure: true);
-            if (!cancellationToken.IsCancellationRequested && _editor == Editor.Benchmark && _editorError is not null)
-            {
-                Messages.Close(_editorError);
-                _editorError = null;
-            }
-            return results;
+            var found = await InstrumentSearchHttpClient.SearchListingsAsync(text, cancellationToken: cancellationToken, throwOnFailure: true);
+            cancellationToken.ThrowIfCancellationRequested();
+            CloseEditorError();
+            IEnumerable<InstrumentSearchResultDto?> inflation = BenchmarkName(null).Contains(text, StringComparison.OrdinalIgnoreCase) ? [null] : [];
+            return [.. inflation.Concat(found).Select(BenchmarkOption)];
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return [];
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             Logger.LogWarning(ex, "Could not search for benchmarks");
-            if (_editor == Editor.Benchmark)
-            {
-                ShowEditorError("Could not search for benchmarks.", RetryBenchmarkSearchAsync, refocus: false);
-            }
-            return [];
+            ShowEditorError("Could not search for benchmarks.", () => _benchmarkPicker?.SearchAgainAsync() ?? Task.CompletedTask, refocus: false);
+            return null;
         }
     }
 
-    private async Task RetryBenchmarkSearchAsync()
-    {
-        if (_editor != Editor.Benchmark || _benchmarkSearch is null) return;
-        await _benchmarkSearch.FocusAsync();
-        await _benchmarkSearch.OpenMenuAsync();
-    }
+    private SettingOption BenchmarkOption(InstrumentSearchResultDto? benchmark) =>
+        new(benchmark?.Ticker ?? BenchmarkName(null), benchmark?.ExchangeName, benchmark?.ListingId == _benchmarkId,
+            () => ChooseAsync(() => SaveBenchmarkAsync(benchmark)));
 
-    private void OpenDeleteConfirmation()
-    {
-        _deleteConfirmation = null;
-        _showDeleteConfirmation = true;
-    }
-
-    private void CloseDeleteConfirmation() => _showDeleteConfirmation = false;
-
-    private void HandleDeleteKey(KeyboardEventArgs args)
-    {
-        if (args.Key == "Escape" && !_isDeletingAccount) CloseDeleteConfirmation();
-    }
+    private Task OpenDeleteConfirmation() =>
+        DialogService.ShowAsync<DeleteAccountDialog>(string.Empty,
+            new DialogParameters<DeleteAccountDialog> { { dialog => dialog.Delete, DeleteMyAccount } },
+            new DialogOptions { BackdropClick = false, CloseOnEscapeKey = true });
 
     private async Task DeleteMyAccount()
     {
-        if (_loggedUser is null || _isDeletingAccount || _deleteConfirmation != _requiredDeleteConfirmation) return;
+        if (_loggedUser is null) return;
 
-        _isDeletingAccount = true;
         try
         {
             await Messages.SendDeletesAsync(TimeSpan.FromSeconds(5));
             if (!await UserService.Delete(_loggedUser.UserId))
             {
-                CloseDeleteConfirmation();
-                Messages.ShowError("Could not delete the account.", _isDisposed ? null : () => InvokeAsync(RetryDeleteAsync));
+                Messages.ShowError("Could not delete the account.", _isDisposed ? null : () => InvokeAsync(OpenDeleteConfirmation));
                 return;
             }
-
         }
         catch (AdministratorProtectedException ex)
         {
-            CloseDeleteConfirmation();
             Messages.ShowError(ex.Message);
             return;
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not confirm account deletion");
-            CloseDeleteConfirmation();
-            Messages.ShowError("Could not confirm account deletion.", _isDisposed ? null : () => InvokeAsync(RetryDeleteAsync));
+            Messages.ShowError("Could not confirm account deletion.", _isDisposed ? null : () => InvokeAsync(OpenDeleteConfirmation));
             return;
         }
-        finally
-        {
-            _isDeletingAccount = false;
-        }
 
-        CloseDeleteConfirmation();
         await LoginService.Logout();
         NavigationManager.NavigateTo("/");
-    }
-
-    private Task RetryDeleteAsync()
-    {
-        OpenDeleteConfirmation();
-        StateHasChanged();
-        return Task.CompletedTask;
     }
 
     private Color GetStorageIndicatorColor() =>

@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using FinanceManager.Components.Features.Assets.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
@@ -90,8 +91,7 @@ public class UserSettingsPageTests
         var settings = context.Services.GetRequiredService<UserSettingsService>();
 
         await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
-        var picker = page.FindComponent<MudAutocomplete<Currency>>();
-        await page.InvokeAsync(() => picker.Instance.ValueChanged.InvokeAsync(usd));
+        await Option(page, "USD").ClickAsync(new MouseEventArgs());
         Assert.Equal("Try again", messages.Current?.ActionName);
         Assert.Equal(pln.Id, settings.GetCurrency().Id);
 
@@ -115,7 +115,8 @@ public class UserSettingsPageTests
         await using var context = new BunitContext();
         var (page, _, messages, _) = RenderPage(context, users, request =>
         {
-            if (request.RequestUri?.AbsolutePath != "/api/investments/instruments/listings/42") return null;
+            if (request.RequestUri!.AbsolutePath.EndsWith("/listings")) return Found(newBenchmark);
+            if (request.RequestUri.AbsolutePath != "/api/investments/instruments/listings/42") return null;
             if (failed) return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(oldBenchmark) };
             failed = true;
             return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
@@ -127,8 +128,8 @@ public class UserSettingsPageTests
         await messages.ActAsync(messages.Current!);
 
         await page.Find("[aria-label*='Change benchmark']").ClickAsync(new MouseEventArgs());
-        var picker = page.FindComponent<MudAutocomplete<InstrumentSearchResultDto>>();
-        await page.InvokeAsync(() => picker.Instance.ValueChanged.InvokeAsync(newBenchmark));
+        await page.Find("[role=combobox]").InputAsync(new() { Value = "flo" });
+        await Option(page, "FLORA").ClickAsync(new MouseEventArgs());
         Assert.Equal("Undo", messages.Current?.ActionName);
         await messages.ActAsync(messages.Current!);
 
@@ -194,8 +195,7 @@ public class UserSettingsPageTests
         await using var context = new BunitContext();
         var (page, login, messages, _) = RenderPage(context, users);
         await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
-        var picker = page.FindComponent<MudAutocomplete<Currency>>();
-        var save = page.InvokeAsync(() => picker.Instance.ValueChanged.InvokeAsync(usd));
+        var save = Option(page, "USD").ClickAsync(new MouseEventArgs());
         users.Verify(x => x.UpdatePreferredCurrency(7, usd.Id), Times.Once);
 
         if (signOut) login.Raise(x => x.LogginStateChanged += null, false);
@@ -268,7 +268,89 @@ public class UserSettingsPageTests
     }
 
     [Fact]
-    public async Task DeleteAccount_BlocksEscapeAndDuplicateSubmissionWhilePending()
+    public async Task NewPassword_TellsTheRuleOnceTheFieldIsLeftAndForgetsItWhileTyping()
+    {
+        await using var context = new BunitContext();
+        var (page, _, _, _) = RenderPage(context, CreateUsers());
+        await page.Find("[aria-label='Change password']").ClickAsync(new MouseEventArgs());
+        await page.Find("input[aria-label='New password']").InputAsync(new() { Value = "short" });
+        Assert.Equal("false", page.Find("input[aria-label='New password']").GetAttribute("aria-invalid"));
+
+        await page.Find("input[aria-label='New password']").ChangeAsync(new() { Value = "short" });
+        Assert.Equal("true", page.Find("input[aria-label='New password']").GetAttribute("aria-invalid"));
+        Assert.Equal("false", page.Find("input[aria-label='Current password']").GetAttribute("aria-invalid"));
+        Assert.Contains("Use 12 to 128 characters", page.Find("#password-feedback").TextContent);
+
+        await page.Find("input[aria-label='New password']").InputAsync(new() { Value = "shorter" });
+        Assert.Equal("false", page.Find("input[aria-label='New password']").GetAttribute("aria-invalid"));
+    }
+
+    [Fact]
+    public async Task Picker_OpensWithItsListAndTakesAChoiceFromTheKeyboard()
+    {
+        var users = CreateUsers();
+        users.Setup(x => x.UpdatePreferredCurrency(7, DefaultCurrency.USD.Id)).ReturnsAsync(true);
+        await using var context = new BunitContext();
+        var (page, _, messages, _) = RenderPage(context, users);
+        await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
+        Assert.Equal(["PLN", "USD"], page.FindAll("[role=option] span").Select(option => option.TextContent));
+        Assert.Equal("true", Option(page, "PLN").GetAttribute("aria-selected"));
+
+        // Nothing is chosen yet, so an Enter that also opened the list changes nothing.
+        await Press("Enter");
+        Assert.NotEmpty(page.FindAll("[role=option]"));
+
+        await Press("ArrowDown");
+        await Press("ArrowDown");
+        Assert.Equal(Option(page, "USD").Id, page.Find("[role=combobox]").GetAttribute("aria-activedescendant"));
+        await Press("Enter");
+
+        Assert.Empty(page.FindAll("[role=combobox]"));
+        Assert.Equal("Amounts are now in USD.", messages.Current?.Text);
+
+        Task Press(string key) => page.Find("[role=combobox]").KeyDownAsync(new KeyboardEventArgs { Key = key });
+    }
+
+    [Theory]
+    [InlineData("Escape", true)]
+    [InlineData("Tab", false)]
+    public async Task Picker_LeavesWithoutAChoice(string key, bool focusReturns)
+    {
+        var users = CreateUsers();
+        await using var context = new BunitContext();
+        var (page, _, _, _) = RenderPage(context, users);
+        await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
+        await page.Find("[role=combobox]").KeyDownAsync(new KeyboardEventArgs { Key = key });
+
+        Assert.Empty(page.FindAll("[role=combobox]"));
+        Assert.Equal(focusReturns ? 2 : 1, context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Count);
+        users.Verify(x => x.UpdatePreferredCurrency(It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Benchmark_OffersTheDefaultFirstAndRetriesAFailedSearch()
+    {
+        var benchmark = new InstrumentSearchResultDto(43, "FLORA", "Demo Market", "PLN", "Flora Index");
+        var fails = true;
+        await using var context = new BunitContext();
+        var (page, _, messages, _) = RenderPage(context, CreateUsers(), request =>
+            !request.RequestUri!.AbsolutePath.EndsWith("/listings") ? null
+                : fails ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Found(benchmark));
+        await page.Find("[aria-label*='Change benchmark']").ClickAsync(new MouseEventArgs());
+        Assert.Equal("Polish inflation", Assert.Single(page.FindAll("[role=option] span")).TextContent);
+
+        await page.Find("[role=combobox]").InputAsync(new() { Value = "flo" });
+        Assert.Equal("Could not search for benchmarks.", messages.Current?.Text);
+        Assert.DoesNotContain("Nothing found", page.Markup);
+
+        fails = false;
+        await messages.ActAsync(messages.Current!);
+        Assert.NotNull(Option(page, "FLORA"));
+        Assert.Null(messages.Current);
+    }
+
+    [Fact]
+    public async Task DeleteAccount_ClosesOnEscapeOnlyWhileIdleAndDeletesOnce()
     {
         var users = CreateUsers();
         var pending = new TaskCompletionSource<bool>();
@@ -276,19 +358,27 @@ public class UserSettingsPageTests
         await using var context = new BunitContext();
         var (page, login, _, dialogs) = RenderPage(context, users);
         await page.Find(".delete-account").ClickAsync(new MouseEventArgs());
+        var question = (IMudDialogInstance)dialogs.FindComponent<MudDialogContainer>().Instance;
+        Assert.True(question.Options.CloseOnEscapeKey);
+
         await dialogs.Find("input").InputAsync(new() { Value = "delete my account" });
         var callback = dialogs.FindComponents<MudButton>().Single(button => button.Instance.Color == Color.Error).Instance.OnClick;
         var first = page.InvokeAsync(() => callback.InvokeAsync(new MouseEventArgs()));
         await page.InvokeAsync(() => callback.InvokeAsync(new MouseEventArgs()));
-        var dialog = page.FindComponent<MudDialog>().Instance;
-        Assert.False(dialog.Options?.CloseOnEscapeKey);
-        await page.InvokeAsync(() => dialog.OnKeyDown.InvokeAsync(new KeyboardEventArgs { Key = "Escape" }));
-        Assert.NotEmpty(dialogs.FindAll("input"));
+        Assert.False(question.Options.CloseOnEscapeKey);
         users.Verify(x => x.Delete(7), Times.Once);
+
         pending.SetResult(true);
         await first;
         login.Verify(x => x.Logout(), Times.Once);
+        dialogs.WaitForAssertion(() => Assert.Empty(dialogs.FindAll("input")));
     }
+
+    private static IElement Option(IRenderedComponent<UserSettingsPage> page, string text) =>
+        page.FindAll("[role=option]").Single(option => option.QuerySelector("span")!.TextContent == text);
+
+    private static HttpResponseMessage Found(params InstrumentSearchResultDto[] benchmarks) =>
+        new(HttpStatusCode.OK) { Content = JsonContent.Create(benchmarks) };
 
     private static Mock<IUserService> CreateUsers(long? benchmarkId = null)
     {
