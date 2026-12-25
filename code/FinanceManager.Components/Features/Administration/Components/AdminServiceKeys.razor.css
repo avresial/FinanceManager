@@ -1,0 +1,233 @@
+.service-register {
+    --service-line: var(--mud-palette-divider);
+    font-size: 14px;
+}
+
+.service-row {
+    display: grid;
+    grid-template-columns: minmax(0, 152px) minmax(0, 1fr) 68px 58px;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 54px;
+    padding: 4px 8px;
+    border: 0;
+    border-bottom: 1px solid var(--service-line);
+    color: var(--mud-palette-text-primary);
+    background: transparent;
+    font: inherit;
+    text-align: left;
+}
+
+button.service-row {
+    cursor: pointer;
+}
+
+.service-row > span:last-child {
+    text-align: right;
+}
+
+.service-row[aria-current="true"],
+button.service-row:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.service-row[aria-current="true"] {
+    box-shadow: inset 3px 0 var(--mud-palette-primary);
+}
+
+.service-row:focus-visible,
+.service-back:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}
+
+.service-head {
+    min-height: 36px;
+    font-size: 13px;
+}
+
+.service-head,
+.service-use,
+.service-under,
+.service-muted {
+    color: var(--mud-palette-text-secondary);
+}
+
+.service-under {
+    display: none;
+    font-size: 12.5px;
+}
+
+.service-on {
+    color: var(--mud-palette-success);
+}
+
+.service-on::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    vertical-align: middle;
+}
+
+.service-panel {
+    position: fixed;
+    z-index: 4;
+    top: calc(var(--fm-appbar-space) + 24px);
+    width: var(--fm-card-width);
+    max-height: calc(100dvh - var(--fm-appbar-space) - 36px);
+    overflow: auto;
+    border-radius: 16px;
+    background: var(--mud-palette-surface);
+    box-shadow: 0 0 0 1px var(--mud-palette-divider), 0 6px 28px rgb(0 0 0 / 19%);
+}
+
+.service-card {
+    padding: 16px 22px 18px;
+}
+
+.service-card-header {
+    display: flex;
+    align-items: flex-start;
+    margin-bottom: 10px;
+}
+
+.service-card-header > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.service-card-header h2 {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 500;
+    line-height: 1.25;
+}
+
+.service-card-header h2:focus {
+    outline: none;
+}
+
+.service-back {
+    display: none;
+}
+
+.service-fact {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    border-bottom: 1px solid var(--mud-palette-divider);
+}
+
+.service-fields {
+    display: grid;
+    gap: 16px;
+    margin-block: 20px 24px;
+}
+
+.service-fields ::deep input::placeholder {
+    color: var(--mud-palette-text-secondary);
+    opacity: 1;
+}
+
+.service-actions {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.service-actions ::deep .mud-button-root {
+    min-height: 42px;
+    text-transform: none;
+}
+
+@media (min-width: 1280px) and (prefers-color-scheme: dark) {
+    .service-panel {
+        background: color-mix(in srgb, var(--mud-palette-background) 94%, white);
+    }
+}
+
+.service-once {
+    padding-block: 12px;
+    border-bottom: 1px solid var(--mud-palette-divider);
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 1279.98px) {
+    .service-register:has(~ div .service-panel) {
+        visibility: hidden;
+    }
+
+    .service-panel {
+        z-index: calc(var(--mud-zindex-appbar) + 1);
+        inset: 0;
+        width: auto;
+        max-height: none;
+        padding: var(--fm-safe-top) max(16px, calc(50% - 270px)) var(--fm-safe-bottom);
+        border-radius: 0;
+        background: var(--mud-palette-background);
+        box-shadow: none;
+    }
+
+    .service-card {
+        padding: 12px 0 24px;
+    }
+
+    .service-back {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding-inline: 8px;
+        color: var(--mud-palette-text-secondary);
+        font: inherit;
+    }
+
+    .service-card-header ::deep .service-close {
+        display: none;
+    }
+}
+
+@media (max-width: 599.98px) {
+    .service-row {
+        grid-template-columns: minmax(0, 1fr) 62px 48px;
+        gap: 8px;
+        min-height: 50px;
+    }
+
+    .service-head {
+        min-height: 34px;
+    }
+
+    .service-use {
+        display: none;
+    }
+
+    .service-under {
+        display: block;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .service-panel {
+        animation: service-card-enter var(--fm-motion-sheet-in) cubic-bezier(.4, 0, .1, 1);
+    }
+
+    @keyframes service-card-enter {
+        from { opacity: 0; translate: 24px 0; }
+    }
+
+    @media (max-width: 1279.98px) {
+        @keyframes service-card-enter {
+            from { translate: 0 100%; }
+        }
+    }
+}
