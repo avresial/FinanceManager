@@ -9,6 +9,7 @@ using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
+using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -54,6 +55,16 @@ public sealed class AdminBondsTests : IAsyncDisposable
     public ValueTask DisposeAsync() => _context.DisposeAsync();
 
     // ---- The list
+
+    [Fact]
+    public void Title_IsInTheAppBar()
+    {
+        var appBar = _context.Render<SectionOutlet>(parameters => parameters.Add(x => x.SectionName, "page-title"));
+
+        _context.Render<AdminBonds>();
+
+        Assert.Equal("Bonds", appBar.Find("h1").TextContent);
+    }
 
     [Fact]
     public void List_ShowsNewestFirst_WithTheRateOfToday()

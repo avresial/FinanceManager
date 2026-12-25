@@ -2,8 +2,8 @@
    its own, and the card is fixed beside it. */
 .fm-bonds {
     --list-width: 540px;
-    --card-width: 440px;
-    --appbar: calc(var(--mud-appbar-height, 64px) + var(--fm-safe-top));
+    /* Narrower beside a menu that is wider for large text, so its right edge stays in the window. */
+    --card-width: min(440px, 100vw - var(--mud-drawer-width-left) - var(--list-width) - 72px);
     --strong: #333;
     --dim: #666;
     --ink: #875700;
@@ -76,10 +76,10 @@
 .fm-bonds-panel {
     position: fixed;
     z-index: 4;
-    top: calc(var(--appbar) + 12px);
+    top: calc(var(--fm-appbar-space) + 12px);
     display: flex;
     width: var(--card-width);
-    max-height: calc(100dvh - var(--appbar) - 24px);
+    max-height: calc(100dvh - var(--fm-appbar-space) - 24px);
     overflow: hidden;
     border-radius: 16px;
     background: var(--raised);
@@ -163,12 +163,6 @@
 
     .fm-bonds-back ::deep .mud-icon-root {
         font-size: 20px;
-    }
-}
-
-@media (max-width: 599.98px) {
-    .fm-bonds {
-        --appbar: calc(var(--mud-appbar-height, 64px) * 7 / 8 + var(--fm-safe-top));
     }
 }
 

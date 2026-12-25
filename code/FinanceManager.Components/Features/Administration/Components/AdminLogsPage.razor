@@ -8,11 +8,10 @@
 @implements IAsyncDisposable
 
 <PageTitle>Logs - Admin</PageTitle>
+<PageHeader Title="Logs" />
 
 <MudStack Spacing="3">
     <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="flex-wrap">
-        <MudIcon Icon="@Icons.Material.Filled.ReportProblem" Color="Color.Warning" />
-        <MudText Typo="Typo.h5">Application logs</MudText>
         <MudSpacer />
         <MudTooltip Text="Export current page as JSON">
             <MudIconButton Icon="@Icons.Material.Filled.FileDownload" Color="Color.Primary"

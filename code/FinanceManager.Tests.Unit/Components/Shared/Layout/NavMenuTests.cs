@@ -25,7 +25,7 @@ public class NavMenuTests
     {
         await using var context = CreateContext();
 
-        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, drawerIsOpen));
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.Area, NavArea.App).Add(x => x.DrawerIsOpen, drawerIsOpen));
 
         Assert.Equal(
             [("Dashboard", ""), ("Transactions", "Transactions"), ("Subscriptions", "Subscriptions"), ("Forecast", "CashFlowForecast"),
@@ -34,11 +34,40 @@ public class NavMenuTests
     }
 
     [Fact]
+    public async Task AdminArea_HasTheAdminLinks_InTheSameMenu()
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.Area, NavArea.Admin).Add(x => x.DrawerIsOpen, true));
+
+        Assert.Equal(["People", "Catalog", "System"], cut.FindAll(".fm-nav-heading").Select(heading => heading.TextContent));
+        Assert.Equal(
+            [("Dashboard", "Admin/Dashboard", "nav-admin-dashboard"), ("Users", "Admin/Users", "nav-admin-users"),
+             ("Gift codes", "Admin/GiftCodes", "nav-admin-gift-codes"), ("Labels", "Admin/Labels", "nav-admin-labels"),
+             ("Bonds", "Admin/Bonds", "nav-admin-bonds"), ("Assets", "Admin/Assets", "nav-admin-assets"),
+             ("Prices", "Admin/Prices", "nav-admin-prices"), ("AI Providers", "Admin/AiProviders", "nav-admin-aiproviders"),
+             ("Service Keys", "Admin/ServiceKeys", "nav-admin-servicekeys"), ("Logs", "Admin/Logs", "nav-admin-logs")],
+            cut.FindAll("a").Select(link => (link.TextContent.Trim(), link.GetAttribute("href") ?? "", link.GetAttribute("data-testid") ?? "")));
+    }
+
+    [Theory]
+    [InlineData("Admin/AddLabel", "Labels")]
+    [InlineData("Admin/EditLabel/5", "Labels")]
+    public async Task EditPages_MarkTheirList(string path, string expected)
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.Area, NavArea.Admin).Add(x => x.CurrentPath, path).Add(x => x.DrawerIsOpen, true));
+
+        Assert.Equal(expected, Assert.Single(cut.FindAll("a[aria-current]")).TextContent.Trim());
+    }
+
+    [Fact]
     public async Task Groups_ShowTheirNames_AndDividersWhenCollapsed()
     {
         await using var context = CreateContext();
 
-        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, true));
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.Area, NavArea.App).Add(x => x.DrawerIsOpen, true));
         Assert.Equal(["Money", "Wealth", "Tools"], cut.FindAll(".fm-nav-heading").Select(heading => heading.TextContent));
         Assert.Empty(cut.FindComponents<MudDivider>());
 
@@ -55,7 +84,7 @@ public class NavMenuTests
     {
         await using var context = CreateContext();
 
-        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, drawerIsOpen));
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.Area, NavArea.App).Add(x => x.DrawerIsOpen, drawerIsOpen));
 
         var tooltips = cut.FindComponents<MudTooltip>().Select(tooltip => tooltip.Instance).Skip(1).ToList();
         Assert.Equal(["Dashboard", "Transactions", "Subscriptions", "Forecast", "Assets", "Liabilities", "Alerts", "Automation"], tooltips.Select(tooltip => tooltip.Text));
@@ -69,7 +98,7 @@ public class NavMenuTests
     {
         await using var context = CreateContext();
 
-        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.DrawerIsOpen, drawerIsOpen));
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.Area, NavArea.App).Add(x => x.DrawerIsOpen, drawerIsOpen));
 
         var brand = cut.Find("[data-testid='nav-brand']");
         Assert.Equal(brandText, brand.TextContent);

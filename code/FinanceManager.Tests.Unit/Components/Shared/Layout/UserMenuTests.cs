@@ -20,7 +20,7 @@ public class UserMenuTests
         if (isAdmin) authorization.SetRoles("Admin");
         var popovers = context.Render<MudPopoverProvider>();
         var loggedOut = 0;
-        var cut = context.Render<UserMenu>(parameters => parameters.Add(x => x.Name, "demo").Add(x => x.Plan, "Basic plan")
+        var cut = context.Render<UserMenu>(parameters => parameters.Add(x => x.Area, NavArea.App).Add(x => x.Name, "demo").Add(x => x.Plan, "Basic plan")
             .Add(x => x.DrawerIsOpen, true).Add(x => x.OnLogOut, () => loggedOut++));
 
         await cut.Find("[data-testid='nav-user-menu'] button").ClickAsync(new());
@@ -36,6 +36,25 @@ public class UserMenuTests
         Assert.Equal(1, loggedOut);
     }
 
+    [Fact]
+    public async Task AdminArea_LeadsBackToTheApp()
+    {
+        await using var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddMudServices();
+        context.AddAuthorization().SetAuthorized("demo").SetRoles("Admin");
+        var popovers = context.Render<MudPopoverProvider>();
+        var cut = context.Render<UserMenu>(parameters => parameters.Add(x => x.Area, NavArea.Admin).Add(x => x.Name, "demo").Add(x => x.Plan, "Basic plan"));
+
+        await cut.Find("[data-testid='nav-user-menu'] button").ClickAsync(new());
+
+        popovers.WaitForAssertion(() => Assert.Equal(["Back to app", "Settings", "Log out"],
+            popovers.FindAll("[role='menuitem']").Select(item => item.TextContent.Trim())));
+        // app.css hides it with the menu it belongs to.
+        Assert.Single(popovers.FindAll(".fm-user-popover [data-testid='nav-finance-manager']"));
+        Assert.Equal("/", popovers.Find("[data-testid='nav-finance-manager']").GetAttribute("href"));
+    }
+
     [Theory]
     [InlineData("demo", "Basic plan", "D", "Account menu demo, Basic plan")]
     [InlineData("", "", "", "Account menu")]
@@ -46,7 +65,7 @@ public class UserMenuTests
         context.Services.AddMudServices();
         context.AddAuthorization().SetAuthorized("demo");
 
-        var cut = context.Render<UserMenu>(parameters => parameters.Add(x => x.Name, name).Add(x => x.Plan, plan));
+        var cut = context.Render<UserMenu>(parameters => parameters.Add(x => x.Area, NavArea.App).Add(x => x.Name, name).Add(x => x.Plan, plan));
 
         var button = cut.Find("button");
         Assert.Equal(initial, cut.Find(".fm-user-face").TextContent.Trim());

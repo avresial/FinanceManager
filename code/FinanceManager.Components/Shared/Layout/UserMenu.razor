@@ -1,15 +1,22 @@
-@* The user's name and plan at the foot of the menu; opens Admin, Settings and Log out. *@
+@* The user's name and plan at the foot of the menu; opens Admin (or the way back to the app), Settings and Log out. *@
 @* While this menu is open, Escape closes it and not the phone overlay around it. *@
 <div class="fm-user" @onkeydown="OnKeyDownAsync" @onkeydown:stopPropagation="_isOpen">
     <MudTooltip Text="@Description" Disabled="@(DrawerIsOpen || _isOpen)" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">
         @* MudMenu's own button is the only control. A button in ActivatorContent would sit inside a second focusable one, and a
            button outside the menu would lose its arrow keys. What it looks like is drawn over it below. *@
         <MudMenu @ref="_menu" Label="Account" AriaLabel="@($"Account menu {Description}".Trim())" Open="_isOpen" OpenChanged="OnOpenChangedAsync"
-                 FullWidth="true" AnchorOrigin="Origin.TopLeft" TransformOrigin="Origin.BottomLeft" LockScroll="false" data-testid="nav-user-menu"
+                 FullWidth="true" AnchorOrigin="Origin.TopLeft" TransformOrigin="Origin.BottomLeft" LockScroll="false" PopoverClass="fm-user-popover" data-testid="nav-user-menu"
                  Class="@(NavDestinations.Settings.Matches(Navigation.ToBaseRelativePath(Navigation.Uri)) ? "fm-user-menu--active" : null)">
-            <AuthorizeView Roles="Admin" Context="adminContext">
-                <MudMenuItem Icon="@Icons.Material.Filled.AdminPanelSettings" Href="Admin/Dashboard" data-testid="nav-admin">Admin</MudMenuItem>
-            </AuthorizeView>
+            @if (Area == NavArea.Admin)
+            {
+                <MudMenuItem Icon="@Icons.Material.Filled.AccountBalanceWallet" Href="/" data-testid="nav-finance-manager">Back to app</MudMenuItem>
+            }
+            else
+            {
+                <AuthorizeView Roles="Admin" Context="adminContext">
+                    <MudMenuItem Icon="@Icons.Material.Filled.AdminPanelSettings" Href="@NavArea.Admin.Dashboard.Href" data-testid="nav-admin">Admin</MudMenuItem>
+                </AuthorizeView>
+            }
             <MudMenuItem Icon="@NavDestinations.Settings.Icon" Href="@NavDestinations.Settings.Href" data-testid="@NavDestinations.Settings.TestId">Settings</MudMenuItem>
             <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="OnLogOut" data-testid="nav-logout">Log out</MudMenuItem>
         </MudMenu>
@@ -34,6 +41,7 @@
 
     [Inject] public required NavigationManager Navigation { get; set; }
 
+    [Parameter, EditorRequired] public NavArea Area { get; set; } = default!;
     [Parameter] public bool DrawerIsOpen { get; set; }
     [Parameter, EditorRequired] public string Name { get; set; } = string.Empty;
     [Parameter, EditorRequired] public string Plan { get; set; } = string.Empty;

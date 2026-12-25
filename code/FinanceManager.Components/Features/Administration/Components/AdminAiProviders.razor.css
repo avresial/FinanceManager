@@ -7,7 +7,7 @@
     gap: 24px;
     max-width: 1044px;
     /* The line between the columns runs down the page: the app bar and the container's padding are what is left. */
-    min-height: calc(100dvh - var(--mud-appbar-height) - 48px);
+    min-height: calc(100dvh - var(--fm-appbar-space) - var(--fm-bottom-bar-space) - 48px);
     margin: 0 auto;
 }
 

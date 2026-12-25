@@ -7,7 +7,6 @@ export function attach(root, page) {
     const signal = stop.signal;
     const list = root.querySelector(".fm-bonds-list");
     const panel = root.querySelector(".fm-bonds-panel");
-    const outside = [...document.querySelectorAll(".mud-appbar, .mud-drawer")];
     const isOpen = () => panel.classList.contains("fm-bonds-panel--open");
     const spot = name => name && [...root.querySelectorAll("[data-spot]")].find(element => element.dataset.spot === name);
 
@@ -20,7 +19,8 @@ export function attach(root, page) {
     document.addEventListener("keydown", event => {
         // A held Enter must not run on into the button that gets the focus next.
         if (event.repeat && event.key === "Enter") event.preventDefault();
-        if (document.querySelector(".mud-dialog")) return;
+        // An open dialog or account menu comes first.
+        if (document.querySelector(".mud-dialog, .fm-menu-drawer [aria-expanded=true]")) return;
 
         const search = spot("search");
         if (event.key === "Escape" && isOpen()) {
@@ -38,10 +38,10 @@ export function attach(root, page) {
         }
     }, { capture: true, signal });
 
-    // Under 1280 px the card covers the page, so nothing behind it can be reached.
+    // Under 1280 px the card covers the page, so nothing behind it can be reached. The app bar and the menus are hidden in app.css.
     const cover = () => {
         const covers = isOpen() && !beside.matches;
-        for (const element of [list, ...outside]) element.inert = covers;
+        list.inert = covers;
         if (covers) panel.setAttribute("role", "dialog");
         else panel.removeAttribute("role");
     };
@@ -81,7 +81,6 @@ export function attach(root, page) {
         restore: () => focus(spot(typed) ? typed : "title"),
         detach() {
             stop.abort();
-            for (const element of outside) element.inert = false;
             history.scrollRestoration = "auto";
         }
     };

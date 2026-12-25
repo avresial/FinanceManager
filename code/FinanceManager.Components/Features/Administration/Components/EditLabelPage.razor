@@ -3,6 +3,7 @@
 @layout AdminLayout
 @using FinanceManager.Domain.Labels.Entities
 <PageTitle>Edit label - Admin</PageTitle>
+<PageHeader Title="@(_labelData?.Name ?? "Edit label")" BackHref="Admin/Labels" BackLabel="Back to labels" />
 
 @if (_isLoadingPage)
 {
@@ -12,11 +13,6 @@
 else if (_labelData is not null)
 { 
     <MudGrid Spacing="6">
-        <MudItem xs="12">
-            <MudText Typo="Typo.h4">@_labelData.Name</MudText>
-        </MudItem>
-
-
         <MudItem xs="12">
             <MudText Typo="Typo.h6">Change name</MudText>
             <MudGrid>
