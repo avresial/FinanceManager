@@ -76,6 +76,12 @@ public class AlertFormModelTests
     [InlineData("1.250,50", "1250.50")]
     [InlineData("-3.25", "-3.25")]
     [InlineData("", null)]
+    [InlineData("1250,500", "1250.5")]
+    [InlineData("0,125", "0.125")]
+    [InlineData("1.250.000", "1250000")]
+    [InlineData("12.5,", null)]
+    [InlineData("1,2,3", null)]
+    [InlineData("1,25,000", null)]
     [InlineData("1.2.3", null)]
     [InlineData("12 PLN", null)]
     public void Threshold_ReadsBothWaysOfWritingANumber(string text, string? expected) =>

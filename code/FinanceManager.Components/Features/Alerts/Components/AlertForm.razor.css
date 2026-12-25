@@ -121,3 +121,8 @@ label .fm-alert-error:not(:empty) {
         to { transform: rotate(360deg); }
     }
 }
+
+/* The empty place for an error takes no room in the row of buttons. */
+.fm-alert-foot > p:empty {
+    margin-right: -8px;
+}

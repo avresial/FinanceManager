@@ -22,8 +22,10 @@ button {
     border-radius: 9px;
     background: none;
     color: var(--mud-palette-text-primary);
-    font: 500 14px/1.45 inherit;
     font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.45;
     white-space: nowrap;
 }
 

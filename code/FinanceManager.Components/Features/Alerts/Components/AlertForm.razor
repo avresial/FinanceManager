@@ -94,6 +94,11 @@
     </div>
     <div class="fm-alert-foot">
         <p class="fm-alert-error" role="alert">@Problem</p>
+        @if (NeedsCurrency)
+        {
+            @* This alert opens as a form, so there is no other place for it. *@
+            <button type="button" class="fm-alert-button fm-alert-button--danger" data-guard data-spot="delete" @onclick="OnDelete">Delete</button>
+        }
         <button type="button" class="fm-alert-button fm-alert-button--quiet" data-guard @onclick="OnCancel">Cancel</button>
         <button type="submit" class="fm-alert-button fm-alert-button--primary" data-guard aria-busy="@(IsSaving ? "true" : null)">
             @if (IsSaving)
@@ -120,6 +125,7 @@
     [Parameter] public EventCallback OnRetryCurrencies { get; set; }
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
 
     private static string Text(ChangeEventArgs args) => args.Value?.ToString() ?? string.Empty;
 

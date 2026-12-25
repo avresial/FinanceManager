@@ -222,7 +222,120 @@ public sealed class AlertsPageTests
         cut.WaitForAssertion(() => Assert.Contains(expected, cut.Find(".fm-alert-foot").TextContent));
         Assert.Equal("Renamed", Field(cut, "title").GetAttribute("value"));
         Assert.Null(_messages.Current);
-        Assert.Equal("Fresh alert", cut.Find(".fm-alert-open").TextContent);
+        // Nobody deleted it in this test, so the list has it again after asking the server.
+        cut.WaitForAssertion(() => Assert.Equal("Fresh alert", cut.Find(".fm-alert-open").TextContent));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    public async Task CancelAfterAnUnconfirmedSave_ShowsWhatTheServerHas(HttpStatusCode status, bool isGone)
+    {
+        var handler = new AlertsHandler { ChangeStatus = status };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+        Open(cut);
+        Edit(cut);
+        Field(cut, "title").Input("Renamed");
+        // Changed on the server, although it did not say so.
+        handler.AlertTitle = "Renamed";
+        if (isGone) handler.DeleteElsewhere();
+        Save(cut);
+        cut.WaitForAssertion(() => Assert.Contains(isGone ? "No alerts yet" : ">Renamed</button>", cut.Find(".fm-alerts-list").InnerHtml));
+        Assert.Equal("Renamed", Field(cut, "title").GetAttribute("value"));
+
+        await cut.InvokeAsync(cut.Instance.OnEscapeAsync);
+
+        if (isGone) Assert.Single(context.JSInterop.Invocations["history.back"]);
+        else Assert.Equal("Renamed", Title(cut));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "Not saved. Nothing has changed.", 1)]
+    [InlineData(HttpStatusCode.InternalServerError, "the alert may exist already", 2)]
+    public async Task FailedCreate_KeepsTheForm_AndChecksTheListWhenItIsUnclear(HttpStatusCode status, string expected, int checks)
+    {
+        var handler = new AlertsHandler { ChangeStatus = status };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+        FillNew(cut);
+
+        Save(cut);
+
+        cut.WaitForAssertion(() => Assert.Contains(expected, cut.Find(".fm-alert-foot").TextContent));
+        cut.WaitForAssertion(() => Assert.Equal(checks, handler.EvaluateCount));
+        Assert.Equal("Fuel", Field(cut, "title").GetAttribute("value"));
+    }
+
+    [Fact]
+    public async Task SecondSubmitWhileSaving_IsNotSent()
+    {
+        var handler = new AlertsHandler { DelayChange = true };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+        FillNew(cut);
+
+        Save(cut);
+        Save(cut);
+        handler.CompleteChange();
+
+        cut.WaitForAssertion(() => Assert.Equal("Fuel", Title(cut)));
+        Assert.Equal(1, handler.ChangeCount);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "Alert created.")]
+    [InlineData(HttpStatusCode.InternalServerError, "Fuel: The server did not confirm this")]
+    public async Task LeavingWhileSaving_StaysAway_AndStillTellsTheResult(HttpStatusCode status, string expected)
+    {
+        var handler = new AlertsHandler { DelayChange = true, ChangeStatus = status };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+        FillNew(cut);
+        Save(cut);
+
+        await LeaveAsync(context);
+        handler.CompleteChange();
+
+        // A page that was left does not render any more, so there is nothing to wait for in it.
+        SpinWait.SpinUntil(() => _messages.Current is not null, TimeSpan.FromSeconds(5));
+        Assert.Contains(expected, Message);
+        Assert.EndsWith("/Transactions", Address(context));
+    }
+
+    [Fact]
+    public async Task LeavingWhileLoading_StaysAway_WhenTheOpenAlertIsGone()
+    {
+        var handler = new AlertsHandler { DelayEvaluation = true };
+        handler.DeleteElsewhere();
+        await using var context = CreateContext(handler, new SnapshotStore { Snapshot = Snapshot("Cached alert") });
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo($"Alerts?alert={_alertId}");
+        var cut = context.Render<AlertsPage>();
+        cut.WaitForAssertion(() => Assert.Equal("Cached alert", Title(cut)));
+        cut.WaitForAssertion(() => Assert.Equal(1, handler.EvaluateCount));
+
+        await LeaveAsync(context);
+        handler.CompleteEvaluation(HttpStatusCode.OK);
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.EndsWith("/Transactions", Address(context));
+    }
+
+    [Fact]
+    public async Task RefreshWhileEditing_KeepsWhatWasTyped_AlsoWhenTheAlertIsGone()
+    {
+        var handler = new AlertsHandler();
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+        Open(cut);
+        Edit(cut);
+        Field(cut, "title").Input("Half typed");
+        handler.DeleteElsewhere();
+
+        cut.Find(".fm-alert-check").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
+        Assert.Equal("Half typed", Field(cut, "title").GetAttribute("value"));
     }
 
     [Fact]
@@ -295,6 +408,49 @@ public sealed class AlertsPageTests
 
         if (expectedMessage is not null) cut.WaitForAssertion(() => Assert.Contains(expectedMessage, Message));
         cut.WaitForAssertion(() => Assert.Equal(expectedChecked, Switch(cut).GetAttribute("aria-checked")));
+    }
+
+    [Fact]
+    public async Task UnconfirmedSwitch_WithoutAnyAnswer_SaysThatItIsUnclear()
+    {
+        var handler = new AlertsHandler { ChangeStatus = HttpStatusCode.InternalServerError };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+        handler.EvaluationStatus = HttpStatusCode.ServiceUnavailable;
+
+        Switch(cut).Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Fresh alert may be on or off", Message));
+    }
+
+    [Fact]
+    public async Task CheckNow_SaysWhenSomeAlertsCouldNotBeChecked()
+    {
+        var handler = new AlertsHandler();
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+        handler.HasEvaluationError = true;
+
+        cut.Find(".fm-alert-check").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("Some alerts could not be checked.", Message));
+        Assert.Equal("Couldn’t check", cut.Find(".fm-alert-status").TextContent);
+    }
+
+    [Fact]
+    public async Task AlertThatWaitsForACurrency_CanBeDeletedFromItsForm()
+    {
+        var handler = new AlertsHandler { Migrated = true };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = context.Render<AlertsPage>();
+        cut.WaitForAssertion(() => Assert.Equal("Choose currency", cut.Find(".fm-alert-status").TextContent));
+        Open(cut);
+
+        Delete(cut);
+
+        Assert.Equal("Migrated alert deleted.", Message);
+        _clock.Advance(StatusMessagesSetup.UndoTime);
+        cut.WaitForAssertion(() => Assert.Equal(1, handler.DeleteCount));
     }
 
     [Fact]
@@ -474,6 +630,19 @@ public sealed class AlertsPageTests
 
     private static void OpenNew(IRenderedComponent<AlertsPage> cut) => cut.Find(".fm-alert-new").Click();
 
+    private static void FillNew(IRenderedComponent<AlertsPage> cut)
+    {
+        OpenNew(cut);
+        Field(cut, "title").Input("Fuel");
+        Field(cut, "limit").Input("100");
+    }
+
+    private static async Task LeaveAsync(BunitContext context)
+    {
+        await context.DisposeComponentsAsync();
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("Transactions");
+    }
+
     private static void Edit(IRenderedComponent<AlertsPage> cut) => Field(cut, "edit").Click();
 
     private static void Save(IRenderedComponent<AlertsPage> cut) => cut.Find("form").Submit();
@@ -606,6 +775,7 @@ public sealed class AlertsPageTests
     private sealed class AlertsHandler : HttpMessageHandler
     {
         private readonly TaskCompletionSource<HttpStatusCode> _evaluationResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _change = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly List<FinancialAlertDto> _created = [];
         private bool _deleted;
         private bool? _isEnabled;
@@ -622,6 +792,9 @@ public sealed class AlertsPageTests
         public HttpStatusCode AllMatchesStatus { get; set; } = HttpStatusCode.OK;
         public HttpStatusCode ChangeStatus { get; init; } = HttpStatusCode.OK;
         public bool DeletesAnyway { get; init; }
+        public bool DelayChange { get; init; }
+        public bool HasEvaluationError { get; set; }
+        public int ChangeCount { get; private set; }
         public string? LastUpdate { get; private set; }
         public string? LastCreate { get; private set; }
         public int GetCount { get; private set; }
@@ -640,6 +813,10 @@ public sealed class AlertsPageTests
                 return alert with { IsEnabled = _isEnabled ?? alert.IsEnabled };
             }
         }
+
+        public void DeleteElsewhere() => _deleted = true;
+
+        public void CompleteChange() => _change.TrySetResult();
 
         public void CompleteEvaluation(HttpStatusCode status) => _evaluationResult.TrySetResult(status);
 
@@ -664,10 +841,12 @@ public sealed class AlertsPageTests
                 return Answer(status, Alerts.Select(alert => Outcome(Migrated, MatchCount) with
                 {
                     AlertId = alert.Id,
-                    Status = alert.IsEnabled ? AlertTriggerStatus.Healthy : AlertTriggerStatus.Disabled
+                    Status = HasEvaluationError ? AlertTriggerStatus.Error : alert.IsEnabled ? AlertTriggerStatus.Healthy : AlertTriggerStatus.Disabled
                 }).ToList());
             }
 
+            ChangeCount++;
+            if (DelayChange) await _change.Task.WaitAsync(cancellationToken);
             var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
             if (request.Method == HttpMethod.Delete)
             {

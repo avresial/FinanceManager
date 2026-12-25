@@ -21,7 +21,7 @@
         else if (_alerts is null)
         {
             <AlertsState Icon="@Icons.Material.Outlined.CloudOff" Title="Couldn’t load your alerts" Text="Check the connection and try again."
-                         ActionText="Try again" OnAction="RefreshAsync" />
+                         ActionText="Try again" OnAction="LoadAgainAsync" />
         }
         else
         {
@@ -44,13 +44,13 @@
                 {
                     <AlertForm @key="_form" Model="_form" @bind-Errors="_formErrors" Problem="@_formProblem" IsNew="_shown is null" IsSaving="ReferenceEquals(_form, _savingForm)"
                                NeedsCurrency="_shown is not null && IsWaitingForCurrency(_shown)" Currencies="_currencyOptions" HasCurrencyError="_hasCurrencyError"
-                               OnRetryCurrencies="LoadFormOptionsAsync" OnSave="SaveAsync" OnCancel="CancelAsync" />
+                               OnRetryCurrencies="LoadFormOptionsAsync" OnSave="SaveAsync" OnCancel="CancelAsync" OnDelete="DeleteAsync" />
                 }
                 else
                 {
                     <AlertDetails @key="_shown!.Id" Alert="_shown" Outcome="_outcomes.GetValueOrDefault(_shown!.Id)" CurrencyCode="@CurrencyCodeOf(_shown)" KnownCurrencyIds="_knownCurrencyIds"
                                   Matches="@(_allMatches ?? _outcomes.GetValueOrDefault(_shown!.Id)?.MatchingTransactions)" IsChecking="_isRefreshing" IsBusy="_busy.Contains(_shown.Id)"
-                                  IsLoadingMatches="_isLoadingMatches" HasMatchesError="_hasMatchesError"
+                                  IsLoadingMatches="_loadingMatchesOf == _shown.Id" HasMatchesError="_hasMatchesError"
                                   OnShowAll="ShowAllMatchesAsync" OnEdit="Edit" OnDelete="DeleteAsync" />
                 }
             }

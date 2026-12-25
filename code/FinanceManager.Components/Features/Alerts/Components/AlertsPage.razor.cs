@@ -23,6 +23,14 @@ namespace FinanceManager.Components.Features.Alerts.Components;
 /// </summary>
 public partial class AlertsPage : ComponentBase, IAsyncDisposable
 {
+    private enum RefreshResult
+    {
+        Fresh,
+        Failed,
+        /// <summary>A newer refresh took over, or the page was left.</summary>
+        Replaced
+    }
+
     private const string _route = "Alerts";
     private const string _newAlert = "new";
     // Kept with the history entry of an alert that was opened from the list: Back leads to the list.
@@ -62,7 +70,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
 
     private readonly HashSet<Guid> _busy = [];
     private IReadOnlyList<AlertTransactionReference>? _allMatches;
-    private bool _isLoadingMatches;
+    private Guid? _loadingMatchesOf;
     private bool _hasMatchesError;
     // Told when the alerts could not be checked, and out of date after the next check that works.
     private StatusMessage? _checkProblem;
@@ -144,14 +152,20 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     private async Task CheckAsync()
     {
         if (_isRefreshing) return;
-        if (!await RefreshAsync()) return;
+        if (await RefreshAsync() != RefreshResult.Fresh) return;
         if (_outcomes.Values.Any(outcome => outcome.Status == AlertTriggerStatus.Error))
             _checkProblem = Messages.ShowError("Some alerts could not be checked.", CheckAsync);
         else Messages.Show("Alerts checked.");
     }
 
-    /// <summary>Whether the page now shows fresh values. False also when a newer refresh took over.</summary>
-    private async Task<bool> RefreshAsync()
+    // The pressed button is gone, so the keyboard goes on at the one that took its place.
+    private async Task LoadAgainAsync()
+    {
+        await RefreshAsync();
+        AfterRender("focusIfKeyboard", _newSpot);
+    }
+
+    private async Task<RefreshResult> RefreshAsync()
     {
         var version = _refreshGate.Claim();
         _isRefreshing = true;
@@ -161,7 +175,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
         try
         {
             var user = await LoginService.GetLoggedUser();
-            if (!_refreshGate.IsCurrent(version)) return false;
+            if (!_refreshGate.IsCurrent(version)) return RefreshResult.Replaced;
             if (_userId is int previousUserId && previousUserId != user?.UserId)
             {
                 _alerts = null;
@@ -200,7 +214,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
             Logger.LogError(ex, "Unable to load financial alerts");
         }
 
-        if (!_refreshGate.IsCurrent(version) || _isDisposed) return false;
+        if (!_refreshGate.IsCurrent(version) || _isDisposed) return RefreshResult.Replaced;
         _isRefreshing = false;
         if (isFresh && _checkProblem is not null) Messages.Close(_checkProblem);
         if (!isFresh && _alerts is null) _hasLoadError = true;
@@ -208,7 +222,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
         // An address that leads to no alert is only known as such now.
         ShowOpenAlert();
         StateHasChanged();
-        return isFresh;
+        return isFresh ? RefreshResult.Fresh : RefreshResult.Failed;
     }
 
     private Task ShowAlertsAsync(AlertsPageModel model)
@@ -234,11 +248,11 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
         return new AlertsPageModel(alerts, outcomes);
     }
 
-    private async Task<bool> RefreshAfterChangeAsync()
+    private async Task<RefreshResult> RefreshAfterChangeAsync()
     {
         _refreshGate.Claim();
         await ForgetSnapshotAsync();
-        return !_isDisposed && await RefreshAsync();
+        return _isDisposed ? RefreshResult.Replaced : await RefreshAsync();
     }
 
     // The saved copy is from before the change, so it must not be shown again.
@@ -273,7 +287,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     // Follows the address, and the list when it changes.
     private void ShowOpenAlert()
     {
-        if (_alerts is null || _isClosing) return;
+        if (_alerts is null || _isClosing || _isDisposed) return;
 
         var alert = Find(Alert);
         var key = Alert == _newAlert ? _newAlert : alert?.Id.ToString();
@@ -369,7 +383,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     private Task CancelAsync()
     {
         // Without an alert to go back to, or with one that opens as a form, the card closes.
-        if (_shown is null || IsWaitingForCurrency(_shown)) return CloseAsync();
+        if (_shown is null || Find(_openKey) is null || IsWaitingForCurrency(_shown)) return CloseAsync();
         _isEditing = false;
         AfterRender("swapped", _editSpot);
         return Task.CompletedTask;
@@ -409,7 +423,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
         }
 
         // The card may have been closed, or show something else by now.
-        var isShown = _openKey is not null && _isEditing && ReferenceEquals(form, _form);
+        var isShown = !_isDisposed && _openKey is not null && _isEditing && ReferenceEquals(form, _form);
         if (result is { Status: AlertSaveStatus.Saved, Alert: FinancialAlertDto saved })
         {
             Replace(saved);
@@ -434,7 +448,10 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
         if (isShown) _formProblem = problem;
         else Messages.ShowError($"{form.Title.Trim()}: {problem}");
         StateHasChanged();
-        if (alert is null && result.Status == AlertSaveStatus.Unknown) await RefreshAfterChangeAsync();
+        if (result.Status == AlertSaveStatus.Refused) return;
+        // The list shows what the server has now; the form stays as it is.
+        if (result.Status == AlertSaveStatus.Gone) _alerts?.RemoveAll(existing => existing.Id == alert?.Id);
+        await RefreshAfterChangeAsync();
     }
 
     // ---- What else can be done with an alert
@@ -463,15 +480,22 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
         else if (result.Status == AlertSaveStatus.Gone)
         {
             Messages.ShowError($"{alert.Title} was deleted in the meantime.");
+            _alerts?.RemoveAll(existing => existing.Id == alert.Id);
             await RefreshAfterChangeAsync();
         }
-        // Not confirmed, so the server is asked how it is now.
-        else if (await RefreshAfterChangeAsync())
+        else await TellUnconfirmedToggleAsync(alert, isEnabled);
+    }
+
+    // Not confirmed, so the server is asked how it is now.
+    private async Task TellUnconfirmedToggleAsync(FinancialAlertDto alert, bool isEnabled)
+    {
+        var refresh = await RefreshAfterChangeAsync();
+        if (refresh == RefreshResult.Fresh)
         {
             if (Find(alert.Id.ToString()) is FinancialAlertDto now && now.IsEnabled != isEnabled)
                 Messages.ShowError($"{alert.Title} is still {(now.IsEnabled ? "on" : "off")}.");
         }
-        else if (!_isDisposed)
+        else if (refresh == RefreshResult.Failed)
             _checkProblem = Messages.ShowError($"The server did not confirm this, so {alert.Title} may be on or off.", CheckAsync);
     }
 
@@ -507,8 +531,8 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
 
     private async Task ShowAllMatchesAsync()
     {
-        if (_shown is not FinancialAlertDto alert || _isLoadingMatches) return;
-        _isLoadingMatches = true;
+        if (_shown is not FinancialAlertDto alert || _loadingMatchesOf == alert.Id) return;
+        _loadingMatchesOf = alert.Id;
         _hasMatchesError = false;
         AlertEvaluationOutcome? outcome = null;
         try
@@ -519,7 +543,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
         {
             Logger.LogError(ex, "Unable to load all matching transactions of alert {AlertId}", alert.Id);
         }
-        _isLoadingMatches = false;
+        if (_loadingMatchesOf == alert.Id) _loadingMatchesOf = null;
 
         if (_openKey != alert.Id.ToString() || !ReferenceEquals(alert, _shown)) return;
         if (outcome?.MatchingTransactions is not { Count: > 0 } matches)
@@ -618,6 +642,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _isDisposed = true;
+        _refreshGate.Claim();
         Messages.Changed -= ShowListed;
         await DetachAsync();
         _self?.Dispose();
