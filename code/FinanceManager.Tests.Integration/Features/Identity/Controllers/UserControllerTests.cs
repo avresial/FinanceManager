@@ -26,7 +26,8 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
 {
     private const int _testUserId = 42;
     private const string _testUserName = "happyuser";
-    private const string _testUserPassword = "oldpassword";
+    // Eight characters: a password set before the 12-character rule.
+    private const string _testUserPassword = "old-8chr";
     private TestDatabase? _testDatabase;
 
     protected override void ConfigureServices(IServiceCollection services)
@@ -66,7 +67,7 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
     public async Task Add_ReturnsOkTrue()
     {
         // arrange (empty DB ensures login does not exist yet)
-        AddUser cmd = new("happyuser@example.com", "password", PricingLevel.Basic);
+        AddUser cmd = new("happyuser@example.com", "long-password", PricingLevel.Basic);
         var userClient = new UserHttpClient(Client);
 
         // act
@@ -81,7 +82,7 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
     {
         // arrange: register once into the empty DB
         const string email = "dupe@example.com";
-        AddUser cmd = new(email, "password", PricingLevel.Basic, "First", null);
+        AddUser cmd = new(email, "long-password", PricingLevel.Basic, "First", null);
         Assert.True(await new UserHttpClient(Client).AddUser(cmd));
 
         // act: register the same login again
@@ -97,7 +98,7 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
         // arrange (empty DB ensures login does not exist yet)
         Assert.NotNull(_testDatabase);
         const string email = "happyuser@example.com";
-        AddUser cmd = new(email, "password", PricingLevel.Basic, "Happy", "User");
+        AddUser cmd = new(email, "long-password", PricingLevel.Basic, "Happy", "User");
         var userClient = new UserHttpClient(Client);
 
         // act
@@ -117,7 +118,7 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
         const string email = "free-registration@example.com";
 
         using var response = await Client.PostAsJsonAsync(
-            "api/User/Add", new AddUser(email, "password", PricingLevel.Premium), TestContext.Current.CancellationToken);
+            "api/User/Add", new AddUser(email, "long-password", PricingLevel.Premium), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var persisted = await _testDatabase!.Context.Users.SingleAsync(
@@ -200,7 +201,7 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
         // arrange
         await SeedUser();
         Authorize(_testUserName, _testUserId, UserRole.User);
-        UpdatePassword cmd = new(_testUserId, "newpassword", _testUserPassword);
+        UpdatePassword cmd = new(_testUserId, "new-long-password", _testUserPassword);
         Assert.NotNull(_testDatabase);
         var originalPassword = (await _testDatabase!.Context.Users.FirstAsync(u => u.Id == _testUserId, TestContext.Current.CancellationToken)).Password;
 
@@ -214,6 +215,34 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
         var updatedPassword = (await _testDatabase.Context.Users.FirstAsync(u => u.Id == _testUserId, TestContext.Current.CancellationToken)).Password;
         Assert.NotEqual(originalPassword, updatedPassword);
         Assert.False(string.IsNullOrWhiteSpace(updatedPassword));
+    }
+
+    [Theory]
+    [InlineData(11, HttpStatusCode.BadRequest)]
+    [InlineData(12, HttpStatusCode.OK)]
+    public async Task Add_AsksForTwelveCharacters(int length, HttpStatusCode expected)
+    {
+        AddUser cmd = new("length@example.com", new string('p', length), PricingLevel.Free);
+
+        using var response = await Client.PostAsJsonAsync("api/User/Add", cmd, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(UserRole.User, 11, HttpStatusCode.BadRequest)]
+    [InlineData(UserRole.User, 12, HttpStatusCode.OK)]
+    [InlineData(UserRole.Admin, 11, HttpStatusCode.BadRequest)]
+    [InlineData(UserRole.Admin, 12, HttpStatusCode.OK)]
+    public async Task UpdatePassword_AsksForTwelveCharactersOfTheNewOneOnly(UserRole role, int length, HttpStatusCode expected)
+    {
+        await SeedUser();
+        Authorize(_testUserName, _testUserId, role);
+        UpdatePassword cmd = new(_testUserId, new string('p', length), role == UserRole.User ? _testUserPassword : null);
+
+        using var response = await Client.PutAsJsonAsync("api/User/UpdatePassword", cmd, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.StatusCode);
     }
 
     [Fact]
