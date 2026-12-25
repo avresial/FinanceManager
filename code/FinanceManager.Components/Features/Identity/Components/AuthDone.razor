@@ -1,0 +1,15 @@
+@* Replaces a submitted form, whose focused button is gone, so it takes the focus and is read out. *@
+<p class="auth-copy" tabindex="-1" data-testid="@TestId" @ref="_message">@ChildContent</p>
+
+@code {
+    [Parameter, EditorRequired] public string TestId { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    private ElementReference _message;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await _message.FocusAsync();
+    }
+}
