@@ -17,7 +17,7 @@ internal static class TransactionRuleCommandValidator
         IReadOnlyList<TransactionRuleActionDto>? actions)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 200)
-            throw new ArgumentException("Rule name is required and must be at most 200 characters.", nameof(name));
+            throw new ArgumentException("Rule name is required and must be at most 200 characters.");
         if (conditions is null || actions is null)
             throw new ArgumentException("Conditions and actions are required.");
 
