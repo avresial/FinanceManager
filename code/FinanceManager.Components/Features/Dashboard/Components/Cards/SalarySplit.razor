@@ -1,0 +1,69 @@
+@using System.Globalization
+@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Domain.MoneyFlow.Entities
+
+@* One period of the What you keep card. The whole bar is the salary; what was spent or invested on top of it is drawn
+   as a red end. The figures below say the same in text, so the bar is hidden from screen readers. *@
+<div class="split-head">
+    @if (Rate.GetPercentage() is decimal kept)
+    {
+        <div class="split-rate @(Math.Round(kept, 3, MidpointRounding.AwayFromZero) < 0 ? "negative" : null)">@Percent(kept) <small>kept</small></div>
+    }
+    else
+    {
+        <div class="split-rate">No salary yet</div>
+    }
+    <span class="split-period">@Period</span>
+</div>
+<div class="split-bar" aria-hidden="true">
+    @foreach (var part in BarParts)
+    {
+        <MudTooltip Inline="false" RootClass="split-bar-part" RootStyle="@PartStyle(part)"
+                    Text="@($"{part.Name} {MoneyFormatter.Format(part.Amount, Currency)} · {Percent(part.Amount / Rate.Salary)} of salary")">
+            <div class="split-bar-fill"></div>
+        </MudTooltip>
+    }
+</div>
+<dl class="split-figures">
+    @foreach (var part in Parts)
+    {
+        <div>
+            <dt><i style="background:@part.Color"></i>@part.Name</dt>
+            <dd class="@(part.Name == _fromSavings ? "negative" : null)">@MoneyFormatter.FormatNumber(part.Amount)</dd>
+        </div>
+    }
+</dl>
+
+@code {
+    private const string _fromSavings = "From savings";
+
+    [Parameter, EditorRequired] public required SavingsRate Rate { get; set; }
+    [Parameter, EditorRequired] public required string Period { get; set; }
+    [Parameter, EditorRequired] public required string Currency { get; set; }
+
+    // Length is the share of the bar: spending and investing stop at the salary, the rest came from savings.
+    private IEnumerable<Part> Parts
+    {
+        get
+        {
+            var spentFromSalary = Math.Min(Rate.Spending, Rate.Salary);
+            yield return new("Spent", Rate.Spending, spentFromSalary, CardChartColors.Neutral);
+            yield return new("Invested", Rate.Invested, Math.Min(Rate.Invested, Rate.Salary - spentFromSalary), "var(--mud-palette-primary)");
+            if (!Rate.HasRate) yield break;
+            yield return Rate.Left < 0
+                ? new(_fromSavings, -Rate.Left, -Rate.Left, "var(--mud-palette-error)")
+                : new("Left", Rate.Left, Rate.Left, "var(--mud-palette-success)");
+        }
+    }
+
+    private IEnumerable<Part> BarParts => Rate.HasRate ? Parts.Where(part => part.Length > 0) : [];
+
+    // Shares of the salary times 100, because flex items that grow by less than 1 in total leave a gap.
+    private string PartStyle(Part part) =>
+        string.Create(CultureInfo.InvariantCulture, $"flex:{part.Length / Rate.Salary * 100:0.####} 1 0;min-width:3px;background:{part.Color}");
+
+    private static string Percent(decimal share) =>
+        Math.Round(share * 100m, 1, MidpointRounding.AwayFromZero).ToString("0.0", CultureInfo.InvariantCulture) + "%";
+
+    private sealed record Part(string Name, decimal Amount, decimal Length, string Color);
+}

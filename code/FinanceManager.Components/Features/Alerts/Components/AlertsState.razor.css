@@ -1,0 +1,40 @@
+.fm-alerts-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 72px 16px;
+    text-align: center;
+}
+
+.fm-alerts-state > span {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    margin-bottom: 12px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
+    color: var(--accent);
+}
+
+h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 1.45;
+}
+
+p {
+    margin-top: 4px;
+    color: var(--dim);
+}
+
+button {
+    margin-top: 20px;
+}
+
+@media (max-width: 599.98px) {
+    .fm-alerts-state {
+        padding-top: 96px;
+    }
+}

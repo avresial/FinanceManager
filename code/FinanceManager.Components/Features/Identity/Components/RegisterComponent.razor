@@ -1,3 +1,4 @@
+@using FinanceManager.Domain.Identity.Validation
 <AuthPage Title="Create account">
     @if (_accountCreated)
     {
@@ -17,7 +18,7 @@
             @* A new key gives empty, hidden password fields after a failed attempt. *@
             <div @key="_passwordFieldsVersion">
                 <AuthField Id="register-password" Name="password" Label="Password" Type="password" Autocomplete="new-password"
-                           Hint="@AuthValidation.PasswordHint" />
+                           Hint="@NewPasswordRule.Hint" />
                 <AuthField Id="register-confirm" Name="confirmation" Label="Password again" Type="password" Autocomplete="new-password" />
             </div>
         </AuthForm>

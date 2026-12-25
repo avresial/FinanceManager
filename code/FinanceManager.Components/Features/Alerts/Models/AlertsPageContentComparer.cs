@@ -27,6 +27,7 @@ internal sealed class AlertsPageContentComparer : IEqualityComparer<AlertsPageMo
             outcome.Message,
             outcome.MatchingTransactions,
             outcome.MatchingTransactionCount,
+            outcome.OccurrenceCount,
         })
     });
 }

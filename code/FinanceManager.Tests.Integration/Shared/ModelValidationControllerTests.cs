@@ -24,8 +24,8 @@ public class ModelValidationControllerTests(OptionsProvider optionsProvider) : C
     {
         { "api/Login", HttpMethod.Post, new LoginRequestModel("user@example.com", ""), null },
         { "api/Login", HttpMethod.Post, new LoginRequestModel("not-an-email", "password"), null },
-        { "api/User/Add", HttpMethod.Post, new AddUser("not-an-email", "password", PricingLevel.Basic), null },
-        { "api/User/UpdatePassword", HttpMethod.Put, new UpdatePassword(0, "password"), UserRole.Admin },
+        { "api/User/Add", HttpMethod.Post, new AddUser("not-an-email", "long-password", PricingLevel.Basic), null },
+        { "api/User/UpdatePassword", HttpMethod.Put, new UpdatePassword(0, "long-password"), UserRole.Admin },
         { "api/User/UpdatePricingPlan", HttpMethod.Put, new UpdatePricingPlan(0, PricingLevel.Basic), UserRole.Admin },
         { "api/PasswordReset/forgot-password", HttpMethod.Post, new ForgotPasswordRequest("not-an-email"), null },
         { "api/PasswordReset/reset-password", HttpMethod.Post, new ResetPasswordRequest("token", "short"), null },

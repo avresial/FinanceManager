@@ -22,4 +22,19 @@ public class SavingsRateTests
         Assert.False(rate.HasRate);
         Assert.Null(rate.GetPercentage());
     }
+
+    [Fact]
+    public void GetPercentage_WithNetNegativeSalaryIsUndefined()
+    {
+        var rate = new SavingsRate { Salary = -100m, Spending = 100m };
+
+        Assert.Null(rate.GetPercentage());
+    }
+
+    [Fact]
+    public void Left_IsSalaryMinusSpendingAndInvestedAndMayBeNegative()
+    {
+        Assert.Equal(50m, new SavingsRate { Salary = 1000m, Spending = 700m, Invested = 250m }.Left);
+        Assert.Equal(-50m, new SavingsRate { Salary = 1000m, Spending = 700m, Invested = 350m }.Left);
+    }
 }

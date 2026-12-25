@@ -116,8 +116,8 @@ public sealed class IdentityPagesTests : BunitContext
     }
 
     [Theory]
-    [InlineData(7, false)]
-    [InlineData(8, true)]
+    [InlineData(11, false)]
+    [InlineData(12, true)]
     [InlineData(128, true)]
     [InlineData(129, false)]
     public async Task Registration_AcceptsTheSamePasswordLengthsAsTheApi(int length, bool accepted)
@@ -128,12 +128,61 @@ public sealed class IdentityPagesTests : BunitContext
         fields["password"] = password;
         SetUpForm(fields);
         var page = Render<RegisterComponent>();
-        Assert.Equal("At least 8 characters", page.Find("#register-password-note").TextContent.Trim());
+        Assert.Equal("At least 12 characters", page.Find("#register-password-note").TextContent.Trim());
 
         await page.Find("form").SubmitAsync();
 
         _users.Verify(service => service.AddUser(_email, password, PricingLevel.Free, "Example", ""), accepted ? Times.Once : Times.Never);
-        Assert.Equal(accepted ? "At least 8 characters" : "Use 8 to 128 characters", page.Find("#register-password-note").TextContent.Trim());
+        Assert.Equal(accepted ? "At least 12 characters" : "Use 12 to 128 characters", page.Find("#register-password-note").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task Registration_RefusesSpacesOnlyWithoutCallingTheApi()
+    {
+        var password = new string(' ', 12);
+        var fields = RegistrationFields(password);
+        fields["password"] = password;
+        SetUpForm(fields);
+        var page = Render<RegisterComponent>();
+
+        await page.Find("form").SubmitAsync();
+
+        _users.Verify(service => service.AddUser(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PricingLevel>(),
+            It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
+        Assert.Equal("Use 12 to 128 characters", page.Find("#register-password-note").TextContent.Trim());
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(21)]
+    [InlineData(128)]
+    public async Task Login_SendsOlderAndLongPasswordsUnchanged(int length)
+    {
+        var password = new string('p', length);
+        _login.Setup(service => service.Login(_email, password)).ReturnsAsync(LoginResult.InvalidCredentials());
+        SetUpForm(new() { ["username"] = _email, ["password"] = password });
+        var page = Render<LoginComponent>();
+        Assert.False(page.Find("#login-password").HasAttribute("maxlength"));
+
+        await page.Find("form").SubmitAsync();
+
+        _login.Verify(service => service.Login(_email, password), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(11, false)]
+    [InlineData(12, true)]
+    public async Task ResetPassword_AsksForTwelveCharacters(int length, bool accepted)
+    {
+        var password = new string('p', length);
+        AddPasswordReset(HttpStatusCode.OK, "{}");
+        SetUpForm(new() { ["password"] = password, ["confirmation"] = password });
+        var page = Render<ResetPasswordComponent>(parameters => parameters.Add(component => component.Token, "example-token"));
+        Assert.Equal("At least 12 characters", page.Find("#reset-password-note").TextContent.Trim());
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal(accepted, page.FindAll("[data-testid=reset-success]").Count == 1);
     }
 
     [Theory]

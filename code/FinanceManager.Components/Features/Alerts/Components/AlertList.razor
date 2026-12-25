@@ -1,0 +1,60 @@
+@using FinanceManager.Application.Alerts.Models
+@using FinanceManager.Domain.Alerts.Dtos
+@using FinanceManager.Domain.Alerts.Enums
+
+@* Every row has the same height, also while it loads, so nothing moves when the values come. *@
+<div class="fm-alert-row fm-alert-head" aria-hidden="true">
+    <span></span><span>Alert</span><span>Rule</span><span class="fm-alert-value">Now</span><span></span><span class="fm-alert-value">On</span>
+</div>
+@if (Alerts is null)
+{
+    <div class="fm-alert-rows" role="status" aria-label="Loading alerts">
+        @for (var i = 0; i < 8; i++)
+        {
+            <div class="fm-alert-row fm-alert-row--loading"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        }
+    </div>
+}
+else
+{
+    <ul class="fm-alert-rows">
+        @foreach (var alert in Alerts)
+        {
+            var id = alert.Id;
+            var isOpen = id == OpenId;
+            var outcome = OutcomeOf(alert);
+            var code = CurrencyCodeOf(alert);
+            var status = AlertPresentation.StatusLabel(alert, outcome, KnownCurrencyIds, IsChecking);
+            var value = AlertPresentation.ValueLabel(alert, outcome, code);
+            var rule = AlertPresentation.RuleLabel(alert, code);
+            var needsCurrency = !alert.IsEnabled && AlertPresentation.NeedsCurrency(alert, KnownCurrencyIds);
+            var isBusy = BusyIds.Contains(id);
+            <li @key="id" class="fm-alert-row @(alert.IsEnabled ? null : "fm-alert-row--off") @(isOpen ? "fm-alert-row--open" : null)">
+                <MudIcon Icon="@AlertPresentation.IconOf(alert)" />
+                <button type="button" class="fm-alert-open" data-guard="500" data-spot="@($"alert-{id}")" title="@alert.Title"
+                        aria-expanded="@(isOpen ? "true" : "false")" aria-controls="fm-alerts-card"
+                        aria-describedby="@($"rule-{id} value-{id} status-{id}")" @onclick="() => OnPick.InvokeAsync(alert)">@alert.Title</button>
+                <span class="fm-alert-rule" id="@($"rule-{id}")" title="@rule">@rule</span>
+                <span class="fm-alert-value fm-alert-now" id="@($"value-{id}")">@value</span>
+                <span id="@($"status-{id}")" class="fm-alert-status @(needsCurrency || outcome is { IsTriggered: true } ? "fm-alert-status--strong" : null) @(value is null && alert.IsEnabled || needsCurrency ? "fm-alert-status--wide" : null)">@status</span>
+                <button type="button" role="switch" class="fm-alert-switch" data-spot="@($"switch-{id}")" aria-checked="@(alert.IsEnabled ? "true" : "false")"
+                        aria-label="@($"{alert.Title} on")" aria-busy="@(isBusy ? "true" : null)" disabled="@needsCurrency"
+                        title="@(needsCurrency ? "Choose a currency first" : alert.IsEnabled ? "Turn off" : "Turn on")"
+                        @onclick="() => OnToggle.InvokeAsync(alert)"></button>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    /// <summary>Null while the first ones are loading.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<FinancialAlertDto>? Alerts { get; set; }
+    [Parameter, EditorRequired] public Func<FinancialAlertDto, AlertEvaluationOutcome?> OutcomeOf { get; set; } = _ => null;
+    [Parameter, EditorRequired] public Func<FinancialAlertDto, string?> CurrencyCodeOf { get; set; } = _ => null;
+    [Parameter] public IReadOnlySet<int>? KnownCurrencyIds { get; set; }
+    [Parameter] public IReadOnlySet<Guid> BusyIds { get; set; } = new HashSet<Guid>();
+    [Parameter] public Guid? OpenId { get; set; }
+    [Parameter] public bool IsChecking { get; set; }
+    [Parameter] public EventCallback<FinancialAlertDto> OnPick { get; set; }
+    [Parameter] public EventCallback<FinancialAlertDto> OnToggle { get; set; }
+}
