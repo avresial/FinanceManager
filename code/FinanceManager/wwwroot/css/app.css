@@ -162,8 +162,9 @@ body {
         transition: none;
     }
 
-    /* The menu is hidden, so the middle is that of the window. */
+    /* The menu is hidden, so the middle is that of the window; and the card's way back stays free. */
     body:has(.fm-alerts-card--open) .fm-status {
+        top: calc(var(--fm-appbar-space) + 8px);
         --fm-menu-space: 0px;
     }
 }

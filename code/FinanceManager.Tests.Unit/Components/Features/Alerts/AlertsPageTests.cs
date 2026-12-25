@@ -541,8 +541,8 @@ public sealed class AlertsPageTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.BadRequest, false, "Couldn't delete Fresh alert. The server refused it.")]
-    [InlineData(HttpStatusCode.InternalServerError, false, "Couldn't delete Fresh alert. It is still there.")]
+    [InlineData(HttpStatusCode.BadRequest, false, "Fresh alert was not deleted. The server refused it.")]
+    [InlineData(HttpStatusCode.InternalServerError, false, "Fresh alert was not deleted. It is still there.")]
     [InlineData(HttpStatusCode.InternalServerError, true, null)]
     [InlineData(HttpStatusCode.NotFound, true, null)]
     public async Task UnconfirmedDelete_TellsWhatTheServerHas(HttpStatusCode status, bool isGone, string? expected)
