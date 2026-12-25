@@ -2,6 +2,7 @@ using Bunit;
 using FinanceManager.Components.Features.Administration.Components;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,7 @@ public class EditLabelPageTests
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
+        var messages = context.AddStatusMessages();
         context.Services.AddSingleton(new FinancialLabelHttpClient(new HttpClient(handler) { BaseAddress = new("http://localhost/") }));
         context.Render<MudPopoverProvider>();
         var appBar = context.Render<SectionOutlet>(parameters => parameters.Add(x => x.SectionName, "page-title"));
@@ -35,7 +37,7 @@ public class EditLabelPageTests
         await page.Find("input").ChangeAsync(new() { Value = "Income" });
         await page.FindAll("button").Single(x => x.TextContent.Trim() == "Update name").ClickAsync(new MouseEventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal(expected, page.Find(".mud-alert-message").TextContent.Trim()));
+        page.WaitForAssertion(() => Assert.Equal(expected, messages.Current?.Text));
         Assert.Equal("Salary", appBar.Find("h1").TextContent);
         Assert.Equal("Admin/Labels", appBar.Find("[data-testid='page-back']").GetAttribute("href"));
     }
@@ -47,6 +49,7 @@ public class EditLabelPageTests
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
+        var messages = context.AddStatusMessages();
         context.Services.AddSingleton(new FinancialLabelHttpClient(new HttpClient(handler) { BaseAddress = new("http://localhost/") }));
         context.Render<MudPopoverProvider>();
         var appBar = context.Render<SectionOutlet>(parameters => parameters.Add(x => x.SectionName, "page-title"));
@@ -57,6 +60,7 @@ public class EditLabelPageTests
         await page.FindAll("button").Single(x => x.TextContent.Trim() == "Update name").ClickAsync(new MouseEventArgs());
 
         page.WaitForAssertion(() => Assert.Equal("SALARY", appBar.Find("h1").TextContent));
+        Assert.Equal("Name changed successfully.", messages.Current?.Text);
     }
 
     private sealed class Handler(HttpStatusCode updateStatus) : HttpMessageHandler

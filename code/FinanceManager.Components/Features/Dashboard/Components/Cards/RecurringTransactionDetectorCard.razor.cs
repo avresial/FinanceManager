@@ -24,7 +24,7 @@ public partial class RecurringTransactionDetectorCard : IDisposable
     [Parameter] public string Height { get; set; } = "300px";
 
     [Inject] public required ILogger<RecurringTransactionDetectorCard> Logger { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required RecurringTransactionDetectorHttpClient RecurringTransactionDetectorHttpClient { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
@@ -73,7 +73,7 @@ public partial class RecurringTransactionDetectorCard : IDisposable
         if (_hasError)
         {
             Logger.LogError(result.Error, "Unable to load subscriptions.");
-            Snackbar.Add("Unable to load subscriptions.", Severity.Error);
+            Messages.ShowError("Unable to load subscriptions.");
         }
         StateHasChanged();
     }

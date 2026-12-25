@@ -1,0 +1,21 @@
+/* Above the middle of the content, over the app bar and over dialogs. It takes no room, so nothing on the page moves.
+   app.css tells it how wide the menu beside the content is. */
+.fm-status {
+    position: fixed;
+    z-index: var(--mud-zindex-snackbar, 1500);
+    top: calc(6px + var(--fm-safe-top));
+    left: calc(50% + var(--fm-menu-space, 0px) / 2);
+    max-width: min(560px, calc(100vw - var(--fm-menu-space, 0px) - 32px));
+    transform: translateX(-50%);
+}
+
+/* On a phone there is no room beside the title and its buttons, so it covers the whole top bar. */
+@media (max-width: 959.98px) {
+    .fm-status {
+        top: calc(4px + var(--fm-safe-top));
+        right: 8px;
+        left: 8px;
+        max-width: none;
+        transform: none;
+    }
+}

@@ -3,6 +3,8 @@ using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
@@ -16,7 +18,6 @@ public partial class TransactionRow
 
     private bool _expanded;
     private bool _updateEntryVisibility;
-    private bool _removeEntryVisibility;
     private long? _loadedEntryId;
     private bool? _loadedInitiallyExpanded;
 
@@ -34,7 +35,7 @@ public partial class TransactionRow
 
     [Parameter] public bool InitiallyExpanded { get; set; }
 
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required CashTransactionsHttpClient CashTransactionsHttpClient { get; set; }
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
     [Inject] public required ILogger<TransactionRow> Logger { get; set; }
@@ -89,38 +90,21 @@ public partial class TransactionRow
         return Task.CompletedTask;
     }
 
-    private Task ShowRemoveOverlay()
+    private void Delete()
     {
-        _removeEntryVisibility = true;
-        return Task.CompletedTask;
+        // It is sent seconds later, when this row may show another entry.
+        var id = Entry.EntryId;
+        Messages.Delete(TransactionHistoryItem.KeyOf(TransactionKind.Cash, id), GetTitle(), async () =>
+        {
+            await CashTransactionsHttpClient.DeleteAsync(id);
+            return null;
+        }, TransactionDataSynchronizationService.NotifyTransactionsChangedAsync);
     }
 
     private Task HideOverlay()
     {
         _updateEntryVisibility = false;
-        _removeEntryVisibility = false;
         StateHasChanged();
         return Task.CompletedTask;
-    }
-
-    private async Task ConfirmRemove()
-    {
-        _removeEntryVisibility = false;
-        _expanded = false;
-
-        try
-        {
-            await CashTransactionsHttpClient.DeleteAsync(Entry.EntryId);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Error while removing entry");
-            Snackbar.Add("Could not remove the entry. Please try again.", Severity.Error);
-            _removeEntryVisibility = true;
-            return;
-        }
-
-        await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
-        await InvokeAsync(StateHasChanged);
     }
 }

@@ -51,10 +51,10 @@ public class DividendPaymentHttpClient(HttpClient httpClient)
                 else body = "Check the payment fields.";
             }
             catch (JsonException) { }
-            throw new HttpRequestException(body.Length <= 512 ? body : "Check the payment fields.");
+            throw new HttpRequestException(body.Length <= 512 ? body : "Check the payment fields.", null, response.StatusCode);
         }
         throw new HttpRequestException(response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized
             ? "You do not have access to these dividend payments."
-            : "The dividend request failed. Refresh and try again.");
+            : "The dividend request failed. Refresh and try again.", null, response.StatusCode);
     }
 }

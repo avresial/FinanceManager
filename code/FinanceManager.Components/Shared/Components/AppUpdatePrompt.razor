@@ -4,9 +4,8 @@
 @code {
     // Offers the new version once its service worker is ready. Finding and applying it lives in app-update.js.
     [Inject] public required IJSRuntime JsRuntime { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
 
-    private const string SnackbarKey = "app-update";
     private DotNetObjectReference<AppUpdatePrompt>? _selfReference;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -19,13 +18,12 @@
     /// <summary>Called by the browser when a new version is ready; a prompt already on screen is not repeated.</summary>
     [JSInvokable]
     public void ShowUpdate() =>
-        Snackbar.Add("A new version is available.", Severity.Info, config =>
+        Messages.ShowNotice("A new version is available.", "Reload", async () =>
         {
-            config.Action = "Reload";
-            config.RequireInteraction = true;
-            config.DuplicatesBehavior = SnackbarDuplicatesBehavior.Prevent;
-            config.OnClick = _ => JsRuntime.InvokeVoidAsync("financeManager.applyAppUpdate").AsTask();
-        }, SnackbarKey);
+            // The reload would forget a delete that still waits for its Undo.
+            await Messages.SendDeletesAsync(TimeSpan.FromSeconds(5));
+            await JsRuntime.InvokeVoidAsync("financeManager.applyAppUpdate");
+        });
 
     public async ValueTask DisposeAsync()
     {

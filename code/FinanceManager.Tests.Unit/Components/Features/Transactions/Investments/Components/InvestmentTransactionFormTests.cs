@@ -3,11 +3,13 @@ using FinanceManager.Components.Features.Assets.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Transactions.Investments.Components;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -93,7 +95,7 @@ public class InvestmentTransactionFormTests
         });
 
         await using var context = CreateBunitContext(handler);
-        var snackbar = context.Services.GetRequiredService<ISnackbar>();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
         context.Render<MudPopoverProvider>();
         var cut = context.Render<InvestmentTransactionForm>(p => p
             .Add(x => x.Visible, true));
@@ -122,9 +124,7 @@ public class InvestmentTransactionFormTests
         Assert.Equal("EUR", capturedRequest.Currency);
         Assert.Equal(118.25m, capturedRequest.UnitPrice);
 
-        Assert.Contains(
-            snackbar.ShownSnackbars,
-            s => s.Message == "Added. Automatic prices aren't available yet; an administrator has been notified.");
+        Assert.Equal("Added. Automatic prices aren't available yet; an administrator has been notified.", messages.Current?.Text);
     }
 
     [Fact]
@@ -391,7 +391,7 @@ public class InvestmentTransactionFormTests
         Assert.Equal(9, added!.Id);
         Assert.Equal(["added", "saved"], order);
         // The host announces a created trade it handles itself.
-        Assert.Empty(cut.Services.GetRequiredService<ISnackbar>().ShownSnackbars);
+        Assert.Null(cut.Services.GetRequiredService<StatusMessages>().Current);
     }
 
     [Fact]
@@ -399,7 +399,7 @@ public class InvestmentTransactionFormTests
     {
         var cut = await RenderBodyAndSaveNewTradeAsync(HttpStatusCode.Created, p => p.Add(x => x.OnSaved, () => { }));
 
-        Assert.Equal("Transaction added.", Assert.Single(cut.Services.GetRequiredService<ISnackbar>().ShownSnackbars).Message);
+        Assert.Equal("Transaction added.", cut.Services.GetRequiredService<StatusMessages>().Current?.Text);
     }
 
     [Fact]
@@ -472,6 +472,7 @@ public class InvestmentTransactionFormTests
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
+        context.AddStatusMessages();
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://localhost/") };
         context.Services.AddSingleton(new InstrumentSearchHttpClient(httpClient));
         context.Services.AddSingleton(new CurrencyHttpClient(httpClient));
