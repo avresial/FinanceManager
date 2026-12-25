@@ -6,7 +6,7 @@
     padding-block: 8px;
 }
 
-.fm-nav ::deep .mud-nav-link:not(.active) {
+.fm-nav ::deep .mud-nav-link:not([aria-current]) {
     color: var(--mud-palette-text-primary);
 }
 
@@ -28,11 +28,12 @@
     white-space: nowrap;
 }
 
-.fm-nav ::deep .mud-navmenu .mud-nav-link.active:not(.mud-nav-link-disabled) {
+.fm-nav ::deep .mud-navmenu .mud-nav-link[aria-current]:not(.mud-nav-link-disabled) {
     background-color: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
+    font-weight: 500;
 }
 
-.fm-nav ::deep .mud-nav-link.active:not(.mud-nav-link-disabled) .mud-nav-link-icon {
+.fm-nav ::deep .mud-nav-link[aria-current]:not(.mud-nav-link-disabled) .mud-nav-link-icon {
     color: inherit;
 }
 

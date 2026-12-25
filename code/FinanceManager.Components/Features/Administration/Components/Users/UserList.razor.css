@@ -1,7 +1,7 @@
 .fm-users-tools {
     position: sticky;
     z-index: 3;
-    top: var(--appbar);
+    top: var(--fm-appbar-space);
     display: flex;
     flex-wrap: wrap;
     gap: 6px 8px;
@@ -121,7 +121,7 @@ li {
     min-height: 44px;
     padding: 0 8px;
     /* Reached with the arrow keys, a row stops below the search and above a message. */
-    scroll-margin: calc(var(--appbar) + 96px) 0 92px;
+    scroll-margin: calc(var(--fm-appbar-space) + 96px) 0 92px;
 }
 
 .fm-users-row:focus-visible {
@@ -211,7 +211,7 @@ li {
     .fm-users-row {
         display: block;
         padding: 7px 0;
-        scroll-margin-top: calc(var(--appbar) + 108px);
+        scroll-margin-top: calc(var(--fm-appbar-space) + 108px);
     }
 
     .fm-users-row:focus-visible {
@@ -248,6 +248,6 @@ li {
     }
 
     .fm-users-row {
-        scroll-margin-top: calc(var(--appbar) + 8px);
+        scroll-margin-top: calc(var(--fm-appbar-space) + 8px);
     }
 }
