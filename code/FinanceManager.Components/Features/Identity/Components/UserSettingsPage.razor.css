@@ -1,38 +1,222 @@
-/* Sit below the app bar so the first item is never hidden behind it while the page scrolls. */
-.settings-nav {
-    position: sticky;
-    top: calc(var(--mud-appbar-height) + var(--fm-safe-top));
+.settings {
+    --fm-content-width: 800px;
+    padding-block: 16px 24px;
 }
 
-/* MudBlazor tints a focused item that is not selected. Scroll-spy moves the selection while the
-   clicked item keeps focus, so two items looked selected at once. Keep the tint for keyboard focus
-   only, and make the selected item clearly stronger than the hover tint (MudBlazor sets the selected
-   tint with !important, so the override must too). #922 */
-.settings-nav ::deep .mud-list-item-clickable:focus:not(:focus-visible):not(.mud-selected-item) {
-    background-color: transparent;
+.settings section {
+    display: grid;
+    grid-template-columns: minmax(0, 19%) minmax(0, 1fr);
+    padding-block: 12px;
+    border-bottom: 1px solid var(--mud-palette-divider);
 }
 
-.settings-nav ::deep .mud-list-item.mud-selected-item {
-    background-color: rgba(var(--mud-palette-primary-rgb), 0.16) !important;
-    font-weight: 500;
+.settings h2 {
+    margin: 0;
+    padding-block: 14px;
+    font-size: 0.875rem;
+    font-weight: 600;
 }
 
-/* The theme darkens primary text in light mode for contrast, so a primary label changed colour
-   between themes. The normal text colour reads the same way in both; the tint marks selection. */
-.settings-nav ::deep .mud-list-item.mud-selected-item,
-.settings-nav ::deep .mud-list-item.mud-selected-item .mud-typography {
-    color: var(--mud-palette-text-primary) !important;
+.setting-row {
+    display: grid;
+    grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
+    min-height: 46px;
+    font-size: 0.875rem;
 }
 
-/* With no benchmark chosen the placeholder is the active default (Polish inflation), so draw it
-   as a value rather than in the faded placeholder grey. */
-.settings-section ::deep .fm-benchmark-field input::placeholder {
+.setting-row > :first-child {
+    color: var(--mud-palette-text-secondary);
+}
+
+.setting-row > *,
+.ai-address {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.setting-action,
+.setting-control {
+    justify-self: start;
     color: var(--mud-palette-text-primary);
-    opacity: 1;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
 }
 
-/* Keep helper text flush with the field edge instead of MudBlazor's 14px outlined indent. */
-.settings-section ::deep .mud-input-helper-text-contained {
-    margin-left: 0;
-    margin-right: 0;
+.setting-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    border-radius: 4px;
+    padding-inline: 6px;
+    margin-inline: -6px 0;
+}
+
+.setting-action:hover,
+.setting-control:hover {
+    background-color: var(--mud-palette-action-default-hover);
+}
+
+.setting-action:focus-visible,
+.setting-control:focus-visible,
+.setting-editor input:focus-visible {
+    outline: 2px solid var(--fm-primary-text);
+    outline-offset: 2px;
+}
+
+.setting-action:disabled,
+.setting-control:disabled {
+    color: var(--mud-palette-action-disabled);
+    cursor: default;
+}
+
+.setting-control {
+    min-height: 36px;
+    max-width: 100%;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+}
+
+.setting-control option {
+    background: var(--mud-palette-background);
+    color: var(--mud-palette-text-primary);
+}
+
+.setting-value,
+.setting-editor {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.password-value {
+    justify-content: space-between;
+}
+
+.setting-editor {
+    gap: 8px;
+    min-width: 0;
+}
+
+.setting-editor ::deep .mud-input-control {
+    min-width: 0;
+    flex: 1;
+    margin: 0;
+}
+
+.setting-editor input {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 32px;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    border-radius: 4px;
+    padding-inline: 6px;
+    color: inherit;
+    font: inherit;
+}
+
+.setting-editor .setting-action {
+    flex-shrink: 0;
+    margin: 0;
+}
+
+.expandable {
+    min-height: 58px;
+}
+
+.password {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto;
+    gap: 0 6px;
+}
+
+.password small {
+    grid-column: 1 / -1;
+    color: var(--mud-palette-text-secondary);
+}
+
+.record-usage {
+    display: grid;
+    width: min(100%, 280px);
+    gap: 4px;
+}
+
+.ai-address a {
+    margin-inline-start: auto;
+}
+
+.ai-address {
+    flex-wrap: wrap;
+    column-gap: 12px;
+    row-gap: 0;
+}
+
+.delete-account {
+    color: var(--mud-palette-error);
+    margin: 10px 0 0 calc(19% - 6px);
+}
+
+@media (max-width: 699.98px) {
+    .settings {
+        padding-inline: 16px;
+    }
+
+    .settings section {
+        display: block;
+        padding-block: 4px 8px;
+    }
+
+    .settings h2 {
+        padding-block: 12px 4px;
+    }
+
+    .delete-account {
+        margin-inline-start: -6px;
+    }
+
+    .ai-address a {
+        margin-inline-start: -6px;
+    }
+
+    .setting-row {
+        grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
+    }
+
+    .expandable:has(.setting-editor) .setting-editor {
+        grid-column: 1 / -1;
+        margin-bottom: 8px;
+    }
+
+    .expandable:has(.setting-editor) > span {
+        padding-top: 8px;
+    }
+
+    .setting-editor {
+        flex-wrap: wrap;
+    }
+
+    .password {
+        grid-template-columns: auto auto minmax(0, 1fr);
+        row-gap: 6px;
+    }
+
+    .password input,
+    .password small {
+        grid-column: 1 / -1;
+    }
+
+    .password small {
+        grid-row: 4;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .setting-action,
+    .setting-control {
+        transition: background-color 120ms ease;
+    }
 }

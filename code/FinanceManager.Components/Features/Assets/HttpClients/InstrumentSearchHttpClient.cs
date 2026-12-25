@@ -9,11 +9,13 @@ public class InstrumentSearchHttpClient(HttpClient httpClient)
     public async Task<IReadOnlyList<InstrumentSearchResultDto>> SearchListingsAsync(
         string query,
         int maxResults = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool throwOnFailure = false)
     {
         if (string.IsNullOrWhiteSpace(query)) return [];
         var url = $"{httpClient.BaseAddress}api/investments/instruments/listings?q={Uri.EscapeDataString(query)}&maxResults={maxResults}";
         using var response = await httpClient.GetAsync(url, cancellationToken);
+        if (throwOnFailure) response.EnsureSuccessStatusCode();
         if (!response.IsSuccessStatusCode) return [];
         return await response.Content.ReadFromJsonAsync<List<InstrumentSearchResultDto>>(cancellationToken) ?? [];
     }
@@ -30,10 +32,12 @@ public class InstrumentSearchHttpClient(HttpClient httpClient)
         return await response.Content.ReadFromJsonAsync<List<InvestmentInstrumentOptionDto>>(cancellationToken) ?? [];
     }
 
-    public async Task<InstrumentSearchResultDto?> GetListingAsync(long listingId)
+    public async Task<InstrumentSearchResultDto?> GetListingAsync(long listingId, bool throwOnFailure = false)
     {
         using var response = await httpClient.GetAsync(
             $"{httpClient.BaseAddress}api/investments/instruments/listings/{listingId}");
+        if (throwOnFailure && response.StatusCode != System.Net.HttpStatusCode.NotFound)
+            response.EnsureSuccessStatusCode();
         if (!response.IsSuccessStatusCode) return null;
         return await response.Content.ReadFromJsonAsync<InstrumentSearchResultDto>();
     }
