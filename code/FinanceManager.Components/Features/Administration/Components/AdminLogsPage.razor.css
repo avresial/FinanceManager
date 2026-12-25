@@ -1,11 +1,18 @@
 .fm-logs {
-    --log-list-width: 540px;
+    --log-list-width: 640px;
+    --log-panel-width: 440px;
+    --log-panel-gap: 16px;
+    --log-row-height: 46px;
+    --log-block-width: calc(var(--log-list-width) + var(--log-panel-gap) + var(--log-panel-width));
     --log-appbar: calc(var(--mud-appbar-height, 64px) + var(--fm-safe-top, 0px));
     --log-amber: #8a5a00;
     --log-dim: var(--mud-palette-text-secondary);
     --log-line: var(--mud-palette-divider);
     --log-fill: color-mix(in srgb, var(--mud-palette-text-primary) 5%, transparent);
     --log-panel: color-mix(in srgb, var(--mud-palette-text-primary) 5%, var(--mud-palette-background));
+    max-width: var(--log-list-width);
+    margin-inline: auto;
+    padding-top: 8px;
     color: #333;
     font-size: 14px;
 }
@@ -18,8 +25,14 @@
     }
 }
 
-.fm-logs-list {
-    max-width: var(--log-list-width);
+@media (min-width: 1280px) {
+    .fm-logs {
+        /* Reserve the panel's space even when it is hidden. */
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) var(--log-panel-width);
+        gap: var(--log-panel-gap);
+        max-width: var(--log-block-width);
+    }
 }
 
 .fm-logs-bar {
@@ -90,7 +103,7 @@
     grid-template-columns: 44px 58px minmax(0, 1fr) 92px;
     align-items: center;
     gap: 12px;
-    min-height: 46px;
+    min-height: var(--log-row-height);
     width: 100%;
     padding: 0 10px;
     text-align: left;
@@ -111,11 +124,20 @@
     font-weight: 550;
 }
 
-.fm-logs-row time,
-.fm-logs-message {
+.fm-logs-row time {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.fm-logs-message {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+    margin-block: 6px;
 }
 
 .fm-logs-head {
@@ -136,6 +158,21 @@
 .fm-logs-state {
     margin: 10px;
     font-size: 13px;
+}
+
+.fm-logs-skeleton {
+    display: flex;
+    align-items: center;
+    min-height: var(--log-row-height);
+    border-bottom: 1px solid var(--log-line);
+}
+
+.fm-logs-skeleton::before {
+    content: "";
+    width: 100%;
+    height: 12px;
+    background: linear-gradient(90deg, currentColor 36%, transparent 36% 68%, currentColor 68% 84%, transparent 84% 90%, currentColor 90%);
+    opacity: .1;
 }
 
 .fm-logs ::deep :focus-visible,
@@ -160,10 +197,9 @@
 .fm-logs-panel {
     position: fixed;
     z-index: 4;
-    top: calc(var(--log-appbar) + 12px);
-    width: 440px;
-    max-height: calc(100dvh - var(--log-appbar) - 24px);
-    margin-left: calc(var(--log-list-width) + 16px);
+    top: calc(var(--log-appbar) + 24px);
+    width: var(--log-panel-width);
+    max-height: calc(100dvh - var(--log-appbar) - 48px);
     overflow: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -198,10 +234,14 @@
 }
 
 @media (max-width: 600px) {
+    .fm-logs {
+        --log-row-height: 54px;
+        padding-top: 0;
+    }
+
     .fm-logs-row {
-        grid-template-columns: 36px 52px minmax(0, 1fr) 70px;
+        grid-template-columns: 36px 56px minmax(0, 1fr) 68px;
         gap: 8px;
-        min-height: 54px;
         padding: 0 4px;
         font-size: 13px;
     }
@@ -214,13 +254,6 @@
         font-size: 12px;
     }
 
-    .fm-logs-message {
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        white-space: normal;
-        overflow-wrap: anywhere;
-    }
 }
 
 @media (prefers-reduced-motion: no-preference) {

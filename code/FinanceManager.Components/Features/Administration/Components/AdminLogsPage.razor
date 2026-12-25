@@ -42,9 +42,22 @@
                            title="Older page" aria-label="Older page" />
         </div>
 
+        @if (_loading || (_loadError is null && _groups.Count > 0))
+        {
+            <div class="fm-logs-row fm-logs-head" aria-hidden="true">
+                <span>Times</span><span>Level</span><span>Message</span><span>Last seen</span>
+            </div>
+        }
+
         @if (_loading)
         {
-            <p class="fm-logs-state" role="status">Loading logs…</p>
+            <div role="status">
+                <span class="visually-hidden">Loading logs…</span>
+                @for (var row = 0; row < 8; row++)
+                {
+                    <div class="fm-logs-skeleton" aria-hidden="true"></div>
+                }
+            </div>
         }
         else if (_loadError is not null)
         {
@@ -57,9 +70,6 @@
         }
         else
         {
-            <div class="fm-logs-row fm-logs-head" aria-hidden="true">
-                <span>Times</span><span>Level</span><span>Message</span><span>Last seen</span>
-            </div>
             @foreach (var group in _groups)
             {
                 var latest = group[0];
@@ -77,14 +87,16 @@
         }
     </section>
 
-    <aside id="fm-log-details" class="fm-logs-panel" data-open="@(_selected is not null ? "true" : "false")"
-           aria-label="Log details" inert="@(_selected is null)">
-        @if (_shown is not null)
-        {
-            var entry = _shown[_occurrenceIndex];
-            <AdminLogDetails Entry="entry" OccurrenceIndex="_occurrenceIndex" OccurrenceCount="_shown.Count"
-                             OnClose="Close" OnCopy="() => CopyDetailsAsync(entry)"
-                             OnNewer="() => Step(-1)" OnOlder="() => Step(1)" />
-        }
-    </aside>
+    <div class="fm-logs-slot">
+        <aside id="fm-log-details" class="fm-logs-panel" data-open="@(_selected is not null ? "true" : "false")"
+               aria-label="Log details" inert="@(_selected is null)">
+            @if (_shown is not null)
+            {
+                var entry = _shown[_occurrenceIndex];
+                <AdminLogDetails Entry="entry" OccurrenceIndex="_occurrenceIndex" OccurrenceCount="_shown.Count"
+                                 OnClose="Close" OnCopy="() => CopyDetailsAsync(entry)"
+                                 OnNewer="() => Step(-1)" OnOlder="() => Step(1)" />
+            }
+        </aside>
+    </div>
 </div>

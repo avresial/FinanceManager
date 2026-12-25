@@ -22,7 +22,7 @@
     <p class="fm-log-category">@Entry.Category</p>
 
     <div class="fm-log-step">
-        <span>@(OccurrenceIndex + 1) of @OccurrenceCount</span>
+        <span aria-live="polite">Event @(OccurrenceIndex + 1) of @OccurrenceCount</span>
         <span class="fm-log-spacer"></span>
         <button type="button" class="fm-log-icon" aria-label="Newer event" title="Newer event" aria-disabled="@(OccurrenceIndex <= 0 ? "true" : "false")" @onclick="OnNewer">
             <MudIcon Icon="@Icons.Material.Filled.ChevronLeft" />
