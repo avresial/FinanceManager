@@ -179,7 +179,7 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
             await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
             if (_isDisposed) return;
             await ReloadHistoryAsync();
-            StateHasChanged();
+            await InvokeAsync(StateHasChanged);
         });
     }
 

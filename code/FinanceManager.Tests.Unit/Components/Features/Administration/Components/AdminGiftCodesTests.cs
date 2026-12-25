@@ -51,9 +51,9 @@ public class AdminGiftCodesTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Conflict, "It is no longer active.")]
-    [InlineData(HttpStatusCode.InternalServerError, "The server could not do it.")]
-    public async Task Revoke_Failed_SaysWhy(HttpStatusCode status, string reason)
+    [InlineData(HttpStatusCode.Conflict, "It is no longer active.", 2)]
+    [InlineData(HttpStatusCode.InternalServerError, "The server could not do it.", 1)]
+    public async Task Revoke_Failed_SaysWhy_AndReloadsWhenTheListIsOld(HttpStatusCode status, string reason, int loads)
     {
         using var handler = new Handler(status);
         await using var context = Context(handler, out var messages);
@@ -63,6 +63,21 @@ public class AdminGiftCodesTests
 
         page.WaitForAssertion(() => Assert.Equal($"Gift code ending in QX7Z was not revoked. {reason}", messages.Current?.Text));
         page.WaitForAssertion(() => Assert.Single(RevokeButtons(page)));
+        Assert.Equal(loads, handler.Loads);
+    }
+
+    [Fact]
+    public async Task ALoadThatFailsAfterThePageIsLeft_IsNotTold()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        using var handler = new Handler(HttpStatusCode.NoContent) { LoadAnswer = answer.Task };
+        await using var context = Context(handler, out var messages);
+        context.Render<AdminGiftCodes>();
+
+        await context.DisposeComponentsAsync();
+        answer.SetResult(new(HttpStatusCode.InternalServerError));
+
+        Assert.Null(messages.Current);
     }
 
     private static List<AngleSharp.Dom.IElement> RevokeButtons(IRenderedComponent<AdminGiftCodes> page) =>
@@ -92,6 +107,7 @@ public class AdminGiftCodesTests
     {
         public int Loads { get; private set; }
         public int Revokes { get; private set; }
+        public Task<HttpResponseMessage>? LoadAnswer { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -102,6 +118,7 @@ public class AdminGiftCodesTests
             }
 
             Loads++;
+            if (LoadAnswer is not null) return LoadAnswer;
             GiftCodeDto[] codes = [new(3, "QX7Z", PricingLevel.Basic, null, GiftCodeState.Active, new(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), 1, null, null, null, null)];
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(codes) });
         }

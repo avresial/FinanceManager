@@ -92,7 +92,7 @@
                     <MudButton OnClick="Retry">Try again</MudButton>
                 </TransactionsState>
             }
-            else if (_entries.Count == 0)
+            else if (_entries.Count == 0 || (_dayGroups.Count == 0 && _nextCursor is null))
             {
                 <TransactionsEmptyState OwnerHasNoTransactions="_ownerHasNoTransactions" IsFiltered="HasActiveFilters"
                                         Start="_rangeStart" End="_rangeEnd" ShowsCashBalance="ShowsCashBalance" ChartIgnoresFilters="ChartIgnoresFilters"

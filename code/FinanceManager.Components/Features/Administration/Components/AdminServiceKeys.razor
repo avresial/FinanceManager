@@ -19,6 +19,11 @@ else
             Keys set here override values from environment variables and <code>appsettings.json</code>.
         </MudText>
 
+        @if (_hasLoadError)
+        {
+            <MudAlert Severity="Severity.Error">The service keys could not be loaded.</MudAlert>
+        }
+
         <MudGrid Spacing="3">
             @foreach (var service in _services)
             {

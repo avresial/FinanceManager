@@ -286,13 +286,15 @@ Every result, error and delete is told in one place: the bar over the middle of 
 | --- | --- |
 | `Show(text)` | Something worked. Leaves after 5 seconds. |
 | `Show(text, undo)` | Something worked and the server can take it back. |
+| `Show(text, actionName, action)` | Something worked and there is a next step. It stays until it is answered or closed. |
 | `ShowError(text, tryAgain)` | Something failed. With `tryAgain` it stays until it is answered. |
 | `Delete(key, name, send, deleted)` | Deleting a record. No question is asked; it can be undone for 7 seconds. |
 
-- **A deleted record is only hidden.** The page leaves out what `IsDeleted(key)` names and redraws on `Changed`. The request is sent when the 7 seconds are over, when the next result or delete takes the bar, or at sign-out. Moving to another page does not change this.
+- **A deleted record is only hidden.** The page leaves out what `IsDeleted(key)` names and redraws on `Changed`, which it stops listening to when it is disposed. The request is sent when the 7 seconds are over, when the next result or delete takes the bar, or at sign-out. Moving to another page does not change this.
 - **Closing or reloading the tab** during those seconds sends nothing, so the record is still there next time.
 - **A failed delete** brings the record back and says why.
-- **Before an action that must not see the deleted record**, such as reusing its name, await `SendDeletesAsync()`.
+- **Before an action that must not see the deleted record**, such as reusing its name, await `SendDeletesAsync()`. When it returns false, stop: the delete failed and the user is already told.
+- **A button that works on the page**, such as Undo from the server or Try again, leaves together with the page. A page that was disposed while it was loading must not tell its failure any more.
 - **Ask a question only** when nothing can be taken back and much would be lost: deleting the own account, removing a user, discarding edits.
 - **Content that could not be loaded** keeps its notice where the content would be.
 - **Not moved yet:** the admin pages for users, AI providers, bonds, assets, alerts and logs, and the sign-in pages.

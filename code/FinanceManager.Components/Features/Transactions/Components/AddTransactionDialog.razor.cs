@@ -89,7 +89,7 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
     {
         RemoveProceedsPrompt();
         if (InvestmentSaleProceeds.ForSale(trade) is CashEntryPrefill proceeds)
-            OfferProceeds(proceeds);
+            OfferProceeds(proceeds, trade.AutomaticPricesAvailable ? "Sale added." : "Sale added, without automatic prices for now.");
         // The form already said an unpriced instrument was added.
         else if (trade.AutomaticPricesAvailable)
             Messages.Show("Transaction added.");
@@ -97,20 +97,20 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
         return Task.CompletedTask;
     }
 
-    private void OfferProceeds(CashEntryPrefill proceeds)
+    private void OfferProceeds(CashEntryPrefill proceeds, string result)
     {
         RemoveProceedsPrompt();
-        _proceedsPrompt = Messages.Show($"Sale added. Record the {proceeds.Amount:N2} {proceeds.CurrencyCode} proceeds as cash?", "Record cash",
-            () => InvokeAsync(() => RecordProceedsAsync(proceeds)));
+        _proceedsPrompt = Messages.Show($"{result} Record the {proceeds.Amount:N2} {proceeds.CurrencyCode} proceeds as cash?", "Record cash",
+            () => InvokeAsync(() => RecordProceedsAsync(proceeds, result)));
     }
 
-    private async Task RecordProceedsAsync(CashEntryPrefill proceeds)
+    private async Task RecordProceedsAsync(CashEntryPrefill proceeds, string result)
     {
         // A form that is saving closes the dialog when it is done, which would take the prefilled form with it.
         // Accepting dismisses the prompt, so it is offered again.
         if (Visible && _isSaving)
         {
-            OfferProceeds(proceeds);
+            OfferProceeds(proceeds, result);
             return;
         }
 

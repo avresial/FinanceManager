@@ -18,6 +18,7 @@ public partial class AdminGiftCodes : ComponentBase, IDisposable
     private string? _note;
     private GeneratedGiftCode? _generated;
     private bool _hasLoadError;
+    private bool _isDisposed;
     private bool _isLoading;
     private bool _isBusy;
     private bool _hasNextPage;
@@ -34,7 +35,11 @@ public partial class AdminGiftCodes : ComponentBase, IDisposable
         return LoadPageAsync();
     }
 
-    public void Dispose() => Messages.Changed -= OnMessagesChanged;
+    public void Dispose()
+    {
+        _isDisposed = true;
+        Messages.Changed -= OnMessagesChanged;
+    }
 
     private void OnMessagesChanged() => _ = InvokeAsync(StateHasChanged);
 
@@ -52,6 +57,7 @@ public partial class AdminGiftCodes : ComponentBase, IDisposable
         catch (Exception ex)
         {
             Logger.LogError(ex, "Failed to load gift code audit page {Page}", _page + 1);
+            if (_isDisposed) return;
             _hasLoadError = true;
             Messages.ShowError("Gift code history could not be loaded.", RefreshAsync);
         }
@@ -125,7 +131,10 @@ public partial class AdminGiftCodes : ComponentBase, IDisposable
             using var response = await GiftCodeHttpClient.Revoke(giftCode.Id);
             if (response.IsSuccessStatusCode) return null;
             Logger.LogWarning("Gift code revocation failed with status {StatusCode} for gift code {GiftCodeId}", response.StatusCode, giftCode.Id);
-            return response.StatusCode == HttpStatusCode.Conflict ? "It is no longer active." : "The server could not do it.";
+            if (response.StatusCode != HttpStatusCode.Conflict) return "The server could not do it.";
+            // Somebody has redeemed or revoked it, which the list does not show yet.
+            await RefreshAsync();
+            return "It is no longer active.";
         }, RefreshAsync, verb: "revoke");
     }
 
@@ -137,8 +146,9 @@ public partial class AdminGiftCodes : ComponentBase, IDisposable
 
     private async Task RefreshAsync()
     {
+        if (_isDisposed) return;
         await LoadPageAsync();
-        StateHasChanged();
+        await InvokeAsync(StateHasChanged);
     }
 
     private async Task PreviousPageAsync()

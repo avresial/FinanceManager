@@ -19,6 +19,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
     private string _searchText = string.Empty;
 
     private bool _hasLoadError;
+    private bool _isDisposed;
     private IReadOnlyList<FinancialLabel> _allElements = [];
     private IReadOnlyList<FinancialLabel> _filteredElements = [];
     private IEnumerable<FinancialLabel> _elements = [];
@@ -44,7 +45,11 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         return LoadAsync();
     }
 
-    public void Dispose() => Messages.Changed -= OnMessagesChanged;
+    public void Dispose()
+    {
+        _isDisposed = true;
+        Messages.Changed -= OnMessagesChanged;
+    }
 
     // A deleted label leaves the list at once and comes back after Undo.
     private void OnMessagesChanged() => _ = InvokeAsync(() =>
@@ -55,6 +60,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
 
     private void ReportLoadFailure()
     {
+        if (_isDisposed) return;
         _isLoading = false;
         _hasLoadError = true;
         Messages.ShowError("Unable to load the labels.", async () =>

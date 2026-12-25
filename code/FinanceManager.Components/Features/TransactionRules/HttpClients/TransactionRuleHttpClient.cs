@@ -2,6 +2,7 @@ using FinanceManager.Application.TransactionRules.Services;
 using FinanceManager.Domain.TransactionRules;
 using FinanceManager.Domain.TransactionRules.Commands;
 using FinanceManager.Domain.TransactionRules.Dtos;
+using System.Net;
 using System.Net.Http.Json;
 
 namespace FinanceManager.Components.Features.TransactionRules.HttpClients;
@@ -49,7 +50,7 @@ public sealed class TransactionRuleHttpClient(HttpClient httpClient)
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.DeleteAsync($"{_endpoint}/{id}", cancellationToken);
-        return response.IsSuccessStatusCode;
+        return response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound;
     }
 
     public async Task<List<TransactionRuleDto>?> ReorderAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default)

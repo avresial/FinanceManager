@@ -356,6 +356,32 @@ public class DividendPaymentHistoryTests
         Assert.Equal(0, deletes);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, null)]
+    [InlineData(HttpStatusCode.InternalServerError, "VWCE dividend was not deleted. The server could not do it.")]
+    public async Task ARefusedDelete_IsOnlyTold_WhenThePaymentIsStillThere(HttpStatusCode status, string? expected)
+    {
+        var clock = new ManualTimeProvider();
+        var original = new DividendPaymentDto(92, 42, "VWCE", "VWCE", new DateOnly(2026, 5, 1), 85m, "USD", null);
+        var handler = new StubHttpHandler(request => Task.FromResult(
+            request.Method == HttpMethod.Delete ? new(status)
+            : request.RequestUri!.AbsolutePath == "/api/dividends" ? JsonResponse(new DividendPaymentPage([original], 1, 1, 20))
+            : request.RequestUri!.AbsolutePath.EndsWith("/Currency/GetAll", StringComparison.Ordinal) ? JsonResponse(new[] { _pln })
+            : JsonResponse(Array.Empty<DividendHoldingOption>())));
+        await using var context = CreateBunitContext(handler, clock);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        var cut = context.Render<DividendPaymentHistory>(p => p.Add(x => x.DefaultCurrency, "PLN"));
+        cut.WaitForAssertion(() => Assert.Contains("85.00 USD", cut.Markup));
+        var popovers = context.Render<MudPopoverProvider>();
+        await cut.InvokeAsync(() => cut.Find("button[aria-label^='Actions for']").Click());
+        await cut.InvokeAsync(() => popovers.Find("[aria-label^='Delete dividend']").Click());
+
+        clock.Advance(StatusMessagesSetup.UndoTime);
+
+        cut.WaitForAssertion(() => Assert.Equal(expected is not null, cut.Markup.Contains("85.00 USD", StringComparison.Ordinal)));
+        Assert.Equal(expected, messages.Current?.Text);
+    }
+
     [Fact]
     public async Task LoadOlderPayments_RequestsNextPageAndAppendsRows()
     {

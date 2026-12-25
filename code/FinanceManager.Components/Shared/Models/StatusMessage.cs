@@ -21,4 +21,7 @@ public sealed class StatusMessage(StatusMessageKind kind, string text, string? a
     public bool EndsWithPage { get; init; }
 
     internal Func<Task>? Action { get; } = action;
+
+    /// <summary>The record that was not deleted, when that is what this message tells.</summary>
+    internal object? FailedDeleteKey { get; init; }
 }

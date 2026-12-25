@@ -436,6 +436,18 @@ public class AddTransactionDialogTests
     }
 
     [Fact]
+    public async Task ASaleOfAnUnpricedInstrument_TellsBothInOneMessage()
+    {
+        await using var context = CreateContext();
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        var cut = RenderOnInvestment(context);
+
+        await AddTradeAsync(cut, Trade(InvestmentTransactionTypeDto.Sell, quantity: 3m, unitPrice: 100m) with { AutomaticPricesAvailable = false });
+
+        Assert.Equal("Sale added, without automatic prices for now. Record the 300.00 USD proceeds as cash?", messages.Current?.Text);
+    }
+
+    [Fact]
     public async Task ASecondSale_ReplacesThePreviousPrompt()
     {
         await using var context = CreateContext();

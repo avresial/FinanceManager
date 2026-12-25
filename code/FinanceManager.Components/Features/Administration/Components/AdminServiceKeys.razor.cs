@@ -5,7 +5,7 @@ using MudBlazor;
 
 namespace FinanceManager.Components.Features.Administration.Components;
 
-public partial class AdminServiceKeys : ComponentBase
+public partial class AdminServiceKeys : ComponentBase, IDisposable
 {
     private sealed class ServiceModel
     {
@@ -38,6 +38,8 @@ public partial class AdminServiceKeys : ComponentBase
     [Inject] public StatusMessages Messages { get; set; } = default!;
 
     private bool _isLoading = true;
+    private bool _hasLoadError;
+    private bool _isDisposed;
     private readonly List<ServiceModel> _services = [];
     private readonly HashSet<string> _savingServices = [];
     private readonly Dictionary<string, bool> _showApiKey = [];
@@ -51,9 +53,12 @@ public partial class AdminServiceKeys : ComponentBase
         await LoadAsync();
     }
 
+    public void Dispose() => _isDisposed = true;
+
     private async Task LoadAsync()
     {
         _isLoading = true;
+        _hasLoadError = false;
         try
         {
             var response = await ApiClient.GetConfigurationAsync();
@@ -71,6 +76,8 @@ public partial class AdminServiceKeys : ComponentBase
         }
         catch (Exception ex)
         {
+            if (_isDisposed) return;
+            _hasLoadError = true;
             Messages.ShowError($"Failed to load configuration: {ex.Message}", async () =>
             {
                 await LoadAsync();

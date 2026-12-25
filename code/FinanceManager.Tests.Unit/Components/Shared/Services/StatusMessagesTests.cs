@@ -139,6 +139,20 @@ public sealed class StatusMessagesTests : IDisposable
     }
 
     [Fact]
+    public void DeletingARecordAgain_DropsTheEarlierFailureThatStillWaits()
+    {
+        Delete("Rent", () => Task.FromResult<string?>("No."));
+        Delete("Fuel");
+        Assert.False(_messages.IsDeleted("Rent"));
+
+        Delete("Rent");
+        _clock.Advance(_undoTime);
+
+        Assert.True(_messages.IsDeleted("Rent"));
+        Assert.Null(_messages.Current);
+    }
+
+    [Fact]
     public void AnErrorThatIsOverWhileItWaitsBehindAnUndo_IsNotTold()
     {
         Delete("Rent");

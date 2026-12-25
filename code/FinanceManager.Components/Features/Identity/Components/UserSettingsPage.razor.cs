@@ -157,21 +157,23 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
         _isSavingPreferences = true;
         var submittedCurrencyId = _selectedCurrencyId;
         var submittedBenchmark = _selectedBenchmark;
-        var isSaved = true;
+        List<string> problems = [];
         try
         {
-            if (submittedCurrencyId != _initialCurrencyId)
-                isSaved = await UpdatePreferredCurrency(submittedCurrencyId);
-            if (submittedBenchmark?.ListingId != _initialBenchmark?.ListingId)
-                isSaved &= await UpdatePreferredBenchmark(submittedBenchmark);
+            if (submittedCurrencyId != _initialCurrencyId && !await UpdatePreferredCurrency(submittedCurrencyId))
+                problems.Add("Failed to change preferred currency.");
+            if (submittedBenchmark?.ListingId != _initialBenchmark?.ListingId && !await UpdatePreferredBenchmark(submittedBenchmark))
+                problems.Add("Failed to change investment benchmark.");
         }
         finally
         {
             _isSavingPreferences = false;
         }
 
-        if (isSaved)
+        if (problems.Count == 0)
             Messages.Show("Preferences saved.");
+        else
+            Messages.ShowError(string.Join(" ", problems));
     }
 
     private async Task SavePasswordAsync()
@@ -311,11 +313,7 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
         if (_loggedUser is null) return false;
 
         var result = await UserService.UpdatePreferredCurrency(_loggedUser.UserId, submittedCurrencyId);
-        if (!result)
-        {
-            Messages.ShowError("Failed to change preferred currency.");
-            return false;
-        }
+        if (!result) return false;
 
         _initialCurrencyId = submittedCurrencyId;
         var selectedCurrency = _currencies.FirstOrDefault(x => x.Id == submittedCurrencyId);
@@ -332,11 +330,7 @@ public partial class UserSettingsPage : ComponentBase, IAsyncDisposable
         if (_loggedUser is null) return false;
 
         var result = await UserService.UpdatePreferredBenchmark(_loggedUser.UserId, submittedBenchmark?.ListingId);
-        if (!result)
-        {
-            Messages.ShowError("Failed to change investment benchmark.");
-            return false;
-        }
+        if (!result) return false;
 
         _initialBenchmark = submittedBenchmark;
         UserSettingsService.SetBenchmark(submittedBenchmark);

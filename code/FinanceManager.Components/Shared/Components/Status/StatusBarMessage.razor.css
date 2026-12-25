@@ -111,7 +111,14 @@
         animation: fm-status-run-out linear forwards;
     }
 
-    .fm-status-message:is(:hover, :focus-within) .fm-status-ring-left {
+    .fm-status-message:focus-within .fm-status-ring-left {
+        animation-play-state: paused;
+    }
+}
+
+/* After a tap a finger still counts as pointing, while the time goes on. */
+@media (hover: hover) {
+    .fm-status-message:hover .fm-status-ring-left {
         animation-play-state: paused;
     }
 }

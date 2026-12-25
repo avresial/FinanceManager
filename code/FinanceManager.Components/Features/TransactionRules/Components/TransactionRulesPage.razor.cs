@@ -43,6 +43,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     private int _editorVersion;
     private MudForm? _ruleForm;
     private IJSObjectReference? _focusModule;
+    private bool _isDisposed;
     private MudButton? _confirmEnableButton;
     private bool _focusConfirmEnable;
     private bool _focusEnableSwitch;
@@ -93,6 +94,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _isDisposed = true;
         Messages.Changed -= Refresh;
         if (_focusModule is null) return;
 
@@ -116,6 +118,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         }
         catch (Exception)
         {
+            if (_isDisposed) return;
             _hasLoadError = true;
             Messages.ShowError("Unable to load the rules.", TryLoadAgainAsync);
         }

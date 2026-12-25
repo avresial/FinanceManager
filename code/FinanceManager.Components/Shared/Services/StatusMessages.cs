@@ -72,6 +72,8 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
     public void Delete(object key, string name, Func<Task<string?>> send, Func<Task>? deleted = null, string verb = "delete")
     {
         if (!_deleted.Add(key)) return;
+        // Deleted again, so that it failed before is no news any more.
+        KeepWaiting(problem => !key.Equals(problem.FailedDeleteKey));
         Release();
         var delete = new HeldDelete(key, name, verb, send, deleted);
         _held = delete;
@@ -263,7 +265,8 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
         {
             if (_deleted.Add(delete.Key)) Send(delete);
             return Task.CompletedTask;
-        }));
+        })
+        { FailedDeleteKey = delete.Key });
         Changed?.Invoke();
         return false;
     }
