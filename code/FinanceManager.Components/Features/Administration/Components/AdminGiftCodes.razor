@@ -48,9 +48,10 @@
                     <code>@_generated.Code</code>
                 }
             </div>
-            <button type="button" class="gift-done" @onclick="Done">Done</button>
+            @* While Undo can still bring the code back, nothing here may throw it away. *@
             @if (!Messages.IsDeleted(KeyOf(_generated.Details)))
             {
+                <button type="button" class="gift-done" @onclick="Done">Done</button>
                 <button @ref="_copyButton" type="button" class="gift-primary" @onclick="CopyCodeAsync">
                     <MudIcon Icon="@(_copied ? Icons.Material.Filled.Check : Icons.Material.Filled.ContentCopy)" Size="Size.Small" />
                     <span aria-live="polite">@(_copied ? "Copied" : "Copy")</span>
@@ -75,6 +76,7 @@
                 <span class="gift-disc"><MudIcon Icon="@Icons.Material.Filled.CardGiftcard" /></span>
                 <h2>No gift codes yet</h2>
                 <p>The codes you create appear here.</p>
+                <button type="button" @onclick="RefreshAsync" disabled="@IsBusy">Refresh</button>
             </div>
         }
         else
@@ -114,7 +116,7 @@
                         var maskedCode = $"••••{giftCode.CodeSuffix}";
                         <div @key="giftCode.Id" class="gift-row gift-item @(giftCode.Id == _generated?.Details.Id ? "gift-fresh" : null)" role="row">
                             <span class="gift-for @(hasNote ? null : "gift-muted")" role="cell" title="@giftCode.Note">@(hasNote ? giftCode.Note : "No note")</span>
-                            <span class="gift-code gift-muted" role="cell">@maskedCode</span>
+                            <span class="gift-code gift-muted" role="cell" title="@($"Gift code {giftCode.Id}")">@maskedCode</span>
                             <span class="gift-plan" role="cell">@giftCode.PricingLevel</span>
                             <span class="gift-created gift-muted" role="cell" title="@CreatedTitle(giftCode)">@ShortDate(giftCode.CreatedAtUtc)</span>
                             <span class="gift-what" role="cell" data-state="@state">@DescribeState(giftCode, state)</span>

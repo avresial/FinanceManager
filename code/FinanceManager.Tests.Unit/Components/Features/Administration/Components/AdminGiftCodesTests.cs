@@ -195,7 +195,7 @@ public class AdminGiftCodesTests
         page.WaitForAssertion(() =>
         {
             Assert.DoesNotContain(Handler.FullCode, page.Markup);
-            Assert.DoesNotContain("Copy", page.Find(".gift-once").TextContent);
+            Assert.Empty(page.FindAll(".gift-once button"));
         });
 
         await page.InvokeAsync(messages.PressAsync);
@@ -352,6 +352,30 @@ public class AdminGiftCodesTests
             Assert.Contains("The codes you create appear here.", page.Markup);
             Assert.Empty(page.FindAll(".gift-pager"));
         });
+
+        handler.Codes = [Handler.Example];
+        await PressAsync(page, "Refresh");
+        page.WaitForAssertion(() => Assert.Single(page.FindAll(".gift-item")));
+    }
+
+    [Fact]
+    public async Task Revoke_ThatEndsDuringAFailedCreate_StillReloadsTheList()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        using var handler = new Handler(HttpStatusCode.NoContent) { CreateAnswer = answer.Task };
+        await using var context = Context(handler, out _);
+        var page = await RevokeAsync(context);
+
+        var submit = page.Find("form").SubmitAsync();
+        page.WaitForAssertion(() => Assert.Equal(1, handler.Creates));
+        _clock.Advance(StatusMessagesSetup.UndoTime);
+        page.WaitForAssertion(() => Assert.Equal(1, handler.Revokes));
+        Assert.Equal(1, handler.Loads);
+
+        answer.SetResult(new(HttpStatusCode.InternalServerError));
+        await submit;
+
+        page.WaitForAssertion(() => Assert.Equal(2, handler.Loads));
     }
 
     private static Task PressAsync(IRenderedComponent<AdminGiftCodes> page, string text) =>

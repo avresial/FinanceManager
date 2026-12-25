@@ -32,6 +32,7 @@ public partial class AdminGiftCodes : ComponentBase, IDisposable
     private bool _hasNextPage;
     private int _page;
     private Task _pageLoad = Task.CompletedTask;
+    private Task _creation = Task.CompletedTask;
 
     [Inject] public required GiftCodeHttpClient GiftCodeHttpClient { get; set; }
     [Inject] public required IJSRuntime JSRuntime { get; set; }
@@ -113,9 +114,15 @@ public partial class AdminGiftCodes : ComponentBase, IDisposable
         }
     }
 
-    private async Task GenerateAsync()
+    private Task GenerateAsync()
     {
-        if (IsBusy || _isDisposed || _generated is not null) return;
+        if (IsBusy || _isDisposed || _generated is not null) return Task.CompletedTask;
+        _creation = CreateAsync();
+        return _creation;
+    }
+
+    private async Task CreateAsync()
+    {
         _isCreating = true;
         try
         {
@@ -236,6 +243,8 @@ public partial class AdminGiftCodes : ComponentBase, IDisposable
             StateHasChanged();
         }
 
+        // A page cannot load while another request runs.
+        await _creation;
         await _pageLoad;
         if (!_isDisposed) await RefreshAsync();
     });
