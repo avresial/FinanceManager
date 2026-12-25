@@ -2,9 +2,11 @@ using Bunit;
 using FinanceManager.Components.Features.Administration.Components.Assets;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MudBlazor.Services;
@@ -83,7 +85,7 @@ public sealed class AssetAddCardTests
 
         if (mismatch)
         {
-            card.WaitForAssertion(() => Assert.Contains("couldn't confirm whether the asset was saved", card.Markup));
+            card.WaitForAssertion(() => Assert.Contains("couldn't confirm whether the asset was saved", context.Services.GetRequiredService<StatusMessages>().Current!.Text));
             Assert.True(card.Find("form > fieldset").HasAttribute("disabled"));
             Button(card, "Review asset").Click();
             Assert.False(card.Find("form > fieldset").HasAttribute("disabled"));
@@ -148,7 +150,7 @@ public sealed class AssetAddCardTests
         card.Find(".asset-add-listing-fields select").Change("GBX");
         Button(card, "Create asset").Click();
 
-        card.WaitForAssertion(() => Assert.Contains("couldn't confirm whether the asset was saved", card.Markup));
+        card.WaitForAssertion(() => Assert.Contains("couldn't confirm whether the asset was saved", context.Services.GetRequiredService<StatusMessages>().Current!.Text));
         Assert.Equal([true], dirty);
     }
 
@@ -161,16 +163,17 @@ public sealed class AssetAddCardTests
         Button(card, "Enter manually").Click();
         Button(card, "Add listing").Click();
         card.FindAll("button").First(x => x.TextContent.Trim() == "Remove listing").Click();
-        Assert.Single(card.FindAll(".asset-add-undo"));
+        Assert.Equal("Undo", context.Services.GetRequiredService<StatusMessages>().Current?.ActionName);
 
         card.FindAll(".asset-add-review-row input")[0].Change(true);
 
-        Assert.Empty(card.FindAll(".asset-add-undo"));
+        Assert.Null(context.Services.GetRequiredService<StatusMessages>().Current);
     }
 
     private static BunitContext Setup(HttpMessageHandler handler)
     {
         var context = new BunitContext();
+        context.AddStatusMessages();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
         var http = new HttpClient(handler) { BaseAddress = new("http://localhost/") };

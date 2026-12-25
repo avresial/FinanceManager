@@ -90,14 +90,6 @@
     margin-top: 16px;
 }
 
-.asset-add-undo {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 0;
-    color: var(--asset-muted, #6b6b6b);
-}
 
 .asset-add button { min-height: 42px; }
 .asset-add button:disabled { opacity: .5; }

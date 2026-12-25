@@ -1,5 +1,7 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
+using FinanceManager.Components.Shared.Models;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
@@ -11,12 +13,12 @@ using System.Text.Json;
 
 namespace FinanceManager.Components.Features.Administration.Components.Assets;
 
-public partial class AssetInspector
+public partial class AssetInspector : IDisposable
 {
     [Parameter, EditorRequired] public AssetDto Asset { get; set; } = null!;
     [Parameter] public IncompleteAssetItem? Entry { get; set; }
     [Parameter] public EventCallback<AssetDto> AssetChanged { get; set; }
-    [Parameter] public EventCallback Deleted { get; set; }
+    [Parameter] public EventCallback<long> Deleted { get; set; }
     [Parameter] public EventCallback<bool> DirtyChanged { get; set; }
     [Parameter] public EventCallback<bool> BusyChanged { get; set; }
     [Inject] private AssetHttpClient Client { get; set; } = null!;
@@ -27,8 +29,10 @@ public partial class AssetInspector
     private AssetListingDto? _listing;
     private MarketDataSymbolDto? _symbol;
     private long? _openListingId;
-    private string? _error;
-    private string? _notice;
+    [Inject] private StatusMessages Messages { get; set; } = null!;
+
+    private bool _isDisposed;
+    private StatusMessage? _editorProblem;
     private string? _baseline;
     private readonly string _fieldPrefix = $"asset-{Guid.NewGuid():N}";
     private bool _checked;
@@ -53,6 +57,7 @@ public partial class AssetInspector
 
     protected override async Task OnInitializedAsync()
     {
+        Messages.Changed += OnMessagesChanged;
         if (Entry?.ListingId is long listingId)
         {
             _listingIssues[listingId] = Entry;
@@ -73,15 +78,20 @@ public partial class AssetInspector
         else if (Entry is not null && Asset.Listings.Count == 0)
             await AddListingAsync();
 
+        await LoadCurrenciesAsync();
+        await RefreshIssuesAsync(Asset);
+    }
+
+    private async Task LoadCurrenciesAsync()
+    {
         try
         {
             _currencies = (await CurrencyClient.GetAll()).Select(x => x.ShortName).ToArray();
         }
         catch (Exception)
         {
-            _notice = "Couldn’t load the configured currencies.";
+            ShowError("Couldn’t load the configured currencies.", LoadCurrenciesAsync);
         }
-        await RefreshIssuesAsync(Asset);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -153,13 +163,16 @@ public partial class AssetInspector
     private bool IsValid()
     {
         _checked = FindIssues().Any();
-        if (_checked)
-            _error = _notice = null;
+        ClearProblem();
         return !_checked;
     }
 
     private bool IsDirty => DraftValue() != _baseline;
-    private Task MarkDirtyAsync() => DirtyChanged.InvokeAsync(IsDirty);
+    private Task MarkDirtyAsync()
+    {
+        ClearProblem();
+        return DirtyChanged.InvokeAsync(IsDirty);
+    }
 
     private async Task<bool> LeaveEditorAsync()
     {
@@ -183,7 +196,7 @@ public partial class AssetInspector
         _foundListings = _resumeFoundListings = null;
         _baseline = null;
         _checked = false;
-        _error = _notice = null;
+        ClearProblem();
         await MarkDirtyAsync();
     }
 
@@ -333,10 +346,10 @@ public partial class AssetInspector
         if (_busy)
             return;
         _busy = true;
-        _error = _notice = null;
+        ClearProblem();
         try { await action(); }
-        catch (InvalidOperationException ex) { _error = ex.Message; }
-        catch (Exception) { _error = "Couldn’t complete the lookup. Try again."; }
+        catch (InvalidOperationException ex) { ShowError(ex.Message, () => LookupAsync(action)); }
+        catch (Exception) { ShowError("Couldn’t complete the lookup.", () => LookupAsync(action)); }
         finally { _busy = false; }
     }
 
@@ -408,35 +421,58 @@ public partial class AssetInspector
         }, () => checkedResponse ? "Recent price found. Price source saved." : "Price source saved.", keepListing: true);
     }
 
-    private Task DeleteAssetAsync() => DeleteAsync("Delete asset?", $"Delete {Asset.Name} and its listings and saved prices?",
-        () => Client.DeleteAsset(Asset.Id), current => current is null, "Asset deleted.", deleteAsset: true);
-
-    private Task DeleteListingAsync()
+    private async Task DeleteAssetAsync()
     {
-        var listing = _listing!;
-        if (Asset.Listings.Count <= 1)
-            return Task.CompletedTask;
-        return DeleteAsync("Delete listing?", $"Delete {listing.Ticker} and its saved prices?",
-            () => Client.DeleteListing(listing.Id), current => current is not null && current.Listings.All(x => x.Id != listing.Id), "Listing deleted.");
-    }
+        if (_busy) return;
 
-    private Task DeleteSymbolAsync()
-    {
-        var symbol = _symbol!;
-        var listingId = _openListingId;
-        return DeleteAsync("Delete price source?", $"Delete {symbol.Provider} · {symbol.Symbol}?",
-            () => Client.DeleteSymbol(symbol.Id),
-            current => current?.Listings.FirstOrDefault(x => x.Id == listingId)?.MarketDataSymbols.All(x => x.Id != symbol.Id) == true,
-            "Price source deleted.", keepListing: true);
-    }
-
-    private async Task DeleteAsync(string title, string message, Func<Task> command, Func<AssetDto?, bool> matches,
-        string notice, bool keepListing = false, bool deleteAsset = false)
-    {
-        if (_busy || await Dialogs.ShowMessageBoxAsync(title, message, yesText: "Delete", cancelText: "Cancel") != true)
+        var asset = Asset;
+        if (asset.Listings.Count == 0)
+        {
+            var client = Client;
+            var deleted = Deleted;
+            Messages.Delete(("admin-asset", asset.Id), asset.Name, () => DeleteOnServerAsync(() => client.DeleteAsset(asset.Id)),
+                () => deleted.InvokeAsync(asset.Id));
             return;
-        await WriteAsync(command, matches, () => notice, keepListing, deleteAsset);
+        }
+
+        if (await Dialogs.ShowMessageBoxAsync("Delete asset?", $"Delete {asset.Name} and its listings and saved prices?",
+                yesText: "Delete", cancelText: "Cancel") == true && !_isDisposed)
+            await WriteAsync(() => Client.DeleteAsset(asset.Id), current => current is null, () => "Asset deleted.", deleteAsset: true);
     }
+
+    private async Task DeleteListingAsync()
+    {
+        if (_busy || _listing is not { } listing || VisibleListings.Count() <= 1) return;
+        await ClearEditorAsync();
+        _openListingId = null;
+        var client = Client;
+        Messages.Delete(("admin-asset-listing", listing.Id), listing.Ticker,
+            () => DeleteOnServerAsync(() => client.DeleteListing(listing.Id)));
+    }
+
+    private async Task DeleteSymbolAsync()
+    {
+        if (_busy || _symbol is not { } symbol) return;
+        await ClearEditorAsync();
+        var client = Client;
+        Messages.Delete(("admin-price-source", symbol.Id), $"{symbol.Provider} · {symbol.Symbol}",
+            () => DeleteOnServerAsync(() => client.DeleteSymbol(symbol.Id), "You can switch this source off under More."));
+    }
+
+    private static async Task<string?> DeleteOnServerAsync(Func<Task> command, string? savedPriceHint = null)
+    {
+        try { await command(); return null; }
+        catch (AssetRequestRejectedException ex)
+        {
+            return ex.Reason == "saved-prices" && savedPriceHint is not null ? $"{ex.Message} {savedPriceHint}" : ex.Message;
+        }
+    }
+
+    private IEnumerable<AssetListingDto> VisibleListings =>
+        Asset.Listings.Where(listing => !Messages.IsDeleted(("admin-asset-listing", listing.Id)));
+
+    private IEnumerable<MarketDataSymbolDto> VisibleSymbols(AssetListingDto listing) =>
+        listing.MarketDataSymbols.Where(symbol => !Messages.IsDeleted(("admin-price-source", symbol.Id)));
 
     private Task WriteAsync(Func<Task> command, Func<AssetDto?, bool> matches, string notice) =>
         WriteAsync(command, matches, () => notice);
@@ -444,20 +480,21 @@ public partial class AssetInspector
     private async Task WriteAsync(Func<Task> command, Func<AssetDto?, bool> matches, Func<string> notice,
         bool keepListing = false, bool deleteAsset = false)
     {
-        if (_busy)
+        if (_isDisposed || _busy)
             return;
         _busy = true;
         await BusyChanged.InvokeAsync(true);
-        _error = _notice = null;
-        var isRefused = false;
+        ClearProblem();
+        string? refusal = null;
+        var asset = Asset;
+        Task Retry() => WriteAsync(command, matches, notice, keepListing, deleteAsset);
         try
         {
+            if (!await Messages.SendDeletesAsync()) return;
             try { await command(); }
             catch (AssetRequestRejectedException ex)
             {
-                _error = ex.Message;
-                if (ex.Reason == "saved-prices" && _symbol is not null)
-                    _notice = "You can switch this source off under More.";
+                ShowError(ex.Message, Retry);
                 await RefreshIssuesAsync(Asset);
                 return;
             }
@@ -465,20 +502,39 @@ public partial class AssetInspector
             {
                 // A failed response can follow a committed write. Reload before drawing a conclusion.
                 // A gateway can answer while the server is still working, so its answers settle nothing.
-                isRefused = ex is HttpRequestException
-                {
-                    StatusCode: not (null or HttpStatusCode.RequestTimeout or HttpStatusCode.BadGateway
+                if (ex is HttpRequestException
+                    {
+                        StatusCode: not (null or HttpStatusCode.RequestTimeout or HttpStatusCode.BadGateway
                         or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout)
-                };
+                    }) refusal = "The server couldn’t save the change. The saved data is unchanged.";
             }
 
-            var loaded = await Client.ReadAsset(Asset.Id);
+            await ConfirmWriteAsync(refusal);
+
+        }
+        finally
+        {
+            _busy = false;
+            if (!_isDisposed) await BusyChanged.InvokeAsync(false);
+        }
+
+        async Task ConfirmWriteAsync(string? rejected)
+        {
+            AssetDto? loaded;
+            try { loaded = await Client.ReadAsset(asset.Id); }
+            catch (Exception)
+            {
+                ShowError("Couldn’t reload the asset to confirm the change.", () => ConfirmWriteAsync(rejected));
+                return;
+            }
+
+            if (_isDisposed) return;
             if (!matches(loaded))
             {
-                // Without an answer the write can still be on its way, so only an answered request is called unsaved.
-                _error = isRefused && loaded is not null && JsonSerializer.Serialize(loaded) == JsonSerializer.Serialize(Asset)
-                    ? "The server couldn’t save the change. The saved data is unchanged."
-                    : "Couldn’t confirm the change. Review the saved data before trying again.";
+                // With no definite answer, retry the read so a create cannot be sent twice.
+                var unchanged = rejected is not null && loaded is not null && JsonSerializer.Serialize(loaded) == JsonSerializer.Serialize(asset);
+                ShowError(unchanged ? rejected! : "Couldn’t confirm the change. Review the saved data before trying again.",
+                    unchanged ? Retry : () => ConfirmWriteAsync(rejected));
                 if (loaded is not null)
                     await RefreshIssuesAsync(loaded);
                 return;
@@ -487,31 +543,52 @@ public partial class AssetInspector
             await ClearEditorAsync();
             if (!keepListing)
                 _openListingId = null;
-            _notice = notice();
+            Messages.Show(notice());
             _focusHeading = true;
             if (deleteAsset)
-                await Deleted.InvokeAsync();
+                await Deleted.InvokeAsync(asset.Id);
             else if (loaded is not null)
             {
                 await AssetChanged.InvokeAsync(loaded);
                 await RefreshIssuesAsync(loaded);
             }
         }
-        catch (Exception)
-        {
-            _error = "Couldn’t reload the asset to confirm the change.";
-        }
-        finally
-        {
-            _busy = false;
-            await BusyChanged.InvokeAsync(false);
-        }
     }
 
     private Task ValidationError(string message)
     {
-        _error = message;
+        ShowError(message);
         return Task.CompletedTask;
+    }
+
+    private void ShowError(string text, Func<Task>? retry = null)
+    {
+        if (_isDisposed) return;
+        _editorProblem = Messages.ShowError(text, retry is null ? null : () => InvokeAsync(async () =>
+        {
+            if (_isDisposed) return;
+            await retry();
+            if (!_isDisposed) StateHasChanged();
+        }));
+    }
+
+    private void ClearProblem()
+    {
+        if (_editorProblem is not { } problem) return;
+        _editorProblem = null;
+        Messages.Close(problem);
+    }
+
+    private void OnMessagesChanged()
+    {
+        if (!_isDisposed) _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        _isDisposed = true;
+        Messages.Changed -= OnMessagesChanged;
+        ClearProblem();
     }
 
     private static bool SameKey(MarketDataSymbolDto a, MarketDataSymbolDto b) =>

@@ -24,17 +24,13 @@
                 <button class="asset-refresh" type="button" @onclick="RefreshQueueAsync">Refresh</button>
             }
         </div>
-        @if (Error is not null)
-        {
-            <p role="alert">@Error <button type="button" @onclick="ReloadAsync">Try again</button></p>
-        }
-        else if (_catalog is null || (_needsAttention && _queueLoading))
+        @if (_catalogLoading || (_needsAttention && _queueLoading))
         {
             <MudProgressLinear Indeterminate aria-label="Loading assets" />
         }
         else if (_needsAttention && _queue is not null)
         {
-            @foreach (var entry in _queue.Items)
+            @foreach (var entry in VisibleQueue)
             {
                 <button @key="(entry.AssetId, entry.ListingId)" type="button" class="asset-row asset-row--queue"
                         aria-current="@(_assetId == entry.AssetId && _entry?.ListingId == entry.ListingId ? "true" : "false")"
@@ -45,7 +41,7 @@
                     <span class="asset-warning">@AssetIssueText.Short(entry.Reasons)</span>
                 </button>
             }
-            @if (_queue.Items.Count == 0) { <p class="asset-empty">@(string.IsNullOrWhiteSpace(_search) ? "Nothing needs attention." : "No matching assets.")</p> }
+            @if (!VisibleQueue.Any()) { <p class="asset-empty">@(string.IsNullOrWhiteSpace(_search) ? "Nothing needs attention." : "No matching assets.")</p> }
         }
         else
         {
@@ -84,11 +80,6 @@
                     else if (_loadingAsset)
                     {
                         <MudProgressLinear Indeterminate aria-label="Loading asset" />
-                    }
-                    else
-                    {
-                        <p role="alert">Couldn’t load the asset.</p>
-                        <button type="button" @onclick="LoadSelectedAsync">Try again</button>
                     }
                 </div>
             </aside>

@@ -77,7 +77,7 @@
                     <button type="button" @onclick="() => _foundListings = null">Cancel</button>
                 </div>
             }
-            @foreach (var listing in Asset.Listings)
+            @foreach (var listing in VisibleListings)
             {
                 var issue = _listingIssues.GetValueOrDefault(listing.Id);
                 <div @key="listing.Id">
@@ -113,17 +113,17 @@
                                         <button type="button" class="asset-link" @onclick="CancelAsync">Done</button>
                                     }
                                 </div>
-                                @foreach (var source in listing.MarketDataSymbols.Where(x => x.IsEnabled || x.Id == _symbol?.Id).OrderByDescending(x => x.IsPrimary))
+                                @foreach (var source in VisibleSymbols(listing).Where(x => x.IsEnabled || x.Id == _symbol?.Id).OrderByDescending(x => x.IsPrimary))
                                 {
                                     @if (source.Id == _symbol?.Id) { @SymbolEditor }
                                     else { @SourceRow(listing, source) }
                                 }
                                 @if (_symbol?.Id == 0) { @SymbolEditor }
-                                @if (listing.MarketDataSymbols.Any(x => !x.IsEnabled && x.Id != _symbol?.Id))
+                                @if (VisibleSymbols(listing).Any(x => !x.IsEnabled && x.Id != _symbol?.Id))
                                 {
                                     <details>
                                         <summary>Source history</summary>
-                                        @foreach (var inactive in listing.MarketDataSymbols.Where(x => !x.IsEnabled && x.Id != _symbol?.Id))
+                                        @foreach (var inactive in VisibleSymbols(listing).Where(x => !x.IsEnabled && x.Id != _symbol?.Id))
                                         {
                                             @SourceRow(listing, inactive)
                                         }
@@ -135,14 +135,12 @@
                 </div>
             }
             @if (_listing?.Id == 0) { @ListingEditor }
-            else if (Asset.Listings.Count == 0) { <p class="asset-warn">Add a listing to start tracking prices.</p> }
+            else if (!VisibleListings.Any()) { <p class="asset-warn">Add a listing to start tracking prices.</p> }
             @if (_openListingId is null && _listing is null && _foundListings is null)
             {
                 <button type="button" class="asset-danger asset-delete" @onclick="DeleteAssetAsync">Delete asset</button>
             }
         }
-        @if (_error is not null) { <p class="asset-danger asset-message" role="alert">@_error</p> }
-        @if (_notice is not null) { <p class="asset-message" role="status">@_notice</p> }
         @if (_busy) { <MudProgressLinear Indeterminate aria-label="Working" /> }
     </fieldset>
 </div>
@@ -155,7 +153,7 @@
             <button type="button" class="asset-link" @onclick="ShowSourcesAsync">Price sources</button>
         }
         <div class="asset-actions">
-            @if (_listing!.Id > 0 && Asset.Listings.Count > 1)
+            @if (_listing!.Id > 0 && VisibleListings.Count() > 1)
             {
                 <button type="button" class="asset-danger" @onclick="DeleteListingAsync">Delete listing</button>
             }

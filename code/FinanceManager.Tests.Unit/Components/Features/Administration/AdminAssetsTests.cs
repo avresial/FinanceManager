@@ -3,8 +3,10 @@ using FinanceManager.Components.Features.Administration.Components;
 using FinanceManager.Components.Features.Administration.Components.Assets;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -97,13 +99,18 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     }
 
     [Fact]
-    public void FailedCatalogStaysVisibleWhenTheQueueLoads()
+    public async Task FailedCatalogCanBeRetriedFromTheSharedBar()
     {
         _catalogFails = true;
 
         var page = Render();
 
-        page.WaitForAssertion(() => Assert.Contains("Couldn’t load assets.", page.Find("[role=alert]").TextContent));
+        var messages = _context.Services.GetRequiredService<StatusMessages>();
+        page.WaitForAssertion(() => Assert.Equal("Couldn’t load assets.", messages.Current?.Text));
+        _catalogFails = false;
+        await page.InvokeAsync(messages.PressAsync);
+        page.WaitForAssertion(() => Assert.Contains("Inkfen Water", page.Markup));
+        Assert.Null(messages.Current);
     }
 
     private void SetAnswer(bool? answer) => _dialogs.Setup(x => x.ShowMessageBoxAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
@@ -131,6 +138,7 @@ public sealed class AdminAssetsTests : IAsyncDisposable
         { BaseAddress = new("http://localhost/") };
         _context.Services.AddSingleton(new AssetHttpClient(http, NullLogger<AssetHttpClient>.Instance));
         _context.Services.AddSingleton(new CurrencyHttpClient(http));
+        _context.AddStatusMessages();
         return _context.Render<AdminAssets>();
     }
 
