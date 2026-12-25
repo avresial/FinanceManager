@@ -40,6 +40,9 @@ main {
     width: min(22.5rem, calc(100% - 2rem));
     margin: clamp(1.25rem, 9vh, 5rem) auto 3rem;
 }
+@media (max-width: 599px) {
+    main { margin-top: 1.25rem; }
+}
 h1 {
     margin: 0 0 1.25rem;
     font-size: 1.75rem;
@@ -74,9 +77,10 @@ li {
 li:last-child { border-bottom: 1px solid var(--line); }
 li::before { content: "•"; color: var(--focus); }
 .read-only { color: var(--text); font-weight: 600; }
-form { display: flex; flex-wrap: wrap; gap: 0.625rem; margin: 1.25rem 0 0.875rem; }
+form { display: flex; gap: 0.625rem; margin: 1.25rem 0 0.875rem; }
 button {
-    min-height: 44px;
+    flex: 1;
+    min-height: 46px;
     padding: 0.5rem 1rem;
     border: 0;
     border-radius: 0.5625rem;

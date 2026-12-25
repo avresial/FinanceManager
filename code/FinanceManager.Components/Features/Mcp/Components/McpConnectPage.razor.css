@@ -1,190 +1,212 @@
-.mcp-connect {
-    width: min(58rem, calc(100% - 2rem));
-    margin: 0 auto;
-    padding: clamp(2rem, 6vw, 4.5rem) 0 5rem;
+h2, h3 {
+    margin: 0 0 .5rem;
+    font-size: 1rem;
+    font-weight: 650;
 }
 
-.hero {
-    max-width: 45rem;
-    margin-bottom: 2rem;
-}
+.disconnect { margin: 0 0 1.5rem; color: var(--auth-muted); }
 
-.back-link {
-    margin-bottom: 2rem;
-}
-
-.hero ::deep h1:focus {
-    outline: none;
-}
-
-.hero-copy,
-.section-copy {
-    color: var(--mud-palette-text-secondary);
-}
-
-.hero-copy {
-    max-width: 42rem;
-    margin-top: .75rem;
-    font-size: 1.05rem;
-    line-height: 1.7;
-}
-
-.connect-card {
-    margin-top: 1.25rem;
-    padding: clamp(1.25rem, 4vw, 2rem);
-    border: 1px solid var(--mud-palette-lines-default);
-    /* Same outlined, rounded-lg surface as the cards elsewhere in the app. */
-    border-radius: calc(var(--mud-default-borderradius) * 2);
-    background: var(--mud-palette-surface);
-}
-
-.section-copy {
-    margin-top: .35rem;
-}
-
-.value-block {
-    margin-top: 1.5rem;
-}
-
-.value-label {
-    display: block;
-    margin-bottom: .4rem;
-    color: var(--mud-palette-text-secondary);
-    font-size: .8rem;
-    font-weight: 700;
-    letter-spacing: .04em;
-    text-transform: uppercase;
-}
-
-.copy-row,
-.actions {
+.url-block {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: .75rem;
-}
-
-.copy-row code {
-    flex: 1 1 20rem;
+    min-height: 46px;
+    padding-inline-start: .75rem;
+    border-radius: .5625rem;
+    background: var(--auth-button);
 }
 
 code {
+    color: var(--auth-text);
+    font-size: .875rem;
     overflow-wrap: anywhere;
 }
 
-/* Values like URLs stay on one line and scroll inside their chip instead of breaking
-   mid-word into a detached fragment on narrow phones. */
-dl code {
-    display: inline-block;
-    max-width: 100%;
-    overflow-x: auto;
-    white-space: nowrap;
-    overflow-wrap: normal;
-    vertical-align: bottom;
+.url-block code { padding-block: .5rem; }
+
+.url-block button {
+    flex: none;
+    align-self: stretch;
+    min-width: 6.75rem;
 }
 
-.copy-row code,
-dl code {
-    padding: .45rem .65rem;
-    border: 1px solid var(--mud-palette-lines-default);
-    border-radius: .4rem;
-    background: var(--mud-palette-background-gray);
+.app-selector {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .125rem;
 }
 
-.copied {
-    display: inline-block;
-    margin-top: .55rem;
-    color: var(--mud-palette-success);
-    font-size: .85rem;
-    font-weight: 600;
+.app-selector button {
+    min-height: 44px;
+    padding: .5rem .875rem;
+    border-radius: .5625rem;
+    color: var(--auth-muted);
+    font-weight: 500;
 }
 
-.client-grid {
+.app-selector button:hover { background: var(--auth-button); }
+
+.app-selector button[aria-pressed="true"] {
+    background: var(--auth-tint);
+    color: var(--auth-focus);
+}
+
+.steps {
+    margin: .5rem 0 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+}
+
+.steps li {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.25rem;
-    margin-top: 2rem;
+    grid-template-columns: .75rem 1fr;
+    gap: .75rem;
+    padding: .625rem 0;
+    border-top: 1px solid var(--auth-line);
+    counter-increment: step;
 }
 
-.client-grid article {
-    padding: 1.25rem;
-    border-radius: .75rem;
-    background: var(--mud-palette-background-gray);
+.steps li::before { content: counter(step); color: var(--auth-muted); }
+.steps .auth-link {
+    display: inline;
+    vertical-align: baseline;
+    line-height: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
 
-ol {
+.steps li:last-child { border-bottom: 1px solid var(--auth-line); }
+
+dialog {
+    position: fixed;
+    inset: .75rem .75rem .75rem auto;
+    width: min(27.5rem, calc(100% - 1.5rem));
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    overflow: auto;
+    padding: 0 1.375rem 1.375rem;
+    border: 1px solid var(--auth-line);
+    border-radius: 1rem;
+    background: var(--auth-canvas);
+    color: var(--auth-text);
+    overscroll-behavior: contain;
+}
+
+dialog::backdrop { background: rgb(0 0 0 / 55%); }
+
+.dialog-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    margin: 0 -.75rem .5rem 0;
+    padding: .75rem 0 .25rem;
+    background: var(--auth-canvas);
+}
+
+.dialog-header h2 { margin: 0; font-size: 1.25rem; }
+
+.dialog-close {
     display: grid;
-    gap: .55rem;
-    margin: .75rem 0 0;
-    padding-left: 1.25rem;
-    line-height: 1.55;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    color: var(--auth-muted);
 }
+
+.dialog-close:hover { background: var(--auth-button); }
+dialog p { color: var(--auth-muted); }
+dialog section > p { margin: 0 0 .5rem; }
 
 pre {
-    margin: 1.25rem 0 1rem;
-    padding: 1rem;
-    border-radius: .65rem;
-    background: color-mix(in srgb, var(--mud-palette-text-primary) 7%, var(--mud-palette-background));
-    color: var(--mud-palette-text-primary);
-    border: 1px solid var(--mud-palette-lines-default);
-    overflow-x: auto;
+    margin: 0;
+    padding: .75rem .875rem;
+    border-radius: .5625rem;
+    background: var(--auth-button);
+    white-space: pre-wrap;
 }
 
-pre code {
-    overflow-wrap: normal;
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-top: .625rem;
 }
 
-dl {
-    display: grid;
-    gap: 0;
-    margin: 1.25rem 0 0;
-}
-
-dl > div {
-    display: grid;
-    grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr);
-    gap: 1rem;
-    padding: .8rem 0;
-    border-bottom: 1px solid var(--mud-palette-lines-default);
-}
-
-dt {
-    color: var(--mud-palette-text-secondary);
+.dialog-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    min-width: 8.75rem;
+    min-height: 44px;
+    padding: .5rem 1rem;
+    border-radius: .5625rem;
+    background: var(--auth-button);
     font-weight: 600;
 }
 
-dd {
-    margin: 0;
-    overflow-wrap: anywhere;
+.dialog-action:hover { background: var(--auth-button-hover); }
+
+dl { margin: 0 0 .75rem; }
+
+dl > div {
+    padding: .5rem 0;
+    border-top: 1px solid var(--auth-line);
 }
 
-@media (max-width: 42rem) {
-    /* Same 16px side gutter as the other pages; the JSON block wraps long URLs instead. */
-    .mcp-connect {
-        width: min(100% - 2rem, 58rem);
-    }
+dl > div:last-child { border-bottom: 1px solid var(--auth-line); }
+dt { font-weight: 400; font-size: .8125rem; color: var(--auth-muted); }
+dd { margin: 0; overflow-wrap: anywhere; }
 
-    pre code {
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-    }
+details { padding-inline-start: 1.125rem; border-top: 1px solid var(--auth-line); }
+details:last-child { border-bottom: 1px solid var(--auth-line); }
 
-    .connect-card ::deep h2 {
-        font-size: 1.25rem;
-        line-height: 1.6;
-    }
+summary {
+    padding: .6875rem 0;
+    list-style-position: outside;
+    font-weight: 500;
+    cursor: pointer;
+}
 
-    .client-grid {
-        grid-template-columns: 1fr;
-    }
+summary:hover { color: var(--auth-focus); }
+details p { margin: 0 0 .75rem; }
 
-    dl > div {
-        grid-template-columns: 1fr;
-        gap: .35rem;
-    }
+@media (max-width: 599px) {
+    .app-selector button { flex: 1; }
 
-    .copy-row > ::deep .mud-button-root,
-    .actions > ::deep .mud-button-root {
+    /* Room for the longer of the two apps, so switching moves nothing below. */
+    .steps { min-height: 9.75rem; }
+
+    dialog {
+        inset: auto 0 0;
         width: 100%;
+        max-height: 88dvh;
+        padding-inline: 1rem;
+        padding-bottom: calc(1.375rem + env(safe-area-inset-bottom));
+        border-width: 1px 0 0;
+        border-radius: 1.25rem 1.25rem 0 0;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    dialog[open] { animation: connect-sheet var(--fm-motion-sheet-in) var(--fm-ease); }
+
+    @keyframes connect-sheet {
+        from { transform: translateX(calc(100% + 1.25rem)); }
+    }
+
+    @media (max-width: 599px) {
+        @keyframes connect-sheet {
+            from { transform: translateY(100%); }
+        }
     }
 }
