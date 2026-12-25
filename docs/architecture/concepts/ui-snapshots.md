@@ -171,7 +171,7 @@ Splitting the request must not split the snapshot either.
 
 | Surface | Entry point |
 |---|---|
-| Savings rate card (12 monthly salary/spending values, scoped to user, display currency and current month) | [SavingsRateCard.razor.cs](../../../code/FinanceManager.Components/Features/Dashboard/Components/Cards/SavingsRateCard.razor.cs) |
+| What you keep card (`savings-rate-card:v2:{user}:{currency}:12`: 12 monthly salary, spending and invested values, scoped to user, display currency and current month; `v2` retires snapshots saved before the months carried the invested amount) | [SavingsRateCard.razor.cs](../../../code/FinanceManager.Components/Features/Dashboard/Components/Cards/SavingsRateCard.razor.cs) |
 | Dashboard overview | [Dashboard.razor.cs](../../../code/FinanceManager.Components/Features/Dashboard/Components/Dashboard.razor.cs) |
 | Assets portfolio value and holdings (`investments-value:v4:{user}:{currency}:{benchmark}` and `investment-holdings:v3:{user}`, scoped to the owner, with the selected dates in the snapshot; the holdings `v3` retires snapshots saved before holdings carried a value basis and an unpriced count, the value `v4` those whose benchmark restarted from the market value at the range start) | [PortfolioCardBase.cs](../../../code/FinanceManager.Components/Features/Portfolio/Components/PortfolioCardBase.cs) |
 | Assets What you earned card (`investment-earnings:v1:{user}:{currency}`, with the selected dates in the snapshot) | [InvestmentEarningsCardContainer.razor.cs](../../../code/FinanceManager.Components/Features/Dashboard/Components/Cards/Assets/InvestmentEarningsCardContainer.razor.cs) |

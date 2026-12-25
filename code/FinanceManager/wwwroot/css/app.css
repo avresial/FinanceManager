@@ -132,7 +132,7 @@ body {
         max-width: var(--fm-content-width);
     }
 
-    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel, .fm-logs-panel[data-open=true], .service-panel) {
+    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel, .fm-logs-panel[data-open=true], .fm-alerts-card--open, .service-panel) {
         overflow: hidden;
     }
 
@@ -145,6 +145,26 @@ body {
 
 @media (max-width: 1279.98px) and (prefers-reduced-motion: no-preference) {
     body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel, .fm-logs-panel[data-open=true], .service-panel) :is(.mud-appbar, .mud-drawer, .fm-bottom-nav, .fm-user-popover) {
+        transition: visibility 0s var(--fm-motion-sheet-in);
+    }
+}
+
+/* On a phone an open alert is a sheet, and the bars stay in view behind its shade. */
+@media (min-width: 960px) and (max-width: 1279.98px) {
+    body:has(.fm-alerts-card--open) :is(.mud-appbar, .mud-drawer, .fm-user-popover) {
+        visibility: hidden;
+        transition: none;
+    }
+
+    /* The menu is hidden, so the middle is that of the window; and the card's way back stays free. */
+    body:has(.fm-alerts-card--open) .fm-status {
+        top: calc(var(--fm-appbar-space) + 8px);
+        --fm-menu-space: 0px;
+    }
+}
+
+@media (min-width: 960px) and (max-width: 1279.98px) and (prefers-reduced-motion: no-preference) {
+    body:has(.fm-alerts-card--open) :is(.mud-appbar, .mud-drawer, .fm-user-popover) {
         transition: visibility 0s var(--fm-motion-sheet-in);
     }
 }
@@ -288,27 +308,6 @@ code {
     .mud-dialog:not(.mud-dialog-fullscreen) {
         margin: 16px;
         max-width: calc(100% - 32px);
-    }
-}
-
-/* Alerts table on phones: MudTable stacks each cell as "label | value"; without min-width:0 the
-   value blocks (long names, matched transactions) can't shrink and run past the card edge. */
-@media (max-width: 599.98px) {
-    /* Auto table layout lets the widest truncated link stretch the table past the card. */
-    .fm-alerts-table table {
-        table-layout: fixed;
-        width: 100%;
-    }
-
-    .fm-alerts-table .mud-table-cell {
-        min-width: 0;
-        gap: 12px;
-    }
-
-    .fm-alerts-table .alerts-cell {
-        min-width: 0;
-        flex: 1 1 auto;
-        overflow-wrap: anywhere;
     }
 }
 

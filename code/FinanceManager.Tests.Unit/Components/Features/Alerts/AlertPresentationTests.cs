@@ -81,18 +81,41 @@ public sealed class AlertPresentationTests
     }
 
     [Fact]
-    public void ConditionLabel_ShowsCurrencyOrMarksItRequired()
+    public void RuleLabel_NamesWhatIsWatchedAndTheLimit()
     {
-        var withCurrency = Alert(AlertType.LargeTransaction, currencyId: 0);
-        var migrated = Alert(AlertType.AccountBalance, currencyId: null);
-        var subscription = Alert(AlertType.SubscriptionPriceChange, currencyId: null);
+        var category = Alert(AlertType.CategorySpending, currencyId: 0);
 
-        Assert.EndsWith("PLN", AlertPresentation.ConditionLabel(withCurrency, "PLN"));
-        Assert.EndsWith("(currency required)", AlertPresentation.ConditionLabel(migrated));
-        Assert.DoesNotContain("currency", AlertPresentation.ConditionLabel(subscription));
-        Assert.True(AlertPresentation.NeedsCurrency(migrated));
-        Assert.False(AlertPresentation.NeedsCurrency(withCurrency));
-        Assert.False(AlertPresentation.NeedsCurrency(subscription));
+        Assert.Equal("Cash balance > 100.00 PLN", AlertPresentation.RuleLabel(Alert(AlertType.AccountBalance, 0), "PLN"));
+        Assert.Equal("One purchase > 100.00 PLN", AlertPresentation.RuleLabel(Alert(AlertType.LargeTransaction, 0), "PLN"));
+        Assert.Equal("All labels > 100.00 PLN", AlertPresentation.RuleLabel(category, "PLN"));
+        Assert.Equal("Dining > 100.00 PLN", AlertPresentation.RuleLabel(category with { LabelName = "Dining" }, "PLN"));
+        Assert.Equal("One label > 100.00 PLN", AlertPresentation.RuleLabel(category with { LabelId = 3 }, "PLN"));
+        Assert.Equal("All merchants > 100.00 PLN", AlertPresentation.RuleLabel(Alert(AlertType.MerchantSpending, 0), "PLN"));
+        Assert.Equal("Subscription price change > 100.00", AlertPresentation.RuleLabel(Alert(AlertType.SubscriptionPriceChange, null), null));
+    }
+
+    [Theory]
+    [InlineData(AlertType.AccountBalance, false, "50.00 PLN")]
+    [InlineData(AlertType.LargeTransaction, false, "None")]
+    [InlineData(AlertType.LargeTransaction, true, "50.00 PLN")]
+    [InlineData(AlertType.SubscriptionPriceChange, false, "None")]
+    [InlineData(AlertType.SubscriptionPriceChange, true, "+50.00")]
+    public void ValueLabel_SaysNoneOnlyWhenNothingMatches(AlertType type, bool isTriggered, string expected)
+    {
+        var alert = Alert(type, 0) with { IsEnabled = true };
+
+        Assert.Equal(expected, AlertPresentation.ValueLabel(alert, Outcome(isTriggered ? AlertTriggerStatus.Triggered : AlertTriggerStatus.Healthy), "PLN"));
+    }
+
+    [Fact]
+    public void ValueLabel_IsMissingWithoutACheckOfTheAlertAsItIs()
+    {
+        var on = Alert(AlertType.AccountBalance, 0) with { IsEnabled = true };
+
+        Assert.Null(AlertPresentation.ValueLabel(on, null, "PLN"));
+        Assert.Null(AlertPresentation.ValueLabel(on, Outcome(AlertTriggerStatus.Error), "PLN"));
+        Assert.Null(AlertPresentation.ValueLabel(on, Outcome(AlertTriggerStatus.Disabled), "PLN"));
+        Assert.Null(AlertPresentation.ValueLabel(on with { IsEnabled = false }, Outcome(AlertTriggerStatus.Healthy), "PLN"));
     }
 
     [Fact]
@@ -104,22 +127,31 @@ public sealed class AlertPresentationTests
         Assert.True(AlertPresentation.NeedsCurrency(orphaned, catalog));
         Assert.False(AlertPresentation.NeedsCurrency(orphaned));
         Assert.False(AlertPresentation.NeedsCurrency(Alert(AlertType.AccountBalance, currencyId: 0), catalog));
+        Assert.True(AlertPresentation.NeedsCurrency(Alert(AlertType.AccountBalance, currencyId: null)));
+        Assert.False(AlertPresentation.NeedsCurrency(Alert(AlertType.SubscriptionPriceChange, currencyId: null)));
     }
 
     [Fact]
-    public void Status_DistinguishesAMigratedAlertThatNeedsACurrencyFromADisabledOne()
+    public void Status_ClaimsNothingThatWasNotChecked()
     {
-        var migrated = Alert(AlertType.AccountBalance, currencyId: null);
-        var disabled = Alert(AlertType.AccountBalance, currencyId: 0);
-        var enabled = disabled with { IsEnabled = true };
+        var off = Alert(AlertType.AccountBalance, currencyId: 0);
+        var on = off with { IsEnabled = true };
 
-        Assert.Equal("Needs currency", AlertPresentation.StatusLabel(migrated, null));
-        Assert.Equal(MudBlazor.Color.Warning, AlertPresentation.StatusColor(migrated, null));
-        Assert.Equal("Disabled", AlertPresentation.StatusLabel(disabled, null));
-        Assert.Equal(MudBlazor.Color.Default, AlertPresentation.StatusColor(disabled, null));
-        Assert.Equal("Healthy", AlertPresentation.StatusLabel(enabled, null));
-        Assert.Equal(MudBlazor.Color.Success, AlertPresentation.StatusColor(enabled, null));
+        Assert.Equal("Choose currency", Status(Alert(AlertType.AccountBalance, currencyId: null), null));
+        Assert.Equal("Off", Status(off, Outcome(AlertTriggerStatus.Healthy)));
+        Assert.Equal("OK", Status(on, Outcome(AlertTriggerStatus.Healthy)));
+        Assert.Equal("Triggered", Status(on, Outcome(AlertTriggerStatus.Triggered)));
+        Assert.Equal("Couldn’t check", Status(on, Outcome(AlertTriggerStatus.Error)));
+        Assert.Equal("Not checked", Status(on, Outcome(AlertTriggerStatus.Disabled)));
+        Assert.Equal("Not checked", Status(on, null));
+        Assert.Equal("Checking…", AlertPresentation.StatusLabel(on, null, null, isChecking: true));
+
+        static string Status(FinancialAlertDto alert, AlertEvaluationOutcome? outcome) => AlertPresentation.StatusLabel(alert, outcome, null, isChecking: false);
     }
+
+    private static AlertEvaluationOutcome Outcome(AlertTriggerStatus status) => new(
+        Guid.NewGuid(), "Alert", AlertType.AccountBalance, status, status == AlertTriggerStatus.Triggered, null, false, DeDuplicationReason.None,
+        50m, 100m, AlertComparisonOperator.GreaterThan, "x", "m", _now, new Dictionary<string, string>());
 
     private static FinancialAlertDto Alert(AlertType type, int? currencyId) =>
         new(Guid.NewGuid(), 1, "Alert", type, false, AlertComparisonOperator.GreaterThan, 100m, AlertEvaluationPeriod.CurrentMonth,

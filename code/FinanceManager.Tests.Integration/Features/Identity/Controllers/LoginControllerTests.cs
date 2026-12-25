@@ -91,6 +91,28 @@ public class LoginControllerTests(OptionsProvider optionsProvider) : ControllerT
     }
 
     [Theory]
+    [InlineData(8)]
+    [InlineData(21)]
+    [InlineData(128)]
+    public async Task Login_AcceptsOlderAndLongPasswords(int length)
+    {
+        var password = new string('p', length);
+        using var app = new FinanceManagerApiTestApp(services =>
+        {
+            ConfigureServices(services);
+            var users = new Mock<IUserRepository>();
+            users.Setup(x => x.GetUser(_testUserName, PasswordEncryptionProvider.EncryptPassword(password)))
+                .ReturnsAsync(new User { UserId = 99, Login = _testUserName, UserRole = UserRole.User, CreationDate = DateTime.UtcNow });
+            services.AddSingleton(users.Object);
+        });
+
+        var response = await app.Client.PostAsJsonAsync("api/Login", new LoginRequestModel(_testUserName, password),
+            TestContext.Current.CancellationToken);
+
+        response.EnsureSuccessStatusCode();
+    }
+
+    [Theory]
     [InlineData("guest")]
     [InlineData("Guest")]
     [InlineData("GUEST")]

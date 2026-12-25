@@ -29,7 +29,7 @@ public static class DashboardCards
     [
         new(NetWorth, "Net worth over time"),
         new(NetCashFlow, "Net cash flow"),
-        new(SavingsRate, "Savings rate"),
+        new(SavingsRate, "What you keep"),
         new(ClosingBalance, "Closing balance"),
         new(Liabilities, "Liabilities distribution"),
         new(Labels, "Money by label"),
