@@ -2,11 +2,11 @@ using FinanceManager.Components.Features.Administration.Components.AiProviders;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Administration.Models;
 using FinanceManager.Components.Features.Administration.Services;
+using FinanceManager.Components.Shared.Models;
+using FinanceManager.Components.Shared.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
-using FinanceManager.Components.Shared.Models;
-using FinanceManager.Components.Shared.Services;
 
 namespace FinanceManager.Components.Features.Administration.Components;
 
@@ -156,7 +156,8 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         {
             var order = _editor.Board.Order;
             return ($"remove:{order[Math.Min(place, order.Count - 1)].Id}", $"remove:{key.Id}");
-        } : null);
+        }
+        : null);
     }
 
     private Task RemoveFromProviderAsync(AiModelKey key, bool byKeyboard)
@@ -171,7 +172,8 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
             var next = left[Math.Min(position, left.Count - 1)];
             // The only model in the order has no button.
             return ($"{(board.IsOnlyModelInOrder(next) ? "model" : "delete")}:{next.Id}", $"delete:{key.Id}");
-        } : null);
+        }
+        : null);
     }
 
     private async Task OpenAddFormAsync()
