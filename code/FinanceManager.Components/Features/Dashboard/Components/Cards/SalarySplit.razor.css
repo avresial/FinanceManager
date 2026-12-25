@@ -1,0 +1,94 @@
+.split-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 12px;
+}
+
+.split-rate {
+    font-size: 2rem;
+    font-weight: 500;
+    line-height: 1.25;
+    letter-spacing: -.015em;
+    font-variant-numeric: tabular-nums;
+}
+
+.split-rate small {
+    color: var(--mud-palette-text-secondary);
+    font-size: 1rem;
+    font-weight: 400;
+    letter-spacing: 0;
+}
+
+.split-period {
+    color: var(--mud-palette-text-secondary);
+    font-size: .875rem;
+}
+
+.split-bar {
+    display: flex;
+    gap: 2px;
+    height: 22px;
+    margin: 8px 0 10px;
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--mud-palette-action-disabled-background);
+}
+
+.split-bar-fill {
+    height: 22px;
+}
+
+.split-figures {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 8px;
+    margin: 0;
+}
+
+.split-figures > :nth-child(2) {
+    text-align: center;
+}
+
+.split-figures > :nth-child(3) {
+    text-align: right;
+}
+
+.split-figures dt {
+    font-weight: 400;
+    color: var(--mud-palette-text-secondary);
+    font-size: .8125rem;
+    line-height: 1.4;
+}
+
+.split-figures dt i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 7px;
+    border-radius: 3px;
+}
+
+.split-figures dd {
+    margin: 0;
+    font-size: .9375rem;
+    font-weight: 500;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.negative {
+    color: var(--mud-palette-error);
+}
+
+@container (max-width: 479px) {
+    .split-rate {
+        font-size: 1.75rem;
+    }
+
+    .split-period {
+        font-size: .8125rem;
+    }
+}

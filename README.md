@@ -19,9 +19,9 @@
 ## Screenshots
 
 ### Dashboard
-Net worth, cash flow, savings rate, cash flow forecast, distributions, AI insights, alerts, subscriptions and recent activity on one customizable page.
+Net worth, cash flow, what you keep of your salary, cash flow forecast, distributions, AI insights, alerts, subscriptions and recent activity on one customizable page.
 
-![Dashboard with net worth, cash flow, savings rate and distribution cards](ReadmeElements/Imgs/Dashboard.png)
+![Dashboard with net worth, cash flow, what you keep and distribution cards](ReadmeElements/Imgs/Dashboard.png)
 
 ### Assets
 Portfolio analytics for everything you own: value over time, distribution, investments value against cost basis and a benchmark, holdings, dividend income, money- and time-weighted returns, return attribution, investment paycheck, diversification and ETF fee drag.
@@ -46,7 +46,7 @@ Says whether your cash lasts for the next 30, 60 or 90 days, when it is lowest a
 A customizable grid of cards for the selected date range:
 
 - **Net worth, closing balance and net cash flow** — time series charts with change against the start of the range
-- **Savings rate** — monthly salary, spending and savings with a salary-weighted yearly average
+- **What you keep** — your salary split into spent, invested and left, for this month and the last 12 months
 - **Cash flow forecast** — upcoming balance with 30/60/90-day totals
 - **Money by label and expense distribution** — where income comes from and where spending goes
 - **Assets and liabilities distribution** — by type or by currency, bond or instrument

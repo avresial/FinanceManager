@@ -1,4 +1,4 @@
-using ApexCharts;
+using AngleSharp.Dom;
 using Bunit;
 using FinanceManager.Components.Features.Dashboard.Components.Cards;
 using FinanceManager.Components.Features.Dashboard.Models;
@@ -18,16 +18,22 @@ using System.Net.Http.Json;
 namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components.Cards;
 
 [Trait("Category", "Unit")]
-public class SavingsRateCardTests
+public sealed class SavingsRateCardTests : IAsyncDisposable
 {
     private static readonly DateTime _asOf = new(2026, 7, 20, 13, 45, 30, DateTimeKind.Utc);
-    private static readonly string _key = $"savings-rate-card:1:{DefaultCurrency.PLN.Id}:12";
+    private static readonly string _key = $"savings-rate-card:v2:1:{DefaultCurrency.PLN.Id}:12";
     private readonly Mock<ISnapshotService> _snapshots = new();
+    private readonly List<BunitContext> _contexts = [];
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var context in _contexts) await context.DisposeAsync();
+    }
 
     [Fact]
     public async Task VisitFetchesAllTwelveMonths_AndPersistsRenderedValuesWithExactAsOfMetadata()
     {
-        var handler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 25m }]));
+        var handler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 25m, Invested = 10m }]));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
 
@@ -38,7 +44,7 @@ public class SavingsRateCardTests
             snapshot.UserId == 1 && snapshot.CurrencyId == DefaultCurrency.PLN.Id
             && snapshot.HorizonMonths == 12 && snapshot.AsOfMonth == new DateOnly(2026, 7, 1)
             && snapshot.AsOfDateTime == _asOf && snapshot.Model!.Months.Count == 12
-            && snapshot.Model.Months.All(month => month.Salary == 100m && month.Spending == 25m))), Times.Once);
+            && snapshot.Model.Months.All(month => month == new SavingsRateMonthModel(month.Month, 100m, 25m, 10m)))), Times.Once);
     }
 
     [Fact]
@@ -51,16 +57,16 @@ public class SavingsRateCardTests
         var first = RenderAuthenticated(firstContext);
         await firstHandler.WaitForPendingAsync(12);
         Assert.Equal(12, firstHandler.PendingCount);
-        Assert.Equal(25m, first.Instance.MonthlySavingsRates[^1].Spending);
+        Assert.Equal("25.00", Spent(first));
 
         firstHandler.CompleteAll();
-        first.WaitForAssertion(() => Assert.False(first.Instance.IsLoading));
+        first.WaitForState(() => IsLoaded(first), TimeSpan.FromSeconds(30));
         await firstContext.DisposeComponentsAsync();
 
         var secondHandler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 25m }]));
         await using var secondContext = CreateContext(secondHandler);
         var second = RenderAuthenticated(secondContext);
-        second.WaitForAssertion(() => Assert.False(second.Instance.IsLoading));
+        second.WaitForState(() => IsLoaded(second), TimeSpan.FromSeconds(30));
         Assert.Equal(12, secondHandler.Count);
     }
 
@@ -76,15 +82,13 @@ public class SavingsRateCardTests
         var refresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
         await handler.WaitForPendingAsync(12);
         Assert.Equal(12, handler.PendingCount);
-        var paintedChart = card.FindComponent<ApexChart<SavingsRateCard.MonthBar>>().Instance;
 
         handler.CompleteAll();
         await refresh;
 
         Assert.Equal(12, handler.Count);
-        Assert.Same(paintedChart, card.FindComponent<ApexChart<SavingsRateCard.MonthBar>>().Instance);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<SavingsRateCardSnapshot>()), Times.Never);
-        Assert.Equal(0.75m, card.Instance.CurrentMonthPercentage);
+        Assert.Equal("75.0% kept", Rates(card)[0]);
     }
 
     [Fact]
@@ -103,24 +107,6 @@ public class SavingsRateCardTests
     }
 
     [Fact]
-    public async Task SuccessfulEmptyMonthsBecomeZeroSlotsAndReplaceSnapshot()
-    {
-        Stored(25m);
-        var handler = new SavingsRateHandler(_ => Response([]));
-        await using var context = CreateContext(handler);
-        var card = await RenderAndStartRefresh(context);
-
-        Assert.Equal(12, handler.Count);
-        Assert.All(card.Instance.MonthlySavingsRates, rate =>
-        {
-            Assert.Equal(0m, rate.Salary);
-            Assert.Equal(0m, rate.Spending);
-        });
-        _snapshots.Verify(x => x.SetAsync(_key, It.Is<SavingsRateCardSnapshot>(snapshot =>
-            snapshot.Model!.Months.All(month => month.Salary == 0m && month.Spending == 0m))), Times.Once);
-    }
-
-    [Fact]
     public async Task FailedMonthPreservesPaintedSnapshotAndDoesNotWritePartialValues()
     {
         Stored(25m);
@@ -131,7 +117,7 @@ public class SavingsRateCardTests
         var card = await RenderAndStartRefresh(context);
 
         Assert.Equal(12, handler.Count);
-        Assert.Equal(25m, card.Instance.MonthlySavingsRates[^1].Spending);
+        Assert.Equal("25.00", Spent(card));
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<SavingsRateCardSnapshot>()), Times.Never);
     }
 
@@ -168,11 +154,11 @@ public class SavingsRateCardTests
         await handler.WaitForPendingAsync(12);
         Assert.Equal(12, handler.PendingCount);
 
-        Assert.Empty(card.Instance.MonthlySavingsRates);
+        Assert.Empty(Splits(card));
         handler.CompleteAll();
         await refresh;
 
-        Assert.Equal(30m, card.Instance.MonthlySavingsRates[^1].Spending);
+        Assert.Equal("30.00", Spent(card));
     }
 
     [Fact]
@@ -189,8 +175,8 @@ public class SavingsRateCardTests
 
         await card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
 
-        Assert.Equal(25m, card.Instance.MonthlySavingsRates[^1].Spending);
-        Assert.DoesNotContain("Savings rate unavailable", card.Markup);
+        Assert.Equal("25.00", Spent(card));
+        Assert.DoesNotContain("This card did not load.", card.Markup);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<SavingsRateCardSnapshot>()), Times.Once);
     }
 
@@ -209,8 +195,8 @@ public class SavingsRateCardTests
 
         await card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
 
-        Assert.Empty(card.Instance.MonthlySavingsRates);
-        card.WaitForAssertion(() => Assert.Contains("Savings rate unavailable", card.Markup));
+        Assert.Empty(Splits(card));
+        Assert.Contains("This card did not load.", card.Markup);
     }
 
     [Fact]
@@ -221,7 +207,7 @@ public class SavingsRateCardTests
             : new HttpResponseMessage(HttpStatusCode.InternalServerError));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
-        var usdKey = $"savings-rate-card:1:{DefaultCurrency.USD.Id}:12";
+        var usdKey = $"savings-rate-card:v2:1:{DefaultCurrency.USD.Id}:12";
         var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRead = new TaskCompletionSource<SavingsRateCardSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
         _snapshots.Setup(x => x.GetAsync<SavingsRateCardSnapshot>(usdKey))
@@ -236,12 +222,12 @@ public class SavingsRateCardTests
         var refresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
         await readStarted.Task;
 
-        Assert.Empty(card.Instance.MonthlySavingsRates);
+        Assert.Empty(Splits(card));
         releaseRead.SetResult(null);
         await refresh;
 
-        Assert.Empty(card.Instance.MonthlySavingsRates);
-        card.WaitForAssertion(() => Assert.Contains("Savings rate unavailable", card.Markup));
+        Assert.Empty(Splits(card));
+        Assert.Contains("This card did not load.", card.Markup);
     }
 
     [Fact]
@@ -253,8 +239,8 @@ public class SavingsRateCardTests
             .ThrowsAsync(new InvalidOperationException("storage unavailable"));
         var card = await RenderAndStartRefresh(context);
 
-        Assert.Equal(30m, card.Instance.MonthlySavingsRates[^1].Spending);
-        Assert.DoesNotContain("Savings rate unavailable", card.Markup);
+        Assert.Equal("30.00", Spent(card));
+        Assert.DoesNotContain("This card did not load.", card.Markup);
         _snapshots.Verify(x => x.SetAsync(_key, It.IsAny<SavingsRateCardSnapshot>()), Times.Once);
     }
 
@@ -277,13 +263,13 @@ public class SavingsRateCardTests
 
         handler.CompleteRange(12, 24);
         await newerRefresh;
-        Assert.Equal(40m, card.Instance.MonthlySavingsRates[^1].Spending);
+        Assert.Equal("40.00", Spent(card));
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<SavingsRateCardSnapshot>()), Times.Once);
 
         handler.CompleteRange(0, 12);
         await olderRefresh;
 
-        Assert.Equal(40m, card.Instance.MonthlySavingsRates[^1].Spending);
+        Assert.Equal("40.00", Spent(card));
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<SavingsRateCardSnapshot>()), Times.Once);
     }
 
@@ -296,36 +282,9 @@ public class SavingsRateCardTests
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
 
-        card.WaitForAssertion(() => Assert.Contains("Savings rate unavailable", card.Markup));
-        Assert.Empty(card.Instance.MonthlySavingsRates);
+        Assert.Contains("This card did not load.", card.Markup);
+        Assert.Empty(Splits(card));
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<SavingsRateCardSnapshot>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task SelectedMonthSurvivesSnapshotToFreshReconcile()
-    {
-        Stored(25m);
-        var handler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 30m }]), defer: true);
-        await using var context = CreateContext(handler);
-        var card = Render(context);
-        Authenticate(context);
-        card.Instance.AsOfDate = _asOf;
-        var refresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        await handler.WaitForPendingAsync(12);
-        Assert.Equal(12, handler.PendingCount);
-        card.WaitForAssertion(() => Assert.Equal(12, card.Instance.MonthlySavingsRates.Count));
-        Assert.True(card.Instance.SelectMonth(4));
-        var selectedMonth = (card.Instance.SelectedMonthRate!.Start.Year, card.Instance.SelectedMonthRate.Start.Month);
-        card.Instance.BuildDerivedState();
-        card.Render();
-        var paintedChart = card.FindComponent<ApexChart<SavingsRateCard.MonthBar>>().Instance;
-
-        handler.CompleteAll();
-        await refresh;
-
-        Assert.Equal(selectedMonth, (card.Instance.SelectedMonthRate!.Start.Year, card.Instance.SelectedMonthRate.Start.Month));
-        Assert.NotSame(paintedChart, card.FindComponent<ApexChart<SavingsRateCard.MonthBar>>().Instance);
-        Assert.Equal(30m, card.Instance.MonthlySavingsRates[^1].Spending);
     }
 
     [Fact]
@@ -348,206 +307,164 @@ public class SavingsRateCardTests
     }
 
     [Fact]
-    public async Task BuildDerivedState_ExcludesSalarylessMonthFromWeightedAverage()
+    public async Task SplitsTheSalaryOfTheMonthAndOfTheYear()
     {
-        await using var context = CreateContext(new SavingsRateHandler(_ => Response([])));
-        var card = Render(context);
-        card.Instance.AsOfDate = new DateTime(2026, 7, 20, 0, 0, 0, DateTimeKind.Utc);
-        card.Instance.MonthlySavingsRates =
-        [
-            new SavingsRate { Start = new DateTime(2026, 6, 1), Salary = 9456.88m, Spending = 4000m },
-            new SavingsRate { Start = new DateTime(2026, 7, 1), Salary = 0m, Spending = 5523.17m },
-        ];
+        var card = await RenderMonths(Enumerable.Repeat(Month(1000m, 600m, 250m), 11).Append(Month(1000m, 726m, 256m)));
 
-        card.Instance.BuildDerivedState();
-
-        Assert.Null(card.Instance.CurrentMonthPercentage);
-        Assert.Equal((9456.88m - 4000m) / 9456.88m, card.Instance.YtdAveragePercentage);
-        Assert.Null(card.Instance.Series[1].Percentage);
-        Assert.Equal((9456.88m - 4000m) / 9456.88m * 100m, card.Instance.Series[0].Percentage);
+        Assert.Contains("What you keep", card.Find("h2").TextContent);
+        Assert.Equal(["July so far", "Last 12 months"], Periods(card));
+        Assert.Equal(["27.4% kept", "39.0% kept"], Rates(card));
+        Assert.Equal(["Spent 726.00", "Invested 256.00", "Left 18.00"], Figures(card, 0));
+        Assert.Equal(["Spent 7,326.00", "Invested 3,006.00", "Left 1,668.00"], Figures(card, 1));
+        Assert.Equal(["flex:72.6 1 0", "flex:25.6 1 0", "flex:1.8 1 0"], BarParts(card, 0));
     }
 
     [Fact]
-    public async Task TooltipLabels_NameFullMonthAndRate()
+    public async Task FewerMonthsThanTheYear_NamesTheMonthsSinceTheFirstSalary()
     {
-        await using var context = CreateContext(new SavingsRateHandler(_ => Response([])));
-        var card = Render(context);
-        card.Instance.MonthlySavingsRates =
-        [
-            new SavingsRate { Start = new DateTime(2026, 6, 1), Salary = 1000m, Spending = 875m },
-            new SavingsRate { Start = new DateTime(2026, 7, 1), Salary = 0m, Spending = 100m },
-        ];
+        // Spending before the first salary, and in a month without one, is not taken from the salary of the others.
+        var card = await RenderMonths([Month(0m, 900m, 0m), Month(1000m, 500m, 100m), Month(0m, 300m, 50m), Month(1000m, 700m, 100m)]);
 
-        var months = card.Instance.BuildTooltipMonthLabels();
-        var rates = card.Instance.BuildTooltipRateLabels();
-
-        Assert.Equal(12, months.Count);
-        Assert.Equal(["June 2026", "July 2026"], months[..2]);
-        Assert.Equal(["12.5%", "No salary"], rates[..2]);
+        Assert.Equal(["July so far", "Last 3 months"], Periods(card));
+        Assert.Equal(["Spent 1,200.00", "Invested 200.00", "Left 600.00"], Figures(card, 1));
     }
 
     [Fact]
-    public async Task SelectMonth_UpdatesSelectionAndIgnoresPlaceholderBars()
+    public async Task FirstSalaryThisMonth_ShowsOnlyThisMonth()
     {
-        await using var context = CreateContext(new SavingsRateHandler(_ => Response([])));
-        var card = Render(context);
-        var january = new SavingsRate { Start = new DateTime(2026, 1, 1) };
-        var february = new SavingsRate { Start = new DateTime(2026, 2, 1) };
-        card.Instance.MonthlySavingsRates = [january, february];
+        var card = await RenderMonths([Month(0m, 900m, 0m), Month(1000m, 500m, 100m)]);
 
-        Assert.True(card.Instance.SelectMonth(0));
-        Assert.Same(january, card.Instance.SelectedMonthRate);
-        Assert.False(card.Instance.SelectMonth(2));
-        Assert.Same(january, card.Instance.SelectedMonthRate);
+        Assert.Equal(["July so far"], Periods(card));
     }
 
     [Fact]
-    public async Task BuildDerivedState_CurrentMonthWithSalary_ReportsRate()
+    public async Task NoSalaryThisMonth_KeepsTheFiguresWithoutRateOrLeft()
     {
-        await using var context = CreateContext(new SavingsRateHandler(_ => Response([])));
-        var card = Render(context);
-        card.Instance.AsOfDate = new DateTime(2026, 7, 20, 0, 0, 0, DateTimeKind.Utc);
-        var july = new SavingsRate { Start = new DateTime(2026, 7, 1), Salary = 10_000m, Spending = 5000m };
-        card.Instance.MonthlySavingsRates = [july];
+        var card = await RenderMonths([Month(1000m, 500m, 100m), Month(0m, 300m, 50m)]);
 
-        card.Instance.BuildDerivedState();
-
-        Assert.Equal(0.5m, card.Instance.CurrentMonthPercentage);
-        Assert.Equal(0.5m, card.Instance.YtdAveragePercentage);
-        Assert.Equal(50m, card.Instance.Series[0].Percentage);
-    }
-
-    [Fact]
-    public async Task WeightedAverageAndNegativeRate_UseSalaryWeightsAndKeepNegativeBars()
-    {
-        await using var context = CreateContext(new SavingsRateHandler(_ => Response([])));
-        var card = await RenderAndStartRefresh(context);
-        card.Instance.AsOfDate = _asOf;
-        card.Instance.MonthlySavingsRates =
-        [
-            new SavingsRate { Start = new DateTime(2025, 12, 1), Salary = 100m, Spending = 0m },
-            new SavingsRate { Start = new DateTime(2026, 6, 1), Salary = 10000m, Spending = 7000m },
-            new SavingsRate { Start = new DateTime(2026, 7, 1), Salary = 5000m, Spending = 6000m },
-        ];
-        card.Instance.SelectMonth(2);
-        card.Instance.BuildDerivedState();
-        card.Render();
-
-        Assert.Equal(-0.2m, card.Instance.CurrentMonthPercentage);
-        Assert.Equal(2000m / 15000m, card.Instance.YtdAveragePercentage);
-        Assert.Equal(-20m, card.Instance.Series[2].Percentage);
-        Assert.Contains("-20.00", card.Markup);
-        Assert.Contains("Saved", card.Markup);
-        Assert.Contains("Spent", card.Markup);
-        Assert.Contains("About savings rate card", card.Markup);
-        await card.Find("button[aria-label='June 2026']").ClickAsync(new());
-        Assert.Equal(7000m, card.Instance.SelectedMonthRate!.Spending);
-    }
-
-    [Fact]
-    public async Task MonthButtons_HaveAccessibleNamesAndExposeSelectedState()
-    {
-        await using var context = CreateContext(new SavingsRateHandler(_ => Response([
-            new SavingsRate { Salary = 100m, Spending = 25m },
-        ])));
-        var card = await RenderAndStartRefresh(context);
-
-        Assert.Empty(card.FindAll("select[aria-label='Savings rate month']"));
-        var buttons = card.FindAll("button.savings-rate-card__month-label");
-        Assert.Equal(12, buttons.Count);
-        Assert.Equal("July 2026", buttons[^1].GetAttribute("aria-label"));
-        Assert.Equal("true", buttons[^1].GetAttribute("aria-pressed"));
-        Assert.Equal("false", buttons[0].GetAttribute("aria-pressed"));
-        var chart = card.FindComponent<ApexChart<SavingsRateCard.MonthBar>>().Instance;
-
-        await buttons[0].ClickAsync(new());
-
-        Assert.Equal("August 2025", card.Instance.SelectedMonthRate!.Start.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal("true", card.FindAll("button.savings-rate-card__month-label")[0].GetAttribute("aria-pressed"));
-        Assert.Same(chart, card.FindComponent<ApexChart<SavingsRateCard.MonthBar>>().Instance);
-        Assert.Contains("Salary", card.Markup);
-        Assert.Contains("Spent", card.Markup);
-        Assert.Contains("Saved", card.Markup);
-    }
-
-    [Fact]
-    public async Task LatestMonthIsSelectedByDefault_AndMonthWithoutSalaryRemainsSelectableWithoutRate()
-    {
-        await using var context = CreateContext(new SavingsRateHandler((_, index) => Response(index == 11
-            ? [new SavingsRate { Salary = 100m, Spending = 25m }]
-            : [])));
-        var card = await RenderAndStartRefresh(context);
-
-        Assert.Same(card.Instance.MonthlySavingsRates[^1], card.Instance.SelectedMonthRate);
-        Assert.Null(card.Instance.MonthlySavingsRates[0].GetPercentage());
-        await card.Find("button[aria-label='August 2025']").ClickAsync(new());
-        Assert.Same(card.Instance.MonthlySavingsRates[0], card.Instance.SelectedMonthRate);
-        Assert.Null(card.Instance.SelectedMonthRate!.GetPercentage());
-        Assert.Null(card.Instance.Series[0].Percentage);
-        Assert.True(card.Instance.Series[0].IsSelected);
+        Assert.Equal(["No salary yet", "50.0% kept"], Rates(card));
+        Assert.Equal(["Spent 300.00", "Invested 50.00"], Figures(card, 0));
+        Assert.Empty(BarParts(card, 0));
+        Assert.Equal(["Spent 500.00", "Invested 100.00", "Left 400.00"], Figures(card, 1));
     }
 
     [Theory]
-    [InlineData("August 2025", "August 2026")]
-    [InlineData("June 2026", "June 2026")]
-    public async Task RollingMonthWindow_PreservesSelectionWhileAvailableAndSelectsLatestWhenExpired(
-        string selectedMonth, string expectedMonth)
+    [InlineData(800, 300, "20.0% kept", "100.00", new[] { "flex:80 1 0", "flex:20 1 0", "flex:10 1 0" })]
+    [InlineData(1200, 300, "-20.0% kept", "500.00", new[] { "flex:100 1 0", "flex:50 1 0" })]
+    public async Task MoreThanTheSalary_ShowsWhatCameFromSavings(int spent, int invested, string rate, string fromSavings, string[] bar)
     {
-        var handler = new SavingsRateHandler(_ => Response([
-            new SavingsRate { Salary = 100m, Spending = 25m },
-        ]));
-        await using var context = CreateContext(handler);
-        var card = await RenderAndStartRefresh(context);
-        await card.Find($"button[aria-label='{selectedMonth}']").ClickAsync(new());
-        card.Instance.AsOfDate = new DateTime(2026, 8, 20, 13, 45, 30, DateTimeKind.Utc);
+        var card = await RenderMonths([Month(1000m, spent, invested)]);
 
-        await card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-
-        Assert.Equal(expectedMonth, card.Instance.SelectedMonthRate!.Start.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal([rate], Rates(card));
+        Assert.Equal($"From savings {fromSavings}", Figures(card, 0)[2]);
+        Assert.Equal(bar, BarParts(card, 0));
     }
 
     [Fact]
-    public async Task ChartBarSelection_UpdatesMonthWithoutRemountingChart()
+    public async Task ExactlyTheSalary_LeavesZeroWithoutABarPart()
     {
-        await using var context = CreateContext(new SavingsRateHandler(_ => Response([
-            new SavingsRate { Salary = 100m, Spending = 25m },
-        ])));
-        var card = await RenderAndStartRefresh(context);
-        var chart = card.FindComponent<ApexChart<SavingsRateCard.MonthBar>>().Instance;
+        var card = await RenderMonths([Month(1000m, 700m, 300m)]);
 
-        await card.InvokeAsync(() => chart.OnDataPointSelection.InvokeAsync(
-            new SelectedData<SavingsRateCard.MonthBar> { DataPointIndex = 10 }));
-
-        Assert.Equal("June 2026", card.Instance.SelectedMonthRate!.Start.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Same(chart, card.FindComponent<ApexChart<SavingsRateCard.MonthBar>>().Instance);
+        Assert.Equal("Left 0.00", Figures(card, 0)[2]);
+        Assert.Equal(2, BarParts(card, 0).Length);
     }
 
     [Fact]
-    public async Task NoSalary_RendersNoRateExplanation()
+    public async Task ConvertedAmounts_AreRoundedSoThePartsAddUp()
     {
+        var card = await RenderMonths([Month(100.004m, 50.005m, 49.995m)]);
+
+        Assert.Equal(["Spent 50.01", "Invested 50.00", "From savings 0.01"], Figures(card, 0));
+    }
+
+    [Fact]
+    public async Task NoSalaryInTheYear_ReplacesTheSnapshotAndPointsToTheLabel()
+    {
+        Stored(25m);
         await using var context = CreateContext(new SavingsRateHandler(_ => Response([])));
         var card = await RenderAndStartRefresh(context);
-        Assert.Contains("No rate", card.Markup);
-        Assert.Contains("no salary this month", card.Markup);
-        Assert.Null(card.Instance.YtdAveragePercentage);
-        Assert.All(card.Instance.Series, bar => Assert.Null(bar.Percentage));
+
+        Assert.Empty(Splits(card));
+        Assert.Contains("No salary found yet", card.Markup);
+        Assert.Equal("Transactions", card.Find("a").GetAttribute("href"));
+        _snapshots.Verify(x => x.SetAsync(_key, It.Is<SavingsRateCardSnapshot>(snapshot =>
+            snapshot.Model!.Months.All(month => month.Salary == 0m && month.Spending == 0m && month.Invested == 0m))), Times.Once);
     }
 
-    private void Stored(decimal investmentChange)
+    [Fact]
+    public async Task SnapshotSavedWithoutInvested_IsNotPainted()
     {
-        StoredForMonth(investmentChange, new DateOnly(2026, 7, 1));
+        _snapshots.Setup(x => x.GetAsync<SavingsRateCardSnapshot>($"savings-rate-card:1:{DefaultCurrency.PLN.Id}:12"))
+            .ReturnsAsync(SnapshotForMonth(new DateOnly(2026, 7, 1), 25m));
+        await using var context = CreateContext(new SavingsRateHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError)));
+        var card = await RenderAndStartRefresh(context);
+
+        Assert.Empty(Splits(card));
     }
 
-    private void StoredForMonth(decimal investmentChange, DateOnly asOfMonth)
+    [Fact]
+    public async Task FailedLoad_CanBeTriedAgain()
     {
-        _snapshots.Setup(x => x.GetAsync<SavingsRateCardSnapshot>(_key)).ReturnsAsync(SnapshotForMonth(asOfMonth, investmentChange));
+        await using var context = CreateContext(new SavingsRateHandler((_, index) => index < 12
+            ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            : Response([Month(100m, 25m, 0m)])));
+        var card = await RenderAndStartRefresh(context);
+        Assert.Contains("This card did not load.", card.Markup);
+
+        await card.Find(".keep-message button").ClickAsync(new());
+
+        card.WaitForState(() => Splits(card).Count == 2, TimeSpan.FromSeconds(30));
+        Assert.Equal("25.00", Spent(card));
     }
 
-    private static SavingsRateCardSnapshot SnapshotForMonth(DateOnly asOfMonth, decimal investmentChange)
+    private static SavingsRate Month(decimal salary, decimal spending, decimal invested) =>
+        new() { Salary = salary, Spending = spending, Invested = invested };
+
+    /// <summary>Renders the card with the given months, the last one being July 2026; earlier months are empty.</summary>
+    private async Task<IRenderedComponent<SavingsRateCard>> RenderMonths(IEnumerable<SavingsRate> months)
+    {
+        SavingsRate[] all = [.. months];
+        var context = CreateContext(new SavingsRateHandler(request =>
+        {
+            var start = ParseStart(request);
+            var index = all.Length - 1 - ((2026 - start.Year) * 12 + 7 - start.Month);
+            return Response(index < 0 ? [] : [all[index]]);
+        }));
+        _contexts.Add(context);
+        return await RenderAndStartRefresh(context);
+    }
+
+    private static IReadOnlyList<IElement> Splits(IRenderedComponent<SavingsRateCard> card) => [.. card.FindAll(".keep-part").Where(part => part.QuerySelector(".split-figures") is not null)];
+
+    private static bool IsLoaded(IRenderedComponent<SavingsRateCard> card) => card.Find(".keep").GetAttribute("aria-busy") == "false";
+
+    private static string Spent(IRenderedComponent<SavingsRateCard> card) => card.Find(".split-figures dd").TextContent;
+
+    private static string[] Periods(IRenderedComponent<SavingsRateCard> card) => [.. card.FindAll(".split-period").Select(x => x.TextContent)];
+
+    private static string[] Rates(IRenderedComponent<SavingsRateCard> card) => [.. card.FindAll(".split-rate").Select(x => x.TextContent.Trim())];
+
+    private static string[] Figures(IRenderedComponent<SavingsRateCard> card, int split) =>
+        [.. Splits(card)[split].QuerySelectorAll(".split-figures > div").Select(x => $"{x.QuerySelector("dt")!.TextContent} {x.QuerySelector("dd")!.TextContent}")];
+
+    private static string[] BarParts(IRenderedComponent<SavingsRateCard> card, int split) =>
+        [.. Splits(card)[split].QuerySelectorAll(".split-bar-part").Select(x => x.GetAttribute("style")!.Split(';')[0])];
+
+    private void Stored(decimal spending)
+    {
+        StoredForMonth(spending, new DateOnly(2026, 7, 1));
+    }
+
+    private void StoredForMonth(decimal spending, DateOnly asOfMonth)
+    {
+        _snapshots.Setup(x => x.GetAsync<SavingsRateCardSnapshot>(_key)).ReturnsAsync(SnapshotForMonth(asOfMonth, spending));
+    }
+
+    private static SavingsRateCardSnapshot SnapshotForMonth(DateOnly asOfMonth, decimal spending)
     {
         var firstMonth = asOfMonth.AddMonths(-11);
         var model = new SavingsRateCardModel(Enumerable.Range(0, 12)
-            .Select(index => new SavingsRateMonthModel(firstMonth.AddMonths(index), 100m, investmentChange)).ToArray());
+            .Select(index => new SavingsRateMonthModel(firstMonth.AddMonths(index), 100m, spending, 0m)).ToArray());
         return new SavingsRateCardSnapshot
         {
             SchemaVersion = FinanceManager.Components.Shared.Models.SnapshotBase.CurrentSchemaVersion,

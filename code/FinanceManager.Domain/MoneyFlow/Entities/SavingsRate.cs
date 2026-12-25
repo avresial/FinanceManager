@@ -7,10 +7,17 @@ public class SavingsRate
 
     public decimal Salary { get; set; }
     public decimal Spending { get; set; }
+
+    /// <summary>Outflows classified as Investment. They are not part of <see cref="Spending"/>.</summary>
+    public decimal Invested { get; set; }
+
     public decimal Saved => Salary - Spending;
 
-    /// <summary>A rate is undefined when no salary landed in the period.</summary>
-    public bool HasRate => Salary != 0;
+    /// <summary>Salary neither spent nor invested; negative when both together exceed the salary.</summary>
+    public decimal Left => Saved - Invested;
+
+    /// <summary>A rate is undefined when no salary, or a net negative one, landed in the period.</summary>
+    public bool HasRate => Salary > 0;
 
     public decimal? GetPercentage() => HasRate ? Saved / Salary : null;
 }
