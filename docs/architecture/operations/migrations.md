@@ -144,7 +144,7 @@ Several rows without an amount stay allowed on both, as before, so the migration
 | Every transaction has its bond | The key is validated. | The key is trusted. |
 | Some transactions have no bond | The key stays `NOT VALID`. | The key stays untrusted. |
 
-In both cases the key covers every new or changed row and every deletion of a bond. List transactions without a bond:
+In both cases the key checks every new transaction, every transaction that moves to another bond, and every deletion of a bond. A transaction without its bond can still be edited and deleted as long as its bond reference stays the same. List transactions without a bond:
 
 ```sql
 SELECT "EntryId", "UserId", "BondDetailsId" FROM "BondEntries" e
