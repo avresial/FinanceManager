@@ -20,17 +20,25 @@ public sealed class TransactionRuleHttpClient(HttpClient httpClient)
     public async Task<TransactionRuleDto?> CreateAsync(CreateTransactionRule command, CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.PostAsJsonAsync(_endpoint, command, cancellationToken);
-        return response.IsSuccessStatusCode
-            ? await response.Content.ReadFromJsonAsync<TransactionRuleDto>(cancellationToken: cancellationToken)
-            : null;
+        return await ReadSavedRuleAsync(response, cancellationToken);
     }
 
     public async Task<TransactionRuleDto?> UpdateAsync(Guid id, UpdateTransactionRule command, CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.PutAsJsonAsync($"{_endpoint}/{id}", command, cancellationToken);
-        return response.IsSuccessStatusCode
-            ? await response.Content.ReadFromJsonAsync<TransactionRuleDto>(cancellationToken: cancellationToken)
-            : null;
+        return await ReadSavedRuleAsync(response, cancellationToken);
+    }
+
+    // The API refuses a rule with a plain-text reason. Any other failure has nothing fit to show.
+    private static async Task<TransactionRuleDto?> ReadSavedRuleAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+            return await response.Content.ReadFromJsonAsync<TransactionRuleDto>(cancellationToken: cancellationToken);
+
+        if (response.StatusCode == HttpStatusCode.BadRequest && response.Content.Headers.ContentType?.MediaType == "text/plain")
+            throw new TransactionRuleRefusedException(await response.Content.ReadAsStringAsync(cancellationToken));
+
+        return null;
     }
 
     public async Task<List<TransactionRuleTestResultDto>?> TestAsync(CreateTransactionRule command, CancellationToken cancellationToken = default)
