@@ -1,7 +1,7 @@
 <AuthPage Title="Create account">
     @if (_accountCreated)
     {
-        <p class="auth-copy" tabindex="-1" @ref="_createdMessage">Account created.</p>
+        <AuthDone TestId="register-done">Account created.</AuthDone>
         <a class="auth-primary auth-full" href="login">Sign in</a>
     }
     else
@@ -25,13 +25,3 @@
         <div class="auth-links"><a href="login">I have an account</a></div>
     }
 </AuthPage>
-
-@code {
-    private ElementReference _createdMessage;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (_accountCreated)
-            await _createdMessage.FocusAsync();
-    }
-}

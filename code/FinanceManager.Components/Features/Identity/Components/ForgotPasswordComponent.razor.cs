@@ -14,7 +14,7 @@ public partial class ForgotPasswordComponent
     [Inject] public required PasswordResetHttpClient PasswordResetHttpClient { get; set; }
 
     private static Dictionary<string, string> Validate(IReadOnlyDictionary<string, string> fields) =>
-        AuthValidation.Collect(("username", AuthValidation.Required(fields["username"], "Enter your email")));
+        AuthValidation.Collect(("username", AuthValidation.Email(fields["username"])));
 
     private async Task RequestReset(Dictionary<string, string> fields)
     {

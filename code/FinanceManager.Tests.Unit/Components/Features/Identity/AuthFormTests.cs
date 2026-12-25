@@ -1,5 +1,8 @@
 using Bunit;
 using FinanceManager.Components.Features.Identity.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
+using Moq;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Identity;
 
@@ -96,5 +99,24 @@ public sealed class AuthFormTests : BunitContext
 
         Assert.False(form.Find("input").HasAttribute("aria-invalid"));
         Assert.Empty(form.Find("#login-email-note").TextContent);
+    }
+
+    [Fact]
+    public async Task Submit_WhenTheScriptCannotLoad_ShowsAMessageInTheForm()
+    {
+        var js = new Mock<IJSRuntime>();
+        js.Setup(runtime => runtime.InvokeAsync<IJSObjectReference>("import", It.IsAny<object?[]?>()))
+            .ThrowsAsync(new JSException("offline"));
+        Services.AddSingleton(js.Object);
+        var form = Render<AuthForm>(parameters => parameters
+            .Add(component => component.SubmitText, "Sign in")
+            .Add(component => component.BusyText, "Signing in…")
+            .Add(component => component.SubmitId, "login-submit")
+            .Add(component => component.ErrorId, "login-error"));
+
+        await form.Find("form").SubmitAsync();
+
+        Assert.Equal("Something went wrong. Please try again.", form.Find("[role=alert]").TextContent);
+        Assert.False(form.Find("button").HasAttribute("disabled"));
     }
 }

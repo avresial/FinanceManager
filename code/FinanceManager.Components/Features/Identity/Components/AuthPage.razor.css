@@ -15,7 +15,7 @@
     --auth-error: #a12621;
     background: var(--auth-canvas);
     color: var(--auth-text);
-    min-height: 100dvh;
+    min-height: calc(100dvh - var(--fm-safe-top, 0px) - var(--fm-safe-bottom, 0px));
     padding-bottom: 3rem;
     font: 400 .9375rem / 1.5 Roboto, system-ui, sans-serif;
     letter-spacing: normal;
@@ -159,6 +159,11 @@ h1 {
 .auth-page ::deep .auth-form-error {
     min-height: 2.75rem;
     margin-top: -2.125rem;
+}
+
+@media (max-width: 359px) {
+    /* The longest message, a locked account, takes three lines here. */
+    .auth-page ::deep .auth-form-error { min-height: 3.875rem; }
 }
 
 .auth-page ::deep .auth-primary {

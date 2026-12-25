@@ -5,6 +5,7 @@ using FinanceManager.Components.Features.Identity.HttpClients;
 using FinanceManager.Components.Features.Mcp.Components;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -135,6 +136,77 @@ public sealed class IdentityPagesTests : BunitContext
         Assert.Equal(accepted ? "At least 8 characters" : "Use 8 to 128 characters", page.Find("#register-password-note").TextContent.Trim());
     }
 
+    [Theory]
+    [InlineData(UserRole.User, "")]
+    [InlineData(UserRole.Admin, "Admin/Dashboard")]
+    public async Task Login_OpensTheStartPageOfTheRole(UserRole role, string target)
+    {
+        _login.SetupSequence(service => service.GetLoggedUser())
+            .ReturnsAsync((UserSession?)null)
+            .ReturnsAsync(new UserSession { UserName = _email, Password = "", UserRole = role, Token = "test-token" });
+        _login.Setup(service => service.Login(_email, _password)).ReturnsAsync(LoginResult.Success());
+        SetUpForm(new() { ["username"] = _email, ["password"] = _password });
+        var page = Render<LoginComponent>();
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("login");
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal(navigation.BaseUri + target, navigation.Uri);
+    }
+
+    [Fact]
+    public async Task Demo_SignsInAsGuestOnce()
+    {
+        var signIn = new TaskCompletionSource<LoginResult>();
+        _login.Setup(service => service.Login("Guest", It.IsAny<string>())).Returns(signIn.Task);
+        SetUpForm([]);
+        var page = Render<LoginComponent>();
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("login");
+
+        var first = page.Find("[data-testid=login-demo]").ClickAsync();
+        Assert.Equal("Opening the demo…", page.Find("[data-testid=login-demo]").TextContent.Trim());
+        await page.Find("[data-testid=login-demo]").ClickAsync();
+        signIn.SetResult(LoginResult.Success());
+        await first;
+
+        _login.Verify(service => service.Login("Guest", It.IsAny<string>()), Times.Once);
+        Assert.Equal(navigation.BaseUri, navigation.Uri);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Registration_SignsInOrConfirmsTheNewAccount(bool signedIn)
+    {
+        _users.Setup(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", "")).ReturnsAsync(true);
+        _login.Setup(service => service.Login(_email, _password))
+            .ReturnsAsync(signedIn ? LoginResult.Success() : LoginResult.InvalidCredentials());
+        SetUpForm(RegistrationFields(_password));
+        var page = Render<RegisterComponent>();
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("register");
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal(navigation.BaseUri + (signedIn ? "" : "register"), navigation.Uri);
+        Assert.Equal(signedIn ? 0 : 1, page.FindAll("[data-testid=register-done]").Count);
+    }
+
+    [Fact]
+    public async Task ResetPassword_WhenAccepted_MovesFocusToTheConfirmation()
+    {
+        AddPasswordReset(HttpStatusCode.OK, "{}");
+        SetUpForm(new() { ["password"] = _password, ["confirmation"] = _password });
+        var page = Render<ResetPasswordComponent>(parameters => parameters.Add(component => component.Token, "example-token"));
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.NotEmpty(page.FindAll("[data-testid=reset-success]"));
+        JSInterop.VerifyFocusAsyncInvoke();
+    }
+
     [Fact]
     public async Task ForgotPassword_ShowsTheApiMessage()
     {
@@ -145,6 +217,7 @@ public sealed class IdentityPagesTests : BunitContext
         await page.Find("form").SubmitAsync();
 
         Assert.Equal("Example reply", page.Find("[data-testid=forgot-sent]").TextContent.Trim());
+        JSInterop.VerifyFocusAsyncInvoke();
     }
 
     [Fact]

@@ -6,7 +6,7 @@
     <CascadingValue Value="this">
         @ChildContent
     </CascadingValue>
-    <p id="@ErrorId" class="auth-note auth-error auth-form-error" role="alert" data-testid="@ErrorId">@(_showError ? Error : null)</p>
+    <p id="@ErrorId" class="auth-note auth-error auth-form-error" role="alert" data-testid="@ErrorId">@(_moduleFailed ? "Something went wrong. Please try again." : _showError ? Error : null)</p>
     <button class="auth-primary" type="submit" disabled="@(_submitting || Disabled)" aria-busy="@(_submitting ? "true" : null)" data-testid="@SubmitId">
         @(_submitting ? BusyText : SubmitText)
     </button>
@@ -30,6 +30,7 @@
     private ElementReference _form;
     private IJSObjectReference? _module;
     private Dictionary<string, string> _fieldErrors = [];
+    private bool _moduleFailed;
     private bool _submitting;
     private bool _showError;
     private bool _focusError;
@@ -54,8 +55,11 @@
         _showError = false;
         try
         {
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import",
-                "./_content/FinanceManager.Components/Features/Identity/Components/AuthForm.razor.js");
+            await LoadModuleAsync();
+            _moduleFailed = _module is null;
+            if (_module is null)
+                return;
+
             var values = await _module.InvokeAsync<Dictionary<string, string>>("readFields", _form);
             _fieldErrors = Validate?.Invoke(values) ?? [];
             if (_fieldErrors.Count == 0)
@@ -72,8 +76,25 @@
         }
     }
 
+    private async Task LoadModuleAsync()
+    {
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/FinanceManager.Components/Features/Identity/Components/AuthForm.razor.js");
+        }
+        catch (JSException)
+        {
+            // The connection dropped after the page loaded; the next submit tries again.
+        }
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // Loaded early, so that signing in needs no further script.
+        if (firstRender)
+            await LoadModuleAsync();
+
         if (!_focusError || _submitting || _module is null)
             return;
 
