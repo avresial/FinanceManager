@@ -105,7 +105,7 @@ public class InvestmentPriceProvider(
         var endDate = end.Date;
 
         var existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
-        if (NeedsFetch(existing, startDate, endDate))
+        if (SourcesToAsk(existing, listing.MarketDataSymbols, startDate, endDate).Count > 0)
         {
             await quoteIngestion.FetchAndStoreAsync(listing, startDate, endDate, ct);
             existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
@@ -220,7 +220,7 @@ public class InvestmentPriceProvider(
         // Coverage check before the fetch path, mirroring GetPricePerUnitSeriesAsync: an
         // already-covered listing skips the per-symbol lock and the provider chain entirely.
         var existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
-        if (!NeedsFetch(existing, startDate, endDate))
+        if (SourcesToAsk(existing, listing.MarketDataSymbols, startDate, endDate).Count == 0)
             return existing.Count > 0;
 
         await quoteIngestion.FetchAndStoreAsync(listing, startDate, endDate, ct);

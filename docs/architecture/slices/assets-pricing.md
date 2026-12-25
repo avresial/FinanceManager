@@ -70,7 +70,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    R["GetPricePerUnitSeriesAsync(listing, currency, range)"] --> QS["Quotes in range<br/>(ingest once if coverage is missing)<br/>+ seed quote before the range"]
+    R["GetPricePerUnitSeriesAsync(listing, currency, range)"] --> QS["Quotes in range<br/>(ingest if a day is missing, rule A11)<br/>+ seed quote before the range"]
     QS --> FXP["Per source currency other than the target:<br/>one range FX request"]
     FXP --> FILL["Carry each rate forward<br/>(not onto today) · backfill leading<br/>days with the earliest rate"]
     FXP -->|"no rate anywhere in range"| ONE["One whole-range conversion at the end date<br/>(may use the USD fallback)"]
@@ -90,9 +90,9 @@ flowchart TB
     TR --> SY["Enabled symbols ordered by<br/>provider priority → primary → id"]
     SY -->|none| X2["return (listing surfaces as incomplete)"]
     SY --> LK["Lock per listing (in-process)"]
-    LK --> RC{"Stored quotes cover both edges?<br/>(7-day boundary rule)"}
-    RC -->|yes| X3[return]
-    RC -->|no| LOOP["Next symbol"]
+    LK --> RC{"Day missing that a source<br/>was not yet asked for? (A11)"}
+    RC -->|no| X3[return]
+    RC -->|yes| LOOP["Next symbol"]
     LOOP --> CD{"Failed < 15 min ago?"}
     CD -->|yes| LOOP
     CD -->|no| CUR{"Symbol currency,<br/>else listing TradingCurrency?"}
@@ -101,7 +101,9 @@ flowchart TB
     GET -->|"error · timeout · empty"| REC["Record LastError"] --> LOOP
     GET -->|prices| NRM["Normalize: × PriceMultiplier, GBX→GBP,<br/>positive only, end-of-day at day start"]
     NRM -->|"no positive quote left"| LOOP
-    NRM --> UP["Upsert quotes · record success"] --> DONE[stop]
+    NRM --> UP["Store days without a price ·<br/>record success and asked period"] --> LG{"Gap over 7 days left?"}
+    LG -->|yes| LOOP
+    LG -->|no| DONE[stop]
     GET -->|"caller cancelled"| CAN[propagate]
     LOOP -->|"symbols exhausted"| X4["return without a success<br/>(price lookup then reports NotFound<br/>unless an older quote exists)"]
 ```
@@ -167,11 +169,15 @@ The checks are independent: a listing that prices fine but has no venue stays in
 | A8 | `(Ticker, ExchangeMic, TradingCurrency)` is unique only for complete listings (filtered index) | [AssetListingConfiguration.cs](../../../code/FinanceManager.Infrastructure/Persistence/Configurations/AssetListingConfiguration.cs) |
 | A9 | No provider HTTP runs inside a catalog database operation | [ValidatedInstrumentImport.cs](../../../code/FinanceManager.Domain/Assets/Discovery/ValidatedInstrumentImport.cs) |
 | A10 | Quota-counted Alpha Vantage and Twelve Data calls have local budgets and no automatic HTTP retries | [integrations](../concepts/integrations.md#instrument-import-symbol-searches) |
+| A11 | A trading day before today without a price is asked for wherever it is in the period; up to 7 days at either end are tolerated. A source that answered is not asked for the same days again for 30 days, or for 1 day while the last missing day was under 7 days old at the time (late publishing). The answered period is stored on the symbol (`PricesAskedFrom`, `PricesAskedAt`; null = never asked) and cleared when its provider, symbol or listing changes | [PriceQuoteCoverage.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteCoverage.cs), [MarketDataSymbolRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/MarketDataSymbolRepository.cs) |
+| A12 | A fetch never replaces a stored price, manual ones included. Only the same source may replace its own price that it fetched before the end of the price's UTC day, because that can be an unfinished price | ingestion service |
 
 ## Edge cases
 
 | Situation | Behaviour |
 | --- | --- |
+| Exchange holiday, or a day the source does not have | One request, then the rule A11; other sources are asked only when more than 7 days in a row have no price |
+| A gap is filled | The request runs from the start of the period (or of the remembered period, if earlier) through today, so a working source always returns something and an empty answer still means a failure |
 | Listing has no enabled symbol | No new fetch; a stored quote on or before the price day still prices it, otherwise `NotFound`; listing appears in the Incomplete tab |
 | Neither symbol nor listing names a currency | That symbol is skipped with a warning |
 | Provider returns nothing / errors / times out | Error recorded on the symbol; next symbol by priority |
@@ -192,7 +198,7 @@ The checks are independent: a listing that prices fine but has no venue stays in
 
 ## Tests that prove it
 
-- Pricing: `InvestmentPriceProviderTests`, `PriceQuoteNormalizerTests`, `FallbackStockPriceSourceTests`, `InvestmentPriceBackfillServiceTests` (Tests.Unit/Application/Services/Assets, …/Stocks).
+- Pricing: `InvestmentPriceProviderTests`, `PriceGapTests`, `PriceQuoteNormalizerTests`, `FallbackStockPriceSourceTests`, `InvestmentPriceBackfillServiceTests` (Tests.Unit/Application/Services/Assets, …/Stocks).
 - Discovery and symbols: `MarketDataSymbolResolutionServiceTests`, `InstrumentImportServiceTests`, `AdminAssetDiscoveryServiceTests`, `IncompleteAssetQueueServiceTests`, `InstrumentCatalogMatcherTests`.
 - Providers and budgets: `AlphaVantage*Tests`, `TwelveData*Tests`, `Eodhd*Tests`, `OpenFigiClientTests` (Tests.Unit/Infrastructure/Features/Assets/Providers).
 - HTTP: `AdminAssetDiscoveryControllerTests`, `IncompleteAssetsControllerTests`, `InvestmentInstrumentDiscoveryControllerTests`, `PriceBackfillControllerTests` (Tests.Integration).

@@ -43,6 +43,15 @@ public class MarketDataSymbol
     /// <summary>Last time the app successfully fetched a price using this mapping.</summary>
     public DateTimeOffset? LastSuccessfulPriceFetchAt { get; set; }
 
+    /// <summary>
+    /// First day of the period this source has already answered for. Together with <see cref="PricesAskedAt"/> it
+    /// tells that a day without a price since then is one the source does not have, such as an exchange holiday.
+    /// </summary>
+    public DateOnly? PricesAskedFrom { get; set; }
+
+    /// <summary>When the source answered for the period from <see cref="PricesAskedFrom"/> through that day.</summary>
+    public DateTimeOffset? PricesAskedAt { get; set; }
+
     /// <summary>Last error returned by the provider, for diagnostics.</summary>
     public string? LastError { get; set; }
 
