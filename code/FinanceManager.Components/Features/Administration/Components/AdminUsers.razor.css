@@ -121,7 +121,6 @@
 
 /* Under 1280 px there is no room for both: the person covers the whole page. */
 @media (max-width: 1279.98px) {
-
     .fm-users-panel {
         z-index: calc(var(--mud-zindex-appbar) + 1);
         inset: 0;

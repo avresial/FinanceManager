@@ -27,6 +27,5 @@
 .asset-delete { margin-top: 6px; }
 .asset-editing { border-bottom: 1px solid var(--asset-line); padding-block: 8px; }
 .asset-symbol { padding-block: 8px; }
-/* Stays in view when the card is taller than the window. */
 .asset-inspector ::deep summary { min-height: 36px; padding-block: 7px; cursor: pointer; }
 .asset-inspector ::deep button:hover { filter: brightness(1.12); }

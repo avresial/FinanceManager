@@ -285,10 +285,6 @@ footer {
     border-top: 1px solid var(--line);
 }
 
-
-
-
-
 @media (hover: hover) {
     .fm-bond ::deep button:hover:enabled:not(.fm-bond-save) {
         background-color: var(--soft);
@@ -319,5 +315,4 @@ footer {
     .fm-bond ::deep button {
         transition: background-color var(--fm-motion-appear) var(--fm-ease);
     }
-
 }
