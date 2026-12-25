@@ -23,7 +23,7 @@ public class CachingDashboardQueryService(
                 return result;
             },
             options: new HybridCacheEntryOptions { Expiration = TimeSpan.FromMinutes(5) },
-            tags: [$"dash:u{userId}", CacheInvalidator.AllDashboardsTag],
+            tags: [$"dash:u{userId}", "dash"],
             cancellationToken: cancellationToken);
 
         // A price-provider refresh can change valuation without a user write/tag invalidation.
