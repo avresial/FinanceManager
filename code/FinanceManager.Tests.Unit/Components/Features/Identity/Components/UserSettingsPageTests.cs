@@ -89,7 +89,7 @@ public class UserSettingsPageTests
         var (page, _, messages, _) = RenderPage(context, users);
         var settings = context.Services.GetRequiredService<UserSettingsService>();
 
-        await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
+        await page.Find("[aria-label$='Change currency']").ClickAsync(new MouseEventArgs());
         await Option(page, "USD").ClickAsync(new MouseEventArgs());
         Assert.Equal("Try again", messages.Current?.ActionName);
         Assert.Equal(pln.Id, settings.GetCurrency().Id);
@@ -173,11 +173,11 @@ public class UserSettingsPageTests
             return requests.TryAdd(path, 1) ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null;
         });
 
-        Assert.Empty(page.FindAll("[aria-label='Change currency'], .ai-address button"));
+        Assert.Empty(page.FindAll("[aria-label$='Change currency'], .ai-address button"));
         Assert.Equal("Try again", messages.Current?.ActionName);
         await messages.ActAsync(messages.Current!);
 
-        Assert.Single(page.FindAll("[aria-label='Change currency']"));
+        Assert.Single(page.FindAll("[aria-label$='Change currency']"));
         Assert.Single(page.FindAll(".ai-address button"));
         Assert.Null(messages.Current);
     }
@@ -193,7 +193,7 @@ public class UserSettingsPageTests
         users.Setup(x => x.UpdatePreferredCurrency(7, usd.Id)).Returns(pending.Task);
         await using var context = new BunitContext();
         var (page, login, messages, _) = RenderPage(context, users);
-        await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
+        await page.Find("[aria-label$='Change currency']").ClickAsync(new MouseEventArgs());
         var save = Option(page, "USD").ClickAsync(new MouseEventArgs());
         users.Verify(x => x.UpdatePreferredCurrency(7, usd.Id), Times.Once);
 
@@ -291,7 +291,7 @@ public class UserSettingsPageTests
         users.Setup(x => x.UpdatePreferredCurrency(7, DefaultCurrency.USD.Id)).ReturnsAsync(true);
         await using var context = new BunitContext();
         var (page, _, messages, _) = RenderPage(context, users);
-        await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
+        await page.Find("[aria-label$='Change currency']").ClickAsync(new MouseEventArgs());
         Assert.Equal(["PLN", "USD"], page.FindAll("[role=option] span").Select(option => option.TextContent));
         Assert.Equal("true", Option(page, "PLN").GetAttribute("aria-selected"));
 
@@ -318,7 +318,7 @@ public class UserSettingsPageTests
         var users = CreateUsers();
         await using var context = new BunitContext();
         var (page, _, _, _) = RenderPage(context, users);
-        await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
+        await page.Find("[aria-label$='Change currency']").ClickAsync(new MouseEventArgs());
         await page.Find("[role=combobox]").KeyDownAsync(new KeyboardEventArgs { Key = key });
 
         Assert.Empty(page.FindAll("[role=combobox]"));
@@ -336,7 +336,7 @@ public class UserSettingsPageTests
         users.Setup(x => x.UpdatePreferredCurrency(7, DefaultCurrency.USD.Id)).Returns(pending.Task);
         await using var context = new BunitContext();
         var (page, _, messages, _) = RenderPage(context, users);
-        await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
+        await page.Find("[aria-label$='Change currency']").ClickAsync(new MouseEventArgs());
         var click = Option(page, choice).ClickAsync(new MouseEventArgs());
 
         Assert.Empty(page.FindAll("[role=combobox]"));
@@ -368,6 +368,64 @@ public class UserSettingsPageTests
         await acting;
         Assert.Equal("Password changed.", messages.Current?.Text);
         Assert.Empty(page.FindAll("#password form"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GiftCode_FailureCanBeRetriedWithoutTypingAgain(bool redeemed)
+    {
+        var users = CreateUsers();
+        var user = new User { UserId = 7, Login = "demo@example.test", CreationDate = DateTime.UnixEpoch };
+        var sent = 0;
+        await using var context = new BunitContext();
+        var (page, _, messages, _) = RenderPage(context, users, request =>
+        {
+            if (request.RequestUri?.AbsolutePath != "/api/gift-codes/redeem") return null;
+            sent++;
+            if (redeemed) users.SetupSequence(x => x.GetUser(7)).ReturnsAsync((User?)null).ReturnsAsync(user);
+            return new HttpResponseMessage(redeemed || sent > 1 ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable);
+        });
+        await page.Find("[aria-label='Enter a gift code']").ClickAsync(new MouseEventArgs());
+        await page.Find("input[aria-label='Gift code']").InputAsync(new() { Value = "DEMO-CODE" });
+        await page.Find(".gift-code").SubmitAsync();
+        Assert.Equal("DEMO-CODE", page.Find("input[aria-label='Gift code']").GetAttribute("value"));
+        Assert.Equal("Try again", messages.Current?.ActionName);
+
+        await page.InvokeAsync(() => messages.ActAsync(messages.Current!));
+
+        Assert.Equal(redeemed ? 1 : 2, sent);
+        Assert.Empty(page.FindAll(".gift-code"));
+        users.Verify(x => x.NotifyUserChanged(It.IsAny<User>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Currency_SavedAfterThePageWasLeftIsUsedOnceSettingsOpenAgain()
+    {
+        var users = CreateUsers();
+        users.Setup(x => x.GetUser(7)).ReturnsAsync(new User { UserId = 7, Login = "demo@example.test", CreationDate = DateTime.UnixEpoch, PreferredCurrencyId = DefaultCurrency.USD.Id });
+        await using var context = new BunitContext();
+        RenderPage(context, users);
+
+        Assert.Equal(DefaultCurrency.USD.Id, context.Services.GetRequiredService<UserSettingsService>().GetCurrency().Id);
+    }
+
+    [Fact]
+    public async Task DeleteAccount_IgnoresALateAnswerAfterSignOut()
+    {
+        var users = CreateUsers();
+        var pending = new TaskCompletionSource<bool>();
+        users.Setup(x => x.Delete(7)).Returns(pending.Task);
+        await using var context = new BunitContext();
+        var (page, login, messages, dialogs) = RenderPage(context, users);
+        await page.Find(".delete-account").ClickAsync(new MouseEventArgs());
+        await dialogs.Find("input").InputAsync(new() { Value = "delete my account" });
+        var deleting = dialogs.FindAll("button").Single(x => x.TextContent.Trim() == "Delete account").ClickAsync(new MouseEventArgs());
+        login.Raise(x => x.LogginStateChanged += null, false);
+        pending.SetResult(false);
+        await deleting;
+
+        Assert.Null(messages.Current);
     }
 
     [Fact]

@@ -22,7 +22,7 @@
                     else if (_currencies.Count > 0)
                     {
                         <button @ref="_currencyButton" type="button" class="setting-action"
-                                disabled="@_savingPreference" aria-label="Change currency" @onclick="() => OpenEditor(Editor.Currency)">
+                                disabled="@IsSaving" aria-label="@($"Currency: {CurrencyName(_currencies.Find(currency => currency.Id == _currencyId))}. Change currency")" @onclick="() => OpenEditor(Editor.Currency)">
                             @CurrencyName(_currencies.Find(currency => currency.Id == _currencyId))
                             <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Size="Size.Small" aria-hidden="true" />
                         </button>
@@ -41,7 +41,7 @@
                     }
                     else if (_benchmarkLoaded)
                     {
-                        <button @ref="_benchmarkButton" type="button" class="setting-action" disabled="@_savingPreference"
+                        <button @ref="_benchmarkButton" type="button" class="setting-action" disabled="@IsSaving"
                                 aria-label="@($"Compare investments with {CurrentBenchmarkName}. Change benchmark")"
                                 @onclick="() => OpenEditor(Editor.Benchmark)">
                             @CurrentBenchmarkName <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Size="Size.Small" aria-hidden="true" />
@@ -92,7 +92,7 @@
                     {
                         <div class="setting-value">
                             <span class="dots" aria-hidden="true">••••••••</span>
-                            <button @ref="_passwordButton" type="button" class="setting-action muted" aria-label="Change password" disabled="@_savingPreference"
+                            <button @ref="_passwordButton" type="button" class="setting-action muted" aria-label="Change password" disabled="@IsSaving"
                                     @onclick="() => OpenEditor(Editor.Password)">Change</button>
                         </div>
                     }
@@ -137,7 +137,7 @@
                     }
                     else
                     {
-                        <button @ref="_giftButton" type="button" class="setting-action muted" aria-label="Enter a gift code" disabled="@_savingPreference"
+                        <button @ref="_giftButton" type="button" class="setting-action muted" aria-label="Enter a gift code" disabled="@IsSaving"
                                 @onclick="() => OpenEditor(Editor.GiftCode)">Enter</button>
                     }
                 </div>

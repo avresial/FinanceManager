@@ -44,6 +44,7 @@ public partial class UserSettingsPage : IDisposable
     private bool _savingPreference;
     private bool _isSavingPassword;
     private bool _isRedeemingGiftCode;
+    private bool IsSaving => _savingPreference || _isSavingPassword || _isRedeemingGiftCode;
     private string? _currentPassword;
     private string? _newPassword;
     private bool _showPasswords;
@@ -124,11 +125,14 @@ public partial class UserSettingsPage : IDisposable
     private async Task LoadPartsAsync(params (string Name, Func<Task> Load)[] parts)
     {
         if (IsInactive) return;
+        _isLoadingPage = true;
+        StateHasChanged();
         var results = await Task.WhenAll(parts.Select(async part =>
         {
             try
             {
                 await part.Load();
+                StateHasChanged();
                 return true;
             }
             catch (Exception ex)
@@ -139,6 +143,7 @@ public partial class UserSettingsPage : IDisposable
         }));
         if (IsInactive) return;
 
+        _isLoadingPage = false;
         var failed = parts.Where((_, index) => !results[index]).ToArray();
         if (failed.Length > 0)
             Messages.ShowError($"Could not load {string.Join(", ", failed.Select(part => part.Name))}.",
@@ -152,6 +157,9 @@ public partial class UserSettingsPage : IDisposable
         _currencies = await CurrencyHttpClient.GetAll();
         if (!_currencies.Any(currency => currency.Id == _currencyId))
             _currencyId = DefaultCurrency.PLN.Id;
+        // A save whose answer came after its page was left is not in the shared settings yet.
+        if (!IsInactive && _currencies.Find(currency => currency.Id == _currencyId) is Currency current)
+            UserSettingsService.SetCurrency(current);
     }
 
     private async Task LoadBenchmarkAsync()
@@ -179,9 +187,10 @@ public partial class UserSettingsPage : IDisposable
         if (!_mcpEnabled) return;
         response.EnsureSuccessStatusCode();
         var discovery = await response.Content.ReadFromJsonAsync<JsonElement>();
-        _mcpAddress = discovery.GetProperty("mcp_endpoint").GetString();
-        if (string.IsNullOrWhiteSpace(_mcpAddress))
+        var address = discovery.GetProperty("mcp_endpoint").GetString();
+        if (string.IsNullOrWhiteSpace(address))
             throw new InvalidOperationException("No address was returned.");
+        _mcpAddress = address;
     }
 
     public void Dispose()
@@ -249,7 +258,7 @@ public partial class UserSettingsPage : IDisposable
 
     private void OpenEditor(Editor editor)
     {
-        if (_isSavingPassword || _isRedeemingGiftCode || _savingPreference) return;
+        if (IsSaving) return;
         CloseEditor(restoreFocus: false);
         _editor = editor;
         _focusField = editor is Editor.Password or Editor.GiftCode;
@@ -357,6 +366,8 @@ public partial class UserSettingsPage : IDisposable
         CloseEditorError();
         ClearFieldError();
         _isRedeemingGiftCode = true;
+        StateHasChanged();
+        var isRedeemed = false;
         try
         {
             using var response = await GiftCodeHttpClient.Redeem(_giftCode.Trim());
@@ -375,7 +386,7 @@ public partial class UserSettingsPage : IDisposable
                 return;
             }
 
-            _giftCode = string.Empty;
+            isRedeemed = true;
             await RefreshPlanAsync();
             if (IsInactive) return;
             _isRedeemingGiftCode = false;
@@ -384,9 +395,11 @@ public partial class UserSettingsPage : IDisposable
         }
         catch (Exception ex)
         {
-            if (!IsInactive)
-                Messages.ShowError("Could not confirm the updated plan. Check your plan before trying another code.",
-                    () => InvokeAsync(ReloadAfterRedemptionAsync));
+            // A code works once, so sending it again is safe when nobody knows whether it arrived.
+            if (!isRedeemed)
+                ShowEditorError("Could not redeem the gift code.", RetryGiftCodeAsync);
+            else
+                ShowEditorError("The gift code is redeemed, but your updated plan could not be loaded.", ReloadAfterRedemptionAsync);
             // Code values are deliberately excluded from logs.
             Logger.LogError(ex, "Failed to redeem gift code for user {UserId}", _loggedUser.UserId);
         }
@@ -394,6 +407,12 @@ public partial class UserSettingsPage : IDisposable
         {
             _isRedeemingGiftCode = false;
         }
+    }
+
+    private async Task RetryGiftCodeAsync()
+    {
+        await RedeemGiftCode();
+        StateHasChanged();
     }
 
     private static async Task<string?> ReadRedemptionErrorAsync(HttpContent content)
@@ -493,7 +512,7 @@ public partial class UserSettingsPage : IDisposable
             if (saved)
             {
                 apply();
-                _preferenceMessage = Messages.Show(success, undo is null || _isDisposed ? null : () => InvokeAsync(undo));
+                _preferenceMessage = Messages.Show(success, undo is null ? null : () => InvokeAsync(undo));
                 return;
             }
         }
@@ -543,10 +562,14 @@ public partial class UserSettingsPage : IDisposable
         new(benchmark?.Ticker ?? BenchmarkName(null), benchmark?.ExchangeName, benchmark?.ListingId == _benchmarkId,
             () => ChooseAsync(() => SaveBenchmarkAsync(benchmark)));
 
-    private Task OpenDeleteConfirmation() =>
-        DialogService.ShowAsync<DeleteAccountDialog>(string.Empty,
+    private Task OpenDeleteConfirmation()
+    {
+        // A save that ends now must not take the focus from the question.
+        _restoreFocus = Editor.None;
+        return DialogService.ShowAsync<DeleteAccountDialog>(string.Empty,
             new DialogParameters<DeleteAccountDialog> { { dialog => dialog.Delete, DeleteMyAccount } },
             new DialogOptions { BackdropClick = false, CloseOnEscapeKey = true });
+    }
 
     private async Task DeleteMyAccount()
     {
@@ -555,7 +578,9 @@ public partial class UserSettingsPage : IDisposable
         try
         {
             await Messages.SendDeletesAsync(TimeSpan.FromSeconds(5));
-            if (!await UserService.Delete(_loggedUser.UserId))
+            var isDeleted = await UserService.Delete(_loggedUser.UserId);
+            if (_sessionEnded) return;
+            if (!isDeleted)
             {
                 Messages.ShowError("Could not delete the account.", _isDisposed ? null : () => InvokeAsync(OpenDeleteConfirmation));
                 return;
@@ -563,13 +588,13 @@ public partial class UserSettingsPage : IDisposable
         }
         catch (AdministratorProtectedException ex)
         {
-            Messages.ShowError(ex.Message);
+            if (!_sessionEnded) Messages.ShowError(ex.Message);
             return;
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not confirm account deletion");
-            Messages.ShowError("Could not confirm account deletion.", _isDisposed ? null : () => InvokeAsync(OpenDeleteConfirmation));
+            if (!_sessionEnded) Messages.ShowError("Could not confirm account deletion.", _isDisposed ? null : () => InvokeAsync(OpenDeleteConfirmation));
             return;
         }
 
