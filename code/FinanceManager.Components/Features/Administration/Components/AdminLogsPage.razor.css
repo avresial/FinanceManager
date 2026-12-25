@@ -1,16 +1,12 @@
 .fm-logs {
-    --log-list-width: 640px;
-    --log-panel-width: 440px;
-    --log-panel-gap: 16px;
+    --fm-content-width: 640px;
+    --fm-card-width: 440px;
     --log-row-height: 46px;
-    --log-block-width: calc(var(--log-list-width) + var(--log-panel-gap) + var(--log-panel-width));
     --log-amber: #8a5a00;
     --log-dim: var(--mud-palette-text-secondary);
     --log-line: var(--mud-palette-divider);
     --log-fill: color-mix(in srgb, var(--mud-palette-text-primary) 5%, transparent);
     --log-panel: color-mix(in srgb, var(--mud-palette-text-primary) 5%, var(--mud-palette-background));
-    max-width: var(--log-list-width);
-    margin-inline: auto;
     color: #333;
     font-size: 14px;
 }
@@ -20,16 +16,6 @@
         --log-panel: #2e2e2e;
         --log-amber: #ffb938;
         color: #e2e2e2;
-    }
-}
-
-@media (min-width: 1280px) {
-    .fm-logs {
-        /* Reserve the panel's space even when it is hidden. */
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) var(--log-panel-width);
-        gap: var(--log-panel-gap);
-        max-width: var(--log-block-width);
     }
 }
 
@@ -196,7 +182,7 @@
     position: fixed;
     z-index: 4;
     top: calc(var(--fm-appbar-space) + 24px);
-    width: var(--log-panel-width);
+    width: var(--fm-card-width);
     max-height: calc(100dvh - var(--fm-appbar-space) - 48px);
     overflow: auto;
     overscroll-behavior: contain;

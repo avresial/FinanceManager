@@ -64,6 +64,20 @@ public class ImportCommitNotificationTests
         Assert.Equal(0, published());
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task BondImport_WithRefusedRows_SaysSo_AndIsNotComplete(int imported)
+    {
+        await using var context = CreateContext(BondRoutes(imported, conflicts: [], failed: 2));
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "bond"));
+
+        await BeginBondImport(cut);
+
+        cut.WaitForAssertion(() => Assert.Contains($"{imported} imported, 2 not imported: Unknown bond definition.", cut.Markup));
+        Assert.Empty(cut.FindComponents<ImportCompletePanel>());
+    }
+
     [Fact]
     public async Task BondImport_AcceptedConflicts_PublishWhenTheyAreCommitted()
     {
@@ -295,7 +309,7 @@ public class ImportCommitNotificationTests
         cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(button => button.TextContent.Contains("Begin import")).HasAttribute("disabled")));
     }
 
-    private static Func<HttpRequestMessage, HttpResponseMessage> BondRoutes(int imported, IReadOnlyList<BondImportConflict> conflicts) => request =>
+    private static Func<HttpRequestMessage, HttpResponseMessage> BondRoutes(int imported, IReadOnlyList<BondImportConflict> conflicts, int failed = 0) => request =>
     {
         var path = request.RequestUri!.AbsolutePath;
         return path switch
@@ -306,7 +320,7 @@ public class ImportCommitNotificationTests
             {
                 new("Date", "PostingDate"), new("Amount", "ValueChange"), new("Bond", "Bond"),
             }),
-            "/api/transactions/bonds/import" => Json(new BondImportResult(imported, 0, [], conflicts)),
+            "/api/transactions/bonds/import" => Json(new BondImportResult(imported, failed, [.. Enumerable.Repeat("Unknown bond definition.", failed)], conflicts)),
             "/api/transactions/bonds/import/resolve" => Json(new BondImportResult(1, 0, [], [])),
             _ => new HttpResponseMessage(HttpStatusCode.NoContent),
         };

@@ -80,7 +80,10 @@ public sealed class OwnerLabelAndRuleQueryTests : IDisposable
         var foreign = new BondEntry(0, _jan1, 3, 7) { UserId = _other, Description = "foreign" };
         var missingDefinition = new BondEntry(0, _jan1, 3, 99) { UserId = _owner, Description = "orphan" };
         _context.BondEntries.AddRange(unlinked, foreign, missingDefinition);
+        // The entry lost its bond before the foreign key existed.
+        await _context.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF", TestContext.Current.CancellationToken);
         await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await _context.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = ON", TestContext.Current.CancellationToken);
         var reader = new BondTransactionRepository(_context);
 
         var row = await reader.GetById(_owner, unlinked.EntryId, TestContext.Current.CancellationToken);

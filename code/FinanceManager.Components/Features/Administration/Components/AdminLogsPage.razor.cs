@@ -1,10 +1,10 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Administration.Logging;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.JSInterop;
-using MudBlazor;
 using System.Globalization;
 using System.Text.Json;
 
@@ -40,7 +40,7 @@ public partial class AdminLogsPage : ComponentBase, IAsyncDisposable
     [Inject] public required NavigationManager NavigationManager { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required IJSRuntime JSRuntime { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
 
     private int CurrentPage => (_skip / _take) + 1;
     private bool CanExport => _loadError is null && !_loading && _page.Count > 0;
@@ -192,11 +192,11 @@ public partial class AdminLogsPage : ComponentBase, IAsyncDisposable
         {
             var details = JsonSerializer.Serialize(entry, _jsonOptions);
             await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", details);
-            Snackbar.Add("Log details copied to clipboard.", Severity.Success);
+            Messages.Show("Log details copied to clipboard.");
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Could not copy log details: {exception.Message}", Severity.Error);
+            Messages.ShowError($"Could not copy log details: {exception.Message}");
         }
     }
 
@@ -225,11 +225,11 @@ public partial class AdminLogsPage : ComponentBase, IAsyncDisposable
                 "application/json",
                 json);
 
-            Snackbar.Add("Current log page exported as JSON.", Severity.Success);
+            Messages.Show("Current log page exported as JSON.");
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Could not export logs: {exception.Message}", Severity.Error);
+            Messages.ShowError($"Could not export logs: {exception.Message}");
         }
     }
 

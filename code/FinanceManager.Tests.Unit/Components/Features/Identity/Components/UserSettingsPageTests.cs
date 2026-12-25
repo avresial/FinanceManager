@@ -9,6 +9,7 @@ using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Exceptions;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Tests.Unit.Components.Features.Identity.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -32,6 +33,7 @@ public class UserSettingsPageTests
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
+        var messages = context.AddStatusMessages();
         context.Services.AddSingleton(users.Object);
         context.Services.AddSingleton(login.Object);
         context.Services.AddSingleton(new CurrencyHttpClient(http));
@@ -45,7 +47,7 @@ public class UserSettingsPageTests
             .Find("input").InputAsync(new() { Value = "delete my account" });
         await page.FindAll("button").Single(x => x.TextContent.Trim() == "Delete account").ClickAsync(new MouseEventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal("Invented reason.", page.Find(".mud-alert-message").TextContent.Trim()));
+        page.WaitForAssertion(() => Assert.Equal("Invented reason.", messages.Current?.Text));
         login.Verify(x => x.Logout(), Times.Never);
     }
 }

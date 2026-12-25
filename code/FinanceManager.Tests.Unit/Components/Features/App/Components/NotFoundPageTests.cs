@@ -7,6 +7,7 @@ using FinanceManager.Components.Shared.Layout;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -148,6 +149,7 @@ public class NotFoundPageTests
             auth.SetNotAuthorized();
 
         context.Services.AddMudServices();
+        context.AddStatusMessages();
         context.Services.AddSingleton(loginService ?? Mock.Of<ILoginService>());
         context.Services.AddSingleton(Mock.Of<IUserService>());
         context.Services.AddSingleton(Mock.Of<ISettingsService>());

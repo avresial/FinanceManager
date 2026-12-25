@@ -7,6 +7,8 @@ namespace FinanceManager.Infrastructure.Persistence.Configurations;
 
 public class BondEntryConfiguration : IEntityTypeConfiguration<BondEntry>
 {
+    public const string BondForeignKey = "FK_BondEntries_Bonds_BondDetailsId";
+
     public void Configure(EntityTypeBuilder<BondEntry> builder)
     {
         // Physical names are pinned because they predate the BondEntry type name.
@@ -14,6 +16,12 @@ public class BondEntryConfiguration : IEntityTypeConfiguration<BondEntry>
         builder.HasMany(e => e.Labels)
             .WithOne()
             .HasForeignKey("BondAccountEntryEntryId");
+        // A bond that has transactions cannot be deleted: they would lose its name and value.
+        builder.HasOne<BondDetails>()
+            .WithMany()
+            .HasForeignKey(e => e.BondDetailsId)
+            .HasConstraintName(BondForeignKey)
+            .OnDelete(DeleteBehavior.Restrict);
         builder.Property(e => e.UserId).IsRequired();
         builder.HasKey(e => e.EntryId);
         builder.Property(e => e.EntryId)

@@ -37,8 +37,8 @@
 @media (min-width: 1280px) {
     .fm-users-message {
         left: auto;
-        max-width: var(--list-width);
-        margin-left: calc(var(--list-width) / 2);
+        max-width: var(--fm-content-width);
+        margin-left: calc(var(--fm-content-width) / 2);
     }
 }
 

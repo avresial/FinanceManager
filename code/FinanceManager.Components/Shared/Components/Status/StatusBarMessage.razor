@@ -1,0 +1,76 @@
+@using FinanceManager.Components.Shared.Models
+@using FinanceManager.Components.Shared.Services
+@using System.Globalization
+
+@* One message, for as long as it is in the bar. Its time stands still while it is hovered or focused. *@
+<div class="fm-status-message @(Message.Kind == StatusMessageKind.Problem ? "fm-status-message--problem" : null)" data-testid="status-message"
+     @onpointerenter="() => Hold(ref _isHovered)" @onpointerleave="() => Release(ref _isHovered)"
+     @onfocusin="() => Hold(ref _isFocused)" @onfocusout="() => Release(ref _isFocused)" @onkeydown="OnKeyDown">
+    @if (Message.Kind == StatusMessageKind.Undo)
+    {
+        <svg class="fm-status-ring" viewBox="0 0 18 18" aria-hidden="true">
+            <circle cx="9" cy="9" r="7.5" />
+            <circle class="fm-status-ring-left" cx="9" cy="9" r="7.5" style="@_ringTime" />
+        </svg>
+    }
+    <MudIcon Icon="@Icon" Class="fm-status-icon" aria-hidden="true" />
+    <span class="fm-status-text">@Message.Text</span>
+    @if (Message.ActionName is not null)
+    {
+        @if (Message.Kind == StatusMessageKind.Undo)
+        {
+            <span class="visually-hidden">Press Control Z to undo.</span>
+        }
+        <button type="button" class="fm-status-action" data-status-undo="@(Message.Kind == StatusMessageKind.Undo)"
+                aria-keyshortcuts="@(Message.Kind == StatusMessageKind.Undo ? "Control+Z Meta+Z" : null)"
+                @onclick="() => Messages.ActAsync(Message)">@Message.ActionName</button>
+    }
+    @if (Message.Duration is null)
+    {
+        <button type="button" class="fm-status-close" aria-label="Close message" @onclick="() => Messages.Close(Message)">
+            <MudIcon Icon="@Icons.Material.Filled.Close" />
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public StatusMessage Message { get; set; } = default!;
+
+    [Inject] public required StatusMessages Messages { get; set; }
+
+    private bool _isHovered;
+    private bool _isFocused;
+    // Set once: the ring runs by itself, and starts further on when another layout draws a message that is already running.
+    private string? _ringTime;
+
+    private string Icon => Message.Kind switch
+    {
+        StatusMessageKind.Problem => Icons.Material.Filled.ErrorOutline,
+        StatusMessageKind.Notice => Icons.Material.Filled.AutoAwesome,
+        _ => Icons.Material.Filled.Check
+    };
+
+    protected override void OnInitialized()
+    {
+        if (Message.Duration is TimeSpan duration)
+            _ringTime = string.Create(CultureInfo.InvariantCulture,
+                $"animation-duration:{duration.TotalMilliseconds:0}ms;animation-delay:-{Messages.Elapsed.TotalMilliseconds:0}ms");
+    }
+
+    private void Hold(ref bool reason)
+    {
+        reason = true;
+        if (Messages.Current == Message) Messages.Pause();
+    }
+
+    private void Release(ref bool reason)
+    {
+        reason = false;
+        if (!_isHovered && !_isFocused && Messages.Current == Message) Messages.Resume();
+    }
+
+    private void OnKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape") Messages.Close(Message);
+    }
+}

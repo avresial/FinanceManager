@@ -21,7 +21,7 @@ public partial class FinancialInsightsCarousel : IDisposable
     [Inject] public required FinancialInsightsHttpClient FinancialInsightsHttpClient { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required DashboardCardsSnapshotStore SnapshotStore { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
 
     [Parameter] public string Height { get; set; } = "300px";
     [Parameter] public int Count { get; set; } = 3;
@@ -57,7 +57,7 @@ public partial class FinancialInsightsCarousel : IDisposable
         _hasError = result.IsBlockingFailure;
         if (_hasError)
         {
-            Snackbar.Add("Unable to load financial insights.", Severity.Error);
+            Messages.ShowError("Unable to load financial insights.");
         }
         // Outcomes that never reach ShowInsights (blocking failure, empty response) still have to
         // clear the spinner painted by ShowLoading.
