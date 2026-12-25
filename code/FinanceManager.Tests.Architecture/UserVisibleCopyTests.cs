@@ -16,6 +16,7 @@ public partial class UserVisibleCopyTests
     {
         ["Features/Administration/Components/Users/RemoveUserDialog.razor"] = ["Deletes the account with its", "Deletes the account. It has no transactions."],
         ["Features/Identity/Components/ForgotPasswordComponent.razor"] = ["Enter the email for your account"],
+        ["Features/Identity/Components/RegisterPage.razor"] = ["Create account"],
         ["Features/Identity/Components/RegisterComponent.razor"] = ["Create account", "Creating account", "Account created.", "I have an account"],
         ["Features/Identity/Components/UserSettingsPage.razor"] =
         [
