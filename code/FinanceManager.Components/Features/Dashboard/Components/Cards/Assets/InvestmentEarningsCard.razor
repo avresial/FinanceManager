@@ -21,6 +21,7 @@
                 @if (IsLoading)
                 {
                     <MudSkeleton Width="200px" Height="44px" />
+                    <MudSkeleton Width="120px" Height="20px" />
                 }
                 else if (ShowsEarnings)
                 {
@@ -52,6 +53,7 @@
             @if (IsLoading)
             {
                 <div class="earnings-list"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="210px" Class="rounded" /></div>
+                <div class="earnings-reasons"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="64px" Class="rounded" /></div>
             }
             else if (ShowsEarnings)
             {
@@ -92,7 +94,7 @@
                         <b>Not available for these dates</b>
                         <span>A price or exchange rate is missing.</span>
                     }
-                    else if (Model.Status == PortfolioReturnAttributionStatus.InsufficientData)
+                    else if (HasNoInvestmentsYet)
                     {
                         <b>No investments yet</b>
                         <span>Buy a share, fund or bond to see what it earns.</span>

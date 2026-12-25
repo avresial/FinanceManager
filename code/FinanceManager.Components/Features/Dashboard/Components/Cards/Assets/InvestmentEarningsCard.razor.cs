@@ -19,6 +19,11 @@ public partial class InvestmentEarningsCard
     [Parameter] public EventCallback Retry { get; set; }
 
     private bool ShowsEarnings => Model is { Status: PortfolioReturnAttributionStatus.Available, Rows.Count: > 0 };
+
+    // Without trades up to today there are none at all; without trades up to an earlier day there may be later ones.
+    private bool HasNoInvestmentsYet =>
+        Model!.Status == PortfolioReturnAttributionStatus.InsufficientData && Model.EndDate.Date >= DateTime.UtcNow.Date;
+
     private string Title => ShowsEarnings && Model!.Total.Earned < 0m ? "What you lost" : "What you earned";
 
     // The bars share one scale from the largest loss to the largest gain, and zero is always on it.

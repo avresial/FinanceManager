@@ -3,6 +3,7 @@ using Bunit;
 using FinanceManager.Components.Features.Dashboard.Components.Cards.Assets;
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
+using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
@@ -100,14 +101,17 @@ public class InvestmentEarningsCardTests
     }
 
     [Theory]
-    [InlineData("insufficient", "No investments yet")]
+    [InlineData("never invested", "No investments yet")]
+    [InlineData("before the first purchase", "No investments in these dates")]
     [InlineData("unavailable", "Not available for these dates")]
     [InlineData("no rows", "No investments in these dates")]
     public async Task WithoutEarnings_SaysWhy(string answer, string expected)
     {
         await using var context = CreateContext(new Handler(_ => Ok(answer switch
         {
-            "insufficient" => PortfolioReturnAttributionResult.InsufficientData(_start, _end),
+            // A day ahead, so midnight during the test cannot make it a past day.
+            "never invested" => PortfolioReturnAttributionResult.InsufficientData(_start, DateTime.UtcNow.Date.AddDays(1)),
+            "before the first purchase" => PortfolioReturnAttributionResult.InsufficientData(_start.AddYears(-10), _end.AddYears(-10)),
             "unavailable" => PortfolioReturnAttributionResult.Unavailable(_start, _end),
             _ => PortfolioReturnAttributionResult.Available([], _start, _end),
         })));
@@ -115,6 +119,35 @@ public class InvestmentEarningsCardTests
 
         cut.WaitForAssertion(() => Assert.Contains(expected, Text(cut.Find(_message))), _waitTimeout);
         Assert.Empty(cut.FindAll(_total));
+    }
+
+    [Fact]
+    public async Task FailedReturns_StillShowTheEarnings()
+    {
+        var end = _start.AddDays(364);
+        await using var context = CreateContext(new Handler(
+            _ => Ok(PortfolioReturnAttributionResult.Available(_twoRows.Rows, _start, end)), returnsFail: true));
+        var cut = Render(context, end);
+        WaitForTotal(cut, "+75.00 PLN");
+
+        Assert.Equal("in 365 days", Text(cut.Find(_return)));
+        Assert.Equal(2, cut.FindAll(_row).Count);
+        Assert.Empty(cut.FindAll(_message));
+    }
+
+    [Fact]
+    public async Task ChosenInvestmentMissingAfterARefresh_ShowsAllInvestments()
+    {
+        await using var context = CreateContext(new Handler(request => Ok(request == 1 ? _twoRows : Earned(250m))));
+        var cut = Render(context);
+        WaitForTotal(cut, "+75.00 PLN");
+        cut.FindAll(_row)[0].Click();
+        Assert.StartsWith("World fund", Text(cut.Find(_reasons)));
+
+        cut.Render(parameters => parameters.Add(card => card.StartDateTime, _start.AddDays(3)));
+
+        WaitForTotal(cut, "+250.00 PLN");
+        Assert.StartsWith("All investments", Text(cut.Find(_reasons)));
     }
 
     [Fact]
@@ -192,11 +225,12 @@ public class InvestmentEarningsCardTests
         await handler.Started.WaitAsync(_waitTimeout, Xunit.TestContext.Current.CancellationToken);
         cut.Render(parameters => parameters.Add(card => card.StartDateTime, _start.AddDays(3)));
         WaitForTotal(cut, "+250.00 PLN");
-        var firstRun = cut.Instance;
 
         slow.SetResult(await Ok(Earned(150m)));
-        // A third reload runs after the late answer was dropped, so a wrong paint would have happened before it ends.
-        await cut.InvokeAsync(() => firstRun.SetParametersAsync(Microsoft.AspNetCore.Components.ParameterView.Empty));
+        // The first run paints and saves before it ends, so a wrong one would show by then.
+        var coordinator = (TrackingCoordinator)context.Services.GetRequiredService<ISnapshotRefreshCoordinator>();
+        Assert.True(coordinator.Runs.TryPeek(out var firstRun));
+        await firstRun.WaitAsync(_waitTimeout, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal("+250.00 PLN", Text(cut.Find(_total)));
         Assert.Equal(1, snapshots.WritesFor(_key));
@@ -241,14 +275,30 @@ public class InvestmentEarningsCardTests
         });
         context.Services.AddSingleton(settings.Object);
         context.Services.AddSingleton(login.Object);
-        context.Services.AddSingleton<ISnapshotRefreshCoordinator>(new SnapshotRefreshCoordinator(
-            snapshots ?? new JsonSnapshotService(), NullLogger<SnapshotRefreshCoordinator>.Instance));
+        context.Services.AddSingleton<ISnapshotRefreshCoordinator>(new TrackingCoordinator(snapshots ?? new JsonSnapshotService()));
         context.Services.AddSingleton(new AssetsHttpClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") }));
         return context;
     }
 
+    /// <summary>Keeps the task of every run, in the order they started.</summary>
+    private sealed class TrackingCoordinator(ISnapshotService snapshots) : ISnapshotRefreshCoordinator
+    {
+        private readonly SnapshotRefreshCoordinator _inner = new(snapshots, NullLogger<SnapshotRefreshCoordinator>.Instance);
+
+        public ConcurrentQueue<Task> Runs { get; } = [];
+
+        public Task<SnapshotRefreshResult<TModel>> RunAsync<TSnapshot, TModel>(SnapshotRefreshRequest<TSnapshot, TModel> request)
+            where TSnapshot : SnapshotBase
+            where TModel : class
+        {
+            var run = _inner.RunAsync(request);
+            Runs.Enqueue(run);
+            return run;
+        }
+    }
+
     /// <summary>Answers attribution requests, counted from 1, with the given function and the two returns at once.</summary>
-    private sealed class Handler(Func<int, Task<HttpResponseMessage>> answerAttribution) : HttpMessageHandler
+    private sealed class Handler(Func<int, Task<HttpResponseMessage>> answerAttribution, bool returnsFail = false) : HttpMessageHandler
     {
         private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _attributionRequests;
@@ -260,6 +310,7 @@ public class InvestmentEarningsCardTests
         {
             var path = request.RequestUri!.AbsolutePath;
             Requests.Enqueue(path);
+            if (returnsFail && path.Contains("WeightedReturn", StringComparison.Ordinal)) return Failed();
             if (path.Contains("GetTimeWeightedReturn", StringComparison.Ordinal)) return Ok(PeriodReturn());
             if (path.Contains("GetMoneyWeightedReturn", StringComparison.Ordinal))
                 return Ok(new MoneyWeightedReturnResult(0.04m, MoneyWeightedReturnStatus.Available, _start, _end));

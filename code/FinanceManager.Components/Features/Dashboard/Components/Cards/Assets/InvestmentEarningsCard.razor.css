@@ -224,13 +224,13 @@
     }
 
     .earnings-reasons dl {
-        grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.1fr) minmax(0, 0.95fr);
+        grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.15fr) minmax(0, 0.95fr);
         gap: 6px;
         letter-spacing: 0;
     }
 
     .earnings-reasons dt {
-        font-size: 0.75rem;
+        font-size: 0.6875rem;
     }
 
     .earnings-reasons dd {

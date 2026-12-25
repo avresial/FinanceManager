@@ -108,12 +108,24 @@ public partial class InvestmentEarningsCardContainer
     private async Task<InvestmentEarningsCardModel> FetchAsync(int userId, Currency currency, DateTime start, DateTime end)
     {
         var attribution = AssetsHttpClient.GetReturnAttribution(userId, currency, start, end);
-        var periodReturn = AssetsHttpClient.GetTimeWeightedReturn(userId, currency, start, end);
+        var periodReturn = GetOptionalAsync(AssetsHttpClient.GetTimeWeightedReturn(userId, currency, start, end));
         var yearlyReturn = InvestmentEarningsCardModel.ShowsYearlyReturn(start, end)
-            ? AssetsHttpClient.GetMoneyWeightedReturn(userId, currency, start, end)
-            : null;
-        await Task.WhenAll([attribution, periodReturn, .. yearlyReturn is null ? Array.Empty<Task>() : [yearlyReturn]]);
-        return InvestmentEarningsCardModel.FromResults(
-            await attribution, await periodReturn, yearlyReturn is null ? null : await yearlyReturn);
+            ? GetOptionalAsync(AssetsHttpClient.GetMoneyWeightedReturn(userId, currency, start, end))
+            : Task.FromResult<MoneyWeightedReturnResult?>(null);
+        return InvestmentEarningsCardModel.FromResults(await attribution, await periodReturn, await yearlyReturn);
+    }
+
+    // The earnings are worth showing without the return, so a failed return does not fail the card.
+    private async Task<T?> GetOptionalAsync<T>(Task<T> request) where T : class
+    {
+        try
+        {
+            return await request;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Could not load {Result} for the investment earnings card", typeof(T).Name);
+            return null;
+        }
     }
 }
