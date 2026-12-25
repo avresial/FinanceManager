@@ -32,8 +32,8 @@ public partial class BondCard : ComponentBase, IDisposable
     private static readonly TimeSpan _patience = TimeSpan.FromSeconds(30);
 
     private BondDetails? _bond;
-    private IReadOnlyList<BondRatePeriod> _periods = [];
-    private BondRatePeriod? _today;
+    // Read in the background, but not taken over: somebody else changed what is being typed here.
+    private BondDetails? _conflicting;
     private IReadOnlyList<Currency> _currencies = [];
     private BondCardView _view;
     private BondDraft _draft = new();
@@ -130,8 +130,7 @@ public partial class BondCard : ComponentBase, IDisposable
     private void Keep(BondDetails bond)
     {
         _bond = bond;
-        _periods = AdminBondRates.GetPeriods(bond);
-        _today = Today < bond.StartEmissionDate ? null : _periods.FirstOrDefault(period => period.IsUsed && period.LastDay >= Today);
+        _conflicting = null;
     }
 
     // ---- What the card shows
@@ -144,7 +143,7 @@ public partial class BondCard : ComponentBase, IDisposable
     };
 
     private DateOnly? LastDayWithInterest => _bond is not null
-        ? _periods.Where(period => period.IsUsed).Max(period => period.LastDay)
+        ? Periods.Where(period => period.IsUsed).Max(period => period.LastDay)
         : _draft.Rates.Where(rate => AdminBondRates.ParsePercent(rate.Percent) > 0).Max(rate => AdminBondRates.ParseDay(rate.LastDay));
 
     // The rate applied before, or will apply, on a day that has already been valued.
@@ -152,9 +151,9 @@ public partial class BondCard : ComponentBase, IDisposable
     {
         get
         {
-            if (_periods.FirstOrDefault(period => period.Rate.Id == _rateId) is { IsUsed: true, LastDay: DateOnly end } period && (period.Start ?? end) <= Today) return true;
+            if (Periods.FirstOrDefault(period => period.Rate.Id == _rateId) is { IsUsed: true, LastDay: DateOnly end } period && (period.Start ?? end) <= Today) return true;
             if (AdminBondRates.ParseDay(_draft.Rates[0].LastDay) is not DateOnly lastDay) return false;
-            var previous = _periods.LastOrDefault(period => period.Rate.Id != _rateId && period.LastDay < lastDay)?.LastDay;
+            var previous = Periods.LastOrDefault(period => period.Rate.Id != _rateId && period.LastDay < lastDay)?.LastDay;
             return (previous?.AddDays(1) ?? _bond!.StartEmissionDate) <= Today;
         }
     }
@@ -296,6 +295,7 @@ public partial class BondCard : ComponentBase, IDisposable
 
     private void ShowRead(string spot)
     {
+        if (_conflicting is not null) Keep(_conflicting);
         _view = BondCardView.Read;
         _draft = new();
         _rateId = null;
@@ -325,7 +325,7 @@ public partial class BondCard : ComponentBase, IDisposable
     {
         if (IsLocked || _bond is null) return;
         _rateId = rate?.Id;
-        var next = AdminBondRates.GetNextLastDay(VisiblePeriods.Max(period => period.LastDay) ?? _bond.StartEmissionDate.AddDays(-1));
+        var next = AdminBondRates.GetNextLastDay(Periods.Max(period => period.LastDay) ?? _bond.StartEmissionDate.AddDays(-1));
         var draft = rate is null ? NewRate(next) : ToDraft(rate);
         StartInput(BondCardView.Rate, new() { Rates = [draft] }, draft.PercentSpot);
     }
@@ -355,6 +355,23 @@ public partial class BondCard : ComponentBase, IDisposable
             if (typed.LastDay == old.LastDay) typed.LastDay = current.LastDay;
             if (typed.Percent == old.Percent) typed.Percent = current.Percent;
         }
+    }
+
+    private bool IsTypedOver(BondDetails before, BondDetails now)
+    {
+        if (_view == BondCardView.Details)
+        {
+            BondDraft old = ToDraft(before), current = ToDraft(now);
+            return IsBoth(_draft.Name, old.Name, current.Name) || IsBoth(_draft.Issuer, old.Issuer, current.Issuer)
+                || IsBoth(_draft.UnitValue, old.UnitValue, current.UnitValue);
+        }
+
+        if (_view != BondCardView.Rate || before.CalculationMethods.Find(rate => rate.Id == _rateId) is not BondCalculationMethod oldRate) return false;
+        if (now.CalculationMethods.Find(rate => rate.Id == _rateId) is not BondCalculationMethod newRate) return true;
+        BondRateDraft oldInput = ToDraft(oldRate), newInput = ToDraft(newRate), typed = _draft.Rates[0];
+        return IsBoth(typed.LastDay, oldInput.LastDay, newInput.LastDay) || IsBoth(typed.Percent, oldInput.Percent, newInput.Percent);
+
+        static bool IsBoth(string typed, string before, string now) => now != before && typed != before && typed != now;
     }
 
     /// <summary>Asks before typed text is thrown away. True when there is none, or it may go.</summary>
@@ -550,7 +567,9 @@ public partial class BondCard : ComponentBase, IDisposable
 
     // Without the rates whose delete is still held: it is sent before any other change.
     private IEnumerable<BondCalculationMethod> StoredRates => _bond?.CalculationMethods.Where(rate => !IsDeleted(rate)) ?? [];
-    private IEnumerable<BondRatePeriod> VisiblePeriods => _periods.Where(period => !IsDeleted(period.Rate));
+    private IReadOnlyList<BondRatePeriod> Periods => _bond is null ? [] : AdminBondRates.GetPeriods(_bond, StoredRates);
+    private BondRatePeriod? CurrentPeriod => _bond is null || Today < _bond.StartEmissionDate ? null
+        : Periods.FirstOrDefault(period => period.IsUsed && period.LastDay >= Today);
 
     private bool IsDeleted(BondCalculationMethod rate) => Messages.IsDeleted(("admin-bond-rate", rate.Id));
 
@@ -567,10 +586,19 @@ public partial class BondCard : ComponentBase, IDisposable
         await OnSaved.InvokeAsync(stored);
     });
 
-    /// <summary>Shows the bond as it was just read, and keeps what is typed.</summary>
+    /// <summary>
+    /// Shows the bond as it was just read, and keeps what is typed. When somebody else changed the same field, the card keeps
+    /// its version, so saving is refused and the user is told. A rate deleted here is no such change.
+    /// </summary>
     public void ShowStored(BondDetails stored)
     {
         if (_bond?.Id != stored.Id || _bond.Version == stored.Version) return;
+        if (stored.Version != Versions.Current(_bond.Version) && IsTypedOver(_bond, stored))
+        {
+            _conflicting = stored;
+            return;
+        }
+
         KeepWithInput(stored);
         // The input stays open for a rate that is gone too: saving adds it again.
         IsRateGone();
@@ -579,12 +607,12 @@ public partial class BondCard : ComponentBase, IDisposable
 
     private Task RemoveRateAsync(int id, Func<Task> retry, string? undoneVersion = null)
     {
-        var place = _periods.Index().FirstOrDefault(x => x.Item.Rate.Id == id);
+        var place = Periods.Index().FirstOrDefault(x => x.Item.Rate.Id == id);
         var bond = _bond!;
         return MakeAsync(Change(
             token => Bonds.RemoveCalculationMethod(bond.Id, Versions.Current(undoneVersion ?? bond.Version), id, token),
             stored => stored.CalculationMethods.All(x => x.Id != id),
-            stored => Finish($"rate-{_periods[Math.Min(place.Index, _periods.Count - 1)].Rate.Id}", DescribeRemoval(place.Item), undoneVersion is not null,
+            stored => Finish($"rate-{Periods[Math.Min(place.Index, Periods.Count - 1)].Rate.Id}", DescribeRemoval(place.Item), undoneVersion is not null,
                 CanReturn(place.Item?.Rate) ? () => Undo(stored.Version) : null),
             retry));
 

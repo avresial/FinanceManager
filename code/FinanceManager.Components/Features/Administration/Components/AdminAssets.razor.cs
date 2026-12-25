@@ -222,9 +222,16 @@ public sealed partial class AdminAssets : IAsyncDisposable
 
     private async Task ApplyAssetAsync(AssetDto asset)
     {
+        if (_isDisposed) return;
         if (_assetId == asset.Id)
             _asset = asset;
         await ReloadAsync();
+        StayInCatalog();
+    }
+
+    // A deleted asset can take the last page of the catalog with it.
+    private void StayInCatalog()
+    {
         if (_catalog is not null && !_needsAttention)
             _page = Math.Min(_page, Math.Max(PageCount, 1));
     }
@@ -269,6 +276,7 @@ public sealed partial class AdminAssets : IAsyncDisposable
         _ = InvokeAsync(() =>
         {
             _isPlacing |= _isPanelPlaced != PanelOpen;
+            StayInCatalog();
             StateHasChanged();
         });
     }

@@ -206,11 +206,13 @@ public sealed class AssetAddCardTests
     {
         AssetDto? stored = null;
         var isStored = false;
+        var creations = 0;
         using var handler = new Handler(async (request, ct) =>
         {
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/create"))
             {
+                creations++;
                 stored = (await request.Content!.ReadFromJsonAsync<AssetDto>(ct))!;
                 stored.Id = 2;
                 throw new HttpRequestException("Response lost");
@@ -232,6 +234,7 @@ public sealed class AssetAddCardTests
         await Button(card, "Check again").ClickAsync(new());
 
         card.WaitForAssertion(() => Assert.Equal(2, created?.Id));
+        Assert.Equal(1, creations);
     }
 
     [Fact]

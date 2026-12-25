@@ -23,6 +23,8 @@ internal sealed class AdminBondsApi : HttpMessageHandler
     public bool FailsReads { get; set; }
     /// <summary>What happens right after a bond is read again.</summary>
     public Action? AfterNextRead { get; set; }
+    /// <summary>What happens right before a bond is read again.</summary>
+    public Action? BeforeNextRead { get; set; }
     public TaskCompletionSource? Held { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -33,6 +35,12 @@ internal sealed class AdminBondsApi : HttpMessageHandler
             if (FailsReads) throw new HttpRequestException("Unreachable.");
             if (path.EndsWith("/Currency/GetAll", StringComparison.Ordinal)) return Json(new List<Currency> { DefaultCurrency.PLN, new() { Id = 2, ShortName = "EUR", Symbol = "€" } });
             if (path.EndsWith("/BondDetails", StringComparison.Ordinal)) return Json(Bonds);
+            if (BeforeNextRead is Action change)
+            {
+                BeforeNextRead = null;
+                change();
+            }
+
             if (AfterNextRead is Action arrive)
             {
                 AfterNextRead = null;

@@ -427,7 +427,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
         await page.InvokeAsync(_messages.PressAsync);
 
         Assert.DoesNotContain("Administrator", Row(page, 2).TextContent);
-        Assert.Equal("Role change undone.", Message(page));
+        Assert.Equal("nora.lind@example.test: Role change undone.", Message(page));
         Assert.Equal(2, _api.Requests.Count(x => x == "PUT /api/User/UpdateUserRole"));
     }
 
@@ -439,7 +439,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
         var page = Render("?user=6");
         await Action(page, "role-6").ClickAsync(new());
 
-        Assert.Equal("Invented reason.", Message(page));
+        Assert.Equal("last.admin@example.test: Invented reason.", Message(page));
         Assert.Contains("Administrator", Row(page, 6).TextContent);
     }
 
@@ -647,7 +647,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
     [Theory]
     [InlineData("password", _passwordNotConfirmed, "New password saved for nora.lind@example.test.")]
     [InlineData("role", _notConfirmed, "nora.lind@example.test is now an administrator.")]
-    [InlineData("gift", _codeNotConfirmed, "Gift code for Basic created.")]
+    [InlineData("gift", _codeNotConfirmed, "nora.lind@example.test: Gift code for Basic created.")]
     [InlineData("remove", _notConfirmed, "nora.lind@example.test removed.")]
     public async Task LostAnswer_NeverSaysThatNothingHasChanged_AndCanBeTriedAgain(string action, string message, string messageAfterwards)
     {
@@ -656,7 +656,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
         var page = Render("?user=2");
         await Press(page, action);
 
-        Assert.Equal(message, Message(page));
+        Assert.Equal($"nora.lind@example.test: {message}", Message(page));
         Assert.Contains(2, Rows(page));
         Assert.DoesNotContain("Administrator", Row(page, 2).TextContent);
 
@@ -674,7 +674,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
 
         await page.InvokeAsync(_messages.PressAsync);
 
-        Assert.Equal(_revokeNotConfirmed, Message(page));
+        Assert.Equal($"nora.lind@example.test: {_revokeNotConfirmed}", Message(page));
         Assert.Single(page.FindAll(".fm-user-code"));
         Assert.Equal("Try again", _messages.Current?.ActionName);
     }
@@ -721,18 +721,71 @@ public sealed class AdminUsersTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task RoleRetryBelongsToThePage()
+    public async Task RetryBelongsToThePage()
     {
-        _api.Fail("UpdateUserRole");
+        _api.Fail("gift-codes");
         var page = Render("?user=2");
-        await Action(page, "role-2").ClickAsync(new());
+        await page.Find(".fm-user-button").ClickAsync(new());
         Assert.Equal("Try again", _messages.Current?.ActionName);
 
-        _api.Repair("UpdateUserRole");
-        await page.InvokeAsync(_messages.PressAsync);
-        Assert.Contains("Administrator", Row(page, 2).TextContent);
-
         _messages.LeavePage();
+        Assert.Null(_messages.Current);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Role_NotConfirmed_OffersNoTryAgain_BecauseSomebodyElseCanHaveDecidedSince(bool isUndo)
+    {
+        var page = Render("?user=2");
+        if (isUndo) await Action(page, "role-2").ClickAsync(new());
+        _api.Lose("UpdateUserRole");
+
+        await (isUndo ? page.InvokeAsync(_messages.PressAsync) : Action(page, "role-2").ClickAsync(new()));
+
+        Assert.Contains(_notConfirmed, Message(page));
+        Assert.Null(_messages.Current?.ActionName);
+    }
+
+    [Fact]
+    public async Task Message_NamesItsUser_AlsoWhenAnotherCardOpens()
+    {
+        var page = Render("?user=2");
+        await page.Find(".fm-user-button").ClickAsync(new());
+        await Row(page, 3).ClickAsync(new());
+
+        Assert.Equal("nora.lind@example.test: Gift code for Basic created.", Message(page));
+        Assert.Equal("Undo", _messages.Current?.ActionName);
+    }
+
+    [Fact]
+    public async Task Failure_ThatStillWaits_IsNotToldOnceItWorked()
+    {
+        var page = Render("?user=2");
+        await page.Find(".fm-user-button").ClickAsync(new());
+        _api.Fail("UpdatePassword");
+        await TypePassword(page, "Invented1234");
+        Assert.Equal("Undo", _messages.Current?.ActionName);
+        _api.Repair("UpdatePassword");
+        await page.Find(".fm-user-password").SubmitAsync();
+        Assert.Contains("New password saved", Message(page));
+
+        await page.InvokeAsync(() => _messages.Close(_messages.Current!));
+
+        Assert.Null(_messages.Current);
+    }
+
+    [Fact]
+    public async Task GiftCode_CopyFailedTwiceThenRevoked_TellsNoCopyFailure()
+    {
+        _context.JSInterop.SetupVoid("navigator.clipboard.writeText", "CODE-1").SetException(new JSException("Not allowed."));
+        var page = Render("?user=2");
+        await page.Find(".fm-user-button").ClickAsync(new());
+        await page.Find("[aria-label='Copy the code']").ClickAsync(new());
+        await page.Find("[aria-label='Copy the code']").ClickAsync(new());
+
+        await page.InvokeAsync(_messages.PressAsync);
+
         Assert.Null(_messages.Current);
     }
 

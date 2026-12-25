@@ -480,6 +480,45 @@ public class AdminAiProvidersTests : BunitContext
     }
 
     [Fact]
+    public async Task NewModel_FailedWhileAnotherFormIsOpen_OffersNothingToTryAgain()
+    {
+        var page = Open();
+        await Toggle(page, "Ollama");
+        await Toggle(page, "GitHub");
+        await page.Find("[data-focus='new:Ollama']").ClickAsync(Pointer());
+        await page.Find("#fm-new-model-Ollama").InputAsync("tiny:1b");
+        var gate = new TaskCompletionSource();
+        _api.Gate = gate.Task;
+        _api.Fails = _ => true;
+
+        var submit = page.Find("#provider-Ollama .fm-model-form").SubmitAsync();
+        await page.Find("[data-focus='new:GitHub']").ClickAsync(Pointer());
+        gate.SetResult();
+        await submit;
+
+        Assert.Contains("Not saved.", _messages.Current?.Text);
+        Assert.Null(_messages.Current?.ActionName);
+    }
+
+    [Fact]
+    public async Task Settings_SavedAfterAFailureThatStillWaits_TellNoFailureAnyMore()
+    {
+        var page = Open();
+        await Toggle(page, "GitHub");
+        await Press(page, "Move hub-one up");
+        Assert.Equal("Undo", _messages.Current?.ActionName);
+        await page.Find("#fm-timeout-GitHub").InputAsync("120");
+        _api.Fails = _ => true;
+        await page.Find("#provider-GitHub .fm-settings").SubmitAsync();
+        _api.Fails = _ => false;
+        await page.Find("#provider-GitHub .fm-settings").SubmitAsync();
+
+        await page.InvokeAsync(() => _messages.Close(_messages.Current!));
+
+        Assert.Null(_messages.Current);
+    }
+
+    [Fact]
     public async Task Fields_CannotBeChangedWhileTheyAreBeingSaved()
     {
         var page = Open();

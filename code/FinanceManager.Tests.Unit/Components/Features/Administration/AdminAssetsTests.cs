@@ -35,6 +35,7 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     // The asset with id 1 or 3 when it is not one of the invented ones above.
     private AssetDto? _stored;
     private bool _isDeleted;
+    private AssetDto[] _catalog = _assets;
     // The catalog is held back only once an asset was created.
     private TaskCompletionSource? _pendingCatalog;
     private TaskCompletionSource? _pendingWrite;
@@ -237,6 +238,43 @@ public sealed class AdminAssetsTests : IAsyncDisposable
         Assert.Null(_context.Services.GetRequiredService<StatusMessages>().Current);
     }
 
+    [Fact]
+    public async Task ListingAddedWhileTheDeleteIsHeldKeepsTheAssetAndIsShown()
+    {
+        _stored = new() { Id = 1, Name = "Inkfen Water" };
+        var page = Open("Inkfen Water");
+        await Button(page, "Delete asset").ClickAsync(new());
+        _stored.Listings = [new() { Id = 11, AssetId = 1, Ticker = "INK", ExchangeMic = "XINK", TradingCurrency = "EUR" }];
+
+        var messages = _context.Services.GetRequiredService<StatusMessages>();
+        await page.InvokeAsync(() => messages.SendDeletesAsync());
+
+        Assert.False(_isDeleted);
+        Assert.Equal("Inkfen Water was not deleted. It has listings now. Delete it again to delete them too.", messages.Current?.Text);
+        page.WaitForAssertion(() => Assert.Contains("INK", page.Find(".asset-inspector").TextContent));
+
+        // Now it asks.
+        SetAnswer(true);
+        await Button(page, "Delete asset").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.True(_isDeleted));
+        _dialogs.Verify(x => x.ShowMessageBoxAsync("Delete asset?", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DialogOptions>()));
+    }
+
+    [Fact]
+    public async Task DeletingTheOnlyAssetOfTheLastPageShowsThePageBeforeIt()
+    {
+        _catalog = [.. Enumerable.Range(1, 21).Select(id => new AssetDto { Id = id, Name = $"Asset {id:00}" })];
+        var page = Render();
+        page.WaitForAssertion(() => Assert.Equal(20, page.FindAll(".asset-row").Count));
+        await page.InvokeAsync(() => page.FindComponent<MudPagination>().Instance.SelectedChanged.InvokeAsync(2));
+        page.WaitForAssertion(() => Assert.Single(page.FindAll(".asset-row")));
+
+        await page.InvokeAsync(() => _context.Services.GetRequiredService<StatusMessages>()
+            .Delete(("admin-asset", 21L), "Asset 21", () => Task.FromResult<string?>(null)));
+
+        page.WaitForAssertion(() => Assert.Equal(20, page.FindAll(".asset-row").Count));
+    }
+
     private void SetAnswer(bool? answer) => _dialogs.Setup(x => x.ShowMessageBoxAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
         It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DialogOptions>())).ReturnsAsync(answer);
 
@@ -284,6 +322,9 @@ public sealed class AdminAssetsTests : IAsyncDisposable
         if (request.Method != HttpMethod.Get) await Task.Delay(1);
         if (request.Method == HttpMethod.Delete)
         {
+            // Like the API: an asset that was thought to be empty is not deleted with the listings it got since.
+            if (request.RequestUri.Query == "?onlyEmpty=true" && _stored?.Listings.Count > 0)
+                return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(new { reason = "listings" }) };
             _isDeleted = true;
             return new(HttpStatusCode.NoContent);
         }
@@ -305,7 +346,7 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     {
         "/api/Currency/GetAll" => Json(Array.Empty<object>()),
         "/api/admin/assets/incomplete" => _queueFails ? new(HttpStatusCode.InternalServerError) : Json(new IncompleteAssetPage([], 0, 1, 20)),
-        "/api/admin/assets" => _catalogFails ? new(HttpStatusCode.InternalServerError) : Json(_assets),
+        "/api/admin/assets" => _catalogFails ? new(HttpStatusCode.InternalServerError) : Json(_catalog),
         "/api/admin/assets/1" => _assetFails ? new(HttpStatusCode.InternalServerError) : Json(_assets[0]),
         "/api/admin/assets/2" => Json(_assets[1]),
         _ => new(HttpStatusCode.NotFound)

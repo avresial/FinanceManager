@@ -82,8 +82,9 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
     public Task UpdateAsset(long id, AssetDto asset, CancellationToken ct = default) =>
         WriteAsync(httpClient.PutAsJsonAsync($"{Base}/{id}", asset, ct), ct);
 
-    public Task DeleteAsset(long id, CancellationToken ct = default) =>
-        WriteAsync(httpClient.DeleteAsync($"{Base}/{id}", ct), ct);
+    /// <param name="onlyEmpty">The server refuses the delete when the asset has listings.</param>
+    public Task DeleteAsset(long id, CancellationToken ct = default, bool onlyEmpty = false) =>
+        WriteAsync(httpClient.DeleteAsync($"{Base}/{id}{(onlyEmpty ? "?onlyEmpty=true" : null)}", ct), ct);
 
     public Task CreateListing(long assetId, AssetListingDto listing, CancellationToken ct = default) =>
         WriteAsync(httpClient.PostAsJsonAsync($"{Base}/discovery/{assetId}/listings", listing, ct), ct);
@@ -123,6 +124,7 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
                 "dividends" => "Deletion blocked by dividend payments.",
                 "saved-prices" => "Deletion blocked by saved prices.",
                 "concurrent-change" => "Another change was made at the same moment. Reload the asset and try again.",
+                "listings" => "It has listings now. Delete it again to delete them too.",
                 "last-listing" => "An asset must keep at least one listing.",
                 _ => "The change conflicts with the current catalog. Reload the asset and try again."
             }, reason);

@@ -27,7 +27,9 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         if (from < 0 || Math.Clamp(place, 0, board.Order.Count - 1) == from) return null;
 
         var target = Math.Clamp(place, 0, board.Order.Count - 1);
-        return Change($"{key.Model} moved to place {target + 1}.", MoveTo(place), MoveTo(from));
+        // The number the row will show: skipped models have none, and do not count.
+        var number = AiProvidersBoard.Move(board.Order, key, target).Take(target + 1).Count(other => !board.IsSkipped(other));
+        return Change(board.IsSkipped(key) ? $"{key.Model} moved." : $"{key.Model} moved to place {number}.", MoveTo(place), MoveTo(from));
 
         AiOperation MoveTo(int target) => new(
             state => state with { Order = AiProvidersBoard.Move(state.Order, key, target) }, _ => _orderRestored)

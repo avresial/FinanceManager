@@ -83,11 +83,11 @@ public class AssetController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> DeleteAsset(long id, CancellationToken cancellationToken)
+    public async Task<IActionResult> DeleteAsset(long id, CancellationToken cancellationToken, [FromQuery] bool onlyEmpty = false)
     {
         try
         {
-            var deleted = await assetRepository.Delete(id, cancellationToken);
+            var deleted = await assetRepository.Delete(id, cancellationToken, onlyEmpty);
             return deleted ? NoContent() : NotFound();
         }
         catch (AssetReferenceConflictException ex) { return ReferenceConflict(ex); }
@@ -260,6 +260,7 @@ public class AssetController(
             AssetReferenceConflictReason.Dividends => "dividends",
             AssetReferenceConflictReason.SavedPrices => "saved-prices",
             AssetReferenceConflictReason.LastListing => "last-listing",
+            AssetReferenceConflictReason.HasListings => "listings",
             _ => "in-use",
         };
         return StatusCode(StatusCodes.Status409Conflict, problem);

@@ -36,6 +36,16 @@ public class AiProvidersEditorTests
     }
 
     [Fact]
+    public void Move_TellsTheNumberOfTheRow_NotCountingSkippedModels()
+    {
+        _api.Change("LmStudio", dto => dto with { IsEnabled = false });
+
+        Assert.Equal("hub-one moved to place 1.", Editor.Move(_hub, 1)!.Message);
+        Assert.Equal(1, Board.NumberOf(_hub));
+        Assert.Equal("local-one moved.", Editor.Move(_local, 2)!.Message);
+    }
+
+    [Fact]
     public void Move_ToTheSamePlace_IsNoChange() => Assert.Null(Editor.Move(_hub, 5));
 
     [Fact]

@@ -58,8 +58,6 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     private readonly Dictionary<int, User?> _profiles = [];
     // A code can be read only once, so it stays as long as the page.
     private readonly Dictionary<(int UserId, PricingLevel Plan), GeneratedGiftCode> _codes = [];
-    // Told, but of no use any more once the code is revoked.
-    private readonly Dictionary<(int UserId, PricingLevel Plan), StatusMessage> _copyProblems = [];
     private readonly HashSet<string> _busy = [];
 
     // What the script does once the page shows the change.
@@ -247,12 +245,12 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
 
         if (code is null)
         {
-            Tell(user, false, isRefused ? _notSaved : _codeNotConfirmed, isRefused ? () => CreateCodeAsync(user, plan) : null);
+            Tell(spot, user, false, isRefused ? _notSaved : _codeNotConfirmed, isRefused ? () => CreateCodeAsync(user, plan) : null);
             return;
         }
 
         _codes[(user.UserId, plan)] = code;
-        Tell(user, true, $"Gift code for {plan} created.", () => RevokeCodeAsync(user, plan, code), focus: spot);
+        Tell(spot, user, true, $"Gift code for {plan} created.", () => RevokeCodeAsync(user, plan, code), focus: spot);
     });
 
     private Task RevokeCodeAsync(UserDetails user, PricingLevel plan, GeneratedGiftCode code) => OnceAsync(UserPerson.GiftSpot(user, plan), async spot =>
@@ -273,13 +271,13 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         if (isRevoked || status == HttpStatusCode.Conflict)
         {
             _codes.Remove((user.UserId, plan));
-            if (_copyProblems.Remove((user.UserId, plan), out var problem)) Messages.Close(problem);
+            Messages.Settle(About(CopySpot(user, plan)));
         }
 
-        if (isRevoked) Tell(user, true, null, focus: spot);
+        if (isRevoked) Tell(spot, user, true, null, focus: spot);
         else if (status == HttpStatusCode.Conflict)
-            Tell(user, false, "The code is no longer active, for example because it was already used. It cannot be undone.", focus: spot);
-        else Tell(user, false, AdminSaveResult.IsRefusal(status) ? "The code was not revoked and still works." : _revokeNotConfirmed, () => RevokeCodeAsync(user, plan, code), focus: spot);
+            Tell(spot, user, false, "The code is no longer active, for example because it was already used. It cannot be undone.", focus: spot);
+        else Tell(spot, user, false, AdminSaveResult.IsRefusal(status) ? "The code was not revoked and still works." : _revokeNotConfirmed, () => RevokeCodeAsync(user, plan, code), focus: spot);
     });
 
     private async Task CopyCodeAsync(UserDetails user, PricingLevel plan)
@@ -298,9 +296,10 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
             text = "The code could not be copied. Select it and copy it yourself.";
         }
 
-        var message = Tell(user, copied, text, copied ? null : () => CopyCodeAsync(user, plan));
-        if (!copied && message is not null) _copyProblems[(user.UserId, plan)] = message;
+        Tell(CopySpot(user, plan), user, copied, text, copied ? null : () => CopyCodeAsync(user, plan));
     }
+
+    private static string CopySpot(UserDetails user, PricingLevel plan) => $"copy-{UserPerson.GiftSpot(user, plan)}";
 
     private Task ToggleRoleAsync(UserDetails user) => ChangeRoleAsync(user, user.UserRole == UserRole.Admin ? UserRole.User : UserRole.Admin);
 
@@ -309,9 +308,10 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         var previous = user.UserRole;
         var result = await Users.UpdateRole(user.UserId, role);
         if (result.IsSaved) user.UserRole = role;
-        if (!result.IsSaved) Tell(user, false, Problem(result, _notConfirmed), () => ChangeRoleAsync(user, role, isUndo), focus: isUndo ? spot : null);
-        else if (isUndo) Tell(user, true, "Role change undone.", focus: spot);
-        else Tell(user, true, $"{user.Login} is {(role == UserRole.Admin ? "now" : "no longer")} an administrator.",
+        // No Try again: somebody else can have decided on the role since. The card offers the change anyway.
+        if (!result.IsSaved) Tell(spot, user, false, Problem(result, _notConfirmed), focus: isUndo ? spot : null);
+        else if (isUndo) Tell(spot, user, true, "Role change undone.", focus: spot);
+        else Tell(spot, user, true, $"{user.Login} is {(role == UserRole.Admin ? "now" : "no longer")} an administrator.",
             () => ChangeRoleAsync(user, previous, isUndo: true));
     });
 
@@ -328,10 +328,10 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     {
         var result = await Users.UpdatePassword(user.UserId, password);
         if (result.IsSaved && user == _open) _isPasswordOpen = false;
-        if (result.IsSaved) Tell(user, true, $"New password saved for {user.Login}.", focus: spot);
+        if (result.IsSaved) Tell(spot, user, true, $"New password saved for {user.Login}.", focus: spot);
         else
         {
-            Tell(user, false, Problem(result, _passwordNotConfirmed));
+            Tell(spot, user, false, Problem(result, _passwordNotConfirmed));
             if (user == _open && _isPasswordOpen) FocusPassword();
         }
     });
@@ -356,7 +356,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         if (_isDisposed) return;
         if (!result.IsSaved)
         {
-            Tell(user, false, Problem(result, _notConfirmed), () => OnceAsync(spot, _ => RemoveConfirmedAsync(user, spot)), focus: spot);
+            Tell(spot, user, false, Problem(result, _notConfirmed), () => OnceAsync(spot, _ => RemoveConfirmedAsync(user, spot)), focus: spot);
             return;
         }
 
@@ -364,7 +364,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         _users!.Remove(user);
         List();
         var next = _listed.Count == 0 ? "search" : $"user-{_listed[Math.Clamp(place, 0, Math.Min(_listed.Count, _limit) - 1)].UserId}";
-        Tell(user, true, $"{user.Login} removed.");
+        Tell(spot, user, true, $"{user.Login} removed.");
         if (user != _open) return;
         _focusAfterClosing = next;
         await CloseAsync();
@@ -388,21 +388,23 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         }
     }
 
-    // Retain the card's focus behavior and identify results for a user whose card is no longer open.
-    private StatusMessage? Tell(UserDetails user, bool isSaved, string? text, Func<Task>? action = null, string? focus = null)
+    // Names the user, because the message stays when another card opens.
+    private void Tell(string spot, UserDetails user, bool isSaved, string? text, Func<Task>? action = null, string? focus = null)
     {
-        if (_isDisposed) return null;
-        StatusMessage? message = null;
+        if (_isDisposed) return;
         if (text is not null)
         {
-            if (user != _open && !text.Contains(user.Login, StringComparison.Ordinal)) text = $"{user.Login}: {text}";
+            if (!text.Contains(user.Login, StringComparison.Ordinal)) text = $"{user.Login}: {text}";
             Func<Task>? onPage = action is null ? null : () => OnPageAsync(action);
-            message = isSaved ? Messages.Show(text, onPage) : Messages.ShowError(text, onPage);
+            if (isSaved) Messages.Show(text, onPage);
+            else Messages.ShowError(text, onPage, About(spot));
         }
+        if (isSaved) Messages.Settle(About(spot));
         if (user == _open) AfterRender("settle", isSaved, focus);
         else AfterRender("settle", null, null);
-        return message;
     }
+
+    private static object About(string spot) => ("admin-user", spot);
 
     private Task OnPageAsync(Func<Task> action) => InvokeAsync(async () =>
     {

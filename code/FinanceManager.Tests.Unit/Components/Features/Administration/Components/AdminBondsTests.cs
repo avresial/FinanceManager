@@ -479,9 +479,82 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.Contains("This bond was changed in the meantime.", Message(page));
         Assert.Equal("4", Percent(page).GetAttribute("value"));
 
+        // Somebody removed the rate on purpose, so it does not come back without a word.
+        await Button(page, "Save").ClickAsync(new());
+        Assert.Equal("Not saved. This rate was removed in the meantime. Save to add it again.", Message(page));
+
         await Button(page, "Save").ClickAsync(new());
         Assert.Equal("Saved.", Message(page));
         Assert.Contains(Stored(2).CalculationMethods, rate => rate is { Rate: 0.04m, DateValue: "2027-02-28" });
+    }
+
+    [Theory]
+    [InlineData("rate", true)]
+    [InlineData("rate", false)]
+    [InlineData("details", true)]
+    [InlineData("details", false)]
+    public async Task HeldRateDelete_ThenTheTypedFieldChangedElsewhere_RefusesTheSaveOnce(string input, bool isDeleted)
+    {
+        Stored(2).CalculationMethods.Add(new() { Id = 24, DateValue = "soon", Rate = 0.01m });
+        var page = Render("?bond=2");
+        await Spot(page, "rate-24").ClickAsync(new());
+        await Button(page, "Remove").ClickAsync(new());
+        if (input == "rate") await EditRate(page, 22, "4");
+        else
+        {
+            await Spot(page, "details").ClickAsync(new());
+            Spot(page, "value").Input("130");
+        }
+
+        // Before the delete it is refused; right after it, only the card reads the change.
+        if (isDeleted) _api.BeforeNextRead = ChangeElsewhere;
+        else ChangeElsewhere();
+        await page.InvokeAsync(() => _messages.SendDeletesAsync());
+        Assert.Equal(!isDeleted, Stored(2).CalculationMethods.Any(rate => rate.Id == 24));
+
+        await Button(page, "Save").ClickAsync(new());
+        Assert.Equal(_stale, Message(page));
+        Assert.Equal((0.02m, 140m), (StoredRate(22).Rate, Stored(2).UnitValue));
+
+        await Button(page, "Save").ClickAsync(new());
+        Assert.Equal("Saved.", Message(page));
+        Assert.Equal(input == "rate" ? (0.04m, 140m) : (0.02m, 130m), (StoredRate(22).Rate, Stored(2).UnitValue));
+
+        void ChangeElsewhere() => (StoredRate(22).Rate, Stored(2).UnitValue) = (0.02m, 140m);
+    }
+
+    [Fact]
+    public async Task HeldRateDelete_ThenTheTypedFieldChangedElsewhere_ShowsTheChangeWhenTheInputIsLeft()
+    {
+        Stored(2).CalculationMethods.Add(new() { Id = 24, DateValue = "soon", Rate = 0.01m });
+        var page = Render("?bond=2");
+        await Spot(page, "rate-24").ClickAsync(new());
+        await Button(page, "Remove").ClickAsync(new());
+        await Spot(page, "details").ClickAsync(new());
+        Spot(page, "name").Input("Larch 40");
+        Stored(2).Name = "Larch 39";
+        await page.InvokeAsync(() => _messages.SendDeletesAsync());
+
+        var dialogs = _context.Render<MudDialogProvider>();
+        var leaving = Button(page, "Cancel").ClickAsync(new());
+        await Answer(dialogs, "Discard");
+        await leaving;
+
+        page.WaitForAssertion(() => Assert.Equal("Larch 39", Title(page)));
+    }
+
+    [Fact]
+    public async Task HeldRateDelete_ShowsThePeriodsWithoutThatRate()
+    {
+        Stored(2).CalculationMethods.Insert(0, new() { Id = 5, DateValue = "2027-02-28", Rate = 0.01m });
+        var page = Render("?bond=2");
+        Assert.Contains("Not used", Spot(page, "rate-22").TextContent);
+
+        await Spot(page, "rate-5").ClickAsync(new());
+        await Button(page, "Remove").ClickAsync(new());
+
+        Assert.DoesNotContain("Not used", Spot(page, "rate-22").TextContent);
+        Assert.Contains("Today", Spot(page, "rate-22").TextContent);
     }
 
     [Fact]

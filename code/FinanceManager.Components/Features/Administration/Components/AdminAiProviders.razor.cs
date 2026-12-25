@@ -210,6 +210,12 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         var problem = await change.Saved;
         if (_isDisposed) return;
         form.IsSaving = false;
+        if (problem is not null && _addForm != form)
+        {
+            Messages.ShowError(problem);
+            return;
+        }
+
         if (problem is not null)
         {
             _addFormProblem = Messages.ShowError(problem, () => OnPageAsync(() => _addForm == form ? SubmitAddFormAsync() : Task.CompletedTask));
@@ -260,6 +266,13 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         var problem = await change.Saved;
         if (_isDisposed) return;
         form.IsSaving = false;
+        if (problem is not null && _newModelForm != form)
+        {
+            // The form is gone, so there is nothing to try again.
+            Messages.ShowError(problem);
+            return;
+        }
+
         if (problem is not null)
         {
             _newModelProblem = Messages.ShowError(problem, () => OnPageAsync(() => _newModelForm == form ? SubmitNewModelAsync() : Task.CompletedTask));
@@ -302,18 +315,20 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
 
     private async Task<bool> SaveSettingsAsync(AiProviderEntry provider, AiProviderSettingsInput input, Func<Task> tryAgain)
     {
+        var about = ("ai-provider-settings", provider.Name);
         var change = _editor!.SaveSettings(provider, input);
         var problem = await change.Saved;
         if (_isDisposed) return false;
         if (problem is not null)
         {
-            Messages.ShowError(problem, () => OnPageAsync(tryAgain));
+            Messages.ShowError(problem, () => OnPageAsync(tryAgain), about);
             return false;
         }
 
         // The note "No key saved" may leave the rows above.
         StateHasChanged();
         await SaveAndTellAsync(change);
+        Messages.Settle(about);
         return true;
     }
 

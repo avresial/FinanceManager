@@ -431,10 +431,20 @@ public partial class AssetInspector : IDisposable
         if (asset.Listings.Count == 0)
         {
             var client = Client;
-            var deleted = Deleted;
-            Messages.Delete(("admin-asset", asset.Id), asset.Name, () => DeleteOnServerAsync(() => client.DeleteAsset(asset.Id)),
-                () => deleted.InvokeAsync(asset.Id));
+            var (deleted, changed) = (Deleted, AssetChanged);
+            Messages.Delete(("admin-asset", asset.Id), asset.Name, () => DeleteOnServerAsync(DeleteEmptyAsync), () => deleted.InvokeAsync(asset.Id));
             return;
+
+            // Nobody was asked about listings, so one that was added since stops the delete, and the card shows it.
+            async Task DeleteEmptyAsync()
+            {
+                try { await client.DeleteAsset(asset.Id, onlyEmpty: true); }
+                catch (AssetRequestRejectedException ex) when (ex.Reason == "listings")
+                {
+                    if (await client.GetAsset(asset.Id) is AssetDto current) await changed.InvokeAsync(current);
+                    throw;
+                }
+            }
         }
 
         if (await Dialogs.ShowMessageBoxAsync("Delete asset?", $"Delete {asset.Name} and its listings and saved prices?",
@@ -476,7 +486,13 @@ public partial class AssetInspector : IDisposable
 
     private Task RefreshAfterDeleteAsync() => _isDisposed ? Task.CompletedTask : InvokeAsync(async () =>
     {
-        var current = await Client.ReadAsset(Asset.Id);
+        AssetDto? current;
+        try { current = await Client.ReadAsset(Asset.Id); }
+        catch (Exception)
+        {
+            ShowError("Deleted, but the asset couldn’t be reloaded.", RefreshAfterDeleteAsync);
+            return;
+        }
         if (_isDisposed || current is null) return;
         await AssetChanged.InvokeAsync(current);
         await RefreshIssuesAsync(current);

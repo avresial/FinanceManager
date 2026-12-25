@@ -17,11 +17,12 @@ public static class AdminBondRates
     /// The rates in the order they apply, as in <see cref="Domain.Transactions.Bonds.Valuation.BondRateSchedule"/>. Rates that
     /// never apply are listed too, so they can be corrected.
     /// </summary>
-    public static IReadOnlyList<BondRatePeriod> GetPeriods(BondDetails bond)
+    /// <param name="rates">The rates to look at when some of the bond are left out.</param>
+    public static IReadOnlyList<BondRatePeriod> GetPeriods(BondDetails bond, IEnumerable<BondCalculationMethod>? rates = null)
     {
         List<BondRatePeriod> periods = [], unreadable = [];
         DateOnly? previous = null;
-        foreach (var rate in bond.CalculationMethods.OrderBy(rate => rate.GetLastDay()).ThenBy(rate => rate.Id))
+        foreach (var rate in (rates ?? bond.CalculationMethods).OrderBy(rate => rate.GetLastDay()).ThenBy(rate => rate.Id))
         {
             if (rate.DateOperator != DateOperator.UntilDate || rate.GetLastDay() is not DateOnly lastDay)
             {

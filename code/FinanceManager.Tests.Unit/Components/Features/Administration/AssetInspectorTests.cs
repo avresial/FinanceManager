@@ -457,6 +457,35 @@ public sealed class AssetInspectorTests
         Assert.Equal(1, requests);
     }
 
+    [Fact]
+    public async Task FailedReloadAfterADeleteCanBeTriedAgainWithoutDeletingAgain()
+    {
+        var (deletions, fails) = (0, false);
+        var asset = Asset();
+        using var handler = new Handler((request, _) =>
+        {
+            if (request.Method == HttpMethod.Delete) deletions++;
+            return Task.FromResult(request.Method == HttpMethod.Delete ? new HttpResponseMessage(HttpStatusCode.NoContent)
+                : fails ? new(HttpStatusCode.ServiceUnavailable) : Read(request.RequestUri!.AbsolutePath, asset));
+        });
+        await using var context = Setup(handler);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        AssetDto? shown = null;
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, asset).Add(x => x.AssetChanged, current => shown = current));
+        card.FindAll("button").First(button => button.TextContent.Contains("INKA")).Click();
+        Button(card, "Edit listing").Click();
+        Button(card, "Delete listing").Click();
+
+        fails = true;
+        await card.InvokeAsync(() => messages.SendDeletesAsync());
+        Assert.Equal("Deleted, but the asset couldn’t be reloaded.", messages.Current?.Text);
+
+        fails = false;
+        await card.InvokeAsync(messages.PressAsync);
+        Assert.Equal((1, 1L), (deletions, shown?.Id));
+        Assert.Null(messages.Current);
+    }
+
     private static HttpResponseMessage Read(string path, AssetDto asset) =>
         path.EndsWith("/GetAll") ? Json(Array.Empty<object>())
         : path.EndsWith("/incomplete") ? Json(new IncompleteAssetPage([], 0, 1, 20))

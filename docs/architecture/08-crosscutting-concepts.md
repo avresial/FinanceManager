@@ -287,12 +287,14 @@ Every result, error and delete is told in one place: the bar over the middle of 
 | `Show(text)` | Something worked. Leaves after 5 seconds. |
 | `Show(text, undo)` | Something worked and the server can take it back. |
 | `Show(text, actionName, action)` | Something worked and there is a next step. It stays until it is answered or closed. |
-| `ShowError(text, tryAgain)` | Something failed. With `tryAgain` it stays until it is answered. |
+| `ShowError(text, tryAgain, about)` | Something failed. With `tryAgain` it stays until it is answered. With `about` it replaces the earlier error about the same thing. |
+| `Settle(about)` | What failed before worked now, so its error goes, also when it still waits behind an Undo. |
 | `Delete(key, name, send, deleted)` | Deleting a record. No question is asked; it can be undone for 7 seconds. |
 
 - **A deleted record is only hidden.** The page leaves out what `IsDeleted(key)` names and redraws on `Changed`, which it stops listening to when it is disposed. The request is sent when the 7 seconds are over, when the next result or delete takes the bar, or at sign-out. Moving to another page does not change this.
 - **Closing or reloading the tab** during those seconds sends nothing, so the record is still there next time.
 - **A failed delete** brings the record back and says why.
+- **When the question was skipped** because there was nothing to lose, let the server check that when the delete arrives, as for an asset without listings (`onlyEmpty`).
 - **Before an action that must not see the deleted record**, such as reusing its name, await `SendDeletesAsync()`. When it returns false, stop: the delete failed and the user is already told.
 - **A button that works on the page**, such as Undo from the server or Try again, leaves together with the page. A page that was disposed while it was loading must not tell its failure any more.
 - **Ask a question only** when nothing can be taken back and much would be lost: deleting the own account, removing a user, deleting an asset with listings and saved prices, removing a label (it is taken off all users' transactions), discarding edits. Once confirmed, send it at once and tell the result with `Show` or `ShowError`; no Undo on top of a question.
