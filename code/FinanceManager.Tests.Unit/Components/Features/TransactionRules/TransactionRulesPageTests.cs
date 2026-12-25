@@ -48,11 +48,11 @@ public sealed class TransactionRulesPageTests
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Contains("No automation rules yet", cut.Markup));
 
-        cut.Find("button[aria-label='Create a new rule']").Click();
+        await cut.Find("button[aria-label='Create a new rule']").ClickAsync(new());
         var nameLabel = cut.FindAll("label").Single(label => label.TextContent.Contains("Rule name", StringComparison.Ordinal));
-        cut.Find($"#{nameLabel.GetAttribute("for")}").Change("First rule");
-        SetConditionText(cut, 0, "acme");
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Create rule" && button.GetAttribute("aria-label") is null).Click();
+        await cut.Find($"#{nameLabel.GetAttribute("for")}").ChangeAsync("First rule");
+        await SetConditionTextAsync(cut, 0, "acme");
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Create rule" && button.GetAttribute("aria-label") is null).ClickAsync(new());
 
         cut.WaitForAssertion(() =>
         {
@@ -74,21 +74,21 @@ public sealed class TransactionRulesPageTests
         if (editing)
         {
             cut.WaitForAssertion(() => cut.Find(".rule-row"));
-            cut.Find(".rule-row").Click();
-            cut.Find("button[aria-label='Edit Bills rule']").Click();
+            await cut.Find(".rule-row").ClickAsync(new());
+            await cut.Find("button[aria-label='Edit Bills rule']").ClickAsync(new());
         }
         else
         {
             cut.WaitForAssertion(() => Assert.Contains("No automation rules yet", cut.Markup));
-            cut.Find("button[aria-label='Create a new rule']").Click();
+            await cut.Find("button[aria-label='Create a new rule']").ClickAsync(new());
         }
 
         var nameLabel = cut.FindAll("label").Single(label => label.TextContent.Contains("Rule name", StringComparison.Ordinal));
         var nameId = nameLabel.GetAttribute("for");
-        cut.Find($"#{nameId}").Change("Typed name");
-        SetConditionText(cut, 0, "typed text");
+        await cut.Find($"#{nameId}").ChangeAsync("Typed name");
+        await SetConditionTextAsync(cut, 0, "typed text");
         var save = editing ? "Save changes" : "Create rule";
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == save && button.GetAttribute("aria-label") is null).Click();
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == save && button.GetAttribute("aria-label") is null).ClickAsync(new());
 
         cut.WaitForAssertion(() =>
         {
@@ -106,8 +106,8 @@ public sealed class TransactionRulesPageTests
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Contains("Apply to existing cash transactions", cut.Markup));
 
-        cut.Find(".rule-row").Click();
-        cut.Find("button[aria-label='Delete Bills rule']").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
+        await cut.Find("button[aria-label='Delete Bills rule']").ClickAsync(new());
 
         cut.WaitForAssertion(() =>
         {
@@ -130,8 +130,8 @@ public sealed class TransactionRulesPageTests
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".rule-row").Count));
 
-        cut.FindAll(".rule-row")[0].Click();
-        cut.Find("button[aria-label='Delete Bills rule']").Click();
+        await cut.FindAll(".rule-row")[0].ClickAsync(new());
+        await cut.Find("button[aria-label='Delete Bills rule']").ClickAsync(new());
         cut.WaitForAssertion(() => Assert.Equal("Rule 01: Second rule", cut.Find(".rule-row").GetAttribute("aria-label")));
         Assert.Equal("Bills rule deleted.", _messages.Current?.Text);
         await cut.InvokeAsync(_messages.PressAsync);
@@ -148,12 +148,12 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".rule-row").Count));
-        cut.FindAll(".rule-row")[0].Click();
-        cut.Find("button[aria-label='Delete Bills rule']").Click();
+        await cut.FindAll(".rule-row")[0].ClickAsync(new());
+        await cut.Find("button[aria-label='Delete Bills rule']").ClickAsync(new());
 
         var confirm = cut.FindComponents<MudCheckBox<bool>>().Single();
         await cut.InvokeAsync(() => confirm.Instance.ValueChanged.InvokeAsync(true));
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Apply to all cash transactions").Click();
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Apply to all cash transactions").ClickAsync(new());
 
         cut.WaitForAssertion(() => Assert.Equal("Bills rule was not deleted. The server refused it.", _messages.Current?.Text));
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".rule-row").Count));
@@ -168,7 +168,7 @@ public sealed class TransactionRulesPageTests
         var popoverProvider = context.Render<MudPopoverProvider>();
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Contains("No automation rules yet", cut.Markup));
-        cut.Find("button[aria-label='Create a new rule']").Click();
+        await cut.Find("button[aria-label='Create a new rule']").ClickAsync(new());
 
         var conditionSelect = cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Condition");
         await cut.InvokeAsync(conditionSelect.Instance.OpenMenu);
@@ -190,7 +190,7 @@ public sealed class TransactionRulesPageTests
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
 
         Assert.DoesNotContain(cut.FindComponents<MudSelect<int?>>(), select => select.Instance.Label == "Account");
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Preview", StringComparison.OrdinalIgnoreCase)).Click();
+        await cut.FindAll("button").Single(button => button.TextContent.Contains("Preview", StringComparison.OrdinalIgnoreCase)).ClickAsync(new());
 
         cut.WaitForAssertion(() => Assert.NotNull(handler.LastPreview));
         Assert.Equal(100m, handler.LastPreview!.Amount);
@@ -204,13 +204,13 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Contains("No automation rules yet", cut.Markup));
-        cut.Find("button[aria-label='Create a new rule']").Click();
+        await cut.Find("button[aria-label='Create a new rule']").ClickAsync(new());
 
         var patternLabel = cut.FindAll("label").Single(label => label.TextContent.Contains("Text", StringComparison.Ordinal));
-        cut.Find($"#{patternLabel.GetAttribute("for")}").Change("ACME");
+        await cut.Find($"#{patternLabel.GetAttribute("for")}").ChangeAsync("ACME");
         var ruleNameLabel = cut.FindAll("label").Single(label => label.TextContent.Contains("Rule name", StringComparison.Ordinal));
-        cut.Find($"#{ruleNameLabel.GetAttribute("for")}").Change("Acme rule");
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Create rule" && button.GetAttribute("aria-label") is null).Click();
+        await cut.Find($"#{ruleNameLabel.GetAttribute("for")}").ChangeAsync("Acme rule");
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Create rule" && button.GetAttribute("aria-label") is null).ClickAsync(new());
 
         cut.WaitForAssertion(() => Assert.NotNull(handler.LastCreate));
         var condition = Assert.Single(handler.LastCreate!.Conditions);
@@ -228,7 +228,7 @@ public sealed class TransactionRulesPageTests
 
         Assert.Contains("Every transaction", cut.Find(".rule-row").TextContent);
         Assert.Contains("Disabled", cut.Find(".rule-row").TextContent);
-        cut.Find(".rule-row").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
 
         Assert.Contains("Every transaction (no conditions configured)", cut.Find(".condition-list").TextContent);
     }
@@ -240,13 +240,13 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
-        cut.Find(".rule-row").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
 
         await SwitchEnabled(cut, "Enable Migrated rule", true);
 
         Assert.Contains("This rule will apply to all cash transactions.", cut.Find(".enable-confirmation").TextContent);
         Assert.Empty(handler.EnabledRequests);
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Enable rule").Click();
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Enable rule").ClickAsync(new());
         cut.WaitForAssertion(() => Assert.Equal([true], handler.EnabledRequests));
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".enable-confirmation")));
     }
@@ -258,16 +258,16 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
-        cut.Find(".rule-row").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
         Assert.Contains("Disabled with no conditions", cut.Markup);
 
-        cut.Find("button[aria-label='Edit Migrated rule']").Click();
+        await cut.Find("button[aria-label='Edit Migrated rule']").ClickAsync(new());
 
         Assert.Contains("used a filter that no longer exists", cut.Markup);
         Assert.DoesNotContain("Condition 1", cut.Markup);
         var nameLabel = cut.FindAll("label").Single(label => label.TextContent.Contains("Rule name", StringComparison.Ordinal));
-        cut.Find($"#{nameLabel.GetAttribute("for")}").Change("Renamed");
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Save changes", StringComparison.Ordinal)).Click();
+        await cut.Find($"#{nameLabel.GetAttribute("for")}").ChangeAsync("Renamed");
+        await cut.FindAll("button").Single(button => button.TextContent.Contains("Save changes", StringComparison.Ordinal)).ClickAsync(new());
 
         cut.WaitForAssertion(() => Assert.NotNull(handler.LastUpdate));
         Assert.Equal("Renamed", handler.LastUpdate!.Name);
@@ -282,11 +282,11 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
-        cut.Find(".rule-row").Click();
-        cut.Find("button[aria-label='Edit Migrated rule']").Click();
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Add condition", StringComparison.Ordinal)).Click();
+        await cut.Find(".rule-row").ClickAsync(new());
+        await cut.Find("button[aria-label='Edit Migrated rule']").ClickAsync(new());
+        await cut.FindAll("button").Single(button => button.TextContent.Contains("Add condition", StringComparison.Ordinal)).ClickAsync(new());
 
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Save changes", StringComparison.Ordinal)).Click();
+        await cut.FindAll("button").Single(button => button.TextContent.Contains("Save changes", StringComparison.Ordinal)).ClickAsync(new());
 
         cut.WaitForAssertion(() => Assert.Contains("Enter the text to match", cut.Markup));
         Assert.Null(handler.LastUpdate);
@@ -299,10 +299,10 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
-        cut.Find(".rule-row").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
         await SwitchEnabled(cut, "Enable Migrated rule", true);
 
-        cut.Find(".enable-confirmation").QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Cancel").Click();
+        await cut.Find(".enable-confirmation").QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Cancel").ClickAsync(new());
 
         Assert.Empty(cut.FindAll(".enable-confirmation"));
         Assert.Empty(handler.EnabledRequests);
@@ -317,7 +317,7 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
-        cut.Find(".rule-row").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
 
         await SwitchEnabled(cut, "Enable Bills rule", true);
 
@@ -325,10 +325,10 @@ public sealed class TransactionRulesPageTests
         cut.WaitForAssertion(() => Assert.Equal([true], handler.EnabledRequests));
     }
 
-    private static void SetConditionText(IRenderedComponent<TransactionRulesPage> cut, int index, string value)
+    private static async Task SetConditionTextAsync(IRenderedComponent<TransactionRulesPage> cut, int index, string value)
     {
         var label = cut.FindAll("label").Where(label => label.TextContent.Trim() == "Text").ElementAt(index);
-        cut.Find($"#{label.GetAttribute("for")}").Change(value);
+        await cut.Find($"#{label.GetAttribute("for")}").ChangeAsync(value);
     }
 
     private static async Task SwitchEnabled(IRenderedComponent<TransactionRulesPage> cut, string ariaLabel, bool value)
@@ -362,8 +362,8 @@ public sealed class TransactionRulesPageTests
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Contains("Multi-step rule", cut.Markup));
 
-        cut.Find(".rule-row").Click();
-        cut.Find("button[aria-label='Edit Multi-step rule']").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
+        await cut.Find("button[aria-label='Edit Multi-step rule']").ClickAsync(new());
         cut.WaitForAssertion(() =>
         {
             Assert.Contains("Condition 2", cut.Markup);
@@ -372,14 +372,14 @@ public sealed class TransactionRulesPageTests
             Assert.Contains("Archive", cut.Markup);
         });
 
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Add condition", StringComparison.Ordinal)).Click();
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Add action", StringComparison.Ordinal)).Click();
+        await cut.FindAll("button").Single(button => button.TextContent.Contains("Add condition", StringComparison.Ordinal)).ClickAsync(new());
+        await cut.FindAll("button").Single(button => button.TextContent.Contains("Add action", StringComparison.Ordinal)).ClickAsync(new());
 
         Assert.Contains("Condition 3", cut.Markup);
         Assert.Contains("Action 3", cut.Markup);
 
-        SetConditionText(cut, 1, "rent");
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Save changes", StringComparison.Ordinal)).Click();
+        await SetConditionTextAsync(cut, 1, "rent");
+        await cut.FindAll("button").Single(button => button.TextContent.Contains("Save changes", StringComparison.Ordinal)).ClickAsync(new());
         cut.WaitForAssertion(() => Assert.NotNull(handler.LastUpdate));
         Assert.Equal(3, handler.LastUpdate!.Conditions.Count);
         Assert.Equal(3, handler.LastUpdate.Actions.Count);
@@ -393,11 +393,11 @@ public sealed class TransactionRulesPageTests
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Contains("Bills rule", cut.Markup));
 
-        cut.Find(".rule-row").Click();
-        cut.Find("button[aria-label='Edit Bills rule']").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
+        await cut.Find("button[aria-label='Edit Bills rule']").ClickAsync(new());
         var labelsLabel = cut.FindAll("label").Single(label => label.TextContent == "Labels");
-        cut.Find($"#{labelsLabel.GetAttribute("for")}").Change("Salary");
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Test").Click();
+        await cut.Find($"#{labelsLabel.GetAttribute("for")}").ChangeAsync("Salary");
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Test").ClickAsync(new());
 
         cut.WaitForAssertion(() =>
         {
@@ -408,7 +408,7 @@ public sealed class TransactionRulesPageTests
             Assert.Contains("Income, Salary", cut.Markup);
         });
 
-        cut.Find($"#{labelsLabel.GetAttribute("for")}").Change("Bills");
+        await cut.Find($"#{labelsLabel.GetAttribute("for")}").ChangeAsync("Bills");
         cut.WaitForAssertion(() => Assert.DoesNotContain("Draft test results", cut.Markup));
     }
 
@@ -438,7 +438,7 @@ public sealed class TransactionRulesPageTests
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".rule-row").Count));
 
-        cut.FindAll(".rule-row")[1].Click();
+        await cut.FindAll(".rule-row")[1].ClickAsync(new());
         var expanded = cut.Find(".rule-row[aria-expanded='true']");
         Assert.Equal("button", expanded.TagName.ToLowerInvariant());
         Assert.Equal("button", expanded.GetAttribute("type"));
@@ -451,10 +451,10 @@ public sealed class TransactionRulesPageTests
         Assert.Contains("Stop after match: On", cut.Find(".rule-detail").TextContent);
         Assert.Contains("actions first", cut.Find(".rule-detail").TextContent);
 
-        cut.FindAll(".rule-row")[0].Click();
+        await cut.FindAll(".rule-row")[0].ClickAsync(new());
         // A closed detail stays mounted for its closing animation, but only the open one can be reached.
         Assert.Contains("Bills rule", Assert.Single(cut.FindAll(".fm-fold:not([inert]) .rule-detail")).TextContent);
-        cut.FindAll(".rule-row")[0].Click();
+        await cut.FindAll(".rule-row")[0].ClickAsync(new());
         Assert.Empty(cut.FindAll(".fm-fold:not([inert]) .rule-detail"));
         Assert.All(cut.FindAll(".rule-row"), row => Assert.Equal("false", row.GetAttribute("aria-expanded")));
     }
@@ -466,10 +466,10 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
-        cut.Find(".rule-row").Click();
-        cut.Find("button[aria-label='Edit Bills rule']").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
+        await cut.Find("button[aria-label='Edit Bills rule']").ClickAsync(new());
         Assert.Single(cut.FindAll(".rule-detail .rule-editor"));
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Cancel").Click();
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Cancel").ClickAsync(new());
         Assert.Empty(cut.FindAll(".rule-editor"));
         Assert.Single(cut.FindAll(".rule-detail"));
     }
@@ -485,9 +485,9 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".rule-row").Count));
-        cut.FindAll(".rule-row")[0].Click();
+        await cut.FindAll(".rule-row")[0].ClickAsync(new());
         Assert.True(cut.Find("button[aria-label='Move Bills rule up']").HasAttribute("disabled"));
-        cut.Find("button[aria-label='Move Bills rule down']").Click();
+        await cut.Find("button[aria-label='Move Bills rule down']").ClickAsync(new());
         cut.WaitForAssertion(() => Assert.Equal([second.Id, first.Id], handler.LastReorder));
         cut.WaitForAssertion(() => Assert.Equal(fails, cut.Find("button[aria-label='Move Bills rule up']").HasAttribute("disabled")));
         var rows = cut.FindAll(".rule-row");
@@ -504,8 +504,8 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
-        cut.Find(".rule-row").Click();
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Test this rule").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Test this rule").ClickAsync(new());
         cut.WaitForAssertion(() => Assert.Contains("Disabled rule: no actions are applied.", cut.Markup));
         Assert.False(handler.LastTest!.IsEnabled);
         Assert.DoesNotContain("No matching transactions", cut.Markup);
@@ -523,8 +523,8 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
-        cut.Find(".rule-row").Click();
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Test this rule").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Test this rule").ClickAsync(new());
         cut.WaitForAssertion(() => Assert.Contains(noMatches ? "No matching transactions found." : "Rule matches but produces no effective change.", cut.Markup));
         Assert.Null(handler.LastCreate);
         Assert.Null(handler.LastUpdate);
@@ -538,10 +538,10 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".rule-row").Count));
-        cut.FindAll(".rule-row")[0].Click();
+        await cut.FindAll(".rule-row")[0].ClickAsync(new());
         var test = cut.FindAll("button").Single(button => button.TextContent.Trim() == "Test this rule").ClickAsync(new());
         cut.WaitForAssertion(() => Assert.NotNull(handler.LastTest));
-        cut.FindAll(".rule-row")[1].Click();
+        await cut.FindAll(".rule-row")[1].ClickAsync(new());
         completion.SetResult([TestResult()]);
         await test;
         Assert.DoesNotContain("PAYPRO", cut.Find(".rule-preview").TextContent);
@@ -556,12 +556,12 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
-        cut.Find(".rule-row").Click();
-        cut.Find("button[aria-label='Edit Bills rule']").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
+        await cut.Find("button[aria-label='Edit Bills rule']").ClickAsync(new());
         var test = cut.FindAll("button").Single(button => button.TextContent.Trim() == "Test").ClickAsync(new());
         cut.WaitForAssertion(() => Assert.NotNull(handler.LastTest));
         var nameLabel = cut.FindAll("label").Single(label => label.TextContent == "Rule name");
-        cut.Find($"#{nameLabel.GetAttribute("for")}").Change("Changed while testing");
+        await cut.Find($"#{nameLabel.GetAttribute("for")}").ChangeAsync("Changed while testing");
         completion.SetResult([TestResult()]);
         await test;
         Assert.DoesNotContain("Draft test results", cut.Markup);
@@ -577,7 +577,7 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Preview sequence").Click();
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Preview sequence").ClickAsync(new());
         cut.WaitForAssertion(() => Assert.Equal(5, cut.FindAll(".sequence-trail li").Count));
         Assert.Contains("Disabled · not evaluated", cut.Markup);
         Assert.Contains("No match", cut.Markup);
@@ -602,7 +602,7 @@ public sealed class TransactionRulesPageTests
         Assert.Null(handler.LastApply);
         var confirm = cut.FindComponents<MudCheckBox<bool>>().Single();
         await cut.InvokeAsync(() => confirm.Instance.ValueChanged.InvokeAsync(true));
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Apply to all cash transactions").Click();
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Apply to all cash transactions").ClickAsync(new());
         cut.WaitForAssertion(() => Assert.NotNull(handler.LastApply));
         Assert.True(handler.LastApply!.Confirmed);
     }
@@ -629,8 +629,8 @@ public sealed class TransactionRulesPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionRulesPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".rule-row")));
-        cut.Find(".rule-row").Click();
-        cut.Find("button[aria-label='Edit Bills rule']").Click();
+        await cut.Find(".rule-row").ClickAsync(new());
+        await cut.Find("button[aria-label='Edit Bills rule']").ClickAsync(new());
         var confirm = cut.FindComponents<MudCheckBox<bool>>().Single(component => component.Instance.Label == "I understand that matching transactions will be updated");
         await cut.InvokeAsync(() => confirm.Instance.ValueChanged.InvokeAsync(true));
         var pending = cut.FindAll("button").Single(button => button.TextContent.Trim() == operation).ClickAsync(new());
