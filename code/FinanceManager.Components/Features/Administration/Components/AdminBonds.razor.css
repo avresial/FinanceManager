@@ -1,9 +1,4 @@
-/* The hard rule of this page: opening, changing or closing a bond never moves anything in the list. The list has a width of
-   its own, and the card is fixed beside it. */
 .fm-bonds {
-    --list-width: 540px;
-    /* Narrower beside a menu that is wider for large text, so its right edge stays in the window. */
-    --card-width: min(440px, 100vw - var(--mud-drawer-width-left) - var(--list-width) - 72px);
     --strong: #333;
     --dim: #666;
     --ink: #875700;
@@ -62,23 +57,12 @@
     outline: none;
 }
 
-.fm-bonds-list {
-    width: min(100%, var(--list-width));
-}
-
-/* Marks where the card starts, wherever the menu leaves the list; takes no room in the page. */
-.fm-bonds-beside {
-    width: 0;
-    height: 0;
-    margin-left: calc(var(--list-width) + 16px);
-}
-
 .fm-bonds-panel {
     position: fixed;
     z-index: 4;
     top: calc(var(--fm-appbar-space) + 12px);
     display: flex;
-    width: var(--card-width);
+    width: var(--fm-card-width);
     max-height: calc(100dvh - var(--fm-appbar-space) - 24px);
     overflow: hidden;
     border-radius: 16px;
@@ -121,10 +105,6 @@
 
 /* Under 1280 px there is no room for both: the card covers the whole page. */
 @media (max-width: 1279.98px) {
-    .fm-bonds-beside {
-        margin-left: 0;
-    }
-
     .fm-bonds-panel {
         --raised: var(--mud-palette-background);
         z-index: calc(var(--mud-zindex-appbar) + 1);

@@ -1,6 +1,8 @@
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Exceptions;
 using FinanceManager.Domain.Transactions.Shared.Repositories;
 using FinanceManager.Infrastructure.Persistence;
+using FinanceManager.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
 using System.Runtime.CompilerServices;
 
@@ -42,7 +44,7 @@ public class BondEntryRepository(AppDbContext context) : ITransactionEntryReposi
             context.BondEntries.Add(newEntry);
         }
 
-        await context.SaveChangesAsync(cancellationToken);
+        await SaveWithBond(cancellationToken);
         foreach (var (source, target) in pairs)
         {
             if (source.EntryId == 0 && target.EntryId != 0)
@@ -146,7 +148,7 @@ public class BondEntryRepository(AppDbContext context) : ITransactionEntryReposi
         var labelIds = entry.Labels.Select(label => label.Id).ToList();
         entry.Labels = await context.FinancialLabels.Where(label => labelIds.Contains(label.Id)).ToListAsync(cancellationToken);
         existingEntry.Update(entry);
-        await context.SaveChangesAsync(cancellationToken);
+        await SaveWithBond(cancellationToken);
         return true;
     }
 
@@ -217,4 +219,19 @@ public class BondEntryRepository(AppDbContext context) : ITransactionEntryReposi
 
     public Task<IReadOnlyList<BondEntry>> GetRecentUnlabelled(int count, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<BondEntry>>([]);
+
+    // The bond can be deleted after the caller looked it up.
+    private async Task SaveWithBond(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.Violates(BondEntryConfiguration.BondForeignKey))
+        {
+            // The refused entries must not be saved again with the next ones.
+            context.ChangeTracker.Clear();
+            throw new UnknownBondException(exception);
+        }
+    }
 }

@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Assets.Dtos;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
@@ -17,7 +18,7 @@ public partial class AdminPrices : ComponentBase
     private string? _loadError;
 
     [Inject] public required AssetHttpClient AssetHttpClient { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
 
     private string? SelectedCurrency => _listings.FirstOrDefault(x => x.Id == _listingId)?.Currency;
 
@@ -57,12 +58,18 @@ public partial class AdminPrices : ComponentBase
             var saved = await AssetHttpClient.AddManualPrice(
                 listingId,
                 new ManualPriceRequest(price, new DateTimeOffset(DateTime.SpecifyKind(date.Date, DateTimeKind.Utc))));
-            Snackbar.Add(saved ? "Manual price saved." : "Unable to save the price. Try again.", saved ? Severity.Success : Severity.Error);
-            if (saved) _price = null;
+            if (!saved)
+            {
+                Messages.ShowError("Unable to save the price. Try again.");
+                return;
+            }
+
+            Messages.Show("Manual price saved.");
+            _price = null;
         }
         catch (Exception)
         {
-            Snackbar.Add("Unable to save the price. Try again.", Severity.Error);
+            Messages.ShowError("Unable to save the price. Try again.");
         }
         finally
         {

@@ -1,11 +1,13 @@
 using Bunit;
 using FinanceManager.Components.Features.Administration.Components;
 using FinanceManager.Components.Features.Labels.HttpClients;
+using FinanceManager.Components.Shared.Models;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
-using MudBlazor.Extensions;
 using MudBlazor.Services;
 using System.Net;
 using System.Net.Http.Json;
@@ -20,59 +22,61 @@ public class AdminLabelPageTests
     private const string _refusal = "Invented reason for the refusal.";
 
     [Fact]
-    public async Task Remove_Cancelled_DeletesNothing()
+    public async Task Remove_AsksFirst_AndSaysThatAllUsersAreAffected()
     {
         using var handler = new Handler(HttpStatusCode.OK);
         await using var context = Context(handler);
-        var (page, dialogs) = await OpenRemoveDialog(context);
+        var (page, dialogs) = await AskToRemove(context);
 
-        Assert.Contains(_labelName, dialogs.Find(".mud-dialog").TextContent);
-        // Escape itself is handled in JavaScript, so only the option can be checked here.
-        Assert.True(dialogs.FindComponent<MudDialogContainer>().Instance.GetState(x => x.Options).CloseOnEscapeKey);
+        Assert.Contains(_labelName, dialogs.Markup);
+        Assert.Contains("removed from all users' transactions", dialogs.Find(".mud-dialog").TextContent);
+        Assert.Empty(handler.Deletes);
+
         await DialogButton(dialogs, "Cancel").ClickAsync(new MouseEventArgs());
 
         dialogs.WaitForAssertion(() => Assert.Empty(dialogs.FindAll(".mud-dialog")));
         Assert.Empty(handler.Deletes);
+        Assert.Null(Messages(context).Current);
         Assert.Contains(_labelName, page.Markup);
     }
 
     [Fact]
-    public async Task Remove_Confirmed_DeletesTheNamedLabelOnce()
+    public async Task Remove_Confirmed_IsSentAtOnceWithoutUndo()
     {
         using var handler = new Handler(HttpStatusCode.OK);
         await using var context = Context(handler);
-        var (page, dialogs) = await OpenRemoveDialog(context);
+        var (page, dialogs) = await AskToRemove(context);
 
         await DialogButton(dialogs, "Remove").ClickAsync(new MouseEventArgs());
 
         page.WaitForAssertion(() => Assert.DoesNotContain(_labelName, page.Markup));
         Assert.Equal("/api/FinancialLabel/delete?id=5", Assert.Single(handler.Deletes));
+        var message = Messages(context).Current!;
+        Assert.Equal((StatusMessageKind.Done, $"{_labelName} removed."), (message.Kind, message.Text));
+        Assert.Null(message.Action);
     }
 
-    [Fact]
-    public async Task Remove_ConfirmedButFailed_ShowsErrorAndKeepsLabel()
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, "The server could not do it.")]
+    [InlineData(HttpStatusCode.Conflict, _refusal)]
+    public async Task Remove_Failed_KeepsTheLabel_AndTryAgainSendsItWithoutAsking(HttpStatusCode status, string reason)
     {
-        using var handler = new Handler(HttpStatusCode.InternalServerError);
+        using var handler = new Handler(status);
         await using var context = Context(handler);
-        var (page, dialogs) = await OpenRemoveDialog(context);
+        var (page, dialogs) = await AskToRemove(context);
 
         await DialogButton(dialogs, "Remove").ClickAsync(new MouseEventArgs());
 
-        page.WaitForAssertion(() => Assert.Contains("Failed to delete label 5", page.Markup));
+        page.WaitForAssertion(() => Assert.Equal($"{_labelName} was not removed. {reason}", Messages(context).Current?.Text));
+        Assert.Equal("Try again", Messages(context).Current!.ActionName);
         Assert.Contains(_labelName, page.Markup);
-    }
 
-    [Fact]
-    public async Task Remove_RefusedByTheServer_ShowsTheReasonAndKeepsLabel()
-    {
-        using var handler = new Handler(HttpStatusCode.Conflict);
-        await using var context = Context(handler);
-        var (page, dialogs) = await OpenRemoveDialog(context);
+        handler.DeleteStatus = HttpStatusCode.OK;
+        await page.InvokeAsync(Messages(context).PressAsync);
 
-        await DialogButton(dialogs, "Remove").ClickAsync(new MouseEventArgs());
-
-        page.WaitForAssertion(() => Assert.Equal(_refusal, page.Find(".mud-alert-message").TextContent.Trim()));
-        Assert.Contains(_labelName, page.Markup);
+        page.WaitForAssertion(() => Assert.DoesNotContain(_labelName, page.Markup));
+        Assert.Equal(2, handler.Deletes.Count);
+        Assert.Equal($"{_labelName} removed.", Messages(context).Current?.Text);
     }
 
     [Fact]
@@ -87,8 +91,7 @@ public class AdminLabelPageTests
         page.WaitForAssertion(() => Assert.Contains(_suggestedName, page.Markup));
         await PageButton(page, "Add").ClickAsync(new MouseEventArgs());
 
-        var snackbar = Assert.Single(context.Services.GetRequiredService<ISnackbar>().ShownSnackbars);
-        Assert.Equal((_refusal, Severity.Error), (snackbar.Message, snackbar.Severity));
+        page.WaitForAssertion(() => Assert.Equal((StatusMessageKind.Problem, _refusal), (Messages(context).Current!.Kind, Messages(context).Current!.Text)));
         Assert.Contains(_suggestedName, page.Markup);
         Assert.False(PageButton(page, "Add").HasAttribute("disabled"));
     }
@@ -96,7 +99,12 @@ public class AdminLabelPageTests
     private static AngleSharp.Dom.IElement PageButton(IRenderedComponent<AdminLabelPage> page, string text) =>
         page.FindAll("button").Single(x => x.TextContent.Trim() == text);
 
-    private static async Task<(IRenderedComponent<AdminLabelPage> Page, IRenderedComponent<MudDialogProvider> Dialogs)> OpenRemoveDialog(BunitContext context)
+    private static StatusMessages Messages(BunitContext context) => context.Services.GetRequiredService<StatusMessages>();
+
+    private static AngleSharp.Dom.IElement DialogButton(IRenderedComponent<MudDialogProvider> dialogs, string text) =>
+        dialogs.FindAll(".mud-dialog button").Single(x => x.TextContent.Trim() == text);
+
+    private static async Task<(IRenderedComponent<AdminLabelPage> Page, IRenderedComponent<MudDialogProvider> Dialogs)> AskToRemove(BunitContext context)
     {
         var dialogs = context.Render<MudDialogProvider>();
         var page = context.Render<AdminLabelPage>();
@@ -105,20 +113,18 @@ public class AdminLabelPageTests
         var menu = page.FindComponent<MudMenu>();
         await menu.InvokeAsync(() => menu.Instance.OpenMenuAsync(new MouseEventArgs()));
         var popovers = context.Render<MudPopoverProvider>();
-        // The click stays pending until the dialog closes, so it is not awaited here.
+        // Not awaited: the click ends only when the question is answered.
         _ = popovers.FindAll(".mud-menu-item").Single(x => x.TextContent.Trim() == "Remove").ClickAsync(new MouseEventArgs());
-        dialogs.WaitForAssertion(() => Assert.Single(dialogs.FindAll(".mud-dialog")));
+        dialogs.WaitForAssertion(() => Assert.NotEmpty(dialogs.FindAll(".mud-dialog button")));
         return (page, dialogs);
     }
-
-    private static AngleSharp.Dom.IElement DialogButton(IRenderedComponent<MudDialogProvider> dialogs, string text) =>
-        dialogs.FindAll("button").Single(x => x.TextContent.Trim() == text);
 
     private static BunitContext Context(HttpMessageHandler handler)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
+        context.AddStatusMessages();
         context.Services.AddSingleton(new FinancialLabelHttpClient(new HttpClient(handler) { BaseAddress = new("http://localhost/") }));
         return context;
     }
@@ -126,15 +132,16 @@ public class AdminLabelPageTests
     private sealed class Handler(HttpStatusCode deleteStatus) : HttpMessageHandler
     {
         public List<string> Deletes { get; } = [];
+        public HttpStatusCode DeleteStatus { get; set; } = deleteStatus;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.Method == HttpMethod.Delete)
             {
                 Deletes.Add(request.RequestUri!.PathAndQuery);
-                return Task.FromResult(new HttpResponseMessage(deleteStatus)
+                return Task.FromResult(new HttpResponseMessage(DeleteStatus)
                 {
-                    Content = deleteStatus == HttpStatusCode.Conflict ? new StringContent(_refusal) : JsonContent.Create(true)
+                    Content = DeleteStatus == HttpStatusCode.Conflict ? new StringContent(_refusal) : JsonContent.Create(true)
                 });
             }
 

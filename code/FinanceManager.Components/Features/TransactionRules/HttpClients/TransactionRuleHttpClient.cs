@@ -58,7 +58,7 @@ public sealed class TransactionRuleHttpClient(HttpClient httpClient)
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.DeleteAsync($"{_endpoint}/{id}", cancellationToken);
-        return response.IsSuccessStatusCode;
+        return response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound;
     }
 
     public async Task<List<TransactionRuleDto>?> ReorderAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default)

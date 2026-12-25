@@ -41,6 +41,7 @@ public sealed class OwnerMoneyFlowQueryTests : IDisposable
         _connection.Open();
         _context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
         _context.Database.EnsureCreated();
+        _context.AddBonds(5);
         _context.FinancialLabels.AddRange(_salary, _rent);
         _context.SaveChanges();
         _cash = new CashTransactionRepository(_context);

@@ -228,24 +228,6 @@
                         </MudButton>
                     </div>
                 </section>
-
-                @if (_errors.Count > 0 || _warnings.Count > 0 || _info.Count > 0)
-                {
-                    <MudStack Spacing="2" Class="mt-6">
-                        @foreach (var message in _errors)
-                        {
-                            <MudAlert Severity="Severity.Error">@message</MudAlert>
-                        }
-                        @foreach (var message in _warnings)
-                        {
-                            <MudAlert Severity="Severity.Warning">@message</MudAlert>
-                        }
-                        @foreach (var message in _info)
-                        {
-                            <MudAlert Severity="Severity.Info">@message</MudAlert>
-                        }
-                    </MudStack>
-                }
             </MudItem>
         </MudGrid>
     }

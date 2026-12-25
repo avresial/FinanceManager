@@ -21,6 +21,7 @@
                 <MudSpacer />
                 <div class="fm-appbar-actions"><SectionOutlet SectionName="page-actions" /></div>
             </MudAppBar>
+            <StatusBar />
 
             @* A new drawer per mode, so neither carries the other's open state across the breakpoint. *@
             <MudDrawer @key="_isMobile" Open="DrawerOpen" OpenChanged="OnDrawerOpenChanged" Elevation="0"
@@ -61,12 +62,14 @@
 @code {
     [Inject] public NavigationManager Navigation { get; set; } = default!;
     [Inject] public ILoginService LoginService { get; set; } = default!;
+    [Inject] public StatusMessages Messages { get; set; } = default!;
     [Inject] public IUserService UserService { get; set; } = default!;
     [Inject] public IBrowserViewportService BrowserViewportService { get; set; } = default!;
     [Inject] public ISettingsService SettingsService { get; set; } = default!;
     [Inject] public ILocalStorageService LocalStorage { get; set; } = default!;
     [Inject] public ILogger<MainLayout> Logger { get; set; } = default!;
 
+    private static readonly TimeSpan _signOutPatience = TimeSpan.FromSeconds(5);
     private const string _menuCollapsedKey = "navMenuCollapsed";
     private readonly Guid _viewportSubscriptionId = Guid.NewGuid();
     private string _displayName = string.Empty;
@@ -214,6 +217,8 @@
 
     private async Task LogOut()
     {
+        // The last delete may still wait for its Undo, and without a session it could not be sent any more.
+        await Messages.SendDeletesAsync(_signOutPatience);
         await LoginService.Logout();
         Navigation.NavigateTo("login");
     }

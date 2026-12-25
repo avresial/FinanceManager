@@ -14,7 +14,7 @@
     <PageHeader Title="Transaction automation"
                 Subtitle="Rules run from top to bottom. Each rule sees changes made by earlier rules.">
         <Actions>
-            @if (_rules.Count > 0 || _isCreating || _error is not null)
+            @if (Rules.Count > 0 || _isCreating || _hasLoadError)
             {
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
                        Disabled="@(_isLoading || IsBusy)" OnClick="BeginCreate" aria-label="Create a new rule">Create rule</MudButton>
@@ -24,16 +24,15 @@
         </Actions>
     </PageHeader>
 
-    @if (_error is not null)
-    {
-        <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
-    }
-
-    @if (_isLoading && _rules.Count == 0)
+    @if (_isLoading && Rules.Count == 0)
     {
         <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="180px" />
     }
-    else if (_rules.Count == 0 && _error is null && !_isCreating)
+    else if (Rules.Count == 0 && _hasLoadError)
+    {
+        <MudText>The rules could not be loaded.</MudText>
+    }
+    else if (Rules.Count == 0 && !_isCreating)
     {
         <MudPaper Outlined>
             <EmptyState Icon="@Icons.Material.Filled.AutoFixHigh" Title="No automation rules yet"
@@ -42,18 +41,18 @@
                         Disabled="@IsBusy" />
         </MudPaper>
     }
-    else if (_rules.Count > 0)
+    else if (Rules.Count > 0)
     {
         <div class="rules-heading">
-            <MudText Typo="Typo.h6">Rules · @_rules.Count</MudText>
+            <MudText Typo="Typo.h6">Rules · @Rules.Count</MudText>
             <MudText Typo="Typo.caption">Change order in rule details</MudText>
         </div>
         <ol class="rule-list" aria-label="Ordered transaction rules">
-            @for (var index = 0; index < _rules.Count; index++)
+            @for (var index = 0; index < Rules.Count; index++)
             {
                 // Copied for the fold, which renders after the loop has moved on.
                 var position = index;
-                var rule = _rules[position];
+                var rule = Rules[position];
                 var number = (index + 1).ToString("D2");
                 var isExpanded = _expandedId == rule.Id;
                 <li @key="rule.Id" class="rule-item @(isExpanded ? "is-expanded" : null)" data-rule-id="@rule.Id">
@@ -140,20 +139,9 @@
                             <div class="rule-detail-actions">
                                 <div class="d-flex flex-wrap gap-2">
                                     <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.KeyboardArrowUp" Disabled="@(position == 0 || IsBusy)" OnClick="@(() => MoveAsync(rule, -1))" aria-label="@($"Move {rule.Name} up")">Move up</MudButton>
-                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.KeyboardArrowDown" Disabled="@(position == _rules.Count - 1 || IsBusy)" OnClick="@(() => MoveAsync(rule, 1))" aria-label="@($"Move {rule.Name} down")">Move down</MudButton>
+                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.KeyboardArrowDown" Disabled="@(position == Rules.Count - 1 || IsBusy)" OnClick="@(() => MoveAsync(rule, 1))" aria-label="@($"Move {rule.Name} down")">Move down</MudButton>
                                 </div>
-                                @if (_confirmDeleteId == rule.Id)
-                                {
-                                    <div class="delete-confirmation" role="alert">
-                                        <MudText Typo="Typo.body2">Delete “@rule.Name”? This cannot be undone.</MudText>
-                                        <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="@IsBusy" OnClick="@(() => DeleteAsync(rule))">Confirm delete</MudButton>
-                                        <MudButton OnClick="@(() => _confirmDeleteId = null)">Cancel</MudButton>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <MudButton Color="Color.Error" Size="Size.Small" Disabled="@IsBusy" OnClick="@(() => _confirmDeleteId = rule.Id)" aria-label="@($"Delete {rule.Name}")">Delete rule</MudButton>
-                                }
+                                <MudButton Color="Color.Error" Size="Size.Small" Disabled="@IsBusy" OnClick="@(() => DeleteAsync(rule))" aria-label="@($"Delete {rule.Name}")">Delete rule</MudButton>
                             </div>
                         </section>
                     </Fold>
@@ -170,7 +158,7 @@
             </div>
         </section>
     }
-    @if (_rules.Count > 0)
+    @if (Rules.Count > 0)
     {
         <MudPaper Outlined Class="pa-4 mt-5">
             <MudText Typo="Typo.h6">Test the full sequence</MudText>
