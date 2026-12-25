@@ -88,8 +88,6 @@ public partial class EditLabelPage : ComponentBase
             {
                 var submittedName = NameField.Trim();
                 var submittedLabelId = _labelData.Id;
-                // A label deleted a moment ago still has its name until that is sent.
-                if (!await Messages.SendDeletesAsync()) return;
                 var failure = "Failed to change name.";
                 var result = false;
                 try

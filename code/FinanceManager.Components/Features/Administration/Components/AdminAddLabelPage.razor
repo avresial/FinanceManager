@@ -60,8 +60,6 @@
             await _nameForm.Validate();
             if (_nameForm.IsValid)
             {
-                // A label deleted a moment ago still has its name until that is sent.
-                if (!await Messages.SendDeletesAsync()) return;
                 var result = await FinancialLabelHttpClient.Add(new(_labelData.Name));
                 if (!result)
                 {

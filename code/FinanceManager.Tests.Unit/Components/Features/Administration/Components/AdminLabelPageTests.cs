@@ -20,66 +20,63 @@ public class AdminLabelPageTests
     private const string _labelName = "Invented label";
     private const string _suggestedName = "Invented suggestion";
     private const string _refusal = "Invented reason for the refusal.";
-    private readonly ManualTimeProvider _clock = new();
 
     [Fact]
-    public async Task Remove_TakesTheLabelOffTheList_AndIsSentOnceWhenUndoIsOver()
+    public async Task Remove_AsksFirst_AndSaysThatAllUsersAreAffected()
     {
         using var handler = new Handler(HttpStatusCode.OK);
         await using var context = Context(handler);
-        var page = await RemoveLabel(context);
+        var (page, dialogs) = await AskToRemove(context);
 
-        Assert.Equal($"{_labelName} deleted.", Messages(context).Current?.Text);
+        Assert.Contains(_labelName, dialogs.Markup);
+        Assert.Contains("removed from all users' transactions", dialogs.Find(".mud-dialog").TextContent);
         Assert.Empty(handler.Deletes);
 
-        _clock.Advance(StatusMessagesSetup.UndoTime);
+        await DialogButton(dialogs, "Cancel").ClickAsync(new MouseEventArgs());
 
-        Assert.Equal("/api/FinancialLabel/delete?id=5", Assert.Single(handler.Deletes));
-        Assert.DoesNotContain(_labelName, page.Markup);
+        dialogs.WaitForAssertion(() => Assert.Empty(dialogs.FindAll(".mud-dialog")));
+        Assert.Empty(handler.Deletes);
+        Assert.Null(Messages(context).Current);
+        Assert.Contains(_labelName, page.Markup);
     }
 
     [Fact]
-    public async Task Remove_Undone_BringsTheLabelBackAndDeletesNothing()
+    public async Task Remove_Confirmed_IsSentAtOnceWithoutUndo()
     {
         using var handler = new Handler(HttpStatusCode.OK);
         await using var context = Context(handler);
-        var page = await RemoveLabel(context);
+        var (page, dialogs) = await AskToRemove(context);
 
-        await page.InvokeAsync(Messages(context).PressAsync);
-        _clock.Advance(StatusMessagesSetup.UndoTime);
+        await DialogButton(dialogs, "Remove").ClickAsync(new MouseEventArgs());
 
-        page.WaitForAssertion(() => Assert.Contains(_labelName, page.Markup));
-        Assert.Empty(handler.Deletes);
+        page.WaitForAssertion(() => Assert.DoesNotContain(_labelName, page.Markup));
+        Assert.Equal("/api/FinancialLabel/delete?id=5", Assert.Single(handler.Deletes));
+        var message = Messages(context).Current!;
+        Assert.Equal((StatusMessageKind.Done, $"{_labelName} removed."), (message.Kind, message.Text));
+        Assert.Null(message.Action);
     }
 
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError, "The server could not do it.")]
     [InlineData(HttpStatusCode.Conflict, _refusal)]
-    public async Task Remove_Failed_BringsTheLabelBackAndSaysWhy(HttpStatusCode status, string reason)
+    public async Task Remove_Failed_KeepsTheLabel_AndTryAgainSendsItWithoutAsking(HttpStatusCode status, string reason)
     {
         using var handler = new Handler(status);
         await using var context = Context(handler);
-        var page = await RemoveLabel(context);
+        var (page, dialogs) = await AskToRemove(context);
 
-        _clock.Advance(StatusMessagesSetup.UndoTime);
+        await DialogButton(dialogs, "Remove").ClickAsync(new MouseEventArgs());
 
-        page.WaitForAssertion(() => Assert.Contains(_labelName, page.Markup));
-        Assert.Equal($"{_labelName} was not deleted. {reason}", Messages(context).Current?.Text);
-    }
+        page.WaitForAssertion(() => Assert.Equal($"{_labelName} was not removed. {reason}", Messages(context).Current?.Text));
+        Assert.Equal("Try again", Messages(context).Current!.ActionName);
+        Assert.Contains(_labelName, page.Markup);
 
-    [Fact]
-    public async Task AddSuggestion_SendsTheHeldDeleteFirst()
-    {
-        using var handler = new Handler(HttpStatusCode.OK);
-        await using var context = Context(handler);
-        var page = await RemoveLabel(context);
+        handler.DeleteStatus = HttpStatusCode.OK;
+        await page.InvokeAsync(Messages(context).PressAsync);
 
-        await PageButton(page, "AI suggestions").ClickAsync(new MouseEventArgs());
-        page.WaitForAssertion(() => Assert.Contains(_suggestedName, page.Markup));
-        Assert.Empty(handler.Deletes);
-        await PageButton(page, "Add").ClickAsync(new MouseEventArgs());
-
-        page.WaitForAssertion(() => Assert.Equal(["DELETE", "POST"], handler.Changes));
+        page.WaitForAssertion(() => Assert.DoesNotContain(_labelName, page.Markup));
+        Assert.Equal(2, handler.Deletes.Count);
+        Assert.Equal($"{_labelName} removed.", Messages(context).Current?.Text);
     }
 
     [Fact]
@@ -104,25 +101,30 @@ public class AdminLabelPageTests
 
     private static StatusMessages Messages(BunitContext context) => context.Services.GetRequiredService<StatusMessages>();
 
-    private static async Task<IRenderedComponent<AdminLabelPage>> RemoveLabel(BunitContext context)
+    private static AngleSharp.Dom.IElement DialogButton(IRenderedComponent<MudDialogProvider> dialogs, string text) =>
+        dialogs.FindAll(".mud-dialog button").Single(x => x.TextContent.Trim() == text);
+
+    private static async Task<(IRenderedComponent<AdminLabelPage> Page, IRenderedComponent<MudDialogProvider> Dialogs)> AskToRemove(BunitContext context)
     {
+        var dialogs = context.Render<MudDialogProvider>();
         var page = context.Render<AdminLabelPage>();
         page.WaitForAssertion(() => Assert.Contains(_labelName, page.Markup));
 
         var menu = page.FindComponent<MudMenu>();
         await menu.InvokeAsync(() => menu.Instance.OpenMenuAsync(new MouseEventArgs()));
         var popovers = context.Render<MudPopoverProvider>();
-        await popovers.FindAll(".mud-menu-item").Single(x => x.TextContent.Trim() == "Remove").ClickAsync(new MouseEventArgs());
-        page.WaitForAssertion(() => Assert.DoesNotContain(_labelName, page.Markup));
-        return page;
+        // Not awaited: the click ends only when the question is answered.
+        _ = popovers.FindAll(".mud-menu-item").Single(x => x.TextContent.Trim() == "Remove").ClickAsync(new MouseEventArgs());
+        dialogs.WaitForAssertion(() => Assert.NotEmpty(dialogs.FindAll(".mud-dialog button")));
+        return (page, dialogs);
     }
 
-    private BunitContext Context(HttpMessageHandler handler)
+    private static BunitContext Context(HttpMessageHandler handler)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
-        context.AddStatusMessages(_clock);
+        context.AddStatusMessages();
         context.Services.AddSingleton(new FinancialLabelHttpClient(new HttpClient(handler) { BaseAddress = new("http://localhost/") }));
         return context;
     }
@@ -130,17 +132,16 @@ public class AdminLabelPageTests
     private sealed class Handler(HttpStatusCode deleteStatus) : HttpMessageHandler
     {
         public List<string> Deletes { get; } = [];
-        public List<string> Changes { get; } = [];
+        public HttpStatusCode DeleteStatus { get; set; } = deleteStatus;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.Method != HttpMethod.Get) Changes.Add(request.Method.Method);
             if (request.Method == HttpMethod.Delete)
             {
                 Deletes.Add(request.RequestUri!.PathAndQuery);
-                return Task.FromResult(new HttpResponseMessage(deleteStatus)
+                return Task.FromResult(new HttpResponseMessage(DeleteStatus)
                 {
-                    Content = deleteStatus == HttpStatusCode.Conflict ? new StringContent(_refusal) : JsonContent.Create(true)
+                    Content = DeleteStatus == HttpStatusCode.Conflict ? new StringContent(_refusal) : JsonContent.Create(true)
                 });
             }
 

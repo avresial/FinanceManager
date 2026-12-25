@@ -30,6 +30,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
     private List<LabelSuggestion> _suggestions = [];
     private List<LabelSuggestion> _visibleSuggestions = [];
     private readonly HashSet<string> _processing = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<int> _removing = [];
     private readonly HashSet<string> _dismissed = new(StringComparer.OrdinalIgnoreCase);
 
     public MudTable<FinancialLabel>? Table { get; set; }
@@ -38,25 +39,11 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
     [Inject] public required FinancialLabelHttpClient FinancialLabelHttpClient { get; set; }
     [Inject] public required NavigationManager NavigationManager { get; set; }
     [Inject] public required StatusMessages Messages { get; set; }
+    [Inject] public required IDialogService Dialogs { get; set; }
 
-    protected override Task OnInitializedAsync()
-    {
-        Messages.Changed += OnMessagesChanged;
-        return LoadAsync();
-    }
+    protected override Task OnInitializedAsync() => LoadAsync();
 
-    public void Dispose()
-    {
-        _isDisposed = true;
-        Messages.Changed -= OnMessagesChanged;
-    }
-
-    // A deleted label leaves the list at once and comes back after Undo.
-    private void OnMessagesChanged() => _ = InvokeAsync(() =>
-    {
-        ApplyFilter();
-        StateHasChanged();
-    });
+    public void Dispose() => _isDisposed = true;
 
     private void ReportLoadFailure()
     {
@@ -109,19 +96,45 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         _elements = PageItems(page);
     }
 
-    private static object KeyOf(FinancialLabel label) => ("label", label.Id);
-
-    private void RemoveLabel(FinancialLabel label) => Messages.Delete(KeyOf(label), label.Name, async () =>
+    // Asks first, unlike other deletes: it changes the transactions of every user.
+    private async Task AskToRemoveLabel(FinancialLabel label)
     {
+        if (await Dialogs.ShowMessageBoxAsync("Remove label?",
+            $"\"{label.Name}\" is removed from all users' transactions. The transactions themselves stay. This cannot be undone.",
+            yesText: "Remove", cancelText: "Cancel", options: new DialogOptions { CloseOnEscapeKey = true }) == true)
+            await RemoveLabel(label);
+    }
+
+    private async Task RemoveLabel(FinancialLabel label)
+    {
+        if (!_removing.Add(label.Id)) return;
+
+        string? problem;
         try
         {
-            return await FinancialLabelHttpClient.Delete(label.Id) ? null : "The server could not do it.";
+            problem = await FinancialLabelHttpClient.Delete(label.Id) ? null : "The server could not do it.";
         }
         catch (InvalidOperationException ex)
         {
-            return ex.Message;
+            problem = ex.Message;
         }
-    });
+        finally
+        {
+            _removing.Remove(label.Id);
+        }
+
+        if (problem is not null)
+        {
+            // Try again works on this page, so it is not offered once the user has left.
+            Messages.ShowError($"{label.Name} was not removed. {problem}", _isDisposed ? null : () => RemoveLabel(label));
+            return;
+        }
+
+        _allElements = [.. _allElements.Where(item => item.Id != label.Id)];
+        ApplyFilter();
+        Messages.Show($"{label.Name} removed.");
+        StateHasChanged();
+    }
 
     private void OnSearchChanged(string value)
     {
@@ -135,8 +148,8 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
 
     private void ApplyFilter()
     {
-        _filteredElements = [.. _allElements.Where(item => !Messages.IsDeleted(KeyOf(item))
-            && (string.IsNullOrWhiteSpace(_searchText) || item.Name.Contains(_searchText, StringComparison.OrdinalIgnoreCase)))];
+        _filteredElements = [.. _allElements.Where(item =>
+            string.IsNullOrWhiteSpace(_searchText) || item.Name.Contains(_searchText, StringComparison.OrdinalIgnoreCase))];
 
         _pagesCount = _filteredElements.Count == 0 ? 0 : (int)Math.Ceiling((double)_filteredElements.Count / _elementsPerPage);
 
@@ -182,8 +195,6 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
 
         try
         {
-            // A label deleted a moment ago still has its name until that is sent.
-            if (!await Messages.SendDeletesAsync()) return;
             var ok = await FinancialLabelHttpClient.Add(new AddFinancialLabel(suggestion.Name));
             if (ok)
             {

@@ -295,7 +295,7 @@ Every result, error and delete is told in one place: the bar over the middle of 
 - **A failed delete** brings the record back and says why.
 - **Before an action that must not see the deleted record**, such as reusing its name, await `SendDeletesAsync()`. When it returns false, stop: the delete failed and the user is already told.
 - **A button that works on the page**, such as Undo from the server or Try again, leaves together with the page. A page that was disposed while it was loading must not tell its failure any more.
-- **Ask a question only** when nothing can be taken back and much would be lost: deleting the own account, removing a user, discarding edits.
+- **Ask a question only** when nothing can be taken back and much would be lost: deleting the own account, removing a user, removing a label (it is taken off all users' transactions), discarding edits. Once confirmed, send it at once and tell the result with `Show` or `ShowError`; no Undo on top of a question.
 - **Content that could not be loaded** keeps its notice where the content would be.
 - **Not moved yet:** the admin pages for users, AI providers, bonds, assets, alerts and logs, and the sign-in pages.
 
