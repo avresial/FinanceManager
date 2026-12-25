@@ -1,8 +1,8 @@
 using FinanceManager.Application.Shared.Ai;
 using FinanceManager.Application.Shared.Options;
-using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Shared.Ai.Entities;
 using FinanceManager.Domain.Shared.Ai.Repositories;
+using FinanceManager.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -16,25 +16,23 @@ internal sealed class AiConfigurationService(
     IOptions<GitHubModelsOptions> gitHubModelsDefaults,
     IOptions<List<AiProviderFallbackStrategyOption>> fallbackStrategyDefaults) : IAiConfigurationService
 {
-    private List<AiProviderConfiguration>? _cachedProviders;
-    private List<AiFallbackEntry>? _cachedFallback;
-    private List<AiProviderModel>? _cachedModels;
+    private volatile ConfigurationSnapshot? _cache;
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     public async ValueTask<AiProviderConfiguration> GetProviderAsync(string providerName, CancellationToken ct = default)
     {
-        await EnsureLoadedAsync(ct);
-        return _cachedProviders!.FirstOrDefault(p =>
+        var snapshot = await GetCachedAsync(ct);
+        return snapshot.Providers.FirstOrDefault(p =>
             p.ProviderName.Equals(providerName, StringComparison.OrdinalIgnoreCase))
             ?? BuildDefault(providerName);
     }
 
     public async ValueTask<IReadOnlyList<AiFallbackEntry>> GetFallbackEntriesAsync(CancellationToken ct = default)
     {
-        await EnsureLoadedAsync(ct);
+        var snapshot = await GetCachedAsync(ct);
 
-        if (_cachedFallback!.Count > 0)
-            return _cachedFallback;
+        if (snapshot.Fallback.Count > 0)
+            return snapshot.Fallback;
 
         // No DB entries yet — convert appsettings defaults so AI works out of the box
         var defaultStrategy = (fallbackStrategyDefaults.Value ?? [])
@@ -55,75 +53,49 @@ internal sealed class AiConfigurationService(
             .ToList();
     }
 
-    public async ValueTask<IReadOnlyList<AiProviderConfiguration>> GetAllProvidersAsync(CancellationToken ct = default)
-    {
-        await EnsureLoadedAsync(ct);
-        // Return only explicitly configured (DB-stored) providers
-        return _cachedProviders!.AsReadOnly();
-    }
+    public async ValueTask<IReadOnlyList<AiProviderConfiguration>> GetAllProvidersAsync(CancellationToken ct = default) =>
+        (await GetCachedAsync(ct)).Providers.AsReadOnly();
 
-    public async ValueTask<IReadOnlyList<AiProviderModel>> GetAllModelsAsync(CancellationToken ct = default)
-    {
-        await EnsureLoadedAsync(ct);
-        return _cachedModels!.AsReadOnly();
-    }
+    public async ValueTask<IReadOnlyList<AiProviderModel>> GetAllModelsAsync(CancellationToken ct = default) =>
+        (await GetCachedAsync(ct)).Models.AsReadOnly();
 
-    public async Task SaveProviderAsync(AiProviderConfiguration config, CancellationToken ct = default)
-    {
-        using var scope = scopeFactory.CreateScope();
-        var repo = scope.ServiceProvider.GetRequiredService<IAiProviderConfigRepository>();
-        await repo.SaveProviderAsync(config, ct);
-        await InvalidateCacheAsync(ct);
-    }
+    public Task SaveProviderAsync(AiProviderConfiguration config, CancellationToken ct = default) =>
+        SaveAsync(repo => repo.SaveProviderAsync(config, ct));
 
-    public async Task SaveFallbackEntriesAsync(IReadOnlyList<AiFallbackEntry> entries, CancellationToken ct = default)
-    {
-        using var scope = scopeFactory.CreateScope();
-        var repo = scope.ServiceProvider.GetRequiredService<IAiProviderConfigRepository>();
-        await repo.SaveFallbackEntriesAsync([.. entries], ct);
-        await InvalidateCacheAsync(ct);
-    }
+    public Task SaveFallbackEntriesAsync(IReadOnlyList<AiFallbackEntry> entries, CancellationToken ct = default) =>
+        SaveAsync(repo => repo.SaveFallbackEntriesAsync([.. entries], ct));
 
-    public async Task AddModelAsync(AiProviderModel model, CancellationToken ct = default)
-    {
-        using var scope = scopeFactory.CreateScope();
-        var repo = scope.ServiceProvider.GetRequiredService<IAiProviderConfigRepository>();
-        await repo.AddModelAsync(model, ct);
-        await InvalidateCacheAsync(ct);
-    }
+    public Task AddModelAsync(AiProviderModel model, CancellationToken ct = default) =>
+        SaveAsync(repo => repo.AddModelAsync(model, ct));
 
-    public async Task UpdateModelAsync(AiProviderModel model, CancellationToken ct = default)
-    {
-        using var scope = scopeFactory.CreateScope();
-        var repo = scope.ServiceProvider.GetRequiredService<IAiProviderConfigRepository>();
-        await repo.UpdateModelAsync(model, ct);
-        await InvalidateCacheAsync(ct);
-    }
+    public Task UpdateModelAsync(AiProviderModel model, CancellationToken ct = default) =>
+        SaveAsync(repo => repo.UpdateModelAsync(model, ct));
 
-    public async Task DeleteModelAsync(int modelId, CancellationToken ct = default)
-    {
-        using var scope = scopeFactory.CreateScope();
-        var repo = scope.ServiceProvider.GetRequiredService<IAiProviderConfigRepository>();
-        await repo.DeleteModelAsync(modelId, ct);
-        await InvalidateCacheAsync(ct);
-    }
+    public Task DeleteModelAsync(int modelId, CancellationToken ct = default) =>
+        SaveAsync(repo => repo.DeleteModelAsync(modelId, ct));
 
-    private async Task EnsureLoadedAsync(CancellationToken ct)
+    private async Task SaveAsync(Func<IAiProviderConfigRepository, Task> save)
     {
-        if (_cachedProviders is not null)
-            return;
-
-        await _lock.WaitAsync(ct);
-        try
+        await MainDatabase.RunAsync(async () =>
         {
-            if (_cachedProviders is not null)
-                return;
-
             using var scope = scopeFactory.CreateScope();
             var repo = scope.ServiceProvider.GetRequiredService<IAiProviderConfigRepository>();
-            _cachedProviders = await repo.GetProvidersAsync(ct);
-            _cachedFallback = await repo.GetFallbackEntriesAsync(ct);
-            _cachedModels = await repo.GetAllModelsAsync(ct);
+            await save(repo);
+            return true;
+        });
+        await InvalidateCacheAsync();
+    }
+
+    private async Task<ConfigurationSnapshot> GetCachedAsync(CancellationToken ct)
+    {
+        var cached = _cache;
+        if (cached is not null)
+            return cached;
+
+        await _lock.WaitAsync(ct);
+        try
+        {
+            return _cache ??= await LoadAsync(ct);
         }
         finally
         {
@@ -131,20 +103,29 @@ internal sealed class AiConfigurationService(
         }
     }
 
-    private async Task InvalidateCacheAsync(CancellationToken ct)
+    private Task<ConfigurationSnapshot> LoadAsync(CancellationToken ct) =>
+        MainDatabase.RunAsync(async () =>
+        {
+            using var scope = scopeFactory.CreateScope();
+            var repo = scope.ServiceProvider.GetRequiredService<IAiProviderConfigRepository>();
+            return new ConfigurationSnapshot(
+                await repo.GetProvidersAsync(ct),
+                await repo.GetFallbackEntriesAsync(ct),
+                await repo.GetAllModelsAsync(ct));
+        });
+
+    // A committed save must clear the cache even when the request is cancelled.
+    private async Task InvalidateCacheAsync()
     {
-        await _lock.WaitAsync(ct);
-        try
-        {
-            _cachedProviders = null;
-            _cachedFallback = null;
-            _cachedModels = null;
-        }
-        finally
-        {
-            _lock.Release();
-        }
+        await _lock.WaitAsync(CancellationToken.None);
+        try { _cache = null; }
+        finally { _lock.Release(); }
     }
+
+    private sealed record ConfigurationSnapshot(
+        List<AiProviderConfiguration> Providers,
+        List<AiFallbackEntry> Fallback,
+        List<AiProviderModel> Models);
 
     // What applies to a provider nobody has saved yet. It is off, because only saved providers are asked for an answer
     // (see FallbackChatClient); turning it on saves it.
