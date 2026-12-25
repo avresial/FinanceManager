@@ -222,7 +222,7 @@ public class PriceGapTests
         symbol.PricesAskedAt = new DateTimeOffset(day.AddDays(ageWhenAsked), TimeSpan.Zero);
         SeedAllExcept(day);
 
-        Assert.Equal(askAgain, PriceQuoteCoverage.SourcesToAsk(_quotes.All, [symbol], _start, _today).Count == 1);
+        Assert.Equal(askAgain, PriceQuoteCoverage.SourcesToAsk(_quotes.All, [symbol], _start, _today, hasPriceToShow: true).Count == 1);
     }
 
     [Fact]
@@ -343,6 +343,77 @@ public class PriceGapTests
         Assert.Single(_requests);
         Assert.Equal(filled, _quotes.All.Any(q => q.PriceTime.Date == _gapDay));
         Assert.Equal(before, _quotes.All.Where(q => q.PriceTime.Date != _gapDay).Select(q => (q.PriceTime, q.Price)));
+    }
+
+    // The first source fails, its limit is used up, it has only old prices, or it has no currency.
+    [Theory]
+    [InlineData("fails", 20)]
+    [InlineData("fails", 24 * 60)]
+    [InlineData("limit", 20)]
+    [InlineData("limit", 24 * 60)]
+    [InlineData("old prices", 24 * 60)]
+    [InlineData("no currency", 24 * 60)]
+    public async Task FirstSourceThatCannotHelp_DoesNotKeepTheNextOneFromBeingAsked(string problem, int minutesBetweenLoads)
+    {
+        var lastPrice = _today.AddDays(-14);
+        var first = AddSource(MarketDataProvider.AlphaVantage,
+            d => problem == "limit" ? throw new PriceSourceLimitException() : problem == "old prices" && d <= lastPrice);
+        AddSource(MarketDataProvider.TwelveData, _ => true);
+        SeedAllExcept([.. TradingDays(lastPrice.AddDays(1), _today)]);
+        if (problem == "no currency")
+        {
+            _listing.TradingCurrency = null;
+            _listing.MarketDataSymbols.Single(s => s != first).Currency = "USD";
+        }
+
+        await LoadChart();
+        Wait(TimeSpan.FromMinutes(minutesBetweenLoads));
+        await LoadChart();
+
+        Assert.Equal(problem == "no currency" ? 1 : 2, _requests.Count);
+        Assert.Equal(MarketDataProvider.TwelveData, _requests[^1].Provider);
+        Assert.Equal(_fetched, PriceOn(MarketCalendar.LastMarketDay(_today)));
+    }
+
+    [Fact]
+    public async Task WorkingSource_KeepsItsPriority_WhenNewDaysAreMissing()
+    {
+        var first = AddSource(MarketDataProvider.AlphaVantage, _ => true);
+        AddSource(MarketDataProvider.TwelveData, _ => true);
+        SeedAllExcept([.. TradingDays(_today.AddDays(-14), _today)]);
+        first.PricesAskedFrom = DateOnly.FromDateTime(_start);
+        first.PricesAskedAt = first.UpdatedAt = new DateTimeOffset(_today.AddDays(-14), TimeSpan.Zero);
+
+        await LoadChart();
+
+        Assert.Equal(MarketDataProvider.AlphaVantage, Assert.Single(_requests).Provider);
+    }
+
+    [Fact]
+    public async Task PageWithOnlyAnOlderPrice_AsksOneSource()
+    {
+        AddSource(MarketDataProvider.AlphaVantage, _ => false);
+        AddSource(MarketDataProvider.TwelveData, _ => false);
+        _quotes.Seed(Quote(_start, MarketDataProvider.AlphaVantage, PriceQuoteType.EndOfDay));
+
+        for (var chart = 0; chart < 3; chart++) await LoadChart(_today.AddDays(-30));
+
+        Assert.Single(_requests);
+    }
+
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(400, false)]
+    public async Task PeriodAfterTheLastPriceOfAnotherSource_IsComparedWithThatPrice(int otherSourcePrice, bool stored)
+    {
+        AddSource(MarketDataProvider.TwelveData, _ => true);
+        SeedAllExcept([.. TradingDays(_gapDay, _today)]);
+        foreach (var quote in _quotes.All) quote.Price = otherSourcePrice;
+
+        await LoadChart(_gapDay.AddDays(14));
+
+        Assert.Single(_requests);
+        Assert.Equal(stored, _quotes.All.Any(q => q.PriceTime.Date >= _gapDay));
     }
 
     private Task LoadChartLater(DateTime? start = null)

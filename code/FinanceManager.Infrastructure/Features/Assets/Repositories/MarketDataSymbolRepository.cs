@@ -106,18 +106,22 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
         return true;
     }
 
-    // What a source answered before says nothing about another provider, symbol or listing.
-    // Both are always written: a fetch can have stored a period after this row was read.
+    // An earlier answer or failure says nothing about another provider, symbol or listing, and prices that were
+    // refused for their currency can fit after a correction.
+    // All are always written: a fetch can have stored a period after this row was read.
     private void ForgetAskedPricesOfAnotherSource(MarketDataSymbol symbol)
     {
         var entry = context.Entry(symbol);
         if (!entry.Property(x => x.Provider).IsModified
             && !entry.Property(x => x.Symbol).IsModified
+            && !entry.Property(x => x.Currency).IsModified
             && !entry.Property(x => x.AssetListingId).IsModified)
             return;
 
+        symbol.LastError = null;
         symbol.PricesAskedFrom = null;
         symbol.PricesAskedAt = null;
+        entry.Property(x => x.LastError).IsModified = true;
         entry.Property(x => x.PricesAskedFrom).IsModified = true;
         entry.Property(x => x.PricesAskedAt).IsModified = true;
     }

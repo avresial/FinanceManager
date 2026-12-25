@@ -249,6 +249,7 @@ public class AssetReferenceDeletionTests
 
     [Theory]
     [InlineData("new symbol")]
+    [InlineData("new currency")]
     [InlineData("other listing")]
     [InlineData("replacement")]
     [InlineData("fetched after the edit was opened")]
@@ -267,8 +268,15 @@ public class AssetReferenceDeletionTests
         MarketDataSymbol Edited(string symbol, long listingId) =>
             new() { Id = source.Id, AssetListingId = listingId, Provider = source.Provider, Symbol = symbol, Currency = "PLN", IsEnabled = true };
 
+        await fixture.Context.MarketDataSymbols.ExecuteUpdateAsync(x => x.SetProperty(s => s.LastError, "failed"), ct);
         switch (change)
         {
+            case "new currency":
+                var corrected = Edited(source.Symbol, fixture.Listing.Id);
+                corrected.Currency = "EUR";
+                corrected.LastError = "failed";
+                await repository.Update(corrected, ct);
+                break;
             case "other listing":
                 await repository.Upsert(Edited(source.Symbol, fixture.Asset.Listings.Last().Id), ct);
                 break;
@@ -286,6 +294,7 @@ public class AssetReferenceDeletionTests
         var saved = await fixture.Context.MarketDataSymbols.AsNoTracking().SingleAsync(x => x.Id == source.Id, ct);
         Assert.Equal(change == "same source" ? new DateOnly(2026, 1, 5) : null, saved.PricesAskedFrom);
         Assert.Equal(change == "same source" ? _now : null, saved.PricesAskedAt);
+        if (change != "same source") Assert.Null(saved.LastError);
     }
 
     private static InvestmentTransaction Trade(long listingId) => new()

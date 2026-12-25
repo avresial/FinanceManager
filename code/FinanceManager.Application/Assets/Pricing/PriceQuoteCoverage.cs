@@ -29,18 +29,24 @@ internal static class PriceQuoteCoverage
     /// <summary>
     /// The sources worth a request for [<paramref name="start"/>, <paramref name="end"/>]; empty when the
     /// stored quotes are enough or when asking again would only repeat an answer or a recent failure.
+    /// <paramref name="symbols"/> are in priority order. As one call may ask only the first source, those that could
+    /// not help last time come after the others; otherwise a broken source would keep a working one from being asked.
     /// </summary>
+    /// <param name="hasPriceToShow">Whether the listing has any price at or before <paramref name="end"/>.</param>
     public static IReadOnlyList<MarketDataSymbol> SourcesToAsk(
-        IReadOnlyList<PriceQuote> existing, IReadOnlyList<MarketDataSymbol> symbols, DateTime start, DateTime end)
+        IReadOnlyList<PriceQuote> existing, IReadOnlyList<MarketDataSymbol> symbols, DateTime start, DateTime end, bool hasPriceToShow)
     {
         var missing = MissingDays(existing, start, end);
         if (missing.Count == 0) return [];
 
-        if (existing.Count > 0 && symbols.Any(s => DateTimeOffset.UtcNow - s.UpdatedAt < _timeBetweenSources)) return [];
+        if (hasPriceToShow && symbols.Any(s => DateTimeOffset.UtcNow - s.UpdatedAt < _timeBetweenSources)) return [];
 
         var notAsked = symbols.Where(s => !WasAskedFor(s, missing[0], missing[^1])).ToList();
         var hasAnswer = notAsked.Count < symbols.Count;
-        return notAsked.Where(s => s.LastError is null || DateTimeOffset.UtcNow - s.UpdatedAt >= Cooldown(s)).ToList();
+        return notAsked
+            .Where(s => s.LastError is null || DateTimeOffset.UtcNow - s.UpdatedAt >= Cooldown(s))
+            .OrderBy(s => CouldNotHelp(s, missing) ? s.UpdatedAt : DateTimeOffset.MinValue)
+            .ToList();
 
         TimeSpan Cooldown(MarketDataSymbol symbol) => hasAnswer && symbol.LastError != PriceSourceLimitException.LimitReached
             ? _failedFetchCooldownWhenAnswered
@@ -96,6 +102,19 @@ internal static class PriceQuoteCoverage
         }
 
         return missing;
+    }
+
+    /// <summary>
+    /// Whether the last request to <paramref name="symbol"/> failed, or left out a day that is still missing although
+    /// it was old enough to be published.
+    /// </summary>
+    private static bool CouldNotHelp(MarketDataSymbol symbol, IReadOnlyList<DateTime> missing)
+    {
+        if (symbol.LastError is not null) return true;
+        if (AskedFrom(symbol) is not DateTime from || symbol.PricesAskedAt is not DateTimeOffset askedAt) return false;
+
+        var lastPublishedDay = MarketCalendar.LastMarketDay(askedAt.UtcDateTime.Date.AddDays(-_publishingDays));
+        return lastPublishedDay >= from && missing.Contains(lastPublishedDay);
     }
 
     private static bool WasAskedFor(MarketDataSymbol symbol, DateTime firstDay, DateTime lastDay)

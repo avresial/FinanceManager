@@ -51,12 +51,12 @@ public class PriceQuoteIngestionService(
             var existing = await priceQuoteRepository.GetRange(
                 listing.Id, PriceQuoteCoverage.DayStart(start), PriceQuoteCoverage.DayEnd(end), ct);
 
-            foreach (var symbol in await GetSourcesToAskAsync(symbols, existing, start, end, ct))
+            foreach (var symbol in await GetSourcesToAskAsync(listing, symbols, existing, start, end, ct))
             {
                 await FetchFromSymbolAsync(listing, symbol, start, ct);
 
                 // With a price to show, the page does not wait for more sources; a later call asks the next one.
-                if (await priceQuoteRepository.GetLatestOnOrBefore(listing.Id, PriceQuoteCoverage.DayEnd(end), cancellationToken: ct) is not null)
+                if (await HasPriceToShowAsync(listing, end, ct))
                     return;
             }
         }
@@ -69,10 +69,10 @@ public class PriceQuoteIngestionService(
     public async Task<bool> NeedsFetchAsync(
         AssetListing listing, IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end, CancellationToken ct = default) =>
         PriceQuoteCoverage.MissingDays(existing, start, end).Count > 0
-        && (await GetSourcesToAskAsync(listing.MarketDataSymbols, existing, start, end, ct)).Count > 0;
+        && (await GetSourcesToAskAsync(listing, listing.MarketDataSymbols, existing, start, end, ct)).Count > 0;
 
     private async Task<IReadOnlyList<MarketDataSymbol>> GetSourcesToAskAsync(
-        IEnumerable<MarketDataSymbol> symbols, IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end, CancellationToken ct)
+        AssetListing listing, IEnumerable<MarketDataSymbol> symbols, IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end, CancellationToken ct)
     {
         var ordered = symbols
             .Where(s => s.IsEnabled)
@@ -86,11 +86,44 @@ public class PriceQuoteIngestionService(
         List<MarketDataSymbol> usable = [];
         foreach (var symbol in ordered)
         {
+            if (string.IsNullOrWhiteSpace(RawCurrencyName(listing, symbol)))
+            {
+                logger.LogWarning(
+                    "Skipping price source for listing {ListingId} provider {Provider}: neither symbol nor listing currency is configured.",
+                    listing.Id,
+                    symbol.Provider);
+                continue;
+            }
+
             if ((await configService.GetServiceAsync(symbol.Provider.ToString(), ct)).IsEnabled)
                 usable.Add(symbol);
         }
 
-        return PriceQuoteCoverage.SourcesToAsk(existing, usable, start, end);
+        var hasPriceToShow = existing.Count > 0 || await HasPriceToShowAsync(listing, end, ct);
+        return PriceQuoteCoverage.SourcesToAsk(existing, usable, start, end, hasPriceToShow);
+    }
+
+    private async Task<bool> HasPriceToShowAsync(AssetListing listing, DateTime end, CancellationToken ct) =>
+        await priceQuoteRepository.GetLatestOnOrBefore(listing.Id, PriceQuoteCoverage.DayEnd(end), cancellationToken: ct) is not null;
+
+    private static string? RawCurrencyName(AssetListing listing, MarketDataSymbol symbol) =>
+        string.IsNullOrWhiteSpace(symbol.Currency) ? listing.TradingCurrency : symbol.Currency;
+
+    // Manual prices do not count, because they are left out of the comparison between sources.
+    private async Task<DateTime?> GetLastDayOfAnotherSourceAsync(MarketDataSymbol symbol, DateTime before, CancellationToken ct)
+    {
+        DateTime? last = null;
+        foreach (var provider in Enum.GetValues<MarketDataProvider>())
+        {
+            if (provider == symbol.Provider || provider == MarketDataProvider.Manual) continue;
+
+            var quote = await priceQuoteRepository.GetLatestOnOrBefore(
+                symbol.AssetListingId, PriceQuoteCoverage.DayEnd(before.AddDays(-1)), provider, ct);
+            if (quote is not null && (last is null || quote.PriceTime.UtcDateTime.Date > last))
+                last = quote.PriceTime.UtcDateTime.Date;
+        }
+
+        return last;
     }
 
     private async Task FetchFromSymbolAsync(
@@ -99,15 +132,8 @@ public class PriceQuoteIngestionService(
         DateTime start,
         CancellationToken ct)
     {
-        var rawCurrencyName = string.IsNullOrWhiteSpace(symbol.Currency) ? listing.TradingCurrency : symbol.Currency;
-        if (string.IsNullOrWhiteSpace(rawCurrencyName))
-        {
-            logger.LogWarning(
-                "Skipping price fetch for listing {ListingId} provider {Provider}: neither symbol nor listing currency is configured.",
-                listing.Id,
-                symbol.Provider);
-            return;
-        }
+        // Sources without a currency were left out before.
+        var rawCurrencyName = RawCurrencyName(listing, symbol)!;
 
         // Every request runs through today, so it can be remembered as "every day since", and a working source always
         // has something to return: an empty answer means a failure and not merely "no price on that holiday".
@@ -116,6 +142,10 @@ public class PriceQuoteIngestionService(
         // It also repeats the days asked for earlier, so that charts with different starts do not take turns asking.
         if (PriceQuoteCoverage.AskedFrom(symbol) is DateTime askedFrom && askedFrom < start)
             start = askedFrom;
+
+        // And it reaches back to the last price of another source, so that there is a shared day to compare.
+        if (await GetLastDayOfAnotherSourceAsync(symbol, start, ct) is DateTime otherSourceDay)
+            start = otherSourceDay;
 
         var rawCurrency = await currencyRepository.GetOrAdd(rawCurrencyName, rawCurrencyName, ct);
 
@@ -163,8 +193,8 @@ public class PriceQuoteIngestionService(
 
         var stored = await priceQuoteRepository.GetRange(
             listing.Id,
-            PriceQuoteCoverage.DayStart(quotes.Min(q => q.PriceTime.Date)),
-            PriceQuoteCoverage.DayEnd(quotes.Max(q => q.PriceTime.Date)),
+            PriceQuoteCoverage.DayStart(start),
+            PriceQuoteCoverage.DayEnd(end),
             ct);
         var storable = PriceQuoteMerge.SelectStorable(stored, quotes, symbol.Provider);
         if (storable.Count > 0)
