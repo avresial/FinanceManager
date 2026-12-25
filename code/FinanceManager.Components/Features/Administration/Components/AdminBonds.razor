@@ -9,14 +9,14 @@
 <PageHeader Title="Bonds" />
 <NavigationLock OnBeforeInternalNavigation="OnLeavingAsync" />
 
-<div @ref="_root" class="fm-bonds">
+<div @ref="_root" class="fm-bonds fm-content-position fm-content-position--with-card">
     <section class="fm-bonds-list" aria-label="Bonds">
         <BondList AllBonds="_bonds" Bonds="_listed" Limit="_limit" Today="Today" HasLoadError="_hasLoadError" OpenBondId="_openId"
                   Search="@_search" SearchChanged="Find" OnClearSearch="ClearSearch" OnReload="LoadAsync" OnMore="ShowMore"
                   OnAdd="() => OpenAsync(_new)" OnPick="bond => OpenAsync(ToKey(bond.Id))" />
     </section>
     @* The bond stays in the card while it slides out. *@
-    <div class="fm-bonds-beside">
+    <div>
         <aside id="fm-bonds-panel" class="fm-bonds-panel @(_openKey is null ? null : "fm-bonds-panel--open")" aria-label="@(_shown is null ? "New bond" : "The chosen bond")" inert="@(_openKey is null)">
             @if (_session > 0)
             {
