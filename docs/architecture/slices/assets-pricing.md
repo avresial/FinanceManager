@@ -176,7 +176,7 @@ The checks are independent: a listing that prices fine but has no venue stays in
 
 | Situation | Behaviour |
 | --- | --- |
-| Exchange holiday, or a day the source does not have | One request, then rule A11 |
+| Exchange holiday, or a day the source does not have (Alpha Vantage returns only about its latest 100 trading days) | One request, then rule A11; the gap stays |
 | Listing has no enabled symbol | No new fetch; a stored quote on or before the price day still prices it, otherwise `NotFound`; listing appears in the Incomplete tab |
 | Neither symbol nor listing names a currency | That symbol is skipped with a warning |
 | Provider returns nothing / errors / times out | Error recorded on the symbol; next symbol by priority |
@@ -197,7 +197,7 @@ The checks are independent: a listing that prices fine but has no venue stays in
 
 ## Tests that prove it
 
-- Pricing: `InvestmentPriceProviderTests`, `PriceQuoteNormalizerTests`, `FallbackStockPriceSourceTests`, `InvestmentPriceBackfillServiceTests` (Tests.Unit/Application/Services/Assets, …/Stocks).
+- Pricing: `InvestmentPriceProviderTests`, `PriceGapTests`, `PriceQuoteNormalizerTests`, `FallbackStockPriceSourceTests`, `InvestmentPriceBackfillServiceTests` (Tests.Unit/Application/Services/Assets, …/Stocks). Stored asked period: `AddMarketDataSymbolAskedPeriodMigrationTests` (Tests.Integration).
 - Discovery and symbols: `MarketDataSymbolResolutionServiceTests`, `InstrumentImportServiceTests`, `AdminAssetDiscoveryServiceTests`, `IncompleteAssetQueueServiceTests`, `InstrumentCatalogMatcherTests`.
 - Providers and budgets: `AlphaVantage*Tests`, `TwelveData*Tests`, `Eodhd*Tests`, `OpenFigiClientTests` (Tests.Unit/Infrastructure/Features/Assets/Providers).
 - HTTP: `AdminAssetDiscoveryControllerTests`, `IncompleteAssetsControllerTests`, `InvestmentInstrumentDiscoveryControllerTests`, `PriceBackfillControllerTests` (Tests.Integration).

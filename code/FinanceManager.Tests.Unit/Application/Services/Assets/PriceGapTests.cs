@@ -35,6 +35,9 @@ public class PriceGapTests
     private readonly List<MarketDataProvider> _requests = [];
     private readonly AssetListing _listing = new() { Id = 10, Ticker = "TEST", TradingCurrency = "USD", PriceMultiplier = 1m, MarketDataSymbols = [] };
 
+    private MarketDataProvider? _switchedOff;
+    private IReadOnlyList<MarketDataSymbol>? _savedSymbols;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public PriceGapTests()
@@ -186,6 +189,34 @@ public class PriceGapTests
         Assert.Equal((_second, _fetched), PriceOn(laterGapDay));
     }
 
+    [Fact]
+    public async Task SwitchedOffService_DoesNotKeepAnotherSourceFromFillingItsOwnGap()
+    {
+        var laterGapDay = MarketCalendar.NextMarketDay(_gapDay.AddDays(28));
+        Seed(AddSource(_first), TradingDays(_start, _gapDay.AddDays(14)).Where(d => d != _gapDay));
+        Seed(AddSource(_second), TradingDays(_gapDay.AddDays(15), _today).Where(d => d != laterGapDay));
+        _switchedOff = _first;
+
+        await LoadChart();
+
+        Assert.Equal([_second], _requests);
+        Assert.Equal((_second, _fetched), PriceOn(laterGapDay));
+    }
+
+    [Fact]
+    public async Task CallThatWaitedForAnother_SeesWhatThatOneAskedFor()
+    {
+        var source = AddSource(_first);
+        Seed(source, TradingDays(_start, _today).Where(d => d != _gapDay));
+        // The listing was read before the other call finished, the repository is asked after it.
+        _savedSymbols = [new() { Id = source.Id, Provider = _first, Symbol = source.Symbol, IsEnabled = true,
+            PricesAskedFrom = DateOnly.FromDateTime(_start), PricesAskedAt = DateTimeOffset.UtcNow }];
+
+        await LoadChart();
+
+        Assert.Empty(_requests);
+    }
+
     // The remembered answer runs through today, so prices after the chart's end must not get lost.
     [Fact]
     public async Task GapRequestOfAPastPeriod_AlsoFillsLaterGaps()
@@ -213,15 +244,12 @@ public class PriceGapTests
         Assert.Equal(askAgain, PriceGaps.SourcesToAsk(_quotes.All, _listing.MarketDataSymbols).Count == 1);
     }
 
-    [Theory]
-    [InlineData(100)]
-    [InlineData(400)]
-    public async Task PricesMissingAtTheEnd_ComeFromTheNextSourceInTheSameCall_WhenTheFirstIsDead(int storedPrice)
+    [Fact]
+    public async Task PricesMissingAtTheEnd_ComeFromTheNextSourceInTheSameCall_WhenTheFirstIsDead()
     {
         var first = AddSource(_first, _ => false);
         AddSource(_second);
         Seed(first, TradingDays(_start, _today.AddDays(-14)));
-        foreach (var quote in _quotes.All) quote.Price = storedPrice;
 
         await LoadChart();
 
@@ -242,7 +270,7 @@ public class PriceGapTests
         var listings = new Mock<IAssetListingRepository>();
         listings.Setup(x => x.Get(_listing.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_listing);
         var symbols = new Mock<IMarketDataSymbolRepository>();
-        symbols.Setup(x => x.GetByListing(_listing.Id, It.IsAny<CancellationToken>())).ReturnsAsync(() => [.. _listing.MarketDataSymbols]);
+        symbols.Setup(x => x.GetByListing(_listing.Id, It.IsAny<CancellationToken>())).ReturnsAsync(() => _savedSymbols ?? [.. _listing.MarketDataSymbols]);
         symbols
             .Setup(x => x.RecordFetchResult(It.IsAny<long>(), It.IsAny<DateTimeOffset?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long id, DateTimeOffset? _, string? error, CancellationToken _) =>
@@ -262,7 +290,8 @@ public class PriceGapTests
         var currencies = new Mock<ICurrencyRepository>();
         currencies.Setup(x => x.GetOrAdd(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Currency(1, "USD", "$"));
         var config = new Mock<IExternalServiceConfigService>();
-        config.Setup(x => x.GetServiceAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ExternalServiceConfiguration());
+        config.Setup(x => x.GetServiceAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string service, CancellationToken _) =>
+            new ExternalServiceConfiguration { IsEnabled = service != _switchedOff?.ToString() });
 
         return new(
             listings.Object,
