@@ -111,18 +111,33 @@ body {
     }
 }
 
-/* The admin Users page: the scrollbar keeps its place, also while an open person covers the page and holds it still, so
-   nothing in the list moves. */
-:root:has(.fm-users) {
+/* Keep the scrollbar's place while an open card covers the page and locks scrolling. */
+:root:has(.fm-content-position--with-card) {
     scrollbar-gutter: stable;
 }
 
-/* Its list starts beside the menu, however wide the window is. */
-.mud-container:has(> .fm-users) {
-    margin-left: 0;
+.fm-content-position {
+    --fm-content-width: 540px;
+    max-width: var(--fm-content-width);
+    margin-inline: auto;
+}
+
+/* Reserve the card's column even while it is closed. */
+.fm-content-position--with-card {
+    --fm-card-width: min(440px, 100vw - var(--mud-drawer-width-left) - var(--fm-content-width) - 72px);
+    --fm-card-gap: 16px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--fm-card-width);
+    column-gap: var(--fm-card-gap);
+    max-width: calc(var(--fm-content-width) + var(--fm-card-gap) + var(--fm-card-width));
 }
 
 @media (max-width: 1279.98px) {
+    .fm-content-position--with-card {
+        display: block;
+        max-width: var(--fm-content-width);
+    }
+
     body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) {
         overflow: hidden;
     }
@@ -138,20 +153,6 @@ body {
     body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) :is(.mud-appbar, .mud-drawer, .fm-bottom-nav, .fm-user-popover) {
         transition: visibility 0s var(--fm-motion-sheet-in);
     }
-}
-
-/* The admin Assets page: the same, and its centred block sets its own width. */
-:root:has(.asset-position) {
-    scrollbar-gutter: stable;
-}
-
-/* The admin Bonds page: the same, and its list starts at the left edge on every screen, with the card beside it. */
-:root:has(.fm-bonds) {
-    scrollbar-gutter: stable;
-}
-
-.mud-main-content .mud-container:has(> .fm-bonds) {
-    max-width: none;
 }
 
 /* FocusOnNavigate (App.razor) focuses each page's first h1 for screen readers; the heading is
