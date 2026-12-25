@@ -9,6 +9,7 @@ using FinanceManager.Domain.Alerts.Dtos;
 using FinanceManager.Domain.Alerts.Enums;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -60,6 +61,26 @@ public sealed class FinancialAlertsCardTests
         var summary = cut.Find(".fm-card-header-subtitle");
         Assert.NotNull(summary);
         Assert.Contains("1 triggered of 2 configured", summary.TextContent);
+    }
+
+    [Fact]
+    public async Task DeletedAlert_IsLeftOut_AndComesBackAfterUndo()
+    {
+        var alerts = new[] { CreateAlertDto(title: "High spending"), CreateAlertDto(title: "Low balance") };
+        await using var context = CreateContext(
+            outcomes: [.. alerts.Select(alert => CreateOutcome(alertId: alert.Id, title: alert.Title, isTriggered: true))], alerts: [.. alerts]);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        messages.Delete(AlertPresentation.KeyOf(alerts[0].Id), "High spending", () => Task.FromResult<string?>(null));
+        var cut = context.Render<FinancialAlertsCard>();
+
+        cut.WaitForAssertion(() => Assert.Contains("Low balance", cut.Markup));
+        Assert.DoesNotContain("High spending", cut.Markup);
+        Assert.Contains("1 triggered of 1 configured", cut.Find(".fm-card-header-subtitle").TextContent);
+
+        await cut.InvokeAsync(messages.PressAsync);
+
+        cut.WaitForAssertion(() => Assert.Contains("High spending", cut.Markup));
+        Assert.Contains("2 triggered of 2 configured", cut.Find(".fm-card-header-subtitle").TextContent);
     }
 
     [Fact]
@@ -328,6 +349,7 @@ public sealed class FinancialAlertsCardTests
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging();
         context.Services.AddMudServices();
+        context.AddStatusMessages();
 
         var handler = new MockHttpMessageHandler(request =>
         {
@@ -592,6 +614,7 @@ public sealed class FinancialAlertsCardTests
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging();
         context.Services.AddMudServices();
+        context.AddStatusMessages();
         AddCardServices(context, handler);
         return context;
     }

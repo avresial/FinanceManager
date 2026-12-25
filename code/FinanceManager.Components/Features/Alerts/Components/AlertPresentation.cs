@@ -1,5 +1,6 @@
 using FinanceManager.Application.Alerts.Models;
 using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Alerts.Dtos;
 using FinanceManager.Domain.Alerts.Enums;
 using MudBlazor;
@@ -8,6 +9,9 @@ namespace FinanceManager.Components.Features.Alerts.Components;
 
 public static class AlertPresentation
 {
+    /// <summary>What an alert is called in <see cref="StatusMessages"/>, so every page leaves out one that was deleted.</summary>
+    public static object KeyOf(Guid alertId) => ("alert", alertId);
+
     public static int OccurrenceCount(AlertEvaluationOutcome outcome) =>
         outcome.OccurrenceCount > 0
             ? outcome.OccurrenceCount

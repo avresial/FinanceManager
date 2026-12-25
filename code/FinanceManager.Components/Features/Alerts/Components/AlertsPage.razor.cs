@@ -104,7 +104,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     private bool HasTools => _alerts is null ? !_hasLoadError : Listed is { Count: > 0 };
 
     // An alert the user deleted is still on the server for as long as that can be undone.
-    private List<FinancialAlertDto>? Listed => _alerts?.FindAll(alert => !Messages.IsDeleted(KeyOf(alert)));
+    private List<FinancialAlertDto>? Listed => _alerts?.FindAll(alert => !Messages.IsDeleted(AlertPresentation.KeyOf(alert.Id)));
 
     protected override Task OnInitializedAsync()
     {
@@ -114,8 +114,6 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
 
     // An alert comes back after Undo, and when it could not be deleted.
     private void ShowListed() => _ = InvokeAsync(StateHasChanged);
-
-    private static object KeyOf(FinancialAlertDto alert) => ("alert", alert.Id);
 
     protected override void OnParametersSet()
     {
@@ -504,7 +502,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
         if (_shown is not FinancialAlertDto alert || _isClosing || _busy.Contains(alert.Id)) return;
 
         var place = Listed?.FindIndex(existing => existing.Id == alert.Id) ?? 0;
-        Messages.Delete(KeyOf(alert), alert.Title, () => SendDeleteAsync(alert.Id), () => InvokeAsync(RefreshAfterChangeAsync));
+        Messages.Delete(AlertPresentation.KeyOf(alert.Id), alert.Title, () => SendDeleteAsync(alert.Id), () => InvokeAsync(RefreshAfterChangeAsync));
         _focusAfterClosing = Listed is { Count: > 0 } left ? SpotOf(left[Math.Clamp(place, 0, left.Count - 1)].Id.ToString()) : _newSpot;
         await CloseAsync();
     }
