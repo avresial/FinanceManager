@@ -3,6 +3,7 @@ using FinanceManager.Application.TransactionRules.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.TransactionRules;
+using FinanceManager.Domain.TransactionRules.Actions;
 using FinanceManager.Domain.TransactionRules.Commands;
 using FinanceManager.Domain.TransactionRules.Dtos;
 using FinanceManager.Domain.TransactionRules.Entities;
@@ -49,6 +50,7 @@ public sealed class TransactionRuleService(
     {
         ArgumentNullException.ThrowIfNull(command);
         TransactionRuleCommandValidator.Validate(command);
+        await EnsureLabelsExistAsync(command.Actions, cancellationToken);
         var definition = command.ToDefinition(userId);
         await repository.Add(definition, cancellationToken);
         return TransactionRuleDto.FromEntity(definition);
@@ -61,6 +63,7 @@ public sealed class TransactionRuleService(
         var definition = await repository.GetById(userId, id, cancellationToken);
         if (definition is null) return null;
 
+        await EnsureLabelsExistAsync(command.Actions, cancellationToken);
         command.ApplyTo(definition);
         await repository.Update(definition, cancellationToken);
         return TransactionRuleDto.FromEntity(definition);
@@ -238,6 +241,27 @@ public sealed class TransactionRuleService(
             await financialAlertService.EvaluateAlertsAsync(userId, cancellationToken);
 
         return new(examined, updated);
+    }
+
+    // Only saving a rule's actions is checked: a stored rule can lose a label later and must stay editable.
+    private async Task EnsureLabelsExistAsync(IReadOnlyList<TransactionRuleActionDto> actions, CancellationToken cancellationToken)
+    {
+        var used = TransactionRuleRuntimeBuilder.BuildActions(actions)
+            .OfType<SetLabelsAction>()
+            .SelectMany(action => action.Labels)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name.Trim())
+            .Distinct(FinancialLabelNames.Comparer)
+            .ToList();
+        if (used.Count == 0)
+            return;
+
+        var existing = FinancialLabelNames.ByName(await LoadLabelsAsync(cancellationToken));
+        var unknown = used.Where(name => !existing.ContainsKey(name)).Select(name => $"'{name}'").ToList();
+        if (unknown.Count > 0)
+            throw new ArgumentException(unknown.Count == 1
+                ? $"Label {unknown[0]} does not exist."
+                : $"Labels {string.Join(", ", unknown)} do not exist.");
     }
 
     private TransactionRule BuildRuntimeRule(TransactionRuleDefinition definition)
