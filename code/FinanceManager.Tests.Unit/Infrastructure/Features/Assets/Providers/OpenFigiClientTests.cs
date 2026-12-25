@@ -11,23 +11,40 @@ namespace FinanceManager.Tests.Unit.Infrastructure.Features.Assets.Providers;
 [Trait("Category", "Unit")]
 public class OpenFigiClientTests
 {
-    private static IExternalServiceConfigService CreateConfigService(string apiKey = "")
+    private static IExternalServiceConfigService CreateConfigService(string apiKey = "", bool isEnabled = true)
     {
         var config = new ExternalServiceConfiguration
         {
             ServiceName = "OpenFigi",
             BaseUrl = "https://api.openfigi.com/v3",
             ApiKey = apiKey,
-            IsEnabled = true,
+            IsEnabled = isEnabled,
         };
         return new StubExternalServiceConfigService(config);
     }
 
-    private OpenFigiClient CreateClient(MockHttpMessageHandler handler, string apiKey = "")
+    private OpenFigiClient CreateClient(MockHttpMessageHandler handler, string apiKey = "", bool isEnabled = true)
     {
         var httpClient = new HttpClient(handler);
         var logger = LoggerFactory.Create(b => { }).CreateLogger<OpenFigiClient>();
-        return new OpenFigiClient(httpClient, logger, CreateConfigService(apiKey));
+        return new OpenFigiClient(httpClient, logger, CreateConfigService(apiKey, isEnabled));
+    }
+
+    [Fact]
+    public async Task Mapping_WhenDisabled_SkipsAllRequests()
+    {
+        var handler = new MockHttpMessageHandler(response: """[{"data":[{"ticker":"TEST","figi":"BBG000TEST01"}]}]""");
+        var client = CreateClient(handler, "test-key", isEnabled: false);
+        var ct = TestContext.Current.CancellationToken;
+
+        var byTicker = await client.MapByTickerAsync("TEST", "US", ct);
+        var byIsin = await client.MapByIsinAsync("ZZ0000000010", ct);
+        var byFigi = await client.MapByShareClassFigiAsync("BBG000TEST01", ct);
+
+        Assert.Null(handler.LastRequestContent);
+        Assert.Empty(byTicker);
+        Assert.Empty(byIsin);
+        Assert.Empty(byFigi);
     }
 
     [Fact]

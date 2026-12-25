@@ -1,0 +1,92 @@
+:root {
+    color-scheme: light dark;
+    --canvas: #faf8f3;
+    --text: #23201b;
+    --muted: #60584d;
+    --line: #d7d0c3;
+    --accent: #ffb528;
+    --accent-hover: #ffc452;
+    --focus: #805100;
+    --button: #efeae0;
+    --button-hover: #e6dece;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --canvas: #121212;
+        --text: #efede8;
+        --muted: #bcb8af;
+        --line: #393632;
+        --focus: #ffbe48;
+        --button: #292623;
+        --button-hover: #37322d;
+    }
+}
+
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    color: var(--text);
+    background: var(--canvas);
+    font: 400 0.9375rem / 1.5 Roboto, system-ui, sans-serif;
+}
+header {
+    padding: 1.125rem clamp(1rem, 3vw, 1.5rem);
+    color: var(--focus);
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+main {
+    width: min(22.5rem, calc(100% - 2rem));
+    margin: clamp(1.25rem, 9vh, 5rem) auto 3rem;
+}
+h1 {
+    margin: 0 0 1.25rem;
+    font-size: 1.75rem;
+    line-height: 1.2;
+    font-weight: 550;
+    letter-spacing: -0.02em;
+}
+h2, .app-name {
+    font-size: 1rem;
+    font-weight: 650;
+    color: var(--text);
+}
+h2 { margin: 1.5rem 0 0.5rem; }
+p {
+    margin: 0 0 0.75rem;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.app-name { margin-bottom: 0.25rem; }
+ul {
+    margin: 0 0 0.75rem;
+    padding: 0;
+    list-style: none;
+}
+li {
+    display: flex;
+    gap: 0.75rem;
+    align-items: baseline;
+    padding: 0.625rem 0;
+    border-top: 1px solid var(--line);
+}
+li:last-child { border-bottom: 1px solid var(--line); }
+li::before { content: "•"; color: var(--focus); }
+.read-only { color: var(--text); font-weight: 600; }
+form { display: flex; flex-wrap: wrap; gap: 0.625rem; margin: 1.25rem 0 0.875rem; }
+button {
+    min-height: 44px;
+    padding: 0.5rem 1rem;
+    border: 0;
+    border-radius: 0.5625rem;
+    background: var(--button);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+button:hover { background: var(--button-hover); }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.allow { background: var(--accent); color: #201500; }
+.allow:hover { background: var(--accent-hover); }

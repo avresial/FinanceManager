@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Xunit;
 
 namespace FinanceManager.Tests.Integration.Features.Assets.Controllers;
@@ -79,6 +80,52 @@ public class IncompleteAssetsControllerTests(OptionsProvider optionsProvider) : 
         var stored = await _database.Context.MarketDataSymbols.SingleAsync(TestContext.Current.CancellationToken);
         Assert.NotNull(stored.LastSuccessfulPriceFetchAt);
         Assert.Null(stored.LastError);
+    }
+
+    [Fact]
+    public async Task ReplacingSourceKeepsItsHistoryAndBlocksItsDeletion()
+    {
+        Authorize("admin", 1, UserRole.Admin);
+        var ct = TestContext.Current.CancellationToken;
+        var active = new MarketDataSymbol { Symbol = "INK.OLD", Provider = MarketDataProvider.AlphaVantage, IsPrimary = true };
+        var listing = new AssetListing
+        {
+            Ticker = "INK",
+            ExchangeMic = "XINK",
+            ExchangeName = "Ink Exchange",
+            TradingCurrency = "EUR",
+            MarketDataSymbols = [active]
+        };
+        var db = _database!.Context;
+        db.Assets.Add(new Asset { Name = "Inkfen Water", Type = AssetType.Stock, Listings = [listing] });
+        await db.SaveChangesAsync(ct);
+        var quote = new PriceQuote
+        {
+            AssetListingId = listing.Id,
+            MarketDataSymbolId = active.Id,
+            Currency = "EUR",
+            RawCurrency = "EUR",
+            Price = 12m,
+            RawPrice = 12m,
+            Provider = active.Provider,
+            PriceTime = DateTimeOffset.UtcNow
+        };
+        db.PriceQuotes.Add(quote);
+        await db.SaveChangesAsync(ct);
+
+        using var response = await Client.PostAsJsonAsync($"{_base}/listings/{listing.Id}/symbols?replaceSymbolId={active.Id}",
+            new MarketDataSymbolDto { Symbol = "INK.NEW", Provider = MarketDataProvider.AlphaVantage }, ct);
+        response.EnsureSuccessStatusCode();
+        var replacement = (await response.Content.ReadFromJsonAsync<MarketDataSymbolDto>(ct))!;
+        Assert.True(replacement.IsPrimary);
+        Assert.True(replacement.IsEnabled);
+        Assert.True(await db.MarketDataSymbols.AsNoTracking().SingleAsync(x => x.Id == active.Id, ct) is { IsEnabled: false, IsPrimary: false });
+        Assert.Equal(active.Id, (await db.PriceQuotes.SingleAsync(ct)).MarketDataSymbolId);
+
+        using var refused = await Client.DeleteAsync($"api/admin/assets/symbols/{active.Id}", ct);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ct);
+        Assert.Equal("saved-prices", problem.GetProperty("reason").GetString());
     }
 
     [Theory]

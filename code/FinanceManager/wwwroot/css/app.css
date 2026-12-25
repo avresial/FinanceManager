@@ -38,11 +38,13 @@ a, .btn-link {
 */
 
 /* What the bottom navigation bar takes from the bottom of the screen, safe area included. Everything that sits at the
-   bottom adds it; pages without the bar (login, landing, admin) only keep clear of the home indicator. */
+   bottom adds it; pages without the bar (login, landing) only keep clear of the home indicator. */
 :root {
     --fm-safe-top: env(safe-area-inset-top, 0px);
     --fm-safe-bottom: env(safe-area-inset-bottom, 0px);
     --fm-bottom-bar-space: var(--fm-safe-bottom);
+    /* What the app bar takes from the top: a dense one is three quarters of MudBlazor's height. */
+    --fm-appbar-space: calc(var(--mud-appbar-height, 64px) * 3 / 4 + var(--fm-safe-top));
 }
 
 :root:has(.fm-bottom-nav) {
@@ -53,7 +55,7 @@ a, .btn-link {
 
 /* Keeps what has the focus on the AI providers page clear of the app bar, and of its message at the bottom of a phone. */
 :root:has(.fm-ai-providers) {
-    scroll-padding: calc(var(--mud-appbar-height) + var(--fm-safe-top) + 14px) 0 calc(92px + var(--fm-bottom-bar-space));
+    scroll-padding: calc(var(--fm-appbar-space) + 14px) 0 calc(92px + var(--fm-bottom-bar-space));
 }
 
 .mud-main-content,
@@ -74,7 +76,7 @@ body {
 }
 
 .mud-drawer-pos-left {
-    /* MudBlazor sets no top for the desktop and admin drawers, so they would start below the inset on the body. */
+    /* MudBlazor sets no top for the desktop drawer, so it would start below the inset on the body. */
     top: 0;
     padding-block: var(--fm-safe-top) var(--fm-safe-bottom);
     padding-left: env(safe-area-inset-left);
@@ -97,7 +99,7 @@ body {
 /* The open desktop menu: its longest line, "FinanceManager", and room beside it. MudBlazor places the app bar and the page from
    this variable too, so it is set on their shared parent. In rem because the text grows with the browser's text size;
    the minimum keeps room for the user's name and plan at small sizes, where the avatar, arrow and gaps stay the same.
-   The phone menu and the admin menu keep MudBlazor's width. */
+   The phone menu keeps MudBlazor's width. */
 .mud-layout:has(> .fm-menu-drawer.mud-drawer-mini) {
     --mud-drawer-width-left: max(12rem, 176px);
 }
@@ -121,9 +123,35 @@ body {
 }
 
 @media (max-width: 1279.98px) {
-    body:has(.fm-users-panel--open) {
+    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) {
         overflow: hidden;
     }
+
+    /* Out of reach behind the open card, once it covers them. */
+    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) :is(.mud-appbar, .mud-drawer, .fm-bottom-nav, .fm-user-popover) {
+        visibility: hidden;
+        transition: none;
+    }
+}
+
+@media (max-width: 1279.98px) and (prefers-reduced-motion: no-preference) {
+    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) :is(.mud-appbar, .mud-drawer, .fm-bottom-nav, .fm-user-popover) {
+        transition: visibility 0s var(--fm-motion-sheet-in);
+    }
+}
+
+/* The admin Assets page: the same, and its centred block sets its own width. */
+:root:has(.asset-position) {
+    scrollbar-gutter: stable;
+}
+
+/* The admin Bonds page: the same, and its list starts at the left edge on every screen, with the card beside it. */
+:root:has(.fm-bonds) {
+    scrollbar-gutter: stable;
+}
+
+.mud-main-content .mud-container:has(> .fm-bonds) {
+    max-width: none;
 }
 
 /* FocusOnNavigate (App.razor) focuses each page's first h1 for screen readers; the heading is
@@ -467,7 +495,7 @@ code {
 :root .mud-primary-text,
 .mud-button-text-primary,
 .mud-button-outlined-primary,
-.mud-nav-link.active:not(.mud-nav-link-disabled) {
+.mud-nav-link[aria-current]:not(.mud-nav-link-disabled) {
     color: var(--fm-primary-text) !important;
 }
 

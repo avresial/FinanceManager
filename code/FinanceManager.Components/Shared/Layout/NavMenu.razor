@@ -5,9 +5,9 @@
                  aria-label="@($"FinanceManager, version {ApplicationVersion.Version}")">@(DrawerIsOpen ? "FinanceManager" : "FM")</div>
         </MudTooltip>
 
-        @Link(NavDestinations.Dashboard)
+        @Link(Area.Dashboard)
 
-        @foreach (var (title, items) in NavDestinations.Groups)
+        @foreach (var (title, items) in Area.Groups)
         {
             <div @key="title" role="group" aria-label="@title">
                 @if (DrawerIsOpen)
@@ -28,11 +28,15 @@
 </div>
 
 @code {
+    [Parameter, EditorRequired] public NavArea Area { get; set; } = default!;
+    [Parameter, EditorRequired] public string CurrentPath { get; set; } = string.Empty;
     [Parameter] public bool DrawerIsOpen { get; set; }
 
+    // The link marks its own page and those below it; it does not know the edit pages.
     private RenderFragment Link(NavDestination item) =>
         @<MudTooltip @key="item.TestId" Text="@item.Title" Disabled="DrawerIsOpen" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">
             <MudNavLink Icon="@item.Icon" Href="@item.Href" Match="@(item.Href.Length == 0 ? NavLinkMatch.All : NavLinkMatch.Prefix)"
+                        aria-current="@(item.IsEditPage(CurrentPath) ? "true" : null)"
                         data-testid="@item.TestId">@item.Title</MudNavLink>
         </MudTooltip>;
 }

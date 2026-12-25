@@ -1,6 +1,9 @@
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 
 namespace FinanceManager.Domain.Transactions.Bonds.Entities;
@@ -17,6 +20,28 @@ public class BondDetails
     public decimal UnitValue { get; set; } = 100m;
     public List<BondCalculationMethod> CalculationMethods { get; set; } = [];
     public static Capitalization Capitalization => Capitalization.Annual;
+
+    /// <summary>
+    /// Stands for everything stored about the bond and its rates: the same content always has the same version. A change names
+    /// the version it is based on, so it cannot overwrite one that was made since.
+    /// </summary>
+    public string Version
+    {
+        get
+        {
+            IEnumerable<object?> content =
+            [
+                Id, Name, Issuer, StartEmissionDate.DayNumber, EndEmissionDate.DayNumber, (int)Type, Currency?.Id, ToText(UnitValue),
+                .. CalculationMethods.OrderBy(rate => rate.Id).SelectMany(rate => new object?[] { rate.Id, (int)rate.DateOperator, rate.DateValue, ToText(rate.Rate) }),
+            ];
+            // With its length before it, no text can look like the end of one part and the start of the next.
+            var text = string.Concat(content.Select(part => Convert.ToString(part, CultureInfo.InvariantCulture) ?? string.Empty).Select(part => $"{part.Length}:{part}"));
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+            // A database column fills up the decimals: 100 and 100.0000 are the same.
+            static string ToText(decimal number) => number.ToString("G29", CultureInfo.InvariantCulture);
+        }
+    }
 
     public BondDetails()
     {

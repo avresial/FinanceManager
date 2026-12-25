@@ -1,6 +1,6 @@
 @* Phones and small tablets: the four most used pages one tap away; More opens the full menu. *@
 <nav class="fm-bottom-nav" aria-label="Main pages" inert="@MenuIsOpen">
-    @foreach (var item in NavDestinations.BottomBar)
+    @foreach (var item in Area.BottomBar)
     {
         var active = item.Matches(CurrentPath);
         <a @key="item.TestId" href="@item.Href" class="@(active ? "active" : null)" aria-current="@(active ? "page" : null)" data-testid="@($"bottom-{item.TestId}")">
@@ -18,11 +18,12 @@
 @code {
     private ElementReference _more;
 
+    [Parameter, EditorRequired] public NavArea Area { get; set; } = default!;
     [Parameter, EditorRequired] public string CurrentPath { get; set; } = string.Empty;
     [Parameter] public bool MenuIsOpen { get; set; }
     [Parameter] public EventCallback OnMore { get; set; }
 
-    private bool IsMoreActive => NavDestinations.OnlyInMenu.Any(item => item.Matches(CurrentPath));
+    private bool IsMoreActive => Area.OnlyInMenu.Any(item => item.Matches(CurrentPath));
 
     public ValueTask FocusMoreAsync() => _more.FocusAsync();
 }

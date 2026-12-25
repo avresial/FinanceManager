@@ -595,7 +595,8 @@ public sealed class McpEndpointTests : IDisposable
         }), cancellationToken);
         Assert.Equal(HttpStatusCode.Redirect, bridge.StatusCode);
 
-        var authorize = await client.GetAsync(authorizationUrl, cancellationToken);
+        var consent = await McpOAuthConsentTestForm.ReadConsentForm(client, authorizationUrl, cancellationToken);
+        var authorize = await McpOAuthConsentTestForm.SubmitDecision(client, consent, "allow", cancellationToken);
         Assert.Equal(HttpStatusCode.Redirect, authorize.StatusCode);
         var code = Assert.Single(QueryHelpers.ParseQuery(authorize.Headers.Location!.Query)["code"]);
         var tokenResponse = await client.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>

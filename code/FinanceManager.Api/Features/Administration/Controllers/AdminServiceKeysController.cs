@@ -60,7 +60,7 @@ public class AdminServiceKeysController(IExternalServiceConfigService configServ
         string apiKey;
         if (request.ApiKey is null)
         {
-            var existing = await configService.GetServiceAsync(canonicalName, ct);
+            var existing = await configService.GetStoredServiceAsync(canonicalName, ct);
             apiKey = existing.ApiKey;
         }
         else

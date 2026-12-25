@@ -49,7 +49,8 @@ public class SavingsRateCardTests
         var firstHandler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 25m }]), defer: true);
         await using var firstContext = CreateContext(firstHandler);
         var first = RenderAuthenticated(firstContext);
-        first.WaitForAssertion(() => Assert.Equal(12, firstHandler.PendingCount));
+        await firstHandler.WaitForPendingAsync(12);
+        Assert.Equal(12, firstHandler.PendingCount);
         Assert.Equal(25m, first.Instance.MonthlySavingsRates[^1].Spending);
 
         firstHandler.CompleteAll();
@@ -73,7 +74,8 @@ public class SavingsRateCardTests
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var refresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        card.WaitForAssertion(() => Assert.Equal(12, handler.PendingCount));
+        await handler.WaitForPendingAsync(12);
+        Assert.Equal(12, handler.PendingCount);
         var paintedChart = card.FindComponent<ApexChart<SavingsRateCard.MonthBar>>().Instance;
 
         handler.CompleteAll();
@@ -163,7 +165,8 @@ public class SavingsRateCardTests
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var refresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        card.WaitForAssertion(() => Assert.Equal(12, handler.PendingCount));
+        await handler.WaitForPendingAsync(12);
+        Assert.Equal(12, handler.PendingCount);
 
         Assert.Empty(card.Instance.MonthlySavingsRates);
         handler.CompleteAll();
@@ -266,9 +269,11 @@ public class SavingsRateCardTests
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var olderRefresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        card.WaitForAssertion(() => Assert.Equal(12, handler.PendingCount));
+        await handler.WaitForPendingAsync(12);
+        Assert.Equal(12, handler.PendingCount);
         var newerRefresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        card.WaitForAssertion(() => Assert.Equal(24, handler.PendingCount));
+        await handler.WaitForPendingAsync(24);
+        Assert.Equal(24, handler.PendingCount);
 
         handler.CompleteRange(12, 24);
         await newerRefresh;
@@ -306,7 +311,8 @@ public class SavingsRateCardTests
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var refresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        card.WaitForAssertion(() => Assert.Equal(12, handler.PendingCount));
+        await handler.WaitForPendingAsync(12);
+        Assert.Equal(12, handler.PendingCount);
         card.WaitForAssertion(() => Assert.Equal(12, card.Instance.MonthlySavingsRates.Count));
         Assert.True(card.Instance.SelectMonth(4));
         var selectedMonth = (card.Instance.SelectedMonthRate!.Start.Year, card.Instance.SelectedMonthRate.Start.Month);
@@ -331,7 +337,8 @@ public class SavingsRateCardTests
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var refresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        card.WaitForAssertion(() => Assert.Equal(12, handler.PendingCount));
+        await handler.WaitForPendingAsync(12);
+        Assert.Equal(12, handler.PendingCount);
 
         await context.DisposeComponentsAsync();
         handler.CompleteAll();
@@ -609,6 +616,7 @@ public class SavingsRateCardTests
         bool defer = false) : HttpMessageHandler
     {
         private readonly List<(TaskCompletionSource<HttpResponseMessage> Completion, HttpResponseMessage Response)> _pending = [];
+        private readonly List<(int Count, TaskCompletionSource Signal)> _waiters = [];
         private readonly object _sync = new();
         private int _count;
         public int Count => Volatile.Read(ref _count);
@@ -618,6 +626,18 @@ public class SavingsRateCardTests
 
         public SavingsRateHandler(Func<HttpRequestMessage, HttpResponseMessage> response, bool defer = false)
             : this((request, _) => response(request), defer) { }
+
+        // WaitForAssertion only re-checks after a render, and queuing a request does not render.
+        public Task WaitForPendingAsync(int count)
+        {
+            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_sync)
+            {
+                if (_pending.Count >= count) signal.SetResult();
+                else _waiters.Add((count, signal));
+            }
+            return signal.Task.WaitAsync(TimeSpan.FromSeconds(30), Xunit.TestContext.Current.CancellationToken);
+        }
 
         public void CompleteAll()
             => CompleteRange(0, Count);
@@ -642,7 +662,12 @@ public class SavingsRateCardTests
             if (!defer) return Task.FromResult(responseMessage);
 
             var completion = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-            lock (_sync) _pending.Add((completion, responseMessage));
+            lock (_sync)
+            {
+                _pending.Add((completion, responseMessage));
+                foreach (var waiter in _waiters.Where(waiter => _pending.Count >= waiter.Count))
+                    waiter.Signal.TrySetResult();
+            }
             return completion.Task;
         }
     }

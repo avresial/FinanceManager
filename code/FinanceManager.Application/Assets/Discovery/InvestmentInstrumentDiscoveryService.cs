@@ -1,5 +1,6 @@
 using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Application.Assets.Resolution;
+using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
 using Microsoft.Extensions.Caching.Memory;
@@ -16,6 +17,7 @@ namespace FinanceManager.Application.Assets.Discovery;
 public sealed partial class InvestmentInstrumentDiscoveryService(
     IOpenFigiClient openFigiClient,
     IAlphaVantageClient alphaVantageClient,
+    IExternalServiceConfigService configService,
     IMemoryCache cache,
     ILogger<InvestmentInstrumentDiscoveryService> logger) : IInvestmentInstrumentDiscoveryService
 {
@@ -32,7 +34,7 @@ public sealed partial class InvestmentInstrumentDiscoveryService(
             return [];
 
         var normalized = query.Trim();
-        var cacheKey = $"INSTRUMENT_DISCOVERY_{normalized.ToUpperInvariant()}";
+        var cacheKey = $"INSTRUMENT_DISCOVERY_{await OpenFigiStateAsync(ct)}_{normalized.ToUpperInvariant()}";
 
         if (cache.TryGetValue(cacheKey, out IReadOnlyList<InstrumentDiscoveryResultDto>? cached) && cached is not null)
             return cached;
@@ -47,6 +49,10 @@ public sealed partial class InvestmentInstrumentDiscoveryService(
         cache.Set(cacheKey, results, _cacheTtl);
         return results;
     }
+
+    // Part of the cache keys, so switching OpenFIGI on or off is not hidden by earlier results.
+    private async Task<string> OpenFigiStateAsync(CancellationToken ct) =>
+        (await configService.GetServiceAsync("OpenFigi", ct)).IsEnabled ? "ON" : "OFF";
 
     // ISIN path: OpenFIGI maps an ISIN to all known listing venues. Identity is trusted here, but
     // OpenFIGI supplies neither a currency nor a price symbol, so correlate Alpha Vantage matches
@@ -72,7 +78,7 @@ public sealed partial class InvestmentInstrumentDiscoveryService(
 
         var normalizedIsin = string.IsNullOrWhiteSpace(isin) ? null : isin.Trim().ToUpperInvariant();
         var trimmedShareClassFigi = string.IsNullOrWhiteSpace(shareClassFigi) ? null : shareClassFigi.Trim();
-        var cacheKey = $"INSTRUMENT_LISTING_DISCOVERY_{normalizedIsin}_{trimmedShareClassFigi?.ToUpperInvariant()}";
+        var cacheKey = $"INSTRUMENT_LISTING_DISCOVERY_{await OpenFigiStateAsync(ct)}_{normalizedIsin}_{trimmedShareClassFigi?.ToUpperInvariant()}";
 
         if (cache.TryGetValue(cacheKey, out IReadOnlyList<InstrumentDiscoveryResultDto>? cached) && cached is not null)
             return cached;
