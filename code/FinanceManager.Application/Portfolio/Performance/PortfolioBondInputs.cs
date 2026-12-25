@@ -68,7 +68,20 @@ internal sealed record PortfolioBondInputs(
         DateOnly valuationDate,
         out decimal total)
     {
-        total = 0m;
+        var complete = TryGetValues(positions, ratesByCurrency, targetCurrency, valuationDate, out var values);
+        total = values.Values.Sum();
+        return complete;
+    }
+
+    /// <summary>The value of each position by bond id, under the rules of <see cref="TryValue"/>. Empty when it returns false.</summary>
+    public bool TryGetValues(
+        IEnumerable<OwnerLedgerPosition> positions,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<DateTime, decimal>> ratesByCurrency,
+        Currency targetCurrency,
+        DateOnly valuationDate,
+        out Dictionary<long, decimal> values)
+    {
+        values = [];
         foreach (var position in positions)
         {
             if (position.Value == 0m) continue;
@@ -84,11 +97,11 @@ internal sealed record PortfolioBondInputs(
                     ratesByCurrency,
                     out var converted))
             {
-                total = 0m;
+                values = [];
                 return false;
             }
 
-            total += converted;
+            values[position.PartitionId] = converted;
         }
 
         return true;

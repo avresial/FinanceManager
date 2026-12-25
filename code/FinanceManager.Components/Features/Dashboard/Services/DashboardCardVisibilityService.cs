@@ -33,6 +33,7 @@ public class DashboardCardVisibilityService(
             var snapshot = await snapshotService.GetAsync<DashboardCardVisibilitySnapshot>(key);
             if (snapshot is not null)
             {
+                DashboardCardReplacements.Apply(snapshot);
                 GetHiddenCards(page).UnionWith(snapshot.HiddenCardIds);
                 _orderByPage[page] = snapshot.CardOrder;
                 _widthsByPage[page] = snapshot.CardWidths;

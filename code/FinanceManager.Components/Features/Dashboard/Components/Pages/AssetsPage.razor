@@ -37,13 +37,9 @@
                         case "dividends":
                             <DividendPaymentHistory Height="@DashboardCardGrid.CardHeight" DefaultCurrency="@_displayCurrency" />
                             break;
-                        case "portfolio-return":
-                            <PortfolioReturnCardContainer StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
-                                                          RefreshingChanged="SetPortfolioReturnRefreshing" />
-                            break;
-                        case "return-attribution":
-                            <PortfolioReturnAttributionCardContainer StartDateTime=StartDate EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
-                                                                     RefreshingChanged="SetReturnAttributionRefreshing" />
+                        case "investment-earnings":
+                            <InvestmentEarningsCardContainer StartDateTime="@StartDate" EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
+                                                             RefreshingChanged="SetInvestmentEarningsRefreshing" />
                             break;
                         case "investment-paycheck":
                             <InvestmentPaycheckEstimatorCard Height="@DashboardCardGrid.CardHeight" />

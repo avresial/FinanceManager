@@ -25,7 +25,7 @@ These sequences trace representative implementations. They omit framework intern
 
 ## 6.1 Rendered snapshot refresh
 
-Example surface: [PortfolioReturnAttributionCardContainer](../../code/FinanceManager.Components/Features/Dashboard/Components/Cards/Assets/PortfolioReturnAttributionCardContainer.razor.cs). It resolves user/currency/period context, claims a refresh version, and delegates rendered-state reuse to [SnapshotRefreshCoordinator](../../code/FinanceManager.Components/Shared/Services/SnapshotRefreshCoordinator.cs).
+Example surface: [InvestmentEarningsCardContainer](../../code/FinanceManager.Components/Features/Dashboard/Components/Cards/Assets/InvestmentEarningsCardContainer.razor.cs). It resolves user/currency/period context, claims a refresh version, and delegates rendered-state reuse to [SnapshotRefreshCoordinator](../../code/FinanceManager.Components/Shared/Services/SnapshotRefreshCoordinator.cs).
 
 ```mermaid
 sequenceDiagram

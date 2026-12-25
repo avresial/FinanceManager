@@ -1,0 +1,109 @@
+@using FinanceManager.Components.Shared.Components
+@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Domain.MoneyFlow.Entities
+
+<MudCard Outlined Class="rounded-lg fm-phone-auto-height" Style="@($"height:{Height};")" data-testid="investment-earnings-card">
+    <div class="earnings">
+        @if (HasError && Model is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true">Could not refresh.
+                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="Retry">Retry</MudButton>
+            </MudAlert>
+        }
+        <div class="earnings-body" aria-busy="@(IsLoading ? "true" : null)">
+            <div class="earnings-head">
+                <div class="earnings-title">
+                    <CardInfoTooltip Text="Dividends and yearly fund fees are not counted here."
+                                     Heading="@Title" AriaLabel="@($"About {Title}")">
+                        <MudText Typo="Typo.h6" HtmlTag="h2">@Title</MudText>
+                    </CardInfoTooltip>
+                </div>
+                @if (IsLoading)
+                {
+                    <MudSkeleton Width="200px" Height="44px" />
+                }
+                else if (ShowsEarnings)
+                {
+                    <div class="earnings-total @Tone(Model!.Total.Earned)" data-testid="investment-earnings-total">
+                        @MoneyFormatter.FormatSigned(Model.Total.Earned) <small>@Currency.ShortName</small>
+                    </div>
+                    <div class="earnings-return" data-testid="investment-earnings-return">
+                        @if (Model.PeriodReturn is decimal periodReturn)
+                        {
+                            <MudTooltip Text="The return of the investments themselves, whenever you paid in." Arrow="true">
+                                <span tabindex="0"><b>@FormatReturn(periodReturn)</b> in @FormatDays(Model.Days)</span>
+                            </MudTooltip>
+                        }
+                        else
+                        {
+                            <span>in @FormatDays(Model.Days)</span>
+                        }
+                        @if (Model.YearlyReturn is decimal yearlyReturn)
+                        {
+                            <text> · </text>
+                            <MudTooltip Text="Your own yearly return, counting when you paid in." Arrow="true">
+                                <span tabindex="0"><b>@FormatReturn(yearlyReturn)</b> a year</span>
+                            </MudTooltip>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (IsLoading)
+            {
+                <div class="earnings-list"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="210px" Class="rounded" /></div>
+            }
+            else if (ShowsEarnings)
+            {
+                var shown = Model!.Rows.FirstOrDefault(row => row.Key == _selectedKey) ?? Model.Total;
+                <div class="earnings-list" role="group" aria-label="Each investment" style="@ListStyle">
+                    @foreach (var row in Model.Rows)
+                    {
+                        <button type="button" class="earnings-row" @key="row.Key" aria-pressed="@(row == shown ? "true" : "false")"
+                                @onclick="() => Toggle(row.Key)" data-testid="investment-earnings-row">
+                            <span class="earnings-name" title="@row.Name">@row.Name</span>
+                            <span class="earnings-track" aria-hidden="true"><i class="@Tone(row.Earned)" style="@BarStyle(row.Earned)"></i></span>
+                            <b class="@Tone(row.Earned)">@MoneyFormatter.FormatSigned(row.Earned)</b>
+                        </button>
+                    }
+                </div>
+                <div class="earnings-reasons" role="status" data-testid="investment-earnings-reasons">
+                    <div class="earnings-reasons-head">
+                        <b title="@shown.Name">@shown.Name</b>
+                        <span>@FormatPaidIn(shown.PaidIn)</span>
+                    </div>
+                    <dl>
+                        <div><dt>Prices and interest</dt><dd class="@Tone(shown.PricesAndInterest)">@MoneyFormatter.FormatSigned(shown.PricesAndInterest)</dd></div>
+                        <div><dt>Exchange rates</dt><dd class="@Tone(shown.ExchangeRates)">@MoneyFormatter.FormatSigned(shown.ExchangeRates)</dd></div>
+                        <div><dt>Trading fees</dt><dd class="@Tone(shown.TradingFees)">@MoneyFormatter.FormatSigned(shown.TradingFees)</dd></div>
+                    </dl>
+                </div>
+            }
+            else
+            {
+                <div class="earnings-message" data-testid="investment-earnings-message">
+                    @if (Model is null)
+                    {
+                        <b>This card did not load.</b>
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="Retry">Retry</MudButton>
+                    }
+                    else if (Model.Status == PortfolioReturnAttributionStatus.Unavailable)
+                    {
+                        <b>Not available for these dates</b>
+                        <span>A price or exchange rate is missing.</span>
+                    }
+                    else if (Model.Status == PortfolioReturnAttributionStatus.InsufficientData)
+                    {
+                        <b>No investments yet</b>
+                        <span>Buy a share, fund or bond to see what it earns.</span>
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" Href="/Transactions?dialog=add-entry&amp;kind=investment">Add transaction</MudButton>
+                    }
+                    else
+                    {
+                        <b>No investments in these dates</b>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</MudCard>
