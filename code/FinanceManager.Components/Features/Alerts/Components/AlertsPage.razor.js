@@ -2,6 +2,7 @@
 // move the focus, let the arrow keys walk along the list, and let the card glide to its new height.
 // data-spot names what can get the focus, data-guard marks buttons after which the page changes under the pointer.
 const beside = matchMedia("(min-width: 1280px)");
+const sheet = matchMedia("(max-width: 959.98px)");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const reach = 8;
 
@@ -71,15 +72,17 @@ export function attach(root, page) {
         if (row && (event.key === "ArrowUp" || event.key === "ArrowDown")) follow(row);
     }, { signal });
 
-    // ---- Under 1280 px the alert covers the page, so nothing behind it can be reached.
+    // ---- Under 1280 px the alert covers the page, so nothing behind it can be reached. app.css hides the bars where it covers
+    // them; behind the sheet of a phone they stay in view.
     const outside = () => document.querySelectorAll(".mud-appbar, .mud-drawer, .fm-bottom-nav");
     const cover = () => {
         const covers = isOpen() && !beside.matches;
-        for (const element of [list, ...outside()]) element.inert = covers;
+        list.inert = covers;
+        for (const bar of outside()) bar.inert = isOpen() && sheet.matches;
         if (covers) card.setAttribute("role", "dialog");
         else card.removeAttribute("role");
     };
-    beside.addEventListener("change", cover, { signal });
+    for (const width of [beside, sheet]) width.addEventListener("change", cover, { signal });
 
     const seen = new ResizeObserver(() => height = card.offsetHeight);
     seen.observe(card);
@@ -99,7 +102,7 @@ export function attach(root, page) {
         body?.animate([{ opacity: .45 }, { opacity: 1 }], { duration: parseFloat(token("motion-appear")), easing });
         // From the height it has at this moment, also in the middle of a change.
         const from = height, to = card.offsetHeight;
-        if (from === to || matchMedia("(min-width: 960px) and (max-width: 1279.98px)").matches) return;
+        if (from === to || !beside.matches && !sheet.matches) return;
         card.classList.add("fm-alerts-card--sizing");
         const animation = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: parseFloat(token("motion-glide")), easing });
         glide = animation;
@@ -135,7 +138,7 @@ export function attach(root, page) {
         detach() {
             stop.abort();
             seen.disconnect();
-            for (const element of outside()) element.inert = false;
+            for (const bar of outside()) bar.inert = false;
             history.scrollRestoration = "auto";
         }
     };

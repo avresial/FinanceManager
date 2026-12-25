@@ -1,10 +1,8 @@
-/* The hard rule of this page: opening, changing or closing an alert never moves anything in the list. The list and the card are
-   one block in the middle, and the place of the card is always kept free. Under 1280 px there is no room for both: the list
-   alone is in the middle and the card covers the page. */
+/* The hard rule of this page: opening, changing or closing an alert never moves anything in the list. The shared position
+   (app.css) keeps the place of the card free, and centres the list alone under 1280 px, where the card covers the page. */
 .fm-alerts {
-    --list-width: 672px;
-    --card-width: 352px;
-    --appbar: calc(var(--mud-appbar-height, 64px) * .75 + var(--fm-safe-top));
+    --fm-content-width: 672px;
+    --fm-card-width: 352px;
     --strong: #333;
     --dim: #666;
     --accent: #855300;
@@ -17,12 +15,9 @@
     --message: #333;
     --message-text: #fff;
     --message-action: #ffbf35;
-    display: grid;
-    grid-template-columns: minmax(0, var(--list-width)) var(--card-width);
-    column-gap: 16px;
-    justify-content: center;
     align-items: start;
-    padding: 24px 16px 84px;
+    width: calc(100% - 32px);
+    padding-block: 24px 84px;
     color: var(--strong);
     font-size: 14px;
     font-variant-numeric: tabular-nums;
@@ -49,8 +44,8 @@
 
 @media (min-width: 1360px) {
     .fm-alerts {
-        --list-width: 704px;
-        --card-width: 384px;
+        --fm-content-width: 704px;
+        --fm-card-width: 384px;
     }
 }
 
@@ -100,10 +95,10 @@
 
 .fm-alerts-card {
     position: sticky;
-    top: calc(var(--appbar) + 24px);
+    top: calc(var(--fm-appbar-space) + 24px);
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - var(--appbar) - 48px);
+    max-height: calc(100dvh - var(--fm-appbar-space) - 48px);
     border-radius: 16px;
     background: var(--raised);
     box-shadow: 0 0 0 1px var(--line), 0 6px 28px rgba(0, 0, 0, .25);
@@ -171,7 +166,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 12px 20px 14px;
+    padding: 16px 20px 14px;
 }
 
 .fm-alerts ::deep .fm-alert-button {
@@ -228,7 +223,7 @@
     bottom: calc(20px + var(--fm-bottom-bar-space));
     display: flex;
     justify-content: center;
-    width: var(--list-width);
+    width: var(--fm-content-width);
     pointer-events: none;
 }
 
@@ -249,15 +244,6 @@
 }
 
 @media (max-width: 1279.98px) {
-    .fm-alerts {
-        grid-template-columns: minmax(0, var(--list-width));
-    }
-
-    .fm-alerts-side {
-        grid-area: auto;
-        height: 0;
-    }
-
     .fm-alerts-card {
         position: fixed;
         z-index: calc(var(--mud-zindex-appbar) + 1);
@@ -286,7 +272,7 @@
 /* On a phone the card is a sheet from the bottom. */
 @media (max-width: 959.98px) {
     .fm-alerts {
-        padding: 12px 16px 32px;
+        padding-block: 12px 32px;
     }
 
     .fm-alerts-card {
@@ -317,13 +303,6 @@
     .fm-alerts:has(.fm-alerts-card--open) .fm-alerts-status > div {
         top: calc(var(--fm-safe-top) + 8px);
         bottom: auto;
-    }
-}
-
-/* MudBlazor's dense app bar is lower on phones. */
-@media (max-width: 599.98px) {
-    .fm-alerts {
-        --appbar: calc(var(--mud-appbar-height, 64px) * .75 * 7 / 8 + var(--fm-safe-top));
     }
 }
 

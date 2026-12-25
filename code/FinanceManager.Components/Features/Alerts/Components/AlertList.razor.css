@@ -42,7 +42,7 @@
     font-weight: 500;
     text-align: left;
     /* Reached with the arrow keys, a row stops below the top bar and above a message. */
-    scroll-margin: calc(var(--appbar) + 60px) 0 calc(80px + var(--fm-bottom-bar-space));
+    scroll-margin: calc(var(--fm-appbar-space) + 60px) 0 calc(80px + var(--fm-bottom-bar-space));
 }
 
 .fm-alert-open::after {
