@@ -5,6 +5,7 @@ using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
+using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -28,6 +29,16 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     private readonly Mock<IDialogService> _dialogs = new();
     private bool _catalogFails;
     private TaskCompletionSource<HttpResponseMessage>? _pendingAsset;
+
+    [Fact]
+    public void TitleIsInTheAppBar()
+    {
+        Open("Inkfen Water");
+
+        var appBar = _context.Render<SectionOutlet>(parameters => parameters.Add(x => x.SectionName, "page-title"));
+
+        Assert.Equal("Assets", appBar.Find("h1").TextContent);
+    }
 
     [Fact]
     public async Task EscapeClosesAnUntouchedCardWithoutAsking()

@@ -6,14 +6,15 @@ const beside = matchMedia("(min-width: 1280px)");
 export function attach(root) {
     const stop = new AbortController();
     const signal = stop.signal;
-    const outside = [root.querySelector(".asset-register"), ...document.querySelectorAll(".mud-appbar, .mud-drawer")];
+    const list = root.querySelector(".asset-register");
     const search = () => root.querySelector(".asset-toolbar input");
     let isOpen = false;
     let opener = null;
     let used = null;
     let isSubmitted = false;
 
-    const cover = () => { for (const element of outside) element.inert = isOpen && !beside.matches; };
+    // The app bar and the menus are hidden in app.css.
+    const cover = () => { list.inert = isOpen && !beside.matches; };
     beside.addEventListener("change", cover, { signal });
 
     const focusInvalid = () => {
@@ -41,7 +42,8 @@ export function attach(root) {
     keep.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "aria-invalid"] });
 
     document.addEventListener("keydown", event => {
-        if (document.querySelector(".mud-dialog") || event.ctrlKey || event.metaKey || event.altKey) return;
+        // An open dialog or account menu comes first.
+        if (document.querySelector(".mud-dialog, .fm-menu-drawer [aria-expanded=true]") || event.ctrlKey || event.metaKey || event.altKey) return;
         if (event.key === "/" && !event.target.closest("input, select, textarea")) {
             event.preventDefault();
             search().focus();
@@ -71,7 +73,6 @@ export function attach(root) {
         detach() {
             stop.abort();
             keep.disconnect();
-            for (const element of outside) element.inert = false;
         }
     };
 }

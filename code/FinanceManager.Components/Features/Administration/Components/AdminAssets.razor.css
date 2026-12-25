@@ -71,12 +71,12 @@ button.asset-row:hover { background: var(--asset-fill); }
 
 .asset-panel {
     position: fixed;
-    top: calc(var(--mud-appbar-height, 64px) + var(--fm-safe-top) + 12px);
+    top: calc(var(--fm-appbar-space) + 12px);
     z-index: 4;
     display: flex;
     flex-direction: column;
     width: 440px;
-    max-height: calc(100dvh - var(--mud-appbar-height, 64px) - var(--fm-safe-top) - 24px);
+    max-height: calc(100dvh - var(--fm-appbar-space) - 24px);
     border-radius: 16px;
     background: var(--asset-panel);
     box-shadow: 0 0 0 1px var(--asset-line), 0 6px 28px #0005;
