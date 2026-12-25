@@ -28,6 +28,15 @@ public interface IMarketDataSymbolRepository
     /// </summary>
     Task<bool> RecordFetchResult(long id, DateTimeOffset? lastSuccessfulPriceFetchAt, string? lastError, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Save a validated replacement source and disable the source it replaces in one atomic write. The replaced
+    /// row is never deleted, so its quote history stays linked. A replacement with the replaced id only updates it.
+    /// Throws <see cref="KeyNotFoundException"/> when the replaced symbol is not on the replacement's listing.
+    /// </summary>
+    /// <exception cref="Exceptions.AssetChangeRefusedException">The replacement collided with another change.</exception>
+    Task<MarketDataSymbol> SaveReplacement(MarketDataSymbol replacement, long replacedSymbolId, CancellationToken cancellationToken = default);
+
     /// <summary>Delete the symbol with the given id. Returns <c>false</c> when no such symbol exists.</summary>
+    /// <exception cref="Exceptions.AssetChangeRefusedException">The delete collided with another change.</exception>
     Task<bool> Delete(long id, CancellationToken cancellationToken = default);
 }

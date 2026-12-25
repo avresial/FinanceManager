@@ -50,6 +50,8 @@ public class UserMenuTests
 
         popovers.WaitForAssertion(() => Assert.Equal(["Back to app", "Settings", "Log out"],
             popovers.FindAll("[role='menuitem']").Select(item => item.TextContent.Trim())));
+        // app.css hides it with the menu it belongs to.
+        Assert.Single(popovers.FindAll(".fm-user-popover [data-testid='nav-finance-manager']"));
         Assert.Equal("/", popovers.Find("[data-testid='nav-finance-manager']").GetAttribute("href"));
     }
 
