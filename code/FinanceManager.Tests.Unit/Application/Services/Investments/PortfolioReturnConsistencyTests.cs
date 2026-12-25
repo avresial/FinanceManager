@@ -2,6 +2,7 @@ using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.Portfolio.Performance;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
@@ -68,14 +69,12 @@ public class PortfolioReturnConsistencyTests
         Assert.Equal(-200m, attribution.MarketEffect);
         Assert.Equal(0m, attribution.FeeEffect);
         Assert.Equal(0m, attribution.FxEffect);
-        Assert.Equal(0m, attribution.ReconciliationDifference);
         Assert.Equal(
             attribution.TotalChange,
             attribution.ExternalCashMovement
             + attribution.MarketEffect
             + attribution.FeeEffect
-            + attribution.FxEffect
-            + attribution.ReconciliationDifference);
+            + attribution.FxEffect);
 
         fixture.TransactionRepository.Verify(repository => repository.GetValuationInputsByUser(
             _userId,
@@ -147,8 +146,7 @@ public class PortfolioReturnConsistencyTests
             attribution.ExternalCashMovement
             + attribution.MarketEffect
             + attribution.FeeEffect
-            + attribution.FxEffect
-            + attribution.ReconciliationDifference);
+            + attribution.FxEffect);
     }
 
     [Theory]
@@ -207,7 +205,6 @@ public class PortfolioReturnConsistencyTests
         Assert.Equal(100m, attribution.TotalChange);
         Assert.Equal(-50m, attribution.ExternalCashMovement);
         Assert.Equal(150m, attribution.MarketEffect);
-        Assert.Equal(0m, attribution.ReconciliationDifference);
     }
 
     // One unit of 100 accrues 0.1 a day for 100 days and is worth 110 when the range opens, then it is redeemed on day 2.
@@ -484,6 +481,11 @@ public class PortfolioReturnConsistencyTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((long _, Currency _, DateTime date, CancellationToken _) => priceSeries[date.Date]);
 
+        var listings = new Mock<IAssetListingRepository>();
+        listings.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<long> ids, CancellationToken _) =>
+                [.. ids.Select(id => new AssetListing { Id = id, AssetId = id, Asset = new Asset { Id = id, Name = $"Asset {id}" } })]);
+
         return new Fixture(
             new PortfolioTimeWeightedReturnService(
                 bonds ?? bondReader.Object,
@@ -501,6 +503,7 @@ public class PortfolioReturnConsistencyTests
                 bonds ?? bondReader.Object,
                 transactionRepository.Object,
                 priceProvider.Object,
+                listings.Object,
                 new BondDashboardContext(bondDetailsRepository.Object),
                 currencyExchange.Object),
             transactionRepository);

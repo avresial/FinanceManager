@@ -2,79 +2,32 @@ namespace FinanceManager.Domain.MoneyFlow.Entities;
 
 /// <summary>
 /// Portfolio value change decomposed into dated cash movement, known fees, currency translation,
-/// and a residual investment effect for the selected range.
+/// and a residual investment effect for the selected range. Every total is the sum of <see cref="Rows"/>,
+/// which hold each investment and bond held or traded in the range, sold ones included.
 /// </summary>
 public sealed record PortfolioReturnAttributionResult(
     PortfolioReturnAttributionStatus Status,
-    decimal? TotalChange,
-    decimal? ExternalCashMovement,
-    decimal? MarketEffect,
-    decimal? DividendIncome,
-    decimal? FeeEffect,
-    decimal? FxEffect,
-    decimal? ReconciliationDifference,
     DateTime StartDate,
     DateTime EndDate,
-    List<UnsupportedAttributionComponent> UnsupportedComponents)
+    List<PortfolioReturnAttributionRow> Rows)
 {
-    public bool IsAvailable => Status == PortfolioReturnAttributionStatus.Available
-        && TotalChange.HasValue
-        && ExternalCashMovement.HasValue
-        && MarketEffect.HasValue
-        && FeeEffect.HasValue
-        && FxEffect.HasValue
-        && ReconciliationDifference.HasValue;
+    public bool IsAvailable => Status == PortfolioReturnAttributionStatus.Available;
+
+    public decimal? TotalChange => Total(row => row.ExternalCashMovement + row.MarketEffect + row.FeeEffect + row.FxEffect);
+    public decimal? ExternalCashMovement => Total(row => row.ExternalCashMovement);
+    public decimal? MarketEffect => Total(row => row.MarketEffect);
+    public decimal? FeeEffect => Total(row => row.FeeEffect);
+    public decimal? FxEffect => Total(row => row.FxEffect);
 
     public static PortfolioReturnAttributionResult InsufficientData(DateTime startDate, DateTime endDate) =>
-        Create(PortfolioReturnAttributionStatus.InsufficientData, null, null, null, null, null, null, null, startDate, endDate);
+        new(PortfolioReturnAttributionStatus.InsufficientData, startDate, endDate, []);
 
     public static PortfolioReturnAttributionResult Unavailable(DateTime startDate, DateTime endDate) =>
-        Create(PortfolioReturnAttributionStatus.Unavailable, null, null, null, null, null, null, null, startDate, endDate);
+        new(PortfolioReturnAttributionStatus.Unavailable, startDate, endDate, []);
 
     public static PortfolioReturnAttributionResult Available(
-        decimal totalChange,
-        decimal externalCashMovement,
-        decimal marketEffect,
-        decimal feeEffect,
-        decimal fxEffect,
-        DateTime startDate,
-        DateTime endDate) =>
-        Create(
-            PortfolioReturnAttributionStatus.Available,
-            totalChange,
-            externalCashMovement,
-            marketEffect,
-            null,
-            feeEffect,
-            fxEffect,
-            totalChange - (externalCashMovement + marketEffect + feeEffect + fxEffect),
-            startDate,
-            endDate);
+        List<PortfolioReturnAttributionRow> rows, DateTime startDate, DateTime endDate) =>
+        new(PortfolioReturnAttributionStatus.Available, startDate, endDate, rows);
 
-    private static PortfolioReturnAttributionResult Create(
-        PortfolioReturnAttributionStatus status,
-        decimal? totalChange,
-        decimal? externalCashMovement,
-        decimal? marketEffect,
-        decimal? dividendIncome,
-        decimal? feeEffect,
-        decimal? fxEffect,
-        decimal? reconciliationDifference,
-        DateTime startDate,
-        DateTime endDate) =>
-        new(
-            status,
-            totalChange,
-            externalCashMovement,
-            marketEffect,
-            dividendIncome,
-            feeEffect,
-            fxEffect,
-            reconciliationDifference,
-            startDate,
-            endDate,
-            [
-                new("Dividends / income", "Dividend transactions are not persisted yet."),
-                new("ETF expense-ratio fees", "Expense ratios are available for projections only; realized charges are not recorded."),
-            ]);
+    private decimal? Total(Func<PortfolioReturnAttributionRow, decimal> selector) => IsAvailable ? Rows.Sum(selector) : null;
 }

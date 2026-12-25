@@ -33,8 +33,7 @@ public class RangeRefreshFailureTests
     [Theory]
     [InlineData(typeof(AssetsDistributionOverviewCard), "[data-testid=distribution-legend]")]
     [InlineData(typeof(AssetsTimeSeriesCardContainer), ".fm-tsvc-value")]
-    [InlineData(typeof(PortfolioReturnCardContainer), ".portfolio-return-value--money")]
-    [InlineData(typeof(PortfolioReturnAttributionCardContainer), "[data-testid=return-attribution-total]")]
+    [InlineData(typeof(InvestmentEarningsCardContainer), "[data-testid=investment-earnings-total]")]
     [InlineData(typeof(LiabilitiesDistributionOverviewCard), "[data-testid=distribution-legend]")]
     [InlineData(typeof(LiabilitiesTimeSeriesCard), ".fm-tsvc-value")]
     public async Task FailedNewRange_KeepsDisplayedDataAndRetryReplacesIt(Type card, string valueSelector)
@@ -47,14 +46,10 @@ public class RangeRefreshFailureTests
             .Add(x => x.Refreshing, refreshing.Add));
         WaitForInitialLoad(cut, refreshing, valueSelector);
         var previousValue = cut.Find(valueSelector).TextContent;
-        var rangeSelector = card == typeof(PortfolioReturnCardContainer) ? ".fm-card-header-subtitle"
-            : card == typeof(PortfolioReturnAttributionCardContainer) ? ".fm-card-header-subtitle" : null;
-        var previousRange = rangeSelector is null ? null : cut.Find(rangeSelector).TextContent;
         handler.Phase = 1;
         cut.Render(p => p.Add(x => x.Start, _start.AddDays(7)).Add(x => x.End, _end.AddDays(7)));
         Assert.True(refreshing.IsRefreshing);
         Assert.Equal(previousValue, cut.Find(valueSelector).TextContent);
-        if (rangeSelector is not null) Assert.Equal(previousRange, cut.Find(rangeSelector).TextContent);
         handler.FailRange();
         cut.WaitForAssertion(() =>
         {
@@ -69,15 +64,13 @@ public class RangeRefreshFailureTests
             Assert.False(refreshing.IsRefreshing, "Card did not report that its refresh finished.");
             Assert.NotEqual(previousValue, cut.Find(valueSelector).TextContent);
             Assert.Empty(cut.FindAll(".mud-alert"));
-            if (rangeSelector is not null) Assert.NotEqual(previousRange, cut.Find(rangeSelector).TextContent);
         }, _waitTimeout);
     }
 
     [Theory]
     [InlineData(typeof(AssetsDistributionOverviewCard), "[data-testid=distribution-legend]")]
     [InlineData(typeof(AssetsTimeSeriesCardContainer), ".fm-tsvc-value")]
-    [InlineData(typeof(PortfolioReturnCardContainer), ".portfolio-return-value--money")]
-    [InlineData(typeof(PortfolioReturnAttributionCardContainer), "[data-testid=return-attribution-total]")]
+    [InlineData(typeof(InvestmentEarningsCardContainer), "[data-testid=investment-earnings-total]")]
     [InlineData(typeof(LiabilitiesDistributionOverviewCard), "[data-testid=distribution-legend]")]
     [InlineData(typeof(LiabilitiesTimeSeriesCard), ".fm-tsvc-value")]
     public async Task ChangedOwner_DoesNotRetainPreviousUsersData(Type card, string valueSelector)
@@ -129,7 +122,8 @@ public class RangeRefreshFailureTests
         var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         context.Services.AddSingleton(new LiabilitiesHttpClient(http));
         context.Services.AddSingleton(new UnconvertedCurrenciesHttpClient(http));
-        context.Services.AddSingleton(new AssetsPageCardsRequestCoordinator(new AssetsHttpClient(http), NullLogger<AssetsPageCardsRequestCoordinator>.Instance));
+        context.Services.AddSingleton(new AssetsHttpClient(http));
+        context.Services.AddSingleton<AssetsPageCardsRequestCoordinator>();
         return context;
     }
 
@@ -172,12 +166,10 @@ public class RangeRefreshFailureTests
             }
             var value = Phase == 0 ? 100m : 200m;
             var path = request.RequestUri!.AbsolutePath;
-            object data = path.Contains("GetMoneyWeightedReturn", StringComparison.Ordinal)
-                ? new MoneyWeightedReturnResult(value / 500m, MoneyWeightedReturnStatus.Available, _start, _end)
-                : path.Contains("GetTimeWeightedReturn", StringComparison.Ordinal)
+            object data = path.Contains("GetTimeWeightedReturn", StringComparison.Ordinal)
                 ? new TimeWeightedReturnResult(value / 500m, TimeWeightedReturnStatus.Available, _start, _end)
                 : path.Contains("GetReturnAttribution", StringComparison.Ordinal)
-                ? PortfolioReturnAttributionResult.Available(value, 0m, value, 0m, 0m, _start, _end)
+                ? PortfolioReturnAttributionResult.Available([new(1, false, "Fund", 0m, value, 0m, 0m)], _start, _end)
                 : path.Contains("TimeSeries", StringComparison.Ordinal)
                 ? new List<TimeSeriesModel> { new(_start, value) }
                 : new List<NameValueResult> { new("Account", value) };

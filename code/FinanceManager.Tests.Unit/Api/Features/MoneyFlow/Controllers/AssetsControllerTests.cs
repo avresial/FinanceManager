@@ -143,11 +143,7 @@ public class AssetsControllerTests
         var start = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var end = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var expected = PortfolioReturnAttributionResult.Available(
-            125m,
-            100m,
-            30m,
-            -5m,
-            0m,
+            [new(1, false, "Fund", 100m, 30m, -5m, 0m)],
             start,
             end);
 

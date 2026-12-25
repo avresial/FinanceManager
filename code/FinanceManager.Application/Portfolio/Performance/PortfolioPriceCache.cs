@@ -34,18 +34,28 @@ internal sealed class PortfolioPriceCache(IInvestmentPriceProvider investmentPri
         DateTime date,
         CancellationToken cancellationToken)
     {
-        decimal total = 0m;
+        var (values, complete) = await GetHoldingValuesAsync(holdings, date, cancellationToken);
+        return (values.Values.Sum(), complete);
+    }
+
+    /// <summary>Value of each holding on <paramref name="date"/>; empty and incomplete when any held listing has no positive price.</summary>
+    public async Task<(IReadOnlyDictionary<long, decimal> Values, bool Complete)> GetHoldingValuesAsync(
+        IReadOnlyDictionary<long, decimal> holdings,
+        DateTime date,
+        CancellationToken cancellationToken)
+    {
+        Dictionary<long, decimal> values = [];
         foreach (var (listingId, quantity) in holdings)
         {
             if (quantity == 0m) continue;
 
             var price = await GetAsync(listingId, date, cancellationToken);
             if (price <= 0m)
-                return (0m, false);
+                return (new Dictionary<long, decimal>(), false);
 
-            total += quantity * price;
+            values[listingId] = quantity * price;
         }
 
-        return (total, true);
+        return (values, true);
     }
 }

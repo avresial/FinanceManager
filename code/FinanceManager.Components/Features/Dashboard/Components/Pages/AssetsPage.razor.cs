@@ -14,15 +14,14 @@ public partial class AssetsPage : ComponentBase
         new("investments-value", "Investments value", new(6, 8), DashboardCardWidths.HalfToFull, DashboardCardPreview.Lines),
         new("holdings", "Holdings", new(6, 6), DashboardCardWidths.HalfOrTwoThirds, DashboardCardPreview.List),
         new("dividends", "Dividend income", new(6, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List),
-        new("portfolio-return", "Portfolio return", new(6, 12), DashboardCardWidths.HalfToFull, DashboardCardPreview.Figures),
-        new("return-attribution", "Return attribution", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Bars),
+        new("investment-earnings", "What you earned", new(6, 12), DashboardCardWidths.ThirdToFull, DashboardCardPreview.Bars),
         new("investment-paycheck", "Investment paycheck", new(4, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Figures),
         new("investment-rate", "Investment rate", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Bars),
         new("diversification", "Asset diversification", new(6, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Gauge),
         new("fee-drag", "ETF fee drag", new(6, 6), DashboardCardWidths.OnlyHalf, DashboardCardPreview.Bars),
     ];
     // Cards that reload when the selected range changes and report it through RefreshingChanged.
-    private static readonly string[] _rangeDependentCards = ["assets-history", "assets-distribution", "portfolio-return", "return-attribution", "investments-value", "holdings"];
+    private static readonly string[] _rangeDependentCards = ["assets-history", "assets-distribution", "investment-earnings", "investments-value", "holdings"];
     // Cards whose reload for the selected range is in flight; their frames show the refresh indicator.
     private readonly HashSet<string> _refreshingCards = [];
     // Cards that still owe a reload for a range the user picked. Only those reloads show the indicator:
@@ -73,8 +72,7 @@ public partial class AssetsPage : ComponentBase
     private Task SetDistributionRefreshing(bool refreshing) => SetCardRefreshing("assets-distribution", refreshing);
     private Task SetInvestmentsValueRefreshing(bool refreshing) => SetCardRefreshing("investments-value", refreshing);
     private Task SetHoldingsRefreshing(bool refreshing) => SetCardRefreshing("holdings", refreshing);
-    private Task SetPortfolioReturnRefreshing(bool refreshing) => SetCardRefreshing("portfolio-return", refreshing);
-    private Task SetReturnAttributionRefreshing(bool refreshing) => SetCardRefreshing("return-attribution", refreshing);
+    private Task SetInvestmentEarningsRefreshing(bool refreshing) => SetCardRefreshing("investment-earnings", refreshing);
 
     private Task SetCardRefreshing(string cardId, bool refreshing)
     {
