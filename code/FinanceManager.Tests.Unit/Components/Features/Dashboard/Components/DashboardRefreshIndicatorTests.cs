@@ -353,8 +353,9 @@ public class DashboardRefreshIndicatorTests
             });
         var cut = await RenderLoaded(context, handler);
 
-        Assert.Equal(["net-cash-flow", "savings-rate", "net-worth"],
-            cut.FindAll("[data-card]").Take(3).Select(card => card.GetAttribute("data-card")));
+        // Cards missing from a saved order go beside their default neighbours, so only the saved ones are compared.
+        string[] saved = ["net-cash-flow", "savings-rate", "net-worth"];
+        Assert.Equal(saved, cut.FindAll("[data-card]").Select(card => card.GetAttribute("data-card")).Where(id => saved.Contains(id)));
         Assert.Single(cut.FindComponents<Stub<SavingsRateCard>>());
         Assert.Equal("What you keep", DashboardCards.All.Single(card => card.Id == "savings-rate").Title);
     }

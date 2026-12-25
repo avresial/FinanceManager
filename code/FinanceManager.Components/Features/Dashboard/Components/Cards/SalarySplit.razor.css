@@ -43,6 +43,7 @@
 .split-figures {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: end;
     gap: 8px;
     margin: 0;
 }

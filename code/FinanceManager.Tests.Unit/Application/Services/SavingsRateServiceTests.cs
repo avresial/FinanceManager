@@ -82,14 +82,21 @@ public class SavingsRateServiceTests
         Assert.Equal(100m, result.Spending);
     }
 
-    [Fact]
-    public async Task GetSavingsRate_RelevantEntryWithoutExchangeRateThrows()
+    [Theory]
+    [InlineData(1000, "Salary", null)]
+    [InlineData(-1000, "Investments", FinancialLabelClassificationCatalog.InvestmentValue)]
+    public async Task GetSavingsRate_RelevantEntryWithoutExchangeRateThrows(int amount, string labelName, string? classification)
     {
         var start = new DateTime(2026, 1, 1);
         var end = start.AddMonths(1);
-        var salary = new FinancialLabel { Id = 1, Name = "Salary" };
-        _labels.Setup(x => x.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { salary }.ToAsyncEnumerable());
-        _ledger.Add(DefaultCurrency.USD.Id, start, 1000m, [salary.Id]);
+        var label = new FinancialLabel
+        {
+            Id = 1,
+            Name = labelName,
+            Classifications = classification is null ? [] : [new() { Kind = FinancialLabelClassificationCatalog.SpendingNecessityKind, Value = classification }]
+        };
+        _labels.Setup(x => x.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { label }.ToAsyncEnumerable());
+        _ledger.Add(DefaultCurrency.USD.Id, start, amount, [label.Id]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.GetSavingsRate(1, DefaultCurrency.PLN, start, end).ToListAsync(TestContext.Current.CancellationToken));
     }

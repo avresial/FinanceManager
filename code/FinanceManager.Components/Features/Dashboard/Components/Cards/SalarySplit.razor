@@ -7,7 +7,7 @@
 <div class="split-head">
     @if (Rate.GetPercentage() is decimal kept)
     {
-        <div class="split-rate @(kept < 0 ? "negative" : null)">@Percent(kept) <small>kept</small></div>
+        <div class="split-rate @(Math.Round(kept, 3, MidpointRounding.AwayFromZero) < 0 ? "negative" : null)">@Percent(kept) <small>kept</small></div>
     }
     else
     {
