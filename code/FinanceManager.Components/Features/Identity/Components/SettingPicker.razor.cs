@@ -1,7 +1,7 @@
 using FinanceManager.Components.Features.Identity.Models;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
-using MudBlazor;
+using Microsoft.JSInterop;
 
 namespace FinanceManager.Components.Features.Identity.Components;
 
@@ -14,6 +14,7 @@ public partial class SettingPicker : IDisposable
     private int _active = -1;
     private string _text = string.Empty;
     private CancellationTokenSource? _search;
+    private bool _isDisposed;
 
     [Parameter, EditorRequired] public required string Label { get; set; }
     [Parameter, EditorRequired] public required string Placeholder { get; set; }
@@ -24,7 +25,7 @@ public partial class SettingPicker : IDisposable
     /// <summary>The user leaves without a choice; true when the focus has to go back to where it came from.</summary>
     [Parameter] public EventCallback<bool> OnClose { get; set; }
 
-    [Inject] public required IScrollManager ScrollManager { get; set; }
+    [Inject] public required IJSRuntime JS { get; set; }
 
     private bool HasOptions => _options is { Count: > 0 };
 
@@ -32,7 +33,18 @@ public partial class SettingPicker : IDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender) await _input.FocusAsync(preventScroll: true);
+        if (!firstRender) return;
+        await _input.FocusAsync(preventScroll: true);
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/FinanceManager.Components/Features/Identity/Components/SettingPicker.razor.js");
+            if (module is not null && !_isDisposed) await module.InvokeVoidAsync("attach", _input);
+        }
+        catch (JSException)
+        {
+            // Without the script the list still works; only the default action of some keys is not held back.
+        }
     }
 
     public async Task SearchAgainAsync()
@@ -67,10 +79,10 @@ public partial class SettingPicker : IDisposable
         switch (args.Key)
         {
             case "ArrowDown" when HasOptions:
-                await ActivateAsync(Math.Min(_active + 1, _options!.Count - 1));
+                _active = Math.Min(_active + 1, _options!.Count - 1);
                 break;
             case "ArrowUp" when HasOptions:
-                await ActivateAsync(Math.Max(_active - 1, 0));
+                _active = Math.Max(_active - 1, 0);
                 break;
             case "Enter" or "NumpadEnter" when _active >= 0:
                 await _options![_active].Choose();
@@ -82,12 +94,6 @@ public partial class SettingPicker : IDisposable
         }
     }
 
-    private async Task ActivateAsync(int index)
-    {
-        _active = index;
-        await ScrollManager.ScrollToListItemAsync(OptionId(index));
-    }
-
     private string OptionId(int index) => $"{_listId}-{index}";
 
     private void CancelSearch()
@@ -97,5 +103,9 @@ public partial class SettingPicker : IDisposable
         _search = null;
     }
 
-    public void Dispose() => CancelSearch();
+    public void Dispose()
+    {
+        _isDisposed = true;
+        CancelSearch();
+    }
 }

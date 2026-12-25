@@ -92,7 +92,7 @@
                     {
                         <div class="setting-value">
                             <span class="dots" aria-hidden="true">••••••••</span>
-                            <button @ref="_passwordButton" type="button" class="setting-action muted" aria-label="Change password"
+                            <button @ref="_passwordButton" type="button" class="setting-action muted" aria-label="Change password" disabled="@_savingPreference"
                                     @onclick="() => OpenEditor(Editor.Password)">Change</button>
                         </div>
                     }
@@ -137,7 +137,7 @@
                     }
                     else
                     {
-                        <button @ref="_giftButton" type="button" class="setting-action muted" aria-label="Enter a gift code"
+                        <button @ref="_giftButton" type="button" class="setting-action muted" aria-label="Enter a gift code" disabled="@_savingPreference"
                                 @onclick="() => OpenEditor(Editor.GiftCode)">Enter</button>
                     }
                 </div>
@@ -152,7 +152,7 @@
                     <div class="setting-value ai-address">
                         @if (_mcpAddress is not null)
                         {
-                            <span>@_mcpAddress</span>
+                            <span>@_mcpAddress[..McpPathStart]<wbr />@_mcpAddress[McpPathStart..]</span>
                             <button type="button" class="setting-icon" aria-label="Copy address for AI apps" title="Copy address" @onclick="CopyAddressAsync">
                                 <MudIcon Icon="@Icons.Material.Outlined.ContentCopy" Size="Size.Small" />
                             </button>

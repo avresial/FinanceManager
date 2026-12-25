@@ -2,12 +2,13 @@
     <TitleContent>Delete account?</TitleContent>
     <DialogContent>
         <p>Permanently delete this account and all associated financial data. This cannot be undone.</p>
+        <p id="delete-phrase">Type “@_phrase” to confirm.</p>
         <MudTextField @bind-Value="_typed" Immediate="true" Variant="Variant.Outlined"
-                      Label="@($"Type '{_phrase}' to confirm")" Disabled="@_isDeleting" />
+                      aria-label="Confirmation" aria-describedby="delete-phrase" Disabled="@_isDeleting" />
     </DialogContent>
     <DialogActions>
-        <MudButton Disabled="@_isDeleting" OnClick="() => Dialog?.Cancel()">Cancel</MudButton>
-        <MudButton Color="Color.Error" Disabled="@(_isDeleting || _typed != _phrase)"
+        <MudButton Style="min-height: 44px" Disabled="@_isDeleting" OnClick="() => Dialog?.Cancel()">Cancel</MudButton>
+        <MudButton Style="min-height: 44px" Color="Color.Error" Disabled="@(_isDeleting || _typed != _phrase)"
                    OnClick="DeleteAsync">@(_isDeleting ? "Deleting…" : "Delete account")</MudButton>
     </DialogActions>
 </MudDialog>

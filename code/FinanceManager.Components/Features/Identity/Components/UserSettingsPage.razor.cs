@@ -89,13 +89,15 @@ public partial class UserSettingsPage : IDisposable
     private async Task LoadAsync()
     {
         _isLoadingPage = true;
+        StateHasChanged();
         try
         {
             _loggedUser = await LoginService.GetLoggedUser();
             _userData = _loggedUser is null ? null : await UserService.GetUser(_loggedUser.UserId);
+            if (IsInactive) return;
             if (_userData is null)
             {
-                if (!_isDisposed) Messages.ShowError("Settings could not be loaded.", () => InvokeAsync(ReloadAsync));
+                Messages.ShowError("Settings could not be loaded.", () => InvokeAsync(ReloadAsync));
                 return;
             }
 
@@ -111,7 +113,7 @@ public partial class UserSettingsPage : IDisposable
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not load user settings");
-            if (!_isDisposed) Messages.ShowError("Settings could not be loaded.", () => InvokeAsync(ReloadAsync));
+            if (!IsInactive) Messages.ShowError("Settings could not be loaded.", () => InvokeAsync(ReloadAsync));
         }
         finally
         {
@@ -155,9 +157,11 @@ public partial class UserSettingsPage : IDisposable
     private async Task LoadBenchmarkAsync()
     {
         _benchmarkId = _userData!.PreferredBenchmarkListingId;
-        _benchmark = _benchmarkId is long listingId
+        var benchmark = _benchmarkId is long listingId
             ? await InstrumentSearchHttpClient.GetListingAsync(listingId, throwOnFailure: true)
             : null;
+        if (IsInactive) return;
+        _benchmark = benchmark;
         _benchmarkLoaded = true;
         UserSettingsService.SetBenchmark(_benchmark);
     }
@@ -202,6 +206,7 @@ public partial class UserSettingsPage : IDisposable
     {
         var refreshedUser = await UserService.GetUser(_loggedUser!.UserId)
             ?? throw new InvalidOperationException("No user was returned.");
+        if (IsInactive) return;
         _userData = refreshedUser;
         UserService.NotifyUserChanged(refreshedUser);
         await LoadCapacityAsync();
@@ -213,13 +218,16 @@ public partial class UserSettingsPage : IDisposable
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", _mcpAddress);
-            Messages.Show("Address copied.");
+            if (!IsInactive) Messages.Show("Address copied.");
         }
         catch (JSException)
         {
-            if (!_isDisposed) Messages.ShowError("Could not copy the address.", CopyAddressAsync);
+            if (!IsInactive) Messages.ShowError("Could not copy the address.", CopyAddressAsync);
         }
     }
+
+    // The address without its path, where a narrow line may break.
+    private int McpPathStart => _mcpAddress!.LastIndexOf('/');
 
     private string? FeedbackClass => _fieldError is null ? null : "refused";
 
@@ -301,6 +309,7 @@ public partial class UserSettingsPage : IDisposable
         CloseEditorError();
         ClearFieldError();
         _isSavingPassword = true;
+        StateHasChanged();
         try
         {
             var changed = await UserService.UpdatePassword(_loggedUser.UserId, _newPassword!, _currentPassword);
@@ -329,7 +338,7 @@ public partial class UserSettingsPage : IDisposable
 
     private void ShowEditorError(string text, Func<Task>? retry = null, bool refocus = true)
     {
-        if (_isDisposed) return;
+        if (IsInactive) return;
         CloseEditorError();
         _focusField = refocus;
         _editorError = Messages.ShowError(text, retry is null ? null : () => InvokeAsync(retry));
@@ -368,13 +377,14 @@ public partial class UserSettingsPage : IDisposable
 
             _giftCode = string.Empty;
             await RefreshPlanAsync();
+            if (IsInactive) return;
             _isRedeemingGiftCode = false;
             CancelEditor();
             Messages.Show($"Gift code redeemed. Your lifetime {_userData.PricingLevel} plan is now active.");
         }
         catch (Exception ex)
         {
-            if (!_isDisposed)
+            if (!IsInactive)
                 Messages.ShowError("Could not confirm the updated plan. Check your plan before trying another code.",
                     () => InvokeAsync(ReloadAfterRedemptionAsync));
             // Code values are deliberately excluded from logs.
@@ -430,7 +440,10 @@ public partial class UserSettingsPage : IDisposable
     private Task ChooseAsync(Func<Task> save)
     {
         CancelEditor();
-        return save();
+        var saving = save();
+        // The picker calls this, so the page has to be told to close it: at once, not when the save is over.
+        StateHasChanged();
+        return saving;
     }
 
     private Task SaveCurrencyAsync(int id, bool undo = false)
@@ -472,6 +485,7 @@ public partial class UserSettingsPage : IDisposable
         if (_savingPreference || IsInactive) return;
         if (_preferenceMessage is not null) Messages.Close(_preferenceMessage);
         _savingPreference = true;
+        StateHasChanged();
         try
         {
             var saved = await save();

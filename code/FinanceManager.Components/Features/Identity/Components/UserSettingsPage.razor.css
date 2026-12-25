@@ -311,8 +311,9 @@
         flex: 1 1 100%;
     }
 
+    /* Stays for screen readers, which miss a text whose place appears together with it. */
     .setting-form small:empty {
-        display: none;
+        position: absolute;
     }
 
     /* The buttons come after the text below the fields. */

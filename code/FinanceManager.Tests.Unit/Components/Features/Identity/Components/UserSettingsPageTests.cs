@@ -70,8 +70,7 @@ public class UserSettingsPageTests
 
         Assert.Empty(dialogs.FindAll("input"));
         await page.Find(".delete-account").ClickAsync(new MouseEventArgs());
-        await dialogs.FindComponents<MudTextField<string>>().Single(x => x.Instance.Label?.Contains("delete my account") == true)
-            .Find("input").InputAsync(new() { Value = "delete my account" });
+        await dialogs.Find("input").InputAsync(new() { Value = "delete my account" });
         await dialogs.FindAll("button").Single(x => x.TextContent.Trim() == "Delete account").ClickAsync(new MouseEventArgs());
 
         page.WaitForAssertion(() => Assert.Equal("Invented reason.", messages.Current?.Text));
@@ -327,6 +326,90 @@ public class UserSettingsPageTests
         users.Verify(x => x.UpdatePreferredCurrency(It.IsAny<int>(), It.IsAny<int>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData("PLN")]
+    [InlineData("USD")]
+    public async Task Picker_ClosesAtOnceWhenAnOptionIsClicked(string choice)
+    {
+        var users = CreateUsers();
+        var pending = new TaskCompletionSource<bool>();
+        users.Setup(x => x.UpdatePreferredCurrency(7, DefaultCurrency.USD.Id)).Returns(pending.Task);
+        await using var context = new BunitContext();
+        var (page, _, messages, _) = RenderPage(context, users);
+        await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
+        var click = Option(page, choice).ClickAsync(new MouseEventArgs());
+
+        Assert.Empty(page.FindAll("[role=combobox]"));
+        Assert.Equal(choice == "USD", page.Find("[aria-label='Change password']").HasAttribute("disabled"));
+        pending.SetResult(true);
+        await click;
+        Assert.Equal(choice == "USD" ? "Amounts are now in USD." : null, messages.Current?.Text);
+    }
+
+    [Fact]
+    public async Task Password_FailureIsToldInTheStatusBarAndCanBeRetried()
+    {
+        var users = CreateUsers();
+        var retry = new TaskCompletionSource<bool>();
+        users.SetupSequence(x => x.UpdatePassword(7, "demo new password", "demo"))
+            .ThrowsAsync(new HttpRequestException()).Returns(retry.Task);
+        await using var context = new BunitContext();
+        var (page, _, messages, _) = RenderPage(context, users);
+        await page.Find("[aria-label='Change password']").ClickAsync(new MouseEventArgs());
+        await page.Find("input[aria-label='Current password']").InputAsync(new() { Value = "demo" });
+        await page.Find("input[aria-label='New password']").InputAsync(new() { Value = "demo new password" });
+        await page.Find("#password form").SubmitAsync();
+        Assert.Equal("false", page.Find("input[aria-label='Current password']").GetAttribute("aria-invalid"));
+        Assert.Equal("Try again", messages.Current?.ActionName);
+
+        var acting = page.InvokeAsync(() => messages.ActAsync(messages.Current!));
+        Assert.Equal("Saving…", page.Find("[data-testid=save-password]").TextContent);
+        retry.SetResult(true);
+        await acting;
+        Assert.Equal("Password changed.", messages.Current?.Text);
+        Assert.Empty(page.FindAll("#password form"));
+    }
+
+    [Fact]
+    public async Task GiftCode_IgnoresALatePlanAfterSignOut()
+    {
+        var users = CreateUsers();
+        var plan = new TaskCompletionSource<User?>();
+        await using var context = new BunitContext();
+        var (page, login, messages, _) = RenderPage(context, users, request =>
+        {
+            if (request.RequestUri?.AbsolutePath != "/api/gift-codes/redeem") return null;
+            users.Setup(x => x.GetUser(7)).Returns(plan.Task);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        await page.Find("[aria-label='Enter a gift code']").ClickAsync(new MouseEventArgs());
+        await page.Find("input[aria-label='Gift code']").InputAsync(new() { Value = "DEMO-CODE" });
+        var redeeming = page.Find(".gift-code").SubmitAsync();
+        login.Raise(x => x.LogginStateChanged += null, false);
+        plan.SetResult(new User { UserId = 7, Login = "demo@example.test", CreationDate = DateTime.UnixEpoch });
+        await redeeming;
+
+        Assert.Null(messages.Current);
+        users.Verify(x => x.NotifyUserChanged(It.IsAny<User>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Benchmark_IgnoresALateLoadAfterThePageIsLeft()
+    {
+        var late = new TaskCompletionSource<HttpResponseMessage>();
+        var users = CreateUsers(42);
+        await using var context = new BunitContext();
+        RenderPage(context, users, slow: request => request.RequestUri!.AbsolutePath.EndsWith("/42") ? late.Task : null);
+        var settings = context.Services.GetRequiredService<UserSettingsService>();
+        var chosenSince = new InstrumentSearchResultDto(43, "FLORA", "Demo Market", "PLN", "Flora Index");
+        settings.SetBenchmark(chosenSince);
+        await context.DisposeComponentsAsync();
+        late.SetResult(new(HttpStatusCode.OK) { Content = JsonContent.Create(new InstrumentSearchResultDto(42, "FERN", "Demo Market", "PLN", "Fern Index")) });
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal(chosenSince, await settings.GetBenchmarkAsync());
+    }
+
     [Fact]
     public async Task Benchmark_OffersTheDefaultFirstAndRetriesAFailedSearch()
     {
@@ -395,12 +478,13 @@ public class UserSettingsPageTests
     }
 
     private static (IRenderedComponent<UserSettingsPage> Page, Mock<ILoginService> Login, StatusMessages Messages, IRenderedComponent<MudDialogProvider> Dialogs) RenderPage(
-        BunitContext context, Mock<IUserService> users, Func<HttpRequestMessage, HttpResponseMessage?>? respond = null)
+        BunitContext context, Mock<IUserService> users, Func<HttpRequestMessage, HttpResponseMessage?>? respond = null,
+        Func<HttpRequestMessage, Task<HttpResponseMessage>?>? slow = null)
     {
         var login = new Mock<ILoginService>();
         login.Setup(x => x.GetLoggedUser()).ReturnsAsync(new UserSession { UserId = 7, UserName = "invented.admin@example.test", UserRole = UserRole.Admin, Password = string.Empty });
         users.Setup(x => x.GetRecordCapacity(7)).ReturnsAsync(new RecordCapacity { TotalCapacity = 10_000 });
-        var http = new HttpClient(new SettingsHandler(respond)) { BaseAddress = new("http://localhost/") };
+        var http = new HttpClient(new SettingsHandler(respond, slow)) { BaseAddress = new("http://localhost/") };
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
         var messages = context.AddStatusMessages();
@@ -416,11 +500,11 @@ public class UserSettingsPageTests
         return (context.Render<UserSettingsPage>(), login, messages, dialogs);
     }
 
-    private sealed class SettingsHandler(Func<HttpRequestMessage, HttpResponseMessage?>? respond) : HttpMessageHandler
+    private sealed class SettingsHandler(Func<HttpRequestMessage, HttpResponseMessage?>? respond, Func<HttpRequestMessage, Task<HttpResponseMessage>?>? slow) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            return Task.FromResult(respond?.Invoke(request) ?? new HttpResponseMessage(HttpStatusCode.OK)
+            return slow?.Invoke(request) ?? Task.FromResult(respond?.Invoke(request) ?? new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = request.RequestUri?.AbsolutePath == "/.well-known/mcp.json"
                     ? JsonContent.Create(new { mcp_endpoint = "https://finance.example.test/mcp" })
