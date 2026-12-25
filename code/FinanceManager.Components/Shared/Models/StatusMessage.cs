@@ -22,6 +22,6 @@ public sealed class StatusMessage(StatusMessageKind kind, string text, string? a
 
     internal Func<Task>? Action { get; } = action;
 
-    /// <summary>The record that was not deleted, when that is what this message tells.</summary>
-    internal object? FailedDeleteKey { get; init; }
+    /// <summary>What a problem is about, such as the record that was not deleted. It is no news any more once that worked.</summary>
+    internal object? About { get; init; }
 }

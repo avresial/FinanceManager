@@ -2,9 +2,11 @@ using Bunit;
 using FinanceManager.Components.Features.Administration.Components.Assets;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -63,7 +65,7 @@ public sealed class AssetInspectorTests
         card.WaitForAssertion(() =>
         {
             Assert.Equal(["POST /api/admin/assets/incomplete/listings/12/symbols?replaceSymbolId=14"], writes);
-            Assert.Contains("Recent price found. Price source saved.", card.Markup);
+            Assert.Contains("Recent price found. Price source saved.", context.Services.GetRequiredService<StatusMessages>().Current!.Text);
             Assert.Contains("INK.NEW", card.Markup);
             Assert.Contains("Source history", card.Markup);
         });
@@ -88,9 +90,9 @@ public sealed class AssetInspectorTests
 
         card.WaitForAssertion(() =>
         {
-            Assert.Contains("Couldn’t confirm the change", card.Markup);
+            Assert.Contains("Couldn’t confirm the change", context.Services.GetRequiredService<StatusMessages>().Current!.Text);
             Assert.Equal("Revised Inkfen", card.Find("label input[required]").GetAttribute("value"));
-            Assert.DoesNotContain("Asset details saved", card.Markup);
+            Assert.DoesNotContain("Asset details saved", context.Services.GetRequiredService<StatusMessages>().Current!.Text);
         });
     }
 
@@ -177,7 +179,7 @@ public sealed class AssetInspectorTests
         card.Find(".asset-symbol input:not([type=checkbox])").Input("ink.old");
         Button(card, "Check and save").Click();
 
-        card.WaitForAssertion(() => Assert.Contains("Recent price found. Price source saved.", card.Markup));
+        card.WaitForAssertion(() => Assert.Contains("Recent price found. Price source saved.", context.Services.GetRequiredService<StatusMessages>().Current!.Text));
         Assert.Equal("?replaceSymbolId=14", query);
     }
 
@@ -200,7 +202,7 @@ public sealed class AssetInspectorTests
         card.Find(".asset-symbol input:not([type=checkbox])").Input("INK.NEW");
         Button(card, "Check and save").Click();
 
-        card.WaitForAssertion(() => Assert.Contains("Recent price found. Price source saved.", card.Markup));
+        card.WaitForAssertion(() => Assert.Contains("Recent price found. Price source saved.", context.Services.GetRequiredService<StatusMessages>().Current!.Text));
     }
 
     [Fact]
@@ -237,7 +239,97 @@ public sealed class AssetInspectorTests
         card.Find("label input[required]").Input("Revised Inkfen");
         Button(card, "Save").Click();
 
-        card.WaitForAssertion(() => Assert.Contains(expected, card.Find("[role=alert]").TextContent));
+        card.WaitForAssertion(() => Assert.Contains(expected, context.Services.GetRequiredService<StatusMessages>().Current!.Text));
+    }
+
+    [Fact]
+    public async Task NothingCanBeEditedWhileALostSaveIsConfirmedAgain()
+    {
+        var after = Asset();
+        after.Name = "Revised Inkfen";
+        var readsFail = false;
+        TaskCompletionSource? reading = null;
+        using var handler = new Handler(async (request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method != HttpMethod.Get)
+            {
+                readsFail = true;
+                throw new HttpRequestException("Response lost");
+            }
+
+            if (!path.EndsWith("/assets/1")) return Read(path, after);
+            if (readsFail) return new(HttpStatusCode.InternalServerError);
+            if (reading is not null) await reading.Task;
+            return Json(after);
+        });
+        await using var context = Setup(handler);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        List<bool> busy = [];
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()).Add(x => x.BusyChanged, (bool value) => busy.Add(value)));
+        await Button(card, "Edit details").ClickAsync(new());
+        card.Find("label input[required]").Input("Revised Inkfen");
+        await Button(card, "Save").ClickAsync(new());
+        Assert.Equal("Couldn’t reload the asset to confirm the change.", messages.Current?.Text);
+        busy.Clear();
+
+        readsFail = false;
+        reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var press = card.InvokeAsync(messages.PressAsync);
+        card.WaitForAssertion(() => Assert.Equal([true], busy));
+        Assert.True(card.Find("fieldset").HasAttribute("disabled"));
+
+        reading.SetResult();
+        await press;
+        Assert.Equal([true, false], busy);
+        Assert.Empty(card.FindAll("label input[required]"));
+    }
+
+    [Fact]
+    public async Task RefusedSaveAfterAHeldDeleteSaysThatNothingChanged()
+    {
+        var stored = Asset();
+        using var handler = new Handler((request, _) =>
+        {
+            if (request.Method == HttpMethod.Get) return Task.FromResult(Read(request.RequestUri!.AbsolutePath, stored));
+            if (request.Method != HttpMethod.Delete) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            stored.Listings.RemoveAll(listing => listing.Id == 11);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        });
+        await using var context = Setup(handler);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        IRenderedComponent<AssetInspector> card = default!;
+        card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset())
+            .Add(x => x.AssetChanged, (AssetDto changed) => card.Render(next => next.Add(x => x.Asset, changed))));
+        card.FindAll("button").First(button => button.TextContent.Contains("INKA")).Click();
+        await Button(card, "Edit listing").ClickAsync(new());
+        await Button(card, "Delete listing").ClickAsync(new());
+
+        await Button(card, "Edit details").ClickAsync(new());
+        card.Find("label input[required]").Input("Revised Inkfen");
+        await Button(card, "Save").ClickAsync(new());
+
+        card.WaitForAssertion(() => Assert.Equal("The server couldn’t save the change. The saved data is unchanged.", messages.Current?.Text));
+    }
+
+    [Fact]
+    public async Task FailedCurrencyListIsToldInTheEditorUntilItLoads()
+    {
+        var fails = true;
+        using var handler = new Handler((request, _) => Task.FromResult(fails && request.RequestUri!.AbsolutePath.EndsWith("/GetAll")
+            ? new(HttpStatusCode.InternalServerError) : Read(request.RequestUri!.AbsolutePath, Asset())));
+        await using var context = Setup(handler);
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()));
+        Assert.Empty(card.FindAll("[role=alert]"));
+
+        await Button(card, "Edit details").ClickAsync(new());
+        card.Find("label input[required]").Input("Revised Inkfen");
+        Assert.Contains("Couldn’t load the configured currencies.", card.Find("[role=alert]").TextContent);
+
+        fails = false;
+        await Button(card, "Try again").ClickAsync(new());
+        Assert.Empty(card.FindAll("[role=alert]"));
+        Assert.Equal("Revised Inkfen", card.Find("label input[required]").GetAttribute("value"));
     }
 
     [Fact]
@@ -254,7 +346,7 @@ public sealed class AssetInspectorTests
         card.FindAll(".asset-line-button")[1].Click();
         card.FindAll(".asset-editing .asset-line-button")[0].Click();
         Button(card, "Check and save").Click();
-        card.WaitForAssertion(() => Assert.Contains("No positive recent price returned.", card.Markup));
+        card.WaitForAssertion(() => Assert.Contains("No positive recent price returned.", context.Services.GetRequiredService<StatusMessages>().Current!.Text));
         Button(card, "Cancel").Click();
 
         card.WaitForAssertion(() => Assert.Empty(card.FindAll(".asset-symbol")));
@@ -278,7 +370,7 @@ public sealed class AssetInspectorTests
         card.FindAll(".asset-symbol select")[1].Change("");
         Button(card, "Save").Click();
 
-        card.WaitForAssertion(() => Assert.Contains("Price source saved.", card.Markup));
+        card.WaitForAssertion(() => Assert.Contains("Price source saved.", context.Services.GetRequiredService<StatusMessages>().Current!.Text));
     }
 
     [Theory]
@@ -294,11 +386,15 @@ public sealed class AssetInspectorTests
             : new HttpResponseMessage(HttpStatusCode.Conflict) { Content = JsonContent.Create(new { status = 409, reason }) }));
         await using var context = Setup(handler, Confirming());
         var deleted = false;
-        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()).Add(x => x.Deleted, () => { deleted = true; }));
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()).Add(x => x.Deleted, (long _) => { deleted = true; }));
         Button(card, "Delete asset").Click();
 
-        card.WaitForAssertion(() => Assert.Equal(expected, card.Find("[role=alert]").TextContent));
+        card.WaitForAssertion(() => Assert.Equal(expected, context.Services.GetRequiredService<StatusMessages>().Current!.Text));
         Assert.False(deleted);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        Assert.Equal("Try again", messages.Current?.ActionName);
+        await card.InvokeAsync(messages.PressAsync);
+        Assert.Equal(expected, messages.Current?.Text);
     }
 
     [Fact]
@@ -314,10 +410,80 @@ public sealed class AssetInspectorTests
         });
         await using var context = Setup(handler, Confirming());
         var deleted = false;
-        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()).Add(x => x.Deleted, () => { deleted = true; }));
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()).Add(x => x.Deleted, (long _) => { deleted = true; }));
         Button(card, "Delete asset").Click();
 
         card.WaitForAssertion(() => Assert.True(deleted));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task ListingDeleteCanBeUndoneAndStillSendsIfThePageCloses(HttpStatusCode deleteResponse)
+    {
+        var requests = 0;
+        var asset = Asset();
+        using var handler = new Handler((request, _) =>
+        {
+            if (request.Method != HttpMethod.Delete)
+                return Task.FromResult(Read(request.RequestUri!.AbsolutePath, asset));
+            requests++;
+            return Task.FromResult(new HttpResponseMessage(deleteResponse));
+        });
+        await using var context = Setup(handler);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, asset));
+
+        void DeleteListing()
+        {
+            card.FindAll("button").First(button => button.TextContent.Contains("INKA")).Click();
+            Button(card, "Edit listing").Click();
+            Button(card, "Delete listing").Click();
+        }
+
+        DeleteListing();
+        Assert.True(messages.IsDeleted(("admin-asset-listing", 11L)));
+        Assert.Equal(0, requests);
+
+        await card.InvokeAsync(messages.PressAsync);
+        Assert.False(messages.IsDeleted(("admin-asset-listing", 11L)));
+        Assert.Equal(0, requests);
+
+        DeleteListing();
+        await context.DisposeComponentsAsync();
+        messages.LeavePage();
+        Assert.Equal("Undo", messages.Current?.ActionName);
+        Assert.True(await messages.SendDeletesAsync());
+        Assert.Equal(1, requests);
+    }
+
+    [Fact]
+    public async Task FailedReloadAfterADeleteCanBeTriedAgainWithoutDeletingAgain()
+    {
+        var (deletions, fails) = (0, false);
+        var asset = Asset();
+        using var handler = new Handler((request, _) =>
+        {
+            if (request.Method == HttpMethod.Delete) deletions++;
+            return Task.FromResult(request.Method == HttpMethod.Delete ? new HttpResponseMessage(HttpStatusCode.NoContent)
+                : fails ? new(HttpStatusCode.ServiceUnavailable) : Read(request.RequestUri!.AbsolutePath, asset));
+        });
+        await using var context = Setup(handler);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        AssetDto? shown = null;
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, asset).Add(x => x.AssetChanged, current => shown = current));
+        card.FindAll("button").First(button => button.TextContent.Contains("INKA")).Click();
+        Button(card, "Edit listing").Click();
+        Button(card, "Delete listing").Click();
+
+        fails = true;
+        await card.InvokeAsync(() => messages.SendDeletesAsync());
+        Assert.Equal("Deleted, but the asset couldn’t be reloaded.", messages.Current?.Text);
+
+        fails = false;
+        await card.InvokeAsync(messages.PressAsync);
+        Assert.Equal((1, 1L), (deletions, shown?.Id));
+        Assert.Null(messages.Current);
     }
 
     private static HttpResponseMessage Read(string path, AssetDto asset) =>
@@ -360,6 +526,7 @@ public sealed class AssetInspectorTests
     private static BunitContext Setup(HttpMessageHandler handler, IDialogService? dialogs = null)
     {
         var context = new BunitContext();
+        context.AddStatusMessages();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
         if (dialogs is not null)

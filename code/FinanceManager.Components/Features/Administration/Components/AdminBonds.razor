@@ -11,7 +11,7 @@
 
 <div @ref="_root" class="fm-bonds fm-content-position fm-content-position--with-card">
     <section class="fm-bonds-list" aria-label="Bonds">
-        <BondList AllBonds="_bonds" Bonds="_listed" Limit="_limit" Today="Today" HasLoadError="_hasLoadError" OpenBondId="_openId"
+        <BondList AllBonds="KnownBonds" Bonds="ListedBonds" Limit="_limit" Today="Today" HasLoadError="_hasLoadError" OpenBondId="_openId"
                   Search="@_search" SearchChanged="Find" OnClearSearch="ClearSearch" OnReload="LoadAsync" OnMore="ShowMore"
                   OnAdd="() => OpenAsync(_new)" OnPick="bond => OpenAsync(ToKey(bond.Id))" />
     </section>
@@ -22,7 +22,7 @@
             {
                 <button type="button" class="fm-bonds-back" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.ArrowBack" />Back to bonds</button>
                 <button type="button" class="fm-bonds-close" aria-label="Close" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
-                <BondCard @key="_session" @ref="_card" Bond="_shown" KnownBonds="_bonds ?? []" Today="Today" Script="AfterRender"
+                <BondCard @key="_session" @ref="_card" Bond="_shown" KnownBonds="_bonds ?? []" Today="Today" Versions="_versions" Script="AfterRender"
                           OnSaved="Replace" OnListRead="ShowRead" OnCreated="AddCreated" OnDeleted="RemoveDeletedAsync" OnMissing="RemoveMissing" OnClose="CloseAsync" />
             }
         </aside>

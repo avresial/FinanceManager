@@ -34,7 +34,7 @@
         }
         else if (_needsAttention && _queue is not null)
         {
-            @foreach (var entry in _queue.Items)
+            @foreach (var entry in VisibleQueue)
             {
                 <button @key="(entry.AssetId, entry.ListingId)" type="button" class="asset-row asset-row--queue"
                         aria-current="@(_assetId == entry.AssetId && _entry?.ListingId == entry.ListingId ? "true" : "false")"
@@ -45,7 +45,7 @@
                     <span class="asset-warning">@AssetIssueText.Short(entry.Reasons)</span>
                 </button>
             }
-            @if (_queue.Items.Count == 0) { <p class="asset-empty">@(string.IsNullOrWhiteSpace(_search) ? "Nothing needs attention." : "No matching assets.")</p> }
+            @if (!VisibleQueue.Any()) { <p class="asset-empty">@(string.IsNullOrWhiteSpace(_search) ? "Nothing needs attention." : "No matching assets.")</p> }
         }
         else
         {
@@ -74,7 +74,7 @@
                 <div class="asset-content">
                     @if (_adding)
                     {
-                        <AssetAddCard Catalog="@(_catalog ?? [])" OnOpenExisting="OpenExistingAsync" OnCreated="CreatedAsync" DirtyChanged="SetDirty" BusyChanged="SetPanelBusy" />
+                        <AssetAddCard Catalog="KnownAssets" OnOpenExisting="OpenExistingAsync" OnCreated="CreatedAsync" DirtyChanged="SetDirty" BusyChanged="SetPanelBusy" />
                     }
                     else if (_asset is not null)
                     {

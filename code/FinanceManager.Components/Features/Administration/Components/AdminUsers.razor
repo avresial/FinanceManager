@@ -9,7 +9,7 @@
 
 @if (_hasLoadError)
 {
-    <MudAlert Severity="Severity.Error">Unable to load the users. Refresh the page to try again.</MudAlert>
+    <MudAlert Severity="Severity.Error">Unable to load the users. <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="LoadAgainAsync">Try again</MudButton></MudAlert>
 }
 else if (_users is null)
 {
@@ -41,12 +41,6 @@ else
                     </div>
                 }
             </aside>
-        </div>
-        <div role="status">
-            @if (_notice is not null)
-            {
-                <UsersMessage @key="_notice" Notice="_notice" OpenUser="_open" OnClose="() => _notice = null" />
-            }
         </div>
     </div>
 }

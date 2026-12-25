@@ -24,11 +24,12 @@ public class AssetControllerReferenceConflictTests
     [InlineData(AssetReferenceConflictReason.Dividends, "dividends")]
     [InlineData(AssetReferenceConflictReason.SavedPrices, "saved-prices")]
     [InlineData(AssetReferenceConflictReason.LastListing, "last-listing")]
+    [InlineData(AssetReferenceConflictReason.HasListings, "listings")]
     public async Task DeleteAsset_InUse_IsConflictWithStableReason(AssetReferenceConflictReason reason, string expectedReason)
     {
-        _assets.Setup(x => x.Delete(7, It.IsAny<CancellationToken>())).ThrowsAsync(new AssetReferenceConflictException(reason));
+        _assets.Setup(x => x.Delete(7, It.IsAny<CancellationToken>(), true)).ThrowsAsync(new AssetReferenceConflictException(reason));
 
-        var problem = AssertConflict(await Controller().DeleteAsset(7, TestContext.Current.CancellationToken));
+        var problem = AssertConflict(await Controller().DeleteAsset(7, TestContext.Current.CancellationToken, onlyEmpty: true));
 
         Assert.Equal(expectedReason, problem.Extensions["reason"]);
         Assert.Equal(StatusCodes.Status409Conflict, problem.Status);

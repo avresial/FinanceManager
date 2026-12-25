@@ -1,5 +1,7 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
+using FinanceManager.Components.Shared.Models;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
 using Microsoft.AspNetCore.Components;
@@ -26,6 +28,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
     [Inject] public required CurrencyHttpClient CurrencyClient { get; set; }
     [Inject] public required ILogger<AssetAddCard> Logger { get; set; }
     [Inject] public required IDialogService Dialogs { get; set; }
+    [Inject] private StatusMessages Messages { get; set; } = null!;
 
     private readonly CancellationTokenSource _lifetime = new();
     private readonly string _fieldPrefix = $"asset-{Guid.NewGuid():N}";
@@ -36,29 +39,32 @@ public partial class AssetAddCard : ComponentBase, IDisposable
     private string _query = string.Empty;
     private List<InstrumentDiscoveryResultDto> _results = [];
     private bool _searched;
-    private string? _error;
+    private StatusMessage? _feedback;
+    private bool _isDisposed;
     private List<string> _currencies = [];
-    private string? _currencyError;
     private AssetAddListing? _removed;
+    private bool _hasCurrencyError;
     private IReadOnlyList<AssetAddIssue> _issues = [];
     private AssetAddSaveState _saveState;
-    private string? _saveReason;
     private AssetDto? _submitted;
     private HashSet<long> _catalogIdsAtSubmit = [];
 
     private bool IsBusy => _busy || _saveState is AssetAddSaveState.Saving or AssetAddSaveState.Checking;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadCurrenciesAsync();
+
+    private async Task LoadCurrenciesAsync()
     {
         try
         {
             _currencies = (await CurrencyClient.GetAll(_lifetime.Token)).Select(x => x.ShortName).ToList();
+            _hasCurrencyError = false;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex)
         {
             // Pence units and the draft's own currencies still appear, so the card stays usable.
-            _currencyError = "Couldn't load the currency list. Only pence units and the draft's own currencies are offered.";
+            _hasCurrencyError = true;
             Logger.LogWarning(ex, "Could not load currencies for the add-asset card.");
         }
     }
@@ -72,7 +78,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         {
             _results = await Client.SearchExternal(_query.Trim(), _lifetime.Token);
             _searched = true;
-        });
+        }, Search);
     }
 
     private async Task Choose(InstrumentDiscoveryResultDto result)
@@ -91,7 +97,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
             return;
         }
         await ReplaceDraft(AssetAddDraft.FromExternal(external, result));
-    });
+    }, () => Choose(result));
 
     private async Task EnterManually()
     {
@@ -108,8 +114,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         item.Selected = selected;
         if (selected && AssetAddValidator.MissingListingFields(item.Listing).Count > 0)
             item.Expanded = true;
-        if (selected && _removed == item)
-            _removed = null;
+        if (selected && _removed == item) ClearFeedback();
         _draft.EnsurePrimary();
         await MarkEdited();
     }
@@ -129,10 +134,9 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         _draft = draft;
         foreach (var item in _draft.SelectedListings)
             item.Expanded = AssetAddValidator.MissingListingFields(item.Listing).Count > 0;
-        _removed = null;
+        ClearFeedback();
         _issues = [];
         _saveState = AssetAddSaveState.Idle;
-        _saveReason = null;
         _submitted = null;
         _step = AssetAddStep.Review;
         await ResetDirty();
@@ -142,9 +146,8 @@ public partial class AssetAddCard : ComponentBase, IDisposable
     private async Task CancelReviewAsync()
     {
         if (!await CanReplaceDraftAsync()) return;
-        _error = null;
+        ClearFeedback();
         _issues = [];
-        _removed = null;
         _step = AssetAddStep.Search;
         await ResetDirty();
     }
@@ -189,17 +192,18 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         item.Selected = false;
         item.Expanded = false;
         _draft.EnsurePrimary();
+        await MarkEdited();
+        if (_isDisposed) return;
+        ClearFeedback();
         _removed = item;
-        await MarkEdited();
-    }
-
-    private async Task UndoRemove()
-    {
-        if (_removed is null) return;
-        _removed.Selected = true;
-        _draft.EnsurePrimary();
-        _removed = null;
-        await MarkEdited();
+        _feedback = Messages.Show($"Removed {item.Label}.", () => OnPageAsync(async () =>
+        {
+            item.Selected = true;
+            _draft.EnsurePrimary();
+            ClearFeedback();
+            await MarkEdited();
+            if (!_isDisposed) Messages.Show($"{item.Label} is back.");
+        }));
     }
 
     private async Task FindSymbols(AssetAddListing item)
@@ -222,7 +226,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
             item.SymbolIdentity = identity;
             if (!results.Any(x => x.Status == "resolved" && x.Symbol is not null))
                 item.SymbolError = "No provider found this symbol. Check the ticker and venue, then find it again.";
-        }, error => item.SymbolError = error);
+        }, () => FindSymbols(item));
     }
 
     private async Task UseSuggestion(AssetAddListing item, MarketDataSymbolResolution suggestion)
@@ -245,8 +249,23 @@ public partial class AssetAddCard : ComponentBase, IDisposable
 
     private async Task RemoveSource(AssetAddListing item)
     {
+        var sources = item.Listing.MarketDataSymbols.ToArray();
+        var identity = AssetAddNormalizer.ListingIdentity(item.Listing);
+        var sourceIdentity = item.SymbolIdentity;
         item.ClearSymbols();
         await MarkEdited();
+        if (_isDisposed) return;
+
+        ClearFeedback();
+        _feedback = Messages.Show("Price source removed.", () => OnPageAsync(async () =>
+        {
+            if (item.HasSource || identity != AssetAddNormalizer.ListingIdentity(item.Listing))
+                return;
+            item.Listing.MarketDataSymbols.AddRange(sources);
+            item.SymbolIdentity = sourceIdentity;
+            await MarkEdited();
+            if (!_isDisposed) Messages.Show("Price source restored.");
+        }));
     }
 
     private InstrumentDiscoveryResultDto ToInstrument(AssetAddListing item) => new()
@@ -266,7 +285,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
 
     private async Task Create()
     {
-        _error = null;
+        ClearFeedback();
         _issues = AssetAddValidator.Validate(_draft, Catalog);
         if (_issues.Count > 0)
         {
@@ -277,14 +296,15 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         }
 
         _submitted = _draft.ToDto();
-        _saveReason = null;
         await Run(async () =>
         {
+            if (!await Messages.SendDeletesAsync()) return;
             _catalogIdsAtSubmit = (await Client.GetAssets(_lifetime.Token)).Select(x => x.Id).ToHashSet();
             await BusyChanged.InvokeAsync(true);
+            // Once the page has replaced this card with the new asset, busy is about that one.
             try { await Submit(); }
-            finally { await BusyChanged.InvokeAsync(false); }
-        });
+            finally { if (!_isDisposed) await BusyChanged.InvokeAsync(false); }
+        }, Create);
     }
 
     private async Task Submit()
@@ -302,7 +322,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (AssetRequestRejectedException ex)
         {
-            _saveReason = ex.Message;
+            ShowError($"{ex.Message} Your entries are kept.", Create);
             _saveState = AssetAddSaveState.NotSaved;
         }
         catch (Exception ex)
@@ -314,9 +334,10 @@ public partial class AssetAddCard : ComponentBase, IDisposable
 
     private async Task ConfirmAgain()
     {
+        ClearFeedback();
         await BusyChanged.InvokeAsync(true);
         try { await Confirm(); }
-        finally { await BusyChanged.InvokeAsync(false); }
+        finally { if (!_isDisposed) await BusyChanged.InvokeAsync(false); }
     }
 
     private async Task Confirm()
@@ -347,14 +368,20 @@ public partial class AssetAddCard : ComponentBase, IDisposable
                 return;
             }
 
-            _saveState = AssetAddSaveState.Unconfirmed;
+            MarkUnconfirmed();
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not read the catalog to confirm an asset create.");
-            _saveState = AssetAddSaveState.Unconfirmed;
+            MarkUnconfirmed();
         }
+    }
+
+    private void MarkUnconfirmed()
+    {
+        _saveState = AssetAddSaveState.Unconfirmed;
+        ShowError("We couldn't confirm whether the asset was saved. Check again before creating another one.", ConfirmAgain);
     }
 
     private static bool IsLikely(AssetDto candidate, AssetDto submitted) =>
@@ -365,18 +392,17 @@ public partial class AssetAddCard : ComponentBase, IDisposable
     private async Task Completed(AssetDto created)
     {
         _saveState = AssetAddSaveState.Idle;
-        _saveReason = null;
         _submitted = null;
         _issues = [];
-        _removed = null;
+        ClearFeedback();
         await ResetDirty();
         await OnCreated.InvokeAsync(created);
     }
 
     private void ReviewAgain()
     {
+        ClearFeedback();
         _saveState = AssetAddSaveState.Idle;
-        _saveReason = null;
         _submitted = null;
     }
 
@@ -392,11 +418,12 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         return $"{symbol.Provider} {symbol.Symbol}";
     }
 
-    private async Task Run(Func<Task> action, Action<string>? onError = null)
+    // The retry starts from the press, not from the action: the user may have changed the fields since.
+    private async Task Run(Func<Task> action, Func<Task> retry)
     {
         if (_busy) return;
         _busy = true;
-        _error = null;
+        ClearFeedback();
         StateHasChanged();
         try
         {
@@ -406,9 +433,8 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         catch (Exception ex)
         {
             // Only an answer from the server is worth showing as it is; a lost connection has no useful text of its own.
-            var message = ex is AssetRequestRejectedException ? ex.Message : "Couldn’t complete the request. Try again.";
-            if (onError is null) _error = message;
-            else onError(message);
+            var message = ex is AssetRequestRejectedException ? ex.Message : "Couldn’t complete the request.";
+            ShowError(message, retry);
             Logger.LogWarning(ex, "An add-asset request failed.");
         }
         finally
@@ -417,8 +443,30 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         }
     }
 
+    private void ShowError(string text, Func<Task> retry)
+    {
+        if (!_isDisposed) _feedback = Messages.ShowError(text, () => OnPageAsync(retry));
+    }
+
+    private Task OnPageAsync(Func<Task> action) => InvokeAsync(async () =>
+    {
+        if (_isDisposed) return;
+        await action();
+        if (!_isDisposed) StateHasChanged();
+    });
+
+    private void ClearFeedback()
+    {
+        _removed = null;
+        if (_feedback is not { } feedback) return;
+        _feedback = null;
+        Messages.Close(feedback);
+    }
+
     public void Dispose()
     {
+        _isDisposed = true;
+        ClearFeedback();
         _lifetime.Cancel();
         _lifetime.Dispose();
         GC.SuppressFinalize(this);

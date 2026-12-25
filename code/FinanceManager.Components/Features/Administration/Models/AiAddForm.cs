@@ -6,8 +6,6 @@ public sealed class AiAddForm
     public AiProviderEntry? Provider { get; private set; }
     public AiModelKey? Model { get; private set; }
     public string? Error { get; set; }
-    /// <summary>Why the model was not saved.</summary>
-    public string? Problem { get; set; }
     public bool IsSaving { get; set; }
 
     /// <summary>A provider with one model left needs no second choice.</summary>
@@ -21,6 +19,5 @@ public sealed class AiAddForm
     {
         Model = model;
         Error = null;
-        Problem = null;
     }
 }
