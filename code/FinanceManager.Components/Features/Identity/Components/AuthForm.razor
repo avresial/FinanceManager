@@ -1,12 +1,12 @@
 @using Microsoft.JSInterop
 @implements IAsyncDisposable
 
-<form class="auth-form" method="post" @ref="_form" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
-    @ChildContent
-    @if (!string.IsNullOrWhiteSpace(Error))
-    {
-        <p id="@ErrorId" class="auth-error" tabindex="-1" role="alert" data-testid="@ErrorId">@Error</p>
-    }
+@* novalidate: the messages show in the form's own reserved lines instead of browser popups. *@
+<form class="auth-form" method="post" novalidate @ref="_form" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+    <CascadingValue Value="this">
+        @ChildContent
+    </CascadingValue>
+    <p id="@ErrorId" class="auth-note auth-error auth-form-error" role="alert" data-testid="@ErrorId">@(_showError ? Error : null)</p>
     <button class="auth-primary" type="submit" disabled="@(_submitting || Disabled)" aria-busy="@(_submitting ? "true" : null)" data-testid="@SubmitId">
         @(_submitting ? BusyText : SubmitText)
     </button>
@@ -24,10 +24,26 @@
     [Parameter] public string? Error { get; set; }
     [Parameter] public bool Disabled { get; set; }
 
+    /// <summary>Returns a message per field name; OnSubmit runs only when there is none.</summary>
+    [Parameter] public Func<IReadOnlyDictionary<string, string>, Dictionary<string, string>>? Validate { get; set; }
+
     private ElementReference _form;
     private IJSObjectReference? _module;
+    private Dictionary<string, string> _fieldErrors = [];
     private bool _submitting;
+    private bool _showError;
     private bool _focusError;
+
+    public string? ErrorFor(string field) => _fieldErrors.GetValueOrDefault(field);
+
+    public void ClearError(string field)
+    {
+        if (!_fieldErrors.Remove(field) && !_showError)
+            return;
+
+        _showError = false;
+        StateHasChanged();
+    }
 
     private async Task SubmitAsync()
     {
@@ -35,12 +51,19 @@
             return;
 
         _submitting = true;
+        _showError = false;
         try
         {
             _module ??= await JS.InvokeAsync<IJSObjectReference>("import",
                 "./_content/FinanceManager.Components/Features/Identity/Components/AuthForm.razor.js");
             var values = await _module.InvokeAsync<Dictionary<string, string>>("readFields", _form);
-            await OnSubmit.InvokeAsync(values);
+            _fieldErrors = Validate?.Invoke(values) ?? [];
+            if (_fieldErrors.Count == 0)
+            {
+                await OnSubmit.InvokeAsync(values);
+                _showError = true;
+            }
+
             _focusError = true;
         }
         finally
@@ -51,12 +74,12 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_focusError && _module is not null)
-        {
-            _focusError = false;
-            if (Error is not null)
-                await _module.InvokeVoidAsync("focusError", _form);
-        }
+        if (!_focusError || _submitting || _module is null)
+            return;
+
+        _focusError = false;
+        if (_fieldErrors.Count > 0 || Error is not null)
+            await _module.InvokeVoidAsync("focusError", _form);
     }
 
     public async ValueTask DisposeAsync()

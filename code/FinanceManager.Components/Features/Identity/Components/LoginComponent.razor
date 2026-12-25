@@ -1,32 +1,32 @@
 <AuthPage Title="@(IsAppSignIn ? "Sign in to connect an app" : "Sign in")">
     @if (IsAppSignIn)
     {
-        <p class="auth-copy">Sign in to review what the app is asking to read.</p>
         <McpReadAccess />
+        <p class="auth-copy">After signing in, you choose whether to allow it.</p>
     }
 
-    <AuthForm OnSubmit="Login" SubmitText="Sign in" BusyText="Signing in…" SubmitId="login-submit"
+    <AuthForm OnSubmit="Login" Validate="Validate" SubmitText="Sign in" BusyText="Signing in…" SubmitId="login-submit"
               Error="@_loginError" ErrorId="login-error" Disabled="@_isProcessing">
-        <label class="auth-field" for="login-email">
-            Email
-            <input id="login-email" name="username" inputmode="email" autocomplete="username" required data-testid="login-email" />
-        </label>
-        <AuthPasswordField Id="login-password" Name="password" Label="Password" Autocomplete="current-password" />
+        <AuthField Id="login-email" Name="username" Label="Email" Autocomplete="username"
+                   inputmode="email" autocapitalize="none" spellcheck="false" />
+        <AuthField Id="login-password" Name="password" Label="Password" Type="password" Autocomplete="current-password" />
     </AuthForm>
 
-    @if (IsAppSignIn)
-    {
-        <div class="auth-links">
-            <a href="register" data-testid="login-register">Create account</a>
+    <div class="auth-links">
+        <a href="register" data-testid="login-register">Create account</a>
+        @if (IsAppSignIn)
+        {
             <a href="connect/mcp">Cancel</a>
-        </div>
-    }
-    else
+        }
+        else
+        {
+            <button type="button" class="auth-link" @onclick="LogGuest" disabled="@_isProcessing" data-testid="login-demo">
+                @(_isOpeningDemo ? "Opening the demo…" : "Try the demo")
+            </button>
+        }
+    </div>
+    @if (!IsAppSignIn)
     {
-        <div class="auth-links auth-links-grid">
-            <a href="register" data-testid="login-register">Create account</a>
-            <button type="button" class="auth-link" @onclick="LogGuest" disabled="@_isProcessing" data-testid="login-demo">Try the demo</button>
-            <a href="connect/mcp">Connect an AI app</a>
-        </div>
+        <div class="auth-links auth-links-alone"><a href="connect/mcp">Connect an AI app</a></div>
     }
 </AuthPage>

@@ -10,10 +10,11 @@
 
 <AuthPage Wide="true" Title="Connect an AI app">
     <McpReadAccess />
+    <p class="disconnect">Disconnect FinanceManager in the app’s connector settings. Issued access may continue until it expires.</p>
 
     @if (_loading)
     {
-        <p role="status">Loading connection details…</p>
+        <p class="auth-copy" role="status">Loading connection details…</p>
     }
     else if (_discovery is null)
     {
@@ -28,18 +29,11 @@
             <div class="url-block">
                 <code data-testid="mcp-server-url">@_discovery.McpEndpoint</code>
                 <button type="button" class="auth-primary" @onclick='() => CopyAsync(_discovery.McpEndpoint, "server")' aria-label="Copy address">
-                    <MudIcon Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" />
-                    Copy
+                    <MudIcon Icon="@CopyIcon("server")" Size="Size.Small" />
+                    @CopyLabel("server", "Copy")
                 </button>
             </div>
-            @if (_copied == "server")
-            {
-                <span class="copied" role="status">Copied to clipboard</span>
-            }
-            else if (_copyError == "server")
-            {
-                <p class="auth-error" role="alert">Couldn’t copy. Select the text to copy it.</p>
-            }
+            <CopyNote Copied="@(_copied == "server")" Failed="@(_copyError == "server")" />
         </section>
 
         <section class="mcp-steps" aria-label="Setup steps">
@@ -52,15 +46,15 @@
             <ol class="steps" data-testid="mcp-steps">
                 @if (_useChatGpt)
                 {
-                    <li>Turn on developer mode and create a custom app.</li>
-                    <li>Choose OAuth with a user-defined public client and enter the <button type="button" class="auth-link" aria-haspopup="dialog" @onclick="() => OpenDialogAsync(_settingsDialog)">settings</button>.</li>
-                    <li>Save, then sign in to review read access.</li>
+                    <li><span>Turn on developer mode and create a custom app.</span></li>
+                    <li><span>Choose OAuth with a user-defined public client and enter the <button type="button" class="auth-link" aria-haspopup="dialog" @onclick="() => OpenDialogAsync(_settingsDialog)">settings</button>.</span></li>
+                    <li><span>Save, then sign in to review read access.</span></li>
                 }
                 else
                 {
-                    <li>Open <strong>Settings → Connectors</strong>.</li>
-                    <li>Add a custom connector and paste the address.</li>
-                    <li>Sign in to review read access.</li>
+                    <li><span>Open <strong>Settings → Connectors</strong>.</span></li>
+                    <li><span>Add a custom connector and paste the address.</span></li>
+                    <li><span>Sign in to review read access.</span></li>
                 }
             </ol>
         </section>
@@ -69,10 +63,10 @@
             <button type="button" class="auth-link" aria-haspopup="dialog" @onclick="() => OpenDialogAsync(_helpDialog)">Help and stopping access</button>
         </div>
 
-        <dialog @ref="_settingsDialog" aria-labelledby="settings-title">
+        <dialog @ref="_settingsDialog" closedby="any" aria-labelledby="settings-title">
             <header class="dialog-header">
                 <h2 id="settings-title">Other apps</h2>
-                <form method="dialog"><button class="dialog-close" type="submit" aria-label="Close settings">×</button></form>
+                <form method="dialog"><button class="dialog-close" type="submit" title="Close" aria-label="Close settings"><MudIcon Icon="@Icons.Material.Filled.Close" /></button></form>
             </header>
             <section aria-labelledby="config-title">
                 <h3 id="config-title">Configuration file</h3>
@@ -84,18 +78,11 @@
                         Download JSON
                     </button>
                     <button type="button" class="dialog-action" @onclick="@(() => CopyAsync(ConfigurationJson, "config"))" data-testid="copy-config">
-                        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
-                        Copy JSON
+                        <MudIcon Icon="@CopyIcon("config")" Size="Size.Small" />
+                        @CopyLabel("config", "Copy JSON")
                     </button>
                 </div>
-                @if (_copied == "config")
-                {
-                    <span class="copied" role="status">Configuration copied to clipboard</span>
-                }
-                else if (_copyError == "config")
-                {
-                    <p class="auth-error" role="alert">Couldn’t copy. Select the text to copy it.</p>
-                }
+                <CopyNote Copied="@(_copied == "config")" Failed="@(_copyError == "config")" />
             </section>
 
             <section aria-labelledby="manual-title">
@@ -111,27 +98,22 @@
                     <div><dt>Authorization URL</dt><dd><code>@_discovery.AuthorizationEndpoint</code></dd></div>
                     <div><dt>Token URL</dt><dd><code>@_discovery.TokenEndpoint</code></dd></div>
                 </dl>
-                <button type="button" class="auth-link" @onclick="@(() => CopyAsync(ManualSettings, "manual"))" data-testid="copy-manual">Copy all settings</button>
-                @if (_copied == "manual")
-                {
-                    <span class="copied" role="status">Settings copied to clipboard</span>
-                }
-                else if (_copyError == "manual")
-                {
-                    <p class="auth-error" role="alert">Couldn’t copy. Select the text to copy it.</p>
-                }
+                <button type="button" class="dialog-action" @onclick="@(() => CopyAsync(ManualSettings, "manual"))" data-testid="copy-manual">
+                    <MudIcon Icon="@CopyIcon("manual")" Size="Size.Small" />
+                    @CopyLabel("manual", "Copy all settings")
+                </button>
+                <CopyNote Copied="@(_copied == "manual")" Failed="@(_copyError == "manual")" />
             </section>
-
         </dialog>
 
-        <dialog @ref="_helpDialog" aria-labelledby="help-title">
+        <dialog @ref="_helpDialog" closedby="any" aria-labelledby="help-title">
             <header class="dialog-header">
                 <h2 id="help-title">Help and stopping access</h2>
-                <form method="dialog"><button class="dialog-close" type="submit" aria-label="Close help">×</button></form>
+                <form method="dialog"><button class="dialog-close" type="submit" title="Close" aria-label="Close help"><MudIcon Icon="@Icons.Material.Filled.Close" /></button></form>
             </header>
             <details>
                 <summary>The OAuth redirect or callback is rejected</summary>
-                <p>Copy the exact callback URL shown by your app. It must be registered by the Finance Manager administrator; do not substitute a similar URL or add a trailing slash.</p>
+                <p>Copy the exact callback URL shown by your app. It must be registered by the FinanceManager administrator; do not substitute a similar URL or add a trailing slash.</p>
             </details>
             <details>
                 <summary>Sign-in does not return to the app on mobile</summary>
@@ -139,11 +121,11 @@
             </details>
             <details>
                 <summary>The app reports an expired or unauthorized session</summary>
-                <p>Disconnect and reconnect the Finance Manager integration. This starts a new OAuth authorization and replaces the app's saved tokens.</p>
+                <p>Disconnect and reconnect the FinanceManager integration. This starts a new OAuth authorization and replaces the app's saved tokens.</p>
             </details>
             <details>
                 <summary>Remove access</summary>
-                <p>Remove or disconnect Finance Manager in the app's connector settings. That deletes the credentials held by that app; any already-issued short-lived access token expires automatically.</p>
+                <p>Remove or disconnect FinanceManager in the app's connector settings. That deletes the credentials held by that app; any already-issued short-lived access token expires automatically.</p>
             </details>
         </dialog>
     }
@@ -161,6 +143,10 @@
     private ElementReference _settingsDialog;
     private ElementReference _helpDialog;
     private IJSObjectReference? _module;
+
+    private string CopyLabel(string marker, string text) => _copied == marker ? "Copied" : text;
+
+    private string CopyIcon(string marker) => _copied == marker ? Icons.Material.Filled.Check : Icons.Material.Filled.ContentCopy;
 
     private string ConfigurationJson => _discovery is null ? string.Empty : JsonSerializer.Serialize(new
     {

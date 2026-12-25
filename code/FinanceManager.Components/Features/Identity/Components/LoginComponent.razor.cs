@@ -15,6 +15,7 @@ public partial class LoginComponent
     private const string _guestLogin = "Guest";
     private string? _loginError;
     private bool _isProcessing;
+    private bool _isOpeningDemo;
     private bool IsAppSignIn => !string.IsNullOrWhiteSpace(ReturnUrl);
 
     [Inject] public required ILogger<LoginComponent> Logger { get; set; }
@@ -59,6 +60,10 @@ public partial class LoginComponent
         await LocalStorageService.RemoveItemAsync(TokenRefreshRedirectHandler.SessionExpiredKey);
         Snackbar.Add("Your session has expired, please sign in again.", Severity.Info);
     }
+
+    private static Dictionary<string, string> Validate(IReadOnlyDictionary<string, string> fields) => AuthValidation.Collect(
+        ("username", AuthValidation.Required(fields["username"], "Enter your email")),
+        ("password", AuthValidation.Required(fields["password"], "Enter your password")));
 
     private async Task Login(Dictionary<string, string> fields)
     {
@@ -136,6 +141,7 @@ public partial class LoginComponent
         if (_isProcessing) return;
 
         _isProcessing = true;
+        _isOpeningDemo = true;
         try
         {
             var guestPassword = Configuration["GuestAccount:Password"] ?? "GuestPassword";
@@ -145,6 +151,7 @@ public partial class LoginComponent
         finally
         {
             _isProcessing = false;
+            _isOpeningDemo = false;
         }
     }
 }

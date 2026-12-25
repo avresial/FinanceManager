@@ -6,24 +6,19 @@
     }
     else
     {
-        <AuthForm OnSubmit="Register" SubmitText="Create account" BusyText="Creating account…"
+        <AuthForm OnSubmit="Register" Validate="Validate" SubmitText="Create account" BusyText="Creating account…"
                   SubmitId="register-submit" Error="@_error" ErrorId="register-error">
-            <label class="auth-field" for="register-email">
-                Email
-                <input id="register-email" name="username" type="email" autocomplete="username" required />
-            </label>
-            <label class="auth-field" for="register-first-name">
-                First name
-                <input id="register-first-name" name="given-name" autocomplete="given-name" required />
-            </label>
-            <label class="auth-field" for="register-last-name">
-                Last name (optional)
-                <input id="register-last-name" name="family-name" autocomplete="family-name" />
-            </label>
-            <div class="auth-form" @key="_passwordFieldsVersion">
-                <AuthPasswordField Id="register-password" Name="password" Label="Password" Autocomplete="new-password" MinimumLength="8" />
-                <AuthPasswordField Id="register-confirm" Name="confirmation" Label="Password again" ToggleName="repeated password" Autocomplete="new-password"
-                                   Invalid="@_passwordMismatch" ErrorId="register-error" />
+            <AuthField Id="register-email" Name="username" Label="Email" Type="email" Autocomplete="username"
+                       autocapitalize="none" spellcheck="false" maxlength="256" />
+            <AuthField Id="register-first-name" Name="given-name" Label="First name" Autocomplete="given-name"
+                       autocapitalize="words" maxlength="256" />
+            <AuthField Id="register-last-name" Name="family-name" Label="Last name (optional)" Autocomplete="family-name"
+                       Required="false" autocapitalize="words" maxlength="256" />
+            @* A new key gives empty, hidden password fields after a failed attempt. *@
+            <div @key="_passwordFieldsVersion">
+                <AuthField Id="register-password" Name="password" Label="Password" Type="password" Autocomplete="new-password"
+                           Hint="@AuthValidation.PasswordHint" />
+                <AuthField Id="register-confirm" Name="confirmation" Label="Password again" Type="password" Autocomplete="new-password" />
             </div>
         </AuthForm>
 

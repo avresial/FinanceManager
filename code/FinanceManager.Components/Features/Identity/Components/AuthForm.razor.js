@@ -4,6 +4,10 @@ export function readFields(form) {
 }
 
 export function focusError(form) {
-    const target = form.querySelector('[aria-invalid="true"]') ?? form.querySelector('[role="alert"]');
+    // A rejected sign-in names no field, so the password is ready to be typed again.
+    const target = form.querySelector('[aria-invalid="true"]')
+        ?? form.querySelector('input[autocomplete$="password"]')
+        ?? form.querySelector('input');
     target?.focus();
+    target?.select();
 }

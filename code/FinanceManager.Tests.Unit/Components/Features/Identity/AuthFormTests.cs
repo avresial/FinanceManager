@@ -65,4 +65,36 @@ public sealed class AuthFormTests : BunitContext
         Assert.Single(read.Invocations);
         Assert.False(form.Find("button").HasAttribute("disabled"));
     }
+
+    [Fact]
+    public async Task FieldError_BlocksSubmit_AndClearsOnTyping()
+    {
+        var module = JSInterop.SetupModule(_modulePath);
+        module.Setup<Dictionary<string, string>>("readFields", _ => true).SetResult(new() { ["username"] = "" });
+        module.SetupVoid("focusError", _ => true).SetVoidResult();
+        var submitCount = 0;
+        var form = Render<AuthForm>(parameters => parameters
+            .Add(component => component.SubmitText, "Sign in")
+            .Add(component => component.BusyText, "Signing in…")
+            .Add(component => component.SubmitId, "login-submit")
+            .Add(component => component.ErrorId, "login-error")
+            .Add(component => component.Validate, _ => new() { ["username"] = "Enter your email" })
+            .Add(component => component.OnSubmit, (Dictionary<string, string> _) => submitCount++)
+            .AddChildContent<AuthField>(field => field
+                .Add(component => component.Id, "login-email")
+                .Add(component => component.Name, "username")
+                .Add(component => component.Label, "Email")
+                .Add(component => component.Autocomplete, "username")));
+
+        await form.Find("form").SubmitAsync();
+
+        Assert.Equal(0, submitCount);
+        Assert.Equal("true", form.Find("input").GetAttribute("aria-invalid"));
+        Assert.Equal("Enter your email", form.Find("#login-email-note").TextContent);
+
+        await form.Find("input").InputAsync("e");
+
+        Assert.False(form.Find("input").HasAttribute("aria-invalid"));
+        Assert.Empty(form.Find("#login-email-note").TextContent);
+    }
 }

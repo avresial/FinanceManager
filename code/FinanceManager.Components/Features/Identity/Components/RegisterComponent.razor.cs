@@ -1,14 +1,12 @@
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
-using System.ComponentModel.DataAnnotations;
 
 namespace FinanceManager.Components.Features.Identity.Components;
 
 public partial class RegisterComponent
 {
     private bool _accountCreated;
-    private bool _passwordMismatch;
     private int _passwordFieldsVersion;
     private string? _error;
 
@@ -16,15 +14,18 @@ public partial class RegisterComponent
     [Inject] public required IUserService UserService { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
 
+    private static Dictionary<string, string> Validate(IReadOnlyDictionary<string, string> fields) => AuthValidation.Collect(
+        ("username", AuthValidation.Email(fields["username"])),
+        ("given-name", AuthValidation.Required(fields["given-name"], "Enter your first name")),
+        ("password", AuthValidation.NewPassword(fields["password"])),
+        ("confirmation", AuthValidation.Confirmation(fields["confirmation"], fields["password"])));
+
     private async Task Register(Dictionary<string, string> fields)
     {
         var email = fields["username"];
         var password = fields["password"];
         _accountCreated = false;
-        _passwordMismatch = password != fields["confirmation"];
-        _error = !new EmailAddressAttribute().IsValid(email) ? "Invalid email address"
-            : _passwordMismatch ? "Passwords don't match" : null;
-        if (_error is not null) return;
+        _error = null;
 
         if (!await UserService.AddUser(email, password, PricingLevel.Free, fields["given-name"], fields["family-name"]))
             _error = "Incorrect username or password.";

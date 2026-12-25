@@ -1,6 +1,7 @@
 using Blazored.LocalStorage;
 using Bunit;
 using FinanceManager.Components.Features.Identity.Components;
+using FinanceManager.Components.Features.Identity.HttpClients;
 using FinanceManager.Components.Features.Mcp.Components;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using MudBlazor.Services;
 using System.Net;
+using System.Text;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Identity;
 
@@ -92,8 +94,70 @@ public sealed class IdentityPagesTests : BunitContext
         _users.Verify(service => service.AddUser(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PricingLevel>(),
             It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
         Assert.Equal("true", page.Find("#register-confirm").GetAttribute("aria-invalid"));
-        Assert.Equal("Passwords don't match", page.Find("#register-error").TextContent.Trim());
+        Assert.Equal("Passwords don't match", page.Find("#register-confirm-note").TextContent.Trim());
+        Assert.Equal("register-confirm-note", page.Find("#register-confirm").GetAttribute("aria-describedby"));
+        Assert.Empty(page.Find("#register-error").TextContent.Trim());
         Assert.Single(form.Invocations["focusError"]);
+    }
+
+    [Fact]
+    public async Task Login_WithEmptyFields_NamesThemWithoutCallingTheApi()
+    {
+        var form = SetUpForm(new() { ["username"] = "", ["password"] = "" });
+        var page = Render<LoginComponent>();
+
+        await page.Find("form").SubmitAsync();
+
+        _login.Verify(service => service.Login(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        Assert.Equal("Enter your email", page.Find("#login-email-note").TextContent.Trim());
+        Assert.Equal("Enter your password", page.Find("#login-password-note").TextContent.Trim());
+        Assert.Single(form.Invocations["focusError"]);
+    }
+
+    [Theory]
+    [InlineData(7, false)]
+    [InlineData(8, true)]
+    [InlineData(128, true)]
+    [InlineData(129, false)]
+    public async Task Registration_AcceptsTheSamePasswordLengthsAsTheApi(int length, bool accepted)
+    {
+        var password = new string('p', length);
+        _users.Setup(service => service.AddUser(_email, password, PricingLevel.Free, "Example", "")).ReturnsAsync(false);
+        var fields = RegistrationFields(password);
+        fields["password"] = password;
+        SetUpForm(fields);
+        var page = Render<RegisterComponent>();
+        Assert.Equal("At least 8 characters", page.Find("#register-password-note").TextContent.Trim());
+
+        await page.Find("form").SubmitAsync();
+
+        _users.Verify(service => service.AddUser(_email, password, PricingLevel.Free, "Example", ""), accepted ? Times.Once : Times.Never);
+        Assert.Equal(accepted ? "At least 8 characters" : "Use 8 to 128 characters", page.Find("#register-password-note").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task ForgotPassword_ShowsTheApiMessage()
+    {
+        AddPasswordReset(HttpStatusCode.OK, """{"message":"Example reply"}""");
+        SetUpForm(new() { ["username"] = _email });
+        var page = Render<ForgotPasswordComponent>();
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal("Example reply", page.Find("[data-testid=forgot-sent]").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task ResetPassword_WhenTheLinkIsRejected_ShowsTheExistingError()
+    {
+        AddPasswordReset(HttpStatusCode.BadRequest, "{}");
+        SetUpForm(new() { ["password"] = _password, ["confirmation"] = _password });
+        var page = Render<ResetPasswordComponent>(parameters => parameters.Add(component => component.Token, "example-token"));
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal("This password reset link is invalid or has expired. Please request a new one.",
+            page.Find("#reset-error").TextContent.Trim());
     }
 
     [Fact]
@@ -102,12 +166,12 @@ public sealed class IdentityPagesTests : BunitContext
         _users.Setup(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", "")).ReturnsAsync(false);
         SetUpForm(RegistrationFields(_password));
         var page = Render<RegisterComponent>();
-        var originalField = page.FindComponent<AuthPasswordField>().Instance;
+        var originalField = PasswordField(page);
 
         await page.Find("form").SubmitAsync();
 
         _users.Verify(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", ""), Times.Once);
-        Assert.NotSame(originalField, page.FindComponent<AuthPasswordField>().Instance);
+        Assert.NotSame(originalField, PasswordField(page));
         Assert.Equal("Incorrect username or password.", page.Find("#register-error").TextContent.Trim());
     }
 
@@ -115,7 +179,7 @@ public sealed class IdentityPagesTests : BunitContext
     public void Connect_KeepsTheAccessListWhenDiscoveryFails()
     {
         var discovery = new TaskCompletionSource<HttpResponseMessage>();
-        Services.AddSingleton(new HttpClient(new DiscoveryHandler(discovery.Task)) { BaseAddress = new Uri("https://example.invalid") });
+        Services.AddSingleton(new HttpClient(new StubHandler(discovery.Task)) { BaseAddress = new Uri("https://example.invalid") });
         var page = Render<McpConnectPage>();
         Assert.Contains("Loading connection details", page.Markup);
         Assert.Contains("Cash, bond and investment transactions", page.Markup);
@@ -126,6 +190,16 @@ public sealed class IdentityPagesTests : BunitContext
         Assert.Contains("Cash, bond and investment transactions", page.Markup);
         Assert.Empty(page.FindAll("[data-testid=mcp-server-url]"));
     }
+
+    private static AuthField PasswordField(IRenderedComponent<RegisterComponent> page) =>
+        page.FindComponents<AuthField>().Single(field => field.Instance.Id == "register-password").Instance;
+
+    private void AddPasswordReset(HttpStatusCode status, string json) => Services.AddSingleton(new PasswordResetHttpClient(
+        new HttpClient(new StubHandler(Task.FromResult(new HttpResponseMessage(status)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        })))
+        { BaseAddress = new Uri("https://example.invalid") }));
 
     private BunitJSModuleInterop SetUpForm(Dictionary<string, string> fields)
     {
@@ -144,7 +218,7 @@ public sealed class IdentityPagesTests : BunitContext
         ["family-name"] = "",
     };
 
-    private sealed class DiscoveryHandler(Task<HttpResponseMessage> response) : HttpMessageHandler
+    private sealed class StubHandler(Task<HttpResponseMessage> response) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => response;
     }

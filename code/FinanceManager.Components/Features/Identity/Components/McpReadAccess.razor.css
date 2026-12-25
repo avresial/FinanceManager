@@ -1,7 +1,4 @@
-.mcp-read-access {
-    margin-bottom: 1.25rem;
-}
-
+/* The same list as on the consent page (mcp-consent.css). */
 h2 {
     margin: 0 0 .5rem;
     font-size: 1rem;
@@ -22,10 +19,8 @@ li {
     border-top: 1px solid var(--auth-line);
 }
 
-li::before { content: "•"; color: var(--auth-focus); }
-li:last-child { border-bottom: 1px solid var(--auth-line); font-weight: 600; }
+/* Escaped: the bundled stylesheet is served without a charset. */
+li::before { content: "\2022"; color: var(--auth-focus); }
+li:last-child { border-bottom: 1px solid var(--auth-line); }
 
-p {
-    color: var(--auth-muted);
-    font-size: .875rem;
-}
+p { margin: 0 0 .75rem; font-weight: 600; }
