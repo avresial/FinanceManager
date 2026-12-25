@@ -20,9 +20,8 @@ public partial class UserVisibleCopyTests
         ["Features/Identity/Components/RegisterComponent.razor"] = ["Create account", "Creating account", "Account created.", "I have an account"],
         ["Features/Identity/Components/UserSettingsPage.razor"] =
         [
-            "Manage your Finance Manager account, security, and subscription.",
-            "Taken from your account.",
-            "for the lifetime of your account.",
+            "<section aria-labelledby=\"account-heading\">",
+            "<h2 id=\"account-heading\">Account</h2>",
             "Permanently delete this account and all associated financial data.",
             "Delete account",
         ],
