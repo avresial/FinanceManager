@@ -13,11 +13,11 @@ using FinanceManager.Domain.Alerts.Enums;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using MudBlazor;
 using MudBlazor.Services;
 using System.Net;
 using System.Net.Http.Json;
@@ -28,6 +28,8 @@ namespace FinanceManager.Tests.Unit.Components.Features.Alerts;
 public sealed class AlertsPageTests
 {
     private static readonly Guid _alertId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private readonly ManualTimeProvider _clock = new();
+    private StatusMessages _messages = default!;
 
     [Fact]
     public async Task NoAlerts_OffersANewOneInsteadOfTheList()
@@ -75,7 +77,7 @@ public sealed class AlertsPageTests
         Assert.Equal(1, handler.EvaluateCount);
 
         handler.CompleteEvaluation(HttpStatusCode.ServiceUnavailable);
-        cut.WaitForAssertion(() => Assert.Contains("Couldn’t check the alerts. These are the last values.", Message(cut)));
+        cut.WaitForAssertion(() => Assert.Contains("Couldn’t check the alerts. These are the last values.", Message));
         Assert.Contains("Cached alert", cut.Markup);
         Assert.Equal("Cached alert", snapshots.Snapshot!.Alerts[0].Title);
     }
@@ -197,7 +199,7 @@ public sealed class AlertsPageTests
 
         cut.WaitForAssertion(() => Assert.Equal("Fuel", Title(cut)));
         Assert.Contains("\"threshold\":1250.50", handler.LastCreate);
-        Assert.Contains("Alert created.", Message(cut));
+        Assert.Contains("Alert created.", Message);
         Assert.Contains("above 1,250.50 PLN", cut.Find("dl").TextContent);
         Assert.Empty(cut.FindAll("form"));
     }
@@ -219,7 +221,7 @@ public sealed class AlertsPageTests
 
         cut.WaitForAssertion(() => Assert.Contains(expected, cut.Find(".fm-alert-foot").TextContent));
         Assert.Equal("Renamed", Field(cut, "title").GetAttribute("value"));
-        Assert.Empty(cut.FindAll(".fm-alerts-message"));
+        Assert.Null(_messages.Current);
         Assert.Equal("Fresh alert", cut.Find(".fm-alert-open").TextContent);
     }
 
@@ -261,7 +263,7 @@ public sealed class AlertsPageTests
         Field(cut, "currency").Change("2");
         Save(cut);
 
-        cut.WaitForAssertion(() => Assert.Contains("Alert saved and turned on.", Message(cut)));
+        cut.WaitForAssertion(() => Assert.Contains("Alert saved and turned on.", Message));
         Assert.Contains("\"currencyId\":2", handler.LastUpdate);
         Assert.Contains("\"isEnabled\":true", handler.LastUpdate);
     }
@@ -282,7 +284,7 @@ public sealed class AlertsPageTests
     [Theory]
     [InlineData(HttpStatusCode.NoContent, "false", null)]
     [InlineData(HttpStatusCode.BadRequest, "true", "Fresh alert is still on.")]
-    [InlineData(HttpStatusCode.InternalServerError, "true", "may be on or off")]
+    [InlineData(HttpStatusCode.InternalServerError, "true", "Fresh alert is still on.")]
     public async Task Switch_ShowsOnlyAConfirmedChange(HttpStatusCode status, string expectedChecked, string? expectedMessage)
     {
         var handler = new AlertsHandler { ChangeStatus = status };
@@ -291,7 +293,7 @@ public sealed class AlertsPageTests
 
         Switch(cut).Click();
 
-        if (expectedMessage is not null) cut.WaitForAssertion(() => Assert.Contains(expectedMessage, Message(cut)));
+        if (expectedMessage is not null) cut.WaitForAssertion(() => Assert.Contains(expectedMessage, Message));
         cut.WaitForAssertion(() => Assert.Equal(expectedChecked, Switch(cut).GetAttribute("aria-checked")));
     }
 
@@ -343,39 +345,82 @@ public sealed class AlertsPageTests
     }
 
     [Fact]
-    public async Task Delete_AsksFirst_ThenInvalidatesTheOldSnapshotAndShowsTheEmptyState()
+    public async Task Delete_HidesTheAlertAtOnce_AndSendsItWhenUndoIsOver()
     {
         var handler = new AlertsHandler();
         var snapshots = new SnapshotStore { Snapshot = Snapshot("Cached alert") };
         await using var context = CreateContext(handler, snapshots);
-        var dialogs = context.Render<MudDialogProvider>();
         var cut = Loaded(context);
         Open(cut);
 
-        Delete(cut, dialogs, "Cancel");
-        Assert.Equal(0, handler.DeleteCount);
-        Assert.Equal("Fresh alert", Title(cut));
+        Delete(cut);
 
-        Delete(cut, dialogs, "Delete");
         cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
-        Assert.Contains("Alert deleted.", Message(cut));
-        Assert.True(snapshots.RemoveCount > 0);
+        Assert.Equal("Fresh alert deleted.", Message);
+        Assert.Single(context.JSInterop.Invocations["history.back"]);
+        Assert.Equal(0, handler.DeleteCount);
+
+        _clock.Advance(StatusMessagesSetup.UndoTime);
+        cut.WaitForAssertion(() => Assert.Equal(1, handler.DeleteCount));
         cut.WaitForAssertion(() => Assert.Empty(snapshots.Snapshot!.Alerts));
+        Assert.True(snapshots.RemoveCount > 0);
+        Assert.Contains("No alerts yet", cut.Markup);
     }
 
     [Fact]
-    public async Task UnconfirmedDelete_KeepsTheAlertAndSaysSo()
+    public async Task UndoAfterDelete_BringsTheAlertBack()
     {
-        var handler = new AlertsHandler { ChangeStatus = HttpStatusCode.InternalServerError };
+        var handler = new AlertsHandler();
         await using var context = CreateContext(handler, new SnapshotStore());
-        var dialogs = context.Render<MudDialogProvider>();
         var cut = Loaded(context);
         Open(cut);
+        Delete(cut);
+        cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
 
-        Delete(cut, dialogs, "Delete");
+        await cut.InvokeAsync(_messages.PressAsync);
 
-        cut.WaitForAssertion(() => Assert.Contains("may or may not be deleted", Message(cut)));
-        Assert.Equal("Fresh alert", Title(cut));
+        cut.WaitForAssertion(() => Assert.Equal("Fresh alert", cut.Find(".fm-alert-open").TextContent));
+        _clock.Advance(StatusMessagesSetup.UndoTime);
+        Assert.Equal(0, handler.DeleteCount);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, false, "Couldn't delete Fresh alert. The server refused it.")]
+    [InlineData(HttpStatusCode.InternalServerError, false, "Couldn't delete Fresh alert. It is still there.")]
+    [InlineData(HttpStatusCode.InternalServerError, true, null)]
+    [InlineData(HttpStatusCode.NotFound, true, null)]
+    public async Task UnconfirmedDelete_TellsWhatTheServerHas(HttpStatusCode status, bool isGone, string? expected)
+    {
+        var handler = new AlertsHandler { ChangeStatus = status, DeletesAnyway = isGone };
+        await using var context = CreateContext(handler, new SnapshotStore());
+        var cut = Loaded(context);
+        Open(cut);
+        Delete(cut);
+
+        _clock.Advance(StatusMessagesSetup.UndoTime);
+
+        cut.WaitForAssertion(() => Assert.Equal(1, handler.DeleteCount));
+        cut.WaitForAssertion(() => Assert.Equal(expected, _messages.Current?.Text));
+        if (isGone) cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
+        else cut.WaitForAssertion(() => Assert.Equal("Fresh alert", cut.Find(".fm-alert-open").TextContent));
+    }
+
+    [Fact]
+    public async Task LeavingThePage_StillSendsTheDelete_AndForgetsTheSavedCopy()
+    {
+        var handler = new AlertsHandler();
+        var snapshots = new SnapshotStore();
+        await using var context = CreateContext(handler, snapshots);
+        var cut = Loaded(context);
+        Open(cut);
+        Delete(cut);
+
+        await context.DisposeComponentsAsync();
+        _clock.Advance(StatusMessagesSetup.UndoTime);
+
+        SpinWait.SpinUntil(() => snapshots.RemoveCount > 0, TimeSpan.FromSeconds(5));
+        Assert.Equal(1, handler.DeleteCount);
+        Assert.Equal(1, snapshots.RemoveCount);
     }
 
     [Fact]
@@ -391,7 +436,7 @@ public sealed class AlertsPageTests
         cut.WaitForAssertion(() => Assert.Null(cut.Find(".fm-alert-check").GetAttribute("aria-busy")));
         cut.Find(".fm-alert-check").Click();
 
-        cut.WaitForAssertion(() => Assert.Contains("Alerts checked.", Message(cut)));
+        cut.WaitForAssertion(() => Assert.Contains("Alerts checked.", Message));
         Assert.Equal("Updated alert", snapshots.Snapshot!.Alerts[0].Title);
         Assert.Contains("Updated alert", cut.Markup);
         Assert.Equal(2, handler.EvaluateCount);
@@ -403,12 +448,12 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler { DelayFirstEvaluation = true };
         var snapshots = new SnapshotStore { Snapshot = Snapshot("Cached alert") };
         await using var context = CreateContext(handler, snapshots);
-        var dialogs = context.Render<MudDialogProvider>();
         var cut = context.Render<AlertsPage>();
         cut.WaitForAssertion(() => Assert.Equal(1, handler.EvaluateCount));
 
         Open(cut);
-        Delete(cut, dialogs, "Delete");
+        Delete(cut);
+        _clock.Advance(StatusMessagesSetup.UndoTime);
         cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
         handler.CompleteEvaluation(HttpStatusCode.OK);
 
@@ -433,13 +478,7 @@ public sealed class AlertsPageTests
 
     private static void Save(IRenderedComponent<AlertsPage> cut) => cut.Find("form").Submit();
 
-    private static void Delete(IRenderedComponent<AlertsPage> cut, IRenderedComponent<MudDialogProvider> dialogs, string answer)
-    {
-        Field(cut, "delete").Click();
-        dialogs.WaitForAssertion(() => Assert.Contains($"Delete {Title(cut)}?", dialogs.Markup));
-        dialogs.FindAll(".mud-dialog button").Single(button => button.TextContent.Trim() == answer).Click();
-        dialogs.WaitForAssertion(() => Assert.Empty(dialogs.FindAll(".mud-dialog")));
-    }
+    private static void Delete(IRenderedComponent<AlertsPage> cut) => Field(cut, "delete").Click();
 
     private static IElement Field(IRenderedComponent<AlertsPage> cut, string spot) => cut.Find($"#fm-alerts-card [data-spot={spot}]");
 
@@ -447,7 +486,7 @@ public sealed class AlertsPageTests
 
     private static string Title(IRenderedComponent<AlertsPage> cut) => cut.Find("#fm-alerts-card-title").TextContent;
 
-    private static string Message(IRenderedComponent<AlertsPage> cut) => cut.Find(".fm-alerts-message").TextContent;
+    private string Message => _messages.Current?.Text ?? string.Empty;
 
     private static string Address(BunitContext context) => context.Services.GetRequiredService<NavigationManager>().Uri;
 
@@ -479,12 +518,13 @@ public sealed class AlertsPageTests
             .Select(id => new AlertTransactionReference(id, new DateTime(2026, 9, id), id, $"Purchase {id}", null, "PLN"))],
         MatchingTransactionCount: matches);
 
-    private static BunitContext CreateContext(AlertsHandler handler, SnapshotStore snapshots, HttpStatusCode ownedCurrencies = HttpStatusCode.OK)
+    private BunitContext CreateContext(AlertsHandler handler, SnapshotStore snapshots, HttpStatusCode ownedCurrencies = HttpStatusCode.OK)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging();
         context.Services.AddMudServices();
+        _messages = context.AddStatusMessages(_clock);
         var login = new Mock<ILoginService>();
         login.Setup(service => service.GetLoggedUser()).ReturnsAsync(new UserSession
         {
@@ -581,6 +621,7 @@ public sealed class AlertsPageTests
         public HttpStatusCode EvaluationStatus { get; set; } = HttpStatusCode.OK;
         public HttpStatusCode AllMatchesStatus { get; set; } = HttpStatusCode.OK;
         public HttpStatusCode ChangeStatus { get; init; } = HttpStatusCode.OK;
+        public bool DeletesAnyway { get; init; }
         public string? LastUpdate { get; private set; }
         public string? LastCreate { get; private set; }
         public int GetCount { get; private set; }
@@ -628,7 +669,12 @@ public sealed class AlertsPageTests
             }
 
             var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
-            if (request.Method == HttpMethod.Delete) DeleteCount++;
+            if (request.Method == HttpMethod.Delete)
+            {
+                DeleteCount++;
+                _deleted |= DeletesAnyway;
+            }
+
             if (ChangeStatus is not (HttpStatusCode.OK or HttpStatusCode.NoContent)) return new(ChangeStatus);
             if (request.Method == HttpMethod.Delete) _deleted = true;
             if (request.Method == HttpMethod.Patch) _isEnabled = body == "true";

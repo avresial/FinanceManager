@@ -63,7 +63,7 @@ export function attach(root, page) {
             if (next && !event.repeat) follow(next);
         }
 
-        if (event.key !== "Escape" || !isOpen() || document.querySelector(".mud-dialog")) return;
+        if (event.key !== "Escape" || !isOpen() || event.target.closest?.(".fm-status")) return;
         isKeyboard = true;
         page.invokeMethodAsync("OnEscapeAsync");
     }, { capture: true, signal });

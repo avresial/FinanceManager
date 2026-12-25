@@ -138,7 +138,7 @@ body {
         max-width: var(--fm-content-width);
     }
 
-    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) {
+    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel, .fm-alerts-card--open) {
         overflow: hidden;
     }
 
@@ -151,6 +151,25 @@ body {
 
 @media (max-width: 1279.98px) and (prefers-reduced-motion: no-preference) {
     body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) :is(.mud-appbar, .mud-drawer, .fm-bottom-nav, .fm-user-popover) {
+        transition: visibility 0s var(--fm-motion-sheet-in);
+    }
+}
+
+/* On a phone an open alert is a sheet, and the bars stay in view behind its shade. */
+@media (min-width: 960px) and (max-width: 1279.98px) {
+    body:has(.fm-alerts-card--open) :is(.mud-appbar, .mud-drawer, .fm-user-popover) {
+        visibility: hidden;
+        transition: none;
+    }
+
+    /* The menu is hidden, so the middle is that of the window. */
+    body:has(.fm-alerts-card--open) .fm-status {
+        --fm-menu-space: 0px;
+    }
+}
+
+@media (min-width: 960px) and (max-width: 1279.98px) and (prefers-reduced-motion: no-preference) {
+    body:has(.fm-alerts-card--open) :is(.mud-appbar, .mud-drawer, .fm-user-popover) {
         transition: visibility 0s var(--fm-motion-sheet-in);
     }
 }

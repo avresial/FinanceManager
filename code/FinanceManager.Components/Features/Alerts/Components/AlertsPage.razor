@@ -15,7 +15,7 @@
         @if (HasTools)
         {
             <AlertTools IsDisabled="_alerts is null" IsChecking="_isRefreshing && _alerts is not null" OnCheck="CheckAsync" OnNew="OpenNew" />
-            <AlertList Alerts="_alerts" OutcomeOf="alert => _outcomes.GetValueOrDefault(alert.Id)" CurrencyCodeOf="CurrencyCodeOf" KnownCurrencyIds="_knownCurrencyIds"
+            <AlertList Alerts="Listed" OutcomeOf="alert => _outcomes.GetValueOrDefault(alert.Id)" CurrencyCodeOf="CurrencyCodeOf" KnownCurrencyIds="_knownCurrencyIds"
                        BusyIds="_busy" OpenId="OpenId" IsChecking="_isRefreshing" OnPick="Pick" OnToggle="ToggleAsync" />
         }
         else if (_alerts is null)
@@ -50,19 +50,10 @@
                 {
                     <AlertDetails @key="_shown!.Id" Alert="_shown" Outcome="_outcomes.GetValueOrDefault(_shown!.Id)" CurrencyCode="@CurrencyCodeOf(_shown)" KnownCurrencyIds="_knownCurrencyIds"
                                   Matches="@(_allMatches ?? _outcomes.GetValueOrDefault(_shown!.Id)?.MatchingTransactions)" IsChecking="_isRefreshing" IsBusy="_busy.Contains(_shown.Id)"
-                                  IsDeleting="_deletingId == _shown.Id" IsLoadingMatches="_isLoadingMatches" HasMatchesError="_hasMatchesError"
+                                  IsLoadingMatches="_isLoadingMatches" HasMatchesError="_hasMatchesError"
                                   OnShowAll="ShowAllMatchesAsync" OnEdit="Edit" OnDelete="DeleteAsync" />
                 }
             }
         </aside>
-    </div>
-
-    <div class="fm-alerts-status">
-        <div role="status">
-            @if (_notice is not null)
-            {
-                <AlertsMessage @key="_notice" Notice="_notice" OnClose="() => _notice = null" />
-            }
-        </div>
     </div>
 </div>

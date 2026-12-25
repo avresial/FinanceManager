@@ -13,7 +13,6 @@ using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
-using MudBlazor;
 
 namespace FinanceManager.Components.Features.Alerts.Components;
 
@@ -40,7 +39,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     // What the script does once the page shows the change.
     private readonly Queue<(string Function, object?[] Args)> _afterRender = [];
 
-    // Null until the first ones are there.
+    // What the server has; null until the first answer. The page shows Listed.
     private List<FinancialAlertDto>? _alerts;
     private readonly Dictionary<Guid, AlertEvaluationOutcome> _outcomes = [];
     private readonly RefreshVersionGate _refreshGate = new();
@@ -62,11 +61,11 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     private string? _formProblem;
 
     private readonly HashSet<Guid> _busy = [];
-    private Guid? _deletingId;
     private IReadOnlyList<AlertTransactionReference>? _allMatches;
     private bool _isLoadingMatches;
     private bool _hasMatchesError;
-    private AlertsNotice? _notice;
+    // Told when the alerts could not be checked, and out of date after the next check that works.
+    private StatusMessage? _checkProblem;
 
     // The catalog resolves codes and tells whether a stored id exists; the options are what the form offers.
     private List<Currency> _currencies = [];
@@ -81,7 +80,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
 
     [Inject] public required FinancialAlertsHttpClient HttpClient { get; set; }
     [Inject] public required ILogger<AlertsPage> Logger { get; set; }
-    [Inject] public required IDialogService Dialogs { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required ISnapshotRefreshCoordinator SnapshotRefreshCoordinator { get; set; }
     [Inject] public required ISnapshotService SnapshotService { get; set; }
@@ -94,9 +93,21 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     private Guid? OpenId => _openKey is null ? null : _shown?.Id;
 
     // Without any alert the page says so in place of the list and its buttons.
-    private bool HasTools => _alerts is { Count: > 0 } || _alerts is null && !_hasLoadError;
+    private bool HasTools => _alerts is null ? !_hasLoadError : Listed is { Count: > 0 };
 
-    protected override Task OnInitializedAsync() => Task.WhenAll(RefreshAsync(), LoadFormOptionsAsync());
+    // An alert the user deleted is still on the server for as long as that can be undone.
+    private List<FinancialAlertDto>? Listed => _alerts?.FindAll(alert => !Messages.IsDeleted(KeyOf(alert)));
+
+    protected override Task OnInitializedAsync()
+    {
+        Messages.Changed += ShowListed;
+        return Task.WhenAll(RefreshAsync(), LoadFormOptionsAsync());
+    }
+
+    // An alert comes back after Undo, and when it could not be deleted.
+    private void ShowListed() => _ = InvokeAsync(StateHasChanged);
+
+    private static object KeyOf(FinancialAlertDto alert) => ("alert", alert.Id);
 
     protected override void OnParametersSet()
     {
@@ -134,9 +145,9 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     {
         if (_isRefreshing) return;
         if (!await RefreshAsync()) return;
-        Tell(_outcomes.Values.Any(outcome => outcome.Status == AlertTriggerStatus.Error)
-            ? "Some alerts could not be checked."
-            : "Alerts checked.");
+        if (_outcomes.Values.Any(outcome => outcome.Status == AlertTriggerStatus.Error))
+            _checkProblem = Messages.ShowError("Some alerts could not be checked.", CheckAsync);
+        else Messages.Show("Alerts checked.");
     }
 
     /// <summary>Whether the page now shows fresh values. False also when a newer refresh took over.</summary>
@@ -191,9 +202,9 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
 
         if (!_refreshGate.IsCurrent(version) || _isDisposed) return false;
         _isRefreshing = false;
-        if (isFresh && _notice?.Action is not null) _notice = null;
+        if (isFresh && _checkProblem is not null) Messages.Close(_checkProblem);
         if (!isFresh && _alerts is null) _hasLoadError = true;
-        else if (!isFresh) Tell("Couldn’t check the alerts. These are the last values.", "Try again", CheckAsync);
+        else if (!isFresh) _checkProblem = Messages.ShowError("Couldn’t check the alerts. These are the last values.", CheckAsync);
         // An address that leads to no alert is only known as such now.
         ShowOpenAlert();
         StateHasChanged();
@@ -223,22 +234,25 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
         return new AlertsPageModel(alerts, outcomes);
     }
 
-    // The saved copy is from before the change, so it must not be shown again.
-    private async Task RefreshAfterChangeAsync()
+    private async Task<bool> RefreshAfterChangeAsync()
     {
         _refreshGate.Claim();
-        if (_userId is int userId)
+        await ForgetSnapshotAsync();
+        return !_isDisposed && await RefreshAsync();
+    }
+
+    // The saved copy is from before the change, so it must not be shown again.
+    private async Task ForgetSnapshotAsync()
+    {
+        if (_userId is not int userId) return;
+        try
         {
-            try
-            {
-                await SnapshotService.RemoveAsync(SnapshotKey(userId));
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(ex, "Could not remove the saved copy of the alerts");
-            }
+            await SnapshotService.RemoveAsync(SnapshotKey(userId));
         }
-        await RefreshAsync();
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not remove the saved copy of the alerts");
+        }
     }
 
     // Shows a confirmed change at once. The old value was for the alert as it was before, so it goes.
@@ -254,7 +268,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
 
     // ---- Opening and closing
 
-    private FinancialAlertDto? Find(string? key) => Guid.TryParse(key, out var id) ? _alerts?.Find(alert => alert.Id == id) : null;
+    private FinancialAlertDto? Find(string? key) => Guid.TryParse(key, out var id) ? Listed?.Find(alert => alert.Id == id) : null;
 
     // Follows the address, and the list when it changes.
     private void ShowOpenAlert()
@@ -268,7 +282,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
             // The first values may be old ones that do not have this alert yet.
             if (_isRefreshing && _openKey is null) return;
             // An alert that was deleted elsewhere, or no alert at all, leads to the list. A form that is being filled in stays.
-            if (_openKey == Alert && (_isEditing || _deletingId == _shown?.Id)) return;
+            if (_openKey == Alert && _isEditing) return;
             Navigation.NavigateTo(_route, replace: true);
         }
 
@@ -399,7 +413,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
         if (result is { Status: AlertSaveStatus.Saved, Alert: FinancialAlertDto saved })
         {
             Replace(saved);
-            Tell(alert is null ? "Alert created." : turnsOn && saved.IsEnabled ? "Alert saved and turned on." : "Alert saved.");
+            Messages.Show(alert is null ? "Alert created." : turnsOn && saved.IsEnabled ? "Alert saved and turned on." : "Alert saved.");
             if (isShown && alert is null) Open(saved.Id.ToString());
             else if (isShown)
             {
@@ -418,7 +432,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
             _ => "The server did not confirm this, so the alert may or may not be saved. You can safely save it again."
         };
         if (isShown) _formProblem = problem;
-        else Tell($"{form.Title.Trim()}: {problem}");
+        else Messages.ShowError($"{form.Title.Trim()}: {problem}");
         StateHasChanged();
         if (alert is null && result.Status == AlertSaveStatus.Unknown) await RefreshAfterChangeAsync();
     }
@@ -445,60 +459,50 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
             await RefreshAfterChangeAsync();
         }
         else if (result.Status == AlertSaveStatus.Refused)
-            Tell($"Not saved. {alert.Title} is still {(alert.IsEnabled ? "on" : "off")}.");
+            Messages.ShowError($"Not saved. {alert.Title} is still {(alert.IsEnabled ? "on" : "off")}.");
         else if (result.Status == AlertSaveStatus.Gone)
         {
-            Tell($"{alert.Title} was deleted in the meantime.");
+            Messages.ShowError($"{alert.Title} was deleted in the meantime.");
             await RefreshAfterChangeAsync();
         }
-        else
-            Tell($"The server did not confirm this, so {alert.Title} may be on or off.", "Check now", CheckAsync);
+        // Not confirmed, so the server is asked how it is now.
+        else if (await RefreshAfterChangeAsync())
+        {
+            if (Find(alert.Id.ToString()) is FinancialAlertDto now && now.IsEnabled != isEnabled)
+                Messages.ShowError($"{alert.Title} is still {(now.IsEnabled ? "on" : "off")}.");
+        }
+        else if (!_isDisposed)
+            _checkProblem = Messages.ShowError($"The server did not confirm this, so {alert.Title} may be on or off.", CheckAsync);
     }
 
     private async Task DeleteAsync()
     {
-        if (_shown is not FinancialAlertDto alert || !_busy.Add(alert.Id)) return;
+        if (_shown is not FinancialAlertDto alert || _isClosing || _busy.Contains(alert.Id)) return;
+
+        var place = Listed?.FindIndex(existing => existing.Id == alert.Id) ?? 0;
+        Messages.Delete(KeyOf(alert), alert.Title, () => SendDeleteAsync(alert.Id), () => InvokeAsync(RefreshAfterChangeAsync));
+        _focusAfterClosing = Listed is { Count: > 0 } left ? SpotOf(left[Math.Clamp(place, 0, left.Count - 1)].Id.ToString()) : _newSpot;
+        await CloseAsync();
+    }
+
+    // The page may be gone by now. Returns why the alert is still there, or null when it is not.
+    private async Task<string?> SendDeleteAsync(Guid id)
+    {
         AlertSaveResult result;
         try
         {
-            // An alert cannot be brought back, so this one asks.
-            var dialog = await Dialogs.ShowAsync<DeleteAlertDialog>(null, new DialogParameters<DeleteAlertDialog> { { x => x.AlertTitle, alert.Title } },
-                new DialogOptions { CloseOnEscapeKey = true, CloseOnNavigation = true, MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
-            if (await dialog.Result is not { Canceled: false } || _isDisposed)
-            {
-                AfterRender("focus", "delete");
-                return;
-            }
-
-            _deletingId = alert.Id;
-            StateHasChanged();
-            result = await SendAsync(() => HttpClient.DeleteAsync(alert.Id));
+            result = await HttpClient.DeleteAsync(id);
         }
-        finally
+        catch (Exception ex)
         {
-            _busy.Remove(alert.Id);
-            _deletingId = null;
+            Logger.LogError(ex, "Unable to delete a financial alert");
+            result = new(AlertSaveStatus.Unknown);
         }
 
-        if (result.Status is AlertSaveStatus.Saved or AlertSaveStatus.Gone)
-        {
-            var place = Math.Max(_alerts?.FindIndex(existing => existing.Id == alert.Id) ?? 0, 0);
-            _alerts?.RemoveAll(existing => existing.Id == alert.Id);
-            _outcomes.Remove(alert.Id);
-            Tell(result.Status == AlertSaveStatus.Saved ? "Alert deleted." : "This alert was deleted already.");
-            if (_openKey == alert.Id.ToString())
-            {
-                _focusAfterClosing = _alerts is { Count: > 0 } ? SpotOf(_alerts[Math.Min(place, _alerts.Count - 1)].Id.ToString()) : _newSpot;
-                await CloseAsync();
-            }
-            await RefreshAfterChangeAsync();
-        }
-        else
-        {
-            if (result.Status == AlertSaveStatus.Refused) Tell($"Not deleted. {alert.Title} is still there. Try again.");
-            else Tell($"The server did not confirm this, so {alert.Title} may or may not be deleted.", "Check now", CheckAsync);
-            AfterRender("focus", "delete");
-        }
+        if (result.Status is AlertSaveStatus.Saved or AlertSaveStatus.Gone) return null;
+        if (result.Status == AlertSaveStatus.Refused) return "The server refused it.";
+        // Not confirmed, so the server is asked whether the alert is still there. When that fails too, the message says so.
+        return (await HttpClient.GetAsync()).Exists(alert => alert.Id == id) ? "It is still there." : null;
     }
 
     private async Task ShowAllMatchesAsync()
@@ -542,12 +546,6 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
             Logger.LogError(ex, "Unable to change a financial alert");
             return new(AlertSaveStatus.Unknown);
         }
-    }
-
-    private void Tell(string text, string? actionText = null, Func<Task>? action = null)
-    {
-        _notice = new(text, actionText, action);
-        StateHasChanged();
     }
 
     // ---- Currencies
@@ -620,6 +618,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _isDisposed = true;
+        Messages.Changed -= ShowListed;
         await DetachAsync();
         _self?.Dispose();
     }

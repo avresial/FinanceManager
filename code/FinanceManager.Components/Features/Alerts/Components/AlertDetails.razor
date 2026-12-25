@@ -57,7 +57,7 @@
     }
 </div>
 <div class="fm-alert-foot">
-    <button type="button" class="fm-alert-button fm-alert-button--danger" data-guard data-spot="delete" aria-busy="@(IsBusy ? "true" : null)" @onclick="OnDelete">@(IsDeleting ? "Deleting…" : "Delete")</button>
+    <button type="button" class="fm-alert-button fm-alert-button--danger" data-guard data-spot="delete" aria-busy="@(IsBusy ? "true" : null)" @onclick="OnDelete">Delete</button>
     <button type="button" class="fm-alert-button" data-guard data-spot="edit" aria-busy="@(IsBusy ? "true" : null)" @onclick="OnEdit">Edit</button>
 </div>
 
@@ -71,7 +71,6 @@
     [Parameter] public bool IsChecking { get; set; }
     /// <summary>A change to this alert is being saved.</summary>
     [Parameter] public bool IsBusy { get; set; }
-    [Parameter] public bool IsDeleting { get; set; }
     [Parameter] public bool IsLoadingMatches { get; set; }
     [Parameter] public bool HasMatchesError { get; set; }
     [Parameter] public EventCallback<MouseEventArgs> OnShowAll { get; set; }

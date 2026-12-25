@@ -12,12 +12,9 @@
     --field: rgba(0, 0, 0, .024);
     --field-line: rgba(0, 0, 0, .45);
     --raised: var(--mud-palette-background);
-    --message: #333;
-    --message-text: #fff;
-    --message-action: #ffbf35;
     align-items: start;
     width: calc(100% - 32px);
-    padding-block: 24px 84px;
+    padding-block: 24px;
     color: var(--strong);
     font-size: 14px;
     font-variant-numeric: tabular-nums;
@@ -36,9 +33,6 @@
         --field: rgba(255, 255, 255, .05);
         --field-line: rgba(255, 255, 255, .32);
         --raised: #2e2e2e;
-        --message: #ececec;
-        --message-text: #212121;
-        --message-action: #7a5000;
     }
 }
 
@@ -211,22 +205,6 @@
     font-size: 13px;
 }
 
-/* Its child is fixed, and without left and right it starts where the list does. */
-.fm-alerts-status {
-    grid-area: 1 / 1;
-    height: 0;
-}
-
-.fm-alerts-status > div {
-    position: fixed;
-    z-index: calc(var(--mud-zindex-appbar) + 2);
-    bottom: calc(20px + var(--fm-bottom-bar-space));
-    display: flex;
-    justify-content: center;
-    width: var(--fm-content-width);
-    pointer-events: none;
-}
-
 @media (hover: hover) {
     .fm-alerts-close:hover,
     .fm-alerts ::deep .fm-alert-button--quiet:hover,
@@ -261,12 +239,6 @@
     .fm-alerts-card--open {
         transform: none;
     }
-
-    .fm-alerts-status > div {
-        right: 16px;
-        left: 16px;
-        width: auto;
-    }
 }
 
 /* On a phone the card is a sheet from the bottom. */
@@ -297,12 +269,6 @@
         opacity: 1;
         pointer-events: auto;
         visibility: visible;
-    }
-
-    /* Above the sheet, so it covers no button of it. */
-    .fm-alerts:has(.fm-alerts-card--open) .fm-alerts-status > div {
-        top: calc(var(--fm-safe-top) + 8px);
-        bottom: auto;
     }
 }
 
