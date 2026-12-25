@@ -212,6 +212,8 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
 
     private void Replace(BondDetails bond)
     {
+        // A held delete can end after its card was closed and the same bond opened again.
+        _card?.ShowStored(bond);
         if (_bonds?.FindIndex(x => x.Id == bond.Id) is not (>= 0 and int place)) return;
         // Its place stays, also when it no longer matches the search it was found with.
         if (_listed.IndexOf(_bonds[place]) is >= 0 and int listed) _listed[listed] = bond;

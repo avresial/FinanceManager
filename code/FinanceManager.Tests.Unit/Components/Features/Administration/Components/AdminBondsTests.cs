@@ -434,9 +434,10 @@ public sealed class AdminBondsTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task HeldRateDelete_ChangedElsewhere_ShowsTheBond_AndCanBeTriedAgain(bool isCardClosed)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task HeldRateDelete_ChangedElsewhere_ShowsTheBond_AndCanBeTriedAgain(bool isCardClosed, bool isReopened)
     {
         Stored(2).CalculationMethods.Add(new() { Id = 24, DateValue = "soon", Rate = 0.01m });
         var page = Render("?bond=2");
@@ -444,16 +445,43 @@ public sealed class AdminBondsTests : IAsyncDisposable
         await Button(page, "Remove").ClickAsync(new());
         Stored(2).Name = "Larch 39";
         if (isCardClosed) await Row(page, 1).ClickAsync(new());
+        if (isReopened)
+        {
+            page.WaitForAssertion(() => Assert.Equal("Reed 26", Title(page)));
+            await Row(page, 2).ClickAsync(new());
+            page.WaitForAssertion(() => Assert.Equal("Larch 38", Title(page)));
+        }
 
         await page.InvokeAsync(() => _messages.SendDeletesAsync());
 
         Assert.Contains("This bond was changed in the meantime.", Message(page));
+        if (!isCardClosed || isReopened) page.WaitForAssertion(() => Assert.Equal("Larch 39", Title(page)));
         Assert.Contains("Larch 39", Names(page));
         Assert.Contains(Stored(2).CalculationMethods, rate => rate.Id == 24);
 
         await page.InvokeAsync(_messages.PressAsync);
         Assert.DoesNotContain(Stored(2).CalculationMethods, rate => rate.Id == 24);
         Assert.Equal("Larch 39", Stored(2).Name);
+    }
+
+    [Fact]
+    public async Task HeldRateDelete_Refused_KeepsTheInputForARateThatIsGone()
+    {
+        Stored(2).CalculationMethods.Add(new() { Id = 24, DateValue = "soon", Rate = 0.01m });
+        var page = Render("?bond=2");
+        await Spot(page, "rate-24").ClickAsync(new());
+        await Button(page, "Remove").ClickAsync(new());
+        await EditRate(page, 22, "4");
+        Stored(2).CalculationMethods.RemoveAll(rate => rate.Id == 22);
+
+        await page.InvokeAsync(() => _messages.SendDeletesAsync());
+
+        Assert.Contains("This bond was changed in the meantime.", Message(page));
+        Assert.Equal("4", Percent(page).GetAttribute("value"));
+
+        await Button(page, "Save").ClickAsync(new());
+        Assert.Equal("Saved.", Message(page));
+        Assert.Contains(Stored(2).CalculationMethods, rate => rate is { Rate: 0.04m, DateValue: "2027-02-28" });
     }
 
     [Fact]

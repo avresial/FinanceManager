@@ -301,9 +301,9 @@ public partial class AssetAddCard : ComponentBase, IDisposable
             if (!await Messages.SendDeletesAsync()) return;
             _catalogIdsAtSubmit = (await Client.GetAssets(_lifetime.Token)).Select(x => x.Id).ToHashSet();
             await BusyChanged.InvokeAsync(true);
-            // Also when the page has replaced this card with the new asset: it stays locked otherwise.
+            // Once the page has replaced this card with the new asset, busy is about that one.
             try { await Submit(); }
-            finally { await BusyChanged.InvokeAsync(false); }
+            finally { if (!_isDisposed) await BusyChanged.InvokeAsync(false); }
         }, Create);
     }
 
@@ -337,7 +337,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         ClearFeedback();
         await BusyChanged.InvokeAsync(true);
         try { await Confirm(); }
-        finally { await BusyChanged.InvokeAsync(false); }
+        finally { if (!_isDisposed) await BusyChanged.InvokeAsync(false); }
     }
 
     private async Task Confirm()

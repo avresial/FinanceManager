@@ -35,6 +35,9 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     // The asset with id 1 or 3 when it is not one of the invented ones above.
     private AssetDto? _stored;
     private bool _isDeleted;
+    // The catalog is held back only once an asset was created.
+    private TaskCompletionSource? _pendingCatalog;
+    private TaskCompletionSource? _pendingWrite;
     private TaskCompletionSource<HttpResponseMessage>? _pendingAsset;
 
     [Fact]
@@ -169,19 +172,39 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     {
         var page = Render();
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".asset-row").Count));
-        await Button(page, "＋ Add asset").ClickAsync(new());
-        await Button(page, "Enter manually").ClickAsync(new());
-        await Button(page, "Create asset").ClickAsync(new());
-        foreach (var value in new[] { "Reed Lantern", "REED", "XQVA", "Quill Exchange" })
-            page.Find("input[aria-invalid=true]").Input(value);
-        page.Find(".asset-add-listing-fields select").Change("GBX");
-        await Button(page, "Create asset").ClickAsync(new());
+        await CreateAssetAsync(page);
         page.WaitForAssertion(() => Assert.Equal("Reed Lantern", page.Find(".asset-inspector h2").TextContent));
 
         Assert.False(page.Find(".asset-close").HasAttribute("disabled"));
         await page.FindAll(".asset-row").First(row => row.TextContent.Contains("Lunafold")).ClickAsync(new());
 
         page.WaitForAssertion(() => Assert.Equal("Lunafold Orchard", page.Find(".asset-inspector h2").TextContent));
+    }
+
+    [Fact]
+    public async Task SavingTheCreatedAssetKeepsThePageLockedWhenTheCatalogArrives()
+    {
+        var page = Render();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".asset-row").Count));
+        _pendingCatalog = new();
+        var creating = CreateAssetAsync(page);
+        page.WaitForAssertion(() => Assert.Equal("Reed Lantern", page.Find(".asset-inspector h2").TextContent));
+        Assert.False(page.Find(".asset-close").HasAttribute("disabled"));
+
+        _pendingWrite = new();
+        await Button(page, "Edit details").ClickAsync(new());
+        page.Find(".asset-panel input[required]").Input("Reed Lamp");
+        var saving = Button(page, "Save").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.True(page.Find(".asset-close").HasAttribute("disabled")));
+
+        _pendingCatalog.SetResult();
+        await creating;
+        page.Render();
+        Assert.True(page.Find(".asset-close").HasAttribute("disabled"));
+
+        _pendingWrite.SetResult();
+        await saving;
+        page.WaitForAssertion(() => Assert.False(page.Find(".asset-close").HasAttribute("disabled")));
     }
 
     [Fact]
@@ -226,6 +249,17 @@ public sealed class AdminAssetsTests : IAsyncDisposable
         return page;
     }
 
+    private static async Task CreateAssetAsync(IRenderedComponent<AdminAssets> page)
+    {
+        await Button(page, "＋ Add asset").ClickAsync(new());
+        await Button(page, "Enter manually").ClickAsync(new());
+        await Button(page, "Create asset").ClickAsync(new());
+        foreach (var value in new[] { "Reed Lantern", "REED", "XQVA", "Quill Exchange" })
+            page.Find("input[aria-invalid=true]").Input(value);
+        page.Find(".asset-add-listing-fields select").Change("GBX");
+        await Button(page, "Create asset").ClickAsync(new());
+    }
+
     private IRenderedComponent<AdminAssets> Render()
     {
         _context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -261,6 +295,8 @@ public sealed class AdminAssetsTests : IAsyncDisposable
             return Json(_stored);
         }
 
+        if (request.Method == HttpMethod.Put && _pendingWrite is not null) await _pendingWrite.Task;
+        if (_stored is not null && path == "/api/admin/assets" && _pendingCatalog is not null) await _pendingCatalog.Task;
         if (_stored is null || path != $"/api/admin/assets/{_stored.Id}") return Answer(request);
         return _isDeleted ? new(HttpStatusCode.NotFound) : Json(_stored);
     }

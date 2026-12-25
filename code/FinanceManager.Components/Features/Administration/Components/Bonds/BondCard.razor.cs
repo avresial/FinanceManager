@@ -563,10 +563,19 @@ public partial class BondCard : ComponentBase, IDisposable
     // The list needs it too, also when this card is closed by now.
     private Task ShowStoredAsync(BondDetails stored) => InvokeAsync(async () =>
     {
-        if (!_isDisposed) KeepWithInput(stored);
+        if (!_isDisposed) ShowStored(stored);
         await OnSaved.InvokeAsync(stored);
-        if (!_isDisposed) StateHasChanged();
     });
+
+    /// <summary>Shows the bond as it was just read, and keeps what is typed.</summary>
+    public void ShowStored(BondDetails stored)
+    {
+        if (_bond?.Id != stored.Id || _bond.Version == stored.Version) return;
+        KeepWithInput(stored);
+        // The input stays open for a rate that is gone too: saving adds it again.
+        IsRateGone();
+        StateHasChanged();
+    }
 
     private Task RemoveRateAsync(int id, Func<Task> retry, string? undoneVersion = null)
     {

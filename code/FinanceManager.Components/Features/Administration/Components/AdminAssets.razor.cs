@@ -214,6 +214,8 @@ public sealed partial class AdminAssets : IAsyncDisposable
         _assetId = asset.Id;
         _adding = false;
         _dirty = false;
+        // The add card is replaced here, so it can no longer say that it is done.
+        _panelBusy = false;
         if (!_isDisposed) Messages.Show("Asset saved.");
         await ApplyAssetAsync(asset);
     }
