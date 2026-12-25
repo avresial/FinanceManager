@@ -28,6 +28,7 @@ public sealed partial class AdminAssets : IAsyncDisposable
     private bool _dirty;
     private bool _panelBusy;
     private bool _isPlacing;
+    private bool _isPanelPlaced;
     private bool _isAttaching;
     private bool _isDisposed;
     private ElementReference _root;
@@ -75,7 +76,8 @@ public sealed partial class AdminAssets : IAsyncDisposable
         if (_isPlacing && !_isAttaching && _script is not null)
         {
             _isPlacing = false;
-            await _script.InvokeVoidAsync("placed", PanelOpen);
+            _isPanelPlaced = PanelOpen;
+            await _script.InvokeVoidAsync("placed", _isPanelPlaced);
         }
     }
 
@@ -263,7 +265,12 @@ public sealed partial class AdminAssets : IAsyncDisposable
 
     private void OnMessagesChanged()
     {
-        if (!_isDisposed) _ = InvokeAsync(StateHasChanged);
+        if (_isDisposed) return;
+        _ = InvokeAsync(() =>
+        {
+            _isPlacing |= _isPanelPlaced != PanelOpen;
+            StateHasChanged();
+        });
     }
 
     private Task RetryAsync(Func<Task> action) => _isDisposed ? Task.CompletedTask : InvokeAsync(async () =>
