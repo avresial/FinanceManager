@@ -2,7 +2,7 @@
 
 <TransactionFeedRow Expanded="_expanded" Toggle="ToggleExpanded"
                     Edit="@(ReadOnly ? default : EventCallback.Factory.Create(this, ShowEditOverlay))"
-                    Delete="@(ReadOnly ? default : EventCallback.Factory.Create(this, ShowRemoveOverlay))"
+                    Delete="@(ReadOnly ? default : EventCallback.Factory.Create(this, Delete))"
                     Icon="@Icons.Material.Outlined.AccountBalance" Title="@GetTitle()" ActionName="@GetTitle()" AccessibleName="@GetAccessibleName()">
     <Subtitle>
         <span data-testid="bond-row-description">@Subtitle</span>
@@ -129,14 +129,3 @@
         </MudPaper>
     </MudOverlay>
 }
-
-@if (_removeEntryVisibility)
-{
-    <MudOverlay @bind-Visible="_removeEntryVisibility" DarkBackground="true" ZIndex="1300">
-        <MudPaper Class="pa-4 pa-sm-6" Style="width: min(720px, 92vw); max-height: 90vh; overflow-y: auto;">
-            <RemoveBondEntry Title="@GetTitle()" BondEntry="Entry"
-                             Cancel="HideOverlay" Confirm="ConfirmRemove" />
-        </MudPaper>
-    </MudOverlay>
-}
-

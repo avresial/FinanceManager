@@ -54,7 +54,7 @@ public partial class SubscriptionsPage : ComponentBase
     [Inject] public required RecurringTransactionDetectorHttpClient HttpClient { get; set; }
     [Inject] public required SubscriptionsSnapshotStore SnapshotStore { get; set; }
     [Inject] public required IDateTimeProvider DateTimeProvider { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required ILogger<SubscriptionsPage> Logger { get; set; }
 
     // Read on every render, so a page left open past midnight moves on to the new day.
@@ -154,7 +154,7 @@ public partial class SubscriptionsPage : ComponentBase
         if (summaryResult.IsBlockingFailure || listResult.IsBlockingFailure)
         {
             Logger.LogError(summaryResult.Error ?? listResult.Error, "Unable to load subscriptions");
-            Snackbar.Add("Unable to load subscriptions.", Severity.Error);
+            Messages.ShowError("Unable to load subscriptions.");
         }
 
         StateHasChanged();
@@ -209,7 +209,7 @@ public partial class SubscriptionsPage : ComponentBase
                 new UpdateRecurringSubscription(isMuted, isCancelled, isFlaggedForReview));
             if (!saved)
             {
-                Snackbar.Add("Unable to update this subscription.", Severity.Error);
+                Messages.ShowError("Unable to update this subscription.");
                 return;
             }
 
@@ -223,7 +223,7 @@ public partial class SubscriptionsPage : ComponentBase
         catch (Exception ex)
         {
             Logger.LogError(ex, "Unable to update subscription {PatternId}", item.PatternId);
-            Snackbar.Add("Unable to update this subscription.", Severity.Error);
+            Messages.ShowError("Unable to update this subscription.");
         }
         finally
         {

@@ -22,6 +22,14 @@
     private bool _useSystemPreferences = true;
     private MudThemeProvider? _mudThemeProvider;
     [Inject] public required IJSRuntime JS { get; set; }
+    [Inject] public required ILoginService LoginService { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
+
+    // Here because no layout stays while a session ends.
+    protected override void OnInitialized() => LoginService.LogginStateChanged += isSignedIn =>
+    {
+        if (!isSignedIn) Messages.EndSession();
+    };
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

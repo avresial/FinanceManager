@@ -30,7 +30,7 @@ public partial class ExpenseDistributionOverviewCard
     [Parameter] public NameValueListCardModel? Model { get; set; }
 
     [Inject] public required ILogger<ExpenseDistributionOverviewCard> Logger { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required MoneyFlowHttpClient MoneyFlowHttpClient { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
@@ -130,6 +130,6 @@ public partial class ExpenseDistributionOverviewCard
     {
         _hasError = true;
         Logger.LogError(ex, "Unable to load expense distribution.");
-        Snackbar.Add("Unable to load expense distribution.", Severity.Error);
+        Messages.ShowError("Unable to load expense distribution.");
     }
 }

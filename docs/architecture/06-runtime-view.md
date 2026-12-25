@@ -361,7 +361,7 @@ A user without transactions gets `WelcomePage`: three tiles (cash, bond, investm
 
 ```mermaid
 sequenceDiagram
-    participant B as Browser ("Check out demo")
+    participant B as Browser (demo entry)
     participant L as LoginController
     participant G as GuestLoginService
     participant St as GuestSessionStore (process memory)

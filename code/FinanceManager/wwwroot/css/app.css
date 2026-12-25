@@ -90,12 +90,6 @@ body {
     top: calc(24px + var(--fm-safe-top));
 }
 
-/* A page that centres its content on the whole screen, such as login. */
-.fm-full-height {
-    min-height: calc(100vh - var(--fm-safe-top) - var(--fm-safe-bottom));
-    min-height: calc(100dvh - var(--fm-safe-top) - var(--fm-safe-bottom));
-}
-
 /* The open desktop menu: its longest line, "FinanceManager", and room beside it. MudBlazor places the app bar and the page from
    this variable too, so it is set on their shared parent. In rem because the text grows with the browser's text size;
    the minimum keeps room for the user's name and plan at small sizes, where the avatar, arrow and gaps stay the same.
@@ -555,13 +549,29 @@ code {
     z-index: 1;
 }
 
-/* The sale-proceeds prompt keeps its action label on one line; a long message wraps instead of squeezing the button. */
-.fm-sale-proceeds-prompt .mud-snackbar-content-action {
-    flex-shrink: 0;
+/* The status bar stands above the middle of the content, so it has to know how wide the menu beside that is. */
+@media (min-width: 960px) {
+    .mud-drawer-open-mini-md-left .fm-status {
+        --fm-menu-space: var(--mud-drawer-width-left);
+    }
+
+    .mud-drawer-close-mini-md-left .fm-status {
+        --fm-menu-space: var(--mud-drawer-width-mini-left);
+    }
 }
 
-.fm-sale-proceeds-prompt .mud-snackbar-content-action > button {
-    white-space: nowrap;
+/* On a phone it stands in for the page title and its buttons, whose edges would show around it. */
+@media (max-width: 959.98px) {
+    :root:has(.fm-status-message) :is(.fm-appbar-title, .fm-appbar-actions) {
+        opacity: 0;
+    }
+}
+
+/* Below the way back of a card that covers the whole page. */
+@media (max-width: 1279.98px) {
+    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) .fm-status {
+        top: calc(var(--fm-appbar-space) + 8px);
+    }
 }
 
 /* Phones (below MudBlazor's md breakpoint, where the drawer turns temporary): snackbars sit at the bottom, full width,

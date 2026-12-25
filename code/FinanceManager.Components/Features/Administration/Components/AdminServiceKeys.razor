@@ -13,16 +13,16 @@
 else
 {
     <MudStack Spacing="4">
-        @foreach (var message in _errors)
-        {
-            <MudAlert Severity="Severity.Error">@message</MudAlert>
-        }
-
         <MudText Class="mud-text-secondary" Typo="Typo.body2">
             Configure API credentials for third-party integrations.
             Changes take effect immediately without redeployment.
             Keys set here override values from environment variables and <code>appsettings.json</code>.
         </MudText>
+
+        @if (_hasLoadError)
+        {
+            <MudAlert Severity="Severity.Error">The service keys could not be loaded.</MudAlert>
+        }
 
         <MudGrid Spacing="3">
             @foreach (var service in _services)

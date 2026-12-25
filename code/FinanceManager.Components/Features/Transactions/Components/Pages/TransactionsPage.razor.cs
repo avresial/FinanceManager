@@ -8,7 +8,6 @@ using FinanceManager.Components.Features.Transactions.Components;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
-using FinanceManager.Components.Shared.Components.Dialogs;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
@@ -166,7 +165,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     [Inject] public required DividendPaymentHttpClient DividendPaymentHttpClient { get; set; }
     [Inject] public required IDialogService DialogService { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required NavigationManager Navigation { get; set; }
     [Inject] public required IBrowserViewportService BrowserViewportService { get; set; }
 
@@ -209,6 +208,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         // Rows publish this after a successful cash or bond edit/delete; the list then starts over so moved
         // or removed entries show up. Cancelled edits do not publish.
         TransactionDataSynchronizationService.TransactionsChanged += OnTransactionsChanged;
+        Messages.Changed += OnMessagesChanged;
         var user = await LoginService.GetLoggedUser();
         if (_disposed) return;
 
@@ -240,6 +240,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     {
         _disposed = true;
         TransactionDataSynchronizationService.TransactionsChanged -= OnTransactionsChanged;
+        Messages.Changed -= OnMessagesChanged;
         _loadCts?.Cancel();
         _loadCts?.Dispose();
         _enrichment.Dispose();
@@ -252,6 +253,16 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
             Logger.LogDebug(ex, "Failed to unsubscribe from BrowserViewportService");
         }
     }
+
+    // A deleted entry leaves its day at once and comes back after Undo.
+    private void GroupEntries() => _dayGroups = TransactionDayGroup.Build(
+        [.. _entries.Where(entry => !Messages.IsDeleted(entry.Key))], lastDayMayContinue: _nextCursor is not null);
+
+    private void OnMessagesChanged() => _ = InvokeAsync(() =>
+    {
+        GroupEntries();
+        StateHasChanged();
+    });
 
     private void OnTransactionsChanged() => _ = InvokeAsync(ReloadAsync);
 
@@ -547,7 +558,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         _entries = [.. page.Items];
         _nextCursor = page.NextCursor;
         _missingRowCount = 0;
-        _dayGroups = TransactionDayGroup.Build(_entries, lastDayMayContinue: _nextCursor is not null);
+        GroupEntries();
         _ownerHasNoTransactions = model.OwnerHasNoTransactions;
         _latestOlderEntryDate = latestOlderEntryDate;
         _listedKinds = _filter.Kinds;
@@ -577,7 +588,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
             _entries = [.. _entries, .. page.Items];
             _nextCursor = page.NextCursor;
             _missingRowCount = Math.Max(0, NextRowCount - page.Items.Count);
-            _dayGroups = TransactionDayGroup.Build(_entries, lastDayMayContinue: _nextCursor is not null);
+            GroupEntries();
             _ = EnrichAsync(page.Items);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -712,20 +723,17 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         return TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
     }
 
-    private async Task DeleteInvestmentAsync(InvestmentTransactionDto transaction)
+    private void DeleteInvestment(InvestmentTransactionDto transaction) => Delete(TransactionKind.Investment, transaction.Id,
+        string.IsNullOrWhiteSpace(transaction.Ticker) ? "Transaction" : $"{transaction.Ticker} transaction", () => InvestmentTradesHttpClient.DeleteAsync(transaction.Id));
+
+    private void DeleteDividend(DividendPaymentDto payment) => Delete(TransactionKind.Dividend, payment.Id,
+        $"{payment.Ticker} dividend", () => DividendPaymentHttpClient.DeleteAsync(payment.Id));
+
+    private void Delete(TransactionKind kind, long id, string name, Func<Task> send) => Messages.Delete(TransactionHistoryItem.KeyOf(kind, id), name, async () =>
     {
-        try
-        {
-            await InvestmentTradesHttpClient.DeleteAsync(transaction.Id);
-            Snackbar.Add("Transaction removed.", Severity.Success);
-            await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to delete investment transaction {TransactionId}", transaction.Id);
-            Snackbar.Add("Could not remove the transaction.", Severity.Error);
-        }
-    }
+        await send();
+        return null;
+    }, TransactionDataSynchronizationService.NotifyTransactionsChangedAsync);
 
     private void ShowDividendEdit(DividendPaymentDto payment) => _editingDividend = payment;
 
@@ -738,31 +746,6 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     {
         _editingDividend = null;
         return TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
-    }
-
-    // Unlike a trade, a payout is removed only after a confirmation, as on the old dividend list.
-    private async Task DeleteDividendAsync(DividendPaymentDto payment)
-    {
-        var date = DateFormatter.Format(payment.PaymentDate);
-        var parameters = new DialogParameters<ConfirmDeleteDialog>
-        {
-            { x => x.Title, "Delete dividend" },
-            { x => x.Message, $"Delete {payment.Ticker} dividend received on {date}?" }
-        };
-        var dialog = await DialogService.ShowAsync<ConfirmDeleteDialog>("Delete dividend", parameters);
-        var result = await dialog.Result;
-        if (_disposed || result is null || result.Canceled) return;
-        try
-        {
-            await DividendPaymentHttpClient.DeleteAsync(payment.Id);
-            Snackbar.Add("Dividend removed.", Severity.Success);
-            await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to delete dividend payment {PaymentId}", payment.Id);
-            Snackbar.Add("Could not remove the dividend.", Severity.Error);
-        }
     }
 
     private sealed record FreshFirstPage(TransactionsFirstPageModel Model, DateTime? LatestOlderEntryDate);

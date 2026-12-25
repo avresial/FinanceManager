@@ -2,6 +2,7 @@ using AngleSharp.Dom;
 using Bunit;
 using FinanceManager.Components.Features.Administration.Components;
 using FinanceManager.Components.Features.Administration.Components.AiProviders;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
