@@ -1,3 +1,4 @@
+using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Application.Portfolio.Valuation;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Services;
@@ -295,8 +296,10 @@ public sealed class InvestmentBenchmarkServiceTests : IDisposable
         _exchange.Verify(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), Date("2024-01-05"), Date("2024-06-30"), TestContext.Current.CancellationToken), Times.Once);
     }
 
-    [Fact]
-    public async Task AHistoryThatLookedTooShort_IsReadAgainAfterAFewMinutes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AHistoryThatLookedTooShort_IsReadAgain_AfterAFewMinutesOrAManualPrice(bool manualPriceSaved)
     {
         // The older prices could not be downloaded the first time, only the recent ones were there.
         Trades(Buy(1, "2024-01-05", 10m, 100m));
@@ -304,7 +307,8 @@ public sealed class InvestmentBenchmarkServiceTests : IDisposable
         AssertUnavailable(InvestmentBenchmarkService.PriceHistoryTooShort, await ReadSeriesAsync(_benchmarkId, "2024-06-01", "2024-06-30"));
         Prices("USD", new(2023, 12, 1), _ => 50m);
 
-        _clock.UtcNow += TimeSpan.FromMinutes(6);
+        if (manualPriceSaved) ListingPriceVersion.Renew(_cache, _benchmarkId);
+        else _clock.UtcNow += TimeSpan.FromMinutes(6);
 
         Assert.Equal(1_000m, (await ReadAsync(_benchmarkId, "2024-06-01", "2024-06-30"))[Date("2024-06-30")]);
     }

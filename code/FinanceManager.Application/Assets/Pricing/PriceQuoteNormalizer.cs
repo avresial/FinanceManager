@@ -33,7 +33,7 @@ internal static class PriceQuoteNormalizer
 
     // Normalise from the currency the prices were actually fetched in (symbol currency, falling
     // back to the listing's trading currency), so PriceQuote.Currency matches RawCurrency.
-    public static string NormalizedCurrencyName(string rawCurrencyName, decimal priceMultiplier)
+    private static string NormalizedCurrencyName(string rawCurrencyName, decimal priceMultiplier)
     {
         if (priceMultiplier == 1m)
             return rawCurrencyName;

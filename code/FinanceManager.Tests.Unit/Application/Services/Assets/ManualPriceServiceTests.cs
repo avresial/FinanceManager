@@ -19,6 +19,7 @@ public class ManualPriceServiceTests
     private const long _listing = 10;
     private const long _penceListing = 11;
     private const long _listingWithoutCurrency = 12;
+    private const long _poundListingWithPenceSource = 13;
     private static readonly DateTime _date = new(2024, 6, 5);
     private static readonly DateOnly _day = DateOnly.FromDateTime(_date);
     private static readonly Currency _usd = new(1, "USD", "$");
@@ -36,7 +37,8 @@ public class ManualPriceServiceTests
         [
             new() { Id = _listing, TradingCurrency = "USD", PriceMultiplier = 1m },
             new() { Id = _penceListing, TradingCurrency = "GBX", PriceMultiplier = 0.01m },
-            new() { Id = _listingWithoutCurrency, PriceMultiplier = 1m }
+            new() { Id = _listingWithoutCurrency, PriceMultiplier = 1m },
+            new() { Id = _poundListingWithPenceSource, TradingCurrency = "GBP", PriceMultiplier = 0.01m }
         ];
         _listings.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<long> ids, CancellationToken _) => [.. listings.Where(x => ids.Contains(x.Id))]);
@@ -91,7 +93,7 @@ public class ManualPriceServiceTests
             new(_listing, new(2024, 6, 8), 1m),
             new(_listing, _day.AddDays(1), 0m),
             new(_listing, _day.AddDays(1), 0.000000001m),
-            new(_listing, _day.AddDays(1), decimal.MaxValue),
+            new(_listing, _day.AddDays(1), 9999999999.999999999m),
             new(_listing, _day.AddDays(1), 1m, "EUR"),
             new(_listingWithoutCurrency, _day, 1m),
             new(_listing, _day.AddDays(2), 1m),
@@ -132,13 +134,15 @@ public class ManualPriceServiceTests
         static DateOnly MarketDay(int i) => new DateOnly(2000, 1, 3).AddDays((i / 5 * 7) + (i % 5));
     }
 
-    [Fact]
-    public async Task PriceInAMinorUnit_IsSavedOnTheScaleOfMarketPrices()
+    [Theory]
+    [InlineData(_penceListing, 250, "GBX")]
+    [InlineData(_poundListingWithPenceSource, 2.5, "GBP")]
+    public async Task Price_IsSavedInTheMajorCurrency_LikeMarketPrices(long listingId, decimal price, string currency)
     {
-        await Save(new ManualPriceRow(_penceListing, _day, 250m, "GBX"));
+        await Save(new ManualPriceRow(listingId, _day, price, currency));
 
         var quote = Assert.Single(_quotes.All);
-        Assert.Equal((2.5m, "GBP", 250m, "GBX"), (quote.Price, quote.Currency, quote.RawPrice, quote.RawCurrency));
+        Assert.Equal((2.5m, "GBP", price, currency), (quote.Price, quote.Currency, quote.RawPrice, quote.RawCurrency));
     }
 
     private async Task AssertCounts(decimal expected)

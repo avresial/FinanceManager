@@ -1,6 +1,7 @@
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Shared;
 using Microsoft.Extensions.Caching.Memory;
@@ -29,12 +30,12 @@ public class ManualPriceService(
         List<(int Index, ManualPriceRow Row, PriceQuote Quote)> valid = [];
         for (var i = 0; i < rows.Count; i++)
         {
-            var row = rows[i];
+            var row = rows[i] with { Price = Math.Round(rows[i].Price, _decimals) };
             var listing = listings.GetValueOrDefault(row.ListingId);
             if (FindProblem(row, listing) is (var reason, var message))
                 refused.Add(new(i, row.ListingId, row.Day, reason, message));
             else
-                valid.Add((i, row, ToQuote(row, listing!)));
+                valid.Add((i, row, ToQuote(row, listing!.TradingCurrency!)));
         }
 
         // Nothing tells which of two prices for the same day is right, so neither is saved.
@@ -81,26 +82,34 @@ public class ManualPriceService(
             return (ManualPriceRefusal.ListingWithoutCurrency, "Set the listing trading currency before adding a manual price.");
         if (!string.IsNullOrWhiteSpace(row.Currency) && !string.Equals(row.Currency.Trim(), listing.TradingCurrency, StringComparison.OrdinalIgnoreCase))
             return (ManualPriceRefusal.WrongCurrency, $"The listing trades in {listing.TradingCurrency}.");
-        return StoredPrice(row, listing) is <= 0m or >= _tooLarge
-            ? (ManualPriceRefusal.InvalidPrice, "Price is too small or too large to be saved.")
+        return ToMajorUnit(row.Price, listing.TradingCurrency).Price <= 0m
+            ? (ManualPriceRefusal.InvalidPrice, "Price is too small to be saved.")
             : null;
     }
 
-    private static decimal StoredPrice(ManualPriceRow row, AssetListing listing) => Math.Round(row.Price * listing.PriceMultiplier, _decimals);
+    // A minor unit such as GBX has no exchange rate, and market prices are saved in the major currency too. The listing's
+    // price multiplier is not used: it belongs to the prices of a source, which can be in another unit than the listing.
+    private static (decimal Price, string Currency) ToMajorUnit(decimal price, string tradingCurrency) =>
+        DefaultCurrency.MinorQuoteUnits.TryGetValue(tradingCurrency, out var major)
+            ? (Math.Round(price / 100m, _decimals), major)
+            : (price, tradingCurrency);
 
-    // The same scale as a market price (GBX → GBP), so both can stand in for each other.
-    private static PriceQuote ToQuote(ManualPriceRow row, AssetListing listing) => new()
+    private static PriceQuote ToQuote(ManualPriceRow row, string tradingCurrency)
     {
-        AssetListingId = listing.Id,
-        Provider = MarketDataProvider.Manual,
-        QuoteType = PriceQuoteType.Manual,
-        Price = StoredPrice(row, listing),
-        Currency = PriceQuoteNormalizer.NormalizedCurrencyName(listing.TradingCurrency!, listing.PriceMultiplier),
-        PriceTime = PriceQuoteCoverage.DayStart(row.Day.ToDateTime(TimeOnly.MinValue)),
-        RawPrice = row.Price,
-        RawCurrency = listing.TradingCurrency,
-        FetchedAt = DateTimeOffset.UtcNow
-    };
+        var (price, currency) = ToMajorUnit(row.Price, tradingCurrency);
+        return new()
+        {
+            AssetListingId = row.ListingId,
+            Provider = MarketDataProvider.Manual,
+            QuoteType = PriceQuoteType.Manual,
+            Price = price,
+            Currency = currency,
+            PriceTime = PriceQuoteCoverage.DayStart(row.Day.ToDateTime(TimeOnly.MinValue)),
+            RawPrice = row.Price,
+            RawCurrency = tradingCurrency,
+            FetchedAt = DateTimeOffset.UtcNow
+        };
+    }
 
     // The price is saved by now, so a caller that gave up must not leave old values behind.
     private async Task ForgetCachedValuesAsync(IEnumerable<long> listingIds)
