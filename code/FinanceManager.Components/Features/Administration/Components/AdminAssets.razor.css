@@ -1,4 +1,6 @@
 .asset-directory {
+    --fm-content-width: 620px;
+    --fm-card-width: 440px;
     --asset-line: var(--mud-palette-divider);
     --asset-muted: var(--mud-palette-text-secondary);
     --asset-fill: var(--mud-palette-action-default-hover);
@@ -8,19 +10,6 @@
     --asset-danger: #ac2922;
     color: var(--mud-palette-text-primary);
     font-size: 14px;
-}
-
-/* The position only: the list, 16 px and the card's reserved place are one centred block, so the list never moves. Under
-   1280 px the list is centred alone and the card covers it. */
-.asset-position {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 440px;
-    column-gap: 16px;
-    max-width: 1076px;
-    margin-inline: auto;
-}
-@media (max-width: 1279.98px) {
-    .asset-position { display: block; max-width: 620px; }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -75,7 +64,7 @@ button.asset-row:hover { background: var(--asset-fill); }
     z-index: 4;
     display: flex;
     flex-direction: column;
-    width: 440px;
+    width: var(--fm-card-width);
     max-height: calc(100dvh - var(--fm-appbar-space) - 24px);
     border-radius: 16px;
     background: var(--asset-panel);

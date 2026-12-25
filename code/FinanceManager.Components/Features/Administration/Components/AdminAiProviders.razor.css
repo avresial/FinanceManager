@@ -5,10 +5,9 @@
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     gap: 24px;
-    max-width: 1044px;
+    --fm-content-width: 1044px;
     /* The line between the columns runs down the page: the app bar and the container's padding are what is left. */
     min-height: calc(100dvh - var(--fm-appbar-space) - var(--fm-bottom-bar-space) - 48px);
-    margin: 0 auto;
 }
 
 .fm-ai-provider-list {
