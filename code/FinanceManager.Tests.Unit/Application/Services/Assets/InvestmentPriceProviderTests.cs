@@ -727,7 +727,7 @@ public class InvestmentPriceProviderTests
     }
 
     [Fact]
-    public async Task GetPricePerUnit_OnWeekend_AsksProviderOnlyUpToTheFriday()
+    public async Task GetPricePerUnit_OnWeekend_AsksProviderFromAWeekBeforeTheFriday()
     {
         var friday = new DateTime(2024, 6, 7);
         _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing());
@@ -743,7 +743,7 @@ public class InvestmentPriceProviderTests
                 "CSPX.LON",
                 It.IsAny<string>(),
                 It.Is<DateTime>(d => d == new DateTime(2024, 5, 31)),
-                It.Is<DateTime>(d => d == friday),
+                It.Is<DateTime>(d => d == MarketCalendar.LastMarketDay(DateTime.UtcNow)),
                 It.IsAny<Currency>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
@@ -777,7 +777,7 @@ public class InvestmentPriceProviderTests
     [Fact]
     public async Task GetPricePerUnitSeries_TrimsWeekendEdgesOffTheProviderRequest()
     {
-        // Saturday → Sunday window: the provider must be asked for Mon 10th … Fri 14th only.
+        // Saturday → Sunday window: the provider must be asked from Mon 10th through the last trading day.
         var start = new DateTime(2024, 6, 8);
         var end = new DateTime(2024, 6, 16);
         _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing());
@@ -792,7 +792,7 @@ public class InvestmentPriceProviderTests
                 "CSPX.LON",
                 It.IsAny<string>(),
                 It.Is<DateTime>(d => d == new DateTime(2024, 6, 10)),
-                It.Is<DateTime>(d => d == new DateTime(2024, 6, 14)),
+                It.Is<DateTime>(d => d == MarketCalendar.LastMarketDay(DateTime.UtcNow)),
                 It.IsAny<Currency>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);

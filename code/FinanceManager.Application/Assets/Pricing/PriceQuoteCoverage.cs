@@ -15,40 +15,36 @@ internal static class PriceQuoteCoverage
     /// <summary>The same for days that were less than <see cref="FetchLookbackDays"/> days old when it answered.</summary>
     private static readonly TimeSpan _askAgainForRecentDaysAfter = TimeSpan.FromDays(1);
 
+    private static readonly TimeSpan _failedFetchCooldown = TimeSpan.FromMinutes(15);
+
+    /// <summary>The cooldown when another source has already answered, so that a broken source is not retried for each holiday.</summary>
+    private static readonly TimeSpan _failedFetchCooldownWhenAnswered = TimeSpan.FromDays(1);
+
     /// <summary>
-    /// The enabled sources worth a request for [<paramref name="start"/>, <paramref name="end"/>]; empty when the
-    /// stored quotes are enough or when asking again would only repeat an answer.
+    /// The sources worth a request for [<paramref name="start"/>, <paramref name="end"/>]; empty when the
+    /// stored quotes are enough or when asking again would only repeat an answer or a recent failure.
     /// </summary>
     public static IReadOnlyList<MarketDataSymbol> SourcesToAsk(
-        IReadOnlyList<PriceQuote> existing, IEnumerable<MarketDataSymbol> symbols, DateTime start, DateTime end)
+        IReadOnlyList<PriceQuote> existing, IReadOnlyList<MarketDataSymbol> symbols, DateTime start, DateTime end)
     {
         var missing = MissingDays(existing, start, end);
         if (missing.Count == 0) return [];
 
-        var enabled = symbols.Where(s => s.IsEnabled).ToList();
-        var notAsked = enabled.Where(s => !WasAskedFor(s, missing[0], missing[^1])).ToList();
-
-        // A short gap that one source has already left open is most likely an exchange holiday, so it is not
-        // worth the quota of the other sources. A long gap is: the source may simply have no older history.
-        return notAsked.Count == enabled.Count || HasLongGap(existing, start, end) ? notAsked : [];
+        var notAsked = symbols.Where(s => !WasAskedFor(s, missing[0], missing[^1])).ToList();
+        var cooldown = notAsked.Count < symbols.Count ? _failedFetchCooldownWhenAnswered : _failedFetchCooldown;
+        return notAsked.Where(s => s.LastError is null || DateTimeOffset.UtcNow - s.UpdatedAt >= cooldown).ToList();
     }
 
     /// <summary>
-    /// True when the stored quotes leave more than <see cref="FetchLookbackDays"/> days without a price
-    /// anywhere between the first and the last trading day of the window.
+    /// The first day to check for a window that starts on <paramref name="start"/>. Today often has no price yet, so
+    /// a window without an earlier trading day is judged by the days before it.
     /// </summary>
-    public static bool HasLongGap(IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end)
+    public static DateTime CheckStart(DateTime start, DateTime end)
     {
-        if (existing.Count == 0) return true;
-
-        var previous = MarketCalendar.NextMarketDay(start);
-        foreach (var date in existing.Select(x => x.PriceTime.Date).Order().Append(LastRequestableDay(end)))
-        {
-            if ((date - previous).Days > FetchLookbackDays) return true;
-            if (date > previous) previous = date;
-        }
-
-        return false;
+        var today = DateTime.UtcNow.Date;
+        return MarketCalendar.HasMarketDay(start, end) && MarketCalendar.NextMarketDay(start) == today
+            ? today.AddDays(-FetchLookbackDays)
+            : start.Date;
     }
 
     /// <summary>The last trading day at or before <paramref name="end"/> that is not in the future.</summary>
@@ -64,9 +60,11 @@ internal static class PriceQuoteCoverage
             ? from.ToDateTime(TimeOnly.MinValue)
             : null;
 
-    // Trading days without a price. Today is left out because it has no close yet. Up to 7 days at either end of
-    // the window are tolerated, so a chart that ends today does not send a request on every new day.
-    private static List<DateTime> MissingDays(IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end)
+    /// <summary>
+    /// Trading days without a price, oldest first. Up to 7 days at either end of the window are tolerated, so a
+    /// chart that ends today does not send a request on every new day.
+    /// </summary>
+    public static IReadOnlyList<DateTime> MissingDays(IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end)
     {
         var first = MarketCalendar.NextMarketDay(start);
         var last = LastRequestableDay(end);
@@ -80,7 +78,7 @@ internal static class PriceQuoteCoverage
         }
 
         List<DateTime> missing = [];
-        for (var date = first; date <= last && date < DateTime.UtcNow.Date; date = date.AddDays(1))
+        for (var date = first; date <= last; date = date.AddDays(1))
         {
             if (MarketCalendar.IsMarketDay(date) && !dates.Contains(date)) missing.Add(date);
         }
@@ -94,8 +92,9 @@ internal static class PriceQuoteCoverage
             return false;
 
         // Sources can publish late, so a day that was still recent when they answered is asked for again a day later.
-        return (askedAt.UtcDateTime.Date - lastDay).Days >= FetchLookbackDays
-            || (lastDay < askedAt.UtcDateTime.Date && DateTimeOffset.UtcNow - askedAt < _askAgainForRecentDaysAfter);
+        var ageWhenAsked = (askedAt.UtcDateTime.Date - lastDay).Days;
+        return ageWhenAsked >= FetchLookbackDays
+            || (ageWhenAsked >= 0 && DateTimeOffset.UtcNow - askedAt < _askAgainForRecentDaysAfter);
     }
 
     public static DateTimeOffset DayStart(DateTime date) => new(date.Date, TimeSpan.Zero);

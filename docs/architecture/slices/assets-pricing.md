@@ -50,7 +50,7 @@ flowchart TB
     LD -->|no| NF2[NotFound]
     LD -->|yes| MD["Price day = last market day ≤ as-of<br/>(weekend → Friday)"]
     MD --> Q1{"Stored quote on or<br/>before that day?"}
-    Q1 -->|no| ING["Quote ingestion<br/>(price day − 7 … price day)"] --> Q2{"Quote now?"}
+    Q1 -->|no| ING["Quote ingestion<br/>(from price day − 7)"] --> Q2{"Quote now?"}
     Q2 -->|no| NF3[NotFound]
     Q1 -->|yes| CV
     Q2 -->|yes| CV{"Convert quote currency → target"}
@@ -93,7 +93,7 @@ flowchart TB
     LK --> RC{"Day missing that a source<br/>was not yet asked for? (A11)"}
     RC -->|no| X3[return]
     RC -->|yes| LOOP["Next symbol"]
-    LOOP --> CD{"Failed < 15 min ago?"}
+    LOOP --> CD{"Failed recently? (A4)"}
     CD -->|yes| LOOP
     CD -->|no| CUR{"Symbol currency,<br/>else listing TradingCurrency?"}
     CUR -->|none| LOOP
@@ -101,7 +101,7 @@ flowchart TB
     GET -->|"error · timeout · empty"| REC["Record LastError"] --> LOOP
     GET -->|prices| NRM["Normalize: × PriceMultiplier, GBX→GBP,<br/>positive only, end-of-day at day start"]
     NRM -->|"no positive quote left"| LOOP
-    NRM --> UP["Store days without a price ·<br/>record success and asked period"] --> LG{"Gap over 7 days left?"}
+    NRM --> UP["Store days without a price ·<br/>record success and asked period"] --> LG{"Day still missing?"}
     LG -->|yes| LOOP
     LG -->|no| DONE[stop]
     GET -->|"caller cancelled"| CAN[propagate]
@@ -162,22 +162,23 @@ The checks are independent: a listing that prices fine but has no venue stays in
 | A1 | Stored price = raw price × `PriceMultiplier`; the currency moves from a minor unit (GBX) to its major unit only when the multiplier is not 1. Raw price and currency are kept for provenance | [PriceQuoteNormalizer.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteNormalizer.cs) |
 | A2 | Only positive prices are stored; a non-positive converted price is `NotFound`, never a zero valuation | normalizer, [InvestmentPriceProvider.cs](../../../code/FinanceManager.Application/Assets/Pricing/InvestmentPriceProvider.cs) |
 | A3 | A listing is fetched by one request at a time per process, and coverage is re-checked inside the lock | [PriceQuoteIngestionService.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteIngestionService.cs) |
-| A4 | A symbol that failed is skipped for 15 minutes; caller cancellation propagates instead of falling through | ingestion service |
+| A4 | A symbol that failed is skipped for 15 minutes, or for a day when another source has already answered for the missing days; caller cancellation propagates instead of falling through | ingestion service |
 | A5 | Valuation uses the latest stored quote on or before the price day, not necessarily that day's quote | price provider |
 | A6 | In the typed result `NotYetPublished` is never a number (the scalar wrappers return `0` for it); a USD-fallback amount is never cached under the requested currency | price provider |
 | A7 | Guest price-cache keys include the guest session id, because sandboxes reuse listing ids | price provider |
 | A8 | `(Ticker, ExchangeMic, TradingCurrency)` is unique only for complete listings (filtered index) | [AssetListingConfiguration.cs](../../../code/FinanceManager.Infrastructure/Persistence/Configurations/AssetListingConfiguration.cs) |
 | A9 | No provider HTTP runs inside a catalog database operation | [ValidatedInstrumentImport.cs](../../../code/FinanceManager.Domain/Assets/Discovery/ValidatedInstrumentImport.cs) |
 | A10 | Quota-counted Alpha Vantage and Twelve Data calls have local budgets and no automatic HTTP retries | [integrations](../concepts/integrations.md#instrument-import-symbol-searches) |
-| A11 | A trading day before today without a price is asked for wherever it is in the period; up to 7 days at either end are tolerated. A source that answered is not asked for the same days again for 30 days, or for 1 day while the last missing day was under 7 days old at the time (late publishing). The answered period is stored on the symbol (`PricesAskedFrom`, `PricesAskedAt`; null = never asked) and cleared when its provider, symbol or listing changes | [PriceQuoteCoverage.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteCoverage.cs), [MarketDataSymbolRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/MarketDataSymbolRepository.cs) |
+| A11 | A trading day before today without a price is asked for wherever it is in the period; up to 7 days at either end are tolerated. Sources are asked one after another until no day is missing. A source that answered is not asked for the same days again for 30 days, or for 1 day while the last missing day was under 7 days old at the time (late publishing). The answered period is stored on the symbol (`PricesAskedFrom`, `PricesAskedAt`; null = never asked) and cleared when its provider, symbol or listing changes | [PriceQuoteCoverage.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteCoverage.cs), [MarketDataSymbolRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/MarketDataSymbolRepository.cs) |
 | A12 | A fetch never replaces a stored price, manual ones included. Only the same source may replace its own price that it fetched before the end of the price's UTC day, because that can be an unfinished price | ingestion service |
 
 ## Edge cases
 
 | Situation | Behaviour |
 | --- | --- |
-| Exchange holiday, or a day the source does not have | One request, then the rule A11; other sources are asked only when more than 7 days in a row have no price |
-| A gap is filled | The request runs from the start of the period (or of the remembered period, if earlier) through today, so a working source always returns something and an empty answer still means a failure |
+| Exchange holiday, or a day the source does not have | One request per enabled source, then rule A11 |
+| Any fetch | The request runs from the start of the period (or of the remembered period, if earlier) through today, so a working source always returns something and an empty answer still means a failure |
+| Period without a trading day before today | Judged by the 7 days before today, because today often has no price yet |
 | Listing has no enabled symbol | No new fetch; a stored quote on or before the price day still prices it, otherwise `NotFound`; listing appears in the Incomplete tab |
 | Neither symbol nor listing names a currency | That symbol is skipped with a warning |
 | Provider returns nothing / errors / times out | Error recorded on the symbol; next symbol by priority |

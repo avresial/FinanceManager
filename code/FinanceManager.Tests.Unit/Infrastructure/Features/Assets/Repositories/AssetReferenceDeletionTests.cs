@@ -247,6 +247,47 @@ public class AssetReferenceDeletionTests
         Assert.True((await fixture.Context.MarketDataSymbols.SingleAsync(x => x.Id == foreign.Id, TestContext.Current.CancellationToken)).IsEnabled);
     }
 
+    [Theory]
+    [InlineData("new symbol")]
+    [InlineData("other listing")]
+    [InlineData("replacement")]
+    [InlineData("fetched after the edit was opened")]
+    [InlineData("same source")]
+    public async Task ChangingWhatASourceStandsFor_ForgetsThePeriodItAnsweredFor(string change)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var source = fixture.Symbol;
+        var repository = new MarketDataSymbolRepository(fixture.Context);
+        if (change != "fetched after the edit was opened")
+            await repository.RecordFetchResult(source.Id, _now, null, new DateOnly(2026, 1, 5), ct);
+        else
+            await fixture.Context.MarketDataSymbols.ExecuteUpdateAsync(
+                x => x.SetProperty(s => s.PricesAskedFrom, new DateOnly(2026, 1, 5)).SetProperty(s => s.PricesAskedAt, _now), ct);
+        MarketDataSymbol Edited(string symbol, long listingId) =>
+            new() { Id = source.Id, AssetListingId = listingId, Provider = source.Provider, Symbol = symbol, Currency = "PLN", IsEnabled = true };
+
+        switch (change)
+        {
+            case "other listing":
+                await repository.Upsert(Edited(source.Symbol, fixture.Asset.Listings.Last().Id), ct);
+                break;
+            case "replacement":
+                await repository.SaveReplacement(Edited("NEW.WAR", fixture.Listing.Id), source.Id, ct);
+                break;
+            case "same source":
+                await repository.Update(Edited(source.Symbol, fixture.Listing.Id), ct);
+                break;
+            default:
+                await repository.Update(Edited("NEW.WAR", fixture.Listing.Id), ct);
+                break;
+        }
+
+        var saved = await fixture.Context.MarketDataSymbols.AsNoTracking().SingleAsync(x => x.Id == source.Id, ct);
+        Assert.Equal(change == "same source" ? new DateOnly(2026, 1, 5) : null, saved.PricesAskedFrom);
+        Assert.Equal(change == "same source" ? _now : null, saved.PricesAskedAt);
+    }
+
     private static InvestmentTransaction Trade(long listingId) => new()
     {
         AssetListingId = listingId,
