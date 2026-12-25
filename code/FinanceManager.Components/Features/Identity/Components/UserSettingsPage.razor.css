@@ -90,8 +90,11 @@
 }
 
 .setting-action.muted {
-    color: var(--mud-palette-text-secondary);
     font-weight: 500;
+}
+
+.setting-action.muted:not(:disabled) {
+    color: var(--mud-palette-text-secondary);
 }
 
 .setting-icon {
