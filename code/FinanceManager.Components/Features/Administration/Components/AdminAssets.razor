@@ -24,7 +24,11 @@
                 <button class="asset-refresh" type="button" @onclick="RefreshQueueAsync">Refresh</button>
             }
         </div>
-        @if (_catalogLoading || (_needsAttention && _queueLoading))
+        @if (Error is not null)
+        {
+            <p role="alert">@Error <button type="button" @onclick="ReloadAsync">Try again</button></p>
+        }
+        else if (_catalog is null || (_needsAttention && _queueLoading))
         {
             <MudProgressLinear Indeterminate aria-label="Loading assets" />
         }
@@ -70,7 +74,7 @@
                 <div class="asset-content">
                     @if (_adding)
                     {
-                        <AssetAddCard Catalog="@(_catalog ?? [])" OnOpenExisting="OpenExistingAsync" OnCreated="CreatedAsync" DirtyChanged="SetDirty" BusyChanged="SetPanelBusy" />
+                        <AssetAddCard Catalog="KnownAssets" OnOpenExisting="OpenExistingAsync" OnCreated="CreatedAsync" DirtyChanged="SetDirty" BusyChanged="SetPanelBusy" />
                     }
                     else if (_asset is not null)
                     {
@@ -80,6 +84,11 @@
                     else if (_loadingAsset)
                     {
                         <MudProgressLinear Indeterminate aria-label="Loading asset" />
+                    }
+                    else
+                    {
+                        <p role="alert">Couldn’t load the asset.</p>
+                        <button type="button" @onclick="LoadSelectedAsync">Try again</button>
                     }
                 </div>
             </aside>

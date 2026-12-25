@@ -60,14 +60,12 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         }
         catch (Exception)
         {
-            // The shared bar below offers to reload.
+            // The page offers to load them again where they would be.
         }
         finally
         {
             _isLoading = false;
         }
-        if (_editor is null && !_isDisposed)
-            Messages.ShowError("Unable to load the AI providers.", () => OnPageAsync(LoadAsync));
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -287,14 +285,14 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         StateHasChanged();
     }
 
-    private async Task<bool> SaveSettingsAsync(AiProviderEntry provider, AiProviderSettingsInput input)
+    private async Task<bool> SaveSettingsAsync(AiProviderEntry provider, AiProviderSettingsInput input, Func<Task> tryAgain)
     {
         var change = _editor!.SaveSettings(provider, input);
         var problem = await change.Saved;
         if (_isDisposed) return false;
         if (problem is not null)
         {
-            Messages.ShowError(problem, () => OnPageAsync(() => SaveSettingsAsync(provider, input)));
+            Messages.ShowError(problem, () => OnPageAsync(tryAgain));
             return false;
         }
 

@@ -30,6 +30,8 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     private readonly BunitContext _context = new();
     private readonly Mock<IDialogService> _dialogs = new();
     private bool _catalogFails;
+    private bool _queueFails;
+    private bool _assetFails;
     private TaskCompletionSource<HttpResponseMessage>? _pendingAsset;
 
     [Fact]
@@ -99,18 +101,64 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task FailedCatalogCanBeRetriedFromTheSharedBar()
+    public async Task FailedCatalogCanBeRetriedWhereItWouldBe()
     {
         _catalogFails = true;
 
         var page = Render();
 
         var messages = _context.Services.GetRequiredService<StatusMessages>();
-        page.WaitForAssertion(() => Assert.Equal("Couldn’t load assets.", messages.Current?.Text));
+        page.WaitForAssertion(() => Assert.Contains("Couldn’t load assets.", page.Find("[role=alert]").TextContent));
+        Assert.DoesNotContain("No assets yet.", page.Markup);
         _catalogFails = false;
-        await page.InvokeAsync(messages.PressAsync);
+        await Button(page, "Try again").ClickAsync(new());
         page.WaitForAssertion(() => Assert.Contains("Inkfen Water", page.Markup));
         Assert.Null(messages.Current);
+    }
+
+    [Fact]
+    public async Task FailedAttentionQueueIsNotShownAsAllDone()
+    {
+        _queueFails = true;
+        var page = Render();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".asset-row").Count));
+        Assert.Empty(page.FindAll("[role=alert]"));
+
+        await page.FindAll(".asset-filters button")[1].ClickAsync(new());
+
+        page.WaitForAssertion(() => Assert.Contains("Couldn’t load the assets that need attention.", page.Find("[role=alert]").TextContent));
+        Assert.Empty(page.FindAll(".asset-row"));
+        _queueFails = false;
+        await Button(page, "Try again").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Contains("Nothing needs attention.", page.Markup));
+    }
+
+    [Fact]
+    public async Task FailedAssetCanBeRetriedInItsPanel()
+    {
+        _assetFails = true;
+        var page = Render();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".asset-row").Count));
+        await page.FindAll(".asset-row")[0].ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Equal("Couldn’t load the asset.", page.Find(".asset-panel [role=alert]").TextContent));
+
+        _assetFails = false;
+        await Button(page, "Try again").ClickAsync(new());
+
+        page.WaitForAssertion(() => Assert.Equal("Inkfen Water", page.Find(".asset-inspector h2").TextContent));
+    }
+
+    [Fact]
+    public async Task DeletedAssetIsNotAnExistingOneForANewAsset()
+    {
+        var page = Render();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".asset-row").Count));
+        await page.InvokeAsync(() => _context.Services.GetRequiredService<StatusMessages>()
+            .Delete(("admin-asset", 1L), "Inkfen Water", () => Task.FromResult<string?>(null)));
+
+        await Button(page, "＋ Add asset").ClickAsync(new());
+
+        Assert.Equal([2L], page.FindComponent<AssetAddCard>().Instance.Catalog.Select(asset => asset.Id));
     }
 
     [Fact]
@@ -161,9 +209,9 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     private HttpResponseMessage Answer(HttpRequestMessage request) => request.RequestUri!.AbsolutePath switch
     {
         "/api/Currency/GetAll" => Json(Array.Empty<object>()),
-        "/api/admin/assets/incomplete" => Json(new IncompleteAssetPage([], 0, 1, 20)),
+        "/api/admin/assets/incomplete" => _queueFails ? new(HttpStatusCode.InternalServerError) : Json(new IncompleteAssetPage([], 0, 1, 20)),
         "/api/admin/assets" => _catalogFails ? new(HttpStatusCode.InternalServerError) : Json(_assets),
-        "/api/admin/assets/1" => Json(_assets[0]),
+        "/api/admin/assets/1" => _assetFails ? new(HttpStatusCode.InternalServerError) : Json(_assets[0]),
         "/api/admin/assets/2" => Json(_assets[1]),
         _ => new(HttpStatusCode.NotFound)
     };

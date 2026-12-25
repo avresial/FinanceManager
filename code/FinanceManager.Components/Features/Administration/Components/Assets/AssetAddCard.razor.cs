@@ -76,7 +76,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         {
             _results = await Client.SearchExternal(_query.Trim(), _lifetime.Token);
             _searched = true;
-        });
+        }, Search);
     }
 
     private async Task Choose(InstrumentDiscoveryResultDto result)
@@ -95,7 +95,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
             return;
         }
         await ReplaceDraft(AssetAddDraft.FromExternal(external, result));
-    });
+    }, () => Choose(result));
 
     private async Task EnterManually()
     {
@@ -224,7 +224,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
             item.SymbolIdentity = identity;
             if (!results.Any(x => x.Status == "resolved" && x.Symbol is not null))
                 item.SymbolError = "No provider found this symbol. Check the ticker and venue, then find it again.";
-        });
+        }, () => FindSymbols(item));
     }
 
     private async Task UseSuggestion(AssetAddListing item, MarketDataSymbolResolution suggestion)
@@ -301,7 +301,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
             await BusyChanged.InvokeAsync(true);
             try { await Submit(); }
             finally { if (!_isDisposed) await BusyChanged.InvokeAsync(false); }
-        });
+        }, Create);
     }
 
     private async Task Submit()
@@ -331,6 +331,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
 
     private async Task ConfirmAgain()
     {
+        ClearFeedback();
         await BusyChanged.InvokeAsync(true);
         try { await Confirm(); }
         finally { if (!_isDisposed) await BusyChanged.InvokeAsync(false); }
@@ -414,7 +415,8 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         return $"{symbol.Provider} {symbol.Symbol}";
     }
 
-    private async Task Run(Func<Task> action)
+    // The retry starts from the press, not from the action: the user may have changed the fields since.
+    private async Task Run(Func<Task> action, Func<Task> retry)
     {
         if (_busy) return;
         _busy = true;
@@ -429,7 +431,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         {
             // Only an answer from the server is worth showing as it is; a lost connection has no useful text of its own.
             var message = ex is AssetRequestRejectedException ? ex.Message : "Couldn’t complete the request.";
-            ShowError(message, () => Run(action));
+            ShowError(message, retry);
             Logger.LogWarning(ex, "An add-asset request failed.");
         }
         finally

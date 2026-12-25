@@ -11,7 +11,11 @@
 {
     <MudProgressCircular Indeterminate Color="Color.Primary" />
 }
-else if (_editor is not null)
+else if (_editor is null)
+{
+    <MudAlert Severity="Severity.Error">Unable to load the AI providers. <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="LoadAsync">Try again</MudButton></MudAlert>
+}
+else
 {
     var board = _editor.Board;
     @* The buttons only say what was pressed. The click is handled here, because a repeated click can land between two
@@ -31,7 +35,7 @@ else if (_editor is not null)
                                     Added="_addedToProvider" NewModel="@(_newModelForm?.Provider == provider ? _newModelForm : null)"
                                     OnPress="NotePress" OnEnabledChanged="isEnabled => ApplyAsync(() => _editor.SetProviderEnabled(provider, isEnabled))"
                                     OnNewModelSubmit="SubmitNewModelAsync" OnNewModelCancel="CancelNewModel"
-                                    OnSaveSettings="input => SaveSettingsAsync(provider, input)" />
+                                    OnSaveSettings="(input, tryAgain) => SaveSettingsAsync(provider, input, tryAgain)" />
                 }
             </ul>
         </section>

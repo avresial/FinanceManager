@@ -7,11 +7,15 @@
 <PageTitle>Users - Admin</PageTitle>
 <PageHeader Title="Users" />
 
-@if (_users is null && !_hasLoadError)
+@if (_hasLoadError)
+{
+    <MudAlert Severity="Severity.Error">Unable to load the users. <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="LoadAgainAsync">Try again</MudButton></MudAlert>
+}
+else if (_users is null)
 {
     <MudProgressCircular Indeterminate Color="Color.Primary" aria-label="Loading the users" />
 }
-else if (_users is not null)
+else
 {
     <div @ref="_root" class="fm-users fm-content-position fm-content-position--with-card">
         <section class="fm-users-list" aria-label="Users">

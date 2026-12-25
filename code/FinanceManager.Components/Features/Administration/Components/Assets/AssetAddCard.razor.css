@@ -90,7 +90,6 @@
     margin-top: 16px;
 }
 
-
 .asset-add button { min-height: 42px; }
 .asset-add button:disabled { opacity: .5; }
 .asset-add .asset-add-danger { margin-bottom: 0; color: var(--asset-danger); }

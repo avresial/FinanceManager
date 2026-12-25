@@ -243,6 +243,76 @@ public sealed class AssetInspectorTests
     }
 
     [Fact]
+    public async Task NothingCanBeEditedWhileALostSaveIsConfirmedAgain()
+    {
+        var after = Asset();
+        after.Name = "Revised Inkfen";
+        var readsFail = false;
+        TaskCompletionSource? reading = null;
+        using var handler = new Handler(async (request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method != HttpMethod.Get)
+            {
+                readsFail = true;
+                throw new HttpRequestException("Response lost");
+            }
+
+            if (!path.EndsWith("/assets/1")) return Read(path, after);
+            if (readsFail) return new(HttpStatusCode.InternalServerError);
+            if (reading is not null) await reading.Task;
+            return Json(after);
+        });
+        await using var context = Setup(handler);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        List<bool> busy = [];
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()).Add(x => x.BusyChanged, (bool value) => busy.Add(value)));
+        await Button(card, "Edit details").ClickAsync(new());
+        card.Find("label input[required]").Input("Revised Inkfen");
+        await Button(card, "Save").ClickAsync(new());
+        Assert.Equal("Couldn’t reload the asset to confirm the change.", messages.Current?.Text);
+        busy.Clear();
+
+        readsFail = false;
+        reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var press = card.InvokeAsync(messages.PressAsync);
+        card.WaitForAssertion(() => Assert.Equal([true], busy));
+        Assert.True(card.Find("fieldset").HasAttribute("disabled"));
+
+        reading.SetResult();
+        await press;
+        Assert.Equal([true, false], busy);
+        Assert.Empty(card.FindAll("label input[required]"));
+    }
+
+    [Fact]
+    public async Task RefusedSaveAfterAHeldDeleteSaysThatNothingChanged()
+    {
+        var stored = Asset();
+        using var handler = new Handler((request, _) =>
+        {
+            if (request.Method == HttpMethod.Get) return Task.FromResult(Read(request.RequestUri!.AbsolutePath, stored));
+            if (request.Method != HttpMethod.Delete) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            stored.Listings.RemoveAll(listing => listing.Id == 11);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        });
+        await using var context = Setup(handler);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        IRenderedComponent<AssetInspector> card = default!;
+        card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset())
+            .Add(x => x.AssetChanged, (AssetDto changed) => card.Render(next => next.Add(x => x.Asset, changed))));
+        card.FindAll("button").First(button => button.TextContent.Contains("INKA")).Click();
+        await Button(card, "Edit listing").ClickAsync(new());
+        await Button(card, "Delete listing").ClickAsync(new());
+
+        await Button(card, "Edit details").ClickAsync(new());
+        card.Find("label input[required]").Input("Revised Inkfen");
+        await Button(card, "Save").ClickAsync(new());
+
+        card.WaitForAssertion(() => Assert.Equal("The server couldn’t save the change. The saved data is unchanged.", messages.Current?.Text));
+    }
+
+    [Fact]
     public async Task RefusedSourceSaveDoesNotMakeAnUntouchedDraftDirty()
     {
         List<bool> dirty = [];

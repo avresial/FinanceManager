@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Administration.Components.Bonds;
+using FinanceManager.Components.Features.Administration.Services;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.Models;
 using FinanceManager.Components.Shared.Services;
@@ -34,6 +35,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     private List<BondDetails> _listed = [];
     private bool _hasLoadError;
     private string _search = string.Empty;
+    private readonly BondVersions _versions = new();
     private int _limit = BondList.PageSize;
 
     // What the address says is open.
@@ -70,11 +72,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     private void OnMessagesChanged()
     {
         if (_isDisposed) return;
-        _ = InvokeAsync(() =>
-        {
-            List();
-            StateHasChanged();
-        });
+        _ = InvokeAsync(StateHasChanged);
     }
 
     private async Task LoadAsync()
@@ -89,7 +87,6 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
             Logger.LogError(ex, "Failed to load the bonds");
             _hasLoadError = true;
             _bonds = null;
-            if (!_isDisposed) Messages.ShowError("Couldn’t load bonds.", () => InvokeAsync(LoadAgainAsync));
             return;
         }
 
@@ -108,7 +105,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     {
         if (Bond == _openKey || Bond is not null && _bonds is null) return;
 
-        var bond = int.TryParse(Bond, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? _bonds?.Find(x => x.Id == id) : null;
+        var bond = int.TryParse(Bond, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? KnownBonds?.FirstOrDefault(x => x.Id == id) : null;
         if (Bond is not null && Bond != _new && bond is null)
         {
             // A link to a bond that is gone, or to nothing that can be a bond, leads to the list.
@@ -170,10 +167,16 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
 
     // ---- The list
 
+    // Deleted bonds keep their place in both lists, so Undo brings them back to where they were.
+    private IReadOnlyList<BondDetails>? KnownBonds => _bonds is null ? null : [.. _bonds.Where(bond => !IsDeleted(bond))];
+    private IReadOnlyList<BondDetails> ListedBonds => [.. _listed.Where(bond => !IsDeleted(bond))];
+
+    private bool IsDeleted(BondDetails bond) => Messages.IsDeleted(("admin-bond", bond.Id));
+
     private void List()
     {
         var text = _search.Trim();
-        _listed = [.. (_bonds ?? []).Where(bond => !Messages.IsDeleted(("admin-bond", bond.Id)) && (bond.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || bond.Issuer.Contains(text, StringComparison.OrdinalIgnoreCase)))];
+        _listed = [.. (_bonds ?? []).Where(bond => bond.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || bond.Issuer.Contains(text, StringComparison.OrdinalIgnoreCase))];
     }
 
     // Newest first, where a new bond appears too.
@@ -202,7 +205,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
 
     private void ShowMore()
     {
-        var firstNew = _listed[_limit];
+        var firstNew = ListedBonds[_limit];
         _limit += BondList.PageSize;
         AfterRender("focus", $"bond-{firstNew.Id}");
     }
@@ -244,7 +247,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     private async Task<string?> SendDeleteAsync(BondDetailsHttpClient client, BondDetails bond)
     {
         using CancellationTokenSource patience = new(TimeSpan.FromSeconds(30));
-        var result = await client.Delete(bond.Id, bond.Version, patience.Token);
+        var result = await client.Delete(bond.Id, _versions.Current(bond.Version), patience.Token);
         if (result.Outcome == BondSaveOutcome.Saved) return null;
 
         try
@@ -267,10 +270,11 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
 
     private string FindNeighbour(BondDetails bond)
     {
-        var place = _listed.FindIndex(x => x.Id == bond.Id);
-        if (place < 0 || _listed.Count == 1) return "add";
-        var next = place + 1 < Math.Min(_listed.Count, _limit) ? place + 1 : Math.Max(place - 1, 0);
-        return next == place ? "add" : $"bond-{_listed[next].Id}";
+        var listed = ListedBonds.ToList();
+        var place = listed.FindIndex(x => x.Id == bond.Id);
+        if (place < 0 || listed.Count == 1) return "add";
+        var next = place + 1 < Math.Min(listed.Count, _limit) ? place + 1 : Math.Max(place - 1, 0);
+        return next == place ? "add" : $"bond-{listed[next].Id}";
     }
 
     // ---- Opening and closing

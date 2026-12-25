@@ -8,12 +8,13 @@
     <button type="button" class="fm-bonds-add" data-spot="add" disabled="@(AllBonds is null)" @onclick="OnAdd"><MudIcon Icon="@Icons.Material.Filled.Add" />Add bond</button>
 </div>
 
-@if (AllBonds is null)
+@if (HasLoadError)
 {
-    @if (!HasLoadError)
-    {
-        <div class="fm-bonds-none" role="status">Loading bonds…</div>
-    }
+    <div class="fm-bonds-none" role="status">Couldn’t load bonds.<button type="button" @onclick="OnReload">Try again</button></div>
+}
+else if (AllBonds is null)
+{
+    <div class="fm-bonds-none" role="status">Loading bonds…</div>
 }
 else if (AllBonds.Count == 0)
 {
@@ -63,6 +64,7 @@ else
     [Parameter] public string Search { get; set; } = string.Empty;
     [Parameter] public EventCallback<string> SearchChanged { get; set; }
     [Parameter] public EventCallback OnClearSearch { get; set; }
+    [Parameter] public EventCallback OnReload { get; set; }
     [Parameter] public EventCallback OnMore { get; set; }
     [Parameter] public EventCallback OnAdd { get; set; }
     [Parameter] public EventCallback<BondDetails> OnPick { get; set; }

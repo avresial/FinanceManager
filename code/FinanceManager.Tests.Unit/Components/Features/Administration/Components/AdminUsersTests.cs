@@ -29,11 +29,11 @@ namespace FinanceManager.Tests.Unit.Components.Features.Administration.Component
 public sealed class AdminUsersTests : IAsyncDisposable
 {
     private const string _script = "./_content/FinanceManager.Components/Features/Administration/Components/AdminUsers.razor.js";
-    private const string _notSaved = "Not saved. Nothing has changed. Try again.";
+    private const string _notSaved = "Not saved. Nothing has changed.";
     private const string _notConfirmed = "The server did not confirm this change, so it may or may not have been made. Reload the page to check.";
     private const string _passwordNotConfirmed = "The server did not confirm the new password, so it may or may not be in use. You can safely save it again.";
     private const string _codeNotConfirmed = "The server did not confirm this, so a code may exist. Check the Gift codes page before you create another.";
-    private const string _revokeNotConfirmed = "The server did not confirm this, so the code may still work. Try again, or check the Gift codes page.";
+    private const string _revokeNotConfirmed = "The server did not confirm this, so the code may still work. Check the Gift codes page if this stays so.";
     private static readonly DateTime _today = new(2026, 7, 15, 0, 0, 0, DateTimeKind.Utc);
 
     private readonly BunitContext _context = new();
@@ -96,11 +96,17 @@ public sealed class AdminUsersTests : IAsyncDisposable
     }
 
     [Fact]
-    public void List_LoadFails_SaysSo()
+    public async Task List_LoadFails_SaysSo_AndTriesAgain()
     {
         _api.Fail("GetUsers");
         var page = _context.Render<AdminUsers>();
-        page.WaitForAssertion(() => Assert.Contains("Unable to load the users", Message(page)));
+        page.WaitForAssertion(() => Assert.Contains("Unable to load the users", page.Find(".mud-alert").TextContent));
+        Assert.Null(_messages.Current);
+
+        _api.Repair("GetUsers");
+        await page.Find(".mud-alert button").ClickAsync(new());
+        Assert.Equal(5, Rows(page).Length);
+        Assert.Empty(page.FindAll(".mud-alert"));
     }
 
     [Fact]
@@ -347,7 +353,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
     [Theory]
     [InlineData(HttpStatusCode.NoContent, false, null)]
     [InlineData(HttpStatusCode.Conflict, false, "The code is no longer active, for example because it was already used. It cannot be undone.")]
-    [InlineData(HttpStatusCode.Forbidden, true, "The code was not revoked and still works. Try again.")]
+    [InlineData(HttpStatusCode.Forbidden, true, "The code was not revoked and still works.")]
     [InlineData(HttpStatusCode.InternalServerError, true, _revokeNotConfirmed)]
     public async Task GiftCode_Undo_RevokesTheCode(HttpStatusCode answer, bool staysVisible, string? message)
     {
@@ -374,6 +380,22 @@ public sealed class AdminUsersTests : IAsyncDisposable
 
         Assert.Equal("CODE-1", Assert.Single(_context.JSInterop.Invocations["navigator.clipboard.writeText"]).Arguments[0]);
         Assert.Contains("Code copied.", Message(page));
+    }
+
+    [Fact]
+    public async Task GiftCode_Revoked_TakesTheOfferToCopyItAway()
+    {
+        _context.JSInterop.SetupVoid("navigator.clipboard.writeText", "CODE-1").SetException(new JSException("Not allowed."));
+        var page = Render("?user=2");
+        await page.Find(".fm-user-button").ClickAsync(new());
+        await page.Find("[aria-label='Copy the code']").ClickAsync(new());
+        // The problem waits while the code can still be taken back.
+        Assert.Equal("Undo", _messages.Current?.ActionName);
+
+        await page.InvokeAsync(_messages.PressAsync);
+
+        Assert.Empty(page.FindAll(".fm-user-code"));
+        Assert.Null(_messages.Current);
     }
 
     [Fact]

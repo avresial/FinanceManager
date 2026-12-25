@@ -10,8 +10,8 @@ namespace FinanceManager.Components.Features.Administration.Services;
 /// </summary>
 public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvidersBoard board)
 {
-    private const string _nothingChanged = "Not saved. Nothing has changed. Try again.";
-    private const string _orderRestored = "Not saved. The last saved order is back. Try again.";
+    private const string _nothingChanged = "Not saved. Nothing has changed.";
+    private const string _orderRestored = "Not saved. The last saved order is back.";
 
     private readonly List<AiOperation> _pending = [];
     private AiProvidersState _saved = board.State;
@@ -40,8 +40,8 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         var wasOff = board.IsModelOff(key);
         return Change($"{key.Model} added to the order.", new(
             state => state.WithEnabled(key, true).InOrder(key),
-            state => wasOff && !state.IsOff(key) ? $"{key.Model} is on now, but it was not added to the order. Try again."
-                : showsAtOnce ? _orderRestored : "Not saved. The order has not changed. Try again.")
+            state => wasOff && !state.IsOff(key) ? $"{key.Model} is on now, but it was not added to the order."
+                : showsAtOnce ? _orderRestored : "Not saved. The order has not changed.")
         {
             ShowsAtOnce = showsAtOnce,
             Refuse = state => state.Order.Contains(key) ? $"{key.Model} is already in the order."
@@ -84,7 +84,7 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
                 if (wasStored) state = state.WithModel(key, !wasOff, position);
                 return place >= 0 ? state.InOrder(key, place) : state;
             },
-            state => wasStored && !state.Has(key) ? $"Not saved. {key.Model} is still removed. Try again."
+            state => wasStored && !state.Has(key) ? $"Not saved. {key.Model} is still removed."
                 : place >= 0 && !state.Order.Contains(key) ? $"{key.Model} is back with {provider}, but not in the order. Add it to the order again."
                 : $"{key.Model} is back, but it is on now."));
     }
@@ -108,13 +108,13 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
 
         AiOperation Turn(bool isOn) => new(
             state => state.With(provider.Name, dto => dto with { IsEnabled = isOn }),
-            _ => $"Not saved. {provider.DisplayName} is still {(isOn ? "off" : "on")}. Try again.");
+            _ => $"Not saved. {provider.DisplayName} is still {(isOn ? "off" : "on")}.");
     }
 
     public AiChange SaveSettings(AiProviderEntry provider, AiProviderSettingsInput input)
     {
         var (baseUrl, timeout) = (provider.BaseUrl, provider.RequestTimeoutSeconds);
-        var operation = Set(input.BaseUrl, input.TimeoutSeconds, $"{provider.DisplayName} was not saved. Try again.") with
+        var operation = Set(input.BaseUrl, input.TimeoutSeconds, $"{provider.DisplayName} was not saved.") with
         {
             ShowsAtOnce = false,
             NewApiKey = input.NewApiKey is string key ? (provider.Name, key) : null,

@@ -139,7 +139,10 @@
             }
             @if (_saveState == AssetAddSaveState.Unconfirmed)
             {
-                <button type="button" class="asset-add-edit" @onclick="ReviewAgain">Review asset</button>
+                <div class="asset-add-actions">
+                    <button type="button" class="asset-primary" @onclick="ConfirmAgain">Check again</button>
+                    <button type="button" class="asset-add-edit" @onclick="ReviewAgain">Review asset</button>
+                </div>
             }
 
             @if (_saveState is AssetAddSaveState.Idle or AssetAddSaveState.Saving or AssetAddSaveState.NotSaved)

@@ -63,6 +63,8 @@ public partial class BondCard : ComponentBase, IDisposable
     /// <summary>The bond turned out to be deleted elsewhere.</summary>
     [Parameter] public EventCallback<BondDetails> OnMissing { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Shared by all cards of the page: a deleted rate can reach the server after its card has closed.</summary>
+    [Parameter, EditorRequired] public BondVersions Versions { get; set; } = new();
     /// <summary>Calls the script of the page once the change is on the page.</summary>
     [Parameter, EditorRequired] public Action<string, object?[]> Script { get; set; } = (_, _) => { };
 
@@ -456,10 +458,10 @@ public partial class BondCard : ComponentBase, IDisposable
     // Undo is based on the bond as the change to be undone has left it, however long ago that was.
     private Task ChangeDetailsAsync(UpdateBondDetails details, Func<Task> retry, string? undoneVersion = null)
     {
-        UpdateBondDetails previous = new(_bond!.Id, _bond.Name, _bond.Issuer, _bond.UnitValue);
-        var version = undoneVersion ?? _bond.Version;
+        var bond = _bond!;
+        UpdateBondDetails previous = new(bond.Id, bond.Name, bond.Issuer, bond.UnitValue);
         return MakeAsync(Change(
-            token => Bonds.Update(details, version, token),
+            token => Bonds.Update(details, Versions.Current(undoneVersion ?? bond.Version), token),
             stored => (stored.Name, stored.Issuer, stored.UnitValue) == (details.NameToUpdate, details.IssuerToUpdate, details.UnitValueToUpdate),
             stored => Finish("details", "Saved.", undoneVersion is not null, () => Undo(stored.Version)),
             retry));
@@ -469,10 +471,10 @@ public partial class BondCard : ComponentBase, IDisposable
 
     private Task ChangeRateAsync(int id, BondCalculationMethod rate, Func<Task> retry, string? undoneVersion = null)
     {
-        var previous = _bond!.CalculationMethods.Find(x => x.Id == id);
-        var version = undoneVersion ?? _bond.Version;
+        var bond = _bond!;
+        var previous = bond.CalculationMethods.Find(x => x.Id == id);
         return MakeAsync(Change(
-            token => Bonds.UpdateCalculationMethod(_bond.Id, version, id, rate, token),
+            token => Bonds.UpdateCalculationMethod(bond.Id, Versions.Current(undoneVersion ?? bond.Version), id, rate, token),
             stored => stored.CalculationMethods.Any(x => x.Id == id && IsSame(x, rate)),
             stored => Finish($"rate-{id}", "Saved.", undoneVersion is not null, CanReturn(previous) ? () => Undo(stored.Version) : null),
             retry));
@@ -482,10 +484,10 @@ public partial class BondCard : ComponentBase, IDisposable
 
     private Task AddRateAsync(BondCalculationMethod rate, Func<Task> retry, bool opensNext = false, string? undoneVersion = null)
     {
-        var known = _bond!.CalculationMethods.Select(x => x.Id).ToHashSet();
-        var version = undoneVersion ?? _bond.Version;
+        var bond = _bond!;
+        var known = bond.CalculationMethods.Select(x => x.Id).ToHashSet();
         return MakeAsync(Change(
-            token => Bonds.AddCalculationMethod(_bond.Id, version, rate, token),
+            token => Bonds.AddCalculationMethod(bond.Id, Versions.Current(undoneVersion ?? bond.Version), rate, token),
             stored => stored.CalculationMethods.Any(x => !known.Contains(x.Id) && IsSame(x, rate)),
             stored =>
             {
@@ -511,12 +513,18 @@ public partial class BondCard : ComponentBase, IDisposable
 
         // A legacy rate may be impossible to re-create through the API. Hold its delete until Undo ends.
         ShowRead("title");
-        var client = Bonds;
+        var (client, versions) = (Bonds, Versions);
         Messages.Delete(("admin-bond-rate", id), "Rate", async () =>
         {
             using CancellationTokenSource patience = new(_patience);
-            var result = await client.RemoveCalculationMethod(bond.Id, bond.Version, id, patience.Token);
-            if (result.Outcome == BondSaveOutcome.Saved) return null;
+            var version = versions.Current(bond.Version);
+            var result = await client.RemoveCalculationMethod(bond.Id, version, id, patience.Token);
+            if (result.Outcome == BondSaveOutcome.Saved)
+            {
+                if (result.Bond is not null) versions.Note(version, result.Bond.Version);
+                return null;
+            }
+
             if (result.Reason is string reason) return reason;
             var stored = await client.GetById(bond.Id, patience.Token);
             return stored?.CalculationMethods.Any(x => x.Id == id) == true ? "The server did not confirm the deletion." : null;
@@ -539,9 +547,9 @@ public partial class BondCard : ComponentBase, IDisposable
     private Task RemoveRateAsync(int id, Func<Task> retry, string? undoneVersion = null)
     {
         var place = _periods.Index().FirstOrDefault(x => x.Item.Rate.Id == id);
-        var version = undoneVersion ?? _bond!.Version;
+        var bond = _bond!;
         return MakeAsync(Change(
-            token => Bonds.RemoveCalculationMethod(_bond!.Id, version, id, token),
+            token => Bonds.RemoveCalculationMethod(bond.Id, Versions.Current(undoneVersion ?? bond.Version), id, token),
             stored => stored.CalculationMethods.All(x => x.Id != id),
             stored => Finish($"rate-{_periods[Math.Min(place.Index, _periods.Count - 1)].Rate.Id}", DescribeRemoval(place.Item), undoneVersion is not null,
                 CanReturn(place.Item?.Rate) ? () => Undo(stored.Version) : null),

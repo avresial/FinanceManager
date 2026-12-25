@@ -88,11 +88,12 @@ public sealed class AdminBondsTests : IAsyncDisposable
     {
         _api.FailsReads = true;
         var page = _context.Render<AdminBonds>();
-        page.WaitForAssertion(() => Assert.Contains("Couldn’t load bonds.", Message(page)));
+        page.WaitForAssertion(() => Assert.Contains("Couldn’t load bonds.", page.Find(".fm-bonds-none").TextContent));
+        Assert.Null(_messages.Current);
         Assert.True(Spot(page, "add").HasAttribute("disabled"));
 
         _api.FailsReads = false;
-        await page.InvokeAsync(_messages.PressAsync);
+        await Button(page, "Try again").ClickAsync(new());
         page.WaitForAssertion(() => Assert.Equal(3, Names(page).Length));
     }
 
@@ -385,6 +386,51 @@ public sealed class AdminBondsTests : IAsyncDisposable
         await page.InvokeAsync(_messages.PressAsync);
         Assert.NotNull(Spot(page, "rate-24"));
         Assert.Empty(_api.Changes);
+    }
+
+    [Theory]
+    [InlineData("rate")]
+    [InlineData("details")]
+    [InlineData("bond")]
+    public async Task ChangeAfterTwoHeldRateDeletes_IsBasedOnTheirResult(string change)
+    {
+        var page = await RemoveTwoLegacyRates();
+
+        if (change == "rate")
+        {
+            await EditRate(page, 22, "4");
+            await Enter(Percent(page));
+            Assert.Equal(0.04m, StoredRate(22).Rate);
+        }
+        else if (change == "details")
+        {
+            await Spot(page, "details").ClickAsync(new());
+            Spot(page, "value").Input("130");
+            await Button(page, "Save").ClickAsync(new());
+            Assert.Equal(130, Stored(2).UnitValue);
+        }
+        else
+        {
+            await Delete(page);
+            Assert.DoesNotContain(_api.Bonds, bond => bond.Id == 2);
+            return;
+        }
+
+        Assert.Equal("Saved.", Message(page));
+        Assert.Equal([21, 22, 23], Stored(2).CalculationMethods.Select(rate => rate.Id));
+    }
+
+    [Fact]
+    public async Task ChangedElsewhere_AfterAHeldRateDelete_IsStillRefused()
+    {
+        var page = await RemoveTwoLegacyRates();
+        Stored(2).Issuer = "Elm Works";
+
+        await EditRate(page, 22, "4");
+        await Enter(Percent(page));
+
+        Assert.Contains("Rate was not deleted. This bond was changed in the meantime.", Message(page));
+        Assert.Equal(0.038m, StoredRate(22).Rate);
     }
 
     [Fact]
@@ -808,6 +854,44 @@ public sealed class AdminBondsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task RenamedBond_StaysInTheFilteredList_WhenTheMessageCloses()
+    {
+        var page = Render("?bond=2");
+        Spot(page, "search").Input("Larch");
+        await Spot(page, "details").ClickAsync(new());
+        Spot(page, "name").Input("Rowan 38");
+        await Button(page, "Save").ClickAsync(new());
+        Assert.Equal(["Rowan 38"], Names(page));
+
+        await page.InvokeAsync(() => _messages.Close(_messages.Current!));
+
+        Assert.Equal(["Rowan 38"], Names(page));
+    }
+
+    [Fact]
+    public async Task Link_ToADeletedBond_LeadsToTheList()
+    {
+        var page = Render("?bond=2");
+        await Spot(page, "delete").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.EndsWith("Admin/Bonds", Navigation.Uri));
+
+        await page.InvokeAsync(() => Navigation.NavigateTo("Admin/Bonds?bond=2"));
+
+        await Until(() => Navigation.Uri.EndsWith("Admin/Bonds", StringComparison.Ordinal));
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".fm-bonds-panel--open")));
+    }
+
+    [Fact]
+    public async Task Delete_OfTheOnlyBond_SaysThatThereAreNone()
+    {
+        _api.Bonds.RemoveAll(bond => bond.Id != 2);
+        var page = Render("?bond=2");
+        await Spot(page, "delete").ClickAsync(new());
+
+        page.WaitForAssertion(() => Assert.Contains("No bonds yet.", page.Markup));
+    }
+
+    [Fact]
     public async Task PendingDeleteSurvivesLeavingThePage()
     {
         var page = Render("?bond=2");
@@ -889,6 +973,22 @@ public sealed class AdminBondsTests : IAsyncDisposable
         var page = Render();
         await Spot(page, "add").ClickAsync(new());
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("[data-spot=currency] option").Count));
+        return page;
+    }
+
+    // The first is sent when the second is removed, which is still held afterwards.
+    private async Task<IRenderedComponent<AdminBonds>> RemoveTwoLegacyRates()
+    {
+        Stored(2).CalculationMethods.AddRange([new() { Id = 24, DateValue = "soon", Rate = 0.01m }, new() { Id = 25, DateValue = "later", Rate = 0.02m }]);
+        var page = Render("?bond=2");
+        foreach (var id in new[] { 24, 25 })
+        {
+            await Spot(page, $"rate-{id}").ClickAsync(new());
+            await Button(page, "Remove").ClickAsync(new());
+        }
+
+        Assert.Equal("Undo", _messages.Current?.ActionName);
+        await Until(() => Stored(2).CalculationMethods.Count == 4);
         return page;
     }
 

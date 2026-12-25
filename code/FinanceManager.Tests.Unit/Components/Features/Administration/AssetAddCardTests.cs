@@ -155,6 +155,86 @@ public sealed class AssetAddCardTests
     }
 
     [Fact]
+    public async Task CreateTriedAgainSendsWhatIsTypedNow()
+    {
+        List<string> sent = [];
+        using var handler = new Handler(async (request, ct) =>
+        {
+            if (!request.RequestUri!.AbsolutePath.EndsWith("/create")) return Json(Array.Empty<object>());
+            var asset = (await request.Content!.ReadFromJsonAsync<AssetDto>(ct))!;
+            sent.Add(asset.Name);
+            return new(HttpStatusCode.BadRequest) { Content = new StringContent("Invented reason.") };
+        });
+        await using var context = Setup(handler);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        var card = await SubmitManually(context);
+        card.WaitForAssertion(() => Assert.Equal("Try again", messages.Current?.ActionName));
+
+        card.Find("input[value='Lunafold Orchard']").Input("Lunafold Meadow");
+        await card.InvokeAsync(messages.PressAsync);
+
+        card.WaitForAssertion(() => Assert.Equal(["Lunafold Orchard", "Lunafold Meadow"], sent));
+    }
+
+    [Fact]
+    public async Task CreateThatFailedBeforeItWasSentSendsWhatIsTypedNow()
+    {
+        var catalogFails = true;
+        List<string> sent = [];
+        using var handler = new Handler(async (request, ct) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/admin/assets") && catalogFails) return new(HttpStatusCode.InternalServerError);
+            if (!path.EndsWith("/create")) return Json(Array.Empty<object>());
+            sent.Add((await request.Content!.ReadFromJsonAsync<AssetDto>(ct))!.Name);
+            return new(HttpStatusCode.BadRequest) { Content = new StringContent("Invented reason.") };
+        });
+        await using var context = Setup(handler);
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        var card = await SubmitManually(context);
+        card.WaitForAssertion(() => Assert.Equal("Try again", messages.Current?.ActionName));
+
+        card.Find("input[value='Lunafold Orchard']").Input("Lunafold Meadow");
+        catalogFails = false;
+        await card.InvokeAsync(messages.PressAsync);
+
+        card.WaitForAssertion(() => Assert.Equal(["Lunafold Meadow"], sent));
+    }
+
+    [Fact]
+    public async Task UnconfirmedCreateCanBeCheckedAgainOnTheCard()
+    {
+        AssetDto? stored = null;
+        var isStored = false;
+        using var handler = new Handler(async (request, ct) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/create"))
+            {
+                stored = (await request.Content!.ReadFromJsonAsync<AssetDto>(ct))!;
+                stored.Id = 2;
+                throw new HttpRequestException("Response lost");
+            }
+
+            return path switch
+            {
+                "/api/admin/assets" when isStored => Json(new[] { stored }),
+                "/api/admin/assets/2" when isStored => Json(stored),
+                _ => Json(Array.Empty<object>())
+            };
+        });
+        await using var context = Setup(handler);
+        AssetDto? created = null;
+        var card = await SubmitManually(context, saved => created = saved);
+        card.WaitForAssertion(() => Assert.Contains(card.FindAll("button"), button => button.TextContent.Trim() == "Check again"));
+
+        isStored = true;
+        await Button(card, "Check again").ClickAsync(new());
+
+        card.WaitForAssertion(() => Assert.Equal(2, created?.Id));
+    }
+
+    [Fact]
     public async Task TickingARemovedListingAgainDropsTheUndoLine()
     {
         using var handler = new Handler((_, _) => Task.FromResult(Json(Array.Empty<object>())));
@@ -168,6 +248,19 @@ public sealed class AssetAddCardTests
         card.FindAll(".asset-add-review-row input")[0].Change(true);
 
         Assert.Null(context.Services.GetRequiredService<StatusMessages>().Current);
+    }
+
+    private static async Task<IRenderedComponent<AssetAddCard>> SubmitManually(BunitContext context, Action<AssetDto>? created = null)
+    {
+        var card = context.Render<AssetAddCard>(p => p.Add(x => x.Catalog, Array.Empty<AssetDto>())
+            .Add(x => x.OnCreated, (AssetDto saved) => created?.Invoke(saved)));
+        await Button(card, "Enter manually").ClickAsync(new());
+        await Button(card, "Create asset").ClickAsync(new());
+        foreach (var value in new[] { "Lunafold Orchard", "LUNA", "XQVA", "Quill Exchange" })
+            card.Find("input[aria-invalid=true]").Input(value);
+        card.Find(".asset-add-listing-fields select").Change("GBX");
+        await Button(card, "Create asset").ClickAsync(new());
+        return card;
     }
 
     private static BunitContext Setup(HttpMessageHandler handler)

@@ -17,7 +17,8 @@ public sealed partial class AdminAssets : IAsyncDisposable
     private IncompleteAssetItem? _entry;
     private long? _assetId;
     private long _selection;
-    private bool _catalogLoading;
+    private string? _catalogError;
+    private string? _queueError;
     private string _search = "";
     private int _page = 1;
     private int _queueRequest;
@@ -40,11 +41,13 @@ public sealed partial class AdminAssets : IAsyncDisposable
     [Inject] private IJSRuntime JS { get; set; } = null!;
     [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
 
+    private string? Error => _catalogError ?? (_needsAttention ? _queueError : null);
     private bool PanelOpen => _adding || (_assetId is long id && !Messages.IsDeleted(("admin-asset", id)));
     private string AttentionLabel => _queue is null ? "Needs attention" : $"Needs attention · {VisibleQueueCount}";
-    private IReadOnlyList<AssetDto> FilteredAssets => _catalog?.Where(asset =>
-        !Messages.IsDeleted(("admin-asset", asset.Id)) && (asset.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)
-        || asset.Isin?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) == true)).ToArray() ?? [];
+    private IReadOnlyList<AssetDto> KnownAssets => _catalog?.Where(asset => !Messages.IsDeleted(("admin-asset", asset.Id))).ToArray() ?? [];
+    private IReadOnlyList<AssetDto> FilteredAssets => KnownAssets.Where(asset =>
+        asset.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)
+        || asset.Isin?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) == true).ToArray();
     private IEnumerable<AssetDto> VisibleAssets => FilteredAssets.Skip((_page - 1) * _pageSize).Take(_pageSize);
     private IEnumerable<IncompleteAssetItem> VisibleQueue => _queue?.Items.Where(entry => !IsHidden(entry)) ?? [];
     private int VisibleQueueCount => _queue is IncompleteAssetPage queue ? queue.TotalCount - queue.Items.Count(IsHidden) : 0;
@@ -83,18 +86,14 @@ public sealed partial class AdminAssets : IAsyncDisposable
 
     private async Task ReloadAsync()
     {
-        _catalogLoading = true;
+        _catalogError = null;
         try
         {
             _catalog = (await Client.GetAssets()).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id).ToList();
         }
         catch (Exception)
         {
-            if (!_isDisposed) Messages.ShowError("Couldn’t load assets.", () => RetryAsync(ReloadAsync));
-        }
-        finally
-        {
-            _catalogLoading = false;
+            _catalogError = "Couldn’t load assets.";
         }
         await RefreshQueueAsync();
     }
@@ -117,11 +116,12 @@ public sealed partial class AdminAssets : IAsyncDisposable
                 return;
             }
             _queue = queue;
+            _queueError = null;
         }
         catch (Exception)
         {
-            if (!_isDisposed && request == _queueRequest && _needsAttention)
-                Messages.ShowError("Couldn’t load the assets that need attention.", () => RetryAsync(RefreshQueueAsync));
+            if (request == _queueRequest)
+                _queueError = "Couldn’t load the assets that need attention.";
         }
         finally
         {
@@ -206,8 +206,6 @@ public sealed partial class AdminAssets : IAsyncDisposable
         {
             _asset = result;
             _loadingAsset = false;
-            if (result is null)
-                Messages.ShowError("Couldn’t load the asset.", () => _selection == selection ? RetryAsync(LoadSelectedAsync) : Task.CompletedTask);
         }
     }
 
@@ -272,12 +270,6 @@ public sealed partial class AdminAssets : IAsyncDisposable
             StateHasChanged();
         });
     }
-
-    private Task RetryAsync(Func<Task> action) => _isDisposed ? Task.CompletedTask : InvokeAsync(async () =>
-    {
-        await action();
-        if (!_isDisposed) StateHasChanged();
-    });
 
     private Task HandleKey(KeyboardEventArgs args) => args.Key == "Escape" ? CloseAsync() : Task.CompletedTask;
 

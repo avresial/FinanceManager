@@ -493,17 +493,13 @@ public partial class AssetInspector : IDisposable
     private async Task WriteAsync(Func<Task> command, Func<AssetDto?, bool> matches, Func<string> notice,
         bool keepListing = false, bool deleteAsset = false)
     {
-        if (_isDisposed || _busy)
-            return;
-        _busy = true;
-        await BusyChanged.InvokeAsync(true);
-        ClearProblem();
-        string? refusal = null;
-        var asset = Asset;
         Task Retry() => WriteAsync(command, matches, notice, keepListing, deleteAsset);
-        try
+        await WhileBusyAsync(async () =>
         {
+            string? refusal = null;
             if (!await Messages.SendDeletesAsync()) return;
+            // Read only now: a delete that was still held has just changed it.
+            var asset = Asset;
             try { await command(); }
             catch (AssetRequestRejectedException ex) when (deleteAsset && ex.Reason == "not-found")
             {
@@ -526,22 +522,16 @@ public partial class AssetInspector : IDisposable
                     }) refusal = "The server couldn’t save the change. The saved data is unchanged.";
             }
 
-            await ConfirmWriteAsync(refusal);
+            await ConfirmWriteAsync(asset, refusal);
+        });
 
-        }
-        finally
-        {
-            _busy = false;
-            if (!_isDisposed) await BusyChanged.InvokeAsync(false);
-        }
-
-        async Task ConfirmWriteAsync(string? rejected)
+        async Task ConfirmWriteAsync(AssetDto asset, string? rejected)
         {
             AssetDto? loaded;
             try { loaded = await Client.ReadAsset(asset.Id); }
             catch (Exception)
             {
-                ShowError("Couldn’t reload the asset to confirm the change.", () => ConfirmWriteAsync(rejected));
+                ShowError("Couldn’t reload the asset to confirm the change.", ConfirmAgain);
                 return;
             }
 
@@ -551,7 +541,7 @@ public partial class AssetInspector : IDisposable
                 // With no definite answer, retry the read so a create cannot be sent twice.
                 var unchanged = rejected is not null && loaded is not null && JsonSerializer.Serialize(loaded) == JsonSerializer.Serialize(asset);
                 ShowError(unchanged ? rejected! : "Couldn’t confirm the change. Review the saved data before trying again.",
-                    unchanged ? Retry : () => ConfirmWriteAsync(rejected));
+                    unchanged ? Retry : ConfirmAgain);
                 if (loaded is not null)
                     await RefreshIssuesAsync(loaded);
                 return;
@@ -569,6 +559,27 @@ public partial class AssetInspector : IDisposable
                 await AssetChanged.InvokeAsync(loaded);
                 await RefreshIssuesAsync(loaded);
             }
+
+            Task ConfirmAgain() => WhileBusyAsync(() => ConfirmWriteAsync(asset, rejected));
+        }
+    }
+
+    // Nothing can be typed meanwhile: what is confirmed at the end closes the editor.
+    private async Task WhileBusyAsync(Func<Task> action)
+    {
+        if (_isDisposed || _busy) return;
+        _busy = true;
+        ClearProblem();
+        StateHasChanged();
+        await BusyChanged.InvokeAsync(true);
+        try
+        {
+            await action();
+        }
+        finally
+        {
+            _busy = false;
+            if (!_isDisposed) await BusyChanged.InvokeAsync(false);
         }
     }
 

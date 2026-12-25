@@ -112,7 +112,7 @@ public class AdminAiProvidersTests : BunitContext
 
         await page.Find(".fm-add-form").SubmitAsync();
 
-        Assert.Contains("Not saved. The order has not changed. Try again.", _messages.Current?.Text);
+        Assert.Contains("Not saved. The order has not changed.", _messages.Current?.Text);
         Assert.Equal("vendor/beta", page.FindComponent<AiAddToOrderForm>().Instance.Form!.Model!.Model);
         AssertOrder(page, "local-one", "vendor/alpha", "hub-one");
     }
@@ -200,7 +200,7 @@ public class AdminAiProvidersTests : BunitContext
         await Press(page, "Move hub-one up");
 
         AssertOrder(page, "local-one", "vendor/alpha", "hub-one");
-        page.WaitForAssertion(() => Assert.Contains("Not saved. The last saved order is back. Try again.", (_messages.Current?.Text ?? string.Empty)));
+        page.WaitForAssertion(() => Assert.Contains("Not saved. The last saved order is back.", (_messages.Current?.Text ?? string.Empty)));
         Assert.Equal("Try again", _messages.Current?.ActionName);
         _api.Fails = _ => false;
         await _page.InvokeAsync(_messages.PressAsync);
@@ -225,7 +225,7 @@ public class AdminAiProvidersTests : BunitContext
         _api.Fails = _ => true;
         await page.Find("#fm-timeout-GitHub").InputAsync("600");
         await page.Find("#provider-GitHub .fm-settings").SubmitAsync();
-        Assert.Contains("GitHub Models was not saved. Try again.", (_messages.Current?.Text ?? string.Empty));
+        Assert.Contains("GitHub Models was not saved.", (_messages.Current?.Text ?? string.Empty));
         Assert.Equal("600", page.Find("#fm-timeout-GitHub").GetAttribute("value"));
 
         _api.Fails = _ => false;
@@ -233,6 +233,39 @@ public class AdminAiProvidersTests : BunitContext
         Assert.Equal(600, _api.Providers["GitHub"].RequestTimeoutSeconds);
         Assert.Equal("https://github.example.test/v1", _api.Providers["GitHub"].BaseUrl);
         Assert.Empty(page.FindAll("#provider-GitHub .fm-settings-save .fm-fold--open"));
+    }
+
+    [Fact]
+    public async Task Settings_TriedAgain_SaveWhatIsTypedNow_AndCloseTheEdit()
+    {
+        var page = Open();
+        await Toggle(page, "GitHub");
+        await page.Find("#fm-timeout-GitHub").InputAsync("120");
+        _api.Fails = _ => true;
+        await page.Find("#provider-GitHub .fm-settings").SubmitAsync();
+        Assert.Equal("Try again", _messages.Current?.ActionName);
+
+        await page.Find("#fm-timeout-GitHub").InputAsync("240");
+        _api.Fails = _ => false;
+        await page.InvokeAsync(_messages.PressAsync);
+
+        Assert.Equal(240, _api.Providers["GitHub"].RequestTimeoutSeconds);
+        Assert.Equal("240", page.Find("#fm-timeout-GitHub").GetAttribute("value"));
+        Assert.Empty(page.FindAll("#provider-GitHub .fm-settings-save .fm-fold--open"));
+    }
+
+    [Fact]
+    public async Task LoadFails_SaysSoOnThePage_AndTriesAgain()
+    {
+        _api.FailsToRead = true;
+        var page = Render<AdminAiProviders>();
+        page.WaitForAssertion(() => Assert.Contains("Unable to load the AI providers.", page.Find(".mud-alert").TextContent));
+        Assert.Null(_messages.Current);
+
+        _api.FailsToRead = false;
+        Render<MudPopoverProvider>();
+        await page.Find(".mud-alert button").ClickAsync(new());
+        page.WaitForElement(".fm-order-row");
     }
 
     [Fact]
@@ -269,7 +302,7 @@ public class AdminAiProvidersTests : BunitContext
         gate.SetResult();
         await Task.WhenAll(presses);
 
-        Assert.Contains("Not saved. Nothing has changed. Try again.", (_messages.Current?.Text ?? string.Empty));
+        Assert.Contains("Not saved. Nothing has changed.", (_messages.Current?.Text ?? string.Empty));
         AssertOrder(page, "hub-one", "local-one", "vendor/alpha");
     }
 
@@ -338,7 +371,7 @@ public class AdminAiProvidersTests : BunitContext
         await Press(page, "Add vendor/gamma to the order");
 
         AssertOrder(page, "local-one", "vendor/alpha", "hub-one");
-        Assert.Contains("vendor/gamma is on now, but it was not added to the order. Try again.", (_messages.Current?.Text ?? string.Empty));
+        Assert.Contains("vendor/gamma is on now, but it was not added to the order.", (_messages.Current?.Text ?? string.Empty));
     }
 
     [Fact]
@@ -391,7 +424,7 @@ public class AdminAiProvidersTests : BunitContext
         Assert.Equal("Undo", _messages.Current?.ActionName);
         AssertOrder(page, "local-one", "hub-one");
         await PressUndo();
-        Assert.Contains("Not saved. The last saved order is back. Try again.", _messages.Current?.Text);
+        Assert.Contains("Not saved. The last saved order is back.", _messages.Current?.Text);
         // Back in the place it was removed from, after the move that failed.
         AssertOrder(page, "local-one", "hub-one", "vendor/alpha");
     }

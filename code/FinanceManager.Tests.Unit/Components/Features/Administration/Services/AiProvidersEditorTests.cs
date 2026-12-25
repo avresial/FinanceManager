@@ -62,7 +62,7 @@ public class AiProvidersEditorTests
         await Editor.Move(_hub, 1)!.Saved;
         _api.Fails = _ => true;
 
-        Assert.Equal("Not saved. The last saved order is back. Try again.", await Editor.Move(_hub, 0)!.Saved);
+        Assert.Equal("Not saved. The last saved order is back.", await Editor.Move(_hub, 0)!.Saved);
         AssertSavedOrder(_local, _hub, _alpha);
     }
 
@@ -178,7 +178,7 @@ public class AiProvidersEditorTests
     {
         _api.Fails = request => request == _saveOrder;
 
-        Assert.Equal("Not saved. Nothing has changed. Try again.", await Editor.RemoveFromProvider(_alpha)!.Saved);
+        Assert.Equal("Not saved. Nothing has changed.", await Editor.RemoveFromProvider(_alpha)!.Saved);
 
         Assert.Equal([_saveOrder], _api.Requests);
         AssertSavedOrder(_local, _alpha, _hub);
@@ -198,7 +198,7 @@ public class AiProvidersEditorTests
     }
 
     [Theory]
-    [InlineData("POST OpenRouter/models", "Not saved. vendor/alpha is still removed. Try again.", false)]
+    [InlineData("POST OpenRouter/models", "Not saved. vendor/alpha is still removed.", false)]
     [InlineData(_saveOrder, "vendor/alpha is back with OpenRouter, but not in the order. Add it to the order again.", true)]
     public async Task UndoOfARemoval_ThatFails_SaysWhatIsBack(string failing, string problem, bool isBackWithProvider)
     {
@@ -402,7 +402,7 @@ public class AiProvidersEditorTests
         _api.Fails = _ => true;
         var openRouter = Board.FindProvider("OpenRouter")!;
 
-        Assert.Equal("Not saved. OpenRouter is still on. Try again.", await Editor.SetProviderEnabled(openRouter, false).Saved);
+        Assert.Equal("Not saved. OpenRouter is still on.", await Editor.SetProviderEnabled(openRouter, false).Saved);
         Assert.True(openRouter.IsEnabled);
     }
 
