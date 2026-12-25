@@ -2,185 +2,130 @@
 @attribute [Authorize(Roles = "Admin")]
 @layout AdminLayout
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Routing
 
 <PageTitle>Service Keys - Admin</PageTitle>
 <PageHeader Title="Service Keys" />
+<NavigationLock OnBeforeInternalNavigation="OnLeavingAsync" ConfirmExternalNavigation="@(_selected?.IsDirty == true)" />
 
-@if (_isLoading)
-{
-    <MudProgressCircular Indeterminate Color="Color.Primary" />
-}
-else
-{
-    <MudStack Spacing="4">
-        <MudText Class="mud-text-secondary" Typo="Typo.body2">
-            Configure API credentials for third-party integrations.
-            Changes take effect immediately without redeployment.
-            Keys set here override values from environment variables and <code>appsettings.json</code>.
-        </MudText>
-
-        @if (_hasLoadError)
+<div @ref="_root" class="fm-content-position fm-content-position--with-card" @onkeydown="HandleKeyAsync">
+    <section class="service-register" aria-label="Service keys">
+        @if (_isLoading)
         {
-            <MudAlert Severity="Severity.Error">The service keys could not be loaded.</MudAlert>
+            <MudProgressLinear Indeterminate aria-label="Loading service keys" />
         }
-
-        <MudGrid Spacing="3">
+        else if (_hasLoadError)
+        {
+            <p role="alert">Could not load service keys.</p>
+            <MudButton OnClick="LoadAsync">Try again</MudButton>
+        }
+        else
+        {
+            <div class="service-row service-head" aria-hidden="true">
+                <span>Service</span><span class="service-use">Used for</span><span>Key</span><span>Status</span>
+            </div>
             @foreach (var service in _services)
             {
-                <MudItem xs="12" md="6">
-                    <MudCard Outlined Class="h-100">
-                        <MudCardHeader>
-                            <CardHeaderContent>
-                                <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-                                    <MudStack Spacing="0">
-                                        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
-                                            <CardInfoTooltip Text="Connection settings for this service: base URL and API key."
-                                                             AriaLabel="@($"About {service.DisplayName} card")">
-                                                <MudText Typo="Typo.h6">@service.DisplayName</MudText>
-                                            </CardInfoTooltip>
-                                            <MudSwitch T="bool" Value="@service.IsEnabled"
-                                                       ValueChanged="@(v => service.IsEnabled = v)"
-                                                       Disabled="@_savingServices.Contains(service.ServiceName)"
-                                                       Color="Color.Primary" />
-                                        </MudStack>
-                                        <MudText Class="mud-text-secondary" Typo="Typo.body2">@service.Description</MudText>
-                                    </MudStack>
-                                    <MudStack Row AlignItems="AlignItems.Center" Spacing="1" Class="fm-card-info-actions">
-                                        <MudTooltip Text="Documentation">
-                                            <MudIconButton Icon="@Icons.Material.Filled.OpenInNew"
-                                                           Size="Size.Small"
-                                                           Href="@service.DocsUrl"
-                                                           Target="_blank"
-                                                           aria-label="@($"Open {service.DisplayName} documentation")" />
-                                        </MudTooltip>
-                                    </MudStack>
-                                </MudStack>
-                            </CardHeaderContent>
-                        </MudCardHeader>
-                        <MudCardContent>
-                            <MudStack Spacing="3">
-                                <MudTextField T="string" Label="Base URL"
-                                              Value="@service.BaseUrl"
-                                              ValueChanged="@(v => service.BaseUrl = v)"
-                                              Disabled="@_savingServices.Contains(service.ServiceName)"
-                                              Immediate
-                                              Variant="Variant.Outlined" />
-
-                                @{
-                                    var apiKeyVisible = _showApiKey.TryGetValue(service.ServiceName, out var show) && show;
-                                }
-                                <MudTextField T="string"
-                                              Label="@(service.HasApiKey ? "API Key (set — enter new to replace)" : "API Key")"
-                                              Value="@service.NewApiKey"
-                                              ValueChanged="@(v => service.NewApiKey = v)"
-                                              Disabled="@_savingServices.Contains(service.ServiceName)"
-                                              Immediate
-                                              InputType="@(apiKeyVisible ? InputType.Text : InputType.Password)"
-                                              Variant="Variant.Outlined"
-                                              Adornment="Adornment.End"
-                                              AdornmentIcon="@(apiKeyVisible ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
-                                              OnAdornmentClick="@(() => ToggleApiKeyVisibility(service.ServiceName))" />
-
-                                <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
-                                    @if (service.HasApiKey)
-                                    {
-                                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
-                                        <MudText Typo="Typo.body2" Color="Color.Success">API key configured</MudText>
-                                    }
-                                    else
-                                    {
-                                        <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" />
-                                        <MudText Typo="Typo.body2" Color="Color.Warning">No API key — using appsettings default</MudText>
-                                    }
-                                </MudStack>
-                            </MudStack>
-                        </MudCardContent>
-                        @if (service.IsDirty)
-                        {
-                            <MudCardActions>
-                                <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                           OnClick="@(() => SaveServiceAsync(service))"
-                                           Disabled="@_savingServices.Contains(service.ServiceName)">
-                                    @if (_savingServices.Contains(service.ServiceName))
-                                    {
-                                        <MudProgressCircular Size="Size.Small" Indeterminate Class="mr-2" />
-                                    }
-                                    Save
-                                </MudButton>
-                            </MudCardActions>
-                        }
-                    </MudCard>
-                </MudItem>
+                @Row(service.DisplayName, service.Purpose, service.HasApiKey, service.SavedEnabled, service.ServiceName,
+                    _selected == service, () => SelectAsync(service))
             }
-        </MudGrid>
-
-        <MudText Typo="Typo.h5" Class="mt-4">Maintenance API Key</MudText>
-        <MudText Class="mud-text-secondary" Typo="Typo.body2">
-            Shared secret for scheduled maintenance calls (e.g. the weekly investment price backfill
-            triggered from GitHub Actions). The key is stored hashed and shown only once — copy it into
-            the <code>MAINTENANCE_API_KEY</code> repository secret right after generating.
-        </MudText>
-
-        <MudCard Outlined>
-            <MudCardHeader Class="py-2 px-4">
-                <CardHeaderContent>
-                    <CardInfoTooltip Text="Shared secret that authorises scheduled maintenance calls, such as the weekly price backfill."
-                                     AriaLabel="About maintenance API key card">
-                        <MudText Typo="Typo.subtitle1">Key status</MudText>
-                    </CardInfoTooltip>
-                </CardHeaderContent>
-            </MudCardHeader>
-            <MudCardContent>
-                <MudStack Spacing="3">
-                    <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
-                        @if (_maintenanceKeyStatus?.HasKey == true)
+            @Row("Maintenance key", "Scheduled jobs", HasMaintenanceKey, HasMaintenanceKey, "maintenance",
+                _maintenanceOpen, () => SelectAsync(null))
+        }
+    </section>
+    <div>
+        @if (PanelOpen)
+        {
+            <aside class="service-panel" aria-labelledby="service-card-title">
+                <button class="service-back" type="button" disabled="@_busy" @onclick="CloseAsync">
+                    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" /> Back to service keys
+                </button>
+                <div class="service-card">
+                    <div class="service-card-header">
+                        <div>
+                            <h2 id="service-card-title" tabindex="-1">@(_selected?.DisplayName ?? "Maintenance key")</h2>
+                            <span class="service-muted">@(_selected?.Purpose ?? "Scheduled jobs")</span>
+                        </div>
+                        @if (_selected is ServiceModel provider)
                         {
-                            <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
-                            <MudText Typo="Typo.body2" Color="Color.Success">
-                                Key active since @_maintenanceKeyStatus.CreatedAt?.ToString("yyyy-MM-dd HH:mm") UTC
-                            </MudText>
+                            <MudIconButton Icon="@Icons.Material.Filled.OpenInNew" Href="@provider.DocsUrl" Target="_blank"
+                                           rel="noopener noreferrer" aria-label="@($"Open {provider.DisplayName} documentation")" title="Documentation" />
                         }
-                        else
+                        <MudIconButton Class="service-close" Icon="@Icons.Material.Filled.Close" OnClick="CloseAsync"
+                                       Disabled="@_busy" aria-label="Close service card" />
+                    </div>
+                    @if (_selected is ServiceModel service)
+                    {
+                        <form @key="service.ServiceName" @onsubmit="() => SaveServiceAsync(service)" @onsubmit:preventDefault>
+                            <div class="service-fact">
+                                <span>On</span>
+                                <MudSwitch T="bool" @bind-Value="service.IsEnabled" Color="Color.Primary" Disabled="@_busy"
+                                           aria-label="@($"Enable {service.DisplayName}")" />
+                            </div>
+                            <div class="service-fields">
+                                <MudTextField T="string" Label="API key" @bind-Value="service.NewApiKey" Immediate Disabled="@_busy"
+                                              Placeholder="@(service.HasApiKey ? "Saved. Type a new one to replace it" : "No key yet")"
+                                              InputType="@(_showApiKey ? InputType.Text : InputType.Password)"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="4096" AutoComplete="new-password"
+                                              Adornment="Adornment.End" AdornmentAriaLabel="@(_showApiKey ? "Hide new key" : "Show new key")"
+                                              AdornmentIcon="@(_showApiKey ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                                              OnAdornmentClick="ToggleApiKeyVisibility" />
+                                <MudTextField T="string" Label="Address" @bind-Value="service.BaseUrl" Immediate Disabled="@_busy"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="2048"
+                                              Error="@(_invalidAddress && !IsValidAddress(service.BaseUrl))"
+                                              ErrorText="Enter a full HTTP or HTTPS address." />
+                            </div>
+                            <div class="service-actions">
+                                @if (service.IsDirty)
+                                {
+                                    <MudButton OnClick="ResetDraft" Disabled="@_busy">Undo</MudButton>
+                                }
+                                <MudButton ButtonType="ButtonType.Submit" Color="Color.Primary" Variant="Variant.Filled"
+                                           Disabled="@(_busy || !service.IsDirty)">Save</MudButton>
+                            </div>
+                        </form>
+                    }
+                    else
+                    {
+                        @if (_generatedMaintenanceKey is not null)
                         {
-                            <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" />
-                            <MudText Typo="Typo.body2" Color="Color.Warning">No key generated — maintenance endpoints are disabled</MudText>
+                            <div class="service-once" data-testid="generated-maintenance-key">
+                                <strong>Copy it now. It is shown only once.</strong>
+                                <code>@_generatedMaintenanceKey</code>
+                                <small>Save it in GitHub as <code>MAINTENANCE_API_KEY</code>.</small>
+                                <div class="service-actions">
+                                    <MudButton OnClick="ForgetGeneratedKey">Done</MudButton>
+                                    <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="CopyMaintenanceKeyAsync">Copy key</MudButton>
+                                </div>
+                            </div>
                         }
-                    </MudStack>
+                        <div class="service-fact">
+                            <span>Key</span>
+                            <strong>@MaintenanceKeySummary</strong>
+                        </div>
+                        <div class="service-actions">
+                            @if (HasMaintenanceKey)
+                            {
+                                <MudButton Color="Color.Error" OnClick="RevokeMaintenanceKeyAsync" Disabled="@_busy"
+                                           data-testid="revoke-maintenance-key">Revoke</MudButton>
+                            }
+                            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="GenerateMaintenanceKeyAsync" Disabled="@_busy"
+                                       data-testid="generate-maintenance-key">@(HasMaintenanceKey ? "Roll key" : "Generate key")</MudButton>
+                        </div>
+                    }
+                </div>
+            </aside>
+        }
+    </div>
+</div>
 
-                    @if (_generatedMaintenanceKey is not null)
-                    {
-                        <MudAlert Severity="Severity.Info" data-testid="generated-maintenance-key">
-                            <MudStack Spacing="2">
-                                <MudText Typo="Typo.body2">
-                                    Copy this key now — it cannot be shown again. Rolling or revoking invalidates it.
-                                </MudText>
-                                <MudTextField T="string" Value="@_generatedMaintenanceKey" ReadOnly
-                                              Variant="Variant.Outlined" Margin="Margin.Dense"
-                                              Label="Maintenance API key" />
-                            </MudStack>
-                        </MudAlert>
-                    }
-                </MudStack>
-            </MudCardContent>
-            <MudCardActions>
-                <MudStack Row Spacing="2">
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                               OnClick="GenerateMaintenanceKeyAsync"
-                               Disabled="@_maintenanceKeyBusy"
-                               data-testid="generate-maintenance-key">
-                        @(_maintenanceKeyStatus?.HasKey == true ? "Roll key" : "Generate key")
-                    </MudButton>
-                    @if (_maintenanceKeyStatus?.HasKey == true)
-                    {
-                        <MudButton Variant="Variant.Outlined" Color="Color.Error"
-                                   OnClick="RevokeMaintenanceKeyAsync"
-                                   Disabled="@_maintenanceKeyBusy"
-                                   data-testid="revoke-maintenance-key">
-                            Revoke
-                        </MudButton>
-                    }
-                </MudStack>
-            </MudCardActions>
-        </MudCard>
-    </MudStack>
+@code {
+    private RenderFragment Row(string name, string purpose, bool hasKey, bool enabled, string id, bool selected, Func<Task> pick) =>
+        @<button @key="id" type="button" class="service-row" data-service="@id"
+                 aria-current="@(selected ? "true" : "false")" disabled="@_busy" @onclick="pick">
+            <span>@name<small class="service-under">@purpose</small></span>
+            <span class="service-use">@purpose</span>
+            <span class="@(hasKey ? null : "service-muted")">@(hasKey ? "Saved" : "None")</span>
+            <span class="@(enabled ? "service-on" : "service-muted")">@(enabled ? "On" : "Off")</span>
+        </button>;
 }
