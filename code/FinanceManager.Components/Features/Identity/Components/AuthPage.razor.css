@@ -1,0 +1,241 @@
+.auth-page {
+    color-scheme: light dark;
+    --auth-canvas: #faf8f3;
+    --auth-text: #23201b;
+    --auth-muted: #60584d;
+    --auth-line: #d7d0c3;
+    --auth-accent: #ffb528;
+    --auth-accent-hover: #ffc452;
+    --auth-focus: #805100;
+    --auth-button: #efeae0;
+    --auth-button-hover: #e6dece;
+    --auth-tint: #ffb52838;
+    --auth-field: #fffdf9;
+    --auth-field-border: #8d8477;
+    --auth-error: #a12621;
+    background: var(--auth-canvas);
+    color: var(--auth-text);
+    min-height: calc(100dvh - var(--fm-safe-top, 0px) - var(--fm-safe-bottom, 0px));
+    padding-bottom: 3rem;
+    font: 400 .9375rem / 1.5 Roboto, system-ui, sans-serif;
+    letter-spacing: normal;
+}
+
+@media (prefers-color-scheme: dark) {
+    .auth-page {
+        --auth-canvas: #121212;
+        --auth-text: #efede8;
+        --auth-muted: #bcb8af;
+        --auth-line: #393632;
+        --auth-focus: #ffbe48;
+        --auth-button: #292623;
+        --auth-button-hover: #37322d;
+        --auth-tint: #ffb52826;
+        --auth-field: #22201e;
+        --auth-field-border: #817a71;
+        --auth-error: #ff9a94;
+    }
+}
+
+/* Position, column and heading match the consent page (mcp-consent.css). */
+.auth-brand {
+    padding: 1.125rem clamp(1rem, 3vw, 1.5rem);
+    font-size: 1.25rem;
+}
+
+.auth-page .auth-brand a { font-weight: 600; }
+
+.auth-column {
+    width: min(22.5rem, calc(100% - 2rem));
+    margin: clamp(1.25rem, 9vh, 5rem) auto 0;
+}
+
+.auth-wide {
+    width: min(32.5rem, calc(100% - 2rem));
+}
+
+@media (max-width: 599px) {
+    .auth-column { margin-top: 1.25rem; }
+}
+
+h1 {
+    margin: 0 0 1.25rem;
+    font-size: 1.75rem;
+    line-height: 1.2;
+    font-weight: 550;
+    letter-spacing: -.02em;
+}
+
+.auth-page h1:focus { outline: none; }
+
+.auth-page ::deep a,
+.auth-page ::deep .auth-link {
+    color: var(--auth-focus);
+    font-weight: 500;
+}
+
+.auth-page ::deep a:hover,
+.auth-page ::deep .auth-link:hover:enabled {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.auth-page ::deep .auth-link:disabled { opacity: .7; }
+
+.auth-page ::deep :focus-visible {
+    outline: 2px solid var(--auth-focus);
+    outline-offset: 3px;
+    border-radius: .25rem;
+}
+
+.auth-page ::deep .auth-field label {
+    display: block;
+    margin-bottom: .375rem;
+    font-size: .875rem;
+    line-height: 1.25rem;
+}
+
+.auth-page ::deep .auth-input {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 46px;
+}
+
+.auth-page ::deep .auth-input input {
+    grid-area: 1 / 1 / 2 / 3;
+    width: 100%;
+    height: 46px;
+    padding: 0 .75rem;
+    border: 1px solid var(--auth-field-border);
+    border-radius: .5625rem;
+    background: var(--auth-field);
+    color: var(--auth-text);
+    font: inherit;
+    font-size: 1rem;
+}
+
+.auth-page ::deep .auth-input:has(button) input { padding-inline-end: 46px; }
+
+.auth-page ::deep .auth-input input:hover:not(:focus) { border-color: var(--auth-muted); }
+
+.auth-page ::deep .auth-input input:focus {
+    outline: 2px solid var(--auth-focus);
+    outline-offset: -1px;
+    border-radius: .5625rem;
+}
+
+.auth-page ::deep .auth-input input[aria-invalid="true"] { border-color: var(--auth-error); }
+.auth-page ::deep .auth-input input[aria-invalid="true"]:focus { outline-color: var(--auth-error); }
+
+/* A filled-in field keeps the field colours instead of the browser's own. */
+.auth-page ::deep .auth-input input:autofill {
+    box-shadow: inset 0 0 0 46px var(--auth-field);
+    -webkit-text-fill-color: var(--auth-text);
+    caret-color: var(--auth-text);
+}
+
+.auth-page ::deep .auth-input button {
+    grid-area: 1 / 2;
+    display: grid;
+    place-items: center;
+    color: var(--auth-muted);
+}
+
+.auth-page ::deep .auth-input button:hover { color: var(--auth-text); }
+.auth-page ::deep .auth-input button:focus-visible { outline-offset: -5px; border-radius: .5625rem; }
+
+/* Both the gap between two fields and the place for a hint or an error. */
+.auth-page ::deep .auth-note {
+    min-height: 2.125rem;
+    margin: 0;
+    padding-top: .25rem;
+    font-size: .8125rem;
+    line-height: 1.125rem;
+    color: var(--auth-muted);
+}
+
+.auth-page ::deep .auth-error { color: var(--auth-error); }
+
+/* Shares the last field's line, which is empty here, and has room for two lines. */
+.auth-page ::deep .auth-form-error {
+    min-height: 2.75rem;
+    margin-top: -2.125rem;
+}
+
+@media (max-width: 359px) {
+    /* The longest message, a locked account, takes three lines here. */
+    .auth-page ::deep .auth-form-error { min-height: 3.875rem; }
+}
+
+.auth-page ::deep .auth-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    min-height: 44px;
+    padding: .5rem 1rem;
+    border-radius: .5625rem;
+    background: var(--auth-accent);
+    color: #201500;
+    font-weight: 600;
+    text-align: center;
+}
+
+.auth-page ::deep .auth-primary:hover { background: var(--auth-accent-hover); text-decoration: none; }
+.auth-page ::deep .auth-primary:focus-visible { border-radius: .5625rem; }
+.auth-page ::deep .auth-primary:disabled { background: var(--auth-accent); opacity: .7; }
+.auth-page ::deep .auth-primary[aria-busy="true"] { cursor: wait; }
+
+.auth-page ::deep .auth-form .auth-primary,
+.auth-page ::deep .auth-full {
+    width: 100%;
+    min-height: 46px;
+}
+
+.auth-page ::deep .auth-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 1.25rem;
+    margin-top: .625rem;
+}
+
+.auth-page ::deep .auth-links > * {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+}
+
+.auth-page ::deep .auth-links-alone {
+    justify-content: center;
+    margin-top: .25rem;
+    padding-top: .25rem;
+    border-top: 1px solid var(--auth-line);
+}
+
+.auth-page ::deep .auth-copy {
+    margin: 0 0 1.25rem;
+    color: var(--auth-muted);
+}
+
+.auth-page ::deep .auth-copy.auth-error { color: var(--auth-error); }
+.auth-page ::deep .auth-copy:focus { outline: none; }
+
+.auth-page ::deep .auth-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    /* The heading stays in place from page to page; only what is new under it fades in. */
+    .auth-column > ::deep :not(h1) { animation: fm-appear var(--fm-motion-appear) var(--fm-ease); }
+
+    .auth-page ::deep .auth-primary,
+    .auth-page ::deep .auth-input input,
+    .auth-page ::deep .auth-input button {
+        transition: background-color 160ms, border-color 160ms, color 160ms, opacity 160ms;
+    }
+}

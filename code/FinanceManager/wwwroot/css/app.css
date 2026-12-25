@@ -90,12 +90,6 @@ body {
     top: calc(24px + var(--fm-safe-top));
 }
 
-/* A page that centres its content on the whole screen, such as login. */
-.fm-full-height {
-    min-height: calc(100vh - var(--fm-safe-top) - var(--fm-safe-bottom));
-    min-height: calc(100dvh - var(--fm-safe-top) - var(--fm-safe-bottom));
-}
-
 /* The open desktop menu: its longest line, "FinanceManager", and room beside it. MudBlazor places the app bar and the page from
    this variable too, so it is set on their shared parent. In rem because the text grows with the browser's text size;
    the minimum keeps room for the user's name and plan at small sizes, where the avatar, arrow and gaps stay the same.

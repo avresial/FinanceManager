@@ -1,0 +1,16 @@
+@* The button itself says "Copied"; this tells screen readers, and shows a failure in a line that is always there. *@
+<p class="auth-note @(Failed ? "auth-error" : null)" role="status">
+    @if (Failed)
+    {
+        <text>Couldn’t copy. Select the text to copy it.</text>
+    }
+    else if (Copied)
+    {
+        <span class="auth-sr">Copied to clipboard</span>
+    }
+</p>
+
+@code {
+    [Parameter] public bool Copied { get; set; }
+    [Parameter] public bool Failed { get; set; }
+}

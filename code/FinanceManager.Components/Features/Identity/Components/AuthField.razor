@@ -1,0 +1,36 @@
+<div class="auth-field">
+    <label for="@Id">@Label</label>
+    <div class="auth-input">
+        <input id="@Id" name="@Name" type="@(IsPassword && _visible ? "text" : Type)" autocomplete="@Autocomplete" required="@Required"
+               data-testid="@Id" aria-invalid="@(Error is null ? null : "true")" aria-describedby="@NoteId"
+               @oninput="() => Form.ClearError(Name)" @attributes="Attributes" />
+        @if (IsPassword)
+        {
+            var toggleLabel = $"{(_visible ? "Hide" : "Show")} {Label.ToLowerInvariant()}";
+            <button type="button" title="@toggleLabel" aria-label="@toggleLabel" aria-controls="@Id" @onclick="() => _visible = !_visible">
+                <MudIcon Icon="@(_visible ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)" />
+            </button>
+        }
+    </div>
+    @* Always rendered: the line keeps its height, so a message never moves the form. *@
+    <p id="@NoteId" class="@(Error is null ? "auth-note" : "auth-note auth-error")">@(Error ?? Hint)</p>
+</div>
+
+@code {
+    [CascadingParameter] public required AuthForm Form { get; set; }
+
+    [Parameter, EditorRequired] public string Id { get; set; } = default!;
+    [Parameter, EditorRequired] public string Name { get; set; } = default!;
+    [Parameter, EditorRequired] public string Label { get; set; } = default!;
+    [Parameter, EditorRequired] public string Autocomplete { get; set; } = default!;
+    [Parameter] public string Type { get; set; } = "text";
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public bool Required { get; set; } = true;
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+
+    private bool _visible;
+
+    private bool IsPassword => Type == "password";
+    private string NoteId => $"{Id}-note";
+    private string? Error => Form.ErrorFor(Name);
+}
