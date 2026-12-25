@@ -384,7 +384,7 @@ public class AssetsDistributionOverviewCardTests
         context.Services.AddSingleton(login.Object);
         context.Services.AddSingleton(settings.Object);
         context.Services.AddSingleton<ISnapshotRefreshCoordinator>(new SnapshotRefreshCoordinator(_snapshots.Object, NullLogger<SnapshotRefreshCoordinator>.Instance));
-        context.Services.AddSingleton(new AssetsPageCardsRequestCoordinator(new AssetsHttpClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") }), NullLogger<AssetsPageCardsRequestCoordinator>.Instance));
+        context.Services.AddSingleton(new AssetsPageCardsRequestCoordinator(new AssetsHttpClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") })));
         return context;
     }
 
