@@ -25,9 +25,9 @@ namespace FinanceManager.Components.Features.Identity.Components;
 public partial class UserSettingsPage : IDisposable
 {
     private const string _requiredDeleteConfirmation = "delete my account";
-    private readonly DialogOptions _deleteDialogOptions = new() { BackdropClick = false, CloseOnEscapeKey = true };
+    private readonly DialogOptions _deleteDialogOptions = new() { BackdropClick = false, CloseOnEscapeKey = false };
 
-    private enum Editor { None, Benchmark, Password, GiftCode }
+    private enum Editor { None, Currency, Benchmark, Password, GiftCode }
 
     private UserSession? _loggedUser;
     private Domain.Identity.Entities.User? _userData;
@@ -41,6 +41,8 @@ public partial class UserSettingsPage : IDisposable
     private bool _benchmarkLoaded;
     private bool _mcpEnabled = true;
     private bool _isDisposed;
+    private bool _sessionEnded;
+    private bool IsInactive => _isDisposed || _sessionEnded;
     private bool _savingPreference;
     private bool _showDeleteConfirmation;
     private bool _isDeletingAccount;
@@ -49,13 +51,13 @@ public partial class UserSettingsPage : IDisposable
     private string? _deleteConfirmation;
     private string? _currentPassword;
     private string? _newPassword;
-    private string? _confirmPassword;
+    private bool _showPasswords;
+    private string? _fieldError;
     private string _giftCode = string.Empty;
     private Editor _editor;
     private Editor _restoreFocus;
     private bool _focusField;
-    private bool _focusCurrency;
-    private ElementReference _currencySelect;
+    private ElementReference _currencyButton;
     private ElementReference _firstField;
     private ElementReference _benchmarkButton;
     private ElementReference _passwordButton;
@@ -76,7 +78,16 @@ public partial class UserSettingsPage : IDisposable
     [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required ILogger<UserSettingsPage> Logger { get; set; }
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override Task OnInitializedAsync()
+    {
+        LoginService.LogginStateChanged += OnLoginStateChanged;
+        return LoadAsync();
+    }
+
+    private void OnLoginStateChanged(bool signedIn)
+    {
+        if (!signedIn) _sessionEnded = true;
+    }
 
     private async Task LoadAsync()
     {
@@ -94,11 +105,11 @@ public partial class UserSettingsPage : IDisposable
             _currencyId = _userData.PreferredCurrencyId;
             _benchmarkLoaded = false;
             StateHasChanged();
-            await Task.WhenAll(
-                LoadPartAsync("currencies", LoadCurrenciesAsync),
-                LoadPartAsync("the benchmark", LoadBenchmarkAsync),
-                LoadPartAsync("storage usage", LoadCapacityAsync),
-                LoadPartAsync("the address for AI apps", LoadMcpAddressAsync));
+            await LoadPartsAsync(
+                ("currencies", LoadCurrenciesAsync),
+                ("the benchmark", LoadBenchmarkAsync),
+                ("storage usage", LoadCapacityAsync),
+                ("the address for AI apps", LoadMcpAddressAsync));
         }
         catch (Exception ex)
         {
@@ -111,19 +122,30 @@ public partial class UserSettingsPage : IDisposable
         }
     }
 
-    private async Task LoadPartAsync(string name, Func<Task> load)
+    private async Task LoadPartsAsync(params (string Name, Func<Task> Load)[] parts)
     {
-        try
+        if (IsInactive) return;
+        var results = await Task.WhenAll(parts.Select(async part =>
         {
-            await load();
-            if (!_isDisposed) StateHasChanged();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Could not load {Setting}", name);
-            if (!_isDisposed)
-                Messages.ShowError($"Could not load {name}.", () => InvokeAsync(() => LoadPartAsync(name, load)));
-        }
+            try
+            {
+                await part.Load();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Could not load {Setting}", part.Name);
+                return false;
+            }
+        }));
+        if (IsInactive) return;
+
+        var failed = parts.Where((_, index) => !results[index]).ToArray();
+        if (failed.Length > 0)
+            Messages.ShowError($"Could not load {string.Join(", ", failed.Select(part => part.Name))}.",
+                () => InvokeAsync(() => LoadPartsAsync(failed)));
+
+        StateHasChanged();
     }
 
     private async Task LoadCurrenciesAsync()
@@ -161,7 +183,11 @@ public partial class UserSettingsPage : IDisposable
             throw new InvalidOperationException("No address was returned.");
     }
 
-    public void Dispose() => _isDisposed = true;
+    public void Dispose()
+    {
+        _isDisposed = true;
+        LoginService.LogginStateChanged -= OnLoginStateChanged;
+    }
 
     private async Task ReloadAsync()
     {
@@ -172,7 +198,7 @@ public partial class UserSettingsPage : IDisposable
     private async Task ReloadAfterRedemptionAsync()
     {
         CloseEditor();
-        await LoadPartAsync("your updated plan", RefreshPlanAsync);
+        await LoadPartsAsync(("your updated plan", RefreshPlanAsync));
     }
 
     private async Task RefreshPlanAsync()
@@ -198,10 +224,10 @@ public partial class UserSettingsPage : IDisposable
         }
     }
 
-    private bool PasswordMismatch => !string.IsNullOrEmpty(_confirmPassword) && _newPassword != _confirmPassword;
+    private bool InvalidNewPassword => !string.IsNullOrEmpty(_newPassword) && !NewPasswordRule.IsMet(_newPassword);
 
     private bool CanChangePassword => !string.IsNullOrEmpty(_currentPassword) &&
-        _newPassword is string password && password == _confirmPassword && NewPasswordRule.IsMet(password);
+        _newPassword is string password && NewPasswordRule.IsMet(password);
 
     private void OpenEditor(Editor editor)
     {
@@ -218,7 +244,8 @@ public partial class UserSettingsPage : IDisposable
         _restoreFocus = _editor;
         _editor = Editor.None;
         _focusField = false;
-        _currentPassword = _newPassword = _confirmPassword = null;
+        _currentPassword = _newPassword = _fieldError = null;
+        _showPasswords = false;
         _giftCode = string.Empty;
         if (_editorError is not null)
         {
@@ -239,15 +266,11 @@ public partial class UserSettingsPage : IDisposable
             _focusField = false;
             await _firstField.FocusAsync(preventScroll: true);
         }
-        else if (_focusCurrency && !_savingPreference)
-        {
-            _focusCurrency = false;
-            await _currencySelect.FocusAsync(preventScroll: true);
-        }
         else if (_restoreFocus != Editor.None && !_savingPreference)
         {
             var button = _restoreFocus switch
             {
+                Editor.Currency => _currencyButton,
                 Editor.Benchmark => _benchmarkButton,
                 Editor.Password => _passwordButton,
                 _ => _giftButton
@@ -262,10 +285,13 @@ public partial class UserSettingsPage : IDisposable
         if (_loggedUser is null || _isSavingPassword || !CanChangePassword) return;
 
         if (_editorError is not null) Messages.Close(_editorError);
+        _fieldError = null;
         _isSavingPassword = true;
         try
         {
-            if (await UserService.UpdatePassword(_loggedUser.UserId, _newPassword!, _currentPassword))
+            var changed = await UserService.UpdatePassword(_loggedUser.UserId, _newPassword!, _currentPassword);
+            if (IsInactive) return;
+            if (changed)
             {
                 _isSavingPassword = false;
                 CloseEditor();
@@ -273,7 +299,8 @@ public partial class UserSettingsPage : IDisposable
                 return;
             }
 
-            ShowEditorError("Could not change your password. Check your current password.", RetryPasswordAsync);
+            _fieldError = "Check your current password.";
+            _focusField = true;
         }
         catch (Exception ex)
         {
@@ -300,32 +327,28 @@ public partial class UserSettingsPage : IDisposable
         StateHasChanged();
     }
 
-    private async Task RetryGiftAsync()
-    {
-        await RedeemGiftCode();
-        StateHasChanged();
-    }
-
     private async Task RedeemGiftCode()
     {
         if (_loggedUser is null || _userData is null || _isRedeemingGiftCode || string.IsNullOrWhiteSpace(_giftCode)) return;
 
         if (_editorError is not null) Messages.Close(_editorError);
+        _fieldError = null;
         _isRedeemingGiftCode = true;
         try
         {
             using var response = await GiftCodeHttpClient.Redeem(_giftCode.Trim());
+            if (IsInactive) return;
             if (!response.IsSuccessStatusCode)
             {
+                if ((int)response.StatusCode >= 500) response.EnsureSuccessStatusCode();
+                _focusField = true;
                 if ((int)response.StatusCode == 429)
                 {
-                    ShowEditorError("Too many redemption attempts. Please wait a few minutes before trying again.");
+                    _fieldError = "Too many attempts. Try again in a few minutes.";
                     return;
                 }
                 var error = await ReadRedemptionErrorAsync(response.Content);
-                ShowEditorError(string.IsNullOrWhiteSpace(error)
-                    ? "This gift code could not be redeemed. Check the code and try again."
-                    : error, RetryGiftAsync);
+                _fieldError = string.IsNullOrWhiteSpace(error) ? "Check the gift code and try again." : error;
                 return;
             }
 
@@ -378,11 +401,18 @@ public partial class UserSettingsPage : IDisposable
         return body;
     }
 
-    private Task OnCurrencyChangedAsync(int id)
+    private static string CurrencyName(Currency? currency) =>
+        currency is null ? string.Empty : $"{currency.ShortName} ({currency.Symbol})";
+
+    private Task<IEnumerable<Currency>> SearchCurrenciesAsync(string text, CancellationToken cancellationToken) =>
+        Task.FromResult(_currencies.Where(currency => CurrencyName(currency).Contains(text ?? string.Empty,
+            StringComparison.OrdinalIgnoreCase)));
+
+    private Task SelectCurrencyAsync(Currency? currency)
     {
-        if (_editor == Editor.Benchmark || _savingPreference) return Task.CompletedTask;
-        _focusCurrency = true;
-        return SaveCurrencyAsync(id);
+        if (currency is null || _editor != Editor.Currency || _savingPreference) return Task.CompletedTask;
+        CloseEditor();
+        return SaveCurrencyAsync(currency.Id);
     }
 
     private Task SaveCurrencyAsync(int id, bool undo = false)
@@ -428,12 +458,14 @@ public partial class UserSettingsPage : IDisposable
     private async Task SavePreferenceAsync(string name, string success, Func<Task<bool>> save,
         Action apply, Func<Task> retry, Func<Task>? undo)
     {
-        if (_savingPreference) return;
+        if (_savingPreference || IsInactive) return;
         if (_preferenceMessage is not null) Messages.Close(_preferenceMessage);
         _savingPreference = true;
         try
         {
-            if (await save())
+            var saved = await save();
+            if (IsInactive) return;
+            if (saved)
             {
                 apply();
                 _preferenceMessage = Messages.Show(success, undo is null || _isDisposed ? null : () => InvokeAsync(undo));
@@ -447,10 +479,11 @@ public partial class UserSettingsPage : IDisposable
         finally
         {
             _savingPreference = false;
-            StateHasChanged();
+            if (!IsInactive) StateHasChanged();
         }
 
-        _preferenceMessage = Messages.ShowError($"Could not save the {name}.", _isDisposed ? null : () => InvokeAsync(retry));
+        if (!IsInactive)
+            _preferenceMessage = Messages.ShowError($"Could not save the {name}.", () => InvokeAsync(retry));
     }
 
     private string CurrentBenchmarkName => _benchmark is null && _benchmarkId is not null ? "Unavailable" : BenchmarkName(_benchmark);
@@ -500,6 +533,11 @@ public partial class UserSettingsPage : IDisposable
     }
 
     private void CloseDeleteConfirmation() => _showDeleteConfirmation = false;
+
+    private void HandleDeleteKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape" && !_isDeletingAccount) CloseDeleteConfirmation();
+    }
 
     private async Task DeleteMyAccount()
     {

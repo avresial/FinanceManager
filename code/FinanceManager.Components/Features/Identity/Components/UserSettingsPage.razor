@@ -1,6 +1,7 @@
 @page "/UserSettings"
 @using FinanceManager.Components.Shared.Components
 @using FinanceManager.Domain.Assets.Dtos
+@using FinanceManager.Domain.Currencies.Entities
 @using FinanceManager.Domain.Identity.Validation
 
 <PageTitle>User settings</PageTitle>
@@ -12,22 +13,28 @@
         <section aria-labelledby="preference-heading">
             <h2 id="preference-heading">Preferences</h2>
             <div class="setting-rows">
-                <div class="setting-row">
-                    @if (_currencies.Count > 0)
+                <div class="setting-row" @onkeydown="HandleEditorKey">
+                    <span>Currency</span>
+                    @if (_editor == Editor.Currency)
                     {
-                        <label for="settings-currency">Currency</label>
-                        <select @ref="_currencySelect" id="settings-currency" class="setting-control"
-                                disabled="@(_editor == Editor.Benchmark || _savingPreference)"
-                                @bind:get="_currencyId" @bind:set="OnCurrencyChangedAsync">
-                            @foreach (var currency in _currencies)
-                            {
-                                <option @key="currency.Id" value="@currency.Id">@($"{currency.ShortName} ({currency.Symbol})")</option>
-                            }
-                        </select>
+                        <div class="setting-editor">
+                            <MudAutocomplete T="Currency" AutoFocus="true" OpenOnFocus="true" MaxItems="null"
+                                             ValueChanged="SelectCurrencyAsync" SearchFunc="SearchCurrenciesAsync"
+                                             ToStringFunc="CurrencyName" CoerceText="false" Placeholder="Find a currency"
+                                             aria-label="Find a currency" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            <button type="button" class="setting-action muted" @onclick="CloseEditor">Cancel</button>
+                        </div>
+                    }
+                    else if (_currencies.Count > 0)
+                    {
+                        <button @ref="_currencyButton" type="button" class="setting-action preference-value"
+                                disabled="@_savingPreference" aria-label="Change currency" @onclick="() => OpenEditor(Editor.Currency)">
+                            @CurrencyName(_currencies.Find(currency => currency.Id == _currencyId))
+                            <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Size="Size.Small" aria-hidden="true" />
+                        </button>
                     }
                     else
                     {
-                        <span>Currency</span>
                         <span>@(_isLoadingPage ? "Loading…" : "Unavailable")</span>
                     }
                 </div>
@@ -49,10 +56,10 @@
                     }
                     else if (_benchmarkLoaded)
                     {
-                        <button @ref="_benchmarkButton" type="button" class="setting-action" disabled="@_savingPreference"
+                        <button @ref="_benchmarkButton" type="button" class="setting-action preference-value" disabled="@_savingPreference"
                                 aria-label="@($"Compare investments with {CurrentBenchmarkName}. Change benchmark")"
                                 @onclick="() => OpenEditor(Editor.Benchmark)">
-                            @CurrentBenchmarkName <span aria-hidden="true">⌄</span>
+                            @CurrentBenchmarkName <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Size="Size.Small" aria-hidden="true" />
                         </button>
                     }
                     else
@@ -73,24 +80,26 @@
                     @if (_editor == Editor.Password)
                     {
                         <form class="setting-editor password" @onsubmit="SavePasswordAsync" @onsubmit:preventDefault>
-                            <input @ref="_firstField" type="password" autocomplete="current-password" aria-label="Current password"
+                            <input @ref="_firstField" type="@(_showPasswords ? "text" : "password")" autocomplete="current-password"
+                                   aria-label="Current password" aria-describedby="password-feedback" aria-invalid="@(_fieldError is not null ? "true" : "false")"
                                    placeholder="Current" @bind="_currentPassword" @bind:event="oninput" disabled="@_isSavingPassword" />
-                            <input type="password" autocomplete="new-password" aria-label="New password" aria-describedby="password-rule"
-                                   placeholder="New password"
-                                   @bind="_newPassword" @bind:event="oninput" disabled="@_isSavingPassword" />
-                            <input type="password" autocomplete="new-password" aria-label="Repeat new password"
-                                   placeholder="Repeat new"
-                                   @bind="_confirmPassword" @bind:event="oninput" disabled="@_isSavingPassword" />
-                            <button type="submit" class="setting-action" data-testid="save-password" disabled="@(!CanChangePassword || _isSavingPassword)">Save</button>
-                            <button type="button" class="setting-action" disabled="@_isSavingPassword" @onclick="CloseEditor">Cancel</button>
-                            <small id="password-rule">@(PasswordMismatch ? "Passwords don't match" : NewPasswordRule.Error)</small>
+                            <input type="@(_showPasswords ? "text" : "password")" autocomplete="new-password" aria-label="New password"
+                                   aria-describedby="password-feedback" aria-invalid="@(InvalidNewPassword ? "true" : "false")"
+                                   placeholder="New password" @bind="_newPassword" @bind:event="oninput" disabled="@_isSavingPassword" />
+                            <button type="button" class="setting-action" aria-label="Toggle password visibility" aria-pressed="@(_showPasswords ? "true" : "false")"
+                                    @onclick="() => _showPasswords = !_showPasswords">
+                                <MudIcon Icon="@(_showPasswords ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)" Size="Size.Small" />
+                            </button>
+                            <button type="submit" class="setting-action primary-action" data-testid="save-password" disabled="@(!CanChangePassword || _isSavingPassword)">Save</button>
+                            <button type="button" class="setting-action muted" disabled="@_isSavingPassword" @onclick="CloseEditor">Cancel</button>
+                            <small id="password-feedback" aria-live="polite">@(_fieldError ?? (InvalidNewPassword ? NewPasswordRule.Error : NewPasswordRule.Hint))</small>
                         </form>
                     }
                     else
                     {
                         <div class="setting-value password-value">
                             <span aria-hidden="true">••••••••</span>
-                            <button @ref="_passwordButton" type="button" class="setting-action" aria-label="Change password"
+                            <button @ref="_passwordButton" type="button" class="setting-action muted" aria-label="Change password"
                                     @onclick="() => OpenEditor(Editor.Password)">Change</button>
                         </div>
                     }
@@ -121,16 +130,17 @@
                     <span>Gift code</span>
                     @if (_editor == Editor.GiftCode)
                     {
-                        <form class="setting-editor" @onsubmit="RedeemGiftCode" @onsubmit:preventDefault>
-                            <input @ref="_firstField" aria-label="Gift code" placeholder="Code" autocomplete="off" maxlength="64"
+                        <form class="setting-editor gift-code" @onsubmit="RedeemGiftCode" @onsubmit:preventDefault>
+                            <input @ref="_firstField" aria-label="Gift code" aria-describedby="gift-feedback" aria-invalid="@(_fieldError is not null ? "true" : "false")" placeholder="Code" autocomplete="off" maxlength="64"
                                    @bind="_giftCode" @bind:event="oninput" disabled="@_isRedeemingGiftCode" />
-                            <button type="submit" class="setting-action" disabled="@(_isRedeemingGiftCode || string.IsNullOrWhiteSpace(_giftCode))">Redeem</button>
-                            <button type="button" class="setting-action" disabled="@_isRedeemingGiftCode" @onclick="CloseEditor">Cancel</button>
+                            <button type="submit" class="setting-action primary-action" disabled="@(_isRedeemingGiftCode || string.IsNullOrWhiteSpace(_giftCode))">Redeem</button>
+                            <button type="button" class="setting-action muted" disabled="@_isRedeemingGiftCode" @onclick="CloseEditor">Cancel</button>
+                            <small id="gift-feedback" aria-live="polite">@_fieldError</small>
                         </form>
                     }
                     else
                     {
-                        <button @ref="_giftButton" type="button" class="setting-action" aria-label="Enter a gift code"
+                        <button @ref="_giftButton" type="button" class="setting-action muted" aria-label="Enter a gift code"
                                 @onclick="() => OpenEditor(Editor.GiftCode)">Enter</button>
                     }
                 </div>
@@ -154,7 +164,7 @@
                         {
                             <span>@(_isLoadingPage ? "Loading…" : _mcpEnabled ? "Unavailable" : "Not enabled")</span>
                         }
-                        <a class="setting-action" href="/connect/mcp">How to connect</a>
+                        <a class="setting-action muted" href="/connect/mcp">How to connect</a>
                     </div>
                 </div>
             </div>
@@ -172,7 +182,7 @@
     }
 </div>
 
-<MudDialog @bind-Visible="_showDeleteConfirmation" Options="_deleteDialogOptions">
+<MudDialog @bind-Visible="_showDeleteConfirmation" Options="_deleteDialogOptions" OnKeyDown="HandleDeleteKey">
     <TitleContent>Delete account?</TitleContent>
     <DialogContent>
         <p>Permanently delete this account and all associated financial data. This cannot be undone.</p>

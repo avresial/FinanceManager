@@ -40,11 +40,10 @@ public class UserSettingsPageTests
         var (page, _, _, _) = RenderPage(context, users);
         Assert.Empty(page.FindAll("#password input"));
         await page.Find("[aria-label='Change password']").ClickAsync(new MouseEventArgs());
-        Assert.Contains("Use 12 to 128 characters", page.Find("#password").TextContent);
+        Assert.Contains("At least 12 characters", page.Find("#password").TextContent);
 
         await Input("Current password", currentPassword);
         await Input("New password", newPassword);
-        await Input("Repeat new password", newPassword);
         var save = page.Find("[data-testid=save-password]");
 
         Assert.Equal(!accepted, save.HasAttribute("disabled"));
@@ -52,6 +51,8 @@ public class UserSettingsPageTests
         {
             await page.Find("#password form").SubmitAsync();
             users.Verify(x => x.UpdatePassword(7, newPassword, currentPassword), Times.Once);
+            await page.Find("[aria-label='Change password']").ClickAsync(new MouseEventArgs());
+            Assert.All(page.FindAll("#password input"), input => Assert.True(string.IsNullOrEmpty(input.GetAttribute("value"))));
         }
 
         Task Input(string label, string value) => page.Find($"input[aria-label='{label}']").InputAsync(new() { Value = value });
@@ -88,7 +89,9 @@ public class UserSettingsPageTests
         var (page, _, messages, _) = RenderPage(context, users);
         var settings = context.Services.GetRequiredService<UserSettingsService>();
 
-        await page.Find("#settings-currency").ChangeAsync(new() { Value = usd.Id.ToString() });
+        await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
+        var picker = page.FindComponent<MudAutocomplete<Currency>>();
+        await page.InvokeAsync(() => picker.Instance.ValueChanged.InvokeAsync(usd));
         Assert.Equal("Try again", messages.Current?.ActionName);
         Assert.Equal(pln.Id, settings.GetCurrency().Id);
 
@@ -157,6 +160,134 @@ public class UserSettingsPageTests
         await page.Find(".ai-address button").ClickAsync(new MouseEventArgs());
         Assert.Equal("https://finance.example.test/mcp", Assert.Single(context.JSInterop.Invocations["navigator.clipboard.writeText"]).Arguments[0]);
         Assert.Equal("Address copied.", messages.Current?.Text);
+    }
+
+    [Fact]
+    public async Task LoadRetry_ReloadsEveryUnavailablePart()
+    {
+        var requests = new Dictionary<string, int>();
+        await using var context = new BunitContext();
+        var (page, _, messages, _) = RenderPage(context, CreateUsers(), request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            return requests.TryAdd(path, 1) ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null;
+        });
+
+        Assert.Empty(page.FindAll("[aria-label='Change currency'], .ai-address button"));
+        Assert.Equal("Try again", messages.Current?.ActionName);
+        await messages.ActAsync(messages.Current!);
+
+        Assert.Single(page.FindAll("[aria-label='Change currency']"));
+        Assert.Single(page.FindAll(".ai-address button"));
+        Assert.Null(messages.Current);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Currency_IgnoresLateSaveAfterSignOutOrDisposal(bool signOut)
+    {
+        var users = CreateUsers();
+        var usd = DefaultCurrency.USD;
+        var pending = new TaskCompletionSource<bool>();
+        users.Setup(x => x.UpdatePreferredCurrency(7, usd.Id)).Returns(pending.Task);
+        await using var context = new BunitContext();
+        var (page, login, messages, _) = RenderPage(context, users);
+        await page.Find("[aria-label='Change currency']").ClickAsync(new MouseEventArgs());
+        var picker = page.FindComponent<MudAutocomplete<Currency>>();
+        var save = page.InvokeAsync(() => picker.Instance.ValueChanged.InvokeAsync(usd));
+        users.Verify(x => x.UpdatePreferredCurrency(7, usd.Id), Times.Once);
+
+        if (signOut) login.Raise(x => x.LogginStateChanged += null, false);
+        else await context.DisposeComponentsAsync();
+        pending.SetResult(true);
+        await save;
+
+        Assert.Null(messages.Current);
+        Assert.Equal(DefaultCurrency.PLN.Id, context.Services.GetRequiredService<UserSettingsService>().GetCurrency().Id);
+    }
+
+    [Fact]
+    public async Task Password_AnnouncesRefusalBesideTheFieldAndClearsOnCancel()
+    {
+        await using var context = new BunitContext();
+        var (page, _, messages, _) = RenderPage(context, CreateUsers());
+        await page.Find("[aria-label='Change password']").ClickAsync(new MouseEventArgs());
+        var firstFocus = Assert.Single(context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"]);
+        await page.Find("input[autocomplete=current-password]").InputAsync(new() { Value = "demo-current" });
+        await page.Find("input[autocomplete=new-password]").InputAsync(new() { Value = "demonewpassword" });
+        await page.Find("#password form").SubmitAsync();
+
+        var current = page.Find("input[autocomplete=current-password]");
+        Assert.Equal("true", current.GetAttribute("aria-invalid"));
+        Assert.Contains("Check your current password", page.Find($"#{current.GetAttribute("aria-describedby")}[aria-live=polite]").TextContent);
+        Assert.Null(messages.Current);
+
+        await page.Find("#password form").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+        var restoredFocus = context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Last();
+        Assert.NotEqual(firstFocus.Arguments[0], restoredFocus.Arguments[0]);
+        await page.Find("[aria-label='Change password']").ClickAsync(new MouseEventArgs());
+        Assert.All(page.FindAll("#password input"), input => Assert.True(string.IsNullOrEmpty(input.GetAttribute("value"))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GiftCode_RefreshesPlanOnSuccessOrAnnouncesRefusalBesideInput(bool accepted)
+    {
+        var users = CreateUsers();
+        var upgraded = new User { UserId = 7, Login = "demo@example.test", CreationDate = DateTime.UnixEpoch };
+        await using var context = new BunitContext();
+        var (page, _, messages, _) = RenderPage(context, users, request =>
+        {
+            if (request.RequestUri?.AbsolutePath != "/api/gift-codes/redeem") return null;
+            if (accepted)
+            {
+                users.Setup(x => x.GetUser(7)).ReturnsAsync(upgraded);
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }
+            return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create("Invented refusal") };
+        });
+        await page.Find("[aria-label='Enter a gift code']").ClickAsync(new MouseEventArgs());
+        await page.Find("input[aria-label='Gift code']").InputAsync(new() { Value = "DEMO-CODE" });
+        await page.Find(".gift-code").SubmitAsync();
+
+        if (accepted)
+        {
+            users.Verify(x => x.NotifyUserChanged(upgraded), Times.Once);
+            Assert.Contains("Gift code redeemed", messages.Current?.Text);
+            await page.Find("[aria-label='Enter a gift code']").ClickAsync(new MouseEventArgs());
+            Assert.True(string.IsNullOrEmpty(page.Find("input[aria-label='Gift code']").GetAttribute("value")));
+        }
+        else
+        {
+            Assert.Null(messages.Current);
+            Assert.Equal("true", page.Find("input[aria-label='Gift code']").GetAttribute("aria-invalid"));
+            Assert.Contains("Invented refusal", page.Find("#gift-feedback[aria-live=polite]").TextContent);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteAccount_BlocksEscapeAndDuplicateSubmissionWhilePending()
+    {
+        var users = CreateUsers();
+        var pending = new TaskCompletionSource<bool>();
+        users.Setup(x => x.Delete(7)).Returns(pending.Task);
+        await using var context = new BunitContext();
+        var (page, login, _, dialogs) = RenderPage(context, users);
+        await page.Find(".delete-account").ClickAsync(new MouseEventArgs());
+        await dialogs.Find("input").InputAsync(new() { Value = "delete my account" });
+        var callback = dialogs.FindComponents<MudButton>().Single(button => button.Instance.Color == Color.Error).Instance.OnClick;
+        var first = page.InvokeAsync(() => callback.InvokeAsync(new MouseEventArgs()));
+        await page.InvokeAsync(() => callback.InvokeAsync(new MouseEventArgs()));
+        var dialog = page.FindComponent<MudDialog>().Instance;
+        Assert.False(dialog.Options?.CloseOnEscapeKey);
+        await page.InvokeAsync(() => dialog.OnKeyDown.InvokeAsync(new KeyboardEventArgs { Key = "Escape" }));
+        Assert.NotEmpty(dialogs.FindAll("input"));
+        users.Verify(x => x.Delete(7), Times.Once);
+        pending.SetResult(true);
+        await first;
+        login.Verify(x => x.Logout(), Times.Once);
     }
 
     private static Mock<IUserService> CreateUsers(long? benchmarkId = null)

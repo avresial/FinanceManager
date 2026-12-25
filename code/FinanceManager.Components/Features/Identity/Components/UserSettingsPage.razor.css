@@ -13,7 +13,7 @@
 .settings h2 {
     margin: 0;
     padding-block: 14px;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     font-weight: 600;
 }
 
@@ -23,7 +23,7 @@
     gap: 8px;
     align-items: center;
     min-height: 46px;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
 }
 
 .setting-row > :first-child {
@@ -36,8 +36,7 @@
     overflow-wrap: anywhere;
 }
 
-.setting-action,
-.setting-control {
+.setting-action {
     justify-self: start;
     color: var(--mud-palette-text-primary);
     font: inherit;
@@ -55,35 +54,39 @@
     margin-inline: -6px 0;
 }
 
-.setting-action:hover,
-.setting-control:hover {
+.setting-action:hover {
     background-color: var(--mud-palette-action-default-hover);
 }
 
 .setting-action:focus-visible,
-.setting-control:focus-visible,
 .setting-editor input:focus-visible {
     outline: 2px solid var(--fm-primary-text);
     outline-offset: 2px;
 }
 
-.setting-action:disabled,
-.setting-control:disabled {
+.setting-action:disabled {
     color: var(--mud-palette-action-disabled);
     cursor: default;
 }
 
-.setting-control {
-    min-height: 36px;
-    max-width: 100%;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
+.preference-value {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    width: min(100%, 220px);
 }
 
-.setting-control option {
-    background: var(--mud-palette-background);
-    color: var(--mud-palette-text-primary);
+.muted {
+    color: var(--mud-palette-text-secondary);
+}
+
+.setting-editor .primary-action {
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+}
+
+.setting-editor .primary-action:disabled {
+    background: var(--mud-palette-action-disabled-background);
+    color: var(--mud-palette-action-disabled);
 }
 
 .setting-value,
@@ -116,6 +119,7 @@
     border-radius: 4px;
     padding-inline: 6px;
     color: inherit;
+    background: var(--mud-palette-background);
     font: inherit;
 }
 
@@ -125,16 +129,21 @@
 }
 
 .expandable {
-    min-height: 58px;
+    min-height: 64px;
 }
 
-.password {
+.password,
+.gift-code {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto auto;
     gap: 0 6px;
 }
 
-.password small {
+.gift-code {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.setting-editor small {
     grid-column: 1 / -1;
     color: var(--mud-palette-text-secondary);
 }
@@ -199,8 +208,13 @@
         flex-wrap: wrap;
     }
 
+    .expandable .setting-editor input {
+        height: 44px;
+        font-size: 16px;
+    }
+
     .password {
-        grid-template-columns: auto auto minmax(0, 1fr);
+        grid-template-columns: auto auto auto minmax(0, 1fr);
         row-gap: 6px;
     }
 
@@ -210,13 +224,12 @@
     }
 
     .password small {
-        grid-row: 4;
+        grid-row: 3;
     }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .setting-action,
-    .setting-control {
+    .setting-action {
         transition: background-color 120ms ease;
     }
 }
