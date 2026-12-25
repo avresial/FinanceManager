@@ -171,9 +171,10 @@ Splitting the request must not split the snapshot either.
 
 | Surface | Entry point |
 |---|---|
-| Savings rate card (12 monthly salary/spending values, scoped to user, display currency and current month) | [SavingsRateCard.razor.cs](../../../code/FinanceManager.Components/Features/Dashboard/Components/Cards/SavingsRateCard.razor.cs) |
+| What you keep card (`savings-rate-card:v2:{user}:{currency}:12`: 12 monthly salary, spending and invested values, scoped to user, display currency and current month; `v2` retires snapshots saved before the months carried the invested amount) | [SavingsRateCard.razor.cs](../../../code/FinanceManager.Components/Features/Dashboard/Components/Cards/SavingsRateCard.razor.cs) |
 | Dashboard overview | [Dashboard.razor.cs](../../../code/FinanceManager.Components/Features/Dashboard/Components/Dashboard.razor.cs) |
 | Assets portfolio value and holdings (`investments-value:v4:{user}:{currency}:{benchmark}` and `investment-holdings:v3:{user}`, scoped to the owner, with the selected dates in the snapshot; the holdings `v3` retires snapshots saved before holdings carried a value basis and an unpriced count, the value `v4` those whose benchmark restarted from the market value at the range start) | [PortfolioCardBase.cs](../../../code/FinanceManager.Components/Features/Portfolio/Components/PortfolioCardBase.cs) |
+| Assets What you earned card (`investment-earnings:v1:{user}:{currency}`, with the selected dates in the snapshot) | [InvestmentEarningsCardContainer.razor.cs](../../../code/FinanceManager.Components/Features/Dashboard/Components/Cards/Assets/InvestmentEarningsCardContainer.razor.cs) |
 | Liabilities cards | [LiabilitiesSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Dashboard/Services/LiabilitiesSnapshotStore.cs) |
 | Dashboard insights / subscriptions / transaction-log cards (`financial-insights:v2:{user}:{count}`; `recurring-transactions:v4:{user}:{currency}`, which keeps only the active subscriptions with their charges from the start of the current month, `v4` retires snapshots saved before amounts were converted and carried their own currency; alerts card `financial-alerts:v2:{user}`; Alerts page `alerts-page:v2:{user}`; `transaction-log:v3:{user}:{count}`, where `v3` retires the compact entries saved before the card showed the Transactions page's rows; the `v2` keys retire snapshots keyed per account) | [DashboardCardsSnapshotStore.cs](../../../code/FinanceManager.Components/Features/Dashboard/Services/DashboardCardsSnapshotStore.cs) |
 | Transactions page cash balance hero (`transactions-cash-balance:v1:{user}`; matches the range days and currency selection. After reading the snapshot, checks that its request started after any recorded transaction change. With several currencies, the chosen currency's chart has its own snapshot, `transactions-cash-balance-series:v1:{user}:{currency}`, under the same rules) | [TransactionCashBalanceHero.razor.cs](../../../code/FinanceManager.Components/Features/Transactions/Components/TransactionCashBalanceHero.razor.cs) |
@@ -228,7 +229,10 @@ persists the hidden ids, the card order and the chosen widths separately for eac
 `dashboard-card-visibility:{userId}` for existing preferences; Assets and Liabilities use
 `dashboard-card-visibility:{page}:{userId}`. The saved order lists every card, hidden ones included; a card
 it does not know, such as one added in a later release, follows its default predecessor. A saved width
-the card no longer offers counts as Auto. These are browser
+the card no longer offers counts as Auto.
+[DashboardCardReplacements](../../../code/FinanceManager.Components/Features/Dashboard/Models/DashboardCardReplacements.cs)
+lists the ids of removed cards by the card that replaced them: the new card takes the place of the first one, with
+the first width chosen for one of them, and is hidden only when all of them were. These are browser
 preferences rather than fetched data: there is no API refresh or date/currency scope.
 
 ## Deferred card mounting

@@ -25,14 +25,16 @@ public class SavingsRateService(
         var currencies = await currencyRepository.GetCurrencies().ToDictionaryAsync(x => x.Id);
         decimal salary = 0;
         decimal spending = 0;
+        decimal invested = 0;
         var labelsById = labels.ToDictionary(label => label.Id);
 
         foreach (var entry in await cashTransactionReader.GetLabeledEntries(userId, start, end, endInclusive: true))
         {
             var entryLabels = entry.LabelIds.Select(id => labelsById.GetValueOrDefault(id)).OfType<FinancialLabel>().ToList();
             var isSalary = salaryLabelIds.Any(id => entry.LabelIds.Contains(id));
-            var isSpending = entry.ValueChange < 0 && FinancialLabelClassificationCatalog.ResolveClassification(entryLabels) != FinancialLabelClassificationCatalog.InvestmentValue;
-            if (!isSalary && !isSpending) continue;
+            var isOutflow = entry.ValueChange < 0;
+            var isInvestment = isOutflow && FinancialLabelClassificationCatalog.ResolveClassification(entryLabels) == FinancialLabelClassificationCatalog.InvestmentValue;
+            if (!isSalary && !isOutflow) continue;
 
             var entryCurrency = currencies[entry.CurrencyId];
             var amount = entry.ValueChange;
@@ -44,11 +46,12 @@ public class SavingsRateService(
             }
 
             if (isSalary) salary += amount;
-            if (isSpending) spending += Math.Abs(amount);
+            if (isInvestment) invested += Math.Abs(amount);
+            else if (isOutflow) spending += Math.Abs(amount);
         }
 
-        if (salary == 0 && spending == 0) yield break;
+        if (salary == 0 && spending == 0 && invested == 0) yield break;
 
-        yield return new Domain.MoneyFlow.Entities.SavingsRate { Start = start, End = end, Salary = salary, Spending = spending };
+        yield return new Domain.MoneyFlow.Entities.SavingsRate { Start = start, End = end, Salary = salary, Spending = spending, Invested = invested };
     }
 }
