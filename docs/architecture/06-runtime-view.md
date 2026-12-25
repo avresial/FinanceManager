@@ -102,7 +102,7 @@ sequenceDiagram
     Trades-->>Value: Net quantities by listing, pooled across accounts and unlinked trades
     loop Nonzero holding
         Value->>Price: GetPricePerUnitAsync(listing, target currency, date)
-        Price->>Cache: TryGetValue(guest scope, listing, currency, day)
+        Price->>Cache: TryGetValue(guest scope, listing and its price version, currency, day)
         alt Cached successful price
             Cache-->>Price: Price
         else Cache miss

@@ -1,5 +1,7 @@
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Exceptions;
 using FinanceManager.Domain.Assets.Repositories;
+using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,7 +20,7 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
         if (provider is MarketDataProvider p)
             query = query.Where(x => x.Provider == p);
 
-        return query.OrderByDescending(x => x.PriceTime).FirstOrDefaultAsync(cancellationToken);
+        return query.BestFirst().FirstOrDefaultAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<PriceQuote>> GetRange(long assetListingId, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default) =>
@@ -40,30 +42,6 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
         context.PriceQuotes.Add(quote);
         await context.SaveChangesAsync(cancellationToken);
         return quote;
-    }
-
-    public async Task<PriceQuote> Upsert(PriceQuote quote, CancellationToken cancellationToken = default)
-    {
-        var existing = await context.PriceQuotes.FirstOrDefaultAsync(
-            x => x.AssetListingId == quote.AssetListingId
-                && x.Provider == quote.Provider
-                && x.PriceTime == quote.PriceTime
-                && x.QuoteType == quote.QuoteType,
-            cancellationToken);
-
-        if (existing is not null)
-        {
-            existing.MarketDataSymbolId = quote.MarketDataSymbolId;
-            existing.Price = quote.Price;
-            existing.Currency = quote.Currency;
-            existing.RawPrice = quote.RawPrice;
-            existing.RawCurrency = quote.RawCurrency;
-            existing.FetchedAt = quote.FetchedAt == default ? DateTimeOffset.UtcNow : quote.FetchedAt;
-            await context.SaveChangesAsync(cancellationToken);
-            return existing;
-        }
-
-        return await Add(quote, cancellationToken);
     }
 
     public async Task<IReadOnlyList<PriceQuote>> UpsertRange(IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default)
@@ -109,9 +87,31 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
             }
         }
 
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception.IsWriteConflict() || exception.IsDuplicateKey())
+        {
+            context.ChangeTracker.Clear();
+            throw new AssetChangeRefusedException(exception);
+        }
+
         return result;
     }
+
+    public Task<bool> DeleteManual(long assetListingId, DateOnly day, CancellationToken cancellationToken = default) => context.InOneStepAsync(async () =>
+    {
+        var start = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var quotes = await context.PriceQuotes.OnlyManual()
+            .Where(x => x.AssetListingId == assetListingId && x.PriceTime == start)
+            .ToListAsync(cancellationToken);
+        if (quotes.Count == 0) return false;
+
+        context.PriceQuotes.RemoveRange(quotes);
+        await context.SaveChangesAsync(cancellationToken);
+        return true;
+    }, cancellationToken);
 
     public async Task<bool> Delete(long id, CancellationToken cancellationToken = default)
     {
