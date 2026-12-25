@@ -24,7 +24,7 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
     private readonly Mock<IDialogService> _dialogs = new();
 
     [Fact]
-    public void ListShowsMetadataAndTheProviderCardStartsWithAnEmptyPasswordField()
+    public async Task ListShowsMetadataAndTheProviderCardStartsWithAnEmptyPasswordField()
     {
         var page = Render();
 
@@ -32,7 +32,7 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
         Assert.Contains("Saved", page.Find("[data-service=AlphaVantage]").TextContent);
         Assert.Empty(page.FindAll(".service-panel"));
 
-        page.Find("[data-service=AlphaVantage]").Click();
+        await page.Find("[data-service=AlphaVantage]").ClickAsync(new());
 
         Assert.Empty(page.Find("input[type=password]").GetAttribute("value") ?? string.Empty);
         Assert.Equal("Alpha Vantage", page.Find("h2").TextContent);
@@ -42,10 +42,10 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
     public async Task EditingOnlyTheAddressKeepsTheStoredKeyAndUpdatesAfterSave()
     {
         var page = Render();
-        page.Find("[data-service=AlphaVantage]").Click();
+        await page.Find("[data-service=AlphaVantage]").ClickAsync(new());
 
         const string address = "https://new-prices.example.com/query";
-        page.Find("input[value='https://prices.example.com/query']").Input(address);
+        await page.Find("input[value='https://prices.example.com/query']").InputAsync(address);
         await page.Find("form").TriggerEventAsync("onsubmit", EventArgs.Empty);
 
         Assert.Equal(new UpdateServiceKeyRequest(address, null, true), _update);
@@ -57,9 +57,9 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
     public async Task InvalidAddressDoesNotSendAnUpdate()
     {
         var page = Render();
-        page.Find("[data-service=AlphaVantage]").Click();
+        await page.Find("[data-service=AlphaVantage]").ClickAsync(new());
 
-        page.Find("input[value='https://prices.example.com/query']").Input("prices.example.com/query");
+        await page.Find("input[value='https://prices.example.com/query']").InputAsync("prices.example.com/query");
         await page.Find("form").TriggerEventAsync("onsubmit", EventArgs.Empty);
 
         Assert.Null(_update);
@@ -67,14 +67,14 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
     }
 
     [Fact]
-    public void UndoRestoresTheSavedAddressWithoutSendingAnUpdate()
+    public async Task UndoRestoresTheSavedAddressWithoutSendingAnUpdate()
     {
         var page = Render();
-        page.Find("[data-service=AlphaVantage]").Click();
+        await page.Find("[data-service=AlphaVantage]").ClickAsync(new());
 
         const string address = "https://prices.example.com/query";
-        page.Find($"input[value='{address}']").Input("https://new-prices.example.com/query");
-        page.FindAll("button").Single(button => button.TextContent.Trim() == "Undo").Click();
+        await page.Find($"input[value='{address}']").InputAsync("https://new-prices.example.com/query");
+        await page.FindAll("button").Single(button => button.TextContent.Trim() == "Undo").ClickAsync(new());
 
         Assert.Equal(address, page.Find($"input[value='{address}']").GetAttribute("value"));
         Assert.Null(_update);
@@ -85,10 +85,10 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
     {
         _saveFails = true;
         var page = Render();
-        page.Find("[data-service=AlphaVantage]").Click();
+        await page.Find("[data-service=AlphaVantage]").ClickAsync(new());
 
         const string address = "https://new-prices.example.com/query";
-        page.Find("input[value='https://prices.example.com/query']").Input(address);
+        await page.Find("input[value='https://prices.example.com/query']").InputAsync(address);
         await page.Find("form").TriggerEventAsync("onsubmit", EventArgs.Empty);
 
         Assert.Single(page.FindAll($"input[value='{address}']"));
@@ -96,36 +96,36 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
     }
 
     [Fact]
-    public void MaintenanceStatusCanBeRetriedWithoutBlockingProviderEditing()
+    public async Task MaintenanceStatusCanBeRetriedWithoutBlockingProviderEditing()
     {
         _maintenanceStatusFails = true;
         var page = Render();
 
-        page.Find("[data-service=AlphaVantage]").Click();
+        await page.Find("[data-service=AlphaVantage]").ClickAsync(new());
         Assert.Equal("Alpha Vantage", page.Find("h2").TextContent);
 
-        page.Find("[data-service=maintenance]").Click();
+        await page.Find("[data-service=maintenance]").ClickAsync(new());
         Assert.Contains("status: Unknown", page.Find("[data-service=maintenance]").GetAttribute("aria-label"));
         Assert.Contains("Could not load maintenance key status.", page.Find("[role=alert]").TextContent);
         Assert.Empty(page.FindAll("[data-testid=generate-maintenance-key]"));
 
         _maintenanceStatusFails = false;
-        page.FindAll("button").Single(button => button.TextContent.Trim() == "Try again").Click();
+        await page.FindAll("button").Single(button => button.TextContent.Trim() == "Try again").ClickAsync(new());
 
         Assert.Contains("status: Off", page.Find("[data-service=maintenance]").GetAttribute("aria-label"));
         Assert.Single(page.FindAll("[data-testid=generate-maintenance-key]"));
     }
 
     [Fact]
-    public void DecliningDiscardKeepsTheCurrentCardAndDraft()
+    public async Task DecliningDiscardKeepsTheCurrentCardAndDraft()
     {
         _dialogs.Setup(x => x.ShowMessageBoxAsync("Discard changes?", "Your edits will be lost.",
             "Discard", null, "Keep editing", It.IsAny<DialogOptions>())).ReturnsAsync((bool?)null);
         var page = Render();
-        page.Find("[data-service=AlphaVantage]").Click();
-        page.Find("input[value='https://prices.example.com/query']").Input("https://draft.example.com");
+        await page.Find("[data-service=AlphaVantage]").ClickAsync(new());
+        await page.Find("input[value='https://prices.example.com/query']").InputAsync("https://draft.example.com");
 
-        page.Find("[data-service=maintenance]").Click();
+        await page.Find("[data-service=maintenance]").ClickAsync(new());
 
         Assert.Equal("Alpha Vantage", page.Find("h2").TextContent);
         Assert.Single(page.FindAll("input[value='https://draft.example.com']"));
@@ -133,17 +133,18 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
     }
 
     [Fact]
-    public void CreatingAKeyGuardsReloadAndShowsTheKeyInAReadOnlyField()
+    public async Task CreatingAKeyGuardsReloadAndShowsTheKeyInAReadOnlyField()
     {
         const string key = "demo-key-shown-once";
         var page = Render();
-        page.Find("[data-service=maintenance]").Click();
+        await page.Find("[data-service=maintenance]").ClickAsync(new());
         Assert.False(ConfirmsReload());
 
-        page.Find("[data-testid=generate-maintenance-key]").Click();
-        Assert.True(ConfirmsReload());
+        var generating = page.Find("[data-testid=generate-maintenance-key]").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.True(ConfirmsReload()));
 
         _generatedKey.SetResult(new(key, DateTimeOffset.UnixEpoch));
+        await generating;
 
         page.WaitForAssertion(() =>
         {
@@ -153,7 +154,7 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
         });
         Assert.True(ConfirmsReload());
 
-        page.FindAll("button").Single(button => button.TextContent.Trim() == "Done").Click();
+        await page.FindAll("button").Single(button => button.TextContent.Trim() == "Done").ClickAsync(new());
         Assert.DoesNotContain(key, page.Markup);
         Assert.False(ConfirmsReload());
 
