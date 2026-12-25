@@ -4,7 +4,6 @@
     --log-panel-gap: 16px;
     --log-row-height: 46px;
     --log-block-width: calc(var(--log-list-width) + var(--log-panel-gap) + var(--log-panel-width));
-    --log-appbar: calc(var(--mud-appbar-height, 64px) + var(--fm-safe-top, 0px));
     --log-amber: #8a5a00;
     --log-dim: var(--mud-palette-text-secondary);
     --log-line: var(--mud-palette-divider);
@@ -12,7 +11,6 @@
     --log-panel: color-mix(in srgb, var(--mud-palette-text-primary) 5%, var(--mud-palette-background));
     max-width: var(--log-list-width);
     margin-inline: auto;
-    padding-top: 8px;
     color: #333;
     font-size: 14px;
 }
@@ -197,9 +195,9 @@
 .fm-logs-panel {
     position: fixed;
     z-index: 4;
-    top: calc(var(--log-appbar) + 24px);
+    top: calc(var(--fm-appbar-space) + 24px);
     width: var(--log-panel-width);
-    max-height: calc(100dvh - var(--log-appbar) - 48px);
+    max-height: calc(100dvh - var(--fm-appbar-space) - 48px);
     overflow: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -224,7 +222,7 @@
         margin: 0;
         width: auto;
         max-height: none;
-        padding: var(--fm-safe-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        padding: var(--fm-safe-top) env(safe-area-inset-right) var(--fm-safe-bottom) env(safe-area-inset-left);
         border-radius: 0;
         background: var(--mud-palette-background);
         box-shadow: none;
@@ -236,7 +234,6 @@
 @media (max-width: 600px) {
     .fm-logs {
         --log-row-height: 54px;
-        padding-top: 0;
     }
 
     .fm-logs-row {

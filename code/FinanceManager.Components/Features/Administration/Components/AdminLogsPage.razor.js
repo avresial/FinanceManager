@@ -4,7 +4,7 @@ export function attach(root, page) {
     const list = root.querySelector(".fm-logs-list");
     const panel = root.querySelector(".fm-logs-panel");
     const beside = matchMedia("(min-width: 1280px)");
-    const outside = [...document.querySelectorAll(".mud-appbar, .mud-drawer")];
+    const outside = [...document.querySelectorAll(".mud-appbar, .mud-drawer, .fm-bottom-nav, .fm-user-popover")];
     const inertBefore = new Map();
     let trigger = null;
     let selected = null;

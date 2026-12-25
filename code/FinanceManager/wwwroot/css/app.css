@@ -123,19 +123,19 @@ body {
 }
 
 @media (max-width: 1279.98px) {
-    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) {
+    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel, .fm-logs-panel[data-open=true]) {
         overflow: hidden;
     }
 
     /* Out of reach behind the open card, once it covers them. */
-    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) :is(.mud-appbar, .mud-drawer, .fm-bottom-nav, .fm-user-popover) {
+    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel, .fm-logs-panel[data-open=true]) :is(.mud-appbar, .mud-drawer, .fm-bottom-nav, .fm-user-popover) {
         visibility: hidden;
         transition: none;
     }
 }
 
 @media (max-width: 1279.98px) and (prefers-reduced-motion: no-preference) {
-    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel) :is(.mud-appbar, .mud-drawer, .fm-bottom-nav, .fm-user-popover) {
+    body:has(.fm-users-panel--open, .fm-bonds-panel--open, .asset-panel, .fm-logs-panel[data-open=true]) :is(.mud-appbar, .mud-drawer, .fm-bottom-nav, .fm-user-popover) {
         transition: visibility 0s var(--fm-motion-sheet-in);
     }
 }
