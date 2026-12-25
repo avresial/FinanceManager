@@ -34,6 +34,7 @@ public sealed class SqliteRecentEntriesTests : IDisposable
             .AddInterceptors(_commands)
             .Options);
         _context.Database.EnsureCreated();
+        _context.AddBonds(1, 7);
     }
 
     [Fact]

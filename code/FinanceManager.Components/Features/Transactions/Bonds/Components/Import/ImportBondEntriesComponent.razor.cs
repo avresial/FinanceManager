@@ -150,7 +150,8 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
 
         await SaveMappingChoices();
 
-        _step3Complete = true;
+        // The completion panel says that all entries were added, so a refused row must not lead to it.
+        _step3Complete = _importResult is not { Failed: > 0 };
         _isImportingData = false;
     }
 
@@ -227,6 +228,12 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
 
         if (importResult.Imported != 0)
             _summaryInfos.Add($"Imported {importResult.Imported} entries.");
+
+        if (importResult.Failed > 0)
+        {
+            var reason = importResult.Errors.Count > 0 ? $": {importResult.Errors[0]}" : ".";
+            _warnings.Add($"{importResult.Imported} imported, {importResult.Failed} not imported{reason}");
+        }
 
         AddConflictWarnings(importResult.Conflicts);
     }

@@ -14,6 +14,7 @@ using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.Transactions.Bonds.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Exceptions;
 using FinanceManager.Domain.Transactions.Bonds.Exports;
 using FinanceManager.Domain.Transactions.Bonds.Imports;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
@@ -93,7 +94,7 @@ public class BondTransactionsController(
         if (!ModelState.IsValid)
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
         var bond = (await bondDetailsRepository.GetByIdsAsync([request.BondDetailsId], cancellationToken)).FirstOrDefault();
-        if (bond is null) return BadRequest("Unknown bond definition.");
+        if (bond is null) return BadRequest(UnknownBondException.Reason);
         if (await OwnerEntryRequestValidation.ResolveLabels(labelsRepository, request.LabelIds, cancellationToken) is not List<FinancialLabel> labels)
             return BadRequest("Unknown label ID.");
         if (!await userPlanVerifier.CanAddMoreEntries(ownerId))
@@ -106,7 +107,14 @@ public class BondTransactionsController(
             Description = request.Description ?? string.Empty,
             Labels = labels,
         };
-        if (!await entryRepository.Add(entry, cancellationToken)) return BadRequest("Cannot add this entry.");
+        try
+        {
+            if (!await entryRepository.Add(entry, cancellationToken)) return BadRequest("Cannot add this entry.");
+        }
+        catch (UnknownBondException ex)
+        {
+            return BadRequest(ex.Message);
+        }
 
         await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
         return await Persisted(ownerId, entry.EntryId, cancellationToken);
@@ -130,7 +138,7 @@ public class BondTransactionsController(
         // An unchanged definition stays valid even when its catalog record has since gone.
         if (request.BondDetailsId != existing.BondDetailsId
             && (await bondDetailsRepository.GetByIdsAsync([request.BondDetailsId], cancellationToken)).Count == 0)
-            return BadRequest("Unknown bond definition.");
+            return BadRequest(UnknownBondException.Reason);
 
         // Omitted label ids keep the labels; an explicit list, even an empty one, replaces them.
         var labels = request.LabelIds is null
@@ -145,7 +153,14 @@ public class BondTransactionsController(
             Description = request.Description ?? string.Empty,
             Labels = labels,
         };
-        if (!await entryRepository.UpdateByOwner(ownerId, entry, cancellationToken)) return NotFound();
+        try
+        {
+            if (!await entryRepository.UpdateByOwner(ownerId, entry, cancellationToken)) return NotFound();
+        }
+        catch (UnknownBondException ex)
+        {
+            return BadRequest(ex.Message);
+        }
 
         await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
         return await Persisted(ownerId, entryId, cancellationToken);
@@ -172,7 +187,7 @@ public class BondTransactionsController(
     {
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
         if (entries is null || entries.Count == 0) return BadRequest("No import data provided.");
-        if (!await AllDefinitionsExist(entries, cancellationToken)) return BadRequest("Unknown bond definition.");
+        if (!await AllDefinitionsExist(entries, cancellationToken)) return BadRequest(UnknownBondException.Reason);
         if (UnitPrecisionError(entries) is string precisionError) return BadRequest(precisionError);
 
         try
@@ -202,7 +217,7 @@ public class BondTransactionsController(
     {
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
         if (acceptedEntries is null || acceptedEntries.Count == 0) return BadRequest("No accepted rows provided.");
-        if (!await AllDefinitionsExist(acceptedEntries, cancellationToken)) return BadRequest("Unknown bond definition.");
+        if (!await AllDefinitionsExist(acceptedEntries, cancellationToken)) return BadRequest(UnknownBondException.Reason);
         if (UnitPrecisionError(acceptedEntries) is string precisionError) return BadRequest(precisionError);
 
         try
@@ -231,7 +246,7 @@ public class BondTransactionsController(
         var start = TransactionLogQuery.AsUtc(startDate);
         var end = TransactionLogQuery.AsUtc(endDate);
         if (start > end) return BadRequest("Start must be on or before end.");
-        if (await bondDetailsRepository.GetByIdAsync(bondDetailsId, cancellationToken) is null) return BadRequest("Unknown bond definition.");
+        if (await bondDetailsRepository.GetByIdAsync(bondDetailsId, cancellationToken) is null) return BadRequest(UnknownBondException.Reason);
 
         var csv = await csvExportService.GetOwnerExportResults(ownerId, bondDetailsId, start, end, cancellationToken);
         var fileName = $"bond-{bondDetailsId}-{start:yyyyMMdd}-{end:yyyyMMdd}.csv";
@@ -246,7 +261,7 @@ public class BondTransactionsController(
     public async Task<IActionResult> ExportRange([FromQuery, BindRequired] int bondDetailsId, CancellationToken cancellationToken = default)
     {
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
-        if (await bondDetailsRepository.GetByIdAsync(bondDetailsId, cancellationToken) is null) return BadRequest("Unknown bond definition.");
+        if (await bondDetailsRepository.GetByIdAsync(bondDetailsId, cancellationToken) is null) return BadRequest(UnknownBondException.Reason);
 
         var range = await entryRepository.GetPostingDateRangeByOwner(ownerId, bondDetailsId, cancellationToken);
         return range is (DateTime first, DateTime last)
