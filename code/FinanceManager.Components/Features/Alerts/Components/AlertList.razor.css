@@ -1,0 +1,280 @@
+.fm-alert-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* A long amount takes its room from the rule, never from its own digits. */
+.fm-alert-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 20px 128px minmax(0, 1fr) minmax(104px, max-content) 68px 36px;
+    gap: 12px;
+    align-items: center;
+    min-height: 52px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+}
+
+.fm-alert-row > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fm-alert-row ::deep .mud-icon-root {
+    color: var(--dim);
+    font-size: 20px;
+}
+
+.fm-alert-head {
+    min-height: 36px;
+    color: var(--dim);
+    font-size: 13px;
+}
+
+/* The whole row opens the alert, except the switch at its end. */
+.fm-alert-open {
+    /* MudBlazor makes every button a positioned flex box; this one is a line of text, and its surface belongs to the row. */
+    position: static;
+    display: block;
+    min-height: 44px;
+    font-weight: 500;
+    text-align: left;
+    /* Reached with the arrow keys, a row stops clear of the bars. */
+    scroll-margin: calc(var(--fm-appbar-space) + 60px) 0 calc(16px + var(--fm-bottom-bar-space));
+}
+
+.fm-alert-open::after {
+    content: "";
+    position: absolute;
+    inset: 0 56px 0 0;
+}
+
+.fm-alert-open:focus-visible {
+    outline: none;
+}
+
+.fm-alert-open:focus-visible::after {
+    border-radius: 8px;
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}
+
+.fm-alert-rule,
+.fm-alert-row--off .fm-alert-open {
+    color: var(--dim);
+}
+
+.fm-alert-row--off ::deep .mud-icon-root {
+    opacity: .7;
+}
+
+.fm-alert-value {
+    text-align: right;
+}
+
+.fm-alert-status {
+    grid-column: 5;
+    color: var(--dim);
+    font-size: 13px;
+}
+
+.fm-alert-status--strong {
+    color: var(--accent);
+    font-weight: 500;
+}
+
+/* Without a value the status takes its place too. */
+.fm-alert-now:empty {
+    display: none;
+}
+
+.fm-alert-status--wide {
+    grid-column: 4 / 6;
+    text-align: right;
+}
+
+.fm-alert-row--open,
+.fm-alert-row:has(.fm-alert-open:active) {
+    background: var(--fill-strong);
+}
+
+.fm-alert-row--open ::deep .mud-icon-root {
+    color: var(--strong);
+    opacity: 1;
+}
+
+.fm-alert-switch {
+    position: relative;
+    grid-column: 6;
+    width: 36px;
+    height: 44px;
+    overflow: visible;
+}
+
+.fm-alert-switch::before {
+    content: "";
+    position: absolute;
+    inset: 14px 1px;
+    border-radius: 9px;
+    background: var(--field-line);
+}
+
+.fm-alert-switch::after {
+    content: "";
+    position: absolute;
+    top: 13px;
+    left: 0;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--field-line), 0 1px 3px rgba(0, 0, 0, .3);
+}
+
+.fm-alert-switch[aria-checked="true"]::before {
+    background: color-mix(in srgb, var(--mud-palette-primary) 50%, transparent);
+}
+
+.fm-alert-switch[aria-checked="true"]::after {
+    background: var(--mud-palette-primary);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+    transform: translateX(18px);
+}
+
+.fm-alert-switch:disabled {
+    opacity: .4;
+}
+
+.fm-alert-switch[aria-busy="true"] {
+    opacity: .6;
+}
+
+.fm-alert-switch:focus-visible {
+    outline: none;
+}
+
+.fm-alert-switch:focus-visible::before {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 4px;
+}
+
+.fm-alert-row--loading > i {
+    width: 80%;
+    height: 12px;
+    border-radius: 6px;
+    background: var(--fill-strong);
+}
+
+.fm-alert-row--loading > :first-child {
+    width: 20px;
+    height: 20px;
+}
+
+.fm-alert-row--loading > :nth-child(4) {
+    justify-self: end;
+}
+
+.fm-alert-row--loading > :nth-child(5) {
+    width: 36px;
+}
+
+.fm-alert-row--loading > :last-child {
+    width: 34px;
+    height: 18px;
+    border-radius: 9px;
+}
+
+.fm-alert-row--loading:nth-child(even) > :nth-child(-n + 3):not(:first-child) {
+    width: 60%;
+}
+
+@media (hover: hover) {
+    li:not(.fm-alert-row--open):hover {
+        background: var(--fill);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-alert-row {
+        transition: background 160ms var(--fm-ease);
+    }
+
+    .fm-alert-switch::after {
+        transition: transform var(--fm-motion-pop) var(--fm-ease);
+    }
+
+    .fm-alert-row--loading > i {
+        animation: fm-alert-pulse 1.4s ease-in-out infinite alternate;
+    }
+
+    @keyframes fm-alert-pulse {
+        to { opacity: .45; }
+    }
+}
+
+@media (max-width: 599.98px) {
+    .fm-alert-head {
+        display: none;
+    }
+
+    .fm-alert-rows {
+        border-top: 1px solid var(--line);
+    }
+
+    .fm-alert-row {
+        grid-template-columns: 20px minmax(0, 1fr) auto 36px;
+        gap: 0 12px;
+        min-height: 63px;
+        padding: 9px 0;
+    }
+
+    .fm-alert-row ::deep .mud-icon-root,
+    .fm-alert-row--loading > :first-child {
+        grid-area: 1 / 1 / 3 / 2;
+    }
+
+    .fm-alert-open,
+    .fm-alert-row--loading > :nth-child(2) {
+        grid-area: 1 / 2;
+        min-height: 0;
+    }
+
+    .fm-alert-rule,
+    .fm-alert-row--loading > :nth-child(3) {
+        grid-area: 2 / 2;
+        font-size: 13px;
+    }
+
+    .fm-alert-now,
+    .fm-alert-row--loading > :nth-child(4) {
+        grid-area: 1 / 3;
+    }
+
+    .fm-alert-row--loading > :nth-child(4) {
+        width: 72px;
+    }
+
+    .fm-alert-status {
+        grid-area: 2 / 3;
+        text-align: right;
+    }
+
+    .fm-alert-status--wide {
+        grid-area: 1 / 3 / 3 / 4;
+    }
+
+    .fm-alert-switch,
+    .fm-alert-row--loading > :last-child {
+        grid-area: 1 / 4 / 3 / 5;
+    }
+
+    .fm-alert-row--loading > :nth-child(5) {
+        display: none;
+    }
+
+    .fm-alert-row--open {
+        background: none;
+    }
+}

@@ -1,235 +1,59 @@
 @page "/Alerts"
-@using FinanceManager.Application.Alerts.Models
-@using FinanceManager.Domain.Alerts.Dtos
-@using FinanceManager.Domain.Alerts.Enums
-@using static FinanceManager.Components.Features.Alerts.Components.AlertPresentation
+@using FinanceManager.Components.Features.Alerts.Models
 
-<PageTitle>Alerts and watchlists</PageTitle>
+<PageTitle>Alerts</PageTitle>
+<PageHeader Title="Alerts" />
+@if (HasTools)
+{
+    <SectionContent SectionName="page-actions">
+        <AlertTools IsInTopBar IsDisabled="_alerts is null" IsChecking="_isRefreshing && _alerts is not null" OnCheck="CheckAsync" OnNew="OpenNew" />
+    </SectionContent>
+}
 
-<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
-    <PageHeader Title="Alerts and watchlists">
-        <Actions>
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
-                       Disabled="@_isRefreshing" OnClick="RefreshAsync">Evaluate now</MudButton>
-        </Actions>
-    </PageHeader>
-
-    @if (_errors.Count > 0)
-    {
-        <MudAlert Severity="Severity.Error" Class="mb-4">
-            @foreach (var error in _errors)
-            {
-                <div>@error</div>
-            }
-        </MudAlert>
-    }
-
-    <MudPaper Outlined Class="pa-4 mb-5 alerts-form">
-        <div class="d-flex justify-space-between align-center mb-3">
-            <MudText Typo="Typo.h6">@(_editingId is null ? "Create an alert" : "Edit alert")</MudText>
-            @if (_editingId is not null)
-            {
-                <MudButton Variant="Variant.Text" Disabled="@_isSaving" OnClick="CancelEdit">Cancel</MudButton>
-            }
-        </div>
-
-        @if (_currencyOptionsFailed)
+<div @ref="_root" class="fm-alerts fm-content-position fm-content-position--with-card">
+    <section class="fm-alerts-list @(HasTools ? null : "fm-alerts-list--wide")" aria-label="All alerts">
+        @if (HasTools)
         {
-            <MudAlert Severity="Severity.Error" Class="mb-3">
-                Unable to load currency options.
-                <MudButton Variant="Variant.Text" Disabled="@(_isLoadingCurrencies || _isSaving)"
-                           OnClick="LoadFormOptionsAsync">Retry</MudButton>
-            </MudAlert>
+            <AlertTools IsDisabled="_alerts is null" IsChecking="_isRefreshing && _alerts is not null" OnCheck="CheckAsync" OnNew="OpenNew" />
+            <AlertList Alerts="Listed" OutcomeOf="alert => _outcomes.GetValueOrDefault(alert.Id)" CurrencyCodeOf="CurrencyCodeOf" KnownCurrencyIds="_knownCurrencyIds"
+                       BusyIds="_busy" OpenId="OpenId" IsChecking="_isRefreshing" OnPick="Pick" OnToggle="ToggleAsync" />
         }
-
-        @if (_editingNeedsCurrency)
+        else if (_alerts is null)
         {
-            <MudAlert Severity="Severity.Warning" Dense Class="mb-3" data-testid="alert-needs-currency-hint">
-                This alert was switched off because alerts now check a currency. Choose the currency it should check,
-                then save to turn it back on.
-            </MudAlert>
+            <AlertsState Icon="@Icons.Material.Outlined.CloudOff" Title="Couldn’t load your alerts" Text="Check the connection and try again."
+                         ActionText="Try again" OnAction="LoadAgainAsync" />
         }
+        else
+        {
+            <AlertsState Icon="@Icons.Material.Outlined.Notifications" Title="No alerts yet" Text="An alert tells you when a limit is crossed."
+                         ActionText="New alert" OnAction="OpenNew" />
+        }
+    </section>
 
-        @* Keyed on the form version so a reset after saving mounts fresh inputs instead of
-           flagging the now-empty required name as an error. *@
-        <MudGrid Spacing="2" Class="mx-0 w-100" @key="_formVersion">
-            <MudItem xs="12" md="6">
-                <MudTextField @ref="_alertNameField" T="string" @bind-Value="_form.Title" Label="Alert name" Required="true" ShrinkLabel="true"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="200" Disabled="@_isSaving" />
-            </MudItem>
-            <MudItem xs="12" md="6">
-                <MudSelect T="AlertType" @bind-Value="_form.AlertType" Label="Condition"
-                           Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@_isSaving">
-                    @foreach (var type in Enum.GetValues<AlertType>())
-                    {
-                        <MudSelectItem T="AlertType" Value="@type">@TypeLabel(type)</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" sm="6" md="@FieldColumns">
-                <MudSelect T="AlertComparisonOperator" @bind-Value="_form.ComparisonOperator" Label="Comparison"
-                           Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@_isSaving">
-                    @foreach (var comparison in Enum.GetValues<AlertComparisonOperator>())
-                    {
-                        <MudSelectItem T="AlertComparisonOperator" Value="@comparison">@ComparisonLabel(comparison)</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" sm="6" md="@FieldColumns">
-                <MudNumericField T="decimal" @bind-Value="_form.Threshold" Label="Threshold"
-                                 Variant="Variant.Outlined" Margin="Margin.Dense"
-                                 Adornment="@(ThresholdCurrencyCode is null ? Adornment.None : Adornment.End)"
-                                 AdornmentText="@ThresholdCurrencyCode" Disabled="@_isSaving" />
-            </MudItem>
-            @if (_form.RequiresCurrency)
+    <div class="fm-alerts-side">
+        <div class="fm-alerts-shade" aria-hidden="true" data-guard="500" @onclick="CloseAsync"></div>
+        @* The alert stays in the card while it slides out. *@
+        <aside id="fm-alerts-card" class="fm-alerts-card @(_openKey is null ? null : "fm-alerts-card--open")" aria-labelledby="fm-alerts-card-title" inert="@(_openKey is null)">
+            @if (_shownKey is not null)
             {
-                <MudItem xs="12" sm="6" md="@FieldColumns">
-                    <MudSelect T="int?" @bind-Value="_form.CurrencyId" Label="Currency" Required="true"
-                               HelperText="Only transactions in this currency are checked."
-                               Variant="Variant.Outlined" Margin="Margin.Dense" data-testid="alert-currency-select"
-                               Disabled="@(_isSaving || _isLoadingCurrencies || _currencyOptionsFailed)">
-                        @foreach (var currency in _currencyOptions)
-                        {
-                            <MudSelectItem T="int?" Value="@((int?)currency.Id)">@currency.ShortName</MudSelectItem>
-                        }
-                    </MudSelect>
-                </MudItem>
+                <div class="fm-alerts-card-top">
+                    <h2 id="fm-alerts-card-title" tabindex="-1" data-spot="heading">@(!_isEditing ? _shown!.Title : _shown is null ? "New alert" : "Edit alert")</h2>
+                    <button type="button" class="fm-alerts-close" data-guard="500" title="Close" aria-label="Close" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
+                </div>
+                @if (_isEditing)
+                {
+                    <AlertForm @key="_form" Model="_form" @bind-Errors="_formErrors" Problem="@_formProblem" IsNew="_shown is null" IsSaving="ReferenceEquals(_form, _savingForm)"
+                               NeedsCurrency="_shown is not null && IsWaitingForCurrency(_shown)" Currencies="_currencyOptions" HasCurrencyError="_hasCurrencyError"
+                               OnRetryCurrencies="LoadFormOptionsAsync" OnSave="SaveAsync" OnCancel="CancelAsync" OnDelete="DeleteAsync" />
+                }
+                else
+                {
+                    <AlertDetails @key="_shown!.Id" Alert="_shown" Outcome="_outcomes.GetValueOrDefault(_shown!.Id)" CurrencyCode="@CurrencyCodeOf(_shown)" KnownCurrencyIds="_knownCurrencyIds"
+                                  Matches="@(_allMatches ?? _outcomes.GetValueOrDefault(_shown!.Id)?.MatchingTransactions)" IsChecking="_isRefreshing" IsBusy="_busy.Contains(_shown.Id)"
+                                  IsLoadingMatches="_loadingMatchesOf == _shown.Id" HasMatchesError="_hasMatchesError"
+                                  OnShowAll="ShowAllMatchesAsync" OnEdit="Edit" OnDelete="DeleteAsync" />
+                }
             }
-            <MudItem xs="12" sm="6" md="@FieldColumns">
-                <MudSelect T="AlertEvaluationPeriod" @bind-Value="_form.EvaluationPeriod" Label="Evaluation period"
-                           Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@_isSaving">
-                    @foreach (var period in Enum.GetValues<AlertEvaluationPeriod>())
-                    {
-                        <MudSelectItem T="AlertEvaluationPeriod" Value="@period">@PeriodLabel(period)</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-            @if (_form.AlertType == AlertType.CategorySpending)
-            {
-                <MudItem xs="12" md="6">
-                    <MudTextField T="string" @bind-Value="_form.LabelName" Label="Label/category (optional)"
-                                  HelperText="Leave empty to include all labelled expenses." Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@_isSaving" />
-                </MudItem>
-            }
-            @if (_form.AlertType == AlertType.MerchantSpending)
-            {
-                <MudItem xs="12" md="6">
-                    <MudTextField T="string" @bind-Value="_form.MerchantName" Label="Merchant (optional)"
-                                  HelperText="Matches contractor or description text." Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@_isSaving" />
-                </MudItem>
-            }
-            @if (_editingId is not null && _editingWasDisabled)
-            {
-                <MudItem xs="12">
-                    <MudCheckBox T="bool" @bind-Value="_form.IsEnabled" Disabled="@_isSaving" Dense
-                                 Label="Turn this alert on when saving" data-testid="alert-enable-on-save" />
-                </MudItem>
-            }
-        </MudGrid>
-
-        <div class="d-flex justify-end mt-4">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync"
-                       Disabled="@(_isSaving || (_editingId is Guid id && _pendingAlertIds.Contains(id)) || (_form.RequiresCurrency && (_isLoadingCurrencies || _currencyOptionsFailed)))">
-                @(_editingId is null ? "Create alert" : "Save changes")
-            </MudButton>
-        </div>
-    </MudPaper>
-
-    @if (_isLoading && _alerts.Count == 0)
-    {
-        <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="180px" />
-    }
-    else if (_alerts.Count == 0)
-    {
-        <MudPaper Outlined>
-            <EmptyState Icon="@Icons.Material.Filled.NotificationsNone" Title="No alerts yet"
-                        Description="Get notified when a balance or spending condition is met."
-                        ActionLabel="Create alert" ActionTestId="alerts-empty-create" OnAction="FocusAlertFormAsync" />
-        </MudPaper>
-    }
-    else
-    {
-        <MudTable Items="_alerts" Dense="true" Hover="true" Outlined="true" Elevation="0" Class="fm-alerts-table">
-            <HeaderContent>
-                <MudTh>Alert</MudTh>
-                <MudTh>Condition</MudTh>
-                <MudTh>Status</MudTh>
-                <MudTh>Observed</MudTh>
-                <MudTh Style="text-align:right">Actions</MudTh>
-            </HeaderContent>
-            <RowTemplate>
-                @* Each multi-line cell is wrapped in one block so the stacked mobile layout keeps its
-                   lines together beside the label instead of spreading them into columns. *@
-                <MudTd DataLabel="Alert">
-                    <div class="alerts-cell">
-                        <MudText Typo="Typo.body1" Class="font-weight-600">@context.Title</MudText>
-                        <MudText Class="mud-text-secondary" Typo="Typo.caption">@PeriodLabel(context.EvaluationPeriod)</MudText>
-                    </div>
-                </MudTd>
-                <MudTd DataLabel="Condition">
-                    <div class="alerts-cell">
-                        <MudText Typo="Typo.body2">@TypeLabel(context.AlertType)</MudText>
-                        <MudText Typo="Typo.caption">@ConditionLabel(context, CurrencyCodeOf(context), _knownCurrencyIds)</MudText>
-                    </div>
-                </MudTd>
-                <MudTd DataLabel="Status">
-                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(context, _outcomes.GetValueOrDefault(context.Id), _knownCurrencyIds)" Variant="Variant.Outlined">
-                        @StatusLabel(context, _outcomes.GetValueOrDefault(context.Id), _knownCurrencyIds)
-                    </MudChip>
-                </MudTd>
-                <MudTd DataLabel="Observed">
-                    <div class="alerts-cell">
-                        @if (!context.IsEnabled && NeedsCurrency(context, _knownCurrencyIds))
-                        {
-                            <MudText Typo="Typo.body2">Choose a currency to turn it back on</MudText>
-                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Class="px-0"
-                                       Disabled="@(_isSaving || _pendingAlertIds.Contains(context.Id))"
-                                       OnClick="@(() => BeginEdit(context))" data-testid="alert-choose-currency">Choose currency</MudButton>
-                        }
-                        else if (_outcomes.TryGetValue(context.Id, out var outcome))
-                        {
-                            @if (outcome.Status == AlertTriggerStatus.Error)
-                            {
-                                <MudText Typo="Typo.body2" Color="Color.Error">Unable to evaluate</MudText>
-                            }
-                            else
-                            {
-                                <MudText Typo="Typo.body2">@MoneyFormatter.FormatNumber(outcome.CurrentValue)</MudText>
-                                @if (outcome.IsTriggered)
-                                {
-                                    <MudText Typo="Typo.body2" Color="Color.Warning">@outcome.Message</MudText>
-                                    <MudText Class="mud-text-secondary" Typo="Typo.caption">
-                                        @AlertPresentation.ComparisonDetail(outcome)
-                                    </MudText>
-                                    <AlertMatchingTransactions Outcome="outcome" />
-                                }
-                            }
-                        }
-                        else if (context.LastTriggeredValue is decimal value)
-                        {
-                            <MudText Typo="Typo.body2">@MoneyFormatter.FormatNumber(value)</MudText>
-                        }
-                        else
-                        {
-                            <MudText Class="mud-text-secondary" Typo="Typo.caption">Not evaluated</MudText>
-                        }
-                
-                    </div>
-                </MudTd>
-                <MudTd DataLabel="Actions" Style="text-align:right; white-space:nowrap">
-                    @{ var needsCurrency = !context.IsEnabled && NeedsCurrency(context, _knownCurrencyIds); }
-                    <MudTooltip Text="Choose a currency first, then turn this alert on" Disabled="@(!needsCurrency)">
-                        <MudSwitch T="bool" Value="@context.IsEnabled" ValueChanged="@(value => ToggleEnabledAsync(context, value))"
-                                   Color="Color.Primary" Size="Size.Small" aria-label="@(string.Concat("Enable ", context.Title))"
-                                   Disabled="@(_isSaving || _pendingAlertIds.Contains(context.Id) || needsCurrency)" />
-                    </MudTooltip>
-                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => BeginEdit(context))"
-                                   aria-label="@(string.Concat("Edit ", context.Title))" Disabled="@(_isSaving || _pendingAlertIds.Contains(context.Id))" />
-                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
-                                   OnClick="@(() => DeleteAsync(context))" aria-label="@(string.Concat("Delete ", context.Title))"
-                                   Disabled="@(_isSaving || _pendingAlertIds.Contains(context.Id))" />
-                </MudTd>
-            </RowTemplate>
-        </MudTable>
-    }
-</MudContainer>
+        </aside>
+    </div>
+</div>

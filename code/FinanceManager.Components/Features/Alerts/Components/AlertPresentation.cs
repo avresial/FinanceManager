@@ -1,5 +1,6 @@
 using FinanceManager.Application.Alerts.Models;
 using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Alerts.Dtos;
 using FinanceManager.Domain.Alerts.Enums;
 using MudBlazor;
@@ -8,6 +9,9 @@ namespace FinanceManager.Components.Features.Alerts.Components;
 
 public static class AlertPresentation
 {
+    /// <summary>What an alert is called in <see cref="StatusMessages"/>, so every page leaves out one that was deleted.</summary>
+    public static object KeyOf(Guid alertId) => ("alert", alertId);
+
     public static int OccurrenceCount(AlertEvaluationOutcome outcome) =>
         outcome.OccurrenceCount > 0
             ? outcome.OccurrenceCount
@@ -109,7 +113,7 @@ public static class AlertPresentation
         _ => type.ToString()
     };
 
-    /// <summary>Typographic operator for the form and alert list; <see cref="ComparisonSymbol"/> is the ASCII form used in evaluation details.</summary>
+    /// <summary>Typographic operator for the alert list; <see cref="ComparisonSymbol"/> is the ASCII form used in evaluation details.</summary>
     public static string ComparisonLabel(AlertComparisonOperator comparison) => comparison switch
     {
         AlertComparisonOperator.GreaterThan => ">",
@@ -123,7 +127,7 @@ public static class AlertPresentation
 
     public static string PeriodLabel(AlertEvaluationPeriod period) => period switch
     {
-        AlertEvaluationPeriod.CurrentMonth => "Current month",
+        AlertEvaluationPeriod.CurrentMonth => "This month",
         AlertEvaluationPeriod.Last30Days => "Last 30 days",
         AlertEvaluationPeriod.Last7Days => "Last 7 days",
         AlertEvaluationPeriod.AllTime => "All time",
@@ -138,40 +142,75 @@ public static class AlertPresentation
         alert.AlertType.RequiresCurrency()
         && (alert.CurrencyId is null || (alert.CurrencyId is int id && knownCurrencyIds is not null && !knownCurrencyIds.Contains(id)));
 
-    public static string ConditionLabel(FinancialAlertDto alert, string? currencyCode = null, IReadOnlySet<int>? knownCurrencyIds = null)
+    /// <summary>The comparison in words, as the form and the card write it: "Tell me when it is above".</summary>
+    public static string ComparisonWords(AlertComparisonOperator comparison) => comparison switch
     {
-        var condition = $"{ComparisonLabel(alert.ComparisonOperator)} {MoneyFormatter.FormatNumber(alert.Threshold)}";
-        if (NeedsCurrency(alert, knownCurrencyIds))
-            return $"{condition} (currency required)";
+        AlertComparisonOperator.GreaterThan => "above",
+        AlertComparisonOperator.GreaterThanOrEqual => "at least",
+        AlertComparisonOperator.LessThan => "below",
+        AlertComparisonOperator.LessThanOrEqual => "at most",
+        AlertComparisonOperator.Equal => "exactly",
+        AlertComparisonOperator.NotEqual => "anything but",
+        _ => comparison.ToString()
+    };
 
-        return string.IsNullOrWhiteSpace(currencyCode) ? condition : $"{condition} {currencyCode}";
+    /// <summary>A balance is the one of today and a price change the one of the last payment, so a period says nothing there.</summary>
+    public static bool HasPeriod(AlertType type) => type is not (AlertType.AccountBalance or AlertType.SubscriptionPriceChange);
+
+    /// <summary>What the alert watches: the icon of its label, or one fixed icon for the other kinds.</summary>
+    public static string IconOf(FinancialAlertDto alert) => alert.AlertType switch
+    {
+        AlertType.AccountBalance => Icons.Material.Outlined.AccountBalanceWallet,
+        AlertType.CategorySpending => TransactionRowPresentation.IconFor(alert.LabelName),
+        AlertType.MerchantSpending => Icons.Material.Outlined.Storefront,
+        AlertType.LargeTransaction => Icons.Material.Outlined.Payments,
+        AlertType.SubscriptionPriceChange => Icons.Material.Outlined.Subscriptions,
+        _ => Icons.Material.Outlined.Notifications
+    };
+
+    /// <summary>The whole condition on one line, e.g. "Dining > 320.00 PLN".</summary>
+    public static string RuleLabel(FinancialAlertDto alert, string? currencyCode)
+    {
+        var subject = alert.AlertType switch
+        {
+            AlertType.CategorySpending => !string.IsNullOrWhiteSpace(alert.LabelName) ? alert.LabelName : alert.LabelId is null ? "All labels" : "One label",
+            AlertType.MerchantSpending => string.IsNullOrWhiteSpace(alert.MerchantName) ? "All merchants" : alert.MerchantName,
+            AlertType.LargeTransaction => "One purchase",
+            _ => TypeLabel(alert.AlertType)
+        };
+        return $"{subject} {ComparisonLabel(alert.ComparisonOperator)} {MoneyFormatter.Format(alert.Threshold, currencyCode)}";
     }
 
     /// <summary>
-    /// Status from the latest evaluation when there is one, otherwise from the alert's stored last status. A disabled alert
-    /// is "Needs currency" when it waits for the user's currency choice, otherwise plain "Disabled".
+    /// The latest result, or null when there is none for the alert as it is now: one that was off when the alerts were last checked
+    /// has not been checked.
     /// </summary>
-    public static string StatusLabel(FinancialAlertDto alert, AlertEvaluationOutcome? outcome, IReadOnlySet<int>? knownCurrencyIds = null)
-    {
-        if (!alert.IsEnabled)
-            return NeedsCurrency(alert, knownCurrencyIds) ? "Needs currency" : "Disabled";
+    public static AlertEvaluationOutcome? LatestOutcome(FinancialAlertDto alert, AlertEvaluationOutcome? outcome) =>
+        alert.IsEnabled && outcome?.Status != AlertTriggerStatus.Disabled ? outcome : null;
 
-        return outcome is not null
-            ? outcome.Status switch
-            {
-                AlertTriggerStatus.Triggered => "Triggered",
-                AlertTriggerStatus.Error => "Error",
-                _ => "Healthy"
-            }
-            : alert.LastStatus == AlertTriggerStatus.Triggered ? "Triggered" : "Healthy";
+    /// <summary>The value the alert compares, or null when it was not checked. "None" when nothing matches the condition.</summary>
+    public static string? ValueLabel(FinancialAlertDto alert, AlertEvaluationOutcome? outcome, string? currencyCode)
+    {
+        if (LatestOutcome(alert, outcome) is not AlertEvaluationOutcome latest || latest.Status == AlertTriggerStatus.Error) return null;
+
+        return alert.AlertType switch
+        {
+            AlertType.LargeTransaction or AlertType.SubscriptionPriceChange when !latest.IsTriggered => "None",
+            AlertType.SubscriptionPriceChange => MoneyFormatter.FormatSigned(latest.CurrentValue),
+            _ => MoneyFormatter.Format(latest.CurrentValue, currencyCode)
+        };
     }
 
-    public static Color StatusColor(FinancialAlertDto alert, AlertEvaluationOutcome? outcome, IReadOnlySet<int>? knownCurrencyIds = null) =>
-        StatusLabel(alert, outcome, knownCurrencyIds) switch
+    public static string StatusLabel(FinancialAlertDto alert, AlertEvaluationOutcome? outcome, IReadOnlySet<int>? knownCurrencyIds, bool isChecking)
+    {
+        if (!alert.IsEnabled) return NeedsCurrency(alert, knownCurrencyIds) ? "Choose currency" : "Off";
+
+        return LatestOutcome(alert, outcome) switch
         {
-            "Triggered" or "Needs currency" => Color.Warning,
-            "Error" => Color.Error,
-            "Disabled" => Color.Default,
-            _ => Color.Success
+            null => isChecking ? "Checking…" : "Not checked",
+            { Status: AlertTriggerStatus.Error } => "Couldn’t check",
+            { IsTriggered: true } => "Triggered",
+            _ => "OK"
         };
+    }
 }
