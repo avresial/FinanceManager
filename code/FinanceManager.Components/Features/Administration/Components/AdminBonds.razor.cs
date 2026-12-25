@@ -1,3 +1,5 @@
+using FinanceManager.Components.Features.Transactions.Bonds.Models;
+using System.Net;
 using FinanceManager.Components.Features.Administration.Components.Bonds;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Domain.Shared.Services;
@@ -6,7 +8,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
-using MudBlazor;
+using FinanceManager.Components.Shared.Services;
 using System.Globalization;
 
 namespace FinanceManager.Components.Features.Administration.Components;
@@ -51,7 +53,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
 
     [Inject] public required BondDetailsHttpClient Bonds { get; set; }
     [Inject] public required NavigationManager Navigation { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required IDateTimeProvider Clock { get; set; }
     [Inject] public required IJSRuntime JS { get; set; }
     [Inject] public required ILogger<AdminBonds> Logger { get; set; }
@@ -59,7 +61,21 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     // Bonds are valued by UTC days.
     private DateOnly Today => DateOnly.FromDateTime(Clock.UtcNow);
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override Task OnInitializedAsync()
+    {
+        Messages.Changed += OnMessagesChanged;
+        return LoadAsync();
+    }
+
+    private void OnMessagesChanged()
+    {
+        if (_isDisposed) return;
+        _ = InvokeAsync(() =>
+        {
+            List();
+            StateHasChanged();
+        });
+    }
 
     private async Task LoadAsync()
     {
@@ -73,6 +89,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
             Logger.LogError(ex, "Failed to load the bonds");
             _hasLoadError = true;
             _bonds = null;
+            if (!_isDisposed) Messages.ShowError("Couldn’t load bonds.", () => InvokeAsync(LoadAgainAsync));
             return;
         }
 
@@ -115,8 +132,9 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
 
     private async Task LoadAgainAsync()
     {
+        if (_isDisposed) return;
         await LoadAsync();
-        StateHasChanged();
+        if (!_isDisposed) StateHasChanged();
     }
 
     private void StartCard(BondDetails? bond)
@@ -155,7 +173,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     private void List()
     {
         var text = _search.Trim();
-        _listed = [.. (_bonds ?? []).Where(bond => bond.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || bond.Issuer.Contains(text, StringComparison.OrdinalIgnoreCase))];
+        _listed = [.. (_bonds ?? []).Where(bond => !Messages.IsDeleted(("admin-bond", bond.Id)) && (bond.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || bond.Issuer.Contains(text, StringComparison.OrdinalIgnoreCase)))];
     }
 
     // Newest first, where a new bond appears too.
@@ -217,9 +235,34 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
 
     private Task RemoveDeletedAsync(BondDetails bond)
     {
-        RemoveMissing(bond);
-        Snackbar.Add($"{bond.Name} deleted.");
+        _focusAfterClosing = FindNeighbour(bond);
+        var client = Bonds;
+        Messages.Delete(("admin-bond", bond.Id), bond.Name, () => SendDeleteAsync(client, bond));
         return CloseAsync();
+    }
+
+    private async Task<string?> SendDeleteAsync(BondDetailsHttpClient client, BondDetails bond)
+    {
+        using CancellationTokenSource patience = new(TimeSpan.FromSeconds(30));
+        var result = await client.Delete(bond.Id, bond.Version, patience.Token);
+        if (result.Outcome == BondSaveOutcome.Saved) return null;
+
+        try
+        {
+            var stored = await client.GetById(bond.Id, patience.Token);
+            if (stored is null) return null;
+            if (!_isDisposed) await InvokeAsync(() => Replace(stored));
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            Logger.LogWarning(ex, "Could not confirm deletion of bond {BondId}", bond.Id);
+            return result.Reason ?? "The server did not confirm the deletion.";
+        }
+        return result.Reason ?? "The server did not confirm the deletion and the bond still exists.";
     }
 
     private string FindNeighbour(BondDetails bond)
@@ -287,6 +330,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _isDisposed = true;
+        Messages.Changed -= OnMessagesChanged;
         await DetachAsync();
         _self?.Dispose();
     }

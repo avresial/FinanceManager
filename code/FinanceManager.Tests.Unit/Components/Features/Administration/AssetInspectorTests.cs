@@ -326,8 +326,10 @@ public sealed class AssetInspectorTests
         card.WaitForAssertion(() => Assert.True(deleted));
     }
 
-    [Fact]
-    public async Task ListingDeleteCanBeUndoneAndStillSendsIfThePageCloses()
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task ListingDeleteCanBeUndoneAndStillSendsIfThePageCloses(HttpStatusCode deleteResponse)
     {
         var requests = 0;
         var asset = Asset();
@@ -336,7 +338,7 @@ public sealed class AssetInspectorTests
             if (request.Method != HttpMethod.Delete)
                 return Task.FromResult(Read(request.RequestUri!.AbsolutePath, asset));
             requests++;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+            return Task.FromResult(new HttpResponseMessage(deleteResponse));
         });
         await using var context = Setup(handler);
         var messages = context.Services.GetRequiredService<StatusMessages>();

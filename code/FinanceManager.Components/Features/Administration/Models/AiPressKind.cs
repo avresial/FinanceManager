@@ -12,5 +12,4 @@ public enum AiPressKind
     OpenNewModelForm,
     OpenApiKey,
     ToggleProvider,
-    Undo,
 }

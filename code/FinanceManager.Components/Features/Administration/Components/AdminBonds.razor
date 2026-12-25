@@ -12,7 +12,7 @@
 <div @ref="_root" class="fm-bonds fm-content-position fm-content-position--with-card">
     <section class="fm-bonds-list" aria-label="Bonds">
         <BondList AllBonds="_bonds" Bonds="_listed" Limit="_limit" Today="Today" HasLoadError="_hasLoadError" OpenBondId="_openId"
-                  Search="@_search" SearchChanged="Find" OnClearSearch="ClearSearch" OnReload="LoadAsync" OnMore="ShowMore"
+                  Search="@_search" SearchChanged="Find" OnClearSearch="ClearSearch" OnMore="ShowMore"
                   OnAdd="() => OpenAsync(_new)" OnPick="bond => OpenAsync(ToKey(bond.Id))" />
     </section>
     @* The bond stays in the card while it slides out. *@

@@ -138,7 +138,7 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
             throw new AssetRequestRejectedException(string.IsNullOrWhiteSpace(message) ? "Check the entered values and try again." : message);
         }
         if (response.StatusCode == HttpStatusCode.NotFound)
-            throw new AssetRequestRejectedException("This item no longer exists. Reload the asset.");
+            throw new AssetRequestRejectedException("This item no longer exists. Reload the asset.", "not-found");
         response.EnsureSuccessStatusCode();
     }
 

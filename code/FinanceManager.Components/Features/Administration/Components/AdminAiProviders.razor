@@ -11,11 +11,7 @@
 {
     <MudProgressCircular Indeterminate Color="Color.Primary" />
 }
-else if (_editor is null)
-{
-    <MudAlert Severity="Severity.Error">Unable to load the AI providers. Refresh the page to try again.</MudAlert>
-}
-else
+else if (_editor is not null)
 {
     var board = _editor.Board;
     @* The buttons only say what was pressed. The click is handled here, because a repeated click can land between two

@@ -5,7 +5,8 @@ using FinanceManager.Components.Features.Administration.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
-using MudBlazor;
+using FinanceManager.Components.Shared.Models;
+using FinanceManager.Components.Shared.Services;
 
 namespace FinanceManager.Components.Features.Administration.Components;
 
@@ -16,8 +17,6 @@ namespace FinanceManager.Components.Features.Administration.Components;
 /// </summary>
 public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
 {
-    private const string _messageKey = "ai-providers";
-
     private ElementReference _root;
     private IJSObjectReference? _module;
     private bool _isLoading = true;
@@ -32,11 +31,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     private AiModelKey? _addedToOrder;
     private AiModelKey? _addedToProvider;
 
-    private Snackbar? _message;
-    private bool _isMessageFocused;
-    private AiChange? _told;
-    // After removing with the keyboard: where the focus goes from the message, without and with Undo.
-    private (string? Leave, string? Undo) _focusAfterMessage;
+    private StatusMessage? _feedback;
 
     // Applied after the next render, when the page shows the change.
     private bool _slideAfterRender;
@@ -44,13 +39,20 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     private (string Id, bool ScrollsIntoView)? _focusAfterRender;
 
     [Inject] public required AdminAiProvidersHttpClient ApiClient { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required IJSRuntime JS { get; set; }
     [Inject] public required TimeProvider Clock { get; set; }
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync()
     {
         _repeatedPress = new(Clock);
+        Messages.Changed += OnMessagesChanged;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
         try
         {
             if (await ApiClient.GetConfigurationAsync() is AiConfigurationResponse configuration)
@@ -58,12 +60,14 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         }
         catch (Exception)
         {
-            // The page shows that nothing was loaded.
+            // The shared bar below offers to reload.
         }
         finally
         {
             _isLoading = false;
         }
+        if (_editor is null && !_isDisposed)
+            Messages.ShowError("Unable to load the AI providers.", () => OnPageAsync(LoadAsync));
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -107,13 +111,6 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         return press is null ? Task.CompletedTask : ActAsync(press, byKeyboard: click.Detail == 0);
     }
 
-    private Task OnUndoClickAsync(MouseEventArgs click)
-    {
-        // On a phone the message can appear under the finger, so a quick second tap is not an Undo.
-        var press = _repeatedPress.Resolve(new(AiPressKind.Undo), click);
-        return press is null ? Task.CompletedTask : ActAsync(press, byKeyboard: click.Detail == 0);
-    }
-
     private Task ActAsync(AiPress press, bool byKeyboard) => press switch
     {
         { Kind: AiPressKind.MoveUp, Key: AiModelKey key } => MoveAsync(key, -1),
@@ -126,7 +123,6 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         { Kind: AiPressKind.OpenNewModelForm, Provider: string provider } => OpenNewModelFormAsync(provider),
         { Kind: AiPressKind.OpenApiKey, Provider: string provider } => OpenApiKeyAsync(provider),
         { Kind: AiPressKind.ToggleProvider, Provider: string provider } => ToggleProviderAsync(provider),
-        { Kind: AiPressKind.Undo } => UndoAsync(byKeyboard),
         _ => Task.CompletedTask,
     };
 
@@ -156,11 +152,11 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     private Task RemoveFromOrderAsync(AiModelKey key, bool byKeyboard)
     {
         var place = _editor!.Board.PlaceOf(key);
-        return ApplyAsync(() => _editor.RemoveFromOrder(key), focusesUndo: byKeyboard, focusAfterMessage: () =>
+        return ApplyAsync(() => _editor.RemoveFromOrder(key), focusAfterRemoval: byKeyboard ? () =>
         {
             var order = _editor.Board.Order;
             return ($"remove:{order[Math.Min(place, order.Count - 1)].Id}", $"remove:{key.Id}");
-        });
+        } : null);
     }
 
     private Task RemoveFromProviderAsync(AiModelKey key, bool byKeyboard)
@@ -168,14 +164,14 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         var board = _editor!.Board;
         if (board.ProviderOf(key) is not AiProviderEntry provider) return Task.CompletedTask;
         var position = board.ModelsOf(provider).ToList().IndexOf(key);
-        return ApplyAsync(() => _editor.RemoveFromProvider(key), focusesUndo: byKeyboard, focusAfterMessage: () =>
+        return ApplyAsync(() => _editor.RemoveFromProvider(key), focusAfterRemoval: byKeyboard ? () =>
         {
             var left = board.ModelsOf(provider);
             if (left.Count == 0) return ($"new:{provider.Name}", $"delete:{key.Id}");
             var next = left[Math.Min(position, left.Count - 1)];
             // The only model in the order has no button.
             return ($"{(board.IsOnlyModelInOrder(next) ? "model" : "delete")}:{next.Id}", $"delete:{key.Id}");
-        });
+        } : null);
     }
 
     private async Task OpenAddFormAsync()
@@ -197,7 +193,6 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     private async Task SubmitAddFormAsync()
     {
         if (_addForm is not AiAddForm form) return;
-        form.Problem = null;
         if (form.Model is not AiModelKey key)
         {
             form.Error = "Choose a model.";
@@ -207,10 +202,12 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
 
         form.IsSaving = true;
         var change = _editor!.AddToOrder(key, showsAtOnce: false);
-        form.Problem = await change.Saved;
+        var problem = await change.Saved;
+        if (_isDisposed) return;
         form.IsSaving = false;
-        if (form.Problem is not null)
+        if (problem is not null)
         {
+            Messages.ShowError(problem, () => OnPageAsync(() => _addForm == form ? SubmitAddFormAsync() : Task.CompletedTask));
             ShowAfterRender("add-submit", scrollsIntoView: true);
             return;
         }
@@ -244,7 +241,6 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     {
         if (_newModelForm is not AiNewModelForm form) return;
         var nameField = $"new-name:{form.Provider.Name}";
-        form.HasFailed = false;
         if (form.Validate(_editor!.Board) is not AiModelKey key)
         {
             ShowAfterRender(nameField);
@@ -254,10 +250,11 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         form.IsSaving = true;
         var change = _editor.AddModel(key);
         var problem = await change.Saved;
+        if (_isDisposed) return;
         form.IsSaving = false;
         if (problem is not null)
         {
-            form.HasFailed = true;
+            Messages.ShowError(problem, () => OnPageAsync(() => _newModelForm == form ? SubmitNewModelAsync() : Task.CompletedTask));
             ShowAfterRender(nameField, scrollsIntoView: true);
             return;
         }
@@ -295,7 +292,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         if (_isDisposed) return false;
         if (problem is not null)
         {
-            ShowError(problem);
+            Messages.ShowError(problem, () => OnPageAsync(() => SaveSettingsAsync(provider, input)));
             return false;
         }
 
@@ -305,122 +302,60 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         return true;
     }
 
-    private async Task UndoAsync(bool byKeyboard)
-    {
-        var undo = _told?.Undo;
-        var focus = _focusAfterMessage.Undo;
-        CloseMessage();
-        if (undo is not null)
-            await ApplyAsync(undo, focus: byKeyboard ? focus : null, scrollsIntoView: true);
-    }
-
     /// <summary>Shows a change on the page while it is being saved.</summary>
-    private async Task ApplyAsync(Func<AiChange?> apply, string? focus = null, bool scrollsIntoView = false, bool focusesUndo = false,
-        Func<(string Leave, string Undo)>? focusAfterMessage = null, AiModelKey? moved = null, AiModelKey? addedToOrder = null)
+    private async Task ApplyAsync(Func<AiChange?> apply, string? focus = null, bool scrollsIntoView = false,
+        Func<(string Leave, string Undo)>? focusAfterRemoval = null, AiModelKey? moved = null, AiModelKey? addedToOrder = null)
     {
         await RememberAsync();
+        if (_isDisposed) return;
         var change = apply();
+        var removalFocus = change is null ? null : focusAfterRemoval?.Invoke();
         _movedModel = moved?.Id;
-        if (focus is not null) ShowAfterRender(focus, scrollsIntoView);
+        if ((focus ?? removalFocus?.Leave) is string next) ShowAfterRender(next, scrollsIntoView || removalFocus is not null);
         else StateHasChanged();
-        if (change is not null)
-            await SaveAndTellAsync(change, addedToOrder, focusAfterMessage: focusesUndo ? focusAfterMessage?.Invoke() : null);
+        if (change is not null) await SaveAndTellAsync(change, addedToOrder, undoFocus: removalFocus?.Undo);
     }
 
     private async Task SaveAndTellAsync(AiChange change, AiModelKey? addedToOrder = null, AiModelKey? addedToProvider = null,
-        (string Leave, string Undo)? focusAfterMessage = null)
+        string? undoFocus = null)
     {
-        // The save goes on after the user left the page, but there is nothing left to show it on.
         if (_isDisposed) return;
-        if (change.Message is not null) ShowMessage(change, focusAfterMessage);
+        StatusMessage? feedback = null;
+        if (change.Message is string text)
+        {
+            Func<Task>? undo = change.Undo is null ? null : () => OnPageAsync(() => ApplyAsync(change.Undo, undoFocus, scrollsIntoView: true));
+            feedback = Messages.Show(text, undo);
+        }
+
+        _feedback = feedback;
         (_addedToOrder, _addedToProvider) = (addedToOrder, addedToProvider);
         StateHasChanged();
 
-        if (await change.Saved is not string problem || _isDisposed) return;
-
-        await RememberAsync();
-        // A newer change keeps its message, because Undo is on it.
-        if (_told is null || ReferenceEquals(_told, change)) ShowError(problem);
-        else Snackbar.Add(problem, Severity.Error, Configure);
+        var problem = await change.Saved;
+        if (_isDisposed) return;
+        if (problem is not null)
+        {
+            await RememberAsync();
+            if (_isDisposed) return;
+            if (feedback is not null) Messages.Close(feedback);
+            Messages.ShowError(problem, change.Retry is null ? null : () => OnPageAsync(() => ApplyAsync(change.Retry)));
+        }
         StateHasChanged();
     }
 
-    private void ShowMessage(AiChange change, (string Leave, string Undo)? focusAfterMessage)
+    private Task OnPageAsync(Func<Task> action) => InvokeAsync(async () =>
     {
-        var replaces = _message is not null;
-        CloseMessage();
-        _told = change;
-        if (focusAfterMessage is (string leave, string back)) _focusAfterMessage = (leave, back);
-        var parameters = new Dictionary<string, object>
-        {
-            [nameof(AiProviderMessage.Text)] = change.Message!,
-            [nameof(AiProviderMessage.TakesFocus)] = focusAfterMessage is not null,
-            [nameof(AiProviderMessage.OnUndo)] = change.Undo is null ? default : EventCallback.Factory.Create<MouseEventArgs>(this, OnUndoClickAsync),
-            [nameof(AiProviderMessage.OnLeave)] = EventCallback.Factory.Create(this, LeaveMessage),
-            [nameof(AiProviderMessage.OnClose)] = EventCallback.Factory.Create(this, LeaveAndCloseMessage),
-            [nameof(AiProviderMessage.OnFocusChanged)] = EventCallback.Factory.Create<bool>(this, OnMessageFocusChanged),
-        };
-        _message = Snackbar.Add<AiProviderMessage>(parameters, Severity.Normal, options =>
-        {
-            Configure(options);
-            options.HideIcon = true;
-            options.ShowCloseIcon = false;
-            // The next message only changes the text, so it does not fade in again.
-            options.ShowTransitionDuration = replaces ? 0 : 220;
-        }, _messageKey);
-        if (_message is not null) _message.OnClose += OnMessageTimedOut;
-    }
-
-    private void ShowError(string text)
-    {
-        // The row that was removed is back, so the focus returns to it.
-        if (_isMessageFocused) _focusAfterRender = (_focusAfterMessage.Undo ?? "add", false);
-        CloseMessage();
-        _message = Snackbar.Add(text, Severity.Error, Configure, _messageKey);
-        if (_message is not null) _message.OnClose += OnMessageTimedOut;
-    }
-
-    private static void Configure(SnackbarOptions options)
-    {
-        options.VisibleStateDuration = 7000;
-        options.HideTransitionDuration = 220;
-        options.CloseAfterNavigation = true;
-    }
-
-    // The highlight of a new model leaves with its message.
-    private void CloseMessage()
-    {
-        if (_message is not null) Snackbar.Remove(_message);
-        _message = null;
-        _told = null;
-        _isMessageFocused = false;
-        _focusAfterMessage = default;
-        ClearHighlight();
-    }
-
-    private void OnMessageTimedOut(Snackbar message) => InvokeAsync(() =>
-    {
-        if (_message != message) return;
-        CloseMessage();
-        StateHasChanged();
+        if (_isDisposed) return;
+        await action();
+        if (!_isDisposed) StateHasChanged();
     });
 
-    private void OnMessageFocusChanged(bool isFocused)
+    private void OnMessagesChanged()
     {
-        _isMessageFocused = isFocused;
-        // MudBlazor pauses a message under the pointer, but not one with the focus.
-        _message?.PauseTransitions(isFocused);
-    }
-
-    private void LeaveMessage()
-    {
-        if (_focusAfterMessage.Leave is string id) ShowAfterRender(id, scrollsIntoView: true);
-    }
-
-    private void LeaveAndCloseMessage()
-    {
-        LeaveMessage();
-        CloseMessage();
+        if (_isDisposed || _feedback is null || ReferenceEquals(_feedback, Messages.Current)) return;
+        _feedback = null;
+        ClearHighlight();
+        _ = InvokeAsync(StateHasChanged);
     }
 
     private void ClearHighlight() => (_addedToOrder, _addedToProvider) = (null, null);
@@ -442,8 +377,8 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _isDisposed = true;
-        // Undo belongs to this page.
-        if (_message is not null) Snackbar.Remove(_message);
+        Messages.Changed -= OnMessagesChanged;
+        if (_feedback is not null && _feedback.EndsWithPage) Messages.Close(_feedback);
         try
         {
             if (_module is not null)

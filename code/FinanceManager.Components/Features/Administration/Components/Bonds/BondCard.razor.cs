@@ -1,3 +1,5 @@
+using FinanceManager.Components.Shared.Models;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Components.Features.Administration.Models;
 using FinanceManager.Components.Features.Administration.Services;
 using FinanceManager.Components.Features.Currencies.HttpClients;
@@ -24,10 +26,9 @@ namespace FinanceManager.Components.Features.Administration.Components.Bonds;
 /// names the version of the bond it is based on, so it cannot overwrite somebody else's. When an answer is lost the card reads
 /// the bond again and shows it, without claiming whose change it shows.
 /// </summary>
-public partial class BondCard : ComponentBase
+public partial class BondCard : ComponentBase, IDisposable
 {
     private const string _notSaved = "Not saved.";
-    private const string _tryAgain = "Try again";
     private static readonly TimeSpan _patience = TimeSpan.FromSeconds(30);
 
     private BondDetails? _bond;
@@ -41,7 +42,8 @@ public partial class BondCard : ComponentBase
     private int? _rateId;
     private int _lastKey;
     private readonly Dictionary<string, string> _errors = [];
-    private BondCardMessage? _message;
+    private StatusMessage? _feedback;
+    private bool _isDisposed;
     private bool _isGone;
     private bool _isDiscarded;
     private bool _isAsking;
@@ -68,6 +70,7 @@ public partial class BondCard : ComponentBase
     [Inject] public required CurrencyHttpClient Currencies { get; set; }
     [Inject] public required IDialogService Dialogs { get; set; }
     [Inject] public required ILogger<BondCard> Logger { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
 
     /// <summary>A change is on its way, so nothing else may happen until it is known how it ended.</summary>
     public bool IsBusy { get; private set; }
@@ -84,6 +87,7 @@ public partial class BondCard : ComponentBase
 
     protected override async Task OnInitializedAsync()
     {
+        Messages.Changed += OnMessagesChanged;
         if (Bond is not null)
         {
             Keep(Bond);
@@ -106,7 +110,7 @@ public partial class BondCard : ComponentBase
 
     private async Task LoadCurrenciesAsync()
     {
-        _message = null;
+        ClearFeedback();
         try
         {
             _currencies = await Currencies.GetAll();
@@ -116,7 +120,7 @@ public partial class BondCard : ComponentBase
             Logger.LogError(ex, "Failed to load the currencies");
         }
 
-        if (_currencies.Count == 0) Tell("Couldn’t load currencies, so no bond can be added yet.", true, _tryAgain, LoadCurrenciesAsync);
+        if (_currencies.Count == 0) Tell("Couldn’t load currencies, so no bond can be added yet.", true, LoadCurrenciesAsync);
     }
 
     private void Keep(BondDetails bond)
@@ -153,10 +157,37 @@ public partial class BondCard : ComponentBase
 
     private string? Error(string spot) => _errors.GetValueOrDefault(spot);
 
-    private void Tell(string text, bool isProblem = false, string? actionName = null, Func<Task>? action = null)
+    private void Tell(string text, bool isProblem = false, Func<Task>? action = null)
     {
-        _message = new(text, isProblem, actionName, action);
+        if (_isDisposed) return;
+        ClearFeedback();
+        Func<Task>? onPage = action is null ? null : () => InvokeAsync(async () =>
+        {
+            if (_isDisposed) return;
+            await action();
+            if (!_isDisposed) StateHasChanged();
+        });
+        _feedback = isProblem ? Messages.ShowError(text, onPage) : Messages.Show(text, onPage);
         StateHasChanged();
+    }
+
+    private void ClearFeedback()
+    {
+        if (_feedback is not StatusMessage feedback) return;
+        _feedback = null;
+        if (feedback.EndsWithPage) Messages.Close(feedback);
+    }
+
+    private void OnMessagesChanged()
+    {
+        if (!_isDisposed) _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        _isDisposed = true;
+        Messages.Changed -= OnMessagesChanged;
+        ClearFeedback();
     }
 
     // ---- What is typed
@@ -195,11 +226,11 @@ public partial class BondCard : ComponentBase
         _draft.Rates.Remove(rate);
         ClearError(rate.LastDaySpot);
         ClearError(rate.PercentSpot);
-        Tell("Rate removed.", actionName: "Undo", action: () =>
+        Tell("Rate removed.", action: () =>
         {
             // Only the rate comes back: everything typed since stays.
             _draft.Rates.Insert(Math.Min(place, _draft.Rates.Count), rate);
-            _message = null;
+            ClearFeedback();
             Script("focus", [rate.PercentSpot]);
             return Task.CompletedTask;
         });
@@ -265,7 +296,7 @@ public partial class BondCard : ComponentBase
         _draft = new();
         _rateId = null;
         _errors.Clear();
-        _message = null;
+        ClearFeedback();
         Script("focus", [spot]);
     }
 
@@ -276,7 +307,7 @@ public partial class BondCard : ComponentBase
         _untouched = draft.ToText();
         _isDiscarded = false;
         _errors.Clear();
-        _message = null;
+        ClearFeedback();
         Script("focus", [spot]);
     }
 
@@ -472,7 +503,38 @@ public partial class BondCard : ComponentBase
         Task Undo(int id, string saved) => RemoveRateAsync(id, () => Undo(id, saved), saved);
     }
 
-    private Task RemoveRateAsync() => _rateId is int id && !IsLocked ? RemoveRateAsync(id, RemoveRateAsync) : Task.CompletedTask;
+    private Task RemoveRateAsync()
+    {
+        if (_rateId is not int id || IsLocked || _bond is not BondDetails bond) return Task.CompletedTask;
+        var rate = bond.CalculationMethods.Find(x => x.Id == id);
+        if (CanReturn(rate)) return RemoveRateAsync(id, RemoveRateAsync);
+
+        // A legacy rate may be impossible to re-create through the API. Hold its delete until Undo ends.
+        ShowRead("title");
+        var client = Bonds;
+        Messages.Delete(("admin-bond-rate", id), "Rate", async () =>
+        {
+            using CancellationTokenSource patience = new(_patience);
+            var result = await client.RemoveCalculationMethod(bond.Id, bond.Version, id, patience.Token);
+            if (result.Outcome == BondSaveOutcome.Saved) return null;
+            if (result.Reason is string reason) return reason;
+            var stored = await client.GetById(bond.Id, patience.Token);
+            return stored?.CalculationMethods.Any(x => x.Id == id) == true ? "The server did not confirm the deletion." : null;
+        }, () => RefreshAfterRateDeleteAsync(bond.Id));
+        return Task.CompletedTask;
+    }
+
+    private IEnumerable<BondRatePeriod> VisiblePeriods =>
+        _periods.Where(period => !Messages.IsDeleted(("admin-bond-rate", period.Rate.Id)));
+
+    private Task RefreshAfterRateDeleteAsync(int id) => _isDisposed ? Task.CompletedTask : InvokeAsync(async () =>
+    {
+        var stored = await FindAsync(id, CancellationToken.None);
+        if (_isDisposed || stored is null) return;
+        KeepWithInput(stored);
+        await OnSaved.InvokeAsync(stored);
+        if (!_isDisposed) StateHasChanged();
+    });
 
     private Task RemoveRateAsync(int id, Func<Task> retry, string? undoneVersion = null)
     {
@@ -508,31 +570,12 @@ public partial class BondCard : ComponentBase
     private void Finish(string spot, string text, bool isUndo, Func<Task>? undo)
     {
         ShowRead(spot);
-        Tell(isUndo ? "Change undone." : text, actionName: "Undo", action: isUndo ? null : undo);
+        Tell(isUndo ? "Change undone." : text, action: isUndo ? null : undo);
     }
 
-    private async Task DeleteAsync()
-    {
-        if (IsLocked || _bond is null) return;
-        // A bond cannot be brought back, so this one asks.
-        var dialog = await Dialogs.ShowAsync<DeleteBondDialog>(null, new DialogParameters<DeleteBondDialog> { { x => x.Name, _bond.Name } },
-            new DialogOptions { CloseOnEscapeKey = true, CloseOnNavigation = true, MaxWidth = MaxWidth.ExtraSmall });
-        if (await dialog.Result is { Canceled: false }) await DeleteConfirmedAsync(_bond);
-        else Script("focus", ["delete"]);
-    }
-
-    // Trying again deletes the bond that was asked about, not one that has changed since.
-    private Task DeleteConfirmedAsync(BondDetails bond) => MakeAsync(new(
-        token => Bonds.Delete(bond.Id, bond.Version, token),
-        token => FindAsync(bond.Id, token),
-        _ => false,
-        _ =>
-        {
-            _isGone = true;
-            return OnDeleted.InvokeAsync(bond);
-        },
-        () => DeleteConfirmedAsync(bond))
-    { IsDeletion = true });
+    private Task DeleteAsync() => IsLocked || _bond is not BondDetails bond
+        ? Task.CompletedTask
+        : OnDeleted.InvokeAsync(bond);
 
     private BondChange Change(Func<CancellationToken, Task<BondSaveResult>> send, Func<BondDetails, bool> isMade, Action<BondDetails> onMade, Func<Task> retry)
     {
@@ -559,12 +602,19 @@ public partial class BondCard : ComponentBase
 
     private async Task MakeAsync(BondChange change)
     {
-        if (IsLocked) return;
+        if (IsLocked || _isDisposed) return;
         IsBusy = true;
-        Tell(change.IsDeletion ? "Deleting…" : "Saving…");
+        ClearFeedback();
+        StateHasChanged();
+        if (!await Messages.SendDeletesAsync() || _isDisposed)
+        {
+            IsBusy = false;
+            return;
+        }
 
         using CancellationTokenSource patience = new(_patience);
         var result = await change.Send(patience.Token);
+        if (_isDisposed) return;
         // A confirmed change to a bond always comes with the bond.
         if (result is { Outcome: BondSaveOutcome.Refused })
         {
@@ -572,7 +622,7 @@ public partial class BondCard : ComponentBase
             return;
         }
 
-        if (result is { Outcome: BondSaveOutcome.Saved } && (result.Bond is not null || change.IsDeletion))
+        if (result is { Outcome: BondSaveOutcome.Saved } && result.Bond is not null)
         {
             IsBusy = false;
             await change.OnMade(result.Bond);
@@ -584,7 +634,7 @@ public partial class BondCard : ComponentBase
     private async Task CheckAsync(BondChange change)
     {
         IsBusy = true;
-        Tell(change.IsCreation ? "Save unconfirmed. Reloading the bonds…" : $"{(change.IsDeletion ? "Delete" : "Save")} unconfirmed. Reloading this bond…");
+        StateHasChanged();
 
         BondDetails? stored;
         using CancellationTokenSource patience = new(_patience);
@@ -597,10 +647,11 @@ public partial class BondCard : ComponentBase
             Logger.LogError(ex, "Could not find out whether a change to a bond was made");
             IsBusy = false;
             IsUncertain = true;
-            Tell("The server did not confirm this change, so it may or may not have been made.", true, "Check again", () => CheckAsync(change));
+            Tell("The server did not confirm this change, so it may or may not have been made.", true, () => CheckAsync(change));
             return;
         }
 
+        if (_isDisposed) return;
         if (change.IsCreation)
         {
             TellCreationUnconfirmed(change, stored);
@@ -634,13 +685,13 @@ public partial class BondCard : ComponentBase
         else if (isChanged)
         {
             Tell("No answer came. This bond was changed in the meantime. Check it and try again.", true);
-            Script(change.IsDeletion ? "focus" : "restore", change.IsDeletion ? ["delete"] : []);
+            Script("restore", []);
         }
         else
         {
-            Tell(change.IsDeletion ? "No answer came. The bond is still stored, but may still be deleted." : "No answer came. Your change is not stored now, but may still arrive.",
-                true, _tryAgain, change.Retry);
-            Script(change.IsDeletion ? "focus" : "restore", change.IsDeletion ? ["delete"] : []);
+            Tell("No answer came. Your change is not stored now, but may still arrive.",
+                true, change.Retry);
+            Script("restore", []);
         }
 
         await OnSaved.InvokeAsync(stored);
@@ -652,18 +703,17 @@ public partial class BondCard : ComponentBase
     {
         IsBusy = false;
         IsUncertain = true;
-        _message = similar is not null
-            ? new($"Not confirmed. The list now has “{similar.Name}” from {similar.Issuer}, {MoneyFormatter.FormatPrecise(similar.UnitValue, similar.Currency.ShortName)}. Check whether it is yours before you add it again.", true) { EditAgain = EditAgain }
-            : new("Not confirmed. The list has no new bond with this name, but it may still appear. Check the list before you add it again.", true, "Check again", () => CheckAsync(change)) { EditAgain = EditAgain };
-        StateHasChanged();
+        Tell(similar is not null
+            ? $"Not confirmed. The list now has “{similar.Name}” from {similar.Issuer}, {MoneyFormatter.FormatPrecise(similar.UnitValue, similar.Currency.ShortName)}. Check whether it is yours before you add it again."
+            : "Not confirmed. The list has no new bond with this name, but it may still appear. Check the list before you add it again.",
+            true, action: () => CheckAsync(change));
+    }
 
-        Task EditAgain()
-        {
-            IsUncertain = false;
-            _message = null;
-            Script("focus", ["name"]);
-            return Task.CompletedTask;
-        }
+    private void EditAgain()
+    {
+        IsUncertain = false;
+        ClearFeedback();
+        Script("focus", ["name"]);
     }
 
     private async Task TellRefusedAsync(BondChange change, string? reason)
@@ -689,6 +739,7 @@ public partial class BondCard : ComponentBase
     // Everything typed stays.
     private async Task TellNotMadeAsync(BondChange change, BondDetails? stored, string? reason)
     {
+        if (_isDisposed) return;
         IsBusy = false;
         if (stored is null && !change.IsCreation)
         {
@@ -708,11 +759,10 @@ public partial class BondCard : ComponentBase
 
         if (stored is not null) KeepWithInput(stored);
         if (IsRateGone()) Tell("Not saved. This rate was removed in the meantime. Save to add it again.", true);
-        else if (reason is not null) Tell(change.IsDeletion ? reason : $"Not saved. {reason}", true);
-        else Tell(_notSaved, true, _tryAgain, change.Retry);
+        else if (reason is not null) Tell($"Not saved. {reason}", true);
+        else Tell(_notSaved, true, change.Retry);
 
-        if (change.IsDeletion) Script("focus", ["delete"]);
-        else Script("restore", []);
+        Script("restore", []);
         if (stored is not null) await OnSaved.InvokeAsync(stored);
     }
 

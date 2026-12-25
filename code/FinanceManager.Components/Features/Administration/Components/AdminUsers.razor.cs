@@ -1,3 +1,4 @@
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Components.Features.Administration.Components.Users;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Administration.Models;
@@ -57,7 +58,6 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     // A code can be read only once, so it stays as long as the page.
     private readonly Dictionary<(int UserId, PricingLevel Plan), GeneratedGiftCode> _codes = [];
     private readonly HashSet<string> _busy = [];
-    private UsersNotice? _notice;
 
     // What the script does once the page shows the change.
     private readonly Queue<(string Function, object?[] Args)> _afterRender = [];
@@ -74,9 +74,13 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     [Inject] public required IDateTimeProvider Clock { get; set; }
     [Inject] public required IJSRuntime JS { get; set; }
     [Inject] public required ILogger<AdminUsers> Logger { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
+        _hasLoadError = false;
         try
         {
             _ownUserId = (await LoginService.GetLoggedUser())?.UserId;
@@ -87,6 +91,11 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         {
             Logger.LogError(ex, "Failed to load the users");
             _hasLoadError = true;
+            if (!_isDisposed) Messages.ShowError("Unable to load the users.", () => OnPageAsync(async () =>
+            {
+                await LoadAsync();
+                if (!_isDisposed) OnParametersSet();
+            }));
         }
     }
 
@@ -199,16 +208,11 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         if (_open is not null && user != _open) Open(user);
     }
 
-    /// <summary>Escape goes back one step: the message, the password, the search, the person.</summary>
+    /// <summary>Escape goes back one step: the password, the search, the person.</summary>
     [JSInvokable]
     public async Task OnEscapeAsync(string from)
     {
-        if (from == "message" && _notice is UsersNotice notice)
-        {
-            _notice = null;
-            FocusOn(notice.User, notice.Spot);
-        }
-        else if (from == "password" && _isPasswordOpen) TogglePassword();
+        if (from == "password" && _isPasswordOpen) TogglePassword();
         else if (from == "search" && _search.Length > 0) ClearSearch();
         else await CloseAsync();
     }
@@ -239,7 +243,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
 
         if (code is null)
         {
-            Tell(user, false, isRefused ? _notSaved : _codeNotConfirmed, spot);
+            Tell(user, false, isRefused ? _notSaved : _codeNotConfirmed, spot, isRefused ? () => CreateCodeAsync(user, plan) : null);
             return;
         }
 
@@ -272,6 +276,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     private async Task CopyCodeAsync(UserDetails user, PricingLevel plan)
     {
         var text = "Code copied.";
+        var copied = true;
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", _codes[(user.UserId, plan)].Code);
@@ -279,10 +284,11 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         catch (JSException ex)
         {
             Logger.LogWarning(ex, "Could not copy a gift code to the clipboard");
+            copied = false;
             text = "The code could not be copied. Select it and copy it yourself.";
         }
 
-        Tell(user, true, text, UserPerson.GiftSpot(user, plan));
+        Tell(user, copied, text, UserPerson.GiftSpot(user, plan), copied ? null : () => CopyCodeAsync(user, plan));
     }
 
     private Task ToggleRoleAsync(UserDetails user) => ChangeRoleAsync(user, user.UserRole == UserRole.Admin ? UserRole.User : UserRole.Admin);
@@ -292,8 +298,8 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         var previous = user.UserRole;
         var result = await Users.UpdateRole(user.UserId, role);
         if (result.IsSaved) user.UserRole = role;
-        if (!result.IsSaved) Tell(user, false, Problem(result, _notConfirmed), spot, focus: isUndo ? spot : null);
-        else if (isUndo) Tell(user, true, null, spot, focus: spot);
+        if (!result.IsSaved) Tell(user, false, Problem(result, _notConfirmed), spot, () => ChangeRoleAsync(user, role, isUndo), focus: isUndo ? spot : null);
+        else if (isUndo) Tell(user, true, "Role change undone.", spot, focus: spot);
         else Tell(user, true, $"{user.Login} is {(role == UserRole.Admin ? "now" : "no longer")} an administrator.", spot,
             () => ChangeRoleAsync(user, previous, isUndo: true));
     });
@@ -330,10 +336,16 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
             return;
         }
 
+        await RemoveConfirmedAsync(user, spot);
+    });
+
+    private async Task RemoveConfirmedAsync(UserDetails user, string spot)
+    {
         var result = await Users.Remove(user.UserId);
+        if (_isDisposed) return;
         if (!result.IsSaved)
         {
-            Tell(user, false, Problem(result, _notConfirmed), spot, focus: spot);
+            Tell(user, false, Problem(result, _notConfirmed), spot, () => OnceAsync(spot, _ => RemoveConfirmedAsync(user, spot)), focus: spot);
             return;
         }
 
@@ -345,14 +357,14 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         if (user != _open) return;
         _focusAfterClosing = next;
         await CloseAsync();
-    });
+    }
 
     private static string Problem(AdminSaveResult result, string notConfirmed) => result.IsUnknown ? notConfirmed : result.Reason ?? _notSaved;
 
     // A press on something that is still being saved does nothing.
     private async Task OnceAsync(string spot, Func<string, Task> save)
     {
-        if (!_busy.Add(spot)) return;
+        if (_isDisposed || !_busy.Add(spot)) return;
         try
         {
             StateHasChanged();
@@ -361,18 +373,31 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
         finally
         {
             _busy.Remove(spot);
-            StateHasChanged();
+            if (!_isDisposed) StateHasChanged();
         }
     }
 
-    // Shows the change first, then moves the focus, and only then places the message, so it cannot cover either. A result that
-    // comes when the card of its user is no longer open touches nothing on the page: the message only names the user.
+    // Retain the card's focus behavior and identify results for a user whose card is no longer open.
     private void Tell(UserDetails user, bool isSaved, string? text, string spot, Func<Task>? undo = null, string? focus = null)
     {
-        _notice = text is null ? null : new(user, text, spot, undo);
-        if (user == _open) AfterRender("settle", isSaved, spot, focus);
-        else AfterRender("settle", null, null, null);
+        if (_isDisposed) return;
+        if (text is not null)
+        {
+            if (user != _open && !text.Contains(user.Login, StringComparison.Ordinal)) text = $"{user.Login}: {text}";
+            Func<Task>? action = undo is null ? null : () => OnPageAsync(undo);
+            if (isSaved) Messages.Show(text, action);
+            else Messages.ShowError(text, action);
+        }
+        if (user == _open) AfterRender("settle", isSaved, focus);
+        else AfterRender("settle", null, null);
     }
+
+    private Task OnPageAsync(Func<Task> action) => InvokeAsync(async () =>
+    {
+        if (_isDisposed) return;
+        await action();
+        if (!_isDisposed) StateHasChanged();
+    });
 
     // Without the card of this user: whatever is open now, or the row. Nothing scrolls for that.
     private void FocusOn(UserDetails user, string spot)

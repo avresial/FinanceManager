@@ -1,8 +1,9 @@
+using FinanceManager.Components.Shared.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using AngleSharp.Dom;
 using Bunit;
 using FinanceManager.Components.Features.Administration.Components;
 using FinanceManager.Components.Features.Administration.Components.AiProviders;
-using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -17,10 +18,12 @@ public class AdminAiProvidersTests : BunitContext
 
     private readonly AiProvidersTestApi _api = new();
     private readonly ManualTimeProvider _clock = new();
-    private IRenderedComponent<MudSnackbarProvider> _messages = default!;
+    private readonly StatusMessages _messages;
+    private IRenderedComponent<AdminAiProviders> _page = default!;
 
     public AdminAiProvidersTests()
     {
+        _messages = this.AddStatusMessages();
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddMudServices();
         Services.AddSingleton(_api.CreateClient());
@@ -34,11 +37,11 @@ public class AdminAiProvidersTests : BunitContext
 
         await Press(page, "Move hub-one up");
         AssertOrder(page, "local-one", "hub-one", "vendor/alpha");
-        Assert.Contains("hub-one moved to place 2.", _messages.Markup);
+        Assert.Contains("hub-one moved to place 2.", (_messages.Current?.Text ?? string.Empty));
 
         await PressUndo();
         AssertOrder(page, "local-one", "vendor/alpha", "hub-one");
-        Assert.Empty(_messages.FindAll(".mud-snackbar"));
+        Assert.Null(_messages.Current);
     }
 
     [Fact]
@@ -96,7 +99,7 @@ public class AdminAiProvidersTests : BunitContext
 
         AssertOrder(page, "local-one", "vendor/alpha", "hub-one", "vendor/beta");
         Assert.Contains("fm-order-row--new", Row(page, "vendor/beta").ClassName);
-        Assert.Contains("vendor/beta added to the order.", _messages.Markup);
+        Assert.Contains("vendor/beta added to the order.", (_messages.Current?.Text ?? string.Empty));
     }
 
     [Fact]
@@ -109,7 +112,7 @@ public class AdminAiProvidersTests : BunitContext
 
         await page.Find(".fm-add-form").SubmitAsync();
 
-        Assert.Contains("Not saved. The order has not changed. Try again.", page.Find(".fm-add-form").TextContent);
+        Assert.Contains("Not saved. The order has not changed. Try again.", _messages.Current?.Text);
         Assert.Equal("vendor/beta", page.FindComponent<AiAddToOrderForm>().Instance.Form!.Model!.Model);
         AssertOrder(page, "local-one", "vendor/alpha", "hub-one");
     }
@@ -197,8 +200,12 @@ public class AdminAiProvidersTests : BunitContext
         await Press(page, "Move hub-one up");
 
         AssertOrder(page, "local-one", "vendor/alpha", "hub-one");
-        _messages.WaitForAssertion(() => Assert.Contains("Not saved. The last saved order is back. Try again.", _messages.Markup));
-        Assert.Empty(_messages.FindAll(".fm-ai-message-undo"));
+        page.WaitForAssertion(() => Assert.Contains("Not saved. The last saved order is back. Try again.", (_messages.Current?.Text ?? string.Empty)));
+        Assert.Equal("Try again", _messages.Current?.ActionName);
+        _api.Fails = _ => false;
+        await _page.InvokeAsync(_messages.PressAsync);
+        AssertOrder(page, "local-one", "hub-one", "vendor/alpha");
+        Assert.Equal("Undo", _messages.Current?.ActionName);
     }
 
     [Fact]
@@ -218,7 +225,7 @@ public class AdminAiProvidersTests : BunitContext
         _api.Fails = _ => true;
         await page.Find("#fm-timeout-GitHub").InputAsync("600");
         await page.Find("#provider-GitHub .fm-settings").SubmitAsync();
-        Assert.Contains("GitHub Models was not saved. Try again.", _messages.Markup);
+        Assert.Contains("GitHub Models was not saved. Try again.", (_messages.Current?.Text ?? string.Empty));
         Assert.Equal("600", page.Find("#fm-timeout-GitHub").GetAttribute("value"));
 
         _api.Fails = _ => false;
@@ -262,7 +269,7 @@ public class AdminAiProvidersTests : BunitContext
         gate.SetResult();
         await Task.WhenAll(presses);
 
-        Assert.Contains("Not saved. Nothing has changed. Try again.", _messages.Markup);
+        Assert.Contains("Not saved. Nothing has changed. Try again.", (_messages.Current?.Text ?? string.Empty));
         AssertOrder(page, "hub-one", "local-one", "vendor/alpha");
     }
 
@@ -298,7 +305,9 @@ public class AdminAiProvidersTests : BunitContext
         await page.Find(".fm-add-form").SubmitAsync();
 
         AssertOrder(page, "local-one", "vendor/alpha", "hub-one", "vendor/beta");
-        Assert.Contains("vendor/beta is already in the order.", page.Find(".fm-add-form").TextContent);
+        Assert.Equal("Undo", _messages.Current?.ActionName);
+        _messages.Close(_messages.Current!);
+        Assert.Contains("vendor/beta is already in the order.", _messages.Current?.Text);
     }
 
     [Fact]
@@ -313,7 +322,9 @@ public class AdminAiProvidersTests : BunitContext
         await page.Find(".fm-add-form").SubmitAsync();
 
         AssertOrder(page, "local-one", "vendor/alpha", "hub-one");
-        Assert.Contains("OpenRouter no longer has vendor/beta.", page.Find(".fm-add-form").TextContent);
+        Assert.Equal("Undo", _messages.Current?.ActionName);
+        _messages.Close(_messages.Current!);
+        Assert.Contains("OpenRouter no longer has vendor/beta.", _messages.Current?.Text);
     }
 
     [Fact]
@@ -327,7 +338,7 @@ public class AdminAiProvidersTests : BunitContext
         await Press(page, "Add vendor/gamma to the order");
 
         AssertOrder(page, "local-one", "vendor/alpha", "hub-one");
-        Assert.Contains("vendor/gamma is on now, but it was not added to the order. Try again.", _messages.Markup);
+        Assert.Contains("vendor/gamma is on now, but it was not added to the order. Try again.", (_messages.Current?.Text ?? string.Empty));
     }
 
     [Fact]
@@ -361,7 +372,7 @@ public class AdminAiProvidersTests : BunitContext
         await press;
 
         Assert.Equal([_saveOrder], _api.Requests);
-        Assert.Empty(Services.GetRequiredService<ISnackbar>().ShownSnackbars);
+        Assert.Null(_messages.Current);
         Assert.Equal(scriptCalls, JSInterop.Invocations.Count);
     }
 
@@ -377,9 +388,10 @@ public class AdminAiProvidersTests : BunitContext
         gate.SetResult();
         await Task.WhenAll(presses);
 
-        Assert.Contains("Not saved. The last saved order is back. Try again.", _messages.Markup);
+        Assert.Equal("Undo", _messages.Current?.ActionName);
         AssertOrder(page, "local-one", "hub-one");
         await PressUndo();
+        Assert.Contains("Not saved. The last saved order is back. Try again.", _messages.Current?.Text);
         // Back in the place it was removed from, after the move that failed.
         AssertOrder(page, "local-one", "hub-one", "vendor/alpha");
     }
@@ -429,8 +441,7 @@ public class AdminAiProvidersTests : BunitContext
     private IRenderedComponent<AdminAiProviders> Open()
     {
         Render<MudPopoverProvider>();
-        _messages = Render<MudSnackbarProvider>();
-        var page = Render<AdminAiProviders>();
+        var page = _page = Render<AdminAiProviders>();
         page.WaitForElement(".fm-order-row");
         return page;
     }
@@ -442,7 +453,7 @@ public class AdminAiProvidersTests : BunitContext
     private static Task Press(IRenderedComponent<AdminAiProviders> page, string label, double x = 100) =>
         Button(page, label).ClickAsync(Pointer(x));
 
-    private Task PressUndo() => _messages.Find(".fm-ai-message-undo").ClickAsync(Pointer(900));
+    private Task PressUndo() => _page.InvokeAsync(_messages.PressAsync);
 
     private static Task Toggle(IRenderedComponent<AdminAiProviders> page, string provider) =>
         page.Find($"[data-focus='provider:{provider}']").ClickAsync(Pointer());

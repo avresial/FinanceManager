@@ -285,28 +285,9 @@ footer {
     border-top: 1px solid var(--line);
 }
 
-.fm-bond-message {
-    flex: none;
-    overflow-wrap: anywhere;
-}
 
-.fm-bond-message--shown {
-    padding: 12px 20px;
-    border-top: 1px solid var(--line);
-    background: var(--soft);
-}
 
-.fm-bond .fm-bond-message .fm-bond-error {
-    display: inline;
-    font-size: inherit;
-}
 
-.fm-bond .fm-bond-message button {
-    min-height: 0;
-    margin: -10px 0 -10px 5px;
-    padding: 10px 6px;
-    color: var(--ink);
-}
 
 @media (hover: hover) {
     .fm-bond ::deep button:hover:enabled:not(.fm-bond-save) {
@@ -339,7 +320,4 @@ footer {
         transition: background-color var(--fm-motion-appear) var(--fm-ease);
     }
 
-    .fm-bond-message--shown {
-        animation: fm-appear var(--fm-motion-appear) var(--fm-ease);
-    }
 }

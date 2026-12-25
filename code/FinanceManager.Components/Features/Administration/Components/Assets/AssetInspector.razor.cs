@@ -447,7 +447,7 @@ public partial class AssetInspector : IDisposable
         _openListingId = null;
         var client = Client;
         Messages.Delete(("admin-asset-listing", listing.Id), listing.Ticker,
-            () => DeleteOnServerAsync(() => client.DeleteListing(listing.Id)));
+            () => DeleteOnServerAsync(() => client.DeleteListing(listing.Id)), RefreshAfterDeleteAsync);
     }
 
     private async Task DeleteSymbolAsync()
@@ -456,17 +456,30 @@ public partial class AssetInspector : IDisposable
         await ClearEditorAsync();
         var client = Client;
         Messages.Delete(("admin-price-source", symbol.Id), $"{symbol.Provider} · {symbol.Symbol}",
-            () => DeleteOnServerAsync(() => client.DeleteSymbol(symbol.Id), "You can switch this source off under More."));
+            () => DeleteOnServerAsync(() => client.DeleteSymbol(symbol.Id), "You can switch this source off under More."), RefreshAfterDeleteAsync);
     }
 
     private static async Task<string?> DeleteOnServerAsync(Func<Task> command, string? savedPriceHint = null)
     {
         try { await command(); return null; }
+        catch (AssetRequestRejectedException ex) when (ex.Reason == "not-found")
+        {
+            return null;
+        }
         catch (AssetRequestRejectedException ex)
         {
             return ex.Reason == "saved-prices" && savedPriceHint is not null ? $"{ex.Message} {savedPriceHint}" : ex.Message;
         }
     }
+
+    private Task RefreshAfterDeleteAsync() => _isDisposed ? Task.CompletedTask : InvokeAsync(async () =>
+    {
+        var current = await Client.ReadAsset(Asset.Id);
+        if (_isDisposed || current is null) return;
+        await AssetChanged.InvokeAsync(current);
+        await RefreshIssuesAsync(current);
+        if (!_isDisposed) StateHasChanged();
+    });
 
     private IEnumerable<AssetListingDto> VisibleListings =>
         Asset.Listings.Where(listing => !Messages.IsDeleted(("admin-asset-listing", listing.Id)));
@@ -492,6 +505,10 @@ public partial class AssetInspector : IDisposable
         {
             if (!await Messages.SendDeletesAsync()) return;
             try { await command(); }
+            catch (AssetRequestRejectedException ex) when (deleteAsset && ex.Reason == "not-found")
+            {
+                // It is already gone. Confirm through the same read as a successful delete.
+            }
             catch (AssetRequestRejectedException ex)
             {
                 ShowError(ex.Message, Retry);

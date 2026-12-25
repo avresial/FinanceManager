@@ -7,15 +7,11 @@
 <PageTitle>Users - Admin</PageTitle>
 <PageHeader Title="Users" />
 
-@if (_hasLoadError)
-{
-    <MudAlert Severity="Severity.Error">Unable to load the users. Refresh the page to try again.</MudAlert>
-}
-else if (_users is null)
+@if (_users is null && !_hasLoadError)
 {
     <MudProgressCircular Indeterminate Color="Color.Primary" aria-label="Loading the users" />
 }
-else
+else if (_users is not null)
 {
     <div @ref="_root" class="fm-users fm-content-position fm-content-position--with-card">
         <section class="fm-users-list" aria-label="Users">
@@ -41,12 +37,6 @@ else
                     </div>
                 }
             </aside>
-        </div>
-        <div role="status">
-            @if (_notice is not null)
-            {
-                <UsersMessage @key="_notice" Notice="_notice" OpenUser="_open" OnClose="() => _notice = null" />
-            }
         </div>
     </div>
 }

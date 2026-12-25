@@ -1,3 +1,6 @@
+using FinanceManager.Components.Features.Administration.Components.Bonds;
+using FinanceManager.Components.Shared.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using AngleSharp.Dom;
 using Bunit;
 using Bunit.TestDoubles;
@@ -28,6 +31,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
     private const string _notConfirmed = "The server did not confirm this change, so it may or may not have been made.";
 
     private readonly BunitContext _context = new();
+    private readonly StatusMessages _messages;
     private readonly AdminBondsApi _api = new();
     private readonly BunitJSInterop _page;
 
@@ -37,6 +41,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
         _page = _context.JSInterop.SetupModule(_script).SetupModule("attach", _ => true);
         _page.Mode = JSRuntimeMode.Loose;
         _context.Services.AddMudServices();
+        _messages = _context.AddStatusMessages();
         HttpClient client = new(_api) { BaseAddress = new("http://localhost/") };
         _context.Services.AddSingleton(new BondDetailsHttpClient(client));
         _context.Services.AddSingleton(new CurrencyHttpClient(client));
@@ -83,11 +88,11 @@ public sealed class AdminBondsTests : IAsyncDisposable
     {
         _api.FailsReads = true;
         var page = _context.Render<AdminBonds>();
-        page.WaitForAssertion(() => Assert.Contains("Couldn’t load bonds.", page.Markup));
+        page.WaitForAssertion(() => Assert.Contains("Couldn’t load bonds.", Message(page)));
         Assert.True(Spot(page, "add").HasAttribute("disabled"));
 
         _api.FailsReads = false;
-        await Button(page, "Try again").ClickAsync(new());
+        await page.InvokeAsync(_messages.PressAsync);
         page.WaitForAssertion(() => Assert.Equal(3, Names(page).Length));
     }
 
@@ -205,7 +210,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
         var page = Render("?bond=2");
         await EditRate(page, 22, "9");
         await Enter(Percent(page));
-        await Button(page, "Undo").ClickAsync(new());
+        await page.InvokeAsync(_messages.PressAsync);
 
         Assert.Equal(0.038m, StoredRate(22).Rate);
         Assert.Equal("Change undone.", Message(page));
@@ -249,7 +254,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.Equal("5.15% now applies from 1 Mar 2026 through 28 Feb 2028.", Message(page));
         Assert.EndsWith("5.15%", Row(page, 2).TextContent.Trim());
 
-        await Button(page, "Undo").ClickAsync(new());
+        await page.InvokeAsync(_messages.PressAsync);
         Assert.EndsWith("3.80%", Row(page, 2).TextContent.Trim());
     }
 
@@ -306,7 +311,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
 
         _api.Refusal = null;
         Percent(page).Input("6");
-        await Button(page, "Try again").ClickAsync(new());
+        await page.InvokeAsync(_messages.PressAsync);
         Assert.Equal(0.06m, StoredRate(22).Rate);
         Assert.Equal("Saved.", Message(page));
     }
@@ -360,54 +365,26 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.All(page.FindAll(".fm-bond fieldset"), fields => Assert.True(fields.HasAttribute("disabled")));
 
         _api.FailsReads = false;
-        await Button(page, "Check again").ClickAsync(new());
+        await page.InvokeAsync(_messages.PressAsync);
         AssertReadAgain(page);
         Assert.Single(_api.Changes);
-    }
-
-    [Fact]
-    public async Task NothingKnown_AndClosed_ReadsTheListAgain()
-    {
-        var page = Render("?bond=2");
-        (_api.LosesAnswers, _api.FailsReads) = (true, true);
-        await Delete(page, "Delete");
-        page.WaitForAssertion(() => Assert.StartsWith(_notConfirmed, Message(page)));
-        Assert.Equal(3, Names(page).Length);
-
-        _api.FailsReads = false;
-        await page.InvokeAsync(page.Instance.OnEscapeAsync);
-        page.WaitForAssertion(() => Assert.Equal(["Birch 30", "Reed 26"], Names(page)));
-    }
-
-    [Theory]
-    [InlineData(3, "?bond=3")]
-    [InlineData(2, "Admin/Bonds")]
-    public async Task NothingKnown_AndAnotherRowPicked_ReadsTheListAgain(int picked, string expected)
-    {
-        var page = Render("?bond=2");
-        (_api.LosesAnswers, _api.FailsReads) = (true, true);
-        await Delete(page, "Delete");
-        page.WaitForAssertion(() => Assert.StartsWith(_notConfirmed, Message(page)));
-
-        _api.FailsReads = false;
-        await Row(page, picked).ClickAsync(new());
-
-        page.WaitForAssertion(() => Assert.Equal(["Birch 30", "Reed 26"], Names(page)));
-        Assert.EndsWith(expected, Navigation.Uri);
     }
 
     [Theory]
     [InlineData("2027-02-28")]
     [InlineData("soon")]
-    public async Task OldRate_ThatCannotReturn_IsRemovedWithoutUndo(string lastDay)
+    public async Task LegacyRateCanBeUndoneBeforeItReachesTheServer(string lastDay)
     {
         Stored(2).CalculationMethods.Add(new() { Id = 24, DateValue = lastDay, Rate = 0.01m });
         var page = Render("?bond=2");
         await Spot(page, "rate-24").ClickAsync(new());
         await Button(page, "Remove").ClickAsync(new());
 
-        Assert.Equal("Rate removed.", Message(page));
-        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "Undo");
+        Assert.Equal("Undo", _messages.Current?.ActionName);
+        Assert.Empty(_api.Changes);
+        await page.InvokeAsync(_messages.PressAsync);
+        Assert.NotNull(Spot(page, "rate-24"));
+        Assert.Empty(_api.Changes);
     }
 
     [Fact]
@@ -417,26 +394,9 @@ public sealed class AdminBondsTests : IAsyncDisposable
         var page = Render("?bond=2");
         await Spot(page, "rate-24").ClickAsync(new());
         await Button(page, "Remove").ClickAsync(new());
-        await Button(page, "Undo").ClickAsync(new());
+        await page.InvokeAsync(_messages.PressAsync);
 
         Assert.Equal("2029-02-28", Stored(2).CalculationMethods[^1].DateValue);
-    }
-
-    [Fact]
-    public async Task ListCannotBeReadAgain_OpenCardStillWorks()
-    {
-        var page = Render("?bond=2");
-        (_api.LosesAnswers, _api.FailsReads) = (true, true);
-        await Delete(page, "Delete");
-        page.WaitForAssertion(() => Assert.StartsWith(_notConfirmed, Message(page)));
-        await Row(page, 3).ClickAsync(new());
-        page.WaitForAssertion(() => Assert.Empty(page.FindAll("button.fm-bonds-row")));
-
-        (_api.LosesAnswers, _api.FailsReads) = (false, false);
-        await Delete(page, "Delete");
-
-        Assert.DoesNotContain(_api.Bonds, bond => bond.Id == 3);
-        Assert.EndsWith("Admin/Bonds", Navigation.Uri);
     }
 
     [Fact]
@@ -446,7 +406,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
         await EditRate(page, 22, "4");
         _api.Held = new();
         var saving = Enter(Percent(page));
-        Assert.Equal("Saving…", Message(page));
+        Assert.True(page.FindComponent<BondCard>().Instance.IsBusy);
 
         await Row(page, 3).ClickAsync(new());
         await page.InvokeAsync(page.Instance.OnEscapeAsync);
@@ -562,7 +522,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.Equal(("Larch 39", 130.5m), (Stored(2).Name, Stored(2).UnitValue));
         Assert.Contains("Larch 39", Row(page, 2).TextContent);
 
-        await Button(page, "Undo").ClickAsync(new());
+        await page.InvokeAsync(_messages.PressAsync);
         Assert.Equal(("Larch 38", 125m), (Stored(2).Name, Stored(2).UnitValue));
     }
 
@@ -598,7 +558,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.Single(page.FindAll(".fm-bond-rate input[inputmode]"));
         Spot(page, "name").Input("Hazel 36");
 
-        await Button(page, "Undo").ClickAsync(new());
+        await page.InvokeAsync(_messages.PressAsync);
 
         Assert.Equal(["4", ""], page.FindAll(".fm-bond-rate input[inputmode]").Select(field => field.GetAttribute("value")));
         Assert.Equal("Hazel 36", Spot(page, "name").GetAttribute("value"));
@@ -629,7 +589,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
         {
             // It arrived late after all.
             Add(4, "Hazel 35", "Cloudquill", (41, "2027-07-14", 4m)).UnitValue = 100;
-            await Button(page, "Check again").ClickAsync(new());
+            await page.InvokeAsync(_messages.PressAsync);
             Assert.Contains("The list now has “Hazel 35”", Message(page));
         }
 
@@ -671,15 +631,14 @@ public sealed class AdminBondsTests : IAsyncDisposable
     {
         var page = Render("?bond=2");
         _api.LosesRequests = true;
-        await Delete(page, "Delete");
-        page.WaitForAssertion(() => Assert.Equal("No answer came. The bond is still stored, but may still be deleted.", Message(page)));
+        await Delete(page);
+        page.WaitForAssertion(() => Assert.Contains("The server did not confirm the deletion and the bond still exists.", Message(page)));
 
         // What was asked about is not the bond as it is now, so it is not deleted.
         _api.LosesRequests = false;
         Stored(2).Name = "Larch 39";
-        await Button(page, "Try again").ClickAsync(new());
-        Assert.Equal("This bond was changed in the meantime. Check it and try again.", Message(page));
-        Assert.Equal("Larch 39", Title(page));
+        await page.InvokeAsync(_messages.PressAsync);
+        page.WaitForAssertion(() => Assert.Contains("This bond was changed in the meantime. Check it and try again.", Message(page)));
         Assert.Contains(_api.Bonds, bond => bond.Id == 2);
     }
 
@@ -695,7 +654,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.Equal(_notStored, Message(page));
 
         _api.LosesRequests = false;
-        await Button(page, "Try again").ClickAsync(new());
+        await page.InvokeAsync(_messages.PressAsync);
         Assert.Equal("This bond was changed in the meantime. This is how it is stored now.", Message(page));
         Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent is "Undo" or "Try again" or "Save");
         Assert.Equal(4, Stored(2).CalculationMethods.Count);
@@ -707,26 +666,21 @@ public sealed class AdminBondsTests : IAsyncDisposable
     [InlineData("rate", false)]
     [InlineData("rate", true)]
     [InlineData("removal", false)]
-    [InlineData("deletion", false)]
     public async Task AnswerLost_AndChangedElsewhere_SaysSo_AndDoesNotOfferToTryAgain(string change, bool hasArrived)
     {
         var page = Render("?bond=2");
         // With an answer lost and nothing readable, the other change comes before the bond is checked again.
         (_api.LosesAnswers, _api.LosesRequests, _api.FailsReads) = (hasArrived, !hasArrived, true);
-        if (change == "deletion") await Delete(page, "Delete");
-        else
-        {
-            await Spot(page, change == "details" ? "details" : "rate-22").ClickAsync(new());
-            if (change == "details") Spot(page, "value").Input("130");
-            if (change == "rate") Percent(page).Input("4");
-            await Button(page, change == "removal" ? "Remove" : "Save").ClickAsync(new());
-        }
+        await Spot(page, change == "details" ? "details" : "rate-22").ClickAsync(new());
+        if (change == "details") Spot(page, "value").Input("130");
+        if (change == "rate") Percent(page).Input("4");
+        await Button(page, change == "removal" ? "Remove" : "Save").ClickAsync(new());
 
         page.WaitForAssertion(() => Assert.Equal(_notConfirmed, Message(page)));
         if (change == "details") Stored(2).UnitValue = 140;
         else StoredRate(22).Rate = 0.09m;
         (_api.LosesAnswers, _api.LosesRequests, _api.FailsReads) = (false, false, false);
-        await Button(page, "Check again").ClickAsync(new());
+        await page.InvokeAsync(_messages.PressAsync);
 
         Assert.Equal("No answer came. This bond was changed in the meantime. Check it and try again.", Message(page));
         Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent is "Undo" or "Try again");
@@ -790,7 +744,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
 
         Stored(2).UnitValue = 140;
         var rates = Stored(2).CalculationMethods.Select(rate => (rate.Id, rate.Rate)).ToList();
-        await Button(page, "Undo").ClickAsync(new());
+        await page.InvokeAsync(_messages.PressAsync);
 
         Assert.Equal(_stale, Message(page));
         Assert.Equal(140, Stored(2).UnitValue);
@@ -799,22 +753,19 @@ public sealed class AdminBondsTests : IAsyncDisposable
         AssertNoUndo(page);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ChangedElsewhere_ShowsTheBondAsItIsNow_AndKeepsTheInput(bool isDeletion)
+    [Fact]
+    public async Task ChangedElsewhere_ShowsTheBondAsItIsNow_AndKeepsTheInput()
     {
         var page = Render("?bond=2");
-        if (!isDeletion) await EditRate(page, 22, "4");
+        await EditRate(page, 22, "4");
         Stored(2).Name = "Larch 39";
         _api.Refusal = (HttpStatusCode.Conflict, "Another change was made at the same moment. Check the bond and try again.");
-        if (isDeletion) await Delete(page, "Delete");
-        else await Enter(Percent(page));
+        await Enter(Percent(page));
 
         page.WaitForAssertion(() => Assert.EndsWith("Another change was made at the same moment. Check the bond and try again.", Message(page)));
         Assert.Equal("Larch 39", Title(page));
         Assert.Contains("Larch 39", Names(page));
-        if (!isDeletion) Assert.Equal("4", Percent(page).GetAttribute("value"));
+        Assert.Equal("4", Percent(page).GetAttribute("value"));
     }
 
     [Fact]
@@ -835,7 +786,7 @@ public sealed class AdminBondsTests : IAsyncDisposable
     public async Task Delete_Confirmed_TakesTheBondOffTheList()
     {
         var page = Render("?bond=2");
-        await Delete(page, "Delete");
+        await Delete(page);
 
         page.WaitForAssertion(() => Assert.Equal(["Birch 30", "Reed 26"], Names(page)));
         Assert.EndsWith("Admin/Bonds", Navigation.Uri);
@@ -843,12 +794,30 @@ public sealed class AdminBondsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Delete_Cancelled_ChangesNothing()
+    public async Task DeleteCanBeUndoneBeforeItReachesTheServer()
     {
         var page = Render("?bond=2");
-        await Delete(page, "Cancel");
+        await Spot(page, "delete").ClickAsync(new());
         Assert.Empty(_api.Changes);
-        Assert.Equal("delete", LastFocus());
+        Assert.Equal("Undo", _messages.Current?.ActionName);
+
+        await page.InvokeAsync(_messages.PressAsync);
+
+        Assert.Contains("Larch 38", Names(page));
+        Assert.Empty(_api.Changes);
+    }
+
+    [Fact]
+    public async Task PendingDeleteSurvivesLeavingThePage()
+    {
+        var page = Render("?bond=2");
+        await Spot(page, "delete").ClickAsync(new());
+        await _context.DisposeComponentsAsync();
+        _messages.LeavePage();
+
+        Assert.Equal("Undo", _messages.Current?.ActionName);
+        Assert.True(await _messages.SendDeletesAsync());
+        Assert.DoesNotContain(_api.Bonds, bond => bond.Id == 2);
     }
 
     [Fact]
@@ -857,11 +826,11 @@ public sealed class AdminBondsTests : IAsyncDisposable
         const string reason = "This bond has transactions, so it can't be deleted.";
         var page = Render("?bond=2");
         _api.Refusal = (HttpStatusCode.Conflict, reason);
-        await Delete(page, "Delete");
+        await Delete(page);
 
-        page.WaitForAssertion(() => Assert.Equal(reason, Message(page)));
+        page.WaitForAssertion(() => Assert.Contains(reason, Message(page)));
         Assert.Equal(3, Names(page).Length);
-        Assert.Equal("delete", LastFocus());
+        Assert.Equal("Try again", _messages.Current?.ActionName);
     }
 
     [Fact]
@@ -886,15 +855,14 @@ public sealed class AdminBondsTests : IAsyncDisposable
 
     // ---- Helpers
 
-    private static void AssertReadAgain(IRenderedComponent<AdminBonds> page)
+    private void AssertReadAgain(IRenderedComponent<AdminBonds> page)
     {
         Assert.Equal(_readAgain, Message(page));
         Assert.Empty(page.FindAll(".fm-bond-editor"));
         AssertNoUndo(page);
     }
 
-    private static void AssertNoUndo(IRenderedComponent<AdminBonds> page) =>
-        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "Undo");
+    private void AssertNoUndo(IRenderedComponent<AdminBonds> page) => Assert.NotEqual("Undo", _messages.Current?.ActionName);
 
     private BondDetails Add(int id, string name, string issuer, params (int Id, string LastDay, decimal Percent)[] rates)
     {
@@ -937,12 +905,10 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Percent(page).Input(percent);
     }
 
-    private async Task Delete(IRenderedComponent<AdminBonds> page, string answer)
+    private async Task Delete(IRenderedComponent<AdminBonds> page)
     {
-        var dialogs = _context.Render<MudDialogProvider>();
-        var deleting = Spot(page, "delete").ClickAsync(new());
-        await Answer(dialogs, answer);
-        await deleting;
+        await Spot(page, "delete").ClickAsync(new());
+        await page.InvokeAsync(() => _messages.SendDeletesAsync());
     }
 
     // bUnit finishes a navigation in the background, draws nothing for it, and has no entry for it until then.
@@ -971,6 +937,6 @@ public sealed class AdminBondsTests : IAsyncDisposable
     private static IElement Button(IRenderedComponent<AdminBonds> page, string text) => page.FindAll("button").Single(button => button.TextContent.Trim() == text);
     private static Task Enter(IElement field) => field.KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
     private static string Title(IRenderedComponent<AdminBonds> page) => page.Find(".fm-bond h2").TextContent;
-    private static string Message(IRenderedComponent<AdminBonds> page) => page.Find(".fm-bond-message > span").TextContent;
+    private string Message(IRenderedComponent<AdminBonds> page) => _messages.Current?.Text ?? string.Empty;
     private object? LastFocus() => _page.Invocations["focus"][^1].Arguments[0];
 }

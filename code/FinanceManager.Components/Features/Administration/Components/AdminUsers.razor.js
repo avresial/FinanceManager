@@ -1,5 +1,5 @@
 // What the Users page cannot do from .NET: decide what a repeated click means, keep the page behind an open person out of
-// reach, move the focus, let the card glide to its new height, and place the message where it covers nothing in use.
+// reach, move the focus, let the card glide to its new height.
 // data-spot names what can get the focus, data-guard marks buttons after which the page changes under the pointer.
 const beside = matchMedia("(min-width: 1280px)");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -16,7 +16,6 @@ export function attach(root, page) {
 
     let last = null;        // the click that may be repeated
     let isKeyboard = false; // whether the last press came from the keyboard
-    let used = null;        // the spot the message must not cover
     let height = 0;         // of the card, as it was last drawn
     let glide = null;
 
@@ -55,7 +54,7 @@ export function attach(root, page) {
         }
         // An open dialog or account menu closes first.
         if (event.key !== "Escape" || document.querySelector(".mud-dialog, .fm-menu-drawer [aria-expanded=true]")) return;
-        const from = [["[data-message]", "message"], ["[data-spot=password-form]", "password"], [".fm-users-search", "search"]]
+        const from = [["[data-spot=password-form]", "password"], [".fm-users-search", "search"]]
             .find(([area]) => event.target.closest?.(area))?.[1];
         if (from === "search") event.preventDefault();
         isKeyboard = true;
@@ -69,8 +68,7 @@ export function attach(root, page) {
         if (covers) panel.setAttribute("role", "dialog");
         else panel.removeAttribute("role");
     };
-    beside.addEventListener("change", () => { cover(); place(); }, { signal });
-    addEventListener("resize", () => place(), { signal });
+    beside.addEventListener("change", cover, { signal });
 
     const seen = new ResizeObserver(() => height = panel.offsetHeight);
     seen.observe(panel);
@@ -86,32 +84,11 @@ export function attach(root, page) {
         control?.focus({ preventScroll: !scrolls || isHidden });
     };
 
-    // ---- The message starts at the bottom and goes above or below what it would cover: always the part just used, and
-    // the gift codes when there is room.
-    const place = () => {
-        const message = root.querySelector("[data-message]");
-        if (!message) return;
-        message.style.bottom = "";
-        const gap = 8;
-        const own = message.getBoundingClientRect();
-        const box = element => element?.getBoundingClientRect();
-        const inUse = [box(spot(used))].filter(area => area?.height);
-        const gifts = isOpen() ? [...panel.querySelectorAll(".fm-user-gift")].map(box) : [];
-        const tops = [own.top, ...[...inUse, ...gifts].flatMap(area => [area.top - gap - own.height, area.bottom + gap])]
-            .filter(top => top >= gap && top + own.height <= innerHeight - gap);
-        const free = areas => tops.find(top => areas.every(area =>
-            area.bottom <= top || area.top >= top + own.height || area.right <= own.left || area.left >= own.right));
-        const top = free([...inUse, ...gifts]) ?? free(inUse) ?? own.top;
-        if (top !== own.top) message.style.bottom = `${innerHeight - top - own.height}px`;
-    };
-
     return {
         // Another person is open, or nobody.
         placed(userId, previousId, next) {
             const wasInside = panel.contains(document.activeElement);
             cover();
-            // The message can stay, but what it was about is gone.
-            used = next;
             if (userId !== null) {
                 const person = panel.querySelector(".fm-user");
                 panel.querySelector(".fm-users-person").scrollTop = 0;
@@ -131,17 +108,14 @@ export function attach(root, page) {
             } else if (previousId !== null && (wasInside || isKeyboard || !beside.matches || next)) {
                 focus(next ?? `user-${previousId}`, Boolean(next));
             }
-            place();
         },
         // A change was saved, or not; null when it was about somebody whose card is no longer open.
-        settle(isSaved, usedSpot, focusSpot) {
+        settle(isSaved, focusSpot) {
             // After a failure the same button works again at once. Only the button of a closed question is gone, so the second
             // half of a double click would hit what lies below.
             if (last && isSaved) last.at = performance.now();
             else if (last && isSaved === false) last = last.isConfirm ? { ...last, time: 500 } : null;
-            used = usedSpot;
             if (focusSpot) focus(focusSpot, true);
-            place();
         },
         focus: (name, scrolls = true) => focus(name, scrolls),
         // Once more when the form has unfolded.
@@ -150,8 +124,7 @@ export function attach(root, page) {
             const show = () => form?.scrollIntoView({ block: "nearest" });
             form?.querySelector("input").focus({ preventScroll: true });
             show();
-            place();
-            setTimeout(() => { if (form?.contains(document.activeElement)) { show(); place(); } }, parseFloat(token("motion-open")) + 20);
+            setTimeout(() => { if (form?.contains(document.activeElement)) show(); }, parseFloat(token("motion-open")) + 20);
         },
         detach() {
             stop.abort();

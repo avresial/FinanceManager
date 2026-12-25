@@ -26,9 +26,8 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         var from = board.PlaceOf(key);
         if (from < 0 || Math.Clamp(place, 0, board.Order.Count - 1) == from) return null;
 
-        var change = Change("", MoveTo(place), MoveTo(from));
-        var message = board.NumberOf(key) is int number ? $"{key.Model} moved to place {number}." : $"{key.Model} moved.";
-        return change with { Message = message };
+        var target = Math.Clamp(place, 0, board.Order.Count - 1);
+        return Change($"{key.Model} moved to place {target + 1}.", MoveTo(place), MoveTo(from));
 
         AiOperation MoveTo(int target) => new(
             state => state with { Order = AiProvidersBoard.Move(state.Order, key, target) }, _ => _orderRestored)
@@ -91,8 +90,8 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
     }
 
     /// <summary>Stores a new model with its provider; it is not in the order yet.</summary>
-    public AiChange AddModel(AiModelKey key) => new($"{key.Model} added to {board.DisplayNameOf(key)}.",
-        Save(new(state => state.WithModel(key, true), _ => _nothingChanged) { ShowsAtOnce = false }),
+    public AiChange AddModel(AiModelKey key) => Start($"{key.Model} added to {board.DisplayNameOf(key)}.",
+        new(state => state.WithModel(key, true), _ => _nothingChanged) { ShowsAtOnce = false },
         () => Silent(RemoveFromProvider(key)));
 
     /// <summary>Turns on a model that is in the order but switched off.</summary>
@@ -115,14 +114,14 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
     public AiChange SaveSettings(AiProviderEntry provider, AiProviderSettingsInput input)
     {
         var (baseUrl, timeout) = (provider.BaseUrl, provider.RequestTimeoutSeconds);
-        var saved = Save(Set(input.BaseUrl, input.TimeoutSeconds, $"{provider.DisplayName} was not saved. Try again.") with
+        var operation = Set(input.BaseUrl, input.TimeoutSeconds, $"{provider.DisplayName} was not saved. Try again.") with
         {
             ShowsAtOnce = false,
             NewApiKey = input.NewApiKey is string key ? (provider.Name, key) : null,
-        });
+        };
         // The browser never sees a saved key, so a replaced one cannot be put back.
-        return new($"{provider.DisplayName} saved.", saved,
-            input.NewApiKey is null ? () => new(null, Save(Set(baseUrl, timeout, _nothingChanged))) : null);
+        return Start($"{provider.DisplayName} saved.", operation,
+            input.NewApiKey is null ? () => Start(null, Set(baseUrl, timeout, _nothingChanged)) : null);
 
         AiOperation Set(string url, int seconds, string problem) => new(
             state => state.With(provider.Name, dto => dto with { BaseUrl = url, RequestTimeoutSeconds = seconds }), _ => problem);
@@ -133,7 +132,11 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         state.Order.Count == 1 && state.Order[0] == key ? "Not saved. The only model in the order has to stay." : null;
 
     private AiChange Change(string message, AiOperation operation, AiOperation inverse) =>
-        new(message, Save(operation), () => new(null, Save(inverse with { Undoes = operation })));
+        new(message, Save(operation), () => Start(null, inverse with { Undoes = operation }),
+            () => Change(message, operation with { HasFailed = false }, inverse));
+
+    private AiChange Start(string? message, AiOperation operation, Func<AiChange?>? undo = null) =>
+        new(message, Save(operation), undo, () => Start(message, operation with { HasFailed = false }, undo));
 
     // Undoing needs no message: the page shows the old state again.
     private static AiChange? Silent(AiChange? change) => change is null ? null : change with { Message = null };
@@ -162,11 +165,17 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
         if (_mustReload) await ReloadAsync();
         var problem = operation.Refuse?.Invoke(_saved);
         // Nothing is sent while it is unknown what is stored.
-        if (problem is null && (_mustReload || !await TrySendAsync(ApplyTo(_saved, _pending[..count]), operation.NewApiKey)))
+        if (problem is null)
         {
-            // Another move arrived meanwhile. It tries again, and tells whether that worked.
-            if (IsFollowedByMove()) return null;
-            problem = operation.Explain(_saved);
+            var (isSaved, reason) = _mustReload
+                ? (false, null)
+                : await TrySendAsync(ApplyTo(_saved, _pending[..count]), operation.NewApiKey);
+            if (!isSaved)
+            {
+                if (IsFollowedByMove()) return null;
+                problem = operation.Explain(_saved);
+                if (reason is not null) problem = $"{problem} {reason}";
+            }
         }
 
         foreach (var done in _pending[..count]) done.HasFailed = problem is not null;
@@ -179,7 +188,7 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
 
     // Sends what differs from the saved state and notes every step that worked. A model is stored and on before it gets
     // into the order, and out of it before it is switched off or deleted, so the order never asks for a missing one.
-    private async Task<bool> TrySendAsync(AiProvidersState target, (string Provider, string Value)? newApiKey)
+    private async Task<(bool IsSaved, string? Reason)> TrySendAsync(AiProvidersState target, (string Provider, string Value)? newApiKey)
     {
         try
         {
@@ -217,13 +226,14 @@ public sealed class AiProvidersEditor(AdminAiProvidersHttpClient api, AiProvider
                 _saved = _saved.WithoutModel(key);
             }
 
-            return true;
+            return (true, null);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Part of it may have been saved, or all of it when only the answer got lost. A new key cannot be checked.
             await ReloadAsync();
-            return !_mustReload && newApiKey is null && IsSame(_saved, target);
+            return (!_mustReload && newApiKey is null && IsSame(_saved, target),
+                ex is AiProviderRequestRejectedException ? ex.Message : null);
         }
     }
 

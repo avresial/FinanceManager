@@ -94,7 +94,7 @@
                         <button type="button" data-spot="add-rate" @onclick="() => EditRate(null)"><MudIcon Icon="@Icons.Material.Filled.Add" />Add rate</button>
                     }
                 </div>
-                @foreach (var period in _periods)
+                @foreach (var period in VisiblePeriods)
                 {
                     if (_view == BondCardView.Rate && period.Rate.Id == _rateId)
                     {
@@ -133,23 +133,13 @@
             <button type="button" class="fm-bond-delete" data-spot="delete" disabled="@IsLocked" @onclick="DeleteAsync">Delete bond</button>
         }
     </div>
-    <div class="fm-bond-message @(_message is null ? null : "fm-bond-message--shown")" role="status">
-        @if (_message is not null)
-        {
-            <span class="@(_message.IsProblem ? "fm-bond-error" : null)">@_message.Text</span>
-            @if (_message.Action is not null)
-            {
-                <button type="button" @onclick="_message.Action">@_message.ActionName</button>
-            }
-            @if (_message.EditAgain is not null)
-            {
-                <button type="button" @onclick="_message.EditAgain">Edit again</button>
-            }
-        }
-    </div>
     @if (_view is BondCardView.Add or BondCardView.Details)
     {
         <footer>
+            @if (_view == BondCardView.Add && IsUncertain && !IsBusy)
+            {
+                <button type="button" @onclick="EditAgain">Edit again</button>
+            }
             <button type="button" disabled="@IsLocked" @onclick="CancelAsync">Cancel</button>
             <button type="button" class="fm-bond-save" disabled="@IsLocked" @onclick="() => SaveAsync()">@(_view == BondCardView.Add ? "Create bond" : "Save")</button>
         </footer>
