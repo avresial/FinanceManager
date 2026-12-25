@@ -117,6 +117,34 @@ public class AdminAiProvidersTests : BunitContext
         AssertOrder(page, "local-one", "vendor/alpha", "hub-one");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FormProblem_LeavesWithItsForm(bool isNewModel)
+    {
+        var page = Open();
+        if (isNewModel)
+        {
+            await Toggle(page, "Ollama");
+            await page.Find("[data-focus='new:Ollama']").ClickAsync(Pointer());
+            await page.Find("#fm-new-model-Ollama").InputAsync("tiny:1b");
+        }
+        else
+        {
+            await page.Find("[data-focus='add']").ClickAsync(Pointer());
+            await Choose(page, "vendor/beta");
+        }
+
+        var form = isNewModel ? "#provider-Ollama .fm-model-form" : ".fm-add-form";
+        _api.Fails = _ => true;
+        await page.Find(form).SubmitAsync();
+        Assert.Equal("Try again", _messages.Current?.ActionName);
+
+        await page.FindAll($"{form} button").Single(button => button.TextContent.Trim() == "Cancel").ClickAsync(Pointer());
+
+        Assert.Null(_messages.Current);
+    }
+
     [Fact]
     public async Task Provider_AddsAModelToTheOrderAndRemovesItFromBoth()
     {

@@ -32,6 +32,9 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     private AiModelKey? _addedToProvider;
 
     private StatusMessage? _feedback;
+    // Each belongs to its form: once that is closed or sent again, it is no news any more.
+    private StatusMessage? _addFormProblem;
+    private StatusMessage? _newModelProblem;
 
     // Applied after the next render, when the page shows the change.
     private bool _slideAfterRender;
@@ -187,6 +190,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
     {
         await RememberAsync();
         _addForm = null;
+        Forget(ref _addFormProblem);
         ShowAfterRender("add");
     }
 
@@ -200,6 +204,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
             return;
         }
 
+        Forget(ref _addFormProblem);
         form.IsSaving = true;
         var change = _editor!.AddToOrder(key, showsAtOnce: false);
         var problem = await change.Saved;
@@ -207,7 +212,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         form.IsSaving = false;
         if (problem is not null)
         {
-            Messages.ShowError(problem, () => OnPageAsync(() => _addForm == form ? SubmitAddFormAsync() : Task.CompletedTask));
+            _addFormProblem = Messages.ShowError(problem, () => OnPageAsync(() => _addForm == form ? SubmitAddFormAsync() : Task.CompletedTask));
             ShowAfterRender("add-submit", scrollsIntoView: true);
             return;
         }
@@ -224,6 +229,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         if (_editor!.Board.FindProvider(providerName) is not AiProviderEntry provider) return;
         await RememberAsync();
         _newModelForm = new(provider);
+        Forget(ref _newModelProblem);
         _openProviders.Add(provider.Name);
         ClearHighlight();
         ShowAfterRender($"new-name:{provider.Name}", scrollsIntoView: true);
@@ -234,6 +240,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         if (_newModelForm is not AiNewModelForm form) return;
         await RememberAsync();
         _newModelForm = null;
+        Forget(ref _newModelProblem);
         ShowAfterRender($"new:{form.Provider.Name}");
     }
 
@@ -247,6 +254,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
             return;
         }
 
+        Forget(ref _newModelProblem);
         form.IsSaving = true;
         var change = _editor.AddModel(key);
         var problem = await change.Saved;
@@ -254,7 +262,7 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         form.IsSaving = false;
         if (problem is not null)
         {
-            Messages.ShowError(problem, () => OnPageAsync(() => _newModelForm == form ? SubmitNewModelAsync() : Task.CompletedTask));
+            _newModelProblem = Messages.ShowError(problem, () => OnPageAsync(() => _newModelForm == form ? SubmitNewModelAsync() : Task.CompletedTask));
             ShowAfterRender(nameField, scrollsIntoView: true);
             return;
         }
@@ -269,6 +277,13 @@ public partial class AdminAiProviders : ComponentBase, IAsyncDisposable
         }
 
         await SaveAndTellAsync(change, addedToProvider: key);
+    }
+
+    private void Forget(ref StatusMessage? problem)
+    {
+        if (problem is not StatusMessage told) return;
+        problem = null;
+        Messages.Close(told);
     }
 
     private async Task OpenApiKeyAsync(string providerName)

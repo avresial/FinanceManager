@@ -42,6 +42,7 @@ public partial class AssetInspector : IDisposable
     private ElementReference _heading;
     private ElementReference _symbolInput;
     private IReadOnlyList<string> _currencies = [];
+    private bool _hasCurrencyError;
     private readonly Dictionary<long, IncompleteAssetItem> _listingIssues = [];
     private List<InstrumentDiscoveryResultDto>? _foundListings;
     private List<InstrumentDiscoveryResultDto>? _resumeFoundListings;
@@ -87,10 +88,11 @@ public partial class AssetInspector : IDisposable
         try
         {
             _currencies = (await CurrencyClient.GetAll()).Select(x => x.ShortName).ToArray();
+            _hasCurrencyError = false;
         }
         catch (Exception)
         {
-            ShowError("Couldn’t load the configured currencies.", LoadCurrenciesAsync);
+            _hasCurrencyError = true;
         }
     }
 
@@ -579,7 +581,8 @@ public partial class AssetInspector : IDisposable
         finally
         {
             _busy = false;
-            if (!_isDisposed) await BusyChanged.InvokeAsync(false);
+            // Also when the page has closed this card because the asset is gone: it stays locked otherwise.
+            await BusyChanged.InvokeAsync(false);
         }
     }
 

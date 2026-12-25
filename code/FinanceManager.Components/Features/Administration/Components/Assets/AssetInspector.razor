@@ -5,6 +5,10 @@
     <h2 tabindex="-1" @ref="_heading" title="@Asset.Name">@(_details is null ? Asset.Name : "Edit details")</h2>
 
     <fieldset disabled="@_busy">
+        @if (_hasCurrencyError && (_details is not null || _listing is not null || _symbol is not null))
+        {
+            <p role="alert">Couldn’t load the configured currencies. <button type="button" class="asset-link" @onclick="LoadCurrenciesAsync">Try again</button></p>
+        }
         @if (_details is not null)
         {
             <form @onsubmit="SaveDetailsAsync" novalidate>

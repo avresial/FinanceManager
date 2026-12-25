@@ -42,6 +42,9 @@ public partial class BondCard : ComponentBase, IDisposable
     private int? _rateId;
     private int _lastKey;
     private readonly Dictionary<string, string> _errors = [];
+    private bool _hasCurrencyError;
+    // The change that nobody knows the end of while the card is uncertain.
+    private BondChange? _unconfirmed;
     private StatusMessage? _feedback;
     private bool _isDisposed;
     private bool _isGone;
@@ -112,7 +115,6 @@ public partial class BondCard : ComponentBase, IDisposable
 
     private async Task LoadCurrenciesAsync()
     {
-        ClearFeedback();
         try
         {
             _currencies = await Currencies.GetAll();
@@ -122,7 +124,7 @@ public partial class BondCard : ComponentBase, IDisposable
             Logger.LogError(ex, "Failed to load the currencies");
         }
 
-        if (_currencies.Count == 0) Tell("Couldn’t load currencies, so no bond can be added yet.", true, LoadCurrenciesAsync);
+        _hasCurrencyError = _currencies.Count == 0;
     }
 
     private void Keep(BondDetails bond)
@@ -250,7 +252,7 @@ public partial class BondCard : ComponentBase, IDisposable
         if (_view != BondCardView.Details)
         {
             var rates = _draft.Rates.Where(rate => isAddingRate || !IsIgnored(rate)).ToList();
-            var others = _bond?.CalculationMethods.Where(rate => rate.Id != _rateId).Select(rate => rate.GetLastDay()).ToList() ?? [];
+            var others = StoredRates.Where(rate => rate.Id != _rateId).Select(rate => rate.GetLastDay()).ToList();
             foreach (var rate in rates) ValidateRate(rate, [.. others, .. rates.Where(other => other != rate).Select(other => AdminBondRates.ParseDay(other.LastDay))]);
         }
 
@@ -323,7 +325,7 @@ public partial class BondCard : ComponentBase, IDisposable
     {
         if (IsLocked || _bond is null) return;
         _rateId = rate?.Id;
-        var next = AdminBondRates.GetNextLastDay(_periods.Max(period => period.LastDay) ?? _bond.StartEmissionDate.AddDays(-1));
+        var next = AdminBondRates.GetNextLastDay(VisiblePeriods.Max(period => period.LastDay) ?? _bond.StartEmissionDate.AddDays(-1));
         var draft = rate is null ? NewRate(next) : ToDraft(rate);
         StartInput(BondCardView.Rate, new() { Rates = [draft] }, draft.PercentSpot);
     }
@@ -513,11 +515,11 @@ public partial class BondCard : ComponentBase, IDisposable
 
         // A legacy rate may be impossible to re-create through the API. Hold its delete until Undo ends.
         ShowRead("title");
-        var (client, versions) = (Bonds, Versions);
+        var (client, versions, shown) = (Bonds, Versions, bond);
         Messages.Delete(("admin-bond-rate", id), "Rate", async () =>
         {
             using CancellationTokenSource patience = new(_patience);
-            var version = versions.Current(bond.Version);
+            var version = versions.Current(shown.Version);
             var result = await client.RemoveCalculationMethod(bond.Id, version, id, patience.Token);
             if (result.Outcome == BondSaveOutcome.Saved)
             {
@@ -525,21 +527,43 @@ public partial class BondCard : ComponentBase, IDisposable
                 return null;
             }
 
-            if (result.Reason is string reason) return reason;
-            var stored = await client.GetById(bond.Id, patience.Token);
-            return stored?.CalculationMethods.Any(x => x.Id == id) == true ? "The server did not confirm the deletion." : null;
+            BondDetails? stored;
+            try
+            {
+                stored = await client.GetById(bond.Id, patience.Token);
+            }
+            catch (Exception ex) when (result.Reason is not null && IsLostAnswer(ex))
+            {
+                Logger.LogWarning(ex, "Could not read bond {BondId} again", bond.Id);
+                return result.Reason;
+            }
+
+            if (stored?.CalculationMethods.Any(x => x.Id == id) != true) return null;
+            await ShowStoredAsync(stored);
+            if (result.Reason is null) return "The server did not confirm the deletion.";
+            // The message says that somebody changed the bond, so trying again is based on how it is now.
+            shown = stored;
+            return result.Reason;
         }, () => RefreshAfterRateDeleteAsync(bond.Id));
         return Task.CompletedTask;
     }
 
-    private IEnumerable<BondRatePeriod> VisiblePeriods =>
-        _periods.Where(period => !Messages.IsDeleted(("admin-bond-rate", period.Rate.Id)));
+    // Without the rates whose delete is still held: it is sent before any other change.
+    private IEnumerable<BondCalculationMethod> StoredRates => _bond?.CalculationMethods.Where(rate => !IsDeleted(rate)) ?? [];
+    private IEnumerable<BondRatePeriod> VisiblePeriods => _periods.Where(period => !IsDeleted(period.Rate));
 
-    private Task RefreshAfterRateDeleteAsync(int id) => _isDisposed ? Task.CompletedTask : InvokeAsync(async () =>
+    private bool IsDeleted(BondCalculationMethod rate) => Messages.IsDeleted(("admin-bond-rate", rate.Id));
+
+    private Task RefreshAfterRateDeleteAsync(int id) => InvokeAsync(async () =>
     {
         var stored = await FindAsync(id, CancellationToken.None);
-        if (_isDisposed || stored is null) return;
-        KeepWithInput(stored);
+        if (stored is not null) await ShowStoredAsync(stored);
+    });
+
+    // The list needs it too, also when this card is closed by now.
+    private Task ShowStoredAsync(BondDetails stored) => InvokeAsync(async () =>
+    {
+        if (!_isDisposed) KeepWithInput(stored);
         await OnSaved.InvokeAsync(stored);
         if (!_isDisposed) StateHasChanged();
     });
@@ -560,7 +584,7 @@ public partial class BondCard : ComponentBase, IDisposable
 
     // Old data can hold rates that the API no longer takes: with a date that cannot be read, or with the last day of another.
     private bool CanReturn([NotNullWhen(true)] BondCalculationMethod? rate) =>
-        rate is { DateOperator: DateOperator.UntilDate } && rate.GetLastDay() is DateOnly lastDay && _bond!.CalculationMethods.All(x => x.Id == rate.Id || x.GetLastDay() != lastDay);
+        rate is { DateOperator: DateOperator.UntilDate } && rate.GetLastDay() is DateOnly lastDay && StoredRates.All(x => x.Id == rate.Id || x.GetLastDay() != lastDay);
 
     // Old data can hold dates written in a way that the API no longer takes.
     private static BondCalculationMethod ToReturn(BondCalculationMethod rate) => rate with { DateValue = AdminBondRates.ToInput(rate.GetLastDay()!.Value) };
@@ -655,6 +679,7 @@ public partial class BondCard : ComponentBase, IDisposable
             Logger.LogError(ex, "Could not find out whether a change to a bond was made");
             IsBusy = false;
             IsUncertain = true;
+            _unconfirmed = change;
             Tell("The server did not confirm this change, so it may or may not have been made.", true, () => CheckAsync(change));
             return;
         }
@@ -711,11 +736,15 @@ public partial class BondCard : ComponentBase, IDisposable
     {
         IsBusy = false;
         IsUncertain = true;
+        _unconfirmed = change;
         Tell(similar is not null
             ? $"Not confirmed. The list now has “{similar.Name}” from {similar.Issuer}, {MoneyFormatter.FormatPrecise(similar.UnitValue, similar.Currency.ShortName)}. Check whether it is yours before you add it again."
             : "Not confirmed. The list has no new bond with this name, but it may still appear. Check the list before you add it again.",
             true, action: () => CheckAsync(change));
     }
+
+    // On the card too, because the message can be closed while everything here is still locked.
+    private Task CheckAgainAsync() => _unconfirmed is BondChange change && !IsBusy ? CheckAsync(change) : Task.CompletedTask;
 
     private void EditAgain()
     {

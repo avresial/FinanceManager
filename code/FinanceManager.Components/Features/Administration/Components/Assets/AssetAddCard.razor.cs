@@ -43,6 +43,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
     private bool _isDisposed;
     private List<string> _currencies = [];
     private AssetAddListing? _removed;
+    private bool _hasCurrencyError;
     private IReadOnlyList<AssetAddIssue> _issues = [];
     private AssetAddSaveState _saveState;
     private AssetDto? _submitted;
@@ -57,12 +58,13 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         try
         {
             _currencies = (await CurrencyClient.GetAll(_lifetime.Token)).Select(x => x.ShortName).ToList();
+            _hasCurrencyError = false;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex)
         {
             // Pence units and the draft's own currencies still appear, so the card stays usable.
-            ShowError("Couldn’t load the currency list. Only pence units and the draft’s own currencies are offered.", LoadCurrenciesAsync);
+            _hasCurrencyError = true;
             Logger.LogWarning(ex, "Could not load currencies for the add-asset card.");
         }
     }
@@ -299,8 +301,9 @@ public partial class AssetAddCard : ComponentBase, IDisposable
             if (!await Messages.SendDeletesAsync()) return;
             _catalogIdsAtSubmit = (await Client.GetAssets(_lifetime.Token)).Select(x => x.Id).ToHashSet();
             await BusyChanged.InvokeAsync(true);
+            // Also when the page has replaced this card with the new asset: it stays locked otherwise.
             try { await Submit(); }
-            finally { if (!_isDisposed) await BusyChanged.InvokeAsync(false); }
+            finally { await BusyChanged.InvokeAsync(false); }
         }, Create);
     }
 
@@ -334,7 +337,7 @@ public partial class AssetAddCard : ComponentBase, IDisposable
         ClearFeedback();
         await BusyChanged.InvokeAsync(true);
         try { await Confirm(); }
-        finally { if (!_isDisposed) await BusyChanged.InvokeAsync(false); }
+        finally { await BusyChanged.InvokeAsync(false); }
     }
 
     private async Task Confirm()

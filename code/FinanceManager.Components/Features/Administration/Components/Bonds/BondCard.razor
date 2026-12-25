@@ -49,6 +49,10 @@
                                 <span class="fm-bond-error">@problem</span>
                             }
                         </label>
+                        @if (_hasCurrencyError)
+                        {
+                            <p class="fm-bond-error" role="alert">Couldn’t load currencies, so no bond can be added yet. <button type="button" @onclick="LoadCurrenciesAsync">Try again</button></p>
+                        }
                     }
                 </div>
             </fieldset>
@@ -133,15 +137,22 @@
             <button type="button" class="fm-bond-delete" data-spot="delete" disabled="@IsLocked" @onclick="DeleteAsync">Delete bond</button>
         }
     </div>
-    @if (_view is BondCardView.Add or BondCardView.Details)
+    @if (IsUncertain || _view is BondCardView.Add or BondCardView.Details)
     {
         <footer>
+            @if (IsUncertain)
+            {
+                <button type="button" disabled="@IsBusy" @onclick="CheckAgainAsync">Check again</button>
+            }
             @if (_view == BondCardView.Add && IsUncertain && !IsBusy)
             {
                 <button type="button" @onclick="EditAgain">Edit again</button>
             }
-            <button type="button" disabled="@IsLocked" @onclick="CancelAsync">Cancel</button>
-            <button type="button" class="fm-bond-save" disabled="@IsLocked" @onclick="() => SaveAsync()">@(_view == BondCardView.Add ? "Create bond" : "Save")</button>
+            @if (_view is BondCardView.Add or BondCardView.Details)
+            {
+                <button type="button" disabled="@IsLocked" @onclick="CancelAsync">Cancel</button>
+                <button type="button" class="fm-bond-save" disabled="@IsLocked" @onclick="() => SaveAsync()">@(_view == BondCardView.Add ? "Create bond" : "Save")</button>
+            }
         </footer>
     }
 </div>
@@ -158,7 +169,7 @@
             @PastValues
         }
         <div class="fm-bond-actions">
-            @if (_rateId is not null && _bond!.CalculationMethods.Count > 1)
+            @if (_rateId is not null && StoredRates.Count() > 1)
             {
                 <button type="button" class="fm-bond-remove" @onclick="RemoveRateAsync">Remove</button>
             }

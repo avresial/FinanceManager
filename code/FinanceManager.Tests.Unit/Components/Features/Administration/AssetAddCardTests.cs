@@ -235,6 +235,26 @@ public sealed class AssetAddCardTests
     }
 
     [Fact]
+    public async Task FailedCurrencyListIsToldAtTheFieldsUntilItLoads()
+    {
+        var fails = true;
+        using var handler = new Handler((request, _) => Task.FromResult(!request.RequestUri!.AbsolutePath.EndsWith("/GetAll") ? Json(Array.Empty<object>())
+            : fails ? new(HttpStatusCode.InternalServerError) : Json(new[] { new { Id = 2, ShortName = "EUR", Symbol = "€" } })));
+        await using var context = Setup(handler);
+        var card = context.Render<AssetAddCard>(p => p.Add(x => x.Catalog, Array.Empty<AssetDto>()));
+        await Button(card, "Enter manually").ClickAsync(new());
+
+        Assert.Contains("Couldn’t load the currency list.", card.Find("[role=alert]").TextContent);
+        Assert.Null(context.Services.GetRequiredService<StatusMessages>().Current);
+
+        fails = false;
+        await Button(card, "Try again").ClickAsync(new());
+
+        Assert.Empty(card.FindAll("[role=alert]"));
+        Assert.NotEmpty(card.FindAll("option[value=EUR]"));
+    }
+
+    [Fact]
     public async Task TickingARemovedListingAgainDropsTheUndoLine()
     {
         using var handler = new Handler((_, _) => Task.FromResult(Json(Array.Empty<object>())));

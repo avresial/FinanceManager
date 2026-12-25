@@ -433,6 +433,100 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.Equal(0.038m, StoredRate(22).Rate);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeldRateDelete_ChangedElsewhere_ShowsTheBond_AndCanBeTriedAgain(bool isCardClosed)
+    {
+        Stored(2).CalculationMethods.Add(new() { Id = 24, DateValue = "soon", Rate = 0.01m });
+        var page = Render("?bond=2");
+        await Spot(page, "rate-24").ClickAsync(new());
+        await Button(page, "Remove").ClickAsync(new());
+        Stored(2).Name = "Larch 39";
+        if (isCardClosed) await Row(page, 1).ClickAsync(new());
+
+        await page.InvokeAsync(() => _messages.SendDeletesAsync());
+
+        Assert.Contains("This bond was changed in the meantime.", Message(page));
+        Assert.Contains("Larch 39", Names(page));
+        Assert.Contains(Stored(2).CalculationMethods, rate => rate.Id == 24);
+
+        await page.InvokeAsync(_messages.PressAsync);
+        Assert.DoesNotContain(Stored(2).CalculationMethods, rate => rate.Id == 24);
+        Assert.Equal("Larch 39", Stored(2).Name);
+    }
+
+    [Fact]
+    public async Task HeldBondDelete_ChangedElsewhere_ShowsTheBond_AndCanBeTriedAgain()
+    {
+        var page = Render("?bond=2");
+        await Spot(page, "delete").ClickAsync(new());
+        Stored(2).Name = "Larch 39";
+
+        await page.InvokeAsync(() => _messages.SendDeletesAsync());
+
+        Assert.Contains("This bond was changed in the meantime.", Message(page));
+        Assert.Contains("Larch 39", Names(page));
+
+        // Changed once more since the user was told, so it is refused once more.
+        Stored(2).Name = "Larch 40";
+        await page.InvokeAsync(_messages.PressAsync);
+        Assert.Contains("Larch 40", Names(page));
+        await page.InvokeAsync(_messages.PressAsync);
+        Assert.DoesNotContain(_api.Bonds, bond => bond.Id == 2);
+    }
+
+    [Fact]
+    public async Task HeldRateDelete_FreesItsDate()
+    {
+        Stored(2).CalculationMethods.Add(new() { Id = 24, DateValue = "2027-02-28", Rate = 0.01m });
+        var page = Render("?bond=2");
+        await Spot(page, "rate-24").ClickAsync(new());
+        await Button(page, "Remove").ClickAsync(new());
+
+        await EditRate(page, 22, "4");
+        await Enter(Percent(page));
+
+        Assert.Equal("Saved.", Message(page));
+        Assert.Equal((0.04m, 3), (StoredRate(22).Rate, Stored(2).CalculationMethods.Count));
+    }
+
+    [Theory]
+    [InlineData("rate-22")]
+    [InlineData("details")]
+    public async Task NothingKnown_CanBeCheckedOnTheCard_WhenTheMessageIsClosed(string spot)
+    {
+        var page = Render("?bond=2");
+        await Spot(page, spot).ClickAsync(new());
+        if (spot == "details") Spot(page, "value").Input("130");
+        else Percent(page).Input("4");
+        (_api.LosesAnswers, _api.FailsReads) = (true, true);
+        await Button(page, "Save").ClickAsync(new());
+        await page.InvokeAsync(() => _messages.Close(_messages.Current!));
+
+        _api.FailsReads = false;
+        await Button(page, "Check again").ClickAsync(new());
+
+        AssertReadAgain(page);
+        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "Check again");
+    }
+
+    [Fact]
+    public async Task Add_CurrenciesNotLoaded_SaysSoAtTheField_AndTriesAgain()
+    {
+        var page = Render();
+        _api.FailsReads = true;
+        await Spot(page, "add").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Contains("Couldn’t load currencies", page.Find(".fm-bond [role=alert]").TextContent));
+        Assert.Null(_messages.Current);
+
+        _api.FailsReads = false;
+        await Button(page, "Try again").ClickAsync(new());
+
+        Assert.Equal(2, page.FindAll("[data-spot=currency] option").Count);
+        Assert.Empty(page.FindAll(".fm-bond [role=alert]"));
+    }
+
     [Fact]
     public async Task OldRate_WithADateWrittenDifferently_ReturnsInTheFormOfTheApi()
     {

@@ -313,6 +313,26 @@ public sealed class AssetInspectorTests
     }
 
     [Fact]
+    public async Task FailedCurrencyListIsToldInTheEditorUntilItLoads()
+    {
+        var fails = true;
+        using var handler = new Handler((request, _) => Task.FromResult(fails && request.RequestUri!.AbsolutePath.EndsWith("/GetAll")
+            ? new(HttpStatusCode.InternalServerError) : Read(request.RequestUri!.AbsolutePath, Asset())));
+        await using var context = Setup(handler);
+        var card = context.Render<AssetInspector>(p => p.Add(x => x.Asset, Asset()));
+        Assert.Empty(card.FindAll("[role=alert]"));
+
+        await Button(card, "Edit details").ClickAsync(new());
+        card.Find("label input[required]").Input("Revised Inkfen");
+        Assert.Contains("Couldn’t load the configured currencies.", card.Find("[role=alert]").TextContent);
+
+        fails = false;
+        await Button(card, "Try again").ClickAsync(new());
+        Assert.Empty(card.FindAll("[role=alert]"));
+        Assert.Equal("Revised Inkfen", card.Find("label input[required]").GetAttribute("value"));
+    }
+
+    [Fact]
     public async Task RefusedSourceSaveDoesNotMakeAnUntouchedDraftDirty()
     {
         List<bool> dirty = [];

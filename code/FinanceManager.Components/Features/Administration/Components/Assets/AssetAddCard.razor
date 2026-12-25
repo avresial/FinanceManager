@@ -47,6 +47,10 @@
 
         @if (_step == AssetAddStep.Review)
         {
+            @if (_hasCurrencyError)
+            {
+                <p class="asset-add-warn" role="alert">Couldn’t load the currency list. Only pence units and the draft’s own currencies are offered. <button type="button" class="asset-link" @onclick="LoadCurrenciesAsync">Try again</button></p>
+            }
 
             <form @onsubmit="Create" novalidate>
             @* What was sent stays as it was until it is confirmed or taken back for review. *@

@@ -239,12 +239,13 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     private Task RemoveDeletedAsync(BondDetails bond)
     {
         _focusAfterClosing = FindNeighbour(bond);
-        var client = Bonds;
-        Messages.Delete(("admin-bond", bond.Id), bond.Name, () => SendDeleteAsync(client, bond));
+        var (client, shown) = (Bonds, bond);
+        Messages.Delete(("admin-bond", bond.Id), bond.Name, () => SendDeleteAsync(client, shown, stored => shown = stored));
         return CloseAsync();
     }
 
-    private async Task<string?> SendDeleteAsync(BondDetailsHttpClient client, BondDetails bond)
+    // Trying again after a refusal is based on the bond as it was read then: the message has said that somebody changed it.
+    private async Task<string?> SendDeleteAsync(BondDetailsHttpClient client, BondDetails bond, Action<BondDetails> onRefused)
     {
         using CancellationTokenSource patience = new(TimeSpan.FromSeconds(30));
         var result = await client.Delete(bond.Id, _versions.Current(bond.Version), patience.Token);
@@ -254,6 +255,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
         {
             var stored = await client.GetById(bond.Id, patience.Token);
             if (stored is null) return null;
+            if (result.Reason is not null) onRefused(stored);
             if (!_isDisposed) await InvokeAsync(() => Replace(stored));
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)

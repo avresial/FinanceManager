@@ -32,6 +32,9 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     private bool _catalogFails;
     private bool _queueFails;
     private bool _assetFails;
+    // The asset with id 1 or 3 when it is not one of the invented ones above.
+    private AssetDto? _stored;
+    private bool _isDeleted;
     private TaskCompletionSource<HttpResponseMessage>? _pendingAsset;
 
     [Fact]
@@ -162,6 +165,40 @@ public sealed class AdminAssetsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AnotherAssetOpensAfterOneWasCreated()
+    {
+        var page = Render();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".asset-row").Count));
+        await Button(page, "＋ Add asset").ClickAsync(new());
+        await Button(page, "Enter manually").ClickAsync(new());
+        await Button(page, "Create asset").ClickAsync(new());
+        foreach (var value in new[] { "Reed Lantern", "REED", "XQVA", "Quill Exchange" })
+            page.Find("input[aria-invalid=true]").Input(value);
+        page.Find(".asset-add-listing-fields select").Change("GBX");
+        await Button(page, "Create asset").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Equal("Reed Lantern", page.Find(".asset-inspector h2").TextContent));
+
+        Assert.False(page.Find(".asset-close").HasAttribute("disabled"));
+        await page.FindAll(".asset-row").First(row => row.TextContent.Contains("Lunafold")).ClickAsync(new());
+
+        page.WaitForAssertion(() => Assert.Equal("Lunafold Orchard", page.Find(".asset-inspector h2").TextContent));
+    }
+
+    [Fact]
+    public async Task AnotherAssetOpensAfterOneWasDeletedWithTheQuestion()
+    {
+        SetAnswer(true);
+        _stored = new() { Id = 1, Name = "Inkfen Water", Listings = [new() { Id = 11, AssetId = 1, Ticker = "INK", ExchangeMic = "XINK", TradingCurrency = "EUR" }] };
+        var page = Open("Inkfen Water");
+        await Button(page, "Delete asset").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".asset-panel")));
+
+        await page.FindAll(".asset-row").First(row => row.TextContent.Contains("Lunafold")).ClickAsync(new());
+
+        page.WaitForAssertion(() => Assert.Equal("Lunafold Orchard", page.Find(".asset-inspector h2").TextContent));
+    }
+
+    [Fact]
     public async Task LeavingBeforeAnAssetLoadFailsDoesNotOfferARetry()
     {
         _pendingAsset = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -198,12 +235,34 @@ public sealed class AdminAssetsTests : IAsyncDisposable
         _context.Services.AddMudServices();
         _context.Services.AddSingleton(_dialogs.Object);
         var http = new HttpClient(new Handler(request => _pendingAsset is not null && request.RequestUri!.AbsolutePath == "/api/admin/assets/1"
-            ? _pendingAsset.Task : Task.FromResult(Answer(request))))
+            ? _pendingAsset.Task : AnswerAsync(request)))
         { BaseAddress = new("http://localhost/") };
         _context.Services.AddSingleton(new AssetHttpClient(http, NullLogger<AssetHttpClient>.Instance));
         _context.Services.AddSingleton(new CurrencyHttpClient(http));
         _context.AddStatusMessages();
         return _context.Render<AdminAssets>();
+    }
+
+    private async Task<HttpResponseMessage> AnswerAsync(HttpRequestMessage request)
+    {
+        var path = request.RequestUri!.AbsolutePath;
+        // Like a real answer, so the page is drawn, and the card gone, before the card has finished.
+        if (request.Method != HttpMethod.Get) await Task.Delay(1);
+        if (request.Method == HttpMethod.Delete)
+        {
+            _isDeleted = true;
+            return new(HttpStatusCode.NoContent);
+        }
+
+        if (path.EndsWith("/create"))
+        {
+            _stored = (await request.Content!.ReadFromJsonAsync<AssetDto>())!;
+            _stored.Id = 3;
+            return Json(_stored);
+        }
+
+        if (_stored is null || path != $"/api/admin/assets/{_stored.Id}") return Answer(request);
+        return _isDeleted ? new(HttpStatusCode.NotFound) : Json(_stored);
     }
 
     private HttpResponseMessage Answer(HttpRequestMessage request) => request.RequestUri!.AbsolutePath switch
