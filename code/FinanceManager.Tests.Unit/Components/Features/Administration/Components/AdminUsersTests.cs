@@ -466,11 +466,19 @@ public sealed class AdminUsersTests : IAsyncDisposable
 
     // ---- The password
 
+    [Fact]
+    public async Task Password_OfTwelveLettersOnly_IsSaved()
+    {
+        var page = Render("?user=2");
+        await TypePassword(page, "twelveletter");
+
+        Assert.Contains("At least 12 characters.", page.Find("#fm-user-password-rule").TextContent);
+        Assert.Contains("New password saved", Message(page));
+    }
+
     [Theory]
     [InlineData("", "Type a password first.")]
-    [InlineData("short1A", "This password is too simple.")]
-    [InlineData("nocapital1", "This password is too simple.")]
-    [InlineData("NODIGITyes", "This password is too simple.")]
+    [InlineData("elevenchars", "Use 12 to 128 characters")]
     public async Task Password_BreakingTheRule_IsNotSent(string password, string error)
     {
         var page = Render("?user=2");
@@ -486,7 +494,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
     public async Task Password_Saved_ClosesAndForgetsWhatWasTyped()
     {
         var page = Render("?user=2");
-        await TypePassword(page, "Invented123");
+        await TypePassword(page, "Invented1234");
 
         Assert.Contains("New password saved for nora.lind@example.test.", Message(page));
         Assert.Equal("false", Action(page, "password-2").GetAttribute("aria-expanded"));
@@ -498,9 +506,9 @@ public sealed class AdminUsersTests : IAsyncDisposable
     {
         _api.Fail("UpdatePassword");
         var page = Render("?user=2");
-        await TypePassword(page, "Invented123");
+        await TypePassword(page, "Invented1234");
         Assert.Contains(_notSaved, Message(page));
-        Assert.Equal("Invented123", page.Find(".fm-user-password input").GetAttribute("value"));
+        Assert.Equal("Invented1234", page.Find(".fm-user-password input").GetAttribute("value"));
 
         _api.Repair("UpdatePassword");
         await page.Find(".fm-user-password").SubmitAsync();
@@ -512,7 +520,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
     {
         _api.Fail("UpdatePassword");
         var page = Render("?user=2");
-        await TypePassword(page, "Invented123");
+        await TypePassword(page, "Invented1234");
         var first = _messages.Current;
 
         await page.Find(".fm-user-password").SubmitAsync();
@@ -766,7 +774,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
     {
         return action switch
         {
-            "password" => TypePassword(page, "Invented123"),
+            "password" => TypePassword(page, "Invented1234"),
             "role" => Action(page, "role-2").ClickAsync(new()),
             "gift" => page.Find(".fm-user-button").ClickAsync(new()),
             _ => ConfirmRemoval(),

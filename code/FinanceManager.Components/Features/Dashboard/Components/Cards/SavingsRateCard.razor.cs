@@ -1,9 +1,7 @@
-using ApexCharts;
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
-using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Currencies.Entities;
@@ -12,7 +10,6 @@ using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.Shared;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
-using MudBlazor;
 using System.Globalization;
 
 namespace FinanceManager.Components.Features.Dashboard.Components.Cards;
@@ -20,12 +17,6 @@ namespace FinanceManager.Components.Features.Dashboard.Components.Cards;
 public partial class SavingsRateCard : IDisposable
 {
     private const int _horizonMonths = 12;
-    private static readonly string _highlightColor = CardChartColors.Accent;
-    private const string _mutedBarColor = CardChartColors.Neutral;
-    private const string _mutedLabelColor = "var(--mud-palette-text-secondary)";
-
-    private static readonly string[] _singleLetterMonths =
-        ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
 
     internal DateTime AsOfDate { get; set; } = DateTime.UtcNow;
 
@@ -36,28 +27,13 @@ public partial class SavingsRateCard : IDisposable
     private (int UserId, int CurrencyId, int Year, int Month)? _scope;
     private bool _hasDisplayedModel;
 
-    public List<SavingsRate> MonthlySavingsRates { get; set; } = [];
+    private SavingsRate _currentMonth = new();
+    private string _currentMonthName = string.Empty;
 
-    private SavingsRate? CurrentMonthRate => MonthlySavingsRates.LastOrDefault();
-
-    internal SavingsRate? SelectedMonthRate =>
-        _selectedRateIndex >= 0 && _selectedRateIndex < MonthlySavingsRates.Count
-            ? MonthlySavingsRates[_selectedRateIndex]
-            : null;
-
-    internal decimal? CurrentMonthPercentage => _currentMonthPercentage;
-    internal decimal? YtdAveragePercentage => _ytdAveragePercentage;
-    internal bool IsLoading => _isLoading;
-    internal IReadOnlyList<MonthBar> Series => _series;
-
-    private decimal? _currentMonthPercentage;
-    private decimal? _ytdAveragePercentage;
-    private int _selectedRateIndex;
-    private DateOnly? _selectedMonth;
-    private ApexChart<MonthBar>? _chart;
-    private int _chartVersion;
-    private List<MonthBar> _series = [];
-    private ApexChartOptions<MonthBar>? _chartOptions;
+    // The months since the first salary within the horizon. Null when there is no earlier month to add to the current one.
+    private SavingsRate? _period;
+    private string _periodName = string.Empty;
+    private bool _hasSalary;
 
     [Parameter] public string Height { get; set; } = "300px";
 
@@ -79,7 +55,7 @@ public partial class SavingsRateCard : IDisposable
         var month = CalendarMonth.Of(asOf).FirstDay;
         _isLoading = !_hasDisplayedModel;
         if (_scope is { } knownScope && (knownScope.Year != month.Year || knownScope.Month != month.Month))
-            ClearDisplayedModel(preserveSelection: true);
+            ClearDisplayedModel();
         StateHasChanged();
 
         try
@@ -99,7 +75,7 @@ public partial class SavingsRateCard : IDisposable
 
             if (_scope is { } current && (current.UserId != userId || current.Year != month.Year || current.Month != month.Month))
             {
-                ClearDisplayedModel(preserveSelection: current.UserId == userId);
+                ClearDisplayedModel();
                 StateHasChanged();
             }
 
@@ -112,14 +88,15 @@ public partial class SavingsRateCard : IDisposable
             var sameScope = _scope == scope && _hasDisplayedModel;
             if (_scope != scope)
             {
-                ClearDisplayedModel(preserveSelection: _scope is { } previous && previous.UserId == userId && previous.CurrencyId == currencyId);
+                ClearDisplayedModel();
                 StateHasChanged();
             }
             _scope = scope;
             _currency = currency;
 
             var firstMonth = month.AddMonths(-(_horizonMonths - 1));
-            var key = $"savings-rate-card:{userId}:{currencyId}:{_horizonMonths}";
+            // v2 retires snapshots saved before the months carried the invested amount.
+            var key = $"savings-rate-card:v2:{userId}:{currencyId}:{_horizonMonths}";
             var result = await Coordinator.RunAsync(new SnapshotRefreshRequest<SavingsRateCardSnapshot, SavingsRateCardModel>
             {
                 Key = key,
@@ -184,7 +161,8 @@ public partial class SavingsRateCard : IDisposable
             if (offset == _horizonMonths - 1 && end > asOf) end = asOf;
             var results = await MoneyFlowHttpClient.GetSavingsRate(userId, currency, start, end).ToListAsync();
             var rate = results.FirstOrDefault();
-            return new SavingsRateMonthModel(month, rate?.Salary ?? 0m, rate?.Spending ?? 0m);
+            // Rounded here, so the shown parts always add up to the shown salary.
+            return new SavingsRateMonthModel(month, Round(rate?.Salary), Round(rate?.Spending), Round(rate?.Invested));
         });
 
         return new SavingsRateCardModel(await Task.WhenAll(requests));
@@ -194,37 +172,40 @@ public partial class SavingsRateCard : IDisposable
         model?.Months is { Count: _horizonMonths } months
         && months.Select((rate, index) => rate is not null && rate.Month == firstMonth.AddMonths(index)).All(matches => matches);
 
+    private static decimal Round(decimal? amount) => Math.Round(amount ?? 0m, 2, MidpointRounding.AwayFromZero);
+
     private Task ShowModel(SavingsRateCardModel model)
     {
-        MonthlySavingsRates = [.. model.Months.Select(rate => new SavingsRate
-        {
-            Start = CalendarMonth.Of(rate.Month).Start(),
-            Salary = rate.Salary,
-            Spending = rate.Spending,
-        })];
-        _selectedRateIndex = _selectedMonth is DateOnly selectedDate
-            ? MonthlySavingsRates.FindIndex(rate => rate.Start.Year == selectedDate.Year && rate.Start.Month == selectedDate.Month)
-            : -1;
-        if (_selectedRateIndex < 0) _selectedRateIndex = MonthlySavingsRates.Count - 1;
-        _selectedMonth = SelectedMonthRate is { } selected ? DateOnly.FromDateTime(selected.Start) : null;
+        var current = model.Months[^1];
+        _currentMonth = Sum([current]);
+        _currentMonthName = $"{current.Month.ToString("MMMM", CultureInfo.InvariantCulture)} so far";
+
+        // A month without a salary has nothing to split, so its spending must not count against the salary of other months.
+        var salaryMonths = model.Months.Where(month => month.Salary > 0).ToList();
+        _hasSalary = salaryMonths.Count > 0;
+        var monthCount = _hasSalary ? model.Months.Count(month => month.Month >= salaryMonths[0].Month) : 0;
+        _period = monthCount > 1 ? Sum(salaryMonths) : null;
+        _periodName = $"Last {monthCount} months";
+
         _hasDisplayedModel = true;
         _isLoading = false;
         _hasError = false;
-        _chartVersion++;
-        BuildDerivedState();
         StateHasChanged();
         return Task.CompletedTask;
     }
 
-    private void ClearDisplayedModel(bool preserveSelection = false)
+    private static SavingsRate Sum(IReadOnlyCollection<SavingsRateMonthModel> months) => new()
     {
-        if (!preserveSelection) _selectedMonth = null;
-        MonthlySavingsRates = [];
-        _selectedRateIndex = -1;
+        Salary = months.Sum(month => month.Salary),
+        Spending = months.Sum(month => month.Spending),
+        Invested = months.Sum(month => month.Invested),
+    };
+
+    private void ClearDisplayedModel()
+    {
         _hasDisplayedModel = false;
         _hasError = false;
         _isLoading = true;
-        BuildDerivedState();
     }
 
     public void Dispose()
@@ -246,157 +227,4 @@ public partial class SavingsRateCard : IDisposable
             return hash.ToHashCode();
         }
     }
-
-    internal void BuildDerivedState()
-    {
-        _currentMonthPercentage = CurrentMonthRate?.GetPercentage();
-
-        var currentYear = AsOfDate.Year;
-        var ytdEntries = MonthlySavingsRates.Where(r => r.Start.Year == currentYear).ToList();
-
-        // Months without a salary have no rate, so they must stay out of the average entirely —
-        // counting their spending against other months' salary would distort it.
-        var ratedYtdEntries = ytdEntries.Where(r => r.HasRate).ToList();
-        var salaryYtd = ratedYtdEntries.Sum(r => r.Salary);
-        _ytdAveragePercentage = salaryYtd == 0m ? null : ratedYtdEntries.Sum(r => r.Saved) / salaryYtd;
-
-        BuildChart();
-    }
-
-    private void BuildChart()
-    {
-        var bars = new List<MonthBar>(12);
-        for (int i = 0; i < 12; i++)
-        {
-            var rate = i < MonthlySavingsRates.Count ? MonthlySavingsRates[i] : null;
-            var monthIndex = rate is not null ? rate.Start.Month - 1 : i;
-            var label = _singleLetterMonths[monthIndex];
-            // A month with no salary has no rate to plot — leave the bar empty rather than drawing a 0 %.
-            var pct = rate?.GetPercentage() is decimal percentage
-                ? percentage * 100m
-                : (decimal?)null;
-            bars.Add(new MonthBar(label, pct, IsSelected: i == _selectedRateIndex, Key: $"{i}-{label}"));
-        }
-
-        _series = bars;
-
-        _chartOptions = new ApexChartOptions<MonthBar>
-        {
-            Chart = new Chart
-            {
-                Toolbar = new Toolbar { Show = false },
-                Animations = new Animations { Enabled = false },
-                FontFamily = "Roboto, sans-serif",
-                Background = "transparent",
-                ParentHeightOffset = 0,
-                Sparkline = new ChartSparkline { Enabled = false },
-            },
-            PlotOptions = new PlotOptions
-            {
-                Bar = new PlotOptionsBar
-                {
-                    BorderRadius = 6,
-                    BorderRadiusApplication = BorderRadiusApplication.End,
-                    ColumnWidth = "78%",
-                },
-            },
-            DataLabels = new DataLabels { Enabled = false },
-            Grid = new Grid
-            {
-                Show = false,
-                Padding = new Padding { Top = 0, Right = 0, Bottom = 0, Left = 0 },
-            },
-            Legend = new Legend { Show = false },
-            // Bars are labelled with single letters and may be clamped, so the tooltip reads the
-            // month and the real rate from per-bar labels instead of the plotted value.
-            Tooltip = new Tooltip
-            {
-                Enabled = true,
-                X = new TooltipX { Formatter = ChartHelper.GetDataPointLabelFormatter(BuildTooltipMonthLabels()) },
-                Y = new TooltipY
-                {
-                    Formatter = ChartHelper.GetDataPointLabelFormatter(BuildTooltipRateLabels()),
-                    Title = new TooltipYTitle { Formatter = ChartHelper.GetConstantTextFormatter("Savings rate:") },
-                },
-                Marker = new TooltipMarker { Show = false },
-            },
-            Stroke = new Stroke { Show = false },
-            Xaxis = new XAxis
-            {
-                AxisBorder = new AxisBorder { Show = false },
-                AxisTicks = new AxisTicks { Show = false },
-                Labels = new XAxisLabels
-                {
-                    Show = false,
-                },
-                Tooltip = new XAxisTooltip { Enabled = false },
-            },
-            Yaxis = [new YAxis { Show = false }],
-        };
-
-        if (_ytdAveragePercentage is decimal average)
-        {
-            _chartOptions.Annotations = new Annotations
-            {
-                Yaxis =
-                [
-                    new AnnotationsYAxis
-                    {
-                        Y = average * 100m,
-                        BorderColor = _mutedLabelColor,
-                        StrokeDashArray = 4,
-                        BorderWidth = 1,
-                        Label = new Label
-                        {
-                            Text = FormatAveragePercentage(average),
-                            Position = LabelPosition.Right,
-                            BorderColor = "transparent",
-                            Style = new Style
-                            {
-                                Background = "transparent",
-                                Color = _mutedLabelColor,
-                                FontSize = "11px",
-                            },
-                        },
-                    },
-                ],
-            };
-        }
-    }
-
-    internal List<string> BuildTooltipMonthLabels() =>
-        [.. Enumerable.Range(0, 12).Select(i => i < MonthlySavingsRates.Count
-            ? MonthlySavingsRates[i].Start.ToString("MMMM yyyy", CultureInfo.InvariantCulture)
-            : string.Empty)];
-
-    // Unclamped, so a bar capped for display still reports its real rate on hover.
-    internal List<string> BuildTooltipRateLabels() =>
-        [.. Enumerable.Range(0, 12).Select(i => i < MonthlySavingsRates.Count && MonthlySavingsRates[i].GetPercentage() is decimal percentage
-            ? (percentage * 100m).ToString("0.0", CultureInfo.InvariantCulture) + "%"
-            : "No salary")];
-
-    private Task OnBarSelected(SelectedData<MonthBar> selection) => ChooseMonth(selection.DataPointIndex);
-
-    private async Task ChooseMonth(int index)
-    {
-        if (index == _selectedRateIndex || !SelectMonth(index)) return;
-        for (var i = 0; i < _series.Count; i++)
-            _series[i] = _series[i] with { IsSelected = i == index };
-        if (_chart is not null) await _chart.UpdateSeriesAsync(false);
-    }
-
-    internal bool SelectMonth(int index)
-    {
-        if (index < 0 || index >= MonthlySavingsRates.Count) return false;
-        _selectedRateIndex = index;
-        _selectedMonth = DateOnly.FromDateTime(MonthlySavingsRates[index].Start);
-        return true;
-    }
-
-    private static string FormatRateNumber(decimal value) => $"{value * 100m:0.00}";
-    private static string FormatAveragePercentage(decimal? value) => value is decimal average ? $"{average * 100m:0.0}%" : "—";
-    private string FormatAmount(decimal value) => MoneyFormatter.Format(value, _currency.ShortName);
-    private string FormatChange(decimal value)
-        => MoneyFormatter.FormatSigned(value, _currency.ShortName);
-    internal record MonthBar(string Label, decimal? Percentage, bool IsSelected, string Key);
 }
