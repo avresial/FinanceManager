@@ -4,6 +4,7 @@ export function attach(root, page) {
     const list = root.querySelector(".fm-logs-list");
     const panel = root.querySelector(".fm-logs-panel");
     const beside = matchMedia("(min-width: 1280px)");
+    const covering = matchMedia("(max-width: 1279.98px)"); // the query the covering styles use
     const outside = [...document.querySelectorAll(".mud-appbar, .mud-drawer, .fm-bottom-nav, .fm-user-popover")];
     const inertBefore = new Map();
     let trigger = null;
@@ -34,7 +35,7 @@ export function attach(root, page) {
     function sync() {
         const open = panel.dataset.open === "true";
         const active = list.querySelector('[data-log-row][aria-pressed="true"]');
-        const covers = open && !beside.matches;
+        const covers = open && covering.matches;
         cover(covers);
         if (active && active !== selected) {
             panel.scrollTop = 0;
@@ -103,6 +104,8 @@ export function attach(root, page) {
         if (!beside.matches && selected && !panel.contains(document.activeElement))
             panel.querySelector("[data-log-heading]")?.focus({ preventScroll: true });
     }, options);
+
+    covering.addEventListener("change", sync, options);
 
     const observer = new MutationObserver(sync);
     observer.observe(list, { childList: true, subtree: true, attributeFilter: ["aria-pressed", "aria-disabled"] });
