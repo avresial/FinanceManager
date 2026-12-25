@@ -1,6 +1,8 @@
 using Bunit;
 using FinanceManager.Components.Features.Administration.Components;
 using FinanceManager.Components.Features.Labels.HttpClients;
+using FinanceManager.Components.Shared.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,7 +29,7 @@ public class AdminAddLabelPageTests
 
         await Submit(page);
 
-        page.WaitForAssertion(() => Assert.Equal(expected, Assert.Single(page.FindAll(".mud-alert-message")).TextContent.Trim()));
+        page.WaitForAssertion(() => Assert.Equal(expected, Messages(context).Current?.Text));
     }
 
     [Fact]
@@ -40,7 +42,7 @@ public class AdminAddLabelPageTests
         await Submit(page);
         await Submit(page);
 
-        page.WaitForAssertion(() => Assert.Equal(_reason, Assert.Single(page.FindAll(".mud-alert-message")).TextContent.Trim()));
+        page.WaitForAssertion(() => Assert.Equal(_reason, Messages(context).Current?.Text));
     }
 
     [Fact]
@@ -55,6 +57,8 @@ public class AdminAddLabelPageTests
         Assert.Equal("Add label", appBar.Find("h1").TextContent);
         Assert.Equal("Admin/Labels", appBar.Find("[data-testid='page-back']").GetAttribute("href"));
     }
+
+    private static StatusMessages Messages(BunitContext context) => context.Services.GetRequiredService<StatusMessages>();
 
     private static async Task Submit(IRenderedComponent<AdminAddLabelPage> page)
     {
@@ -71,6 +75,7 @@ public class AdminAddLabelPageTests
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
+        context.AddStatusMessages();
         context.Services.AddSingleton(new FinancialLabelHttpClient(new HttpClient(handler) { BaseAddress = new("http://localhost/") }));
         return context;
     }

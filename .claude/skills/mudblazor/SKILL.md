@@ -671,6 +671,8 @@ Standalone chip with close button:
 ### MudSnackbar (ISnackbar)
 **Docs**: https://mudblazor.com/components/snackbar
 
+Do not use it for new work: results, errors and undo go through `StatusMessages` (see "Status messages and undo" in `docs/architecture/08-crosscutting-concepts.md`).
+
 ```razor
 @* In markup (required once, usually in MainLayout): *@
 <MudSnackbarProvider />

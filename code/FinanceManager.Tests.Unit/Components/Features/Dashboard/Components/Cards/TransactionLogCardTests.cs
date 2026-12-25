@@ -2,6 +2,7 @@ using AngleSharp.Dom;
 using Bunit;
 using FinanceManager.Components.Features.Dashboard.Components;
 using FinanceManager.Components.Features.Dashboard.Components.Cards;
+using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Portfolio.HttpClients;
@@ -16,6 +17,7 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Shared.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
 using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.Extensions.DependencyInjection;
@@ -89,6 +91,22 @@ public sealed class TransactionLogCardTests
         // Nothing follows inside the card, so the header must not point below.
         Assert.DoesNotContain("more below", days[1].TextContent);
         Assert.Equal(["false", "true"], cut.FindAll("[data-testid='transactions-day-net']").Select(net => net.GetAttribute("data-partial")));
+    }
+
+    [Fact]
+    public async Task AnEntryDeletedOnTheTransactionsPage_IsHiddenWhileItCanBeUndone()
+    {
+        await using var context = CreateContext(new FeedHandler(_page));
+        var messages = context.Services.GetRequiredService<StatusMessages>();
+        var cut = context.Render<TransactionLogCard>();
+        cut.WaitForAssertion(() => Assert.Equal(4, cut.FindAll(".feed-summary").Count));
+        var entry = cut.FindComponent<TransactionHistoryRow>().Instance.Item;
+
+        await cut.InvokeAsync(() => messages.Delete(entry.Key, "Entry", () => Task.FromResult<string?>(null)));
+        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".feed-summary").Count));
+
+        await cut.InvokeAsync(messages.PressAsync);
+        cut.WaitForAssertion(() => Assert.Equal(4, cut.FindAll(".feed-summary").Count));
     }
 
     [Fact]
@@ -217,6 +235,7 @@ public sealed class TransactionLogCardTests
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging();
         context.Services.AddMudServices();
+        context.AddStatusMessages();
         var login = new Mock<ILoginService>();
         login.Setup(service => service.GetLoggedUser()).ReturnsAsync(new UserSession
         {

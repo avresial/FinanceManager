@@ -1,7 +1,10 @@
 using FinanceManager.Components.Features.Dashboard.Components;
+using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Helpers;
+using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
@@ -16,7 +19,6 @@ public partial class BondTransactionRow
 {
     private bool _expanded;
     private bool _updateEntryVisibility;
-    private bool _removeEntryVisibility;
     private TransactionTrendPlot? _projection;
     private DateOnly? _maturity;
     private BondEntryValuation? _valuation;
@@ -34,7 +36,7 @@ public partial class BondTransactionRow
     /// <summary>The pooled units of this bond after the entry; the position line and details show only when it is known.</summary>
     [Parameter] public decimal? PositionAfter { get; set; }
 
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required BondTransactionsHttpClient BondTransactionsHttpClient { get; set; }
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
     [Inject] public required ILogger<BondTransactionRow> Logger { get; set; }
@@ -130,38 +132,21 @@ public partial class BondTransactionRow
         return Task.CompletedTask;
     }
 
-    private Task ShowRemoveOverlay()
+    private void Delete()
     {
-        _removeEntryVisibility = true;
-        return Task.CompletedTask;
+        // It is sent seconds later, when this row may show another entry.
+        var id = Entry.EntryId;
+        Messages.Delete(TransactionHistoryItem.KeyOf(TransactionKind.Bond, id), GetTitle(), async () =>
+        {
+            await BondTransactionsHttpClient.DeleteAsync(id);
+            return null;
+        }, TransactionDataSynchronizationService.NotifyTransactionsChangedAsync);
     }
 
     private Task HideOverlay()
     {
         _updateEntryVisibility = false;
-        _removeEntryVisibility = false;
         StateHasChanged();
         return Task.CompletedTask;
-    }
-
-    private async Task ConfirmRemove()
-    {
-        _removeEntryVisibility = false;
-        _expanded = false;
-
-        try
-        {
-            await BondTransactionsHttpClient.DeleteAsync(Entry.EntryId);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Error while removing entry");
-            Snackbar.Add("Could not remove the entry. Please try again.", Severity.Error);
-            _removeEntryVisibility = true;
-            return;
-        }
-
-        await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
-        await InvokeAsync(StateHasChanged);
     }
 }

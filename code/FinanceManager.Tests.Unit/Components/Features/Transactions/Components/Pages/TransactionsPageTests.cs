@@ -19,7 +19,6 @@ using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Components;
-using FinanceManager.Components.Shared.Components.Dialogs;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Layout;
 using FinanceManager.Components.Shared.Services;
@@ -37,6 +36,7 @@ using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
+using FinanceManager.Tests.Unit.Components.Shared;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
 using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.AspNetCore.Components;
@@ -1729,12 +1729,13 @@ public sealed class TransactionsPageTests
     [Fact]
     public async Task DeletingAnInvestmentRow_UsesTheOwnerRoute_PublishesOnce_AndReloadsOnce()
     {
+        var clock = new ManualTimeProvider();
         using var handler = new PageHandler((count, _) => Respond(count == 1
             ? Page([Entry(3, _oct15, TransactionKind.Investment, accountId: 30)], null)
             : Page([], null)));
         using var services = new PageHandler((_, uri) => Task.FromResult(new HttpResponseMessage(
             uri.AbsolutePath.StartsWith("/api/transactions/investment/") ? HttpStatusCode.NoContent : HttpStatusCode.ServiceUnavailable)));
-        await using var context = CreateContext(handler, services);
+        await using var context = CreateContext(handler, services, clock: clock);
         var published = 0;
         context.Services.GetRequiredService<TransactionDataSynchronizationService>().TransactionsChanged += () => published++;
         var cut = context.Render<TransactionsPage>();
@@ -1742,6 +1743,7 @@ public sealed class TransactionsPageTests
 
         var row = cut.FindComponent<InvestmentTransactionRow>();
         await cut.InvokeAsync(() => row.Instance.OnDelete.InvokeAsync(row.Instance.Transaction));
+        clock.Advance(StatusMessagesSetup.UndoTime);
 
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
         Assert.Contains(services.Requests, uri => uri.AbsolutePath == "/api/transactions/investment/3");
@@ -1754,25 +1756,26 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task DeleteFinishingAfterLeavingThePage_DoesNotReloadOrFail()
+    public async Task DeleteIsStillSentAfterLeavingThePage_AndDoesNotReloadOrFail()
     {
+        var clock = new ManualTimeProvider();
         using var handler = new PageHandler((_, _) => Respond(Page([Entry(3, _oct15, TransactionKind.Investment, accountId: 30)], null)));
         var deleted = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var services = new PageHandler((_, uri) => uri.AbsolutePath.StartsWith("/api/transactions/investment/")
             ? deleted.Task
             : Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
-        await using var context = CreateContext(handler, services);
+        await using var context = CreateContext(handler, services, clock: clock);
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<InvestmentTransactionRow>()));
         var row = cut.FindComponent<InvestmentTransactionRow>();
         var transaction = row.Instance.Transaction;
         var onDelete = row.Instance.OnDelete;
 
-        var deleting = cut.InvokeAsync(() => onDelete.InvokeAsync(transaction));
-        cut.WaitForAssertion(() => Assert.Contains(services.Requests, uri => uri.AbsolutePath.StartsWith("/api/transactions/investment/")));
+        await cut.InvokeAsync(() => onDelete.InvokeAsync(transaction));
         await context.DisposeComponentsAsync();
+        clock.Advance(StatusMessagesSetup.UndoTime);
+        Assert.Contains(services.Requests, uri => uri.AbsolutePath.StartsWith("/api/transactions/investment/"));
         deleted.SetResult(new HttpResponseMessage(HttpStatusCode.NoContent));
-        await deleting;
 
         Assert.Single(handler.Requests);
     }
@@ -1864,47 +1867,72 @@ public sealed class TransactionsPageTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DeletingADividendRow_AsksFirst_ThenUsesTheDividendRouteAndReloads(bool confirmed)
+    [InlineData(TransactionKind.Dividend, "/api/dividends/4")]
+    [InlineData(TransactionKind.Investment, "/api/transactions/investment/4")]
+    public async Task DeletingARow_HidesItAtOnce_AndIsSentAndReloadedWhenUndoIsOver(TransactionKind kind, string route)
     {
+        var clock = new ManualTimeProvider();
         var snapshots = new JsonSnapshotService();
-        var refresh = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var handler = new PageHandler((count, _) => count == 1 ? Respond(Page([Entry(4, _oct15, TransactionKind.Dividend)], null)) : refresh.Task);
+        // The answer still has the row, as when it was read just before the delete arrived.
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(4, _oct15, kind), Entry(5, _oct15)], null)));
         using var formsHandler = RecordingHttpHandler.ForEntryForms();
-        await using var context = CreateContext(handler, formsHandler: formsHandler, snapshots: snapshots);
-        var reference = new Mock<IDialogReference>();
-        reference.Setup(r => r.Result).ReturnsAsync(confirmed ? DialogResult.Ok(true) : DialogResult.Cancel());
-        var dialogs = new Mock<IDialogService>();
-        dialogs.Setup(d => d.ShowAsync<ConfirmDeleteDialog>("Delete dividend", It.IsAny<DialogParameters>())).ReturnsAsync(reference.Object);
-        context.Services.AddSingleton(dialogs.Object);
+        await using var context = CreateContext(handler, formsHandler: formsHandler, snapshots: snapshots, clock: clock);
         var published = 0;
         context.Services.GetRequiredService<TransactionDataSynchronizationService>().TransactionsChanged += () => published++;
         var cut = context.Render<TransactionsPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<DividendTransactionRow>()));
-        var row = cut.FindComponent<DividendTransactionRow>();
+        cut.WaitForAssertion(() => Assert.Equal(2, RowCount(cut)));
 
-        await cut.InvokeAsync(() => row.Instance.OnDelete.InvokeAsync(row.Instance.Payment));
+        await DeleteAsync(cut, kind);
 
-        dialogs.Verify(d => d.ShowAsync<ConfirmDeleteDialog>("Delete dividend", It.IsAny<DialogParameters>()), Times.Once);
-        if (confirmed)
+        cut.WaitForAssertion(() => Assert.Equal(1, RowCount(cut)));
+        Assert.DoesNotContain(formsHandler.Requests, r => r.Method == HttpMethod.Delete);
+        Assert.Contains("transactions-first-page:v1:7", snapshots.Keys);
+        Assert.Equal(0, published);
+
+        clock.Advance(StatusMessagesSetup.UndoTime);
+
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        Assert.Equal(route, Assert.Single(formsHandler.Requests, r => r.Method == HttpMethod.Delete).PathAndQuery);
+        Assert.Contains("transactions-changed-at:v1:7", snapshots.Keys);
+        Assert.Equal(1, published);
+        cut.WaitForAssertion(() => Assert.Equal(1, RowCount(cut)));
+    }
+
+    [Theory]
+    [InlineData(TransactionKind.Dividend)]
+    [InlineData(TransactionKind.Investment)]
+    public async Task UndoingADelete_BringsTheRowBack_AndSendsNothing(TransactionKind kind)
+    {
+        var clock = new ManualTimeProvider();
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(4, _oct15, kind)], null)));
+        using var formsHandler = RecordingHttpHandler.ForEntryForms();
+        await using var context = CreateContext(handler, formsHandler: formsHandler, clock: clock);
+        var cut = context.Render<TransactionsPage>();
+        cut.WaitForAssertion(() => Assert.Equal(1, RowCount(cut)));
+        await DeleteAsync(cut, kind);
+        cut.WaitForAssertion(() => Assert.Equal(0, RowCount(cut)));
+
+        await cut.InvokeAsync(context.Services.GetRequiredService<StatusMessages>().PressAsync);
+        clock.Advance(StatusMessagesSetup.UndoTime);
+
+        cut.WaitForAssertion(() => Assert.Equal(1, RowCount(cut)));
+        Assert.DoesNotContain(formsHandler.Requests, r => r.Method == HttpMethod.Delete);
+        Assert.Single(handler.Requests);
+    }
+
+    private static int RowCount(IRenderedComponent<TransactionsPage> cut) =>
+        cut.FindAll("[data-testid='transaction-history-row']").Count;
+
+    private static Task DeleteAsync(IRenderedComponent<TransactionsPage> cut, TransactionKind kind)
+    {
+        if (kind == TransactionKind.Dividend)
         {
-            cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
-            Assert.Contains("transactions-changed-at:v1:7", snapshots.Keys);
-            Assert.DoesNotContain("transactions-first-page:v1:7", snapshots.Keys);
-            Assert.Empty(cut.FindComponents<DividendTransactionRow>());
-            refresh.SetResult(JsonResponse(Page([], null)));
-            cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='transactions-empty']")));
+            var dividend = cut.FindComponent<DividendTransactionRow>().Instance;
+            return cut.InvokeAsync(() => dividend.OnDelete.InvokeAsync(dividend.Payment));
         }
-        else
-        {
-            Assert.Contains("transactions-first-page:v1:7", snapshots.Keys);
-            Assert.DoesNotContain("transactions-changed-at:v1:7", snapshots.Keys);
-        }
-        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
-        Assert.Equal(confirmed ? 1 : 0, formsHandler.Requests.Count(r => r.Method == HttpMethod.Delete && r.PathAndQuery == "/api/dividends/4"));
-        Assert.Equal(confirmed ? 1 : 0, published);
-        Assert.Equal(confirmed ? 2 : 1, handler.Requests.Count);
+
+        var investment = cut.FindComponent<InvestmentTransactionRow>().Instance;
+        return cut.InvokeAsync(() => investment.OnDelete.InvokeAsync(investment.Transaction));
     }
 
     [Fact]
@@ -2576,9 +2604,10 @@ public sealed class TransactionsPageTests
     private static Task<HttpResponseMessage> Respond(TransactionLogItemsPageDto page) => Task.FromResult(JsonResponse(page));
 
     private static BunitContext CreateContext(HttpMessageHandler handler, HttpMessageHandler? services = null, RecordingHttpHandler? formsHandler = null,
-        JsonSnapshotService? snapshots = null, RecordingHttpHandler? bondLedger = null)
+        JsonSnapshotService? snapshots = null, RecordingHttpHandler? bondLedger = null, ManualTimeProvider? clock = null)
     {
         var context = new BunitContext();
+        context.AddStatusMessages(clock);
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging();
         context.Services.AddMudServices();
@@ -2606,7 +2635,7 @@ public sealed class TransactionsPageTests
         context.Services.AddSingleton(new AssetsHttpClient(unavailable));
         context.Services.AddSingleton(new InvestmentValuationHttpClient(unavailable));
         context.Services.AddSingleton(new InstrumentSearchHttpClient(unavailable));
-        context.Services.AddSingleton(new InvestmentTradesHttpClient(unavailable));
+        context.Services.AddSingleton(new InvestmentTradesHttpClient(formsHandler?.CreateClient() ?? unavailable));
         context.Services.AddSingleton(new CashTransactionsHttpClient(unavailable));
         context.Services.AddSingleton(new BondTransactionsHttpClient(
             bondLedger?.CreateClient() ?? new HttpClient(new UnavailableHandler()) { BaseAddress = new Uri("http://localhost/") }));
