@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Exceptions;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -103,8 +104,69 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
         var entity = await context.MarketDataSymbols.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (entity is null) return false;
 
+        // Any quote that references the source keeps it, because a quote's own listing is not removed here.
+        await AssetReferenceGuard.EnsureNoQuotesOutside(context, [id], [], cancellationToken);
+
         context.MarketDataSymbols.Remove(entity);
-        await context.SaveChangesAsync(cancellationToken);
+        await AssetReferenceGuard.SaveRemovalAsync(context, cancellationToken);
         return true;
     }
+
+    public Task<MarketDataSymbol> SaveReplacement(MarketDataSymbol replacement, long replacedSymbolId, CancellationToken cancellationToken = default) => context.InOneStepAsync(async () =>
+    {
+        // Rows read before the price check can be out of date, and tracked ones would be returned as they were.
+        context.ChangeTracker.Clear();
+        var now = DateTimeOffset.UtcNow;
+        var replaced = await context.MarketDataSymbols.FirstOrDefaultAsync(
+                x => x.Id == replacedSymbolId && x.AssetListingId == replacement.AssetListingId,
+                cancellationToken)
+            ?? throw new KeyNotFoundException("The symbol to replace was not found on this listing. Refresh the queue and retry.");
+
+        // The price was checked in the replacement's currency. If the listing has another one by now, that check says nothing.
+        var currency = await context.AssetListings.Where(x => x.Id == replacement.AssetListingId).Select(x => x.TradingCurrency).SingleAsync(cancellationToken);
+        if (currency != replacement.Currency)
+            throw new AssetChangeRefusedException();
+
+        MarketDataSymbol target;
+        if (replacement.Id == 0)
+        {
+            replacement.CreatedAt = now;
+            replacement.UpdatedAt = now;
+            context.MarketDataSymbols.Add(replacement);
+            target = replacement;
+        }
+        else
+        {
+            target = await context.MarketDataSymbols.FirstOrDefaultAsync(
+                    x => x.Id == replacement.Id && x.AssetListingId == replacement.AssetListingId, cancellationToken)
+                ?? throw new KeyNotFoundException("The symbol was removed during validation. Refresh the queue and retry.");
+            target.Provider = replacement.Provider;
+            target.Symbol = replacement.Symbol;
+            target.ProviderExchangeCode = replacement.ProviderExchangeCode;
+            target.ProviderInstrumentId = replacement.ProviderInstrumentId;
+            target.Currency = replacement.Currency;
+            target.IsPrimary |= replacement.IsPrimary;
+            target.IsEnabled = replacement.IsEnabled;
+            target.LastValidatedAt = replacement.LastValidatedAt;
+            target.LastSuccessfulPriceFetchAt = replacement.LastSuccessfulPriceFetchAt;
+            target.LastError = replacement.LastError;
+            target.UpdatedAt = now;
+        }
+
+        // The caller chose primary before its price check; another change may have moved it since.
+        target.IsPrimary = (target.IsPrimary || replaced.IsPrimary) && !await context.MarketDataSymbols.AnyAsync(
+            x => x.AssetListingId == target.AssetListingId && x.Id != target.Id && x.Id != replaced.Id && x.IsPrimary && x.IsEnabled,
+            cancellationToken);
+
+        // The replaced row is disabled, never deleted, so the quotes that reference it keep their history.
+        if (replaced.Id != target.Id)
+        {
+            replaced.IsEnabled = false;
+            replaced.IsPrimary = false;
+            replaced.UpdatedAt = now;
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        return target;
+    }, cancellationToken);
 }

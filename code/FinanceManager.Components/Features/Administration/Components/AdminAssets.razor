@@ -1,82 +1,97 @@
 @page "/Admin/Assets"
-@using FinanceManager.Domain.Assets.Dtos
-@using Microsoft.AspNetCore.Authorization
-@attribute [Authorize(Roles = "Admin")]
 @layout AdminLayout
+@attribute [Authorize(Roles = "Admin")]
+@using FinanceManager.Components.Features.Administration.Components.Assets
+@using Microsoft.AspNetCore.Authorization
 
 <PageTitle>Assets - Admin</PageTitle>
 <PageHeader Title="Assets" />
-
-<MudTabs Rounded Border ActivePanelIndex="@(Tab == "incomplete" ? 1 : 0)">
-    <MudTabPanel Text="All assets">
-@if (!_isLoading)
-{
-    @if (_loadError is not null)
-    {
-        <MudAlert Severity="Severity.Error">@_loadError</MudAlert>
-    }
-
-    <MudStack Spacing="2">
-        @foreach (var message in _errors)
+<div class="asset-directory asset-position" @ref="_root" @onkeydown="HandleKey">
+    <section class="asset-register" aria-label="Assets">
+        <div class="asset-toolbar">
+            <MudTextField T="string" Value="@_search" ValueChanged="SearchAsync" DebounceInterval="250" MaxLength="200"
+                          Placeholder="@(_needsAttention ? "Name, ticker or ISIN" : "Name or ISIN")"
+                          aria-label="Search assets" Variant="Variant.Filled" Margin="Margin.Dense" Clearable />
+            <button type="button" class="asset-primary" @onclick="AddAsync">＋ Add asset</button>
+        </div>
+        <div class="asset-filters">
+            <button type="button" aria-pressed="@(!_needsAttention ? "true" : "false")" @onclick="() => SwitchAsync(false)">All assets</button>
+            <button type="button" aria-pressed="@(_needsAttention ? "true" : "false")" @onclick="() => SwitchAsync(true)">
+                @AttentionLabel
+            </button>
+            @if (_needsAttention)
+            {
+                <button class="asset-refresh" type="button" @onclick="RefreshQueueAsync">Refresh</button>
+            }
+        </div>
+        @if (Error is not null)
         {
-            <MudAlert Severity="Severity.Error">@message</MudAlert>
+            <p role="alert">@Error <button type="button" @onclick="ReloadAsync">Try again</button></p>
         }
-    </MudStack>
-
-    <div class="admin-toolbar d-flex flex-wrap align-center gap-2 mt-2">
-        <MudTextField Variant="Variant.Outlined" T="string" Value="@_searchText" ValueChanged="OnSearchChanged" Placeholder="Search by name or ISIN"
-                      Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
-                      Class="admin-search flex-grow-1" />
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="Admin/AddAsset"
-                   StartIcon="@Icons.Material.Filled.Add">Add asset</MudButton>
+        else if (_catalog is null || (_needsAttention && _queueLoading))
+        {
+            <MudProgressLinear Indeterminate aria-label="Loading assets" />
+        }
+        else if (_needsAttention && _queue is not null)
+        {
+            @foreach (var entry in _queue.Items)
+            {
+                <button @key="(entry.AssetId, entry.ListingId)" type="button" class="asset-row asset-row--queue"
+                        aria-current="@(_assetId == entry.AssetId && _entry?.ListingId == entry.ListingId ? "true" : "false")"
+                        @onclick="() => OpenAsync(entry.AssetId, entry)">
+                    <span><span class="asset-name" title="@entry.Name">@entry.Name</span>
+                        <small>@ListingLabel(entry)@(entry.Holders > 0 ? $" · {entry.Holders} {(entry.Holders == 1 ? "holder" : "holders")}" : "")</small>
+                    </span>
+                    <span class="asset-warning">@AssetIssueText.Short(entry.Reasons)</span>
+                </button>
+            }
+            @if (_queue.Items.Count == 0) { <p class="asset-empty">@(string.IsNullOrWhiteSpace(_search) ? "Nothing needs attention." : "No matching assets.")</p> }
+        }
+        else
+        {
+            @foreach (var asset in VisibleAssets)
+            {
+                <button @key="asset.Id" type="button" class="asset-row" aria-current="@(_assetId == asset.Id ? "true" : "false")"
+                        @onclick="() => OpenAsync(asset.Id)">
+                    <span class="asset-name" title="@asset.Name">@asset.Name</span>
+                    <span class="asset-kind">@asset.Type</span>
+                    <span>@(asset.Isin ?? "—")</span>
+                </button>
+            }
+            @if (FilteredAssets.Count == 0) { <p class="asset-empty">@(string.IsNullOrWhiteSpace(_search) ? "No assets yet." : "No matching assets.")</p> }
+        }
+        @if (PageCount > 1)
+        {
+            <MudPagination Count="PageCount" Selected="_page" SelectedChanged="PageAsync" Class="mt-3" />
+        }
+    </section>
+    <div class="asset-panel-slot">
+        @if (PanelOpen)
+        {
+            <aside class="asset-panel" aria-label="@(_adding ? "Add asset" : "Asset details")">
+                <button class="asset-back" type="button" disabled="@_panelBusy" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.ArrowBack" />Back to assets</button>
+                <button class="asset-close" type="button" aria-label="Close asset card" disabled="@_panelBusy" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
+                <div class="asset-content">
+                    @if (_adding)
+                    {
+                        <AssetAddCard Catalog="@(_catalog ?? [])" OnOpenExisting="OpenExistingAsync" OnCreated="CreatedAsync" DirtyChanged="SetDirty" BusyChanged="SetPanelBusy" />
+                    }
+                    else if (_asset is not null)
+                    {
+                        <AssetInspector @key="(_asset.Id, _entry?.ListingId, _selection)" Asset="_asset" Entry="_entry"
+                                        AssetChanged="ApplyAssetAsync" Deleted="DeletedAsync" DirtyChanged="SetDirty" BusyChanged="SetPanelBusy" />
+                    }
+                    else if (_loadingAsset)
+                    {
+                        <MudProgressLinear Indeterminate aria-label="Loading asset" />
+                    }
+                    else
+                    {
+                        <p role="alert">Couldn’t load the asset.</p>
+                        <button type="button" @onclick="LoadSelectedAsync">Try again</button>
+                    }
+                </div>
+            </aside>
+        }
     </div>
-
-    @if (_pagedElements.Any())
-    {
-        <MudTable @ref="@Table" Items="@_pagedElements" RowsPerPage="@_elementsPerPage" Dense Breakpoint="Breakpoint.Sm"
-                  LoadingProgressColor="Color.Info" Elevation="0" Class="my-3">
-            <HeaderContent>
-                <MudTh>Name</MudTh>
-                <MudTh>Type</MudTh>
-                <MudTh>ISIN</MudTh>
-                <MudTh>Issuer</MudTh>
-                <MudTh>Base currency</MudTh>
-                <MudTh>Action</MudTh>
-            </HeaderContent>
-            <RowTemplate>
-                <MudTd DataLabel="Name">@context.Name</MudTd>
-                <MudTd DataLabel="Type">@context.Type</MudTd>
-                <MudTd DataLabel="ISIN">@context.Isin</MudTd>
-                <MudTd DataLabel="Issuer">@context.Issuer</MudTd>
-                <MudTd DataLabel="Base currency">@context.BaseCurrency</MudTd>
-                <MudTd DataLabel="Action">
-                    <MudStack Row Spacing="1">
-                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Primary"
-                                       Href="@($"Admin/EditAsset/{context.Id}")" aria-label="@($"Edit asset {context.Name}")" />
-                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
-                                       OnClick="@(() => DeleteAsset(context))" aria-label="@($"Delete asset {context.Name}")" />
-                    </MudStack>
-                </MudTd>
-            </RowTemplate>
-            <PagerContent>
-                @if (Table is not null && _pagesCount > 1)
-                {
-                    <MudPagination SelectedChanged="PageChanged" Count="@_pagesCount" Selected="@SelectedPage" Class="pa-4" />
-                }
-            </PagerContent>
-        </MudTable>
-    }
-    else if (_loadError is null)
-    {
-        <MudAlert Severity="Severity.Info" Class="mt-3">No assets found.</MudAlert>
-    }
-}
-else
-{
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-4" />
-}
-    </MudTabPanel>
-    <MudTabPanel Text="Incomplete">
-        <AdminIncompleteAssets />
-    </MudTabPanel>
-</MudTabs>
+</div>

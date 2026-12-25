@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Exceptions;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -150,15 +151,28 @@ public class AssetListingRepository(AppDbContext context) : IAssetListingReposit
         return true;
     }
 
-    public async Task<bool> Delete(long id, CancellationToken cancellationToken = default)
+    public Task<bool> Delete(long id, CancellationToken cancellationToken = default) => context.InOneStepAsync(async () =>
     {
         var entity = await context.AssetListings.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (entity is null) return false;
 
+        // An asset keeps at least one listing. Deleting the asset itself is the way to remove its last one.
+        var hasOtherListing = await context.AssetListings.AnyAsync(x => x.AssetId == entity.AssetId && x.Id != id, cancellationToken);
+        if (!hasOtherListing)
+            throw new AssetReferenceConflictException(AssetReferenceConflictReason.LastListing);
+
+        var listingIds = new List<long> { id };
+        // Sources are loaded, not only their ids: that is how the rows are deleted from the quotes up to the listing.
+        var symbols = await context.MarketDataSymbols.Where(x => x.AssetListingId == id).ToListAsync(cancellationToken);
+        var symbolIds = symbols.Select(x => x.Id).ToList();
+        await AssetReferenceGuard.EnsureNoTradeOrDividendHistory(context, listingIds, cancellationToken);
+        await AssetReferenceGuard.EnsureNoQuotesOutside(context, symbolIds, listingIds, cancellationToken);
+        await AssetReferenceGuard.RemoveOwnQuotesReferencing(context, symbolIds, listingIds, cancellationToken);
+
         context.AssetListings.Remove(entity);
-        await context.SaveChangesAsync(cancellationToken);
+        await AssetReferenceGuard.SaveRemovalAsync(context, cancellationToken);
         return true;
-    }
+    }, cancellationToken);
 
     // A non-positive multiplier would yield zero/negative normalized prices in valuation flows.
     private static void EnsureValidPriceMultiplier(AssetListing listing)
