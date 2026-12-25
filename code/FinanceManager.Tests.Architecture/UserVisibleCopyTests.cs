@@ -16,7 +16,8 @@ public partial class UserVisibleCopyTests
     {
         ["Features/Administration/Components/Users/RemoveUserDialog.razor"] = ["Deletes the account with its", "Deletes the account. It has no transactions."],
         ["Features/Identity/Components/ForgotPasswordComponent.razor"] = ["Enter the email for your account"],
-        ["Features/Identity/Components/RegisterComponent.razor"] = ["Create your account", "Account created."],
+        ["Features/Identity/Components/RegisterPage.razor"] = ["Create account"],
+        ["Features/Identity/Components/RegisterComponent.razor"] = ["Create account", "Creating account", "Account created.", "I have an account"],
         ["Features/Identity/Components/UserSettingsPage.razor"] =
         [
             "Manage your Finance Manager account, security, and subscription.",
@@ -25,12 +26,7 @@ public partial class UserVisibleCopyTests
             "Permanently delete this account and all associated financial data.",
             "Delete account",
         ],
-        ["Features/Identity/Components/LoginComponent.razor"] =
-        [
-            "Sign in to your account",
-            "Check out demo account",
-        ],
-        ["Features/Mcp/Components/McpConnectPage.razor"] = ["secure access to your Finance Manager account."],
+        ["Features/Identity/Components/LoginComponent.razor"] = ["Create account"],
         ["Features/Administration/Components/AdminDashboard.razor"] = ["All registered user accounts on the platform."],
         ["Shared/Layout/UserMenu.razor"] = ["Account menu"],
         ["Features/Transactions/Cash/Components/Import/ImportCurrencyEntriesComponent.razor"] = ["Counterparty name or account (optional)"],

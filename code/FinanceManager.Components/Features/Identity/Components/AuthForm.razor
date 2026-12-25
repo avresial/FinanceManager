@@ -1,0 +1,111 @@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+
+@* novalidate: the messages show in the form's own reserved lines instead of browser popups. *@
+<form class="auth-form" method="post" novalidate @ref="_form" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+    <CascadingValue Value="this">
+        @ChildContent
+    </CascadingValue>
+    <p id="@ErrorId" class="auth-note auth-error auth-form-error" role="alert" data-testid="@ErrorId">@(_moduleFailed ? "Something went wrong. Please try again." : _showError ? Error : null)</p>
+    <button class="auth-primary" type="submit" disabled="@(_submitting || Disabled)" aria-busy="@(_submitting ? "true" : null)" data-testid="@SubmitId">
+        @(_submitting ? BusyText : SubmitText)
+    </button>
+</form>
+
+@code {
+    [Inject] public required IJSRuntime JS { get; set; }
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback<Dictionary<string, string>> OnSubmit { get; set; }
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = default!;
+    [Parameter, EditorRequired] public string BusyText { get; set; } = default!;
+    [Parameter, EditorRequired] public string SubmitId { get; set; } = default!;
+    [Parameter, EditorRequired] public string ErrorId { get; set; } = default!;
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Returns a message per field name; OnSubmit runs only when there is none.</summary>
+    [Parameter] public Func<IReadOnlyDictionary<string, string>, Dictionary<string, string>>? Validate { get; set; }
+
+    private ElementReference _form;
+    private IJSObjectReference? _module;
+    private Dictionary<string, string> _fieldErrors = [];
+    private bool _moduleFailed;
+    private bool _submitting;
+    private bool _showError;
+    private bool _focusError;
+
+    public string? ErrorFor(string field) => _fieldErrors.GetValueOrDefault(field);
+
+    public void ClearError(string field)
+    {
+        if (!_fieldErrors.Remove(field) && !_showError)
+            return;
+
+        _showError = false;
+        StateHasChanged();
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_submitting || Disabled)
+            return;
+
+        _submitting = true;
+        _showError = false;
+        try
+        {
+            await LoadModuleAsync();
+            _moduleFailed = _module is null;
+            if (_module is null)
+                return;
+
+            var values = await _module.InvokeAsync<Dictionary<string, string>>("readFields", _form);
+            _fieldErrors = Validate?.Invoke(values) ?? [];
+            if (_fieldErrors.Count == 0)
+            {
+                await OnSubmit.InvokeAsync(values);
+                _showError = true;
+            }
+
+            _focusError = true;
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+
+    private async Task LoadModuleAsync()
+    {
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/FinanceManager.Components/Features/Identity/Components/AuthForm.razor.js");
+        }
+        catch (JSException)
+        {
+            // The connection dropped after the page loaded; the next submit tries again.
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Loaded early, so that signing in needs no further script.
+        if (firstRender)
+            await LoadModuleAsync();
+
+        if (!_focusError || _submitting || _module is null)
+            return;
+
+        _focusError = false;
+        if (_fieldErrors.Count > 0 || Error is not null)
+            await _module.InvokeVoidAsync("focusError", _form);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+            await _module.DisposeAsync();
+    }
+}

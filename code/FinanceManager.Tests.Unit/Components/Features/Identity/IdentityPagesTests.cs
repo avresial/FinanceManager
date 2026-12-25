@@ -1,0 +1,298 @@
+using Blazored.LocalStorage;
+using Bunit;
+using FinanceManager.Components.Features.Identity.Components;
+using FinanceManager.Components.Features.Identity.HttpClients;
+using FinanceManager.Components.Features.Mcp.Components;
+using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Services;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using MudBlazor.Services;
+using System.Net;
+using System.Text;
+
+namespace FinanceManager.Tests.Unit.Components.Features.Identity;
+
+[Trait("Category", "Unit")]
+public sealed class IdentityPagesTests : BunitContext
+{
+    private const string _email = "example@example.invalid";
+    private const string _password = "example-password";
+    private readonly Mock<ILoginService> _login = new();
+    private readonly Mock<IUserService> _users = new();
+
+    public IdentityPagesTests()
+    {
+        Services.AddMudServices();
+        Services.AddLogging();
+        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        Services.AddSingleton(_login.Object);
+        Services.AddSingleton(_users.Object);
+        var storage = new Mock<ILocalStorageService>();
+        storage.Setup(service => service.ContainKeyAsync("isThisFirstVisit", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        Services.AddSingleton(storage.Object);
+    }
+
+    [Theory]
+    [InlineData("invalid", "Incorrect username or password.")]
+    [InlineData("locked", "This account is temporarily locked due to repeated failed login attempts. Please try again later.")]
+    [InlineData("limited", "Too many attempts. Please try again in 2 seconds.")]
+    public async Task LoginFailure_ShowsTheExistingErrorAndRequestsFocus(string status, string message)
+    {
+        var result = status switch
+        {
+            "locked" => LoginResult.LockedOut(),
+            "limited" => LoginResult.RateLimited(TimeSpan.FromSeconds(2)),
+            _ => LoginResult.InvalidCredentials(),
+        };
+        _login.Setup(service => service.Login(_email, _password)).ReturnsAsync(result);
+        var form = SetUpForm(new() { ["username"] = _email, ["password"] = _password });
+        var page = Render<LoginComponent>();
+
+        Assert.Equal("username", page.Find("#login-email").GetAttribute("autocomplete"));
+        Assert.Equal("current-password", page.Find("#login-password").GetAttribute("autocomplete"));
+        Assert.NotEmpty(page.FindAll("[data-testid=login-demo]"));
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal(message, page.Find("#login-error").TextContent.Trim());
+        Assert.Single(form.Invocations["focusError"]);
+    }
+
+    [Fact]
+    public async Task AppSignIn_ShowsReadAccessAndContinuesViaTheExistingBridge()
+    {
+        const string returnUrl = "https://example.invalid/connect/authorize";
+        _login.SetupSequence(service => service.GetLoggedUser())
+            .ReturnsAsync((UserSession?)null)
+            .ReturnsAsync(new UserSession { UserName = _email, Password = "", UserRole = UserRole.User, Token = "test-token" });
+        _login.Setup(service => service.Login(_email, _password)).ReturnsAsync(LoginResult.Success());
+        SetUpForm(new() { ["username"] = _email, ["password"] = _password });
+        var bridge = JSInterop.SetupVoid("financeManager.postOAuthBridge", "test-token", returnUrl);
+        bridge.SetVoidResult();
+        var page = Render<LoginComponent>(parameters => parameters.Add(component => component.ReturnUrl, returnUrl));
+
+        Assert.Contains("Cash, bond and investment transactions", page.Markup);
+        Assert.Empty(page.FindAll("[data-testid=login-demo]"));
+        Assert.Single(page.FindAll("[data-testid=login-register]"));
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Single(bridge.Invocations);
+    }
+
+    [Fact]
+    public async Task RegistrationMismatch_ShowsAnErrorOnTheConfirmationFieldWithoutCallingTheApi()
+    {
+        var form = SetUpForm(RegistrationFields("different-password"));
+        var page = Render<RegisterComponent>();
+
+        await page.Find("form").SubmitAsync();
+
+        _users.Verify(service => service.AddUser(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PricingLevel>(),
+            It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
+        Assert.Equal("true", page.Find("#register-confirm").GetAttribute("aria-invalid"));
+        Assert.Equal("Passwords don't match", page.Find("#register-confirm-note").TextContent.Trim());
+        Assert.Equal("register-confirm-note", page.Find("#register-confirm").GetAttribute("aria-describedby"));
+        Assert.Empty(page.Find("#register-error").TextContent.Trim());
+        Assert.Single(form.Invocations["focusError"]);
+    }
+
+    [Fact]
+    public async Task Login_WithEmptyFields_NamesThemWithoutCallingTheApi()
+    {
+        var form = SetUpForm(new() { ["username"] = "", ["password"] = "" });
+        var page = Render<LoginComponent>();
+
+        await page.Find("form").SubmitAsync();
+
+        _login.Verify(service => service.Login(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        Assert.Equal("Enter your email", page.Find("#login-email-note").TextContent.Trim());
+        Assert.Equal("Enter your password", page.Find("#login-password-note").TextContent.Trim());
+        Assert.Single(form.Invocations["focusError"]);
+    }
+
+    [Theory]
+    [InlineData(7, false)]
+    [InlineData(8, true)]
+    [InlineData(128, true)]
+    [InlineData(129, false)]
+    public async Task Registration_AcceptsTheSamePasswordLengthsAsTheApi(int length, bool accepted)
+    {
+        var password = new string('p', length);
+        _users.Setup(service => service.AddUser(_email, password, PricingLevel.Free, "Example", "")).ReturnsAsync(false);
+        var fields = RegistrationFields(password);
+        fields["password"] = password;
+        SetUpForm(fields);
+        var page = Render<RegisterComponent>();
+        Assert.Equal("At least 8 characters", page.Find("#register-password-note").TextContent.Trim());
+
+        await page.Find("form").SubmitAsync();
+
+        _users.Verify(service => service.AddUser(_email, password, PricingLevel.Free, "Example", ""), accepted ? Times.Once : Times.Never);
+        Assert.Equal(accepted ? "At least 8 characters" : "Use 8 to 128 characters", page.Find("#register-password-note").TextContent.Trim());
+    }
+
+    [Theory]
+    [InlineData(UserRole.User, "")]
+    [InlineData(UserRole.Admin, "Admin/Dashboard")]
+    public async Task Login_OpensTheStartPageOfTheRole(UserRole role, string target)
+    {
+        _login.SetupSequence(service => service.GetLoggedUser())
+            .ReturnsAsync((UserSession?)null)
+            .ReturnsAsync(new UserSession { UserName = _email, Password = "", UserRole = role, Token = "test-token" });
+        _login.Setup(service => service.Login(_email, _password)).ReturnsAsync(LoginResult.Success());
+        SetUpForm(new() { ["username"] = _email, ["password"] = _password });
+        var page = Render<LoginComponent>();
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("login");
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal(navigation.BaseUri + target, navigation.Uri);
+    }
+
+    [Fact]
+    public async Task Demo_SignsInAsGuestOnce()
+    {
+        var signIn = new TaskCompletionSource<LoginResult>();
+        _login.Setup(service => service.Login("Guest", It.IsAny<string>())).Returns(signIn.Task);
+        SetUpForm([]);
+        var page = Render<LoginComponent>();
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("login");
+
+        var first = page.Find("[data-testid=login-demo]").ClickAsync();
+        Assert.Equal("Opening the demo…", page.Find("[data-testid=login-demo]").TextContent.Trim());
+        await page.Find("[data-testid=login-demo]").ClickAsync();
+        signIn.SetResult(LoginResult.Success());
+        await first;
+
+        _login.Verify(service => service.Login("Guest", It.IsAny<string>()), Times.Once);
+        Assert.Equal(navigation.BaseUri, navigation.Uri);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Registration_SignsInOrConfirmsTheNewAccount(bool signedIn)
+    {
+        _users.Setup(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", "")).ReturnsAsync(true);
+        _login.Setup(service => service.Login(_email, _password))
+            .ReturnsAsync(signedIn ? LoginResult.Success() : LoginResult.InvalidCredentials());
+        SetUpForm(RegistrationFields(_password));
+        var page = Render<RegisterComponent>();
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("register");
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal(navigation.BaseUri + (signedIn ? "" : "register"), navigation.Uri);
+        Assert.Equal(signedIn ? 0 : 1, page.FindAll("[data-testid=register-done]").Count);
+    }
+
+    [Fact]
+    public async Task ResetPassword_WhenAccepted_MovesFocusToTheConfirmation()
+    {
+        AddPasswordReset(HttpStatusCode.OK, "{}");
+        SetUpForm(new() { ["password"] = _password, ["confirmation"] = _password });
+        var page = Render<ResetPasswordComponent>(parameters => parameters.Add(component => component.Token, "example-token"));
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.NotEmpty(page.FindAll("[data-testid=reset-success]"));
+        JSInterop.VerifyFocusAsyncInvoke();
+    }
+
+    [Fact]
+    public async Task ForgotPassword_ShowsTheApiMessage()
+    {
+        AddPasswordReset(HttpStatusCode.OK, """{"message":"Example reply"}""");
+        SetUpForm(new() { ["username"] = _email });
+        var page = Render<ForgotPasswordComponent>();
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal("Example reply", page.Find("[data-testid=forgot-sent]").TextContent.Trim());
+        JSInterop.VerifyFocusAsyncInvoke();
+    }
+
+    [Fact]
+    public async Task ResetPassword_WhenTheLinkIsRejected_ShowsTheExistingError()
+    {
+        AddPasswordReset(HttpStatusCode.BadRequest, "{}");
+        SetUpForm(new() { ["password"] = _password, ["confirmation"] = _password });
+        var page = Render<ResetPasswordComponent>(parameters => parameters.Add(component => component.Token, "example-token"));
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal("This password reset link is invalid or has expired. Please request a new one.",
+            page.Find("#reset-error").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task RegistrationFailure_ReplacesBothPasswordFieldsAndKeepsTheGenericError()
+    {
+        _users.Setup(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", "")).ReturnsAsync(false);
+        SetUpForm(RegistrationFields(_password));
+        var page = Render<RegisterComponent>();
+        var originalField = PasswordField(page);
+
+        await page.Find("form").SubmitAsync();
+
+        _users.Verify(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", ""), Times.Once);
+        Assert.NotSame(originalField, PasswordField(page));
+        Assert.Equal("Incorrect username or password.", page.Find("#register-error").TextContent.Trim());
+    }
+
+    [Fact]
+    public void Connect_KeepsTheAccessListWhenDiscoveryFails()
+    {
+        var discovery = new TaskCompletionSource<HttpResponseMessage>();
+        Services.AddSingleton(new HttpClient(new StubHandler(discovery.Task)) { BaseAddress = new Uri("https://example.invalid") });
+        var page = Render<McpConnectPage>();
+        Assert.Contains("Loading connection details", page.Markup);
+        Assert.Contains("Cash, bond and investment transactions", page.Markup);
+
+        discovery.SetResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+
+        page.WaitForElement("[data-testid=mcp-discovery-error]");
+        Assert.Contains("Cash, bond and investment transactions", page.Markup);
+        Assert.Empty(page.FindAll("[data-testid=mcp-server-url]"));
+    }
+
+    private static AuthField PasswordField(IRenderedComponent<RegisterComponent> page) =>
+        page.FindComponents<AuthField>().Single(field => field.Instance.Id == "register-password").Instance;
+
+    private void AddPasswordReset(HttpStatusCode status, string json) => Services.AddSingleton(new PasswordResetHttpClient(
+        new HttpClient(new StubHandler(Task.FromResult(new HttpResponseMessage(status)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        })))
+        { BaseAddress = new Uri("https://example.invalid") }));
+
+    private BunitJSModuleInterop SetUpForm(Dictionary<string, string> fields)
+    {
+        var form = JSInterop.SetupModule("./_content/FinanceManager.Components/Features/Identity/Components/AuthForm.razor.js");
+        form.Setup<Dictionary<string, string>>("readFields", _ => true).SetResult(fields);
+        form.SetupVoid("focusError", _ => true).SetVoidResult();
+        return form;
+    }
+
+    private static Dictionary<string, string> RegistrationFields(string confirmation) => new()
+    {
+        ["username"] = _email,
+        ["password"] = _password,
+        ["confirmation"] = confirmation,
+        ["given-name"] = "Example",
+        ["family-name"] = "",
+    };
+
+    private sealed class StubHandler(Task<HttpResponseMessage> response) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => response;
+    }
+}

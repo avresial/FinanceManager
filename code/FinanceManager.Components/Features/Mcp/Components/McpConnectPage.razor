@@ -3,130 +3,133 @@
 @using System.Net.Http.Json
 @using System.Text.Json
 @using Microsoft.JSInterop
+@implements IAsyncDisposable
+@using FinanceManager.Components.Features.Identity.Components
 
-<PageTitle>Connect an AI client</PageTitle>
+<PageTitle>Connect an AI app</PageTitle>
 
-<main class="mcp-connect">
-    <header class="hero">
-        <div class="back-link"><MudLink Href="/" Underline="Underline.None">← Finance Manager</MudLink></div>
-        <MudText Typo="Typo.overline" Class="mud-text-secondary">MODEL CONTEXT PROTOCOL</MudText>
-        <MudText Typo="Typo.h5" HtmlTag="h1">Connect your AI client</MudText>
-        <MudText Typo="Typo.body1" Class="hero-copy">
-            Give ChatGPT, Claude, or another MCP client secure access to your Finance Manager account.
-            You sign in with OAuth, so there is no API key or password to paste into the client.
-        </MudText>
-    </header>
+<AuthPage Wide="true" Title="Connect an AI app">
+    <McpReadAccess />
+    <p class="disconnect">Disconnect FinanceManager in the app’s connector settings. Issued access may continue until it expires.</p>
 
     @if (_loading)
     {
-        <MudProgressLinear Indeterminate="true" Color="Color.Primary" aria-label="Loading MCP connection details" />
+        <p class="auth-copy" role="status">Loading connection details…</p>
     }
     else if (_discovery is null)
     {
-        <MudAlert Severity="Severity.Error" data-testid="mcp-discovery-error">
+        <p class="auth-error" role="alert" data-testid="mcp-discovery-error">
             Connection details are unavailable. MCP access may not be enabled on this Finance Manager server.
-        </MudAlert>
+        </p>
     }
     else
     {
-        <section class="connect-card" aria-labelledby="server-title">
-            <MudText Typo="Typo.h6" HtmlTag="h2" id="server-title">Server details</MudText>
-            <MudText Typo="Typo.body2" Class="section-copy">Most clients only need the server URL and discover the OAuth settings automatically.</MudText>
+        <section class="mcp-address" aria-labelledby="address-title">
+            <h2 id="address-title">Address to paste in the app</h2>
+            <div class="url-block">
+                <code data-testid="mcp-server-url">@_discovery.McpEndpoint</code>
+                <button type="button" class="auth-primary" @onclick='() => CopyAsync(_discovery.McpEndpoint, "server")' aria-label="Copy address">
+                    <MudIcon Icon="@CopyIcon("server")" Size="Size.Small" />
+                    @CopyLabel("server", "Copy")
+                </button>
+            </div>
+            <CopyNote Copied="@(_copied == "server")" Failed="@(_copyError == "server")" />
+        </section>
 
-            <div class="value-block">
-                <span class="value-label">MCP server URL</span>
-                <div class="copy-row">
-                    <code data-testid="mcp-server-url">@_discovery.McpEndpoint</code>
-                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => CopyAsync(_discovery.McpEndpoint, "server"))">Copy</MudButton>
-                </div>
-                @if (_copied == "server")
+        <section class="mcp-steps" aria-label="Setup steps">
+            <div class="app-selector" role="group" aria-label="App">
+                <button type="button" aria-pressed="@(!_useChatGpt ? "true" : "false")" @onclick="() => _useChatGpt = false" data-testid="app-claude">Claude</button>
+                <button type="button" aria-pressed="@(_useChatGpt ? "true" : "false")" @onclick="() => _useChatGpt = true" data-testid="app-chatgpt">ChatGPT</button>
+                <button type="button" aria-haspopup="dialog" @onclick="() => OpenDialogAsync(_settingsDialog)" data-testid="app-other">Other app</button>
+            </div>
+
+            <ol class="steps" data-testid="mcp-steps">
+                @if (_useChatGpt)
                 {
-                    <span class="copied" role="status">Copied to clipboard</span>
+                    <li><span>Turn on developer mode and create a custom app.</span></li>
+                    <li><span>Choose OAuth with a user-defined public client and enter the <button type="button" class="auth-link" aria-haspopup="dialog" @onclick="() => OpenDialogAsync(_settingsDialog)">settings</button>.</span></li>
+                    <li><span>Save, then sign in to review read access.</span></li>
                 }
-            </div>
-
-            <div class="client-grid">
-                <article>
-                    <MudText Typo="Typo.h6" HtmlTag="h3">Claude</MudText>
-                    <ol>
-                        <li>Open <strong>Settings → Connectors</strong> and choose to add a custom connector.</li>
-                        <li>Paste the MCP server URL above.</li>
-                        <li>Complete the Finance Manager sign-in and authorization window.</li>
-                    </ol>
-                </article>
-                <article>
-                    <MudText Typo="Typo.h6" HtmlTag="h3">ChatGPT</MudText>
-                    <ol>
-                        <li>Enable developer mode for apps/connectors, then create a custom MCP app.</li>
-                        <li>Choose OAuth with a user-defined public client and enter the values below.</li>
-                        <li>Save the app and complete the Finance Manager sign-in.</li>
-                    </ol>
-                </article>
-            </div>
+                else
+                {
+                    <li><span>Open <strong>Settings → Connectors</strong>.</span></li>
+                    <li><span>Add a custom connector and paste the address.</span></li>
+                    <li><span>Sign in to review read access.</span></li>
+                }
+            </ol>
         </section>
 
-        <section class="connect-card" aria-labelledby="config-title">
-            <MudText Typo="Typo.h6" HtmlTag="h2" id="config-title">Copy or download configuration</MudText>
-            <MudText Typo="Typo.body2" Class="section-copy">Use this JSON when your client accepts an MCP configuration file.</MudText>
-            <pre><code data-testid="mcp-config">@ConfigurationJson</code></pre>
-            <div class="actions">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Download" OnClick="DownloadConfigurationAsync">
-                    Download JSON
-                </MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="@(() => CopyAsync(ConfigurationJson, "config"))">
-                    Copy JSON
-                </MudButton>
-            </div>
-            @if (_copied == "config")
-            {
-                <span class="copied" role="status">Configuration copied to clipboard</span>
-            }
-        </section>
+        <div class="auth-links">
+            <button type="button" class="auth-link" aria-haspopup="dialog" @onclick="() => OpenDialogAsync(_helpDialog)">Help and stopping access</button>
+        </div>
 
-        <section class="connect-card" aria-labelledby="manual-title">
-            <MudText Typo="Typo.h6" HtmlTag="h2" id="manual-title">Manual OAuth settings</MudText>
-            <dl>
-                <div><dt>Transport</dt><dd>Streamable HTTP</dd></div>
-                <div><dt>Authentication</dt><dd>OAuth 2.0 Authorization Code with PKCE</dd></div>
-                <div><dt>Client ID</dt><dd><code>@_discovery.ClientId</code></dd></div>
-                <div><dt>Client secret</dt><dd>Leave empty (public client)</dd></div>
-                <div><dt>Scope</dt><dd><code>@string.Join(' ', _discovery.ScopesSupported)</code></dd></div>
-                <div><dt>Resource</dt><dd><code>@_discovery.McpEndpoint</code></dd></div>
-                <div><dt>Authorization server</dt><dd><code>@_discovery.AuthorizationServer</code></dd></div>
-                <div><dt>Authorization URL</dt><dd><code>@_discovery.AuthorizationEndpoint</code></dd></div>
-                <div><dt>Token URL</dt><dd><code>@_discovery.TokenEndpoint</code></dd></div>
-            </dl>
-            <MudButton Class="mt-5" Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => CopyAsync(ManualSettings, "manual"))">
-                Copy all settings
-            </MudButton>
-            @if (_copied == "manual")
-            {
-                <span class="copied" role="status">Settings copied to clipboard</span>
-            }
-        </section>
+        <dialog @ref="_settingsDialog" closedby="any" aria-labelledby="settings-title">
+            <header class="dialog-header">
+                <h2 id="settings-title">Other apps</h2>
+                <form method="dialog"><button class="dialog-close" type="submit" title="Close" aria-label="Close settings"><MudIcon Icon="@Icons.Material.Filled.Close" /></button></form>
+            </header>
+            <section aria-labelledby="config-title">
+                <h3 id="config-title">Configuration file</h3>
+                <p>Use this JSON when your app accepts an MCP configuration file.</p>
+                <pre><code data-testid="mcp-config">@ConfigurationJson</code></pre>
+                <div class="actions">
+                    <button type="button" class="dialog-action" @onclick="DownloadConfigurationAsync" data-testid="download-config">
+                        <MudIcon Icon="@Icons.Material.Filled.Download" Size="Size.Small" />
+                        Download JSON
+                    </button>
+                    <button type="button" class="dialog-action" @onclick="@(() => CopyAsync(ConfigurationJson, "config"))" data-testid="copy-config">
+                        <MudIcon Icon="@CopyIcon("config")" Size="Size.Small" />
+                        @CopyLabel("config", "Copy JSON")
+                    </button>
+                </div>
+                <CopyNote Copied="@(_copied == "config")" Failed="@(_copyError == "config")" />
+            </section>
 
-        <section class="connect-card guidance" aria-labelledby="help-title">
-            <MudText Typo="Typo.h6" HtmlTag="h2" id="help-title">Troubleshooting and disconnecting</MudText>
-            <MudExpansionPanels Elevation="0" Class="mt-4">
-                <MudExpansionPanel Text="The OAuth redirect or callback is rejected">
-                    Copy the exact callback URL shown by your client. It must be registered by the Finance Manager administrator;
-                    do not substitute a similar URL or add a trailing slash.
-                </MudExpansionPanel>
-                <MudExpansionPanel Text="Sign-in does not return to the client on mobile">
-                    Keep the client open while signing in. If the authorization window opens another browser, return to the client after approval.
-                    When that fails, reconnect from the desktop client where the callback can reopen it directly.
-                </MudExpansionPanel>
-                <MudExpansionPanel Text="The client reports an expired or unauthorized session">
-                    Disconnect and reconnect the Finance Manager integration. This starts a new OAuth authorization and replaces the client's saved tokens.
-                </MudExpansionPanel>
-                <MudExpansionPanel Text="Remove access">
-                    Remove or disconnect Finance Manager in the AI client's connector settings. That deletes the credentials held by that client;
-                    any already-issued short-lived access token expires automatically.
-                </MudExpansionPanel>
-            </MudExpansionPanels>
-        </section>
+            <section aria-labelledby="manual-title">
+                <h3 id="manual-title">Settings by hand</h3>
+                <dl>
+                    <div><dt>Transport</dt><dd>Streamable HTTP</dd></div>
+                    <div><dt>Authentication</dt><dd>OAuth 2.0 Authorization Code with PKCE</dd></div>
+                    <div><dt>Client ID</dt><dd><code>@_discovery.ClientId</code></dd></div>
+                    <div><dt>Client secret</dt><dd>Leave empty (public client)</dd></div>
+                    <div><dt>Scope</dt><dd><code>@string.Join(' ', _discovery.ScopesSupported)</code></dd></div>
+                    <div><dt>Resource</dt><dd><code>@_discovery.McpEndpoint</code></dd></div>
+                    <div><dt>Authorization server</dt><dd><code>@_discovery.AuthorizationServer</code></dd></div>
+                    <div><dt>Authorization URL</dt><dd><code>@_discovery.AuthorizationEndpoint</code></dd></div>
+                    <div><dt>Token URL</dt><dd><code>@_discovery.TokenEndpoint</code></dd></div>
+                </dl>
+                <button type="button" class="dialog-action" @onclick="@(() => CopyAsync(ManualSettings, "manual"))" data-testid="copy-manual">
+                    <MudIcon Icon="@CopyIcon("manual")" Size="Size.Small" />
+                    @CopyLabel("manual", "Copy all settings")
+                </button>
+                <CopyNote Copied="@(_copied == "manual")" Failed="@(_copyError == "manual")" />
+            </section>
+        </dialog>
+
+        <dialog @ref="_helpDialog" closedby="any" aria-labelledby="help-title">
+            <header class="dialog-header">
+                <h2 id="help-title">Help and stopping access</h2>
+                <form method="dialog"><button class="dialog-close" type="submit" title="Close" aria-label="Close help"><MudIcon Icon="@Icons.Material.Filled.Close" /></button></form>
+            </header>
+            <details>
+                <summary>The OAuth redirect or callback is rejected</summary>
+                <p>Copy the exact callback URL shown by your app. It must be registered by the FinanceManager administrator; do not substitute a similar URL or add a trailing slash.</p>
+            </details>
+            <details>
+                <summary>Sign-in does not return to the app on mobile</summary>
+                <p>Keep the app open while signing in. If the authorization window opens another browser, return to the app after approval. When that fails, reconnect from the desktop app where the callback can reopen it directly.</p>
+            </details>
+            <details>
+                <summary>The app reports an expired or unauthorized session</summary>
+                <p>Disconnect and reconnect the FinanceManager integration. This starts a new OAuth authorization and replaces the app's saved tokens.</p>
+            </details>
+            <details>
+                <summary>Remove access</summary>
+                <p>Remove or disconnect FinanceManager in the app's connector settings. That deletes the credentials held by that app; any already-issued short-lived access token expires automatically.</p>
+            </details>
+        </dialog>
     }
-</main>
+</AuthPage>
 
 @code {
     [Inject] public required HttpClient Http { get; set; }
@@ -135,6 +138,15 @@
     private McpDiscovery? _discovery;
     private bool _loading = true;
     private string? _copied;
+    private string? _copyError;
+    private bool _useChatGpt;
+    private ElementReference _settingsDialog;
+    private ElementReference _helpDialog;
+    private IJSObjectReference? _module;
+
+    private string CopyLabel(string marker, string text) => _copied == marker ? "Copied" : text;
+
+    private string CopyIcon(string marker) => _copied == marker ? Icons.Material.Filled.Check : Icons.Material.Filled.ContentCopy;
 
     private string ConfigurationJson => _discovery is null ? string.Empty : JsonSerializer.Serialize(new
     {
@@ -171,10 +183,34 @@
         }
     }
 
+    private async Task OpenDialogAsync(ElementReference dialog)
+    {
+        _copied = null;
+        _copyError = null;
+        _module ??= await JS.InvokeAsync<IJSObjectReference>("import",
+            "./_content/FinanceManager.Components/Features/Mcp/Components/McpConnectPage.razor.js");
+        await _module.InvokeVoidAsync("showDialog", dialog);
+    }
+
     private async Task CopyAsync(string value, string marker)
     {
-        await JS.InvokeVoidAsync("navigator.clipboard.writeText", value);
-        _copied = marker;
+        _copied = null;
+        _copyError = null;
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", value);
+            _copied = marker;
+        }
+        catch (JSException)
+        {
+            _copyError = marker;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+            await _module.DisposeAsync();
     }
 
     private Task DownloadConfigurationAsync() => JS.InvokeVoidAsync(
