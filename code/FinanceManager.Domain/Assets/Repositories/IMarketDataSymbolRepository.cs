@@ -28,6 +28,9 @@ public interface IMarketDataSymbolRepository
     /// </summary>
     Task<bool> RecordFetchResult(long id, DateTimeOffset? lastSuccessfulPriceFetchAt, string? lastError, CancellationToken cancellationToken = default);
 
+    /// <summary>Remember that the symbol's source answered for every day from <paramref name="from"/> through <paramref name="askedAt"/>.</summary>
+    Task RecordPricesAsked(long id, DateOnly from, DateTimeOffset askedAt, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Save a validated replacement source and disable the source it replaces in one atomic write. The replaced
     /// row is never deleted, so its quote history stays linked. A replacement with the replaced id only updates it.
