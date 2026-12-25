@@ -27,11 +27,12 @@ public partial class AiProviderSettings : ComponentBase, IAsyncDisposable
     private bool _showsApiKey;
     private bool _isSaving;
     private bool _wasChanged;
+    private bool _isDisposed;
 
     [Inject] public required IJSRuntime JS { get; set; }
     [Parameter, EditorRequired] public AiProviderEntry Provider { get; set; } = default!;
-    /// <summary>Saves the settings and returns whether that worked.</summary>
-    [Parameter, EditorRequired] public Func<AiProviderSettingsInput, Task<bool>> OnSave { get; set; } = default!;
+    /// <summary>Saves the settings and returns whether that worked. The second argument tries again with what is typed by then.</summary>
+    [Parameter, EditorRequired] public Func<AiProviderSettingsInput, Func<Task>, Task<bool>> OnSave { get; set; } = default!;
 
     private bool IsChanged => _baseUrl is not null || _timeout is not null || _apiKey.Length > 0;
     private string SavedTimeout => Provider.RequestTimeoutSeconds.ToString();
@@ -68,10 +69,11 @@ public partial class AiProviderSettings : ComponentBase, IAsyncDisposable
 
         var changed = FirstChanged();
         _isSaving = true;
+        StateHasChanged();
         try
         {
             var newApiKey = _apiKey.Trim();
-            if (!await OnSave(new(baseUrl, newApiKey.Length > 0 ? newApiKey : null, timeout))) return;
+            if (!await OnSave(new(baseUrl, newApiKey.Length > 0 ? newApiKey : null, timeout), SaveAgainAsync)) return;
         }
         finally
         {
@@ -81,6 +83,12 @@ public partial class AiProviderSettings : ComponentBase, IAsyncDisposable
         Reset();
         if (changed is not null) await changed.FocusAsync();
     }
+
+    private Task SaveAgainAsync() => _isDisposed ? Task.CompletedTask : InvokeAsync(async () =>
+    {
+        await SaveAsync();
+        if (!_isDisposed) StateHasChanged();
+    });
 
     private async Task CancelAsync()
     {
@@ -107,6 +115,7 @@ public partial class AiProviderSettings : ComponentBase, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _isDisposed = true;
         try
         {
             if (_module is not null) await _module.DisposeAsync();

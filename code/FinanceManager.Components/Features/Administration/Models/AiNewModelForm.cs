@@ -6,7 +6,6 @@ public sealed class AiNewModelForm(AiProviderEntry provider)
     public AiProviderEntry Provider { get; } = provider;
     public string Name { get; set; } = string.Empty;
     public string? Error { get; set; }
-    public bool HasFailed { get; set; }
     public bool IsSaving { get; set; }
 
     /// <summary>Returns the model to store, or sets the error. The API accepts a name twice, so that is checked here.</summary>

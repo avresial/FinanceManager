@@ -8,11 +8,6 @@
     </div>
 
     <fieldset class="asset-add-body" disabled="@IsBusy">
-        @if (_error is not null && _step == AssetAddStep.Search)
-        {
-            <MudAlert Severity="Severity.Warning" Class="mb-3" role="alert">@_error</MudAlert>
-        }
-
         @if (_step == AssetAddStep.Search)
         {
             <div class="asset-add-row">
@@ -52,9 +47,9 @@
 
         @if (_step == AssetAddStep.Review)
         {
-            @if (_currencyError is not null)
+            @if (_hasCurrencyError)
             {
-                <MudText Typo="Typo.body2" Class="asset-add-warn mb-2" role="status">@_currencyError</MudText>
+                <p class="asset-add-warn" role="alert">Couldn’t load the currency list. Only pence units and the draft’s own currencies are offered. <button type="button" class="asset-link" @onclick="LoadCurrenciesAsync">Try again</button></p>
             }
 
             <form @onsubmit="Create" novalidate>
@@ -71,14 +66,6 @@
                 <MudText Typo="Typo.subtitle2">Listings</MudText>
                 <button type="button" class="asset-add-edit" @onclick="AddListing">Add listing</button>
             </div>
-
-            @if (_removed is not null)
-            {
-                <div class="asset-add-undo" role="status">
-                    <span>Removed @_removed.Label.</span>
-                    <button type="button" class="asset-add-edit" @onclick="UndoRemove">Undo</button>
-                </div>
-            }
 
             @foreach (var item in _draft.Listings)
             {
@@ -140,7 +127,6 @@
             </fieldset>
 
             <div class="asset-add-foot">
-            @if (_error is not null) { <p class="asset-add-danger" role="alert">@_error</p> }
             @if (_issues.Count > 0)
             {
                 <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">
@@ -155,21 +141,12 @@
             {
                 <MudText Typo="Typo.body2" Class="asset-add-muted mt-3" role="status">Checking what was saved…</MudText>
             }
-            @if (_saveState == AssetAddSaveState.NotSaved)
-            {
-                <MudAlert Severity="Severity.Warning" Class="mt-3" role="alert">
-                    @(_saveReason ?? "Nothing was saved.") Your entries are kept.
-                </MudAlert>
-            }
             @if (_saveState == AssetAddSaveState.Unconfirmed)
             {
-                <MudAlert Severity="Severity.Warning" Class="mt-3" role="alert">
-                    We couldn't confirm whether the asset was saved. Check again before creating another one.
-                    <div class="asset-add-actions">
-                        <button type="button" class="asset-primary" @onclick="ConfirmAgain">Check again</button>
-                        <button type="button" class="asset-add-edit" @onclick="ReviewAgain">Review asset</button>
-                    </div>
-                </MudAlert>
+                <div class="asset-add-actions">
+                    <button type="button" class="asset-primary" @onclick="ConfirmAgain">Check again</button>
+                    <button type="button" class="asset-add-edit" @onclick="ReviewAgain">Review asset</button>
+                </div>
             }
 
             @if (_saveState is AssetAddSaveState.Idle or AssetAddSaveState.Saving or AssetAddSaveState.NotSaved)

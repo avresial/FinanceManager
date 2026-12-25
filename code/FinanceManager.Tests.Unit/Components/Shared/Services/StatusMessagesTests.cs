@@ -59,6 +59,22 @@ public sealed class StatusMessagesTests : IDisposable
     }
 
     [Fact]
+    public void Problem_ThatWorkedMeanwhile_IsNotToldAnyMore()
+    {
+        _messages.Show("Moved.", () => Task.CompletedTask);
+        _messages.ShowError("Settings not saved.", about: "settings");
+        _messages.ShowError("Settings not saved again.", about: "settings");
+        _messages.ShowError("Role not saved.", about: "role");
+        _messages.Settle("role");
+
+        _messages.Close(_messages.Current!);
+        Assert.Equal("Settings not saved again.", _messages.Current?.Text);
+
+        _messages.Settle("settings");
+        Assert.Null(_messages.Current);
+    }
+
+    [Fact]
     public async Task SecondDelete_SendsTheFirst_AndHasItsOwnTime()
     {
         Delete("Rent");

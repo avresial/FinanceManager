@@ -14,4 +14,7 @@ public enum AssetReferenceConflictReason
 
     /// <summary>The listing is the asset's only one. An asset keeps at least one listing; delete the asset instead.</summary>
     LastListing,
+
+    /// <summary>The asset was to be deleted only while it has no listings, and it has one.</summary>
+    HasListings,
 }

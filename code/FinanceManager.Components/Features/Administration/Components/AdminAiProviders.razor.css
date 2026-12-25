@@ -96,12 +96,6 @@
     padding: 0;
 }
 
-.fm-ai-providers ::deep .fm-ai-error {
-    margin: 0;
-    color: var(--mud-palette-error);
-    font-size: 13px;
-}
-
 .fm-ai-providers ::deep .fm-ai-actions {
     display: flex;
     flex-wrap: wrap;

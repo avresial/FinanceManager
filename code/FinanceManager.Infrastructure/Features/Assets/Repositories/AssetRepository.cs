@@ -1,5 +1,6 @@
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Exceptions;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Infrastructure.Persistence;
@@ -167,13 +168,14 @@ public class AssetRepository(AppDbContext context) : IAssetRepository
         return true;
     }
 
-    public async Task<bool> Delete(long id, CancellationToken cancellationToken = default)
+    public async Task<bool> Delete(long id, CancellationToken cancellationToken = default, bool onlyEmpty = false)
     {
         var entity = await context.Assets.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (entity is null) return false;
 
         // Listings and sources are loaded, not only their ids: that is how the rows are deleted from the quotes up to the asset.
         var listings = await context.AssetListings.Where(x => x.AssetId == id).ToListAsync(cancellationToken);
+        if (onlyEmpty && listings.Count > 0) throw new AssetReferenceConflictException(AssetReferenceConflictReason.HasListings);
         var listingIds = listings.Select(x => x.Id).ToList();
         var symbols = await context.MarketDataSymbols.Where(x => listingIds.Contains(x.AssetListingId)).ToListAsync(cancellationToken);
         var symbolIds = symbols.Select(x => x.Id).ToList();

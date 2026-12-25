@@ -57,10 +57,6 @@
                                   Value="@form.Name" ValueChanged="SetName" Placeholder="@Example" MaxLength="200" data-focus="@($"new-name:{Provider.Name}")"
                                   Error="@(form.Error is not null)" ErrorText="@form.Error" HelperText="@($"Copy it from {Provider.DisplayName}. It is not checked.")"
                                   autocomplete="off" autocapitalize="none" spellcheck="false" />
-                    @if (form.HasFailed)
-                    {
-                        <p class="fm-ai-error" role="alert">Not saved. Try again.</p>
-                    }
                     <div class="fm-ai-actions">
                         <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
                                    aria-disabled="@(form.IsSaving ? "true" : null)">@(form.IsSaving ? "Adding…" : "Add")</MudButton>

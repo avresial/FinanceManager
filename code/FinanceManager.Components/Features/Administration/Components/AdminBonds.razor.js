@@ -23,6 +23,7 @@ export function attach(root, page) {
         if (document.querySelector(".mud-dialog, .fm-menu-drawer [aria-expanded=true]")) return;
 
         const search = spot("search");
+        if (event.key === "Escape" && event.target.closest?.(".fm-status")) return; // The status bar answers its own.
         if (event.key === "Escape" && isOpen()) {
             event.preventDefault();
             page.invokeMethodAsync("OnEscapeAsync");

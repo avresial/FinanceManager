@@ -67,6 +67,22 @@ public class AssetReferenceDeletionTests
     }
 
     [Fact]
+    public async Task Asset_ToBeDeletedOnlyWhenEmpty_IsKeptWithAListing_AndDeletedWithoutOne()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        AssetRepository repository = new(fixture.Context);
+
+        var error = await Assert.ThrowsAsync<AssetReferenceConflictException>(() =>
+            repository.Delete(fixture.Asset.Id, TestContext.Current.CancellationToken, onlyEmpty: true));
+
+        Assert.Equal(AssetReferenceConflictReason.HasListings, error.Reason);
+        Assert.True(await fixture.Context.AssetListings.AnyAsync(x => x.Id == fixture.Listing.Id, TestContext.Current.CancellationToken));
+
+        var empty = await repository.Add(new() { Name = "Quillmere Fund" }, TestContext.Current.CancellationToken);
+        Assert.True(await repository.Delete(empty.Id, TestContext.Current.CancellationToken, onlyEmpty: true));
+    }
+
+    [Fact]
     public async Task Asset_WithTradeHistoryOnItsListing_IsRefusedAndNothingIsRemoved()
     {
         await using var fixture = await Fixture.CreateAsync();

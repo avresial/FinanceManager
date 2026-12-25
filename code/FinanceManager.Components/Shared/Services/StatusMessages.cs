@@ -50,8 +50,19 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
     /// Tells that something failed. With <paramref name="tryAgain"/> it stays until it is answered. It never takes away an Undo:
     /// it waits until that is over.
     /// </summary>
-    public StatusMessage ShowError(string text, Func<Task>? tryAgain = null) => TellProblem(
-        new(StatusMessageKind.Problem, text, "Try again", tryAgain) { EndsWithPage = tryAgain is not null });
+    /// <param name="about">Tells what failed apart from everything else. It replaces the earlier problem about the same.</param>
+    public StatusMessage ShowError(string text, Func<Task>? tryAgain = null, object? about = null)
+    {
+        if (about is not null) KeepWaiting(problem => !about.Equals(problem.About));
+        return TellProblem(new(StatusMessageKind.Problem, text, "Try again", tryAgain) { EndsWithPage = tryAgain is not null, About = about });
+    }
+
+    /// <summary>What failed before has worked now, or does not matter any more: its problem goes, also when it still waits.</summary>
+    public void Settle(object about)
+    {
+        KeepWaiting(problem => !about.Equals(problem.About));
+        if (_told is StatusMessage told && about.Equals(told.About)) Close(told);
+    }
 
     /// <summary>Offers something about the app itself. It shows whenever there is nothing else to tell.</summary>
     public void ShowNotice(string text, string actionName, Func<Task> action)
@@ -73,7 +84,7 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
     {
         if (!_deleted.Add(key)) return;
         // Deleted again, so that it failed before is no news any more.
-        KeepWaiting(problem => !key.Equals(problem.FailedDeleteKey));
+        KeepWaiting(problem => !key.Equals(problem.About));
         Release();
         var delete = new HeldDelete(key, name, verb, send, deleted);
         _held = delete;
@@ -266,7 +277,7 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
             if (_deleted.Add(delete.Key)) Send(delete);
             return Task.CompletedTask;
         })
-        { FailedDeleteKey = delete.Key });
+        { About = delete.Key });
         Changed?.Invoke();
         return false;
     }

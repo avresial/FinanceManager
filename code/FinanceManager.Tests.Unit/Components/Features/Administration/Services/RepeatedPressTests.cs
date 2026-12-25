@@ -57,8 +57,8 @@ public class RepeatedPressTests
     {
         _press.Resolve(_removeAlpha, Click());
 
-        Assert.Null(_press.Resolve(new(AiPressKind.Undo), Click()));
-        Assert.NotNull(_press.Resolve(new(AiPressKind.Undo), Click(x: 200)));
+        Assert.Null(_press.Resolve(new(AiPressKind.OpenAddForm), Click()));
+        Assert.NotNull(_press.Resolve(new(AiPressKind.OpenAddForm), Click(x: 200)));
     }
 
     [Fact]

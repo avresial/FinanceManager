@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Assets.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -28,6 +29,7 @@ public sealed partial class AdminAssets : IAsyncDisposable
     private bool _dirty;
     private bool _panelBusy;
     private bool _isPlacing;
+    private bool _isPanelPlaced;
     private bool _isAttaching;
     private bool _isDisposed;
     private ElementReference _root;
@@ -35,21 +37,28 @@ public sealed partial class AdminAssets : IAsyncDisposable
 
     [Inject] private AssetHttpClient Client { get; set; } = null!;
     [Inject] private IDialogService Dialogs { get; set; } = null!;
-    [Inject] private ISnackbar Notices { get; set; } = null!;
+    [Inject] private StatusMessages Messages { get; set; } = null!;
     [Inject] private IJSRuntime JS { get; set; } = null!;
     [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
 
     private string? Error => _catalogError ?? (_needsAttention ? _queueError : null);
-    private bool PanelOpen => _adding || _assetId.HasValue;
-    private string AttentionLabel => _queue is { } queue ? $"Needs attention · {queue.TotalCount}" : "Needs attention";
-    private IReadOnlyList<AssetDto> FilteredAssets => _catalog?.Where(asset =>
+    private bool PanelOpen => _adding || (_assetId is long id && !Messages.IsDeleted(("admin-asset", id)));
+    private string AttentionLabel => _queue is null ? "Needs attention" : $"Needs attention · {VisibleQueueCount}";
+    private IReadOnlyList<AssetDto> KnownAssets => _catalog?.Where(asset => !Messages.IsDeleted(("admin-asset", asset.Id))).ToArray() ?? [];
+    private IReadOnlyList<AssetDto> FilteredAssets => KnownAssets.Where(asset =>
         asset.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)
-        || asset.Isin?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) == true).ToArray() ?? [];
+        || asset.Isin?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) == true).ToArray();
     private IEnumerable<AssetDto> VisibleAssets => FilteredAssets.Skip((_page - 1) * _pageSize).Take(_pageSize);
-    private int PageCount => (int)Math.Ceiling((_needsAttention ? _queue?.TotalCount ?? 0 : FilteredAssets.Count) / (double)_pageSize);
+    private IEnumerable<IncompleteAssetItem> VisibleQueue => _queue?.Items.Where(entry => !IsHidden(entry)) ?? [];
+    private int VisibleQueueCount => _queue is IncompleteAssetPage queue ? queue.TotalCount - queue.Items.Count(IsHidden) : 0;
+    private int PageCount => (int)Math.Ceiling((_needsAttention ? VisibleQueueCount : FilteredAssets.Count) / (double)_pageSize);
+
+    private bool IsHidden(IncompleteAssetItem entry) => Messages.IsDeleted(("admin-asset", entry.AssetId)) ||
+        (entry.ListingId is long id && Messages.IsDeleted(("admin-asset-listing", id)));
 
     protected override Task OnInitializedAsync()
     {
+        Messages.Changed += OnMessagesChanged;
         _needsAttention = Tab is "incomplete";
         return ReloadAsync();
     }
@@ -70,7 +79,8 @@ public sealed partial class AdminAssets : IAsyncDisposable
         if (_isPlacing && !_isAttaching && _script is not null)
         {
             _isPlacing = false;
-            await _script.InvokeVoidAsync("placed", PanelOpen);
+            _isPanelPlaced = PanelOpen;
+            await _script.InvokeVoidAsync("placed", _isPanelPlaced);
         }
     }
 
@@ -192,7 +202,7 @@ public sealed partial class AdminAssets : IAsyncDisposable
         var selection = _selection;
         _loadingAsset = true;
         var result = await Client.GetAsset(id);
-        if (_selection == selection)
+        if (!_isDisposed && _selection == selection)
         {
             _asset = result;
             _loadingAsset = false;
@@ -204,15 +214,24 @@ public sealed partial class AdminAssets : IAsyncDisposable
         _assetId = asset.Id;
         _adding = false;
         _dirty = false;
+        // The add card is replaced here, so it can no longer say that it is done.
+        _panelBusy = false;
+        if (!_isDisposed) Messages.Show("Asset saved.");
         await ApplyAssetAsync(asset);
-        Notices.Add("Asset saved.", Severity.Success);
     }
 
     private async Task ApplyAssetAsync(AssetDto asset)
     {
+        if (_isDisposed) return;
         if (_assetId == asset.Id)
             _asset = asset;
         await ReloadAsync();
+        StayInCatalog();
+    }
+
+    // A deleted asset can take the last page of the catalog with it.
+    private void StayInCatalog()
+    {
         if (_catalog is not null && !_needsAttention)
             _page = Math.Min(_page, Math.Max(PageCount, 1));
     }
@@ -243,12 +262,23 @@ public sealed partial class AdminAssets : IAsyncDisposable
         _entry = null;
     }
 
-    private async Task DeletedAsync()
+    private async Task DeletedAsync(long id)
     {
-        ResetPanel();
+        if (_isDisposed) return;
+        if (_assetId == id) ResetPanel();
         await ReloadAsync();
         _page = Math.Min(_page, Math.Max(PageCount, 1));
-        Notices.Add("Asset deleted.", Severity.Success);
+    }
+
+    private void OnMessagesChanged()
+    {
+        if (_isDisposed) return;
+        _ = InvokeAsync(() =>
+        {
+            _isPlacing |= _isPanelPlaced != PanelOpen;
+            StayInCatalog();
+            StateHasChanged();
+        });
     }
 
     private Task HandleKey(KeyboardEventArgs args) => args.Key == "Escape" ? CloseAsync() : Task.CompletedTask;
@@ -256,6 +286,7 @@ public sealed partial class AdminAssets : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _isDisposed = true;
+        Messages.Changed -= OnMessagesChanged;
         await DetachAsync();
     }
 

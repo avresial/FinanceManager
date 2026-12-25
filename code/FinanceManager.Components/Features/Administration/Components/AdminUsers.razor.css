@@ -1,5 +1,4 @@
 .fm-users {
-    --message-bottom: var(--fm-bottom-bar-space);
     --strong: #333;
     --dim: #666;
     --near: #8a5a00;
@@ -7,9 +6,6 @@
     --fill: rgba(0, 0, 0, .05);
     --raised: var(--mud-palette-background);
     --card-shadow: 0 0 0 1px var(--line), 0 6px 28px rgba(0, 0, 0, .14);
-    --message: #333;
-    --message-text: #fff;
-    --message-action: #ffc34d;
     /* Softer at the start than --fm-ease, because the card covers a long way. */
     --card-ease: cubic-bezier(.4, 0, .1, 1);
     color: var(--strong);
@@ -27,9 +23,6 @@
         --fill: rgba(173, 173, 177, .1);
         --raised: #2e2e2e;
         --card-shadow: 0 6px 28px rgba(0, 0, 0, .35);
-        --message: #e8e8e8;
-        --message-text: #222;
-        --message-action: #7d5300;
     }
 }
 
@@ -128,11 +121,6 @@
 
 /* Under 1280 px there is no room for both: the person covers the whole page. */
 @media (max-width: 1279.98px) {
-    /* It covers the bottom bar as well, so the message does not have to stay above that. */
-    .fm-users:has(.fm-users-panel--open) {
-        --message-bottom: var(--fm-safe-bottom);
-    }
-
     .fm-users-panel {
         z-index: calc(var(--mud-zindex-appbar) + 1);
         inset: 0;

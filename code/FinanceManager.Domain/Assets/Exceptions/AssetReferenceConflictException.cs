@@ -15,6 +15,7 @@ public class AssetReferenceConflictException(AssetReferenceConflictReason reason
         AssetReferenceConflictReason.Dividends => "Dividend payments use this listing. Keep the listing or remove its dividends first.",
         AssetReferenceConflictReason.SavedPrices => "Saved prices still use this price source. Switch the source off instead of deleting it.",
         AssetReferenceConflictReason.LastListing => "An asset needs at least one listing. Add another listing first, or delete the asset.",
+        AssetReferenceConflictReason.HasListings => "The asset has listings. Confirm that they are deleted too.",
         _ => "The record is still in use.",
     };
 }

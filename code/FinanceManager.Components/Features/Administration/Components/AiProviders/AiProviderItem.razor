@@ -35,7 +35,7 @@
     [Parameter] public EventCallback<bool> OnEnabledChanged { get; set; }
     [Parameter] public EventCallback OnNewModelSubmit { get; set; }
     [Parameter] public EventCallback OnNewModelCancel { get; set; }
-    [Parameter] public Func<AiProviderSettingsInput, Task<bool>> OnSaveSettings { get; set; } = _ => Task.FromResult(false);
+    [Parameter] public Func<AiProviderSettingsInput, Func<Task>, Task<bool>> OnSaveSettings { get; set; } = (_, _) => Task.FromResult(false);
 
     private string State
     {
