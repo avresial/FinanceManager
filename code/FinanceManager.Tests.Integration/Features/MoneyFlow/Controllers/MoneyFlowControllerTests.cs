@@ -258,6 +258,30 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
     }
 
     [Fact]
+    public async Task GetSavingsRate_ReturnsInvestmentOutflowsApartFromSpending()
+    {
+        FinancialLabel salary = new() { Name = "Salary" };
+        FinancialLabel investment = new()
+        {
+            Name = "Investment",
+            Classifications = [new() { Kind = FinancialLabelClassificationCatalog.SpendingNecessityKind, Value = FinancialLabelClassificationCatalog.InvestmentValue }]
+        };
+        _testDatabase.Context.FinancialLabels.AddRange(salary, investment);
+        await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        _testDatabase.Context.CurrencyEntries.AddRange(
+            new CashEntry(0, _nowUtc.AddDays(-3), 1000m) { Labels = [salary], UserId = 1, CurrencyId = DefaultCurrency.PLN.Id },
+            new CashEntry(0, _nowUtc.AddDays(-2), -600m) { Labels = [], UserId = 1, CurrencyId = DefaultCurrency.PLN.Id },
+            new CashEntry(0, _nowUtc.AddDays(-1), -250m) { Labels = [investment], UserId = 1, CurrencyId = DefaultCurrency.PLN.Id });
+        await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        Authorize("TestUser", 1, UserRole.User);
+
+        var result = Assert.Single(await new MoneyFlowHttpClient(Client).GetSavingsRate(1, DefaultCurrency.PLN, _nowUtc.AddDays(-7), _nowUtc)
+            .ToListAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal((1000m, 600m, 250m, 150m), (result.Salary, result.Spending, result.Invested, result.Left));
+    }
+
+    [Fact]
     public async Task LabelSavingsAndInvestmentReports_CountEntriesThatAreNotLinkedToAnAccount()
     {
         // Entries without an account belong to their owner; another owner's entry and an entry without a currency never count.

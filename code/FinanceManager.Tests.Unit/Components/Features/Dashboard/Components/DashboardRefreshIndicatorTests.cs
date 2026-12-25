@@ -339,6 +339,27 @@ public class DashboardRefreshIndicatorTests
         return (end.AddDays(-7), end);
     }
 
+    [Fact]
+    public async Task LayoutSavedWithTheSavingsRateCard_ShowsWhatYouKeepInItsPlace()
+    {
+        var handler = new OverviewHandler();
+        using var context = CreateContext(handler);
+        Mock.Get(context.Services.GetRequiredService<ISnapshotService>())
+            .Setup(x => x.GetAsync<DashboardCardVisibilitySnapshot>("dashboard-card-visibility:1"))
+            .ReturnsAsync(new DashboardCardVisibilitySnapshot
+            {
+                CardOrder = ["net-cash-flow", "savings-rate", "net-worth"],
+                CardWidths = { ["savings-rate"] = DashboardCardWidth.Third },
+            });
+        var cut = await RenderLoaded(context, handler);
+
+        // Cards missing from a saved order go beside their default neighbours, so only the saved ones are compared.
+        string[] saved = ["net-cash-flow", "savings-rate", "net-worth"];
+        Assert.Equal(saved, cut.FindAll("[data-card]").Select(card => card.GetAttribute("data-card")).Where(id => saved.Contains(id)));
+        Assert.Single(cut.FindComponents<Stub<SavingsRateCard>>());
+        Assert.Equal("What you keep", DashboardCards.All.Single(card => card.Id == "savings-rate").Title);
+    }
+
     private static async Task<IRenderedComponent<DashboardComponent>> RenderLoaded(BunitContext context, OverviewHandler handler)
     {
         var cut = context.Render<DashboardComponent>();

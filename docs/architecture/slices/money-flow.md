@@ -53,7 +53,7 @@ Net worth and Closing balance value the owner's cash, accrued bond lots and quot
 flowchart TB
     E["All owned cash entries in the month<br/>(with their label ids, possibly none)"] --> CHK["Two independent checks per entry"]
     CHK --> S{"Has the Salary label?"}
-    CHK --> O{"Outflow, and resolved classification<br/>is not Investment?"}
+    CHK --> O{"Outflow?"}
     S -->|yes| FX
     O -->|yes| FX{"Entry currency = requested?"}
     S & O -->|"both no"| IGN["Ignored"]
@@ -62,17 +62,18 @@ flowchart TB
     RT -->|no| ERR["InvalidOperationException<br/>(no silent zero)"]
     RT -->|yes| ADD["Add converted amount"]
     ADD --> SAL["Salary += signed amount<br/>(if Salary)"]
-    ADD --> SP["Spending += |amount|<br/>(if the outflow check passed; a negative Salary entry<br/>not classified Investment counts in both)"]
-    SAL & SP --> R{"Salary = 0?"}
-    R -->|yes| NO["No rate for the month"]
-    R -->|no| RATE["Rate = (salary − spending) / salary<br/>may be negative"]
+    ADD --> INV["Invested += |amount|<br/>(outflow whose resolved classification is Investment)"]
+    ADD --> SP["Spending += |amount|<br/>(every other outflow; a negative Salary entry<br/>also lowers Salary)"]
+    SAL & SP & INV --> R{"Salary above 0?"}
+    R -->|no| NO["No rate for the month"]
+    R -->|yes| RATE["Rate = (salary − spending) / salary<br/>Left = salary − spending − invested<br/>both may be negative"]
 ```
 
 The resolved classification is the most frequent spending-necessity value across the entry's labels; a tie resolves to none, so such an outflow counts as spending ([FinancialLabelClassificationCatalog.cs](../../../code/FinanceManager.Domain/Labels/Entities/FinancialLabelClassificationCatalog.cs)).
 
 The investment rate uses the same Salary label for income, but its outflow side is signed trade amounts: buys add quantity × price + fee, sells subtract quantity × price and add the fee, each at trade-date FX. In the net cash flow, a bond purchase counts its unit value and a sale or redemption the accrued value paid out ([PooledBondSales.cs](../../../code/FinanceManager.Application/Transactions/Bonds/Valuation/PooledBondSales.cs)); where the payout cannot be determined it counts the principal. Inflow, outflow and net cash flow convert every cash and bond flow into the requested currency at its posting-date rate ([MoneyFlowConversion.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs), rates carried across non-publishing days, minor quote units through their major currency, each series loaded once per request and shared by the cash and bond legs through [MoneyFlowRateCache.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowRateCache.cs)), so a purchase funded from cash in the same currency nets to zero; a currency with no rate in the range is left out and logged. Bond capital counts principal only. The paycheck estimator values pooled bond positions (in their own currency, no FX) plus pooled investments in the requested currency. Both it and the investment rate sum salary as stored, without FX.
 
-The dashboard's year-to-date figure weights rated months by salary and omits months without salary.
+The dashboard's What you keep card shows this split for the current month and for the last 12 months. The longer period starts at the first month with a salary, is named after the months it covers, and leaves out months without a salary.
 
 ### Cash-flow forecast
 
@@ -184,7 +185,7 @@ Income and all other series never see the older charges.
 | --- | --- | --- |
 | M1 | Net cash per currency counts as an asset above zero and as a liability below zero; there is no FX netting across currencies | [NetWorthService.cs](../../../code/FinanceManager.Application/MoneyFlow/NetWorth/NetWorthService.cs), [LiabilitiesService.cs](../../../code/FinanceManager.Application/MoneyFlow/NetWorth/LiabilitiesService.cs) |
 | M2 | Classifications come from the shared label catalog; entries carry label ids only | [SavingsRateService.cs](../../../code/FinanceManager.Application/MoneyFlow/SavingsRate/SavingsRateService.cs) |
-| M3 | Savings rate: no rate without salary; negative savings stay negative | savings-rate service |
+| M3 | Savings rate: no rate without a positive salary; negative savings stay negative | savings-rate service |
 | M4 | Reads include entries through the UTC as-of instant; daily chart dates are bucket labels | [CurrencyBalanceService.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/CurrencyBalanceService.cs) |
 | M5 | Both read the owner's pooled cash regardless of former accounts: the forecast seeds from the full balance, recurring detection judges non-zero entries of the last 25 months, and older ones, up to about 37 months, only for yearly price changes | [CashFlowForecastService.cs](../../../code/FinanceManager.Application/MoneyFlow/CashFlowForecast/CashFlowForecastService.cs) |
 | M6 | Plan levels cap only the entry count (cash, bond and trades) | `UserPlanVerifier` |
@@ -217,7 +218,7 @@ Income and all other series never see the older charges.
 
 | Layer | Where |
 | --- | --- |
-| Components | `Features/MoneyFlow`, `Features/Dashboard` cards (savings rate, forecast, net worth) |
+| Components | `Features/MoneyFlow`, `Features/Dashboard` cards (what you keep, forecast, net worth) |
 | Api | `Features/MoneyFlow/Controllers` (assets, liabilities, forecast, spending, unconverted currencies, money flow) |
 | Application | `MoneyFlow/*` (NetWorth, Balances, Assets, SavingsRate, InvestmentRate, InvestmentPaycheck, Spending, LabelsValue, CashFlowForecast), `Labels` (recurring detection) |
 | Domain | `MoneyFlow/Entities`, `Labels` (classification catalog), `Transactions/Shared/OwnerLedgerWalk.cs` |
