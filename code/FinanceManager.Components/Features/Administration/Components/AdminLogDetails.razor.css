@@ -1,0 +1,155 @@
+/* The page owns the panel around this content: position, size, motion and the outer card. */
+.fm-log-detail {
+    padding: 18px 24px 12px;
+    color: inherit;
+    font-size: 14px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.fm-log-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 36px;
+    letter-spacing: inherit;
+    overflow-wrap: anywhere;
+}
+
+/* Focused from code when the entry opens, so it needs no outline of its own. */
+h2:focus {
+    outline: none;
+}
+
+.fm-log-sev {
+    font-weight: 500;
+}
+
+.fm-log-sev--error {
+    color: var(--mud-palette-error);
+}
+
+.fm-log-sev--warning {
+    color: var(--log-amber, var(--mud-palette-warning));
+}
+
+.fm-log-message {
+    margin: 8px 0 10px;
+    font-size: 16px;
+}
+
+.fm-log-meta,
+.fm-log-category {
+    color: var(--log-dim, var(--mud-palette-text-secondary));
+    font-size: 13px;
+    margin: 0;
+}
+
+.fm-log-category {
+    margin-top: 2px;
+}
+
+.fm-log-icon,
+.fm-log-back {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--log-dim, var(--mud-palette-text-secondary));
+    cursor: pointer;
+}
+
+.fm-log-icon[aria-disabled=true] {
+    opacity: .35;
+    cursor: default;
+}
+
+.fm-log-icon ::deep .mud-icon-root,
+.fm-log-back ::deep .mud-icon-root {
+    font-size: 22px;
+}
+
+.fm-log-step {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    margin-top: 16px;
+    border-top: 1px solid var(--log-line, var(--mud-palette-lines-default));
+    color: var(--log-dim, var(--mud-palette-text-secondary));
+}
+
+.fm-log-spacer {
+    flex: 1;
+}
+
+.fm-log-trace {
+    margin: 16px 0 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--log-line, var(--mud-palette-lines-default));
+    font: 12.5px/1.6 ui-monospace, Menlo, Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: inherit;
+}
+
+.fm-log-trace:focus-visible {
+    border-radius: 8px;
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+/* Desktop closes with the icon; the back link is for when the entry covers the page. */
+.fm-log-back {
+    display: none;
+}
+
+@media (hover: hover) {
+    .fm-log-icon:not([aria-disabled=true]):hover,
+    .fm-log-back:hover {
+        background: color-mix(in srgb, currentColor 10%, transparent);
+    }
+}
+
+.fm-log-icon:focus-visible,
+.fm-log-back:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+/* Under 1280 px there is no room beside the list, so the entry covers the page. */
+@media (max-width: 1279.98px) {
+    .fm-log-detail {
+        max-width: 592px;
+        margin: 0 auto;
+        padding: 10px 16px calc(16px + var(--fm-safe-bottom, 0px));
+    }
+
+    .fm-log-close {
+        display: none;
+    }
+
+    .fm-log-back {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        width: auto;
+        margin: 6px 5px;
+        padding: 0 14px 0 10px;
+        align-self: flex-start;
+        font-size: 14px;
+    }
+}
