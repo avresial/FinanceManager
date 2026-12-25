@@ -48,9 +48,21 @@ public partial class AdminLogsPage : ComponentBase, IAsyncDisposable
 
     protected override async Task OnInitializedAsync()
     {
-        await ConnectHub();
-        if (!_disposed)
-            await LoadPageAsync();
+        // Subscribing first leaves no gap, but a slow or blocked hub must not hold back the list.
+        var connect = ConnectHub();
+        var first = await Task.WhenAny(connect, Task.Delay(TimeSpan.FromSeconds(1)));
+        if (_disposed)
+            return;
+
+        await LoadPageAsync();
+        if (first != connect)
+            _ = OfferRefreshAfterAsync(connect);
+    }
+
+    private async Task OfferRefreshAfterAsync(Task connect)
+    {
+        await connect;
+        await OfferRefreshAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -255,9 +267,8 @@ public partial class AdminLogsPage : ComponentBase, IAsyncDisposable
                     await _hubConnection.InvokeAsync("Subscribe");
             };
 
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            await _hubConnection.StartAsync(timeout.Token);
-            await _hubConnection.InvokeAsync("Subscribe", timeout.Token);
+            await _hubConnection.StartAsync();
+            await _hubConnection.InvokeAsync("Subscribe");
         }
         catch
         {

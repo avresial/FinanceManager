@@ -15,7 +15,7 @@
             <span class="fm-logs-spacer"></span>
             @if (_offerRefresh)
             {
-                <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" Disabled="@_loading" OnClick="ShowNewAsync"
+                <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" Disabled="@_loading" data-log-load OnClick="ShowNewAsync"
                                title="Refresh logs" aria-label="Refresh logs" />
             }
             <MudIconButton Icon="@Icons.Material.Filled.FileDownload" Size="Size.Small" Disabled="@(!CanExport)" OnClick="ExportPageAsync"

@@ -82,7 +82,8 @@ export function attach(root, page) {
     }, options);
 
     document.addEventListener("keydown", event => {
-        if (panel.dataset.open === "true" && event.key === "Escape" && !document.querySelector(".mud-dialog")) {
+        if (panel.dataset.open === "true" && event.key === "Escape"
+            && !document.querySelector(".mud-dialog, .fm-menu-drawer [aria-expanded=true]")) {
             event.preventDefault();
             panel.removeAttribute("data-instant");
             page.invokeMethodAsync("CloseFromKeyboardAsync");
@@ -95,7 +96,7 @@ export function attach(root, page) {
         event.preventDefault();
         const adjacent = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
         if (adjacent?.matches("[data-log-row]")) adjacent.focus();
-    }, options);
+    }, { capture: true, signal: stop.signal });
 
     beside.addEventListener("change", () => {
         sync();
