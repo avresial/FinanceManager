@@ -179,7 +179,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
             InvalidatePreview();
             await LoadAsync();
         }
-        catch (FormatException ex)
+        catch (Exception ex) when (ex is FormatException or TransactionRuleRefusedException)
         {
             _error = ex.Message;
         }

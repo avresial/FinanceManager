@@ -56,6 +56,43 @@ public sealed class TransactionRulesPageTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RefusedSave_ShowsTheReasonAndKeepsTheInput(bool editing)
+    {
+        const string reason = "Label 'Holidays' does not exist.";
+        var handler = new RulesHandler(editing ? BillsRule() : null) { RefuseSaveReason = reason };
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionRulesPage>();
+
+        if (editing)
+        {
+            cut.WaitForAssertion(() => cut.Find(".rule-row"));
+            cut.Find(".rule-row").Click();
+            cut.Find("button[aria-label='Edit Bills rule']").Click();
+        }
+        else
+        {
+            cut.WaitForAssertion(() => Assert.Contains("No automation rules yet", cut.Markup));
+            cut.Find("button[aria-label='Create a new rule']").Click();
+        }
+
+        var nameLabel = cut.FindAll("label").Single(label => label.TextContent.Contains("Rule name", StringComparison.Ordinal));
+        var nameId = nameLabel.GetAttribute("for");
+        cut.Find($"#{nameId}").Change("Typed name");
+        SetConditionText(cut, 0, "typed text");
+        var save = editing ? "Save changes" : "Create rule";
+        cut.FindAll("button").Single(button => button.TextContent.Trim() == save && button.GetAttribute("aria-label") is null).Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains(reason, System.Net.WebUtility.HtmlDecode(cut.Markup));
+            Assert.Equal("Typed name", cut.Find($"#{nameId}").GetAttribute("value"));
+            Assert.Contains("typed text", cut.Markup);
+        });
+    }
+
     [Fact]
     public async Task DeletingFinalRule_HidesApplyAndPreviewSections()
     {
@@ -629,6 +666,7 @@ public sealed class TransactionRulesPageTests
         public List<bool> EnabledRequests { get; } = [];
         public bool FailRuleLoad { get; init; }
         public bool FailReorder { get; init; }
+        public string? RefuseSaveReason { get; init; }
         public bool Deleted { get; private set; }
         public List<TransactionRuleDto> AdditionalRules { get; init; } = [];
         public IReadOnlyList<Guid>? LastReorder { get; private set; }
@@ -688,6 +726,9 @@ public sealed class TransactionRulesPageTests
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionRuleApplyResultDto(5, 1)) };
                 }
 
+                if (RefuseSaveReason is not null)
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent(RefuseSaveReason) };
+
                 LastCreateJson = await request.Content!.ReadAsStringAsync(cancellationToken);
                 LastCreate = System.Text.Json.JsonSerializer.Deserialize<CreateTransactionRule>(LastCreateJson, System.Text.Json.JsonSerializerOptions.Web);
                 var created = BillsRule() with { Name = LastCreate!.Name };
@@ -697,6 +738,9 @@ public sealed class TransactionRulesPageTests
 
             if (request.Method == HttpMethod.Put)
             {
+                if (RefuseSaveReason is not null)
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent(RefuseSaveReason) };
+
                 LastUpdate = await request.Content!.ReadFromJsonAsync<UpdateTransactionRule>(cancellationToken);
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(_rules.Single()) };
             }
