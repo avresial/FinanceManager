@@ -203,6 +203,20 @@ public class AssetReferenceDeletionTests
     }
 
     [Fact]
+    public async Task SaveReplacement_WhenTheReplacementBecamePrimarySince_KeepsItPrimary()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var replaced = new MarketDataSymbol { AssetListingId = fixture.Listing.Id, Provider = MarketDataProvider.TwelveData, Symbol = "OLD", Currency = "PLN" };
+        fixture.Context.MarketDataSymbols.Add(replaced);
+        await fixture.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var replacement = new MarketDataSymbol { Id = fixture.Symbol.Id, AssetListingId = fixture.Listing.Id, Symbol = "LNF.WAR", Currency = "PLN", IsPrimary = false, IsEnabled = true };
+
+        var saved = await new MarketDataSymbolRepository(fixture.Context).SaveReplacement(replacement, replaced.Id, TestContext.Current.CancellationToken);
+
+        Assert.True(saved.IsPrimary);
+    }
+
+    [Fact]
     public async Task SaveReplacement_WhenTheListingCurrencyChangedSince_IsRefusedAndKeepsTheSource()
     {
         await using var fixture = await Fixture.CreateAsync();

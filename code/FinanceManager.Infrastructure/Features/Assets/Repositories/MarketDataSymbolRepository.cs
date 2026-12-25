@@ -145,7 +145,7 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
             target.ProviderExchangeCode = replacement.ProviderExchangeCode;
             target.ProviderInstrumentId = replacement.ProviderInstrumentId;
             target.Currency = replacement.Currency;
-            target.IsPrimary = replacement.IsPrimary;
+            target.IsPrimary |= replacement.IsPrimary;
             target.IsEnabled = replacement.IsEnabled;
             target.LastValidatedAt = replacement.LastValidatedAt;
             target.LastSuccessfulPriceFetchAt = replacement.LastSuccessfulPriceFetchAt;
