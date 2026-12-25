@@ -220,6 +220,8 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
     [Theory]
     [InlineData(11, HttpStatusCode.BadRequest)]
     [InlineData(12, HttpStatusCode.OK)]
+    [InlineData(128, HttpStatusCode.OK)]
+    [InlineData(129, HttpStatusCode.BadRequest)]
     public async Task Add_AsksForTwelveCharacters(int length, HttpStatusCode expected)
     {
         AddUser cmd = new("length@example.com", new string('p', length), PricingLevel.Free);

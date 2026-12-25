@@ -136,6 +136,22 @@ public sealed class IdentityPagesTests : BunitContext
         Assert.Equal(accepted ? "At least 12 characters" : "Use 12 to 128 characters", page.Find("#register-password-note").TextContent.Trim());
     }
 
+    [Fact]
+    public async Task Registration_RefusesSpacesOnlyWithoutCallingTheApi()
+    {
+        var password = new string(' ', 12);
+        var fields = RegistrationFields(password);
+        fields["password"] = password;
+        SetUpForm(fields);
+        var page = Render<RegisterComponent>();
+
+        await page.Find("form").SubmitAsync();
+
+        _users.Verify(service => service.AddUser(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PricingLevel>(),
+            It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
+        Assert.Equal("Use 12 to 128 characters", page.Find("#register-password-note").TextContent.Trim());
+    }
+
     [Theory]
     [InlineData(8)]
     [InlineData(21)]

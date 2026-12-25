@@ -11,5 +11,7 @@ public static class NewPasswordRule
     public const string Hint = "At least 12 characters";
     public const string Error = "Use 12 to 128 characters";
 
-    public static bool IsMet(string password) => password.Length is >= MinimumLength and <= MaximumLength;
+    // Spaces only are refused too: the request records and the sign-in form treat that as no password.
+    public static bool IsMet(string password) =>
+        password.Length is >= MinimumLength and <= MaximumLength && !string.IsNullOrWhiteSpace(password);
 }
