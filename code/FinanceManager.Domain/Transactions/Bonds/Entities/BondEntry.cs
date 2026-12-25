@@ -1,5 +1,6 @@
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Transactions.Shared;
 using System.Text.Json.Serialization;
 
@@ -56,7 +57,7 @@ public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, 
     /// <summary>
     /// Daily value of <paramref name="units"/> accruing from <paramref name="anchorDate"/> through <paramref name="throughDate"/>.
     /// Shared by single entries and the remaining lots of owner-pooled positions. Each lot accrues from its own purchase date.
-    /// A day with no active calculation method, such as any day after maturity, accrues nothing and keeps the last accrued value.
+    /// Each day takes its rate from <see cref="BondRateSchedule"/>. A day with no active calculation method, such as any day after maturity, accrues nothing and keeps the last accrued value.
     /// A definition whose methods all have an unsupported date operator can never apply, so its later days stay unpriced.
     /// </summary>
     public static Dictionary<DateOnly, decimal> GetPrice(DateOnly anchorDate, decimal units, DateOnly throughDate, BondDetails bondDetails)
@@ -71,10 +72,10 @@ public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, 
                 decimal capital = units;
                 decimal current = capital;
                 result[anchorDate] = current * bondDetails.UnitValue;
-                var hasSupportedMethod = bondDetails.CalculationMethods.Any(cm => Enum.IsDefined(cm.DateOperator));
+                BondRateSchedule rates = new(bondDetails);
                 for (var i = anchorDate.AddDays(1); i <= throughDate; i = i.AddDays(1))
                 {
-                    var calculation = bondDetails.CalculationMethods.FirstOrDefault(cm => cm.IsActiveAt(i));
+                    var calculation = rates.GetRate(i);
                     if (calculation is not null)
                     {
                         decimal change = Math.Round(capital * calculation.Rate / 365, 5);
@@ -83,7 +84,7 @@ public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, 
                         if ((i.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) - anchorDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).Days % 365 == 0)
                             capital = current;
                     }
-                    else if (!hasSupportedMethod)
+                    else if (!rates.HasRates)
                     {
                         continue;
                     }

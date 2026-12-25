@@ -281,6 +281,29 @@ public sealed class TransactionRuleServiceTests
         Assert.Equal(4, Assert.Single(entry.Labels).Id);
     }
 
+    [Fact]
+    public async Task LoadApplication_LabelRenamedWhileTheRulesAreRead_ReadsTheRulesAgain()
+    {
+        var name = "Bills";
+        _labels.Setup(x => x.GetLabels(It.IsAny<CancellationToken>()))
+            .Returns(() => new[] { new FinancialLabel { Id = 1, Name = name } }.ToAsyncEnumerable());
+        var reads = 0;
+        _repository.Setup(x => x.GetByUserId(7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                // The first read returns the rules as they were, and the rename commits right after it.
+                var actionsJson = $$"""[{"type":"SetLabels","labels":["{{name}}"]}]""";
+                reads++;
+                name = "Utilities";
+                return [new TransactionRuleDefinition { UserId = 7, Name = "Rule", Order = 1, ActionsJson = actionsJson }];
+            });
+        var entry = new CashEntry(3, DateTime.UtcNow, -20m) { Description = "Shop" };
+
+        Assert.True(await _service.ApplyToEntryAsync(7, entry, TestContext.Current.CancellationToken));
+        Assert.Equal("Utilities", Assert.Single(entry.Labels).Name);
+        Assert.Equal(2, reads);
+    }
+
     private void SetupSingleRule(string actionsJson) =>
         _repository.Setup(x => x.GetByUserId(7, It.IsAny<CancellationToken>()))
             .ReturnsAsync([

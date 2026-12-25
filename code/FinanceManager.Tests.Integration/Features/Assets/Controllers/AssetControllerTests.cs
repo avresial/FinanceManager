@@ -119,6 +119,45 @@ public class AssetControllerTests(OptionsProvider optionsProvider) : ControllerT
     }
 
     [Fact]
+    public async Task ConflictingOrOverlongValues_AreRefusedWithAReason()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var asset = await CreateAssetAsAdmin();
+        var other = await (await Client.PostAsJsonAsync("api/admin/assets", new AssetDto { Name = "Inkfen Water", Isin = "ZZ9400000010" }, ct))
+            .Content.ReadFromJsonAsync<AssetDto>(ct);
+        await AddListing(asset.Id, "INK", "XINK", "USD", primary: true);
+        var second = await AddListing(asset.Id, "INKB", "XINK", "USD");
+
+        async Task AssertRefused(string path, object body, string? expected)
+        {
+            using var response = await Client.PutAsJsonAsync($"api/admin/assets/{path}", body, ct);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            if (expected is not null)
+                Assert.Contains(expected, await response.Content.ReadAsStringAsync(ct));
+        }
+
+        other!.Isin = asset.Isin;
+        await AssertRefused($"{other.Id}", other, "Another asset already uses this ISIN.");
+        other.Isin = "ZZ94000000100";
+        await AssertRefused($"{other.Id}", other, null);
+        second.IsPrimaryListing = true;
+        await AssertRefused($"listings/{second.Id}", second, "already has a primary listing");
+        second.IsPrimaryListing = false;
+        second.Ticker = "INK";
+        await AssertRefused($"listings/{second.Id}", second, "already exists");
+
+        var symbol = new MarketDataSymbolDto { Provider = MarketDataProvider.Manual, Symbol = "INK.M" };
+        (await Client.PostAsJsonAsync($"api/admin/assets/listings/{second.Id}/symbols", symbol, ct)).EnsureSuccessStatusCode();
+        using var repeated = await Client.PostAsJsonAsync($"api/admin/assets/listings/{second.Id}/symbols", symbol, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, repeated.StatusCode);
+        symbol = new() { Provider = MarketDataProvider.Manual, Symbol = "INK.N", Currency = "GBP." };
+        using var overlong = await Client.PostAsJsonAsync($"api/admin/assets/listings/{second.Id}/symbols", symbol, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, overlong.StatusCode);
+        using var duplicate = await Client.PostAsJsonAsync("api/admin/assets", new AssetDto { Name = "Inkfen Shore", Isin = asset.Isin }, ct);
+        Assert.Contains("Another asset already uses this ISIN.", await duplicate.Content.ReadAsStringAsync(ct));
+    }
+
+    [Fact]
     public async Task DeleteAsset_RemovesIt()
     {
         var asset = await CreateAssetAsAdmin();

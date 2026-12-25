@@ -1,0 +1,33 @@
+.asset-inspector fieldset { border: 0; min-width: 0; margin: 0; padding: 0; }
+.asset-inspector h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.asset-inspector h2:focus { outline: none; }
+.asset-heading, .asset-actions, .asset-line-button { display: flex; align-items: center; gap: 8px; }
+.asset-heading { justify-content: space-between; min-height: 42px; }
+.asset-listing-title { margin-top: 12px; }
+.asset-inspector .asset-listing-title h3 { margin-right: auto; }
+.asset-inspector h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.asset-inspector button { min-height: 42px; text-align: left; }
+.asset-actions { justify-content: flex-end; flex-wrap: wrap; margin-block: 8px; }
+.asset-actions .asset-danger { margin-right: auto; }
+.asset-inline { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.asset-actions button { padding: 0 7px; }
+.asset-actions .asset-primary { padding-inline: 14px; }
+.asset-line-button {
+    width: 100%;
+    justify-content: space-between;
+    padding-block: 8px;
+    border-bottom: 1px solid var(--asset-line);
+    overflow-wrap: anywhere;
+}
+.asset-line-button span:last-child:not(:first-child) { text-align: right; }
+.asset-line-button small { display: block; color: var(--asset-muted); }
+.asset-muted, .asset-inspector ::deep summary, .asset-inspector ::deep .asset-fields small { color: var(--asset-muted); }
+.asset-link, .asset-warn { color: var(--asset-accent); }
+.asset-danger { color: var(--asset-danger); }
+.asset-delete { margin-top: 6px; }
+.asset-editing { border-bottom: 1px solid var(--asset-line); padding-block: 8px; }
+.asset-symbol { padding-block: 8px; }
+/* Stays in view when the card is taller than the window. */
+.asset-message { position: sticky; bottom: -16px; margin: 0; padding-block: 10px; background: var(--asset-panel); overflow-wrap: anywhere; }
+.asset-inspector ::deep summary { min-height: 36px; padding-block: 7px; cursor: pointer; }
+.asset-inspector ::deep button:hover { filter: brightness(1.12); }

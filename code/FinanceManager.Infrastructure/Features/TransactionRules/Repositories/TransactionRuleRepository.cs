@@ -3,6 +3,7 @@ using FinanceManager.Domain.TransactionRules.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using System.Data;
+using System.Text.Json;
 
 namespace FinanceManager.Infrastructure.Features.TransactionRules.Repositories;
 
@@ -40,9 +41,30 @@ internal sealed class TransactionRuleRepository(AppDbContext context) : ITransac
 
     public async Task Update(TransactionRuleDefinition rule, CancellationToken cancellationToken = default)
     {
-        context.TransactionRules.Update(rule);
+        // A tracked rule saves only what changed, so switching it off cannot write back label names a rename has replaced.
+        if (context.Entry(rule).State == EntityState.Detached)
+            context.TransactionRules.Update(rule);
         await context.SaveChangesAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<TransactionRuleDefinition>> GetUsingLabel(string labelName, CancellationToken cancellationToken = default)
+    {
+        // Rules that list at least one label, as the app serializes them.
+        var rules = context.TransactionRules.Where(rule => rule.ActionsJson.Contains("\"labels\":[\""));
+
+        // A name the serializer stores as typed narrows the search further. An escaped one (non-ASCII, quotes, ...) can be
+        // stored in several forms, so for it the caller compares the parsed names.
+        var name = labelName.Trim();
+        if (JsonEncodedText.Encode(name).ToString() == name)
+        {
+            var lowerName = name.ToLowerInvariant();
+            rules = rules.Where(rule => rule.ActionsJson.ToLower().Contains(lowerName));
+        }
+
+        return await rules.ToListAsync(cancellationToken);
+    }
+
+    public Task SaveChanges(CancellationToken cancellationToken = default) => context.SaveChangesAsync(cancellationToken);
 
     public async Task<bool> Delete(int userId, Guid id, CancellationToken cancellationToken = default)
     {

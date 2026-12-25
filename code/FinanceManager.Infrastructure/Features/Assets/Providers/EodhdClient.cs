@@ -35,9 +35,9 @@ internal sealed class EodhdClient(
 
         var config = await configService.GetServiceAsync("Eodhd", ct);
         var apiKey = config.ApiKey;
-        if (string.IsNullOrWhiteSpace(apiKey))
+        if (!config.IsEnabled || string.IsNullOrWhiteSpace(apiKey))
         {
-            logger.LogWarning("EODHD API key is missing; skipping fallback price source.");
+            logger.LogWarning("EODHD is disabled or its API key is missing; skipping fallback price source.");
             return [];
         }
 

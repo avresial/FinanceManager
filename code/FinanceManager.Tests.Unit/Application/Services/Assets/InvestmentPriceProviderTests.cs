@@ -1,4 +1,5 @@
 using FinanceManager.Application.Assets.Pricing;
+using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
@@ -7,6 +8,7 @@ using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Shared;
+using FinanceManager.Domain.Shared.ExternalServices.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
@@ -27,9 +29,14 @@ public class InvestmentPriceProviderTests
     private readonly Mock<ICurrencyExchangeService> _currencyExchangeService = new();
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
     private readonly Mock<IGuestSessionAccessor> _guestSessionAccessor = new();
+    private readonly Mock<IExternalServiceConfigService> _configService = new();
 
     public InvestmentPriceProviderTests()
     {
+        _configService
+            .Setup(x => x.GetServiceAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ExternalServiceConfiguration());
+
         _symbolRepository
             .Setup(x => x.RecordFetchResult(It.IsAny<long>(), It.IsAny<DateTimeOffset?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
@@ -48,6 +55,7 @@ public class InvestmentPriceProviderTests
             _priceQuoteRepository,
             _priceSource.Object,
             _currencyRepository.Object,
+            _configService.Object,
             LoggerFactory.Create(_ => { }).CreateLogger<PriceQuoteIngestionService>()),
         _currencyRepository.Object,
         _currencyExchangeService.Object,
@@ -195,6 +203,35 @@ public class InvestmentPriceProviderTests
         var stored = Assert.Single(_priceQuoteRepository.All);
         Assert.Equal(MarketDataProvider.AlphaVantage, stored.Provider);
         Assert.Equal(100, stored.MarketDataSymbolId);
+    }
+
+    [Fact]
+    public async Task GetPricePerUnit_SkipsSwitchedOffProvider_WithoutRecordingAFailure()
+    {
+        var asOf = new DateTime(2024, 6, 3);
+        var config = new ExternalServiceConfiguration { IsEnabled = false };
+        _configService.Setup(x => x.GetServiceAsync("Eodhd", It.IsAny<CancellationToken>())).ReturnsAsync(config);
+        var listing = Listing();
+        var symbol = Assert.Single(listing.MarketDataSymbols);
+        symbol.Provider = MarketDataProvider.Eodhd;
+        _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(listing);
+        _priceSource
+            .Setup(x => x.GetDailySeries("CSPX.LON", It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Currency>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Price(200m, asOf)]);
+        var ct = TestContext.Current.CancellationToken;
+
+        await CreateSut().GetPricePerUnitAsync(10, _usd, asOf, ct);
+
+        Assert.Empty(_priceQuoteRepository.All);
+        _priceSource.Verify(
+            x => x.GetDailySeries(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Currency>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _symbolRepository.Verify(
+            x => x.RecordFetchResult(It.IsAny<long>(), It.IsAny<DateTimeOffset?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+        config.IsEnabled = true;
+        Assert.Equal(200m, await CreateSut().GetPricePerUnitAsync(10, _usd, asOf, ct));
     }
 
     [Fact]

@@ -65,6 +65,15 @@ public class AdminAssetDiscoveryServiceTests
     };
 
     [Fact]
+    public async Task CreateRequiresOneListing()
+    {
+        var draft = Draft();
+        draft.Listings.Clear();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => Service().CreateAsync(draft, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task Draft_ExpandsShareClassAndDoesNotGuessBaseCurrencyOrPersist()
     {
         _discovery.Setup(x => x.DiscoverListingsAsync("IE00BK5BQT80", "BBGSC", It.IsAny<CancellationToken>()))

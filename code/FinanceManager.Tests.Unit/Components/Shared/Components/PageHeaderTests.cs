@@ -41,6 +41,21 @@ public class PageHeaderTests
         Assert.Empty(cut.FindAll(".fm-page-header-text"));
     }
 
+    [Fact]
+    public async Task PageBelowAList_LinksBackToIt()
+    {
+        await using var context = CreateContext();
+
+        var outlet = context.Render<SectionOutlet>(parameters => parameters.Add(section => section.SectionName, "page-title"));
+        context.Render<PageHeader>(parameters => parameters.Add(header => header.Title, "Add label")
+            .Add(header => header.BackHref, "Admin/Labels").Add(header => header.BackLabel, "Back to labels"));
+
+        var back = outlet.Find("a");
+        Assert.Equal("Admin/Labels", back.GetAttribute("href"));
+        Assert.Equal("Back to labels", back.GetAttribute("aria-label"));
+        Assert.Equal("Add label", Assert.Single(outlet.FindAll("h1")).TextContent);
+    }
+
     private static BunitContext CreateContext()
     {
         var context = new BunitContext();

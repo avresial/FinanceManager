@@ -32,5 +32,6 @@ public interface IAssetRepository
     Task<bool> Update(Asset asset, CancellationToken cancellationToken = default);
 
     /// <summary>Delete the asset with the given id. Returns <c>false</c> when no such asset exists.</summary>
+    /// <exception cref="Exceptions.AssetChangeRefusedException">The delete collided with another change.</exception>
     Task<bool> Delete(long id, CancellationToken cancellationToken = default);
 }
