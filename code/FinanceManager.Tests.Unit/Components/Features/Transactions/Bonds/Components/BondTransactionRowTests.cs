@@ -168,6 +168,8 @@ public class BondTransactionRowTests
 
         Assert.Equal("Poland Bond deleted.", context.Services.GetRequiredService<StatusMessages>().Current?.Text);
         Assert.Empty(handler.Requests);
+        // The next entry can take the row's place before the delete is sent.
+        cut.Render(p => p.Add(x => x.Entry, new BondEntry(8, new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc), 1m, 1)));
         clock.Advance(StatusMessagesSetup.UndoTime);
 
         cut.WaitForAssertion(() => Assert.Equal(1, published));

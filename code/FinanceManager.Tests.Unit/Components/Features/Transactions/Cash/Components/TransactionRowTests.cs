@@ -93,6 +93,8 @@ public class TransactionRowTests
 
         Assert.Equal("Groceries deleted.", context.Services.GetRequiredService<StatusMessages>().Current?.Text);
         Assert.Empty(handler.Requests);
+        // The next entry can take the row's place before the delete is sent.
+        cut.Render(p => p.Add(x => x.Entry, new CashEntry(8, new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc), -5m) { Description = "Fuel" }));
         clock.Advance(StatusMessagesSetup.UndoTime);
 
         cut.WaitForAssertion(() => Assert.Equal(1, published));
