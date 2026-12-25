@@ -9,102 +9,137 @@
 <PageTitle>Gift codes - Admin</PageTitle>
 <PageHeader Title="Gift codes" />
 
-<MudStack Spacing="4">
-    <MudPaper Outlined Class="pa-4">
-        <MudText Typo="Typo.h6" Class="mb-3">Generate a lifetime gift code</MudText>
-        <MudGrid>
-            <MudItem xs="12" sm="4">
-                <MudSelect T="PricingLevel" @bind-Value="_pricingLevel" Label="Plan" Variant="Variant.Outlined" Disabled="_isBusy">
-                    <MudSelectItem Value="PricingLevel.Basic">Basic</MudSelectItem>
-                    <MudSelectItem Value="PricingLevel.Premium">Premium</MudSelectItem>
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" sm="8">
-                <MudTextField T="string" @bind-Value="_note" Label="Purpose or note (optional)" MaxLength="200" Immediate="true"
-                              Variant="Variant.Outlined" Disabled="_isBusy" />
-            </MudItem>
-            <MudItem xs="12">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
-                           OnClick="GenerateAsync" Disabled="_isBusy">
-                    @(_isBusy ? "Working…" : "Generate code")
-                </MudButton>
-            </MudItem>
-        </MudGrid>
-        @if (_generated is not null)
-        {
-            <MudAlert Severity="Severity.Warning" Class="mt-4">
-                Copy this code now. It will only be shown once.
-                <MudStack Row AlignItems="AlignItems.Center" Class="mt-2 flex-wrap">
-                    <code style="overflow-wrap: anywhere; color: var(--mud-palette-text-primary); font-size: inherit;">@_generated.Code</code>
-                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyCodeAsync">
-                        Copy code
-                    </MudButton>
-                </MudStack>
-            </MudAlert>
-        }
-    </MudPaper>
-
-    <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-        <MudText Typo="Typo.h6">Gift code history</MudText>
-        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadPageAsync" Disabled="_isBusy">
-            Refresh
-        </MudButton>
-    </MudStack>
-
-    @if (_isLoading)
+<div class="fm-content-position gift-codes">
+    @if (_generated is null)
     {
-        <MudProgressLinear Indeterminate Color="Color.Primary" />
-    }
-    else if (_giftCodes.Count == 0)
-    {
-        <MudAlert Severity="Severity.Info">@(_hasLoadError ? "The gift codes could not be loaded." : "No gift codes on this page.")</MudAlert>
+        <form class="gift-strip gift-form" @onsubmit="GenerateAsync" @onsubmit:preventDefault>
+            <fieldset disabled="@_isCreating">
+                <legend>Lifetime plan</legend>
+                <div class="gift-plan-picker">
+                    @foreach (var plan in _plans)
+                    {
+                        <label>
+                            <input type="radio" name="gift-plan" value="@plan" checked="@(_pricingLevel == plan)"
+                                   @onchange="() => _pricingLevel = plan" />
+                            @plan
+                        </label>
+                    }
+                </div>
+            </fieldset>
+            <label class="gift-note">
+                Who is it for?
+                <input @ref="_noteInput" type="text" @bind="_note" @bind:event="oninput" maxlength="200"
+                       autocomplete="off" placeholder="Optional" disabled="@_isCreating" />
+            </label>
+            <button type="submit" class="gift-primary" disabled="@IsBusy">@(_isCreating ? "Creating…" : "Create code")</button>
+        </form>
     }
     else
     {
-        <MudTable Items="_giftCodes" Dense Hover Breakpoint="Breakpoint.Sm" Elevation="0">
-            <HeaderContent>
-                <MudTh>Code</MudTh>
-                <MudTh>Plan</MudTh>
-                <MudTh>Purpose / note</MudTh>
-                <MudTh>Status</MudTh>
-                <MudTh>Created</MudTh>
-                <MudTh>Redemption / revocation</MudTh>
-                <MudTh>Action</MudTh>
-            </HeaderContent>
-            <RowTemplate>
-                <MudTd DataLabel="Code">#@context.Id · ••••@context.CodeSuffix</MudTd>
-                <MudTd DataLabel="Plan">Lifetime @context.PricingLevel</MudTd>
-                <MudTd DataLabel="Purpose / note">@(string.IsNullOrWhiteSpace(context.Note) ? "—" : context.Note)</MudTd>
-                <MudTd DataLabel="Status"><MudChip T="string" Size="Size.Small" Color="@GetStateColor(StateOf(context))">@StateOf(context)</MudChip></MudTd>
-                <MudTd DataLabel="Created">@FormatMetadata(context.CreatedAtUtc, context.CreatedByUserId)</MudTd>
-                <MudTd DataLabel="Redemption / revocation">
-                    @if (context.RedeemedAtUtc is DateTime redeemedAt)
-                    {
-                        <MudText Typo="Typo.body2">Redeemed @FormatMetadata(redeemedAt, context.RedeemedByUserId)</MudText>
-                    }
-                    @if (context.RevokedAtUtc is DateTime revokedAt)
-                    {
-                        <MudText Typo="Typo.body2">Revoked @FormatMetadata(revokedAt, context.RevokedByUserId)</MudText>
-                    }
-                    @if (context.RedeemedAtUtc is null && context.RevokedAtUtc is null)
-                    {
-                        <MudText Typo="Typo.body2">—</MudText>
-                    }
-                </MudTd>
-                <MudTd DataLabel="Action">
-                    @if (StateOf(context) == GiftCodeState.Active)
-                    {
-                        <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined"
-                                   OnClick="@(() => Revoke(context))" Disabled="_isBusy">Revoke</MudButton>
-                    }
-                </MudTd>
-            </RowTemplate>
-        </MudTable>
+        <div class="gift-strip gift-once">
+            <div class="gift-secret">
+                @if (Messages.IsDeleted(KeyOf(_generated.Details)))
+                {
+                    <span role="status">Code revoked.</span>
+                }
+                else
+                {
+                    <span>Copy it now. It is shown only once.</span>
+                    <code>@_generated.Code</code>
+                }
+            </div>
+            <button type="button" class="gift-done" @onclick="Done">Done</button>
+            @if (!Messages.IsDeleted(KeyOf(_generated.Details)))
+            {
+                <button @ref="_copyButton" type="button" class="gift-primary" @onclick="CopyCodeAsync">
+                    <MudIcon Icon="@(_copied ? Icons.Material.Filled.Check : Icons.Material.Filled.ContentCopy)" Size="Size.Small" />
+                    <span aria-live="polite">@(_copied ? "Copied" : "Copy")</span>
+                </button>
+            }
+        </div>
     }
 
-    <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.Center" Spacing="2">
-        <MudButton Variant="Variant.Outlined" OnClick="PreviousPageAsync" Disabled="@(_isBusy || _page == 0)">Previous</MudButton>
-        <MudText>Page @(_page + 1)</MudText>
-        <MudButton Variant="Variant.Outlined" OnClick="NextPageAsync" Disabled="@(_isBusy || !_hasNextPage)">Next</MudButton>
-    </MudStack>
-</MudStack>
+    <section aria-label="Gift code history" aria-busy="@(_isLoading ? "true" : "false")">
+        @if (!_hasLoaded && !_isLoading)
+        {
+            <div class="gift-state" role="alert">
+                <span class="gift-disc"><MudIcon Icon="@Icons.Material.Filled.CloudOff" /></span>
+                <h2>Couldn't load the gift codes</h2>
+                <p>Check the connection and try again.</p>
+                <button type="button" class="gift-primary" @onclick="RefreshAsync" disabled="@IsBusy">Try again</button>
+            </div>
+        }
+        else if (_hasLoaded && _giftCodes.Count == 0)
+        {
+            <div class="gift-state" role="status">
+                <span class="gift-disc"><MudIcon Icon="@Icons.Material.Filled.CardGiftcard" /></span>
+                <h2>No gift codes yet</h2>
+                <p>The codes you create appear here.</p>
+            </div>
+        }
+        else
+        {
+            <div role="table" aria-label="Gift codes">
+                <div class="gift-row gift-head" role="row">
+                    <span class="gift-for" role="columnheader">For</span>
+                    <span class="gift-code" role="columnheader">Code</span>
+                    <span class="gift-plan" role="columnheader">Plan</span>
+                    <span class="gift-created" role="columnheader">Created</span>
+                    <span class="gift-what" role="columnheader">What happened</span>
+                    <div class="gift-action" role="columnheader">
+                        <button class="gift-icon" type="button" @onclick="RefreshAsync" disabled="@IsBusy" aria-label="Refresh" title="Refresh">
+                            <MudIcon Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" />
+                        </button>
+                    </div>
+                </div>
+                @if (!_hasLoaded)
+                {
+                    @for (var index = 0; index < 10; index++)
+                    {
+                        <div class="gift-row gift-skeleton" aria-hidden="true">
+                            <span class="gift-for"></span>
+                            <span class="gift-code"></span>
+                            <span class="gift-plan"></span>
+                            <span class="gift-created"></span>
+                            <span class="gift-what"></span>
+                        </div>
+                    }
+                }
+                else
+                {
+                    @foreach (var giftCode in _giftCodes)
+                    {
+                        var state = StateOf(giftCode);
+                        var hasNote = !string.IsNullOrWhiteSpace(giftCode.Note);
+                        var maskedCode = $"••••{giftCode.CodeSuffix}";
+                        <div @key="giftCode.Id" class="gift-row gift-item @(giftCode.Id == _generated?.Details.Id ? "gift-fresh" : null)" role="row">
+                            <span class="gift-for @(hasNote ? null : "gift-muted")" role="cell" title="@giftCode.Note">@(hasNote ? giftCode.Note : "No note")</span>
+                            <span class="gift-code gift-muted" role="cell">@maskedCode</span>
+                            <span class="gift-plan" role="cell">@giftCode.PricingLevel</span>
+                            <span class="gift-created gift-muted" role="cell" title="@CreatedTitle(giftCode)">@ShortDate(giftCode.CreatedAtUtc)</span>
+                            <span class="gift-what" role="cell" data-state="@state">@DescribeState(giftCode, state)</span>
+                            <div class="gift-action" role="cell">
+                                @if (state == GiftCodeState.Active)
+                                {
+                                    <button class="gift-icon" type="button" @onclick="() => Revoke(giftCode)" disabled="@IsBusy"
+                                            aria-label="@($"Revoke {(hasNote ? giftCode.Note : maskedCode)}")" title="Revoke">
+                                        <MudIcon Icon="@Icons.Material.Filled.Block" Size="Size.Small" />
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        }
+    </section>
+
+    @if (_page > 0 || _hasNextPage)
+    {
+        <nav class="gift-pager" aria-label="Gift code pages">
+            <button type="button" @onclick="() => LoadPageAsync(_page - 1)" disabled="@(IsBusy || _page == 0)">Newer</button>
+            <span>Page @(_page + 1)</span>
+            <button type="button" @onclick="() => LoadPageAsync(_page + 1)" disabled="@(IsBusy || !_hasNextPage)">Older</button>
+        </nav>
+    }
+</div>
