@@ -2,6 +2,7 @@ using FinanceManager.Components.Features.Assets.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
@@ -40,7 +41,7 @@ public partial class InvestmentTransactionFormBody : ComponentBase
     [Inject] public required InvestmentTradesHttpClient TradesHttpClient { get; set; }
     [Inject] public required CurrencyHttpClient CurrencyHttpClient { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required ILogger<InvestmentTransactionFormBody> Logger { get; set; }
 
     [Inject] public FinancialLabelHttpClient LabelHttpClient { get; set; } = default!;
@@ -333,7 +334,7 @@ public partial class InvestmentTransactionFormBody : ComponentBase
         if (IsUnsupportedExternalEdit)
         {
             _error = "External instruments cannot replace an existing instrument while editing.";
-            Snackbar.Add(_error, Severity.Error);
+            Messages.ShowError(_error);
             return;
         }
 
@@ -348,7 +349,7 @@ public partial class InvestmentTransactionFormBody : ComponentBase
                 await TradesHttpClient.UpdateAsync(id, new UpdateInvestmentTradeRequest(
                     _formListingId, (InvestmentTransactionTypeDto)_formType, _formQuantity, _formUnitPrice, _formCurrency, tradeDate, _formFee, _formNotes, GetLabelIdsForUpdate()));
 
-                Snackbar.Add("Transaction updated.", Severity.Success);
+                Messages.Show("Transaction updated.");
             }
             else
             {
@@ -359,14 +360,14 @@ public partial class InvestmentTransactionFormBody : ComponentBase
                 if (added is null)
                 {
                     _error = "Could not save the transaction.";
-                    Snackbar.Add(_error, Severity.Error);
+                    Messages.ShowError(_error);
                     return;
                 }
 
                 if (!added.AutomaticPricesAvailable)
-                    Snackbar.Add(_unpricedInstrumentAddedMessage, Severity.Info);
+                    Messages.Show(_unpricedInstrumentAddedMessage);
                 else if (!OnAdded.HasDelegate)
-                    Snackbar.Add("Transaction added.", Severity.Success);
+                    Messages.Show("Transaction added.");
 
                 await OnAdded.InvokeAsync(added);
             }
@@ -378,13 +379,13 @@ public partial class InvestmentTransactionFormBody : ComponentBase
         {
             Logger.LogWarning(ex, "Rejected investment transaction save");
             _error = ex.Message;
-            Snackbar.Add(_error, Severity.Error);
+            Messages.ShowError(_error);
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Failed to save investment transaction");
             _error = "Could not save the transaction. Please try again.";
-            Snackbar.Add(_error, Severity.Error);
+            Messages.ShowError(_error);
         }
         finally
         {

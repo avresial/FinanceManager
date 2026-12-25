@@ -24,7 +24,7 @@ public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
 
     [Inject] public required DividendPaymentHttpClient DividendPaymentHttpClient { get; set; }
     [Inject] public required CurrencyHttpClient CurrencyHttpClient { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
 
     private readonly RefreshVersionGate _lookupGate = new();
     private readonly CancellationTokenSource _lifetime = new();
@@ -186,7 +186,7 @@ public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
             else await DividendPaymentHttpClient.UpdateAsync(Payment!.Id, request, ct);
             if (ct.IsCancellationRequested) return;
 
-            Snackbar.Add(creating ? "Dividend recorded." : "Dividend updated.", Severity.Success);
+            Messages.Show(creating ? "Dividend recorded." : "Dividend updated.");
             saved = true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
@@ -195,7 +195,7 @@ public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
             if (!ct.IsCancellationRequested)
             {
                 _formError = ex.Message;
-                Snackbar.Add(_formError, Severity.Error);
+                Messages.ShowError(_formError);
             }
         }
         catch (Exception)

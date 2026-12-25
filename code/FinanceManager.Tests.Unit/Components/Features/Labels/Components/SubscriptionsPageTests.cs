@@ -10,6 +10,7 @@ using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Shared.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using FinanceManager.Tests.Unit.Shared.Time;
 using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.Extensions.DependencyInjection;
@@ -356,6 +357,7 @@ public class SubscriptionsPageTests
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging();
         context.Services.AddMudServices();
+        context.AddStatusMessages();
 
         var login = new Mock<ILoginService>();
         login.Setup(service => service.GetLoggedUser()).ReturnsAsync(new UserSession

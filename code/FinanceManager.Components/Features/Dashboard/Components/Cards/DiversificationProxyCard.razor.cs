@@ -60,7 +60,7 @@ public partial class DiversificationProxyCard
     [Parameter] public string Height { get; set; } = "300px";
 
     [Inject] public required ILogger<DiversificationProxyCard> Logger { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required DiversificationHttpClient DiversificationHttpClient { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required DiversificationSnapshotStore SnapshotStore { get; set; }
@@ -100,7 +100,7 @@ public partial class DiversificationProxyCard
         if (result.IsBlockingFailure)
         {
             Logger.LogError(result.Error, "Error loading diversification score");
-            Snackbar.Add("Unable to load diversification score.", Severity.Error);
+            Messages.ShowError("Unable to load diversification score.");
         }
         StateHasChanged();
     }
@@ -140,7 +140,7 @@ public partial class DiversificationProxyCard
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error loading diversification breakdown");
-            Snackbar.Add("Unable to load diversification breakdown.", Severity.Error);
+            Messages.ShowError("Unable to load diversification breakdown.");
         }
         finally
         {
