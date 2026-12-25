@@ -131,6 +131,11 @@ button.service-row:hover {
     margin-block: 20px 24px;
 }
 
+.service-fields ::deep input::placeholder {
+    color: var(--mud-palette-text-secondary);
+    opacity: 1;
+}
+
 .service-actions {
     display: flex;
     justify-content: flex-end;

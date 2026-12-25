@@ -4,6 +4,8 @@ using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Domain.Administration;
 using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using MudBlazor;
 using MudBlazor.Services;
 using System.Net;
 using System.Net.Http.Json;
@@ -15,6 +17,9 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
 {
     private readonly BunitContext _context = new();
     private UpdateServiceKeyRequest? _update;
+    private bool _saveFails;
+    private bool _maintenanceStatusFails;
+    private readonly Mock<IDialogService> _dialogs = new();
 
     [Fact]
     public void ListShowsMetadataAndTheProviderCardStartsWithAnEmptyPasswordField()
@@ -73,12 +78,65 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
         Assert.Null(_update);
     }
 
+    [Fact]
+    public async Task FailedSaveKeepsTheDraftForRetry()
+    {
+        _saveFails = true;
+        var page = Render();
+        page.Find("[data-service=AlphaVantage]").Click();
+
+        const string address = "https://new-prices.example.com/query";
+        page.Find("input[value='https://prices.example.com/query']").Input(address);
+        await page.Find("form").TriggerEventAsync("onsubmit", EventArgs.Empty);
+
+        Assert.Single(page.FindAll($"input[value='{address}']"));
+        Assert.False(page.Find("button[type=submit]").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void MaintenanceStatusCanBeRetriedWithoutBlockingProviderEditing()
+    {
+        _maintenanceStatusFails = true;
+        var page = Render();
+
+        page.Find("[data-service=AlphaVantage]").Click();
+        Assert.Equal("Alpha Vantage", page.Find("h2").TextContent);
+
+        page.Find("[data-service=maintenance]").Click();
+        Assert.Contains("status: Unknown", page.Find("[data-service=maintenance]").GetAttribute("aria-label"));
+        Assert.Contains("Could not load maintenance key status.", page.Find("[role=alert]").TextContent);
+        Assert.Empty(page.FindAll("[data-testid=generate-maintenance-key]"));
+
+        _maintenanceStatusFails = false;
+        page.FindAll("button").Single(button => button.TextContent.Trim() == "Try again").Click();
+
+        Assert.Contains("status: Off", page.Find("[data-service=maintenance]").GetAttribute("aria-label"));
+        Assert.Single(page.FindAll("[data-testid=generate-maintenance-key]"));
+    }
+
+    [Fact]
+    public void DecliningDiscardKeepsTheCurrentCardAndDraft()
+    {
+        _dialogs.Setup(x => x.ShowMessageBoxAsync("Discard changes?", "Your edits will be lost.",
+            "Discard", null, "Keep editing", It.IsAny<DialogOptions>())).ReturnsAsync((bool?)null);
+        var page = Render();
+        page.Find("[data-service=AlphaVantage]").Click();
+        page.Find("input[value='https://prices.example.com/query']").Input("https://draft.example.com");
+
+        page.Find("[data-service=maintenance]").Click();
+
+        Assert.Equal("Alpha Vantage", page.Find("h2").TextContent);
+        Assert.Single(page.FindAll("input[value='https://draft.example.com']"));
+        _dialogs.VerifyAll();
+    }
+
     private IRenderedComponent<AdminServiceKeys> Render()
     {
         _context.JSInterop.Mode = JSRuntimeMode.Loose;
         var module = _context.JSInterop.SetupModule("./_content/FinanceManager.Components/Features/Administration/Components/AdminServiceKeys.razor.js");
         module.Mode = JSRuntimeMode.Loose;
         _context.Services.AddMudServices();
+        _context.Services.AddSingleton(_dialogs.Object);
         _context.AddStatusMessages();
         var client = new HttpClient(new Handler(RespondAsync)) { BaseAddress = new("http://localhost/") };
         _context.Services.AddSingleton(new AdminServiceKeysHttpClient(client));
@@ -101,7 +159,9 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
                 };
             case "/api/admin/service-keys/AlphaVantage" when request.Method == HttpMethod.Put:
                 _update = await request.Content!.ReadFromJsonAsync<UpdateServiceKeyRequest>();
-                return new(HttpStatusCode.NoContent);
+                return new(_saveFails ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.NoContent);
+            case "/api/admin/maintenance-key" when _maintenanceStatusFails:
+                return new(HttpStatusCode.ServiceUnavailable);
             case "/api/admin/maintenance-key":
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new MaintenanceKeyStatusResponse(false, null)) };
             default:

@@ -68,9 +68,11 @@ public partial class AdminServiceKeys : IAsyncDisposable
     private bool _isLoading = true;
     private bool _hasLoadError;
     private bool _busy;
+    private bool _confirmingLeave;
     private bool _disposed;
     private MaintenanceKeyStatusResponse? _maintenanceKeyStatus;
     private string? _generatedMaintenanceKey;
+    private bool HasUnsavedWork => _selected?.IsDirty == true || _generatedMaintenanceKey is not null;
     private bool HasMaintenanceKey => _maintenanceKeyStatus?.HasKey == true;
     private string MaintenanceKeySummary => _maintenanceKeyStatus?.CreatedAt is DateTimeOffset created
         ? $"Created {created.UtcDateTime:dd MMM yyyy, HH:mm} UTC"
@@ -130,15 +132,14 @@ public partial class AdminServiceKeys : IAsyncDisposable
         try
         {
             var configuration = await ApiClient.GetConfigurationAsync();
-            var maintenance = await MaintenanceKeyClient.GetStatusAsync();
-            if (configuration is null || maintenance is null)
+            if (configuration is null)
             {
                 _hasLoadError = true;
                 return;
             }
 
             _services = configuration.Services.Select(dto => new ServiceModel(dto)).ToArray();
-            _maintenanceKeyStatus = maintenance;
+            await LoadMaintenanceStatusAsync();
             _initialSelectionPending = true;
         }
         catch (Exception)
@@ -182,10 +183,57 @@ public partial class AdminServiceKeys : IAsyncDisposable
         if (!await CanLeaveAsync()) context.PreventNavigation();
     }
 
-    private async Task<bool> CanLeaveAsync() =>
-        !_busy && (_selected?.IsDirty != true ||
-            await Dialogs.ShowMessageBoxAsync("Discard changes?", "Your edits will be lost.",
-                yesText: "Discard", cancelText: "Keep editing") == true);
+    private async Task LoadMaintenanceStatusAsync()
+    {
+        try
+        {
+            _maintenanceKeyStatus = await MaintenanceKeyClient.GetStatusAsync();
+        }
+        catch (Exception)
+        {
+            _maintenanceKeyStatus = null;
+        }
+    }
+
+    private async Task RetryMaintenanceStatusAsync()
+    {
+        if (_busy) return;
+
+        _busy = true;
+        await LoadMaintenanceStatusAsync();
+        _busy = false;
+        _focusHeading = true;
+    }
+
+    private async Task<bool> CanLeaveAsync()
+    {
+        if (_busy || _confirmingLeave) return false;
+        if (!HasUnsavedWork) return true;
+
+        _confirmingLeave = true;
+        try
+        {
+            if (_generatedMaintenanceKey is not null)
+            {
+                return await Dialogs.ShowMessageBoxAsync("Hide the maintenance key?",
+                    "It is shown only once. Copy it before leaving this card.",
+                    yesText: "Hide key", cancelText: "Keep open") == true;
+            }
+
+            return await Dialogs.ShowMessageBoxAsync("Discard changes?", "Your edits will be lost.",
+                yesText: "Discard", cancelText: "Keep editing") == true;
+        }
+        finally
+        {
+            _confirmingLeave = false;
+        }
+    }
+
+    private void UndoDraft()
+    {
+        ResetDraft();
+        _focusHeading = true;
+    }
 
     private void ResetDraft()
     {
@@ -225,6 +273,7 @@ public partial class AdminServiceKeys : IAsyncDisposable
         finally
         {
             _busy = false;
+            _focusHeading = true;
         }
     }
 
@@ -237,7 +286,7 @@ public partial class AdminServiceKeys : IAsyncDisposable
         {
             if (HasMaintenanceKey &&
                 await Dialogs.ShowMessageBoxAsync("Replace the maintenance key?",
-                    "Scheduled jobs need the new key as soon as the old one stops working.",
+                    "The old key stops working immediately. Scheduled jobs fail until you save the new one in GitHub.",
                     yesText: "Replace", cancelText: "Cancel") != true) return;
 
             var generated = await MaintenanceKeyClient.GenerateAsync();
@@ -259,6 +308,7 @@ public partial class AdminServiceKeys : IAsyncDisposable
         finally
         {
             _busy = false;
+            _focusHeading = true;
         }
     }
 
@@ -286,7 +336,14 @@ public partial class AdminServiceKeys : IAsyncDisposable
         finally
         {
             _busy = false;
+            _focusHeading = true;
         }
+    }
+
+    private void FinishShowingGeneratedKey()
+    {
+        ForgetGeneratedKey();
+        _focusHeading = true;
     }
 
     private void ForgetGeneratedKey() => _generatedMaintenanceKey = null;

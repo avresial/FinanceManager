@@ -6,7 +6,7 @@
 
 <PageTitle>Service Keys - Admin</PageTitle>
 <PageHeader Title="Service Keys" />
-<NavigationLock OnBeforeInternalNavigation="OnLeavingAsync" ConfirmExternalNavigation="@(_selected?.IsDirty == true)" />
+<NavigationLock OnBeforeInternalNavigation="OnLeavingAsync" ConfirmExternalNavigation="@HasUnsavedWork" />
 
 <div @ref="_root" class="fm-content-position fm-content-position--with-card" @onkeydown="HandleKeyAsync">
     <section class="service-register" aria-label="Service keys">
@@ -29,7 +29,7 @@
                 @Row(service.DisplayName, service.Purpose, service.HasApiKey, service.SavedEnabled, service.ServiceName,
                     _selected == service, () => SelectAsync(service))
             }
-            @Row("Maintenance key", "Scheduled jobs", HasMaintenanceKey, HasMaintenanceKey, "maintenance",
+            @Row("Maintenance key", "Scheduled jobs", _maintenanceKeyStatus?.HasKey, _maintenanceKeyStatus?.HasKey, "maintenance",
                 _maintenanceOpen, () => SelectAsync(null))
         }
     </section>
@@ -78,7 +78,7 @@
                             <div class="service-actions">
                                 @if (service.IsDirty)
                                 {
-                                    <MudButton OnClick="ResetDraft" Disabled="@_busy">Undo</MudButton>
+                                    <MudButton OnClick="UndoDraft" Disabled="@_busy">Undo</MudButton>
                                 }
                                 <MudButton ButtonType="ButtonType.Submit" Color="Color.Primary" Variant="Variant.Filled"
                                            Disabled="@(_busy || !service.IsDirty)">Save</MudButton>
@@ -94,24 +94,32 @@
                                 <code>@_generatedMaintenanceKey</code>
                                 <small>Save it in GitHub as <code>MAINTENANCE_API_KEY</code>.</small>
                                 <div class="service-actions">
-                                    <MudButton OnClick="ForgetGeneratedKey">Done</MudButton>
+                                    <MudButton OnClick="FinishShowingGeneratedKey">Done</MudButton>
                                     <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="CopyMaintenanceKeyAsync">Copy key</MudButton>
                                 </div>
                             </div>
                         }
-                        <div class="service-fact">
-                            <span>Key</span>
-                            <strong>@MaintenanceKeySummary</strong>
-                        </div>
-                        <div class="service-actions">
-                            @if (HasMaintenanceKey)
-                            {
-                                <MudButton Color="Color.Error" OnClick="RevokeMaintenanceKeyAsync" Disabled="@_busy"
-                                           data-testid="revoke-maintenance-key">Revoke</MudButton>
-                            }
-                            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="GenerateMaintenanceKeyAsync" Disabled="@_busy"
-                                       data-testid="generate-maintenance-key">@(HasMaintenanceKey ? "Roll key" : "Generate key")</MudButton>
-                        </div>
+                        else if (_maintenanceKeyStatus is null)
+                        {
+                            <p role="alert">Could not load maintenance key status.</p>
+                            <MudButton OnClick="RetryMaintenanceStatusAsync" Disabled="@_busy">Try again</MudButton>
+                        }
+                        else
+                        {
+                            <div class="service-fact">
+                                <span>Key</span>
+                                <strong>@MaintenanceKeySummary</strong>
+                            </div>
+                            <div class="service-actions">
+                                @if (HasMaintenanceKey)
+                                {
+                                    <MudButton Color="Color.Error" OnClick="RevokeMaintenanceKeyAsync" Disabled="@_busy"
+                                               data-testid="revoke-maintenance-key">Revoke</MudButton>
+                                }
+                                <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="GenerateMaintenanceKeyAsync" Disabled="@_busy"
+                                           data-testid="generate-maintenance-key">@(HasMaintenanceKey ? "Roll key" : "Generate key")</MudButton>
+                            </div>
+                        }
                     }
                 </div>
             </aside>
@@ -120,12 +128,17 @@
 </div>
 
 @code {
-    private RenderFragment Row(string name, string purpose, bool hasKey, bool enabled, string id, bool selected, Func<Task> pick) =>
-        @<button @key="id" type="button" class="service-row" data-service="@id"
-                 aria-current="@(selected ? "true" : "false")" disabled="@_busy" @onclick="pick">
+    private RenderFragment Row(string name, string purpose, bool? hasKey, bool? enabled, string id, bool selected, Func<Task> pick)
+    {
+        var key = hasKey switch { true => "Saved", false => "None", null => "Unknown" };
+        var status = enabled switch { true => "On", false => "Off", null => "Unknown" };
+        return @<button @key="id" type="button" class="service-row" data-service="@id"
+                        aria-current="@(selected ? "true" : "false")" aria-label="@($"{name}, {purpose}, key: {key}, status: {status}")"
+                        disabled="@_busy" @onclick="pick">
             <span>@name<small class="service-under">@purpose</small></span>
             <span class="service-use">@purpose</span>
-            <span class="@(hasKey ? null : "service-muted")">@(hasKey ? "Saved" : "None")</span>
-            <span class="@(enabled ? "service-on" : "service-muted")">@(enabled ? "On" : "Off")</span>
+            <span class="@(hasKey == true ? null : "service-muted")">@(hasKey is null ? "—" : key)</span>
+            <span class="@(enabled == true ? "service-on" : "service-muted")">@(enabled is null ? "—" : status)</span>
         </button>;
+    }
 }
