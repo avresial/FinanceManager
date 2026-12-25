@@ -10,7 +10,7 @@ public static class DashboardCardWidths
     public static readonly IReadOnlyList<DashboardCardWidth> ThirdToTwoThirds =
         [DashboardCardWidth.Third, DashboardCardWidth.Half, DashboardCardWidth.TwoThirds];
 
-    /// <summary>The transaction log, which reads well at every width.</summary>
+    /// <summary>Cards that read well at every width.</summary>
     public static readonly IReadOnlyList<DashboardCardWidth> ThirdToFull =
         [DashboardCardWidth.Third, DashboardCardWidth.Half, DashboardCardWidth.TwoThirds, DashboardCardWidth.Full];
 

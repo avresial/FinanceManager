@@ -1,0 +1,263 @@
+.fm-logs {
+    --fm-content-width: 640px;
+    --fm-card-width: 440px;
+    --log-row-height: 46px;
+    --log-amber: #8a5a00;
+    --log-dim: var(--mud-palette-text-secondary);
+    --log-line: var(--mud-palette-divider);
+    --log-fill: color-mix(in srgb, var(--mud-palette-text-primary) 5%, transparent);
+    --log-panel: color-mix(in srgb, var(--mud-palette-text-primary) 5%, var(--mud-palette-background));
+    color: #333;
+    font-size: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+    .fm-logs {
+        --log-panel: #2e2e2e;
+        --log-amber: #ffb938;
+        color: #e2e2e2;
+    }
+}
+
+.fm-logs-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+}
+
+.fm-logs-pages {
+    padding-left: 10px;
+}
+
+.fm-logs-pages small,
+.fm-logs-row time,
+.fm-logs-head,
+.fm-logs-scope,
+.fm-logs-state {
+    color: var(--log-dim);
+}
+
+.fm-logs-spacer {
+    flex: 1;
+}
+
+.fm-logs-new {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    margin-left: 6px;
+}
+
+.fm-logs :where(button) {
+    font: inherit;
+    border: 0;
+    background: none;
+    color: inherit;
+}
+
+.fm-logs button:disabled,
+.fm-logs-filter[aria-disabled=true] {
+    opacity: .5;
+}
+
+.fm-logs-filter,
+.fm-logs-new button {
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+}
+
+.fm-logs .fm-logs-filter[aria-pressed=true],
+.fm-logs .fm-logs-new button {
+    color: var(--log-amber);
+}
+
+.fm-logs .fm-logs-filter[aria-pressed=true],
+.fm-logs .fm-logs-row[aria-pressed=true] {
+    background: var(--log-fill);
+}
+
+.fm-logs .fm-logs-row[aria-pressed=true] {
+    box-shadow: inset 3px 0 var(--log-amber);
+}
+
+.fm-logs-row {
+    display: grid;
+    grid-template-columns: 44px 58px minmax(0, 1fr) 92px;
+    align-items: center;
+    gap: 12px;
+    min-height: var(--log-row-height);
+    width: 100%;
+    padding: 0 10px;
+    text-align: left;
+}
+
+.fm-logs .fm-logs-row {
+    border-bottom: 1px solid var(--log-line);
+}
+
+.fm-logs-row > :first-child,
+.fm-logs-row > :last-child {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.fm-logs-row b {
+    font-size: 19px;
+    font-weight: 550;
+}
+
+.fm-logs-row time {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fm-logs-message {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+    margin-block: 6px;
+}
+
+.fm-logs-head {
+    min-height: 34px;
+    font-size: 13px;
+}
+
+.fm-logs-level {
+    color: var(--mud-palette-error);
+    font-size: 13px;
+}
+
+.fm-logs-level[data-level=Warning] {
+    color: var(--log-amber);
+}
+
+.fm-logs-scope,
+.fm-logs-state {
+    margin: 10px;
+    font-size: 13px;
+}
+
+.fm-logs-skeleton {
+    display: flex;
+    align-items: center;
+    min-height: var(--log-row-height);
+    border-bottom: 1px solid var(--log-line);
+}
+
+.fm-logs-skeleton::before {
+    content: "";
+    width: 100%;
+    height: 12px;
+    background: linear-gradient(90deg, currentColor 36%, transparent 36% 68%, currentColor 68% 84%, transparent 84% 90%, currentColor 90%);
+    opacity: .1;
+}
+
+.fm-logs ::deep :focus-visible,
+.fm-logs :focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}
+
+.fm-logs ::deep [data-log-heading]:focus {
+    outline: none;
+}
+
+@media (hover: hover) {
+    .fm-logs .fm-logs-row:hover,
+    .fm-logs .fm-logs-filter:hover,
+    .fm-logs .fm-logs-new button:hover {
+        background: var(--log-fill);
+    }
+}
+
+/* The panel is outside the list's layout at every width. */
+.fm-logs-panel {
+    position: fixed;
+    z-index: 4;
+    top: calc(var(--fm-appbar-space) + 24px);
+    width: var(--fm-card-width);
+    max-height: calc(100dvh - var(--fm-appbar-space) - 48px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    border-radius: 16px;
+    background: var(--log-panel);
+    box-shadow: 0 0 0 1px var(--log-line), 0 6px 28px rgba(0, 0, 0, .23);
+    transform: translateX(calc(100% + 40px));
+    opacity: 0;
+    visibility: hidden;
+}
+
+.fm-logs-panel[data-open=true] {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+}
+
+@media (max-width: 1279.98px) {
+    .fm-logs-panel {
+        z-index: calc(var(--mud-zindex-appbar) + 1);
+        inset: 0;
+        margin: 0;
+        width: auto;
+        max-height: none;
+        padding: var(--fm-safe-top) env(safe-area-inset-right) var(--fm-safe-bottom) env(safe-area-inset-left);
+        border-radius: 0;
+        background: var(--mud-palette-background);
+        box-shadow: none;
+        opacity: 1;
+        transform: translateY(100%);
+    }
+}
+
+@media (max-width: 600px) {
+    .fm-logs {
+        --log-row-height: 54px;
+    }
+
+    .fm-logs-row {
+        grid-template-columns: 36px 56px minmax(0, 1fr) 68px;
+        gap: 8px;
+        padding: 0 4px;
+        font-size: 13px;
+    }
+
+    .fm-logs-head {
+        min-height: 34px;
+    }
+
+    .fm-logs-row time {
+        font-size: 12px;
+    }
+
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-logs-panel {
+        transition: transform 320ms cubic-bezier(.4, 0, .1, 1), opacity 320ms, visibility 320ms;
+    }
+
+    .fm-logs-panel[data-open=true] {
+        transition: transform var(--fm-motion-sheet-in, 240ms) cubic-bezier(.4, 0, .1, 1), opacity 240ms, visibility 0s;
+    }
+}
+
+.fm-logs-panel[data-instant] {
+    transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fm-logs ::deep *,
+    .fm-logs ::deep *::before,
+    .fm-logs ::deep *::after {
+        transition: none;
+        animation: none;
+    }
+}
