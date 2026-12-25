@@ -40,6 +40,7 @@ public sealed class SqliteBondImportBatchTests : IDisposable
                 .Options);
 
         _context.Database.EnsureCreated();
+        _context.AddBonds(1, 2);
         _repo = new BondEntryRepository(_context);
         _context.SaveChanges();
     }

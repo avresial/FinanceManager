@@ -36,6 +36,7 @@ public sealed class SqliteOwnerEntryRepositoryTests : IDisposable
         _connection.Open();
         _context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
         _context.Database.EnsureCreated();
+        _context.AddBonds(_bondA, _bondB);
         _context.SaveChanges();
         _cash = new CashEntryRepository(_context);
         _bonds = new BondEntryRepository(_context);

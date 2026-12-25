@@ -61,6 +61,7 @@ public sealed class UserDeletionTests : IDisposable
             _connection.Open();
             _context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
             _context.Database.EnsureCreated();
+            _context.AddBonds(5);
         }
         else
         {
