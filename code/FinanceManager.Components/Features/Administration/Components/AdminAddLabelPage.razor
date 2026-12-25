@@ -31,34 +31,10 @@
             </MudItem>
         </MudGrid>
     </MudItem>
-
-    <MudItem xs="12">
-        <MudStack Spacing="2">
-
-            @foreach (var message in _errors)
-            {
-                <MudAlert Severity="Severity.Error">@message</MudAlert>
-            }
-
-            @foreach (var message in _warnings)
-            {
-                <MudAlert Severity="Severity.Warning">@message</MudAlert>
-            }
-
-            @foreach (var message in _info)
-            {
-                <MudAlert Severity="Severity.Info">@message</MudAlert>
-            }
-        </MudStack>
-    </MudItem>
 </MudGrid>
 
 
 @code {
-    private readonly List<string> _errors = [];
-    private readonly List<string> _warnings = [];
-    private readonly List<string> _info = [];
-
     private MudForm? _nameForm;
     private FinancialLabel _labelData = new FinancialLabel() { Name = string.Empty };
 
@@ -66,6 +42,8 @@
     private bool _isSubmitting;
 
     [Inject] public required FinancialLabelHttpClient FinancialLabelHttpClient { get; set; }
+
+    [Inject] public required StatusMessages Messages { get; set; }
 
     [Parameter] public required int LabelId { get; set; }
 
@@ -82,27 +60,25 @@
             await _nameForm.Validate();
             if (_nameForm.IsValid)
             {
-                _errors.Clear();
-                _info.Clear();
                 var result = await FinancialLabelHttpClient.Add(new(_labelData.Name));
                 if (!result)
                 {
-                    _errors.Insert(0, "Adding label failed.");
+                    Messages.ShowError("Adding label failed.");
                     return;
                 }
                 else
                 {
-                    _info.Insert(0, "Added new label successfully.");
+                    Messages.Show("Added new label successfully.");
                 }
             }
         }
         catch (InvalidOperationException ex)
         {
-            _errors.Insert(0, ex.Message);
+            Messages.ShowError(ex.Message);
         }
         catch (Exception)
         {
-            _errors.Insert(0, "Adding label failed. Please try again.");
+            Messages.ShowError("Adding label failed. Please try again.");
         }
         finally
         {

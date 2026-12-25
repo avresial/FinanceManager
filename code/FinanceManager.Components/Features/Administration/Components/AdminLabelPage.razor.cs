@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Labels.HttpClients;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Labels.Commands;
 using FinanceManager.Domain.Labels.Entities;
 using Microsoft.AspNetCore.Components;
@@ -6,7 +7,7 @@ using MudBlazor;
 
 namespace FinanceManager.Components.Features.Administration.Components;
 
-public partial class AdminLabelPage : ComponentBase
+public partial class AdminLabelPage : ComponentBase, IDisposable
 {
     private const int _suggestionSampleSize = 100;
     private const int _maxSuggestions = 5;
@@ -17,7 +18,8 @@ public partial class AdminLabelPage : ComponentBase
     private int _pagesCount;
     private string _searchText = string.Empty;
 
-    private List<string> _errors = [];
+    private bool _hasLoadError;
+    private bool _isDisposed;
     private IReadOnlyList<FinancialLabel> _allElements = [];
     private IReadOnlyList<FinancialLabel> _filteredElements = [];
     private IEnumerable<FinancialLabel> _elements = [];
@@ -27,8 +29,8 @@ public partial class AdminLabelPage : ComponentBase
     private bool _suggestionsRan;
     private List<LabelSuggestion> _suggestions = [];
     private List<LabelSuggestion> _visibleSuggestions = [];
-    private readonly List<string> _suggestionErrors = [];
     private readonly HashSet<string> _processing = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<int> _removing = [];
     private readonly HashSet<string> _dismissed = new(StringComparer.OrdinalIgnoreCase);
 
     public MudTable<FinancialLabel>? Table { get; set; }
@@ -36,11 +38,29 @@ public partial class AdminLabelPage : ComponentBase
 
     [Inject] public required FinancialLabelHttpClient FinancialLabelHttpClient { get; set; }
     [Inject] public required NavigationManager NavigationManager { get; set; }
-    [Inject] public required ISnackbar Snackbar { get; set; }
-    [Inject] public required IDialogService DialogService { get; set; }
+    [Inject] public required StatusMessages Messages { get; set; }
+    [Inject] public required IDialogService Dialogs { get; set; }
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    public void Dispose() => _isDisposed = true;
+
+    private void ReportLoadFailure()
     {
+        if (_isDisposed) return;
+        _isLoading = false;
+        _hasLoadError = true;
+        Messages.ShowError("Unable to load the labels.", async () =>
+        {
+            await LoadAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _hasLoadError = false;
         try
         {
             _labelsCount = await FinancialLabelHttpClient.GetCount();
@@ -52,8 +72,7 @@ public partial class AdminLabelPage : ComponentBase
         }
         catch (Exception)
         {
-            _errors.Add("Failed while getting labels count");
-            _isLoading = false;
+            ReportLoadFailure();
             return;
         }
 
@@ -64,51 +83,57 @@ public partial class AdminLabelPage : ComponentBase
         }
         catch (Exception)
         {
-            _errors.Add("Failed while getting labels");
-            _isLoading = false;
+            ReportLoadFailure();
             return;
         }
 
         _isLoading = false;
     }
 
-    private async Task PageChanged(int i)
+    private void PageChanged(int page)
     {
-        try
-        {
-            SelectedPage = i;
-            _elements = PageItems(i);
-        }
-        catch (Exception)
-        {
-            _errors.Add("Failed while getting labels");
-            return;
-        }
+        SelectedPage = page;
+        _elements = PageItems(page);
+    }
+
+    // Asks first, unlike other deletes: it changes the transactions of every user.
+    private async Task AskToRemoveLabel(FinancialLabel label)
+    {
+        if (await Dialogs.ShowMessageBoxAsync("Remove label?",
+            $"\"{label.Name}\" is removed from all users' transactions. The transactions themselves stay. This cannot be undone.",
+            yesText: "Remove", cancelText: "Cancel", options: new DialogOptions { CloseOnEscapeKey = true }) == true)
+            await RemoveLabel(label);
     }
 
     private async Task RemoveLabel(FinancialLabel label)
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync("Remove label",
-            $"Remove label \"{label.Name}\"? It is taken off every user's transactions; the transactions themselves stay. This cannot be undone.",
-            yesText: "Remove", cancelText: "Cancel", options: new DialogOptions { CloseOnEscapeKey = true });
-        if (confirmed != true) return;
+        if (!_removing.Add(label.Id)) return;
 
+        string? problem;
         try
         {
-            if (!await FinancialLabelHttpClient.Delete(label.Id))
-            {
-                _errors.Add($"Failed to delete label {label.Id}");
-                return;
-            }
+            problem = await FinancialLabelHttpClient.Delete(label.Id) ? null : "The server could not do it.";
         }
         catch (InvalidOperationException ex)
         {
-            if (!_errors.Contains(ex.Message)) _errors.Add(ex.Message);
+            problem = ex.Message;
+        }
+        finally
+        {
+            _removing.Remove(label.Id);
+        }
+
+        if (problem is not null)
+        {
+            // Try again works on this page, so it is not offered once the user has left.
+            Messages.ShowError($"{label.Name} was not removed. {problem}", _isDisposed ? null : () => RemoveLabel(label));
             return;
         }
 
-        _allElements = _allElements.Where(item => item.Id != label.Id).ToList();
+        _allElements = [.. _allElements.Where(item => item.Id != label.Id)];
         ApplyFilter();
+        Messages.Show($"{label.Name} removed.");
+        StateHasChanged();
     }
 
     private void OnSearchChanged(string value)
@@ -123,9 +148,8 @@ public partial class AdminLabelPage : ComponentBase
 
     private void ApplyFilter()
     {
-        _filteredElements = string.IsNullOrWhiteSpace(_searchText)
-            ? _allElements
-            : _allElements.Where(item => item.Name.Contains(_searchText, StringComparison.OrdinalIgnoreCase)).ToList();
+        _filteredElements = [.. _allElements.Where(item =>
+            string.IsNullOrWhiteSpace(_searchText) || item.Name.Contains(_searchText, StringComparison.OrdinalIgnoreCase))];
 
         _pagesCount = _filteredElements.Count == 0 ? 0 : (int)Math.Ceiling((double)_filteredElements.Count / _elementsPerPage);
 
@@ -145,7 +169,6 @@ public partial class AdminLabelPage : ComponentBase
     private async Task LoadSuggestions()
     {
         _showSuggestions = true;
-        _suggestionErrors.Clear();
         _isLoadingSuggestions = true;
         _suggestionsRan = false;
 
@@ -158,7 +181,7 @@ public partial class AdminLabelPage : ComponentBase
         }
         catch (Exception ex)
         {
-            _suggestionErrors.Add($"Failed to load suggestions: {ex.Message}");
+            Messages.ShowError($"Failed to load suggestions: {ex.Message}");
         }
         finally
         {
@@ -175,19 +198,19 @@ public partial class AdminLabelPage : ComponentBase
             var ok = await FinancialLabelHttpClient.Add(new AddFinancialLabel(suggestion.Name));
             if (ok)
             {
-                Snackbar.Add($"Label '{suggestion.Name}' added.", Severity.Success);
+                Messages.Show($"Label '{suggestion.Name}' added.");
                 _dismissed.Add(suggestion.Name);
                 RefreshVisibleSuggestions();
                 await ReloadLabels();
             }
             else
             {
-                Snackbar.Add($"Failed to add label '{suggestion.Name}'.", Severity.Error);
+                Messages.ShowError($"Failed to add label '{suggestion.Name}'.");
             }
         }
         catch (InvalidOperationException ex)
         {
-            Snackbar.Add(ex.Message, Severity.Error);
+            Messages.ShowError(ex.Message);
         }
         finally
         {
@@ -207,7 +230,6 @@ public partial class AdminLabelPage : ComponentBase
         _suggestionsRan = false;
         _suggestions = [];
         _visibleSuggestions = [];
-        _suggestionErrors.Clear();
         _dismissed.Clear();
     }
 
@@ -224,7 +246,7 @@ public partial class AdminLabelPage : ComponentBase
         }
         catch
         {
-            _errors.Add("Failed to refresh labels after adding a new one.");
+            Messages.ShowError("Failed to refresh labels after adding a new one.");
         }
     }
 }

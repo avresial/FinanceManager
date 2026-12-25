@@ -4,6 +4,7 @@ using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Exceptions;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Persistence;
+using FinanceManager.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
 using System.Data;
 
@@ -47,7 +48,16 @@ internal class BondDetailsRepository(AppDbContext context) : IBondDetailsReposit
         var existing = await context.Bonds.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (existing is null) return false;
         context.Bonds.Remove(existing);
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        // A first transaction was saved after the caller checked for them.
+        catch (DbUpdateException exception) when (exception.Violates(BondEntryConfiguration.BondForeignKey))
+        {
+            context.ChangeTracker.Clear();
+            throw new BondChangeRefusedException(BondChangeRefusedException.HasTransactions, exception);
+        }
         return true;
     }
 

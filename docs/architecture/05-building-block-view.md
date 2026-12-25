@@ -255,7 +255,7 @@ erDiagram
     Users ||--o{ TransactionRules : "FK"
     Users ||--o{ RecurringSubscriptions : "FK"
     Currencies ||..o{ CurrencyEntries : "CurrencyId key"
-    Bonds ||..o{ BondEntries : "BondDetailsId key"
+    Bonds ||--o{ BondEntries : "BondDetailsId FK"
     Bonds ||--o{ BondCalculationMethod : "FK"
     Currencies ||--o{ Bonds : "CurrencyId FK"
     Assets ||--o{ AssetListings : ""

@@ -34,6 +34,7 @@ public sealed class TransactionLogHasAnyTests : IDisposable
         _connection.Open();
         _context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
         _context.Database.EnsureCreated();
+        _context.AddBonds(5);
         _context.AssetListings.Add(new AssetListing
         {
             Id = 1,
