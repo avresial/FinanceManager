@@ -50,12 +50,12 @@ public sealed class AddMarketDataSymbolAskedPeriodMigrationTests
             var from = new DateOnly(2026, 1, 5);
             var askedAt = new DateTimeOffset(2026, 12, 18, 9, 30, 0, TimeSpan.Zero);
             await using (AppDbContext context = new(options))
-                await new MarketDataSymbolRepository(context).RecordFetchResult(id, askedAt, null, from, ct);
-            // Neither a failure nor a request that did not run through today changes what is remembered.
+                await new MarketDataSymbolRepository(context).RecordPricesAsked(id, from, askedAt, ct);
+            // Neither a failure nor a successful request for another period changes what is remembered.
             await using (AppDbContext context = new(options))
-                await new MarketDataSymbolRepository(context).RecordFetchResult(id, null, "failed", null, ct);
+                await new MarketDataSymbolRepository(context).RecordFetchResult(id, null, "failed", ct);
             await using (AppDbContext context = new(options))
-                await new MarketDataSymbolRepository(context).RecordFetchResult(id, askedAt.AddDays(1), null, null, ct);
+                await new MarketDataSymbolRepository(context).RecordFetchResult(id, askedAt.AddDays(1), null, ct);
             await Edit(options, id, x => x.ProviderExchangeCode = "TST", ct);
             var recorded = await Read(options, id, ct);
             Assert.Equal((from, askedAt), (recorded.PricesAskedFrom, recorded.PricesAskedAt));

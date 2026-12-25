@@ -71,7 +71,7 @@ public sealed class IncompleteAssetQueueService(
         else if (existing is null) await symbols.Add(entity, ct);
         else
         {
-            if (!await symbols.Update(entity, ct) || !await symbols.RecordFetchResult(entity.Id, entity.LastValidatedAt, null, null, ct))
+            if (!await symbols.Update(entity, ct) || !await symbols.RecordFetchResult(entity.Id, entity.LastValidatedAt, null, ct))
                 throw new KeyNotFoundException("The symbol was removed during validation. Refresh the queue and retry.");
         }
         return entity.ToDto();

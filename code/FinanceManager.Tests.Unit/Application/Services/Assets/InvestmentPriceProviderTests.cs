@@ -38,16 +38,8 @@ public class InvestmentPriceProviderTests
             .ReturnsAsync(new ExternalServiceConfiguration());
 
         _symbolRepository
-            .Setup(x => x.RecordFetchResult(It.IsAny<long>(), It.IsAny<DateTimeOffset?>(), It.IsAny<string?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.RecordFetchResult(It.IsAny<long>(), It.IsAny<DateTimeOffset?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-
-        _symbolRepository
-            .Setup(x => x.GetByListing(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .Returns(async (long id, CancellationToken ct) => (await _listingRepository.Object.Get(id, ct))?.MarketDataSymbols.ToList() ?? []);
-
-        _priceSource
-            .Setup(x => x.GetDailySeries(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Currency>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
 
         // GetOrAdd echoes back a currency with the requested short name.
         _currencyRepository
@@ -235,7 +227,7 @@ public class InvestmentPriceProviderTests
             x => x.GetDailySeries(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Currency>(), It.IsAny<CancellationToken>()),
             Times.Never);
         _symbolRepository.Verify(
-            x => x.RecordFetchResult(It.IsAny<long>(), It.IsAny<DateTimeOffset?>(), It.IsAny<string?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()),
+            x => x.RecordFetchResult(It.IsAny<long>(), It.IsAny<DateTimeOffset?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
             Times.Never);
 
         config.IsEnabled = true;
@@ -375,6 +367,42 @@ public class InvestmentPriceProviderTests
     }
 
     [Fact]
+    public async Task GetPricePerUnitSeries_ReusesSparseHistory_WithoutFetchingWhenBoundariesCovered()
+    {
+        var start = new DateTime(2024, 1, 1); // Monday
+        var end = new DateTime(2024, 1, 31); // Wednesday
+        _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing());
+
+        // Seed sparse data: one quote near start (within 7-day tolerance), one near end.
+        _priceQuoteRepository.Seed(new PriceQuote
+        {
+            AssetListingId = 10,
+            Provider = MarketDataProvider.AlphaVantage,
+            Price = 100m,
+            Currency = "USD",
+            PriceTime = new DateTimeOffset(new DateTime(2024, 1, 5), TimeSpan.Zero), // Friday, within [1st, 8th]
+            QuoteType = PriceQuoteType.EndOfDay
+        });
+        _priceQuoteRepository.Seed(new PriceQuote
+        {
+            AssetListingId = 10,
+            Provider = MarketDataProvider.AlphaVantage,
+            Price = 110m,
+            Currency = "USD",
+            PriceTime = new DateTimeOffset(new DateTime(2024, 1, 29), TimeSpan.Zero), // Monday, within [24th, 31st]
+            QuoteType = PriceQuoteType.EndOfDay
+        });
+
+        var series = await CreateSut().GetPricePerUnitSeriesAsync(10, _usd, start, end, TestContext.Current.CancellationToken);
+
+        // No fetch should occur; sparse series should be used as-is.
+        _priceSource.Verify(
+            x => x.GetDailySeries(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Currency>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        Assert.NotEmpty(series);
+    }
+
+    [Fact]
     public async Task GetPricePerUnitSeries_FetchesWhenStartBoundaryMissing()
     {
         var start = new DateTime(2024, 1, 1); // Monday
@@ -471,7 +499,7 @@ public class InvestmentPriceProviderTests
         var fri = new DateTime(2024, 1, 5);
         _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing("GBP"));
 
-        // The source has nothing for Tuesday, so Monday's price is carried forward.
+        // Quotes cover both range boundaries so no price fetch is needed.
         _priceQuoteRepository.Seed(new PriceQuote
         {
             AssetListingId = 10,
@@ -727,7 +755,7 @@ public class InvestmentPriceProviderTests
     }
 
     [Fact]
-    public async Task GetPricePerUnit_OnWeekend_AsksProviderFromAWeekBeforeTheFriday()
+    public async Task GetPricePerUnit_OnWeekend_AsksProviderOnlyUpToTheFriday()
     {
         var friday = new DateTime(2024, 6, 7);
         _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing());
@@ -743,7 +771,7 @@ public class InvestmentPriceProviderTests
                 "CSPX.LON",
                 It.IsAny<string>(),
                 It.Is<DateTime>(d => d == new DateTime(2024, 5, 31)),
-                It.Is<DateTime>(d => d == MarketCalendar.LastMarketDay(DateTime.UtcNow)),
+                It.Is<DateTime>(d => d == friday),
                 It.IsAny<Currency>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
@@ -777,7 +805,7 @@ public class InvestmentPriceProviderTests
     [Fact]
     public async Task GetPricePerUnitSeries_TrimsWeekendEdgesOffTheProviderRequest()
     {
-        // Saturday → Sunday window: the provider must be asked from Mon 10th through the last trading day.
+        // Saturday → Sunday window: the provider must be asked for Mon 10th … Fri 14th only.
         var start = new DateTime(2024, 6, 8);
         var end = new DateTime(2024, 6, 16);
         _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing());
@@ -792,7 +820,7 @@ public class InvestmentPriceProviderTests
                 "CSPX.LON",
                 It.IsAny<string>(),
                 It.Is<DateTime>(d => d == new DateTime(2024, 6, 10)),
-                It.Is<DateTime>(d => d == MarketCalendar.LastMarketDay(DateTime.UtcNow)),
+                It.Is<DateTime>(d => d == new DateTime(2024, 6, 14)),
                 It.IsAny<Currency>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
@@ -835,5 +863,104 @@ public class InvestmentPriceProviderTests
         _priceSource.Verify(
             x => x.GetDailySeries(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Currency>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    /// <summary>Minimal in-memory <see cref="IPriceQuoteRepository"/> so fetch→store→read flows are exercised end-to-end.</summary>
+    internal sealed class InMemoryPriceQuoteRepository : IPriceQuoteRepository
+    {
+        private readonly List<PriceQuote> _quotes = [];
+        private long _nextId = 1;
+
+        public IReadOnlyList<PriceQuote> All => _quotes;
+        public int BulkUpsertCalls { get; private set; }
+
+        public Task<IReadOnlyDictionary<long, DateTimeOffset>> GetFirstQuoteTimes(IReadOnlyCollection<long> listingIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<long, DateTimeOffset>>(_quotes.Where(q => listingIds.Contains(q.AssetListingId) && q.Price > 0m)
+                .GroupBy(q => q.AssetListingId).ToDictionary(g => g.Key, g => g.Min(q => q.PriceTime)));
+
+        public void Seed(PriceQuote quote) => _quotes.Add(quote);
+
+        public Task<PriceQuote?> Get(long id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_quotes.FirstOrDefault(x => x.Id == id));
+
+        public Task<PriceQuote?> GetLatestOnOrBefore(long assetListingId, DateTimeOffset asOf, MarketDataProvider? provider = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_quotes
+                .Where(x => x.AssetListingId == assetListingId && x.PriceTime <= asOf && (provider is null || x.Provider == provider))
+                .OrderByDescending(x => x.PriceTime)
+                .FirstOrDefault());
+
+        public Task<IReadOnlyList<PriceQuote>> GetRange(long assetListingId, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<PriceQuote>>(_quotes
+                .Where(x => x.AssetListingId == assetListingId && x.PriceTime >= start && x.PriceTime <= end)
+                .OrderBy(x => x.PriceTime)
+                .ToList());
+
+        public Task<PriceQuote> Add(PriceQuote quote, CancellationToken cancellationToken = default)
+        {
+            quote.Id = _nextId++;
+            _quotes.Add(quote);
+            return Task.FromResult(quote);
+        }
+
+        public Task<PriceQuote> Upsert(PriceQuote quote, CancellationToken cancellationToken = default)
+        {
+            var existing = _quotes.FirstOrDefault(x =>
+                x.AssetListingId == quote.AssetListingId
+                && x.Provider == quote.Provider
+                && x.PriceTime == quote.PriceTime
+                && x.QuoteType == quote.QuoteType);
+
+            if (existing is not null)
+            {
+                existing.Price = quote.Price;
+                existing.Currency = quote.Currency;
+                existing.RawPrice = quote.RawPrice;
+                existing.RawCurrency = quote.RawCurrency;
+                existing.MarketDataSymbolId = quote.MarketDataSymbolId;
+                return Task.FromResult(existing);
+            }
+
+            return Add(quote, cancellationToken);
+        }
+
+        public Task<IReadOnlyList<PriceQuote>> UpsertRange(IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default)
+        {
+            if (quotes.Count == 0) return Task.FromResult<IReadOnlyList<PriceQuote>>([]);
+
+            BulkUpsertCalls++;
+            var result = new List<PriceQuote>(quotes.Count);
+            foreach (var quote in quotes)
+            {
+                var existing = _quotes.FirstOrDefault(x =>
+                    x.AssetListingId == quote.AssetListingId
+                    && x.Provider == quote.Provider
+                    && x.PriceTime == quote.PriceTime
+                    && x.QuoteType == quote.QuoteType);
+
+                if (existing is not null)
+                {
+                    existing.Price = quote.Price;
+                    existing.Currency = quote.Currency;
+                    existing.RawPrice = quote.RawPrice;
+                    existing.RawCurrency = quote.RawCurrency;
+                    existing.MarketDataSymbolId = quote.MarketDataSymbolId;
+                    result.Add(existing);
+                }
+                else
+                {
+                    quote.Id = _nextId++;
+                    _quotes.Add(quote);
+                    result.Add(quote);
+                }
+            }
+
+            return Task.FromResult<IReadOnlyList<PriceQuote>>(result);
+        }
+
+        public Task<bool> Delete(long id, CancellationToken cancellationToken = default)
+        {
+            var removed = _quotes.RemoveAll(x => x.Id == id);
+            return Task.FromResult(removed > 0);
+        }
     }
 }

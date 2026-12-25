@@ -24,10 +24,12 @@ public interface IMarketDataSymbolRepository
 
     /// <summary>
     /// Record the outcome of a price fetch (success timestamp and/or last error) for diagnostics.
-    /// <paramref name="pricesAskedFrom"/> is the first day of a successful request that ran through today, or
-    /// <c>null</c> to keep what is remembered. Returns <c>false</c> when no symbol with the given id exists.
+    /// Returns <c>false</c> when no symbol with the given id exists.
     /// </summary>
-    Task<bool> RecordFetchResult(long id, DateTimeOffset? lastSuccessfulPriceFetchAt, string? lastError, DateOnly? pricesAskedFrom, CancellationToken cancellationToken = default);
+    Task<bool> RecordFetchResult(long id, DateTimeOffset? lastSuccessfulPriceFetchAt, string? lastError, CancellationToken cancellationToken = default);
+
+    /// <summary>Remember that the symbol's source answered for every day from <paramref name="from"/> through <paramref name="askedAt"/>.</summary>
+    Task RecordPricesAsked(long id, DateOnly from, DateTimeOffset askedAt, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Save a validated replacement source and disable the source it replaces in one atomic write. The replaced

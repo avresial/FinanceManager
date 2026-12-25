@@ -24,7 +24,7 @@ public class IncompleteAssetQueueServiceTests
         _resolver.Setup(x => x.ValidateAsync(It.IsAny<MarketDataSymbolResolution>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _symbols.Setup(x => x.Add(It.IsAny<MarketDataSymbol>(), It.IsAny<CancellationToken>())).ReturnsAsync((MarketDataSymbol s, CancellationToken _) => s);
         _symbols.Setup(x => x.Update(It.IsAny<MarketDataSymbol>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        _symbols.Setup(x => x.RecordFetchResult(It.IsAny<long>(), It.IsAny<DateTimeOffset?>(), null, null, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _symbols.Setup(x => x.RecordFetchResult(It.IsAny<long>(), It.IsAny<DateTimeOffset?>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(true);
     }
 
     private IncompleteAssetQueueService Service() => new(_assets.Object, _listings.Object, _symbols.Object, [_resolver.Object]);
@@ -65,7 +65,7 @@ public class IncompleteAssetQueueServiceTests
         await Service().ValidateAndSaveSymbolAsync(4, _draft, ct: TestContext.Current.CancellationToken);
         Assert.True(existing.IsEnabled);
         Assert.Null(existing.LastError);
-        _symbols.Verify(x => x.RecordFetchResult(9, It.Is<DateTimeOffset?>(d => d.HasValue), null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _symbols.Verify(x => x.RecordFetchResult(9, It.Is<DateTimeOffset?>(d => d.HasValue), null, It.IsAny<CancellationToken>()), Times.Once);
         _symbols.Verify(x => x.Add(It.IsAny<MarketDataSymbol>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 

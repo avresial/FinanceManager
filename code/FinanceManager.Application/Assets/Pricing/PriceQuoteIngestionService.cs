@@ -37,7 +37,23 @@ public class PriceQuoteIngestionService(
         }
 
         start = MarketCalendar.NextMarketDay(start);
-        end = PriceQuoteCoverage.LastRequestableDay(end);
+        end = MarketCalendar.LastMarketDay(end);
+
+        var symbols = listing.MarketDataSymbols
+            .Where(s => s.IsEnabled)
+            .OrderBy(s => priceSource.SupportsProviderSelection ? priceSource.GetPriority(s.Provider) : 0)
+            .ThenByDescending(s => s.IsPrimary)
+            .ThenBy(s => s.Id)
+            .ToList();
+
+        if (symbols.Count == 0)
+        {
+            logger.LogDebug("Listing {ListingId} has no enabled market-data symbol; cannot fetch prices", listing.Id);
+            return;
+        }
+
+        if (!priceSource.SupportsProviderSelection)
+            symbols = [symbols[0]];
 
         // One lock per listing serialises every provider symbol for the same instrument.
         var fetchKey = $"INVEST_FETCH_{listing.Id}";
@@ -45,18 +61,18 @@ public class PriceQuoteIngestionService(
         await fetchLock.WaitAsync(ct);
         try
         {
-            // Re-check after acquiring the lock so a concurrent fetch isn't repeated. The listing was loaded
-            // before the lock, so its symbols may not show what that fetch asked for.
-            var symbols = await symbolRepository.GetByListing(listing.Id, ct);
+            // Re-check after acquiring the lock so a concurrent fetch isn't repeated.
             var existing = await priceQuoteRepository.GetRange(
                 listing.Id, PriceQuoteCoverage.DayStart(start), PriceQuoteCoverage.DayEnd(end), ct);
-
-            foreach (var symbol in await GetSourcesToAskAsync(listing, symbols, existing, start, end, ct))
+            if (!PriceQuoteCoverage.NeedsFetch(existing, start.Date, end.Date))
             {
-                await FetchFromSymbolAsync(listing, symbol, start, ct);
+                await FillGapAsync(listing, existing, start, ct);
+                return;
+            }
 
-                // With a price to show, the page does not wait for more sources; a later call asks the next one.
-                if (await HasPriceToShowAsync(listing, end, ct))
+            foreach (var symbol in symbols)
+            {
+                if (await TryFetchFromSymbolAsync(listing, symbol, start, end, ct))
                     return;
             }
         }
@@ -66,97 +82,66 @@ public class PriceQuoteIngestionService(
         }
     }
 
-    public async Task<bool> NeedsFetchAsync(
-        AssetListing listing, IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end, CancellationToken ct = default) =>
-        PriceQuoteCoverage.MissingDays(existing, start, end).Count > 0
-        && (await GetSourcesToAskAsync(listing, listing.MarketDataSymbols, existing, start, end, ct)).Count > 0;
-
-    private async Task<IReadOnlyList<MarketDataSymbol>> GetSourcesToAskAsync(
-        AssetListing listing, IEnumerable<MarketDataSymbol> symbols, IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end, CancellationToken ct)
+    /// <summary>Sends at most one request for the days missing between stored prices, to a source next to a gap.</summary>
+    private async Task FillGapAsync(AssetListing listing, IReadOnlyList<PriceQuote> existing, DateTime start, CancellationToken ct)
     {
-        var ordered = symbols
-            .Where(s => s.IsEnabled)
-            .OrderBy(s => priceSource.SupportsProviderSelection ? priceSource.GetPriority(s.Provider) : 0)
-            .ThenByDescending(s => s.IsPrimary)
-            .ThenBy(s => s.Id)
-            .Take(priceSource.SupportsProviderSelection ? int.MaxValue : 1);
+        // Without provider selection the source of a price is unknown.
+        if (!priceSource.SupportsProviderSelection) return;
 
-        // A switched-off provider is not a failed one: recording a failure would mark the symbol as broken
-        // and keep it in cooldown after the service is switched on again.
-        List<MarketDataSymbol> usable = [];
-        foreach (var symbol in ordered)
+        // The listing was loaded before the lock, so its symbols may not show what a concurrent call asked for.
+        foreach (var symbol in PriceGaps.SourcesToAsk(existing, await symbolRepository.GetByListing(listing.Id, ct)))
         {
-            if (string.IsNullOrWhiteSpace(RawCurrencyName(listing, symbol)))
-            {
-                logger.LogWarning(
-                    "Skipping price source for listing {ListingId} provider {Provider}: neither symbol nor listing currency is configured.",
-                    listing.Id,
-                    symbol.Provider);
-                continue;
-            }
+            if (!(await configService.GetServiceAsync(symbol.Provider.ToString(), ct)).IsEnabled) continue;
 
-            if ((await configService.GetServiceAsync(symbol.Provider.ToString(), ct)).IsEnabled)
-                usable.Add(symbol);
+            // The request runs through today, so it can be remembered as "every day since", and a working source has
+            // something to return even if the only missing day is a holiday. It repeats the days asked for earlier, so
+            // that charts with different starts do not take turns asking.
+            if (PriceGaps.AskedFrom(symbol) is DateTime askedFrom && askedFrom < start) start = askedFrom;
+            await TryFetchFromSymbolAsync(listing, symbol, start, MarketCalendar.LastMarketDay(DateTime.UtcNow), ct, gapsOnly: true);
+            return;
         }
-
-        var hasPriceToShow = existing.Count > 0 || await HasPriceToShowAsync(listing, end, ct);
-        return PriceQuoteCoverage.SourcesToAsk(existing, usable, start, end, hasPriceToShow);
     }
 
-    private async Task<bool> HasPriceToShowAsync(AssetListing listing, DateTime end, CancellationToken ct) =>
-        await priceQuoteRepository.GetLatestOnOrBefore(listing.Id, PriceQuoteCoverage.DayEnd(end), cancellationToken: ct) is not null;
-
-    private static string? RawCurrencyName(AssetListing listing, MarketDataSymbol symbol) =>
-        string.IsNullOrWhiteSpace(symbol.Currency) ? listing.TradingCurrency : symbol.Currency;
-
-    // Manual prices do not count, because they are left out of the comparison between sources.
-    private async Task<DateTime?> GetLastDayOfAnotherSourceAsync(MarketDataSymbol symbol, DateTime before, CancellationToken ct)
-    {
-        DateTime? last = null;
-        foreach (var provider in Enum.GetValues<MarketDataProvider>())
-        {
-            if (provider == symbol.Provider || provider == MarketDataProvider.Manual) continue;
-
-            var quote = await priceQuoteRepository.GetLatestOnOrBefore(
-                symbol.AssetListingId, PriceQuoteCoverage.DayEnd(before.AddDays(-1)), provider, ct);
-            if (quote is not null && (last is null || quote.PriceTime.UtcDateTime.Date > last))
-                last = quote.PriceTime.UtcDateTime.Date;
-        }
-
-        return last;
-    }
-
-    private async Task FetchFromSymbolAsync(
+    /// <summary>Returns true when quotes were stored from <paramref name="symbol"/>; false moves on to the next source.</summary>
+    private async Task<bool> TryFetchFromSymbolAsync(
         AssetListing listing,
         MarketDataSymbol symbol,
         DateTime start,
-        CancellationToken ct)
+        DateTime end,
+        CancellationToken ct,
+        bool gapsOnly = false)
     {
-        // Sources without a currency were left out before.
-        var rawCurrencyName = RawCurrencyName(listing, symbol)!;
+        // A switched-off provider is not a failed one: recording a failure would mark the symbol as broken
+        // and keep it in cooldown after the service is switched on again.
+        if (!(await configService.GetServiceAsync(symbol.Provider.ToString(), ct)).IsEnabled)
+            return false;
 
-        // Every request runs through today, so it can be remembered as "every day since", and a working source always
-        // has something to return: an empty answer means a failure and not merely "no price on that holiday".
-        var end = PriceQuoteCoverage.LastRequestableDay(DateTime.UtcNow);
+        if (PriceQuoteCoverage.FailedRecently(symbol))
+        {
+            logger.LogDebug(
+                "Skipping price fetch for listing {ListingId} provider {Provider}: last attempt failed at {UpdatedAt}.",
+                listing.Id, symbol.Provider, symbol.UpdatedAt);
+            return false;
+        }
 
-        // It also repeats the days asked for earlier, so that charts with different starts do not take turns asking.
-        if (PriceQuoteCoverage.AskedFrom(symbol) is DateTime askedFrom && askedFrom < start)
-            start = askedFrom;
-
-        // And it reaches back to the last price of another source, so that there is a shared day to compare.
-        if (await GetLastDayOfAnotherSourceAsync(symbol, start, ct) is DateTime otherSourceDay)
-            start = otherSourceDay;
+        var rawCurrencyName = string.IsNullOrWhiteSpace(symbol.Currency) ? listing.TradingCurrency : symbol.Currency;
+        if (string.IsNullOrWhiteSpace(rawCurrencyName))
+        {
+            logger.LogWarning(
+                "Skipping price fetch for listing {ListingId} provider {Provider}: neither symbol nor listing currency is configured.",
+                listing.Id,
+                symbol.Provider);
+            return false;
+        }
 
         var rawCurrency = await currencyRepository.GetOrAdd(rawCurrencyName, rawCurrencyName, ct);
 
-        IReadOnlyList<StockPrice> prices = [];
-        string? error = null;
+        IReadOnlyList<StockPrice> prices;
         try
         {
             prices = priceSource.SupportsProviderSelection
                 ? await priceSource.GetDailySeries(symbol.Provider, symbol.Symbol, string.Empty, start, end, rawCurrency, ct)
                 : await priceSource.GetDailySeries(symbol.Symbol, string.Empty, start, end, rawCurrency, ct);
-            if (prices.Count == 0) error = "No price data returned";
         }
         catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
@@ -166,48 +151,40 @@ public class PriceQuoteIngestionService(
         }
         catch (OperationCanceledException ex)
         {
-            logger.LogDebug(ex, "Price fetch cancelled or timed out for listing {ListingId} provider {Provider} symbol {Symbol}.",
+            logger.LogDebug(ex, "Price fetch cancelled or timed out for listing {ListingId} provider {Provider} symbol {Symbol}; trying the next source.",
                 listing.Id, symbol.Provider, symbol.Symbol);
-            error = ex.Message;
+            await symbolRepository.RecordFetchResult(symbol.Id, null, ex.Message, ct);
+            return false;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Price fetch failed for listing {ListingId} provider {Provider} symbol {Symbol}",
                 listing.Id, symbol.Provider, symbol.Symbol);
-            error = ex.Message;
+            await symbolRepository.RecordFetchResult(symbol.Id, null, ex.Message, ct);
+            return false;
         }
 
-        // An administrator can correct or switch off the symbol while the request runs. The answer is then for another instrument.
-        if (!await IsUnchangedAsync(symbol, ct))
-            return;
-
-        if (error is not null)
+        if (prices.Count == 0)
         {
-            await symbolRepository.RecordFetchResult(symbol.Id, null, error, null, ct);
-            return;
+            await symbolRepository.RecordFetchResult(symbol.Id, null, "No price data returned", ct);
+            return false;
         }
 
         var quotes = PriceQuoteNormalizer.Normalize(listing, symbol, rawCurrencyName, prices);
+
         if (quotes.Count == 0)
-            return;
+            return false;
 
-        var stored = await priceQuoteRepository.GetRange(
-            listing.Id,
-            PriceQuoteCoverage.DayStart(start),
-            PriceQuoteCoverage.DayEnd(end),
-            ct);
-        var storable = PriceQuoteMerge.SelectStorable(stored, quotes, symbol.Provider);
-        if (storable.Count > 0)
-            await priceQuoteRepository.UpsertRange(storable, ct);
+        if (gapsOnly)
+        {
+            var stored = await priceQuoteRepository.GetRange(listing.Id, PriceQuoteCoverage.DayStart(start), PriceQuoteCoverage.DayEnd(end), ct);
+            quotes = PriceGaps.SelectStorable(stored, quotes, symbol);
+        }
 
-        // Prices that do not fit also count as an answer: asking again would only return them again.
-        await symbolRepository.RecordFetchResult(symbol.Id, DateTimeOffset.UtcNow, null, DateOnly.FromDateTime(start), ct);
+        await priceQuoteRepository.UpsertRange(quotes, ct);
+        await symbolRepository.RecordFetchResult(symbol.Id, DateTimeOffset.UtcNow, null, ct);
+        if (gapsOnly)
+            await symbolRepository.RecordPricesAsked(symbol.Id, DateOnly.FromDateTime(start), DateTimeOffset.UtcNow, ct);
+        return true;
     }
-
-    private async Task<bool> IsUnchangedAsync(MarketDataSymbol asked, CancellationToken ct) =>
-        (await symbolRepository.GetByListing(asked.AssetListingId, ct)).Any(s => s.Id == asked.Id
-            && s.IsEnabled
-            && s.Provider == asked.Provider
-            && s.Symbol == asked.Symbol
-            && s.Currency == asked.Currency);
 }

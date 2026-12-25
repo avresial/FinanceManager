@@ -1,4 +1,3 @@
-using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Application.Shared.Options;
 using FinanceManager.Domain.Assets.Entities;
@@ -102,15 +101,6 @@ public class TwelveDataClientTests
 
         Assert.Equal(1.095m, Assert.Single(result.Points).Value);
         Assert.Contains("symbol=EUR%2FUSD", handler.LastRequestUri!.Query, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task GetDailySeries_WhenTheLimitIsUsedUp_SaysSo()
-    {
-        var client = CreateClient(new MockHttpMessageHandler("{}", HttpStatusCode.TooManyRequests));
-
-        await Assert.ThrowsAsync<PriceSourceLimitException>(() =>
-            client.GetDailySeries("CSPX:LSE", "IE00B5BMR087", _start, _end, _usd, TestContext.Current.CancellationToken));
     }
 
     [Fact]

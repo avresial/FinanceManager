@@ -1,5 +1,4 @@
 using FinanceManager.Application.Assets.Discovery;
-using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Entities;
 using Moq;
@@ -39,19 +38,6 @@ public class MarketDataSymbolResolutionServiceTests
         Assert.Equal("provider unavailable", results[1].Status);
         Assert.NotNull(results[1].Symbol);
         Assert.NotNull(results[1].Error);
-    }
-
-    [Fact]
-    public async Task ResolveAsync_KeepsAUsedUpLimitRecognisable()
-    {
-        var resolver = Resolver(MarketDataProvider.AlphaVantage, 100);
-        resolver.Setup(x => x.ValidateAsync(It.IsAny<MarketDataSymbolResolution>(), It.IsAny<CancellationToken>())).ThrowsAsync(new PriceSourceLimitException());
-
-        var result = Assert.Single(await new MarketDataSymbolResolutionService([resolver.Object]).ResolveAsync(new(), TestContext.Current.CancellationToken));
-
-        Assert.Equal("provider unavailable", result.Status);
-        Assert.Equal("TEST", result.Symbol);
-        Assert.Equal(PriceSourceLimitException.LimitReached, result.Error);
     }
 
     [Fact]

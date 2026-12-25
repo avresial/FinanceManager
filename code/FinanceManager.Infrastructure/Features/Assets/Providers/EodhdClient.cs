@@ -5,7 +5,6 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using Microsoft.Extensions.Logging;
 using System.Globalization;
-using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -50,10 +49,6 @@ internal sealed class EodhdClient(
         try
         {
             using var response = await httpClient.GetAsync(url, ct);
-            // EODHD answers 402 when the daily limit is used up and 429 for too many requests a minute.
-            if (response.StatusCode is HttpStatusCode.PaymentRequired or HttpStatusCode.TooManyRequests)
-                throw new PriceSourceLimitException();
-
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("EODHD daily series failed with status {StatusCode} for {Symbol}", response.StatusCode, Sanitize(eodhdSymbol));
@@ -98,11 +93,6 @@ internal sealed class EodhdClient(
         catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
             logger.LogDebug(ex, "EODHD daily series cancelled for {Symbol}.", Sanitize(eodhdSymbol));
-            throw;
-        }
-        catch (PriceSourceLimitException)
-        {
-            logger.LogWarning("The request limit of EODHD is used up.");
             throw;
         }
         catch (OperationCanceledException ex)

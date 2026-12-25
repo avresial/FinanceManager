@@ -1,4 +1,3 @@
-using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Domain.Assets.Discovery;
 
 namespace FinanceManager.Application.Assets.Discovery;
@@ -27,12 +26,6 @@ public sealed class MarketDataSymbolResolutionService(IEnumerable<IMarketDataSym
                 results.Add(candidate);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch (PriceSourceLimitException)
-            {
-                // The price fetch recognises this text and waits only 15 minutes.
-                results.Add((candidate ?? new(resolver.Provider, resolver.Priority, "provider unavailable")) with
-                { Status = "provider unavailable", Error = PriceSourceLimitException.LimitReached });
-            }
             catch (Exception)
             {
                 // Provider exceptions can contain credential-bearing request URLs. Expose only a safe diagnostic.

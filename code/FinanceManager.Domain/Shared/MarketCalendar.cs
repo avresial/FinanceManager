@@ -8,8 +8,7 @@ namespace FinanceManager.Domain.Shared;
 /// preceding Friday.
 ///
 /// Public holidays are deliberately not modelled — they differ per exchange and callers already
-/// carry the latest known quote forward across any gap. The price fetch remembers what each source
-/// was asked for, so a holiday does not send a request on every call.
+/// carry the latest known quote forward across any gap, so a holiday costs at most one wasted call.
 /// </summary>
 public static class MarketCalendar
 {

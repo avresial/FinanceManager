@@ -140,10 +140,6 @@ public sealed class FallbackStockPriceSource(
         {
             throw;
         }
-        catch (PriceSourceLimitException)
-        {
-            throw;
-        }
         catch (OperationCanceledException ex)
         {
             logger.LogWarning(

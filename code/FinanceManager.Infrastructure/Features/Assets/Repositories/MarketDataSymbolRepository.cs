@@ -65,7 +65,7 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
         }
     }
 
-    public async Task<bool> RecordFetchResult(long id, DateTimeOffset? lastSuccessfulPriceFetchAt, string? lastError, DateOnly? pricesAskedFrom, CancellationToken cancellationToken = default)
+    public async Task<bool> RecordFetchResult(long id, DateTimeOffset? lastSuccessfulPriceFetchAt, string? lastError, CancellationToken cancellationToken = default)
     {
         var symbol = await context.MarketDataSymbols.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (symbol is null) return false;
@@ -74,16 +74,37 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
         {
             symbol.LastSuccessfulPriceFetchAt = success;
             symbol.LastValidatedAt = success;
-            if (pricesAskedFrom is DateOnly from)
-            {
-                symbol.PricesAskedFrom = from;
-                symbol.PricesAskedAt = success;
-            }
         }
         symbol.LastError = lastError;
         symbol.UpdatedAt = DateTimeOffset.UtcNow;
         await context.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    public async Task RecordPricesAsked(long id, DateOnly from, DateTimeOffset askedAt, CancellationToken cancellationToken = default)
+    {
+        var symbol = await context.MarketDataSymbols.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (symbol is null) return;
+
+        symbol.PricesAskedFrom = from;
+        symbol.PricesAskedAt = askedAt;
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
+    // What a source answered before says nothing about another provider, symbol or listing.
+    // Both are always written: a fetch can have stored a period after this row was read.
+    private void ForgetAskedPricesOfAnotherSource(MarketDataSymbol symbol)
+    {
+        var entry = context.Entry(symbol);
+        if (!entry.Property(x => x.Provider).IsModified
+            && !entry.Property(x => x.Symbol).IsModified
+            && !entry.Property(x => x.AssetListingId).IsModified)
+            return;
+
+        symbol.PricesAskedFrom = null;
+        symbol.PricesAskedAt = null;
+        entry.Property(x => x.PricesAskedFrom).IsModified = true;
+        entry.Property(x => x.PricesAskedAt).IsModified = true;
     }
 
     public async Task<bool> Update(MarketDataSymbol symbol, CancellationToken cancellationToken = default)
@@ -104,26 +125,6 @@ public class MarketDataSymbolRepository(AppDbContext context) : IMarketDataSymbo
         existing.UpdatedAt = DateTimeOffset.UtcNow;
         await context.SaveChangesAsync(cancellationToken);
         return true;
-    }
-
-    // An earlier answer or failure says nothing about another provider, symbol or listing, and prices that were
-    // refused for their currency can fit after a correction.
-    // All are always written: a fetch can have stored a period after this row was read.
-    private void ForgetAskedPricesOfAnotherSource(MarketDataSymbol symbol)
-    {
-        var entry = context.Entry(symbol);
-        if (!entry.Property(x => x.Provider).IsModified
-            && !entry.Property(x => x.Symbol).IsModified
-            && !entry.Property(x => x.Currency).IsModified
-            && !entry.Property(x => x.AssetListingId).IsModified)
-            return;
-
-        symbol.LastError = null;
-        symbol.PricesAskedFrom = null;
-        symbol.PricesAskedAt = null;
-        entry.Property(x => x.LastError).IsModified = true;
-        entry.Property(x => x.PricesAskedFrom).IsModified = true;
-        entry.Property(x => x.PricesAskedAt).IsModified = true;
     }
 
     public async Task<bool> Delete(long id, CancellationToken cancellationToken = default)
