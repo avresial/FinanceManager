@@ -1,7 +1,4 @@
-/* The hard rule of this page: opening, changing or closing a person never moves anything in the list. The list has a fixed
-   width that leaves room for the card from 1280 px. */
 .fm-users {
-    --list-width: 540px;
     --message-bottom: var(--fm-bottom-bar-space);
     --strong: #333;
     --dim: #666;
@@ -69,20 +66,13 @@
     font-size: 13px;
 }
 
-.fm-users-list {
-    max-width: var(--list-width);
-}
-
-/* Without left and right it starts where the list does, so it follows the list when the menu opens or closes. */
 .fm-users-panel {
     position: fixed;
     z-index: 4;
     top: calc(var(--fm-appbar-space) + 12px);
     display: flex;
-    /* Narrower beside a menu that is wider for large text, so its right edge stays in the window. */
-    width: min(440px, 100vw - var(--mud-drawer-width-left) - var(--list-width) - 72px);
+    width: var(--fm-card-width);
     max-height: calc(100dvh - var(--fm-appbar-space) - 24px);
-    margin-left: calc(var(--list-width) + 16px);
     border-radius: 16px;
     background: var(--raised);
     box-shadow: var(--card-shadow);
@@ -149,7 +139,6 @@
         flex-direction: column;
         width: auto;
         max-height: none;
-        margin-left: 0;
         padding: var(--fm-safe-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
         border-radius: 0;
         background: var(--mud-palette-background);

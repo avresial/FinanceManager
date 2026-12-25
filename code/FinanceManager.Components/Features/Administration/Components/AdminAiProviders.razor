@@ -20,7 +20,7 @@ else
     var board = _editor.Board;
     @* The buttons only say what was pressed. The click is handled here, because a repeated click can land between two
        buttons, or on another one, while the rows are moving. *@
-    <div @ref="_root" class="fm-ai-providers" @onclick="OnClickAsync" @onkeydown="_repeatedPress.Reset">
+    <div @ref="_root" class="fm-ai-providers fm-content-position" @onclick="OnClickAsync" @onkeydown="_repeatedPress.Reset">
         <AiAnswerOrder Board="board" Added="_addedToOrder" OnPress="NotePress" OnDrag="_repeatedPress.Reset" OnPlace="PlaceAsync">
             <AddForm>
                 <AiAddToOrderForm Board="board" Form="_addForm" OnPress="NotePress" OnSubmit="SubmitAddFormAsync" OnCancel="CancelAddForm" />

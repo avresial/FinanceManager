@@ -6,7 +6,7 @@
 
 <PageTitle>Assets - Admin</PageTitle>
 <PageHeader Title="Assets" />
-<div class="asset-directory asset-position" @ref="_root" @onkeydown="HandleKey">
+<div class="asset-directory fm-content-position fm-content-position--with-card" @ref="_root" @onkeydown="HandleKey">
     <section class="asset-register" aria-label="Assets">
         <div class="asset-toolbar">
             <MudTextField T="string" Value="@_search" ValueChanged="SearchAsync" DebounceInterval="250" MaxLength="200"
@@ -65,7 +65,7 @@
             <MudPagination Count="PageCount" Selected="_page" SelectedChanged="PageAsync" Class="mt-3" />
         }
     </section>
-    <div class="asset-panel-slot">
+    <div>
         @if (PanelOpen)
         {
             <aside class="asset-panel" aria-label="@(_adding ? "Add asset" : "Asset details")">
