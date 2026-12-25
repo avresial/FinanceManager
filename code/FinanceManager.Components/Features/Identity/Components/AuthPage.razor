@@ -1,0 +1,13 @@
+<div class="auth-page">
+    <header class="auth-brand"><a href="landingpage">FinanceManager</a></header>
+    <section class="auth-column @(Wide ? "auth-wide" : null)" aria-labelledby="auth-title">
+        <h1 id="auth-title">@Title</h1>
+        @ChildContent
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter] public bool Wide { get; set; }
+}
