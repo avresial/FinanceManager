@@ -1,3 +1,4 @@
+using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Application.Shared.Options;
 using FinanceManager.Domain.Assets.Discovery;
@@ -52,7 +53,7 @@ public sealed class TwelveDataSymbolResolverTests
         var oneCredit = Create(oneCreditHandler, options: Options.Create(new TwelveDataOptions { DailyCreditLimit = 1 }));
         var candidate = await oneCredit.ResolveAsync(Instrument(), TestContext.Current.CancellationToken);
         Assert.Equal("candidate", candidate.Status);
-        Assert.False(await oneCredit.ValidateAsync(candidate, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<PriceSourceLimitException>(() => oneCredit.ValidateAsync(candidate, TestContext.Current.CancellationToken));
         Assert.Single(oneCreditHandler.RequestUris);
     }
 

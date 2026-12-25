@@ -41,6 +41,8 @@ internal sealed class TwelveDataClient(
         CancellationToken ct = default)
     {
         var response = await GetTimeSeriesAsync(ToProviderSymbol(symbol), start, end, ct);
+        if (response.Status == RequestStatus.RateLimited)
+            throw new PriceSourceLimitException();
         if (response.Status != RequestStatus.Ok || response.Body?.Values is null)
             return [];
 

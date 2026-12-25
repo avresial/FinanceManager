@@ -25,6 +25,7 @@ public interface IStockPriceSource
     /// when the provider has no data, is unconfigured, or fails — never throws for those cases,
     /// so a fallback source can take over.
     /// </summary>
+    /// <exception cref="PriceSourceLimitException">The request limit of the provider is used up.</exception>
     /// <param name="symbol">The provider-recognised symbol (e.g. "AAPL", "CSPX.LON").</param>
     /// <param name="isin">ISIN to stamp on the returned prices; the canonical key downstream.</param>
     Task<IReadOnlyList<StockPrice>> GetDailySeries(string symbol, string isin, DateTime start, DateTime end, Currency currency, CancellationToken ct = default);

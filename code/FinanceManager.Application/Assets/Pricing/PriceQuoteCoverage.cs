@@ -12,10 +12,16 @@ internal static class PriceQuoteCoverage
     /// <summary>How long a source that answered is trusted to have no price for the days it left out.</summary>
     private static readonly TimeSpan _askAgainAfter = TimeSpan.FromDays(30);
 
-    /// <summary>The same for days that were less than <see cref="FetchLookbackDays"/> days old when it answered.</summary>
+    /// <summary>Sources can publish a price this many days late.</summary>
+    private const int _publishingDays = 3;
+
+    /// <summary>The same for days that were less than <see cref="_publishingDays"/> days old when it answered.</summary>
     private static readonly TimeSpan _askAgainForRecentDaysAfter = TimeSpan.FromDays(1);
 
     private static readonly TimeSpan _failedFetchCooldown = TimeSpan.FromMinutes(15);
+
+    /// <summary>Leaves the next source to a later page load, so that no page waits for several sources in a row.</summary>
+    private static readonly TimeSpan _timeBetweenSources = TimeSpan.FromMinutes(1);
 
     /// <summary>The cooldown when another source has already answered, so that a broken source is not retried for each holiday.</summary>
     private static readonly TimeSpan _failedFetchCooldownWhenAnswered = TimeSpan.FromDays(1);
@@ -30,9 +36,15 @@ internal static class PriceQuoteCoverage
         var missing = MissingDays(existing, start, end);
         if (missing.Count == 0) return [];
 
+        if (existing.Count > 0 && symbols.Any(s => DateTimeOffset.UtcNow - s.UpdatedAt < _timeBetweenSources)) return [];
+
         var notAsked = symbols.Where(s => !WasAskedFor(s, missing[0], missing[^1])).ToList();
-        var cooldown = notAsked.Count < symbols.Count ? _failedFetchCooldownWhenAnswered : _failedFetchCooldown;
-        return notAsked.Where(s => s.LastError is null || DateTimeOffset.UtcNow - s.UpdatedAt >= cooldown).ToList();
+        var hasAnswer = notAsked.Count < symbols.Count;
+        return notAsked.Where(s => s.LastError is null || DateTimeOffset.UtcNow - s.UpdatedAt >= Cooldown(s)).ToList();
+
+        TimeSpan Cooldown(MarketDataSymbol symbol) => hasAnswer && symbol.LastError != PriceSourceLimitException.LimitReached
+            ? _failedFetchCooldownWhenAnswered
+            : _failedFetchCooldown;
     }
 
     /// <summary>
@@ -93,7 +105,7 @@ internal static class PriceQuoteCoverage
 
         // Sources can publish late, so a day that was still recent when they answered is asked for again a day later.
         var ageWhenAsked = (askedAt.UtcDateTime.Date - lastDay).Days;
-        return ageWhenAsked >= FetchLookbackDays
+        return ageWhenAsked >= _publishingDays
             || (ageWhenAsked >= 0 && DateTimeOffset.UtcNow - askedAt < _askAgainForRecentDaysAfter);
     }
 

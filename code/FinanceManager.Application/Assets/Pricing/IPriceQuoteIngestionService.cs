@@ -6,8 +6,8 @@ public interface IPriceQuoteIngestionService
 {
     /// <summary>
     /// Fetches end-of-day quotes for <paramref name="listing"/> over the window from its enabled
-    /// market-data symbols, one after another until no day is missing, and stores them. Does nothing
-    /// when no source is worth asking or the window contains no trading day.
+    /// market-data symbols and stores them. Asks one source if the listing already has a price to show, otherwise one
+    /// after another until it has. Does nothing when no source is worth asking or the window contains no trading day.
     /// </summary>
     Task FetchAndStoreAsync(AssetListing listing, DateTime start, DateTime end, CancellationToken ct = default);
 

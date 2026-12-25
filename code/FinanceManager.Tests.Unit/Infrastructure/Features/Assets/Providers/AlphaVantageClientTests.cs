@@ -1,3 +1,4 @@
+using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Shared.ExternalServices.Entities;
@@ -58,7 +59,7 @@ public class AlphaVantageClientTests
     [Fact]
     public async Task GetDailySeries_WhenSeriesMissing_ReturnsEmpty()
     {
-        // Premium-gated / rate-limited responses omit the series entirely; we must return empty
+        // Premium-gated responses omit the series entirely; we must return empty
         // so the fallback price source can take over rather than throwing.
         var handler = new MockHttpMessageHandler(response: """
             { "Information": "premium endpoint" }
@@ -68,6 +69,18 @@ public class AlphaVantageClientTests
         var result = await client.GetDailySeries("AAPL", "US0378331005", _start, _end, _usd, TestContext.Current.CancellationToken);
 
         Assert.Empty(result);
+    }
+
+    [Fact]
+    public async Task GetDailySeries_WhenTheLimitIsUsedUp_SaysSo()
+    {
+        var client = CreateClient(new MockHttpMessageHandler(response: """
+            { "Information": "We have detected your API key and our standard API rate limit is 25 requests per day." }
+            """));
+
+        for (var i = 0; i < 26; i++)
+            await Assert.ThrowsAsync<PriceSourceLimitException>(() =>
+                client.GetDailySeries("AAPL", "US0378331005", _start, _end, _usd, TestContext.Current.CancellationToken));
     }
 
     [Fact]

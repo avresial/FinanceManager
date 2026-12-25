@@ -53,13 +53,10 @@ public class PriceQuoteIngestionService(
 
             foreach (var symbol in await GetSourcesToAskAsync(symbols, existing, start, end, ct))
             {
-                if (!await TryFetchFromSymbolAsync(listing, symbol, start, ct))
-                    continue;
+                await FetchFromSymbolAsync(listing, symbol, start, ct);
 
-                // The next source may have the days this one left out.
-                existing = await priceQuoteRepository.GetRange(
-                    listing.Id, PriceQuoteCoverage.DayStart(start), PriceQuoteCoverage.DayEnd(end), ct);
-                if (PriceQuoteCoverage.MissingDays(existing, start, end).Count == 0)
+                // With a price to show, the page does not wait for more sources; a later call asks the next one.
+                if (await priceQuoteRepository.GetLatestOnOrBefore(listing.Id, PriceQuoteCoverage.DayEnd(end), cancellationToken: ct) is not null)
                     return;
             }
         }
@@ -96,8 +93,7 @@ public class PriceQuoteIngestionService(
         return PriceQuoteCoverage.SourcesToAsk(existing, usable, start, end);
     }
 
-    /// <summary>Returns true when quotes were stored from <paramref name="symbol"/>; false moves on to the next source.</summary>
-    private async Task<bool> TryFetchFromSymbolAsync(
+    private async Task FetchFromSymbolAsync(
         AssetListing listing,
         MarketDataSymbol symbol,
         DateTime start,
@@ -110,7 +106,7 @@ public class PriceQuoteIngestionService(
                 "Skipping price fetch for listing {ListingId} provider {Provider}: neither symbol nor listing currency is configured.",
                 listing.Id,
                 symbol.Provider);
-            return false;
+            return;
         }
 
         // Every request runs through today, so it can be remembered as "every day since", and a working source always
@@ -123,12 +119,14 @@ public class PriceQuoteIngestionService(
 
         var rawCurrency = await currencyRepository.GetOrAdd(rawCurrencyName, rawCurrencyName, ct);
 
-        IReadOnlyList<StockPrice> prices;
+        IReadOnlyList<StockPrice> prices = [];
+        string? error = null;
         try
         {
             prices = priceSource.SupportsProviderSelection
                 ? await priceSource.GetDailySeries(symbol.Provider, symbol.Symbol, string.Empty, start, end, rawCurrency, ct)
                 : await priceSource.GetDailySeries(symbol.Symbol, string.Empty, start, end, rawCurrency, ct);
+            if (prices.Count == 0) error = "No price data returned";
         }
         catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
@@ -138,54 +136,48 @@ public class PriceQuoteIngestionService(
         }
         catch (OperationCanceledException ex)
         {
-            logger.LogDebug(ex, "Price fetch cancelled or timed out for listing {ListingId} provider {Provider} symbol {Symbol}; trying the next source.",
+            logger.LogDebug(ex, "Price fetch cancelled or timed out for listing {ListingId} provider {Provider} symbol {Symbol}.",
                 listing.Id, symbol.Provider, symbol.Symbol);
-            await symbolRepository.RecordFetchResult(symbol.Id, null, ex.Message, null, ct);
-            return false;
+            error = ex.Message;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             logger.LogWarning(ex, "Price fetch failed for listing {ListingId} provider {Provider} symbol {Symbol}",
                 listing.Id, symbol.Provider, symbol.Symbol);
-            await symbolRepository.RecordFetchResult(symbol.Id, null, ex.Message, null, ct);
-            return false;
+            error = ex.Message;
         }
 
-        if (prices.Count == 0)
+        // An administrator can correct or switch off the symbol while the request runs. The answer is then for another instrument.
+        if (!await IsUnchangedAsync(symbol, ct))
+            return;
+
+        if (error is not null)
         {
-            await symbolRepository.RecordFetchResult(symbol.Id, null, "No price data returned", null, ct);
-            return false;
+            await symbolRepository.RecordFetchResult(symbol.Id, null, error, null, ct);
+            return;
         }
 
         var quotes = PriceQuoteNormalizer.Normalize(listing, symbol, rawCurrencyName, prices);
-
         if (quotes.Count == 0)
-            return false;
+            return;
 
-        await StoreAsync(listing.Id, symbol.Provider, quotes, ct);
-        await symbolRepository.RecordFetchResult(
-            symbol.Id, DateTimeOffset.UtcNow, null, DateOnly.FromDateTime(start), ct);
-        return true;
-    }
-
-    // A day that already has a price keeps it, whichever source or person it came from. The one exception is this
-    // source's own price fetched before that UTC day was over: it can be an unfinished price from trading hours.
-    private async Task StoreAsync(long listingId, MarketDataProvider provider, IReadOnlyList<PriceQuote> quotes, CancellationToken ct)
-    {
         var stored = await priceQuoteRepository.GetRange(
-            listingId,
+            listing.Id,
             PriceQuoteCoverage.DayStart(quotes.Min(q => q.PriceTime.Date)),
             PriceQuoteCoverage.DayEnd(quotes.Max(q => q.PriceTime.Date)),
             ct);
-        var finalDays = stored
-            .Where(q => q.Provider != provider
-                || q.QuoteType != PriceQuoteType.EndOfDay
-                || q.FetchedAt.UtcDateTime.Date > q.PriceTime.UtcDateTime.Date)
-            .Select(q => q.PriceTime.Date)
-            .ToHashSet();
-
-        var storable = quotes.Where(q => !finalDays.Contains(q.PriceTime.Date)).ToList();
+        var storable = PriceQuoteMerge.SelectStorable(stored, quotes, symbol.Provider);
         if (storable.Count > 0)
             await priceQuoteRepository.UpsertRange(storable, ct);
+
+        // Prices that do not fit also count as an answer: asking again would only return them again.
+        await symbolRepository.RecordFetchResult(symbol.Id, DateTimeOffset.UtcNow, null, DateOnly.FromDateTime(start), ct);
     }
+
+    private async Task<bool> IsUnchangedAsync(MarketDataSymbol asked, CancellationToken ct) =>
+        (await symbolRepository.GetByListing(asked.AssetListingId, ct)).Any(s => s.Id == asked.Id
+            && s.IsEnabled
+            && s.Provider == asked.Provider
+            && s.Symbol == asked.Symbol
+            && s.Currency == asked.Currency);
 }

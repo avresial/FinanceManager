@@ -22,7 +22,7 @@ namespace FinanceManager.Tests.Unit.Application.Services.Assets;
 public class PriceGapTests
 {
     private const decimal _stored = 100m;
-    private const decimal _fetched = 200m;
+    private const decimal _fetched = 101m;
     private static readonly DateTime _today = DateTime.UtcNow.Date;
     private static readonly DateTime _start = MarketCalendar.NextMarketDay(_today.AddDays(-90));
 
@@ -33,6 +33,7 @@ public class PriceGapTests
     private readonly Mock<IStockPriceSource> _source = new();
     private readonly Dictionary<MarketDataProvider, Func<DateTime, bool>> _hasPrice = [];
     private readonly List<(MarketDataProvider Provider, DateTime Start, DateTime End)> _requests = [];
+    private Action? _duringRequest;
     private readonly AssetListing _listing = new()
     {
         Id = 10,
@@ -54,27 +55,31 @@ public class PriceGapTests
             .ReturnsAsync((MarketDataProvider provider, string _, string _, DateTime start, DateTime end, Currency currency, CancellationToken _) =>
             {
                 _requests.Add((provider, start, end));
+                _duringRequest?.Invoke();
                 return TradingDays(start, end).Where(_hasPrice[provider])
                     .Select(d => new StockPrice { Isin = "", Currency = currency, Date = d, PricePerUnit = _fetched }).ToList();
             });
     }
 
     [Fact]
-    public async Task GapInTheMiddle_IsFilled_AndOtherPricesAreKept()
+    public async Task GapInTheMiddle_IsFilled_AndManualAndOtherSourcesPricesAreKept()
     {
         AddSource(MarketDataProvider.AlphaVantage, _ => true);
         var manualDay = MarketCalendar.NextMarketDay(_gapDay.AddDays(1));
-        SeedAllExcept(_gapDay, manualDay);
+        var otherSourceDay = MarketCalendar.NextMarketDay(manualDay.AddDays(1));
+        SeedAllExcept(_gapDay, manualDay, otherSourceDay);
         _quotes.Seed(Quote(manualDay, MarketDataProvider.Manual, PriceQuoteType.Manual));
+        _quotes.Seed(Quote(otherSourceDay, MarketDataProvider.TwelveData, PriceQuoteType.EndOfDay));
         var before = _quotes.All.Count;
 
         await LoadChart();
-        await LoadChart();
+        await LoadChartLater();
 
         Assert.Single(_requests);
         Assert.Equal(before + 1, _quotes.All.Count);
-        Assert.Equal(_fetched, Assert.Single(_quotes.All, q => q.PriceTime.Date == _gapDay).Price);
-        Assert.All(_quotes.All.Where(q => q.PriceTime.Date != _gapDay), q => Assert.Equal(_stored, q.Price));
+        Assert.Equal(_fetched, PriceOn(_gapDay));
+        Assert.Equal(_stored, PriceOn(manualDay));
+        Assert.Equal(_stored, PriceOn(otherSourceDay));
     }
 
     [Fact]
@@ -97,31 +102,62 @@ public class PriceGapTests
         SeedAllExcept(_gapDay);
 
         await LoadChart();
-        await LoadChart();
-        await LoadChart(_start.AddDays(14));
+        await LoadChartLater();
+        Assert.Equal(2, _requests.Count);
+
+        await LoadChartLater();
+        await LoadChartLater(_start.AddDays(14));
         Assert.True(await CreateSut().EnsureQuotesAsync(_listing.Id, _start, _today, Ct));
         Assert.Equal(2, _requests.Count);
 
-        Age(days: 29);
+        Wait(TimeSpan.FromDays(29));
         await LoadChart();
         Assert.Equal(2, _requests.Count);
 
-        Age(days: 2);
+        Wait(TimeSpan.FromDays(2));
         await LoadChart();
+        await LoadChartLater();
+        await LoadChartLater();
         Assert.Equal(4, _requests.Count);
     }
 
     [Theory]
     [InlineData(0)]
+    [InlineData(14)]
+    public async Task OnePageLoad_AsksOneSource_AndALaterOneFillsWhatTheFirstCouldNot(int gapDays)
+    {
+        var gapEnd = _gapDay.AddDays(gapDays);
+        AddSource(MarketDataProvider.AlphaVantage, d => d > gapEnd);
+        AddSource(MarketDataProvider.TwelveData, _ => true);
+        SeedAllExcept([.. TradingDays(_gapDay, gapEnd)]);
+
+        // Several charts of one page.
+        await LoadChart();
+        await LoadChart();
+        await LoadChart(_start.AddDays(14));
+        Assert.Equal(MarketDataProvider.AlphaVantage, Assert.Single(_requests).Provider);
+
+        await LoadChartLater();
+        await LoadChartLater();
+
+        Assert.Equal([MarketDataProvider.AlphaVantage, MarketDataProvider.TwelveData], _requests.Select(x => x.Provider));
+        Assert.All(TradingDays(_gapDay, gapEnd), d => Assert.Contains(_quotes.All, q => q.PriceTime.Date == d));
+    }
+
+    [Theory]
+    [InlineData(0)]
     [InlineData(7)]
-    public async Task PeriodInThePastWithAHoliday_IsRemembered_WithoutMarkingSourcesAsFailed(int daysAround)
+    public async Task PeriodInThePastWithoutAnyPrice_AsksSourcesUntilOneHasIt_AndIsRemembered(int daysAround)
     {
         // One source has only recent prices, the other has everything but the holiday.
         AddSource(MarketDataProvider.AlphaVantage, d => d > _today.AddDays(-10));
         AddSource(MarketDataProvider.TwelveData, d => d != _gapDay);
 
         for (var i = 0; i < 2; i++)
+        {
             await CreateSut().GetNativePriceSeriesAsync(_listing.Id, _gapDay.AddDays(-daysAround), _gapDay.AddDays(daysAround), Ct);
+            Wait(TimeSpan.FromMinutes(1));
+        }
 
         Assert.Equal(2, _requests.Count);
         Assert.All(_listing.MarketDataSymbols, s => Assert.Null(s.LastError));
@@ -133,29 +169,10 @@ public class PriceGapTests
         AddSource(MarketDataProvider.AlphaVantage, d => d < _today);
 
         await LoadChart(_today);
-        await LoadChart(_today);
+        await LoadChartLater(_today);
 
         // At the weekend such a period has no trading day at all.
         Assert.Equal(MarketCalendar.IsMarketDay(_today) ? 1 : 0, _requests.Count);
-    }
-
-    [Fact]
-    public async Task BrokenSource_IsNotRetriedForAHolidayAnotherSourceAnswered_UntilTheNextDay()
-    {
-        var broken = AddSource(MarketDataProvider.AlphaVantage, _ => false);
-        AddSource(MarketDataProvider.TwelveData, d => d != _gapDay);
-        SeedAllExcept(_gapDay);
-
-        await LoadChart();
-        Assert.Equal(2, _requests.Count);
-
-        broken.UpdatedAt = DateTimeOffset.UtcNow.AddHours(-23);
-        await LoadChart();
-        Assert.Equal(2, _requests.Count);
-
-        broken.UpdatedAt = DateTimeOffset.UtcNow.AddHours(-25);
-        await LoadChart();
-        Assert.Equal(3, _requests.Count);
     }
 
     [Fact]
@@ -166,52 +183,46 @@ public class PriceGapTests
         AddSource(MarketDataProvider.AlphaVantage, d => d != _gapDay && d != earlierHoliday);
 
         await LoadChart();
-        await LoadChart(earlierStart);
+        await LoadChartLater(earlierStart);
         Assert.Equal(2, _requests.Count);
 
-        await LoadChart();
-        await LoadChart(earlierStart);
+        await LoadChartLater();
+        await LoadChartLater(earlierStart);
         Assert.Equal(2, _requests.Count);
     }
 
     [Fact]
-    public async Task RecentDayPublishedLate_IsAskedForAgainADayLater()
+    public async Task PricesPublishedLate_AreAskedForAgainADayLater()
     {
-        var newerManualDay = MarketCalendar.LastMarketDay(_today);
-        var lateDay = MarketCalendar.LastMarketDay(newerManualDay.AddDays(-3));
         var published = false;
-        AddSource(MarketDataProvider.AlphaVantage, d => d < lateDay || published);
-        SeedAllExcept([.. TradingDays(lateDay, _today)]);
-        _quotes.Seed(Quote(newerManualDay, MarketDataProvider.Manual, PriceQuoteType.Manual));
+        var lastPublished = _today.AddDays(-14);
+        AddSource(MarketDataProvider.AlphaVantage, d => d <= lastPublished || published);
 
         await LoadChart();
-        await LoadChart();
+        await LoadChartLater();
         Assert.Single(_requests);
 
         published = true;
-        Age(days: 1);
+        Wait(TimeSpan.FromDays(1));
         await LoadChart();
-        await LoadChart();
+        await LoadChartLater();
 
         Assert.Equal(2, _requests.Count);
-        Assert.Contains(_quotes.All, q => q.PriceTime.Date == lateDay && q.Price == _fetched);
+        Assert.Equal(_fetched, PriceOn(MarketCalendar.LastMarketDay(_today)));
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(14)]
-    public async Task GapTheFirstSourceCannotFill_IsFilledByTheNextOne(int gapDays)
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public void MissingDay_IsAskedForAgain_OnlyIfItWasUnderThreeDaysOldWhenTheSourceAnswered(int ageWhenAsked, bool askAgain)
     {
-        var gapEnd = _gapDay.AddDays(gapDays);
-        AddSource(MarketDataProvider.AlphaVantage, d => d > gapEnd);
-        AddSource(MarketDataProvider.TwelveData, _ => true);
-        SeedAllExcept([.. TradingDays(_gapDay, gapEnd)]);
+        var day = MarketCalendar.NextMarketDay(_today.AddDays(-14));
+        var symbol = AddSource(MarketDataProvider.AlphaVantage, _ => true);
+        symbol.PricesAskedFrom = DateOnly.FromDateTime(_start);
+        symbol.PricesAskedAt = new DateTimeOffset(day.AddDays(ageWhenAsked), TimeSpan.Zero);
+        SeedAllExcept(day);
 
-        await LoadChart();
-        await LoadChart();
-
-        Assert.Equal([MarketDataProvider.AlphaVantage, MarketDataProvider.TwelveData], _requests.Select(x => x.Provider));
-        Assert.All(TradingDays(_gapDay, gapEnd), d => Assert.Contains(_quotes.All, q => q.PriceTime.Date == d));
+        Assert.Equal(askAgain, PriceQuoteCoverage.SourcesToAsk(_quotes.All, [symbol], _start, _today).Count == 1);
     }
 
     [Fact]
@@ -220,7 +231,7 @@ public class PriceGapTests
         AddSource(MarketDataProvider.AlphaVantage, d => d > _gapDay);
 
         await LoadChart();
-        await LoadChart();
+        await LoadChartLater();
 
         Assert.Single(_requests);
     }
@@ -232,35 +243,115 @@ public class PriceGapTests
         SeedAllExcept(_gapDay);
 
         await LoadChart();
+        Wait(TimeSpan.FromMinutes(14));
         await LoadChart();
         Assert.Single(_requests);
         Assert.Null(symbol.PricesAskedAt);
 
-        symbol.UpdatedAt = DateTimeOffset.UtcNow.AddMinutes(-16);
+        Wait(TimeSpan.FromMinutes(2));
         await LoadChart();
         Assert.Equal(2, _requests.Count);
     }
 
     [Theory]
-    [InlineData(MarketDataProvider.AlphaVantage, PriceQuoteType.EndOfDay, 23, true)]
-    [InlineData(MarketDataProvider.AlphaVantage, PriceQuoteType.EndOfDay, 24, false)]
-    [InlineData(MarketDataProvider.TwelveData, PriceQuoteType.EndOfDay, 23, false)]
-    [InlineData(MarketDataProvider.Manual, PriceQuoteType.Manual, 23, false)]
-    public async Task StoredPrice_IsReplacedOnlyByItsOwnSource_WhenFetchedBeforeTheUtcDayWasOver(
-        MarketDataProvider provider, PriceQuoteType type, int fetchedAfterHours, bool replaced)
+    [InlineData(false, 2)]
+    [InlineData(true, 3)]
+    public async Task SourceThatFailsWhileAnotherAnswered_WaitsADay_ButOnlyFifteenMinutesAfterAUsedUpLimit(bool limit, int requestsAfterFifteenMinutes)
+    {
+        AddSource(MarketDataProvider.AlphaVantage, _ => limit && _requests.Count > 1
+            || (limit ? throw new PriceSourceLimitException() : false));
+        AddSource(MarketDataProvider.TwelveData, d => d != _gapDay);
+        SeedAllExcept(_gapDay);
+
+        await LoadChart();
+        await LoadChartLater();
+        Assert.Equal(2, _requests.Count);
+
+        Wait(TimeSpan.FromMinutes(15));
+        await LoadChart();
+        Assert.Equal(requestsAfterFifteenMinutes, _requests.Count);
+        Assert.Equal(limit, _quotes.All.Any(q => q.PriceTime.Date == _gapDay));
+
+        Wait(TimeSpan.FromDays(1));
+        await LoadChart();
+        Assert.Equal(3, _requests.Count);
+    }
+
+    // A wrong symbol that was corrected, or a split the source has adjusted for.
+    [Theory]
+    [InlineData(5)]
+    [InlineData(400)]
+    public async Task SourceWithNewPrices_ReplacesAllItsOwnPrices(int oldPrice)
     {
         AddSource(MarketDataProvider.AlphaVantage, _ => true);
-        var day = MarketCalendar.NextMarketDay(_gapDay.AddDays(1));
-        SeedAllExcept(_gapDay, day);
-        var quote = Quote(day, provider, type);
-        quote.FetchedAt = quote.PriceTime.AddHours(fetchedAfterHours);
-        _quotes.Seed(quote);
+        SeedAllExcept(_gapDay);
+        foreach (var quote in _quotes.All) quote.Price = oldPrice;
+
+        await LoadChart();
+
+        Assert.Equal(TradingDays(_start, _today).Count(), _quotes.All.Count);
+        Assert.All(_quotes.All, q => Assert.Equal(_fetched, q.Price));
+    }
+
+    [Theory]
+    [InlineData("corrected", true)]
+    [InlineData("corrected", false)]
+    [InlineData("disabled", true)]
+    [InlineData("removed", true)]
+    public async Task AnswerForASymbolChangedDuringTheRequest_IsNeitherStoredNorRecorded(string change, bool hasPrices)
+    {
+        var symbol = AddSource(MarketDataProvider.AlphaVantage, _ => hasPrices);
+        SeedAllExcept(_gapDay);
+        MarketDataSymbol changed = new()
+        {
+            Id = symbol.Id,
+            AssetListingId = symbol.AssetListingId,
+            Provider = symbol.Provider,
+            Symbol = change == "corrected" ? "OTHER" : symbol.Symbol,
+            IsEnabled = change != "disabled"
+        };
+        _duringRequest = () =>
+        {
+            _listing.MarketDataSymbols.Clear();
+            if (change != "removed") _listing.MarketDataSymbols.Add(changed);
+        };
 
         await LoadChart();
 
         Assert.Single(_requests);
-        Assert.Equal(replaced ? _fetched : _stored, Assert.Single(_quotes.All, q => q.PriceTime.Date == day).Price);
+        Assert.All(_quotes.All, q => Assert.Equal(_stored, q.Price));
+        Assert.DoesNotContain(_quotes.All, q => q.PriceTime.Date == _gapDay);
+        Assert.Null(changed.PricesAskedAt);
+        Assert.Null(changed.LastError);
     }
+
+    [Theory]
+    [InlineData(-14, true)]
+    [InlineData(14, false)]
+    public async Task SourceOnAnotherScaleThanTheStoredPrices_DoesNotFillAGap_AndIsNotAskedAgain(int splitDaysAfterGap, bool filled)
+    {
+        // The stored source does not adjust for a split of 4 for 1, the asked one does.
+        AddSource(MarketDataProvider.TwelveData, _ => true);
+        SeedAllExcept(_gapDay);
+        foreach (var quote in _quotes.All.Where(q => q.PriceTime.Date < _gapDay.AddDays(splitDaysAfterGap)))
+            quote.Price = _stored * 4;
+        var before = _quotes.All.Select(q => (q.PriceTime, q.Price)).ToList();
+
+        await LoadChart();
+        await LoadChartLater();
+
+        Assert.Single(_requests);
+        Assert.Equal(filled, _quotes.All.Any(q => q.PriceTime.Date == _gapDay));
+        Assert.Equal(before, _quotes.All.Where(q => q.PriceTime.Date != _gapDay).Select(q => (q.PriceTime, q.Price)));
+    }
+
+    private Task LoadChartLater(DateTime? start = null)
+    {
+        Wait(TimeSpan.FromMinutes(1));
+        return LoadChart(start);
+    }
+
+    private decimal PriceOn(DateTime day) => Assert.Single(_quotes.All, q => q.PriceTime.Date == day).Price;
 
     private Task LoadChart(DateTime? start = null) => CreateSut().GetNativePriceSeriesAsync(_listing.Id, start ?? _start, _today, Ct);
 
@@ -303,10 +394,13 @@ public class PriceGapTests
         return symbol;
     }
 
-    private void Age(int days)
+    private void Wait(TimeSpan time)
     {
         foreach (var symbol in _listing.MarketDataSymbols)
-            symbol.PricesAskedAt -= TimeSpan.FromDays(days);
+        {
+            symbol.PricesAskedAt -= time;
+            symbol.UpdatedAt = symbol.UpdatedAt == default ? default : symbol.UpdatedAt - time;
+        }
     }
 
     private void SeedAllExcept(params DateTime[] missing)

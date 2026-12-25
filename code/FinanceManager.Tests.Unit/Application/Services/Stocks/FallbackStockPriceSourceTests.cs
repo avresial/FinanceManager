@@ -3,6 +3,7 @@ using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using Microsoft.Extensions.Logging;
+using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services.Stocks;
 
@@ -184,6 +185,17 @@ public class FallbackStockPriceSourceTests
 
         Assert.Empty(result);
         Assert.Equal(1, alphaVantage.CallCount);
+    }
+
+    [Fact]
+    public async Task GetDailySeries_WithProvider_PassesAUsedUpLimitOn()
+    {
+        var source = new Mock<IStockPriceSource>();
+        source.SetupGet(x => x.Provider).Returns(MarketDataProvider.AlphaVantage);
+        source.Setup(x => x.GetDailySeries("AAPL", "", _start, _end, _usd, It.IsAny<CancellationToken>())).ThrowsAsync(new PriceSourceLimitException());
+
+        await Assert.ThrowsAsync<PriceSourceLimitException>(() => Create(source.Object).GetDailySeries(
+            MarketDataProvider.AlphaVantage, "AAPL", "", _start, _end, _usd, TestContext.Current.CancellationToken));
     }
 
     [Fact]

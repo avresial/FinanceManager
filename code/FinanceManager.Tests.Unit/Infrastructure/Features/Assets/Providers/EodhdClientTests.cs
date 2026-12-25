@@ -1,3 +1,4 @@
+using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Shared.ExternalServices.Entities;
@@ -128,10 +129,21 @@ public class EodhdClientTests
         Assert.Null(handler.LastRequestUri); // never hit the network
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.PaymentRequired)]
+    public async Task GetDailySeries_WhenTheLimitIsUsedUp_SaysSo(HttpStatusCode status)
+    {
+        var client = CreateClient(new MockHttpMessageHandler(statusCode: status, response: "limit"));
+
+        await Assert.ThrowsAsync<PriceSourceLimitException>(() =>
+            client.GetDailySeries("AAPL", "US0378331005", _start, _end, _usd, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task GetDailySeries_WhenApiFails_ReturnsEmpty()
     {
-        var handler = new MockHttpMessageHandler(statusCode: HttpStatusCode.TooManyRequests, response: "rate limited");
+        var handler = new MockHttpMessageHandler(statusCode: HttpStatusCode.Forbidden, response: "forbidden");
         var client = CreateClient(handler);
 
         var result = await client.GetDailySeries("AAPL", "US0378331005", _start, _end, _usd, TestContext.Current.CancellationToken);

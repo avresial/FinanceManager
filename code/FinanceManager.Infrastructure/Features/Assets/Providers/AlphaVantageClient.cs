@@ -100,10 +100,16 @@ internal sealed class AlphaVantageClient(
 
         var config = await configService.GetServiceAsync("AlphaVantage", ct);
         var apiKey = config.ApiKey;
-        if (!config.IsEnabled || string.IsNullOrWhiteSpace(apiKey) || !budget.TryConsume())
+        if (!config.IsEnabled || string.IsNullOrWhiteSpace(apiKey))
         {
-            logger.LogWarning("Alpha Vantage is disabled, unconfigured, or its request budget is exhausted.");
+            logger.LogWarning("Alpha Vantage is disabled or unconfigured.");
             return [];
+        }
+
+        if (!budget.TryConsume())
+        {
+            logger.LogWarning("The daily request budget of Alpha Vantage is used up.");
+            throw new PriceSourceLimitException();
         }
 
         try
@@ -141,6 +147,10 @@ internal sealed class AlphaVantageClient(
             logger.LogDebug(ex, "Stock API daily series cancelled.");
             throw;
         }
+        catch (PriceSourceLimitException)
+        {
+            throw;
+        }
         catch (OperationCanceledException ex)
         {
             logger.LogDebug(ex, "Stock API daily series cancelled or timed out.");
@@ -169,10 +179,18 @@ internal sealed class AlphaVantageClient(
         {
             var reason = (result?.Information ?? result?.Note ?? "empty response").Replace('\r', ' ').Replace('\n', ' ');
             logger.LogWarning("Stock API function {Function} returned no daily prices for {Ticker} ({Reason}).", function, ticker, reason);
+            if (IsLimitMessage(reason)) throw new PriceSourceLimitException();
         }
 
         return result;
     }
+
+    // A used-up limit is a normal answer with a message, for example "our standard API rate limit is 25 requests per day".
+    private static bool IsLimitMessage(string message) =>
+        message.Contains("rate limit", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("per day", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("per minute", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("per second", StringComparison.OrdinalIgnoreCase);
 
     private static string BuildUrl(string query, string baseUrl)
     {

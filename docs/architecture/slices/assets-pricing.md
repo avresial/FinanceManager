@@ -98,12 +98,12 @@ flowchart TB
     CD -->|no| CUR{"Symbol currency,<br/>else listing TradingCurrency?"}
     CUR -->|none| LOOP
     CUR --> GET["Provider daily series"]
-    GET -->|"error · timeout · empty"| REC["Record LastError"] --> LOOP
+    GET -->|"error · timeout · limit · empty"| REC["Record LastError"] --> LG
     GET -->|prices| NRM["Normalize: × PriceMultiplier, GBX→GBP,<br/>positive only, end-of-day at day start"]
     NRM -->|"no positive quote left"| LOOP
-    NRM --> UP["Store days without a price ·<br/>record success and asked period"] --> LG{"Day still missing?"}
-    LG -->|yes| LOOP
-    LG -->|no| DONE[stop]
+    NRM --> UP["Store own and fitting prices (A12, A13) ·<br/>record success and asked period"] --> LG{"Any price to show<br/>at the end of the window?"}
+    LG -->|no| LOOP
+    LG -->|yes| DONE["stop; a later call<br/>asks the next source"]
     GET -->|"caller cancelled"| CAN[propagate]
     LOOP -->|"symbols exhausted"| X4["return without a success<br/>(price lookup then reports NotFound<br/>unless an older quote exists)"]
 ```
@@ -162,26 +162,28 @@ The checks are independent: a listing that prices fine but has no venue stays in
 | A1 | Stored price = raw price × `PriceMultiplier`; the currency moves from a minor unit (GBX) to its major unit only when the multiplier is not 1. Raw price and currency are kept for provenance | [PriceQuoteNormalizer.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteNormalizer.cs) |
 | A2 | Only positive prices are stored; a non-positive converted price is `NotFound`, never a zero valuation | normalizer, [InvestmentPriceProvider.cs](../../../code/FinanceManager.Application/Assets/Pricing/InvestmentPriceProvider.cs) |
 | A3 | A listing is fetched by one request at a time per process, and coverage is re-checked inside the lock | [PriceQuoteIngestionService.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteIngestionService.cs) |
-| A4 | A symbol that failed is skipped for 15 minutes, or for a day when another source has already answered for the missing days; caller cancellation propagates instead of falling through | ingestion service |
+| A4 | A symbol that failed is skipped for 15 minutes, or for a day when another source has already answered for the missing days. A used-up request limit always means 15 minutes; caller cancellation propagates instead of falling through | ingestion service |
 | A5 | Valuation uses the latest stored quote on or before the price day, not necessarily that day's quote | price provider |
 | A6 | In the typed result `NotYetPublished` is never a number (the scalar wrappers return `0` for it); a USD-fallback amount is never cached under the requested currency | price provider |
 | A7 | Guest price-cache keys include the guest session id, because sandboxes reuse listing ids | price provider |
 | A8 | `(Ticker, ExchangeMic, TradingCurrency)` is unique only for complete listings (filtered index) | [AssetListingConfiguration.cs](../../../code/FinanceManager.Infrastructure/Persistence/Configurations/AssetListingConfiguration.cs) |
 | A9 | No provider HTTP runs inside a catalog database operation | [ValidatedInstrumentImport.cs](../../../code/FinanceManager.Domain/Assets/Discovery/ValidatedInstrumentImport.cs) |
 | A10 | Quota-counted Alpha Vantage and Twelve Data calls have local budgets and no automatic HTTP retries | [integrations](../concepts/integrations.md#instrument-import-symbol-searches) |
-| A11 | A trading day before today without a price is asked for wherever it is in the period; up to 7 days at either end are tolerated. Sources are asked one after another until no day is missing. A source that answered is not asked for the same days again for 30 days, or for 1 day while the last missing day was under 7 days old at the time (late publishing). The answered period is stored on the symbol (`PricesAskedFrom`, `PricesAskedAt`; null = never asked) and cleared when its provider, symbol or listing changes | [PriceQuoteCoverage.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteCoverage.cs), [MarketDataSymbolRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/MarketDataSymbolRepository.cs) |
-| A12 | A fetch never replaces a stored price, manual ones included. Only the same source may replace its own price that it fetched before the end of the price's UTC day, because that can be an unfinished price | ingestion service |
+| A11 | A trading day without a price is asked for wherever it is in the period; up to 7 days at either end are tolerated. If the listing already has a price to show, one call asks at most one source; the next source is asked by a call at least a minute later. A source that answered is not asked for the same days again for 30 days, or for 1 day if the last missing day was under 3 days old at the time (late publishing). The answered period is stored on the symbol (`PricesAskedFrom`, `PricesAskedAt`; null = never asked) and cleared when its provider, symbol or listing changes | [PriceQuoteCoverage.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteCoverage.cs), [MarketDataSymbolRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/MarketDataSymbolRepository.cs) |
+| A12 | A source replaces its own prices for every day it returns, so a corrected symbol or a split leaves no mix. It never replaces manual prices or prices of another source | [PriceQuoteMerge.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceQuoteMerge.cs) |
+| A13 | Days without a price next to prices of another source are filled only if both agree within 2%, in the same currency, on the nearest shared day within 7 days on each side where there is one; at least one is needed. Manual prices are left out of this comparison. A refused answer still counts as an answer (A11) | same |
+| A14 | An answer is dropped, neither stored nor recorded, when the symbol was changed, switched off or removed while the request ran | ingestion service |
 
 ## Edge cases
 
 | Situation | Behaviour |
 | --- | --- |
-| Exchange holiday, or a day the source does not have | One request per enabled source, then rule A11 |
+| Exchange holiday, or a day the source does not have | One request per enabled source, spread over later calls, then rule A11 |
 | Any fetch | The request runs from the start of the period (or of the remembered period, if earlier) through today, so a working source always returns something and an empty answer still means a failure |
 | Period without a trading day before today | Judged by the 7 days before today, because today often has no price yet |
 | Listing has no enabled symbol | No new fetch; a stored quote on or before the price day still prices it, otherwise `NotFound`; listing appears in the Incomplete tab |
 | Neither symbol nor listing names a currency | That symbol is skipped with a warning |
-| Provider returns nothing / errors / times out | Error recorded on the symbol; next symbol by priority |
+| Provider returns nothing / errors / times out | Error recorded on the symbol; the next symbol by priority is asked at once if the listing has no price to show, otherwise by a later call |
 | As-of date is Saturday or Sunday | Priced from the last market day; weekend-only windows never fetch |
 | Today's FX rate not yet published | `NotYetPublished` with a retry time; totals omit the position |
 | Historical FX missing | USD fallback amount through `GetPricePerUnitAsync`; the quote→USD lookup can itself be `NotYetPublished` or `NotFound` ([R4](../11-risks-and-technical-debt.md)) |
@@ -199,7 +201,7 @@ The checks are independent: a listing that prices fine but has no venue stays in
 
 ## Tests that prove it
 
-- Pricing: `InvestmentPriceProviderTests`, `PriceGapTests`, `PriceQuoteNormalizerTests`, `FallbackStockPriceSourceTests`, `InvestmentPriceBackfillServiceTests` (Tests.Unit/Application/Services/Assets, …/Stocks).
+- Pricing: `InvestmentPriceProviderTests`, `PriceGapTests`, `PriceQuoteMergeTests`, `PriceQuoteNormalizerTests`, `FallbackStockPriceSourceTests`, `InvestmentPriceBackfillServiceTests` (Tests.Unit/Application/Services/Assets, …/Stocks).
 - Discovery and symbols: `MarketDataSymbolResolutionServiceTests`, `InstrumentImportServiceTests`, `AdminAssetDiscoveryServiceTests`, `IncompleteAssetQueueServiceTests`, `InstrumentCatalogMatcherTests`.
 - Providers and budgets: `AlphaVantage*Tests`, `TwelveData*Tests`, `Eodhd*Tests`, `OpenFigiClientTests` (Tests.Unit/Infrastructure/Features/Assets/Providers).
 - HTTP: `AdminAssetDiscoveryControllerTests`, `IncompleteAssetsControllerTests`, `InvestmentInstrumentDiscoveryControllerTests`, `PriceBackfillControllerTests` (Tests.Integration).
