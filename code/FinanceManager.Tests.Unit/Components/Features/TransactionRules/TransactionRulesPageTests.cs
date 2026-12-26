@@ -306,11 +306,87 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
     {
         _api.Failing.Add("reorder");
         var page = Render();
+        // The list that is read again would bring the order back, too.
+        var gate = _api.Hold("list");
 
-        await PressSpotAsync(page, $"down-{_api.Rules[0].Id}");
+        var moving = PressSpotAsync(page, $"down-{_api.Rules[0].Id}");
 
+        page.WaitForAssertion(() => Assert.Equal("Couldn’t save the order.", Message));
         page.WaitForAssertion(() => Assert.Equal(["Tram names", "Daily travel", "Lunch"], Names(page)));
-        Assert.Equal("Couldn’t save the order.", Message);
+        await page.InvokeAsync(gate.SetResult);
+        await moving;
+    }
+
+    [Fact]
+    public async Task MoveAndBack_WhenTheFirstOrderGetsNoAnswer_StillSavesWhatIsShown()
+    {
+        var page = Render();
+        var gate = _api.Hold("reorder");
+        _api.Lost.Add("reorder");
+        var id = _api.Rules[0].Id;
+        var down = PressSpotAsync(page, $"down-{id}");
+        page.WaitForAssertion(() => Assert.Equal(1, _api.Count("reorder")));
+        var up = PressSpotAsync(page, $"up-{id}");
+
+        await page.InvokeAsync(gate.SetResult);
+        await Task.WhenAll(down, up);
+
+        Assert.Equal(2, _api.Count("reorder"));
+        Assert.Equal(["Tram names", "Daily travel", "Lunch"], _api.Order);
+        page.WaitForAssertion(() => Assert.Equal(_api.Order, Names(page)));
+    }
+
+    [Fact]
+    public async Task Refresh_WaitsForEveryChange_AlsoForOneMadeMeanwhile()
+    {
+        var page = Render();
+        var gate = _api.Hold("enabled");
+        var first = ToggleAsync(page, 0);
+        page.WaitForAssertion(() => Assert.Equal(1, _api.Count("enabled")));
+        var refresh = PressAsync(page, "Refresh");
+        var second = ToggleAsync(page, 1);
+
+        await page.InvokeAsync(gate.SetResult);
+        await Task.WhenAll(first, second, refresh);
+
+        Assert.Equal(["enabled", "enabled", "list"], _api.Calls.Where(call => call != "labels").TakeLast(3));
+        Assert.Equal(["false", "false", "true"], page.FindAll(".rule-row [role=switch]").Select(IsOn));
+    }
+
+    [Fact]
+    public async Task Refresh_DuringADrag_LeavesTheRowWhereItIs()
+    {
+        var page = Render();
+        var list = page.FindComponent<RuleList>().Instance;
+        var id = _api.Rules[0].Id.ToString();
+        await page.InvokeAsync(() => list.PlaceCardAsync(id, _api.Rules[2].Id.ToString()));
+
+        await PressAsync(page, "Refresh");
+        Assert.Equal(["Daily travel", "Lunch", "Tram names"], Names(page));
+
+        await page.InvokeAsync(() => list.DropCard(id));
+        Assert.Equal(["Daily travel", "Lunch", "Tram names"], _api.Order);
+    }
+
+    [Fact]
+    public async Task Order_SettlesARuleThatIsDeletedMeanwhile_Too()
+    {
+        Add("Books", [Contractor("Cloudbud")], [Labels("Travel")]);
+        var page = Render();
+        await OpenAsync(page, 0);
+        await PressSpotAsync(page, "delete", "Delete rule");
+        await GoAsync(page, "TransactionRules");
+        var gate = _api.Hold("delete");
+        var moving = PressSpotAsync(page, $"down-{_api.Rules[1].Id}");
+        page.WaitForAssertion(() => Assert.Equal(1, _api.Count("delete")));
+        await OpenAsync(page, 2);
+        await PressSpotAsync(page, "delete", "Delete rule");
+
+        await page.InvokeAsync(gate.SetResult);
+        await moving;
+
+        Assert.Equal(["Lunch", "Daily travel"], _api.Order);
+        Assert.Equal(_api.Order, Names(page));
     }
 
     [Fact]
@@ -1006,6 +1082,43 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
             Assert.EndsWith("/Transactions", Navigation.Uri);
             Assert.Equal(steps, _context.JSInterop.Invocations["history.back"].Count);
         }
+    }
+
+    [Theory]
+    [InlineData("reorder")]
+    [InlineData("create")]
+    [InlineData("apply")]
+    [InlineData("list")]
+    public async Task ChangeThatStillWaits_IsNotSentForTheNextUser(string call)
+    {
+        var page = Render();
+        if (call == "create")
+        {
+            await OpenNewAsync(page);
+            await TypeAsync(page, "name", "Books");
+            await InputAsync(page, "Text", "Cloudbud");
+            await ChooseLabelAsync(page, "Travel");
+        }
+        else if (call == "apply") await PressAsync(page, "Run on saved transactions");
+
+        var gate = _api.Hold("enabled");
+        var switching = ToggleAsync(page, 0);
+        page.WaitForAssertion(() => Assert.Equal(1, _api.Count("enabled")));
+        var before = _api.Count(call);
+        var waiting = call switch
+        {
+            "reorder" => PressSpotAsync(page, $"down-{_api.Rules[0].Id}"),
+            "create" => SubmitAsync(page),
+            "apply" => PressAsync(page, "Run"),
+            _ => PressAsync(page, "Refresh"),
+        };
+
+        await page.InvokeAsync(_messages.EndSession);
+        await page.InvokeAsync(gate.SetResult);
+        await Task.WhenAll(switching, waiting);
+
+        Assert.Equal(before, _api.Count(call));
+        Assert.Null(_messages.Current);
     }
 
     [Fact]

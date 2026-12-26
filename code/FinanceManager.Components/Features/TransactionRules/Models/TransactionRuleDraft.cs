@@ -10,8 +10,6 @@ namespace FinanceManager.Components.Features.TransactionRules.Models;
 /// </summary>
 public sealed class TransactionRuleDraft
 {
-    public const string NameSpot = "name";
-
     private int _lastKey;
     private readonly string _untouched;
 
@@ -58,7 +56,7 @@ public sealed class TransactionRuleDraft
     public Dictionary<string, string> Validate(IReadOnlyList<string>? knownLabels, bool needsName = true)
     {
         Dictionary<string, string> problems = [];
-        if (needsName && string.IsNullOrWhiteSpace(Name)) problems[NameSpot] = "Give the rule a name.";
+        if (needsName && string.IsNullOrWhiteSpace(Name)) problems["name"] = "Give the rule a name.";
         foreach (var (spot, problem) in Conditions.SelectMany(condition => condition.Validate())) problems[spot] = problem;
         foreach (var action in Actions)
         {

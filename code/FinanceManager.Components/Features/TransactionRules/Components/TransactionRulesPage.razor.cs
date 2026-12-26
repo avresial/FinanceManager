@@ -36,11 +36,14 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     private IJSObjectReference? _script;
     private bool _isAttaching;
     private bool _isDisposed;
+    private int _signedIn;
 
     // As the page shows them, also while a change is on its way. Deleted rules keep their place, so Undo brings them back there.
     private List<TransactionRuleDto>? _rules;
     private List<Guid> _savedOrder = [];
     private int _orderVersion;
+    // An order that got no answer may have been saved all the same.
+    private bool _isSavedOrderUnsure;
     // Counts the changes of the rules, those that are still on their way too.
     private int _rulesVersion;
     private int _deletedCount;
@@ -81,6 +84,9 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
 
     private List<TransactionRuleDto> Rules => [.. (_rules ?? []).Where(rule => !IsDeleted(rule.Id))];
 
+    // The page is gone, or belongs to somebody who is not signed in any more.
+    private bool IsLeft => _isDisposed || _signedIn != Messages.Session;
+
     private bool HasTools => Rules.Count > 0 || _rules is null && !_hasLoadError;
 
     private string Heading => _shownKey switch
@@ -94,6 +100,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
 
     protected override Task OnInitializedAsync()
     {
+        _signedIn = Messages.Session;
         Messages.Changed += OnMessagesChanged;
         return LoadAsync();
     }
@@ -151,7 +158,8 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         int version;
         do
         {
-            await _changes;
+            await WaitForChangesAsync();
+            if (IsLeft) return;
             version = _rulesVersion;
             rules = null;
             try
@@ -164,7 +172,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
                 Logger.LogWarning(ex, "Failed to load the transaction rules");
             }
 
-            if (_isDisposed) return;
+            if (IsLeft) return;
         }
         // What was changed in the meantime is newer than this answer, so it is asked for again.
         while (rules is not null && version != _rulesVersion);
@@ -190,8 +198,11 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     private void Keep(List<TransactionRuleDto> rules)
     {
         var before = _rules?.Find(rule => rule.Id == _openId);
-        _rules = rules;
+        // A row that is being dragged keeps its place.
+        List<Guid>? dragged = _rules is null || IsOrderSaved() ? null : [.. _rules.Select(rule => rule.Id)];
+        _rules = dragged is null ? rules : InOrderOf(dragged, rules);
         _savedOrder = [.. rules.Select(rule => rule.Id)];
+        _isSavedOrderUnsure = false;
         _rulesVersion++;
         ShowAddress();
 
@@ -237,14 +248,23 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         _rulesVersion++;
     }
 
+    // Another change can be made during the wait.
+    private async Task WaitForChangesAsync()
+    {
+        while (!_changes.IsCompleted) await _changes;
+    }
+
     // The change must not throw: the next ones wait for it.
     private Task InOrderAsync(Func<CancellationToken, Task> change)
     {
+        _rulesVersion++;
         return _changes = SendAsync(_changes);
 
         async Task SendAsync(Task previous)
         {
             await previous;
+            // It would be sent with the sign-in of whoever is there now.
+            if (_signedIn != Messages.Session) return;
             using CancellationTokenSource patience = new(_patience);
             await change(patience.Token);
         }
@@ -278,7 +298,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
             _busy.Remove(id);
         });
 
-        if (_isDisposed) return;
+        if (IsLeft) return;
         var about = ("rule-switch", id);
         if (isDone)
         {
@@ -308,29 +328,40 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         // While another order is on its way, the saved one is about to change.
         if (IsOrderSaved() && _changes.IsCompleted) return;
         var version = ++_orderVersion;
-        _rulesVersion++;
         var isDone = true;
         await InOrderAsync(async token =>
         {
             // After several quick moves only the last order is sent.
             if (version != _orderVersion) return;
             // The server wants every rule it has, so a deleted one is settled first; it may also turn out to stay.
-            await Messages.SendDeletesAsync();
-            if (version != _orderVersion || IsOrderSaved()) return;
-            List<Guid> order = [.. Rules.Select(rule => rule.Id)];
+            // Another one can be deleted meanwhile.
+            List<Guid> order;
+            do
+            {
+                order = [.. Rules.Select(rule => rule.Id)];
+                await Messages.SendDeletesAsync();
+                if (_signedIn != Messages.Session || version != _orderVersion) return;
+            }
+            while (!order.SequenceEqual(Rules.Select(rule => rule.Id)));
+
+            if (IsOrderSaved() && !_isSavedOrderUnsure) return;
             isDone = await TrySendAsync(async () => await HttpClient.ReorderAsync(order, token) is not null);
+            _isSavedOrderUnsure = !isDone;
             if (isDone) _savedOrder = order;
             else if (version == _orderVersion)
             {
-                _rules = [.. _rules!.OrderBy(rule => _savedOrder.IndexOf(rule.Id) is >= 0 and int place ? place : int.MaxValue)];
+                _rules = InOrderOf(_savedOrder, _rules!);
                 _rulesVersion++;
             }
         });
 
-        if (isDone || _isDisposed || version != _orderVersion) return;
+        if (isDone || IsLeft || version != _orderVersion) return;
         Messages.ShowError("Couldn’t save the order.");
         await LoadAsync(isQuiet: true);
     }
+
+    private static List<TransactionRuleDto> InOrderOf(List<Guid> order, List<TransactionRuleDto> rules) =>
+        [.. rules.OrderBy(rule => order.IndexOf(rule.Id) is >= 0 and int place ? place : int.MaxValue)];
 
     private bool IsOrderSaved() => _savedOrder.Where(id => !IsDeleted(id)).SequenceEqual(Rules.Select(rule => rule.Id));
 
@@ -359,12 +390,10 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
                 Logger.LogWarning(ex, "Failed to save a transaction rule");
                 problem = rule is null ? "No answer from the server. Look for the rule in the list before you try again." : "No answer from the server. Try again.";
                 isLost = true;
-                // It may have worked, so a list that is being read now can be too old.
-                _rulesVersion++;
             }
         });
 
-        if (_isDisposed) return problem;
+        if (IsLeft) return problem;
         if (isLost) _ = InvokeAsync(ReloadQuietlyAsync);
         if (problem is null) Messages.Show(rule is null ? "Rule created." : "Rule saved.");
         return problem;
@@ -406,7 +435,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     private async Task<TransactionRuleEngineResult?> AskAsync(TransactionRulePreviewFacts facts, CancellationToken cancellationToken)
     {
         // The answer has to be about the rules as the page shows them.
-        await _changes;
+        await WaitForChangesAsync();
         await Messages.SendDeletesAsync();
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         patience.CancelAfter(_patience);
@@ -429,9 +458,9 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         var problem = "Couldn’t run the rules.";
         try
         {
-            await _changes;
-            // A rule the user has deleted must not run.
-            if (!await Messages.SendDeletesAsync()) problem = null;
+            await WaitForChangesAsync();
+            // A rule the user has deleted must not run, and nothing on the transactions of somebody else.
+            if (!await Messages.SendDeletesAsync() || _signedIn != Messages.Session) problem = null;
             else result = await HttpClient.ApplyAsync(new ApplyTransactionRules(true));
         }
         catch (Exception ex) when (IsLostAnswer(ex))
@@ -440,7 +469,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
             problem = "No answer from the server. The rules may have run on some transactions.";
         }
 
-        if (_isDisposed) return;
+        if (IsLeft) return;
         _isRunning = false;
         if (result is not null)
         {
@@ -525,7 +554,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     private async Task CloseAsync()
     {
         // Going back takes a moment, and a second step back would leave the page.
-        if (_openKey is null || _isClosing || _isDisposed || _card is { IsBusy: true }) return;
+        if (_openKey is null || _isClosing || IsLeft || _card is { IsBusy: true }) return;
         _isClosing = true;
         if (Navigation.HistoryEntryState == _openedFromList) await JS.InvokeVoidAsync("history.back");
         else Navigation.NavigateTo(_route, replace: true);

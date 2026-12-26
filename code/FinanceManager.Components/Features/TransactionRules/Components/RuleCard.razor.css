@@ -52,10 +52,6 @@ fieldset {
     grid-template-columns: minmax(0, 1fr) 32px;
 }
 
-.rule-line > select:first-child:nth-last-child(2) {
-    grid-column: 1;
-}
-
 .rule-line-value {
     display: flex;
     grid-row: 2;

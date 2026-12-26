@@ -61,12 +61,10 @@ public sealed class ActionEditorModel(int key)
     }
 
     /// <summary>Takes a label into the list. Returns false when it was there already.</summary>
-    public bool AddLabel(string label)
+    public void AddLabel(string label)
     {
         LabelText = string.Empty;
-        if (Labels.Contains(label, StringComparer.OrdinalIgnoreCase)) return false;
-        Labels.Add(label);
-        return true;
+        if (!Labels.Contains(label, StringComparer.OrdinalIgnoreCase)) Labels.Add(label);
     }
 
     /// <summary>
