@@ -88,7 +88,7 @@ public class DistributionViewToggleTests
         Assert.DoesNotContain("Wallet", cut.Markup);
         Assert.Equal(2, cut.FindAll(".fm-legend-row").Count);
 
-        cut.FindAll(".mud-toggle-item")[1].Click();
+        await cut.FindAll(".mud-toggle-item")[1].ClickAsync(new());
 
         // The toggle and the card update the view asynchronously, so wait for the re-render.
         cut.WaitForAssertion(() =>
@@ -109,7 +109,7 @@ public class DistributionViewToggleTests
         Assert.Contains("Currency", cut.FindAll(".mud-toggle-item")[1].TextContent);
         Assert.Equal(2, cut.FindAll(".fm-legend-row").Count);
 
-        cut.FindAll(".mud-toggle-item")[1].Click();
+        await cut.FindAll(".mud-toggle-item")[1].ClickAsync(new());
 
         // The toggle and the card update the view asynchronously, so wait for the re-render.
         cut.WaitForAssertion(() =>
