@@ -11,7 +11,8 @@
 
 .problems-list {
     min-width: 0;
-    min-height: calc(44px + 5 * 48px);
+    /* Header, top border and five rows: the same height in every state. */
+    min-height: calc(45px + 5 * 48px);
     grid-area: 1 / 1;
 }
 
@@ -29,6 +30,7 @@
 }
 
 .problems-header h2 {
+    margin: 0;
     font-size: 1rem;
     font-weight: 600;
 }
@@ -39,8 +41,6 @@
     min-height: 44px;
     padding-inline: 8px;
     white-space: nowrap;
-    color: var(--mud-palette-text-primary);
-    text-decoration: underline;
 }
 
 .problems-list ul {
@@ -144,10 +144,9 @@
     white-space: pre-wrap;
 }
 
-@media (min-width: 961px) {
-    .dashboard-problems[data-inspecting=true] .problems-totals {
-        visibility: hidden;
-    }
+/* The inspector covers the totals at every width, so they must not take focus behind it. */
+.dashboard-problems[data-inspecting=true] .problems-totals {
+    visibility: hidden;
 }
 
 @media (max-width: 960.98px) {

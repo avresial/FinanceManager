@@ -7,6 +7,8 @@
 }
 
 .dashboard-totals {
+    display: grid;
+    height: 100%;
     margin: 0;
     padding: 4px 16px;
     border: 1px solid var(--mud-palette-divider);
@@ -28,6 +30,11 @@
     border-top: 1px solid var(--mud-palette-divider);
 }
 
+.dashboard-totals ::deep dt {
+    font-weight: 400;
+    color: var(--mud-palette-text-secondary);
+}
+
 .dashboard-totals ::deep dd {
     margin: 0;
     text-align: end;
@@ -36,7 +43,8 @@
 }
 
 .chart-body {
-    min-height: 300px;
+    min-height: 327px;
+    padding-top: 12px;
     min-width: 0;
 }
 
@@ -68,6 +76,7 @@
 }
 
 .chart-latest {
+    margin-block: 0;
     margin-inline-start: auto;
     color: var(--mud-palette-text-secondary);
     text-align: end;
