@@ -1,5 +1,7 @@
 using FinanceManager.Components.Features.Dashboard.Models;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using MudBlazor;
 
 namespace FinanceManager.Components.Features.Dashboard.Components;
 
@@ -10,6 +12,7 @@ public partial class TransactionLogToolbar : ComponentBase
     private readonly string _panelId = $"fm-tx-filters-{Guid.NewGuid():N}";
     private ElementReference _anchor;
     private bool _open;
+    private MudTextField<string>? _searchField;
 
     [Parameter] public string? SearchText { get; set; }
     [Parameter] public EventCallback<string?> SearchTextChanged { get; set; }
@@ -19,4 +22,9 @@ public partial class TransactionLogToolbar : ComponentBase
     [Parameter] public EventCallback<TransactionLogFilter> FilterChanged { get; set; }
     [Parameter] public bool IsMobile { get; set; }
     [Parameter] public int? MatchCount { get; set; }
+
+    private Task SearchNowOnEnterAsync(KeyboardEventArgs args) => args.Key == "Enter" ? SearchNowAsync() : Task.CompletedTask;
+
+    // Validating the field is MudBlazor's public way to apply text that is still waiting out the debounce, and cancel the wait.
+    private Task SearchNowAsync() => _searchField?.ValidateAsync() ?? Task.CompletedTask;
 }
