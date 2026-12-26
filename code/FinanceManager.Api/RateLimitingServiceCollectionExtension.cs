@@ -1,4 +1,5 @@
 using FinanceManager.Application.Shared.Options;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using System.Globalization;
@@ -34,7 +35,7 @@ public static class RateLimitingServiceCollectionExtension
             limiterOptions.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
                 CreatePartition(httpContext, "global", o => o.Global));
 
-            limiterOptions.AddPolicy(AuthPolicy, httpContext => CreatePartition(httpContext, "auth", o => o.Auth));
+            limiterOptions.AddPolicy(AuthPolicy, httpContext => CreatePartition(httpContext, "auth", o => o.Auth, IsAnonymousEndpoint(httpContext)));
             limiterOptions.AddPolicy(ExternalProviderPolicy, httpContext => CreatePartition(httpContext, "ext", o => o.ExternalProvider));
 
             limiterOptions.OnRejected = async (context, token) =>
@@ -60,14 +61,14 @@ public static class RateLimitingServiceCollectionExtension
     }
 
     private static RateLimitPartition<string> CreatePartition(
-        HttpContext httpContext, string scope, Func<RateLimitingOptions, RateLimitPolicyOptions> selectPolicy)
+        HttpContext httpContext, string scope, Func<RateLimitingOptions, RateLimitPolicyOptions> selectPolicy, bool byAddress = false)
     {
         var options = httpContext.RequestServices.GetRequiredService<IOptionsMonitor<RateLimitingOptions>>().CurrentValue;
         if (!options.Enabled)
             return RateLimitPartition.GetNoLimiter("disabled");
 
         var policy = selectPolicy(options);
-        return RateLimitPartition.GetFixedWindowLimiter($"{scope}:{GetPartitionKey(httpContext)}", _ => new FixedWindowRateLimiterOptions
+        return RateLimitPartition.GetFixedWindowLimiter($"{scope}:{GetPartitionKey(httpContext, byAddress)}", _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = policy.PermitLimit,
             Window = TimeSpan.FromSeconds(policy.WindowSeconds),
@@ -77,12 +78,16 @@ public static class RateLimitingServiceCollectionExtension
         });
     }
 
-    private static string GetPartitionKey(HttpContext httpContext)
+    // Anyone can get many guest identities, so a token must not buy a fresh budget for sign-in, sign-up or a reset.
+    private static bool IsAnonymousEndpoint(HttpContext httpContext) =>
+        httpContext.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null;
+
+    private static string GetPartitionKey(HttpContext httpContext, bool byAddress)
     {
         // Partition by authenticated user when present so callers sharing a NAT'd IP don't exhaust each other's
         // budget; fall back to the remote IP for anonymous traffic (login, refresh, public stock reads).
         var userId = httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        if (!string.IsNullOrEmpty(userId))
+        if (!byAddress && !string.IsNullOrEmpty(userId))
             return $"user:{userId}";
 
         var ip = httpContext.Connection.RemoteIpAddress?.ToString();

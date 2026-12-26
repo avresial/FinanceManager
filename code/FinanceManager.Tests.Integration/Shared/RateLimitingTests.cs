@@ -1,7 +1,9 @@
 using FinanceManager.Application.Shared.Options;
+using FinanceManager.Domain.Identity.Entities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using System.Net;
+using System.Net.Http.Headers;
 using Xunit;
 
 namespace FinanceManager.Tests.Integration.Shared;
@@ -77,6 +79,22 @@ public class RateLimitingTests(OptionsProvider optionsProvider) : ControllerTest
                 Assert.Equal(ordinaryStatus, response.StatusCode);
             else
                 Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task SignUp_SharesOneBudgetPerAddress_WhateverTokenIsSent()
+    {
+        using var app = new FinanceManagerApiTestApp(ConfigureServices);
+        for (var attempt = 0; attempt <= _authPermitLimit; attempt++)
+        {
+            var token = Authorize($"guest-{attempt}", 9000 + attempt, UserRole.User);
+            Assert.NotNull(token);
+            app.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+            using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+            using var response = await app.Client.PostAsync("api/User/Add", content, TestContext.Current.CancellationToken);
+
+            Assert.Equal(attempt < _authPermitLimit ? HttpStatusCode.BadRequest : HttpStatusCode.TooManyRequests, response.StatusCode);
         }
     }
 

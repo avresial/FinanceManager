@@ -184,9 +184,11 @@ or upgraded by a build that writes the newer format. This also applies while bot
 rolling deployment. Use an application build that reads both formats to roll back other changes while keeping the
 current database.
 
-Before restoring a legacy-only build, verify that an administrator can still sign in or recover access. Password reset
-by email is unavailable to seeded accounts such as `admin@localhost` and `testuser`. If these accounts already have
-new hashes, recover them through a compatible build and verify administrator access before proceeding.
+Avoid returning to a legacy-only build on the current database. Every successful sign-in on the newer build, including
+one made to check access, upgrades that account and locks it out of the older build. No supported step turns a new hash
+back into a legacy one. Accounts with an email address can use a password reset on the older build. Seeded accounts such
+as `admin@localhost` and `testuser` cannot, and their seeders skip accounts that already exist. If a legacy-only build is
+unavoidable, restore a backup taken before #1462 was deployed, and accept the loss of later data.
 
 ## 6. Restore From Backup
 
