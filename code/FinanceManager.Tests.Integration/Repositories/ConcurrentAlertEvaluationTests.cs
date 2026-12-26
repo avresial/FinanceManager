@@ -26,6 +26,7 @@ namespace FinanceManager.Tests.Integration.Repositories;
 /// scenarios run on every provider, on PostgreSQL and SQL Server in one disposable container each.
 /// </summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class ConcurrentAlertEvaluationTests : IDisposable
 {
     // Finer than the microseconds PostgreSQL stores.

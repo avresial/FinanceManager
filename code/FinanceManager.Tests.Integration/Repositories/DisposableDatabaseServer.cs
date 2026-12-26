@@ -8,6 +8,10 @@ namespace FinanceManager.Tests.Integration.Repositories;
 /// <summary>Starts a PostgreSQL or SQL Server container for one test and returns its connection string.</summary>
 internal static class DisposableDatabaseServer
 {
+    // Put every class that starts SQL Server in this collection. Concurrent servers can exhaust
+    // Docker's memory, but each test still owns its container and can run concurrent transactions.
+    public const string CollectionName = "Disposable database servers";
+
     private const string _sqlServerPassword = "Fm-Rules-Migration-1!";
 
     public static Task Remove(string containerName) => DockerExitCode(CancellationToken.None, "rm", "--force", containerName);

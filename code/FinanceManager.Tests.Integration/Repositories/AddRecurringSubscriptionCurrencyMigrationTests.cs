@@ -21,6 +21,7 @@ namespace FinanceManager.Tests.Integration.Repositories;
 
 /// <summary>Runs the migration on a disposable PostgreSQL and SQL Server that already hold subscriptions, up, down and up again.</summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class AddRecurringSubscriptionCurrencyMigrationTests
 {
     private const string _previous = "DropFinancialAccounts";

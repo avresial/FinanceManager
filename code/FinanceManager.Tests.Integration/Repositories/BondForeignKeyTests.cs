@@ -22,6 +22,7 @@ namespace FinanceManager.Tests.Integration.Repositories;
 
 /// <summary>The database keeps a bond and its transactions together, also when both change at the same moment.</summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class BondForeignKeyTests
 {
     private const string _previous = "AddRecurringSubscriptionCurrency";

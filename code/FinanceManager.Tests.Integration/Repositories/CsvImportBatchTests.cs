@@ -31,6 +31,7 @@ namespace FinanceManager.Tests.Integration.Repositories;
 /// disposable container each.
 /// </summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class CsvImportBatchTests : IDisposable
 {
     private const int _currency = 0;
