@@ -19,10 +19,11 @@ internal sealed class CachedCurrencyExchangeRateSource(
         AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(15)
     };
 
-    // A read that failed, or skipped a failing provider, is worth repeating as soon as that provider is asked again.
+    // A failed read may come from a provider that was only skipped, so it is kept just long enough not to repeat the database
+    // reads for the same day many times, and recovery is not held back once the provider is asked again.
     private static readonly MemoryCacheEntryOptions _failureCacheOptions = new()
     {
-        AbsoluteExpirationRelativeToNow = RecentProviderFailures.Lifetime
+        AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(30)
     };
 
     public async Task<IReadOnlyDictionary<DateTime, CurrencyExchangeRateResolution>> ResolveAsync(

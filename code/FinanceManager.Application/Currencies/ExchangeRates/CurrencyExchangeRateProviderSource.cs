@@ -132,28 +132,30 @@ internal sealed class CurrencyExchangeRateProviderSource(
 
             using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
             silence.CancelAfter(SilenceLimit);
-            var (reached, failed) = (false, false);
+            var (reached, failedDays) = (false, 0);
             try
             {
-                (_, failed, reached) = await AskAsync(provider, window, silence.Token, silence);
+                (_, failedDays, reached) = await AskAsync(provider, window, silence.Token, silence);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested && silence.IsCancellationRequested)
             {
                 MarkFailed(window);
             }
 
+            // The caller leaving cancels the silence source too and says nothing about the provider.
+            ct.ThrowIfCancellationRequested();
             if (reached) return;
 
             if (silence.IsCancellationRequested)
                 recentFailures.AddOutage(provider);
             // One failing day says little about the provider.
-            else if (failed && window.Count > 1)
+            else if (failedDays > 1)
                 recentFailures.AddOutage(provider, fromCurrency, toCurrency);
         }
 
-        // Returns whether the provider answered for the window, whether any day in it failed, and whether any answer
+        // Returns whether the provider answered for the window, how many days in it failed, and whether any answer
         // shows that it was reached: OutOfRange is decided without asking it.
-        async Task<(bool Answered, bool Failed, bool Reached)> AskAsync(
+        async Task<(bool Answered, int FailedDays, bool Reached)> AskAsync(
             ICurrencyExchangeRateProvider provider, List<DateTime> window, CancellationToken token, CancellationTokenSource? silence = null)
         {
             token.ThrowIfCancellationRequested();
@@ -163,13 +165,13 @@ internal sealed class CurrencyExchangeRateProviderSource(
             var resultByDate = providerResults
                 .GroupBy(result => NormalizeDate(result.Date))
                 .ToDictionary(group => group.Key, group => group.Last().Result);
-            var (answered, failed, reached) = (false, false, false);
+            var (answered, failedDays, reached) = (false, 0, false);
 
             foreach (var date in window)
             {
                 if (!resultByDate.TryGetValue(date, out var providerResult)) continue;
 
-                if (providerResult.Status == CurrencyExchangeRateProviderStatus.Failed) failed = true;
+                if (providerResult.Status == CurrencyExchangeRateProviderStatus.Failed) failedDays++;
                 else answered = true;
 
                 reached |= providerResult.Status is not (CurrencyExchangeRateProviderStatus.Failed or CurrencyExchangeRateProviderStatus.OutOfRange);
@@ -182,7 +184,7 @@ internal sealed class CurrencyExchangeRateProviderSource(
                     states[date].Observe(providerResult, date);
             }
 
-            return (answered, failed, reached);
+            return (answered, failedDays, reached);
         }
 
         // Half of what is left goes to each provider, so one that does not answer leaves time for the next.
@@ -208,10 +210,10 @@ internal sealed class CurrencyExchangeRateProviderSource(
             {
                 while (windows.Count > 0)
                 {
-                    var (answered, failed, _) = await AskAsync(provider, windows[0], cancellation.Token);
+                    var (answered, failedDays, _) = await AskAsync(provider, windows[0], cancellation.Token);
                     windows.RemoveAt(0);
                     anyAnswer |= answered;
-                    anyFailure |= failed;
+                    anyFailure |= failedDays > 0;
                 }
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested && cancellation.IsCancellationRequested)
@@ -254,6 +256,7 @@ internal sealed class CurrencyExchangeRateProviderSource(
         try
         {
             var result = await provider.GetExchangeRateAsync(fromCurrency, toCurrency, date, silence.Token);
+            ct.ThrowIfCancellationRequested();
             if (result.Status == CurrencyExchangeRateProviderStatus.Failed && silence.IsCancellationRequested)
                 recentFailures.AddOutage(provider);
             return result;

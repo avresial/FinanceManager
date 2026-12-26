@@ -32,7 +32,7 @@ internal sealed class RecentProviderFailures(IMemoryCache cache)
     /// <summary>The provider gave no answer at all for as long as a lookup without a limit waits.</summary>
     public void AddOutage(ICurrencyExchangeRateProvider provider) => cache.Set(OutageKey(Key(provider)), true, Lifetime);
 
-    /// <summary>The provider failed every one of several days asked for the pair.</summary>
+    /// <summary>The provider failed several days asked for the pair and answered none.</summary>
     public void AddOutage(ICurrencyExchangeRateProvider provider, Currency from, Currency to) =>
         cache.Set(OutageKey(Key(provider, from, to)), true, Lifetime);
 

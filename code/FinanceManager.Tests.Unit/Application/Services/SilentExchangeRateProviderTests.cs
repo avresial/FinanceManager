@@ -137,6 +137,39 @@ public class SilentExchangeRateProviderTests
         Assert.All((await Resolve(_usd, days: 1)).Values, r => Assert.Equal(new CurrencyExchangeRateResult.Success(3m), r.Result));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailureReturnedAfterTheCallerCancelled_DoesNotLeaveTheProviderOut(bool point)
+    {
+        using var cancellation = new CancellationTokenSource();
+        _first.Answer = _ =>
+        {
+            cancellation.Cancel();
+            return new(CurrencyExchangeRateProviderStatus.Failed);
+        };
+        var source = new CurrencyExchangeRateProviderSource([_first, _second], _failures);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => source.ResolveAsync(_usd, _pln, [_start], reuseCachedMisses: point, cancellation.Token));
+
+        _first.Answer = _ => new(CurrencyExchangeRateProviderStatus.Success, 3m);
+        Assert.All((await Resolve(_eur, days: 1)).Values, r => Assert.Equal(new CurrencyExchangeRateResult.Success(3m), r.Result));
+    }
+
+    [Fact]
+    public async Task ADayOutOfRange_IsNotCountedAsAFailedOne()
+    {
+        _first.Answer = date => new(date == _start
+            ? CurrencyExchangeRateProviderStatus.OutOfRange
+            : CurrencyExchangeRateProviderStatus.Failed);
+
+        await Resolve(_usd, days: 2);
+        await Resolve(_usd, days: 2);
+
+        Assert.Equal(2, _first.Requests.Count);
+    }
+
     private Task<IReadOnlyDictionary<DateTime, CurrencyExchangeRateResolution>> Resolve(
         Currency from, int days, bool reuseCachedMisses = false, TimeSpan? silenceLimit = null) =>
         new CurrencyExchangeRateProviderSource([_first, _second], _failures) { SilenceLimit = silenceLimit ?? TimeSpan.FromMilliseconds(200) }
