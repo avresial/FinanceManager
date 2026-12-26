@@ -123,7 +123,7 @@ public class CurrencyExchangeServiceTests : IDisposable
         var toCurrency = new Currency(2, "EUR", "€");
         var date = new DateTime(2024, 3, 15);
 
-        SetupHttpResponse(HttpStatusCode.NotFound, "Not found");
+        SetupHttpResponse(HttpStatusCode.NotFound, "Couldn't find the requested release version 2024-03-15.");
         var provider = CreateProvider();
 
         // Act
