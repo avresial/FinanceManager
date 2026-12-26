@@ -7,7 +7,7 @@ public interface IPriceQuoteRepository
     /// <summary>Get a price quote by its database id, or <c>null</c> if none exists.</summary>
     Task<PriceQuote?> Get(long id, CancellationToken cancellationToken = default);
 
-    /// <summary>The most recent quote on or before <paramref name="asOf"/> for a listing, the manual one if its day has several, optionally restricted to a provider.</summary>
+    /// <summary>The most recent quote on or before <paramref name="asOf"/> for a listing, using daily quote precedence, optionally restricted to a provider.</summary>
     Task<PriceQuote?> GetLatestOnOrBefore(long assetListingId, DateTimeOffset asOf, MarketDataProvider? provider = null, CancellationToken cancellationToken = default);
 
     /// <summary>All quotes for a listing whose <see cref="PriceQuote.PriceTime"/> falls within [start, end].</summary>
@@ -20,8 +20,8 @@ public interface IPriceQuoteRepository
     Task<PriceQuote> Add(PriceQuote quote, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Insert the quotes, or update the existing ones matched by (AssetListingId, Provider, PriceTime, QuoteType), in a single
-    /// transaction, loading existing rows once and calling SaveChangesAsync once.
+    /// Insert or update quotes by listing, provider, time, type and optional source ID.
+    /// Quotes linked to sources that are no longer enabled on the listing are skipped.
     /// </summary>
     /// <exception cref="Exceptions.AssetChangeRefusedException">Another change saved one of the quotes at the same moment. Nothing was saved.</exception>
     Task<IReadOnlyList<PriceQuote>> UpsertRange(IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default);

@@ -4,6 +4,7 @@ using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace FinanceManager.Infrastructure.Features.Assets.Repositories;
 
@@ -25,6 +26,7 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
 
     public async Task<IReadOnlyList<PriceQuote>> GetRange(long assetListingId, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default) =>
         await context.PriceQuotes.AsNoTracking()
+            .Include(x => x.MarketDataSymbol)
             .Where(x => x.AssetListingId == assetListingId && x.PriceTime >= start && x.PriceTime <= end)
             .OrderBy(x => x.PriceTime)
             .ToListAsync(cancellationToken);
@@ -35,7 +37,18 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
             .Select(g => new { ListingId = g.Key, FirstQuote = g.Min(q => q.PriceTime) })
             .ToDictionaryAsync(q => q.ListingId, q => q.FirstQuote, ct);
 
-    public async Task<PriceQuote> Add(PriceQuote quote, CancellationToken cancellationToken = default)
+    public Task<PriceQuote> Add(PriceQuote quote, CancellationToken cancellationToken = default) =>
+        quote.MarketDataSymbolId is null
+            ? Insert(quote, cancellationToken)
+            : context.InOneStepAsync(async () =>
+            {
+                if (!await LockEnabledSource(quote, cancellationToken))
+                    throw new AssetChangeRefusedException();
+
+                return await Insert(quote, cancellationToken);
+            }, cancellationToken, IsolationLevel.ReadCommitted);
+
+    private async Task<PriceQuote> Insert(PriceQuote quote, CancellationToken cancellationToken)
     {
         if (quote.FetchedAt == default) quote.FetchedAt = DateTimeOffset.UtcNow;
 
@@ -44,7 +57,36 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
         return quote;
     }
 
-    public async Task<IReadOnlyList<PriceQuote>> UpsertRange(IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<PriceQuote>> UpsertRange(IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default) =>
+        quotes.All(q => q.MarketDataSymbolId is null)
+            ? SaveRange(quotes, cancellationToken)
+            : context.InOneStepAsync<IReadOnlyList<PriceQuote>>(async () =>
+            {
+                var accepted = new List<PriceQuote>(quotes.Count);
+                foreach (var source in quotes.GroupBy(q => (q.MarketDataSymbolId, q.AssetListingId, q.Provider))
+                    .OrderBy(group => group.Key.MarketDataSymbolId))
+                {
+                    if (source.Key.MarketDataSymbolId is null || await LockEnabledSource(source.First(), cancellationToken))
+                        accepted.AddRange(source);
+                }
+
+                return await SaveRange(accepted, cancellationToken);
+            }, cancellationToken, IsolationLevel.ReadCommitted);
+
+    private async Task<bool> LockEnabledSource(PriceQuote quote, CancellationToken cancellationToken)
+    {
+        var enabled = context.MarketDataSymbols.Where(x => x.Id == quote.MarketDataSymbolId
+            && x.AssetListingId == quote.AssetListingId && x.Provider == quote.Provider && x.IsEnabled);
+
+        if (!context.Database.IsRelational())
+            return await enabled.AnyAsync(cancellationToken);
+
+        // A write lock orders the save and replacement even on PostgreSQL, where a serializable read
+        // alone can see the source as enabled while a replacement commits.
+        return await enabled.ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsEnabled, x => x.IsEnabled), cancellationToken) != 0;
+    }
+
+    private async Task<IReadOnlyList<PriceQuote>> SaveRange(IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken)
     {
         if (quotes.Count == 0) return [];
 
@@ -63,15 +105,14 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
             .ToListAsync(cancellationToken);
 
         var existingByKey = existing.ToDictionary(
-            x => (x.AssetListingId, x.Provider, x.PriceTime, x.QuoteType));
+            x => (x.AssetListingId, x.Provider, x.PriceTime, x.QuoteType, x.MarketDataSymbolId));
 
         var result = new List<PriceQuote>(quotes.Count);
         foreach (var quote in quotes)
         {
-            var key = (quote.AssetListingId, quote.Provider, quote.PriceTime, quote.QuoteType);
+            var key = (quote.AssetListingId, quote.Provider, quote.PriceTime, quote.QuoteType, quote.MarketDataSymbolId);
             if (existingByKey.TryGetValue(key, out var existingQuote))
             {
-                existingQuote.MarketDataSymbolId = quote.MarketDataSymbolId;
                 existingQuote.Price = quote.Price;
                 existingQuote.Currency = quote.Currency;
                 existingQuote.RawPrice = quote.RawPrice;

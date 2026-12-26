@@ -56,7 +56,7 @@ public class InvestmentPriceProviderTests
             _priceSource.Object,
             _currencyRepository.Object,
             _configService.Object,
-            LoggerFactory.Create(_ => { }).CreateLogger<PriceQuoteIngestionService>()),
+            LoggerFactory.Create(_ => { }).CreateLogger<PriceQuoteIngestionService>(), _cache),
         _currencyRepository.Object,
         _currencyExchangeService.Object,
         _cache,
@@ -914,7 +914,8 @@ public class InvestmentPriceProviderTests
                     x.AssetListingId == quote.AssetListingId
                     && x.Provider == quote.Provider
                     && x.PriceTime == quote.PriceTime
-                    && x.QuoteType == quote.QuoteType);
+                    && x.QuoteType == quote.QuoteType
+                    && x.MarketDataSymbolId == quote.MarketDataSymbolId);
 
                 if (existing is not null)
                 {
@@ -922,7 +923,6 @@ public class InvestmentPriceProviderTests
                     existing.Currency = quote.Currency;
                     existing.RawPrice = quote.RawPrice;
                     existing.RawCurrency = quote.RawCurrency;
-                    existing.MarketDataSymbolId = quote.MarketDataSymbolId;
                     result.Add(existing);
                 }
                 else

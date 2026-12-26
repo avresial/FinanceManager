@@ -319,13 +319,14 @@ public class PriceGapTests
         config.Setup(x => x.GetServiceAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string service, CancellationToken _) =>
             new ExternalServiceConfiguration { IsEnabled = service != _switchedOff?.ToString() });
 
+        var cache = new MemoryCache(new MemoryCacheOptions());
         return new(
             listings.Object,
             _quotes,
-            new PriceQuoteIngestionService(symbols.Object, _quotes, _source.Object, currencies.Object, config.Object, NullLogger<PriceQuoteIngestionService>.Instance),
+            new PriceQuoteIngestionService(symbols.Object, _quotes, _source.Object, currencies.Object, config.Object, NullLogger<PriceQuoteIngestionService>.Instance, cache),
             currencies.Object,
             Mock.Of<ICurrencyExchangeService>(),
-            new MemoryCache(new MemoryCacheOptions()),
+            cache,
             NullLogger<InvestmentPriceProvider>.Instance);
     }
 

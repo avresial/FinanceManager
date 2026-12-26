@@ -4,9 +4,8 @@ using System.Linq.Expressions;
 namespace FinanceManager.Domain.Assets.Services;
 
 /// <summary>
-/// The one rule for which saved price of a listing counts: the latest day wins, and on the same day a manual price wins
-/// over every market price, whichever was saved later. Both prices stay saved, so removing the manual one is enough to
-/// make the market price count again.
+/// The latest day wins. On that day manual wins, then a quote from an enabled source.
+/// Quotes from former sources remain available as history and as a fallback.
 /// </summary>
 public static class PriceOfTheDay
 {
@@ -19,12 +18,19 @@ public static class PriceOfTheDay
 
     public static IQueryable<PriceQuote> OnlyManual(this IQueryable<PriceQuote> quotes) => quotes.Where(_isManual);
 
+    private static readonly Expression<Func<PriceQuote, bool>> _isFromEnabledSource = quote =>
+        quote.MarketDataSymbol != null && quote.MarketDataSymbol.IsEnabled
+            && quote.MarketDataSymbol.AssetListingId == quote.AssetListingId && quote.MarketDataSymbol.Provider == quote.Provider;
+
+    private static readonly Func<PriceQuote, bool> _isFromEnabledSourceCompiled = _isFromEnabledSource.Compile();
+
     /// <summary>Orders the prices of one listing for a query. Every saved price has the start of its day as its time.</summary>
     public static IQueryable<PriceQuote> BestFirst(this IQueryable<PriceQuote> quotes) =>
-        quotes.OrderByDescending(quote => quote.PriceTime).ThenByDescending(_isManual);
+        quotes.OrderByDescending(quote => quote.PriceTime).ThenByDescending(_isManual).ThenByDescending(_isFromEnabledSource).ThenBy(quote => quote.Id);
 
     /// <summary>The price that counts on each day for which one listing has a price.</summary>
     public static Dictionary<DateTime, PriceQuote> BestPerDay(this IEnumerable<PriceQuote> quotes) => quotes
         .GroupBy(quote => quote.PriceTime.Date)
-        .ToDictionary(day => day.Key, day => day.OrderByDescending(IsManual).ThenByDescending(quote => quote.PriceTime).First());
+        .ToDictionary(day => day.Key, day => day.OrderByDescending(IsManual).ThenByDescending(_isFromEnabledSourceCompiled)
+            .ThenByDescending(quote => quote.PriceTime).ThenBy(quote => quote.Id).First());
 }
