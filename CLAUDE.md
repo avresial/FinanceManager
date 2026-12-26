@@ -137,6 +137,20 @@ dotnet test --project ./FinanceManager.Tests.Integration/FinanceManager.Tests.In
 
 If you see *"Testing with VSTest target is no longer supported by Microsoft.Testing.Platform on .NET 10 SDK"*, you're outside `code/` — `cd code` and retry.
 
+#### Reuse a current Debug build
+
+After a successful solution build, run these from `code/` against the same unchanged output. Rebuild first if you edited source, switched branches, changed build inputs or are unsure the binaries are current.
+
+```bash
+# Optional focused rerun using the xUnit runner directly. Replace the class name.
+dotnet FinanceManager.Tests.Unit/bin/Debug/net11.0/FinanceManager.Tests.Unit.dll -class FinanceManager.Tests.Unit.Domain.Entities.SavingsRateTests
+
+# Required full unit suite, without rebuilding the solution
+dotnet test --project ./FinanceManager.Tests.Unit/FinanceManager.Tests.Unit.csproj --no-build
+```
+
+Check that the focused run executed the expected tests. A zero count is a failed selection. The direct runner uses `-class`, while `dotnet test` uses `--filter-class`.
+
 ## Build and Validation
 
 ```bash
@@ -149,7 +163,7 @@ dotnet format ./code --verify-no-changes --verbosity diagnostic
 cd code
 
 # Run all tests
-dotnet test --project ./FinanceManager.slnx
+dotnet test --solution ./FinanceManager.slnx
 
 # Run only unit tests
 dotnet test --project ./FinanceManager.Tests.Unit/FinanceManager.Tests.Unit.csproj
