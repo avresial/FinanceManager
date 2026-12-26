@@ -1,18 +1,35 @@
-
 using FinanceManager.Api.Features.Identity.Guest;
+using Microsoft.Extensions.Options;
+
 namespace FinanceManager.Tests.Unit.Api.Features.Identity.Guest;
 
 [Collection("Api")]
 [Trait("Category", "Unit")]
 public class GuestSessionStoreTests
 {
-    [Fact]
-    public void CreateSession_MintsNegativeUniqueIds()
-    {
-        var store = new GuestSessionStore();
+    private readonly FakeClock _clock = new();
 
-        var first = store.CreateSession();
-        var second = store.CreateSession();
+    private GuestSessionStore CreateStore(int max = 3, int concurrent = 10, int waiting = 0) => new(Options.Create(new GuestSessionOptions
+    {
+        MaxActiveSessions = max,
+        MaxConcurrentPreparations = concurrent,
+        MaxWaitingPreparations = waiting,
+    }), _clock);
+
+    private static int Prepared(GuestSessionStore store)
+    {
+        var guestId = store.TryReserve().GuestUserId!.Value;
+        store.Activate(guestId);
+        return guestId;
+    }
+
+    [Fact]
+    public void TryReserve_MintsNegativeUniqueIds()
+    {
+        var store = CreateStore();
+
+        var first = store.TryReserve().GuestUserId;
+        var second = store.TryReserve().GuestUserId;
 
         Assert.True(first < 0);
         Assert.True(second < 0);
@@ -20,27 +37,96 @@ public class GuestSessionStoreTests
     }
 
     [Fact]
-    public void IsActive_ReturnsTrueForKnownSessions_FalseAfterRemoval()
+    public async Task TryReserve_ManyAtOnceWithOnePlaceLeft_AdmitsExactlyOne()
     {
-        var store = new GuestSessionStore();
-        var guestId = store.CreateSession();
+        var store = CreateStore(max: 5, concurrent: 100);
+        for (var i = 0; i < 4; i++) Prepared(store);
+        using var start = new ManualResetEventSlim();
+        var attempts = Enumerable.Range(0, 64).Select(_ => Task.Run(() =>
+        {
+            start.Wait();
+            return store.TryReserve();
+        })).ToArray();
 
-        Assert.True(store.IsActive(guestId));
-        Assert.True(store.Remove(guestId));
-        Assert.False(store.IsActive(guestId));
+        start.Set();
+        var results = await Task.WhenAll(attempts);
+
+        Assert.Single(results, x => x.GuestUserId is not null);
+        Assert.All(results.Where(x => x.GuestUserId is null), x => Assert.Equal(GuestRefusalReason.Full, x.Refusal));
     }
 
     [Fact]
-    public void GetExpired_OnlyReturnsSessionsOlderThanTtl()
+    public void TryReserve_Full_SaysWhenTheEarliestSessionExpires()
     {
-        var store = new GuestSessionStore();
-        var guestId = store.CreateSession();
+        var store = CreateStore(max: 2);
+        Prepared(store);
+        _clock.Now += TimeSpan.FromMinutes(20);
+        Prepared(store);
 
-        var freshLookup = store.GetExpired(TimeSpan.FromHours(1));
-        Assert.DoesNotContain(guestId, freshLookup);
+        var refused = store.TryReserve();
 
-        // A non-positive ttl makes every existing session immediately expired.
-        var expired = store.GetExpired(TimeSpan.Zero);
-        Assert.Contains(guestId, expired);
+        Assert.Equal(TimeSpan.FromMinutes(40), refused.RetryAfter);
+    }
+
+    [Fact]
+    public void TryReserve_TooManyBeingPrepared_IsBusyWithoutTakingAPlace()
+    {
+        var store = CreateStore(max: 10, concurrent: 1, waiting: 1);
+        var first = store.TryReserve().GuestUserId!.Value;
+        store.TryReserve();
+
+        var refused = store.TryReserve();
+
+        Assert.Equal(GuestRefusalReason.Busy, refused.Refusal);
+        Assert.Equal(GuestSessionStore.BusyRetryAfter, refused.RetryAfter);
+
+        store.Activate(first);
+        Assert.NotNull(store.TryReserve().GuestUserId);
+    }
+
+    [Fact]
+    public void Remove_GivesThePlaceBackOnlyOnce()
+    {
+        var store = CreateStore(max: 1, concurrent: 1);
+        var guestId = store.TryReserve().GuestUserId!.Value;
+
+        Assert.True(store.Remove(guestId));
+        Assert.False(store.Remove(guestId));
+
+        Assert.NotNull(store.TryReserve().GuestUserId);
+        Assert.Null(store.TryReserve().GuestUserId);
+    }
+
+    [Fact]
+    public void TryUse_RefusesPreparingExpiredAndUnknownSessions()
+    {
+        var store = CreateStore();
+        var guestId = store.TryReserve().GuestUserId!.Value;
+        Assert.Null(store.TryUse(guestId));
+
+        store.Activate(guestId);
+        using (var use = store.TryUse(guestId))
+            Assert.NotNull(use);
+
+        _clock.Now += GuestSessionStore.SessionLifetime;
+        Assert.Null(store.TryUse(guestId));
+        Assert.Null(store.TryUse(-999));
+    }
+
+    [Fact]
+    public void GetExpired_SkipsSessionsStillInUseOrBeingPrepared()
+    {
+        var store = CreateStore();
+        var idle = Prepared(store);
+        var used = Prepared(store);
+        store.TryReserve();
+        var use = store.TryUse(used)!;
+
+        _clock.Now += GuestSessionStore.SessionLifetime;
+
+        Assert.Equal([idle], store.GetExpired());
+        use.Dispose();
+        use.Dispose();
+        Assert.Equal(new[] { used, idle }.Order(), store.GetExpired().Order());
     }
 }

@@ -10,6 +10,7 @@ using FinanceManager.Api.Features.Transactions.Investments.Services;
 using FinanceManager.Application.Shared.Options;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Infrastructure.Features.Mcp.OAuth;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace FinanceManager.Api;
@@ -108,6 +109,14 @@ public static class ApiConfigurationExtensions
         services.AddScoped<IPasswordResetEmailSender, SmtpPasswordResetEmailSender>();
         services.AddScoped<IGuestLoginService, GuestLoginService>();
         services.AddSingleton<IGuestSessionStore, GuestSessionStore>();
+        services.AddSingleton<GuestPreparationGate>();
+        services.AddSingleton<GuestSessionReleaser>();
+        services.AddSingleton<GuestRefusalRecorder>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddOptions<GuestSessionOptions>()
+            .Bind(configuration.GetSection(GuestSessionOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
         services.AddScoped<IGuestSessionAccessor, GuestSessionAccessor>();
         services.AddHostedService<GuestSessionCleanupService>();
         services.AddSingleton<IInsightsGenerationChannel, InsightsGenerationChannel>();

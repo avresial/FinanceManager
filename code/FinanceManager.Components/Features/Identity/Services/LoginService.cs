@@ -219,6 +219,9 @@ public class LoginService : ILoginService
                 return string.IsNullOrWhiteSpace(message)
                     ? LoginResult.InvalidCredentials()
                     : LoginResult.LockedOut(message);
+            // Retry-After tells a refused demo visitor apart from any other unavailability.
+            case HttpStatusCode.ServiceUnavailable when response.Headers.RetryAfter is not null:
+                return LoginResult.DemoUnavailable(ParseRetryAfter(response));
             default:
                 return LoginResult.Error();
         }
@@ -261,24 +264,24 @@ public class LoginService : ILoginService
         }
     }
 
-    public async Task<bool> DevelopLogin(string login)
+    public async Task<LoginResult> DevelopLogin(string login)
     {
         try
         {
             using var response = await _httpClient.PostAsync($"{_httpClient.BaseAddress}api/DevelopLogin/{Uri.EscapeDataString(login)}", null);
-            if (!response.IsSuccessStatusCode) return false;
+            if (!response.IsSuccessStatusCode) return await MapFailureResponse(response);
 
             var result = await response.Content.ReadFromJsonAsync<LoginResponseModel>();
-            if (result is null) return false;
+            if (result is null) return LoginResult.Error();
 
             await ApplySession(result);
             LogginStateChanged?.Invoke(true);
-            return true;
+            return LoginResult.Success();
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error during develop login request.");
-            return false;
+            return LoginResult.Error();
         }
     }
 

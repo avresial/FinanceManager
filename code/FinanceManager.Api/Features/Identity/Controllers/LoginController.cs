@@ -33,6 +33,7 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
     [HttpPost(Name = "Login")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(LoginResponseModel))]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Login(LoginRequestModel requestModel, CancellationToken cancellationToken = default)
     {
         if (string.Equals(requestModel.UserName, GuestLoginService.GuestLogin, StringComparison.OrdinalIgnoreCase))
@@ -130,7 +131,8 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
 
     private async Task<IActionResult> LoginAsGuest(CancellationToken cancellationToken)
     {
-        var token = await guestLoginService.LoginAsGuest(cancellationToken);
-        return token is null ? StatusCode(StatusCodes.Status500InternalServerError) : Ok(token);
+        var result = await guestLoginService.LoginAsGuest(cancellationToken);
+        if (result.Refusal is not null) return GuestRefusalResponse.Create(Response, result.Refusal);
+        return result.Token is null ? StatusCode(StatusCodes.Status500InternalServerError) : Ok(result.Token);
     }
 }

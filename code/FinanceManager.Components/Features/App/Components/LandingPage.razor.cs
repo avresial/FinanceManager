@@ -11,6 +11,8 @@ namespace FinanceManager.Components.Features.App.Components;
 public partial class LandingPage : ComponentBase
 {
     private MudTheme _theme = new();
+    private string? _demoError;
+    private bool _isOpeningDemo;
 
     [Inject] public required ILocalStorageService LocalStorageService { get; set; }
     [Inject] public required NewVisitorsHttpClient NewVisitorsHttpClient { get; set; }
@@ -38,7 +40,21 @@ public partial class LandingPage : ComponentBase
 
     async Task LogGuest()
     {
-        await LoginService.Login("Guest", "GuestPassword");
-        Navigation.NavigateTo("");
+        if (_isOpeningDemo) return;
+
+        _isOpeningDemo = true;
+        _demoError = null;
+        try
+        {
+            var result = await LoginService.Login("Guest", "GuestPassword");
+            if (result.IsSuccess)
+                Navigation.NavigateTo("");
+            else
+                _demoError = LoginFailureMessages.Demo(result);
+        }
+        finally
+        {
+            _isOpeningDemo = false;
+        }
     }
 }

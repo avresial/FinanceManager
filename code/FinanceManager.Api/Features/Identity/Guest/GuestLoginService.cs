@@ -1,47 +1,85 @@
 using FinanceManager.Api.Features.Identity.Services;
-using FinanceManager.Application.Commands.Login;
 using FinanceManager.Application.Identity.Seeders;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 
 namespace FinanceManager.Api.Features.Identity.Guest;
 
-public class GuestLoginService(IGuestSessionStore guestSessionStore, IServiceScopeFactory scopeFactory,
-    JwtTokenGenerator jwtTokenGenerator, ILogger<GuestLoginService> logger) : IGuestLoginService
+public class GuestLoginService(IGuestSessionStore guestSessionStore, GuestPreparationGate preparationGate,
+    GuestSessionReleaser releaser, GuestRefusalRecorder refusals, IServiceScopeFactory scopeFactory,
+    JwtTokenGenerator jwtTokenGenerator, TimeProvider timeProvider, ILogger<GuestLoginService> logger) : IGuestLoginService
 {
     public const string GuestLogin = "guest";
 
-    public async Task<LoginResponseModel?> LoginAsGuest(CancellationToken cancellationToken = default)
-    {
-        var guestUserId = guestSessionStore.CreateSession();
+    // Far above a normal seed, so only a stuck one gives its places back this way.
+    private static readonly TimeSpan _preparationTimeout = TimeSpan.FromMinutes(2);
 
+    public async Task<GuestLoginResult> LoginAsGuest(CancellationToken cancellationToken = default)
+    {
+        var reservation = guestSessionStore.TryReserve();
+        if (reservation.Refusal == GuestRefusalReason.Full)
+        {
+            // The sweep runs only every few minutes; expired sessions must not keep visitors out until then.
+            releaser.ReleaseExpired();
+            reservation = guestSessionStore.TryReserve();
+        }
+
+        if (reservation.GuestUserId is not int guestUserId)
+            return Refuse(reservation);
+
+        var prepared = false;
         try
         {
-            await SeedGuestSandbox(guestUserId, cancellationToken);
+            if (!await preparationGate.TryEnter(cancellationToken))
+                return Refuse(new(null, GuestRefusalReason.Busy, GuestSessionStore.BusyRetryAfter));
+
+            try
+            {
+                using var timeout = new CancellationTokenSource(_preparationTimeout, timeProvider);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+                await SeedGuestSandbox(guestUserId, linked.Token);
+            }
+            finally
+            {
+                preparationGate.Exit();
+            }
+
+            var token = jwtTokenGenerator.GenerateToken(GuestLogin, guestUserId, UserRole.User, isGuest: true);
+            guestSessionStore.Activate(guestUserId);
+            prepared = true;
+            return new(token);
         }
         catch (OperationCanceledException ex)
         {
             logger.LogDebug(ex, "Guest sandbox seeding cancelled for {GuestUserId}; aborting guest login.", guestUserId);
-            guestSessionStore.Remove(guestUserId);
-            throw;
+            if (cancellationToken.IsCancellationRequested) throw;
+            return new(null);
         }
         catch (Exception ex)
         {
-            // A half-seeded sandbox would still authenticate (the session is in the store, the token would be valid),
-            // and the guest would land in a broken-looking app. Roll the session back and surface a hard failure.
+            // A half-seeded sandbox would land the guest in a broken-looking app, so surface a hard failure.
             logger.LogError(ex, "Failed to seed guest sandbox for {GuestUserId}; aborting guest login.", guestUserId);
-            guestSessionStore.Remove(guestUserId);
-            return null;
+            return new(null);
         }
+        finally
+        {
+            // Runs after the seeding scope is disposed, so nothing writes to the database that is dropped here.
+            if (!prepared)
+                releaser.Release(guestUserId);
+        }
+    }
 
-        return jwtTokenGenerator.GenerateToken(GuestLogin, guestUserId, UserRole.User, isGuest: true);
+    private GuestLoginResult Refuse(GuestReservation reservation)
+    {
+        refusals.Record(reservation.Refusal!.Value);
+        return new(null, reservation);
     }
 
     // Seeding runs before the request principal carries an isGuest claim, so we open a fresh scope and pin the
     // ambient guest accessor to route AppDbContext to the per-session in-memory database.
     private async Task SeedGuestSandbox(int guestUserId, CancellationToken cancellationToken)
     {
-        using var scope = scopeFactory.CreateScope();
+        await using var scope = scopeFactory.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<IGuestSessionAccessor>().SetGuestUserId(guestUserId);
         var seeder = scope.ServiceProvider.GetRequiredService<GuestAccountSeeder>();
         await seeder.SeedForGuest(guestUserId, cancellationToken);

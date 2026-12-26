@@ -168,7 +168,10 @@ public static class ApiSecurityExtensions
                 }
 
                 var store = context.HttpContext.RequestServices.GetRequiredService<IGuestSessionStore>();
-                if (!store.IsActive(guestUserId))
+                // Held until the response ends, so cleanup cannot drop the database under a running request.
+                if (store.TryUse(guestUserId) is IDisposable use)
+                    context.HttpContext.Response.RegisterForDispose(use);
+                else
                     context.Fail("Guest session has expired.");
 
                 return Task.CompletedTask;

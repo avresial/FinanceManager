@@ -3,6 +3,7 @@ using Bunit;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.App.Components;
 using FinanceManager.Domain.Identity.Services;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -59,5 +60,32 @@ public class LandingPageTests
             Assert.EndsWith("-mobile.jpg", mobileSource.GetAttribute("srcset"));
             Assert.EndsWith("-desktop.jpg", desktopImage.GetAttribute("src"));
         });
+    }
+
+    [Fact]
+    public async Task Demo_WhenRefused_ShowsWhenToTryAgainAndStaysOnThePage()
+    {
+        await using var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddMudServices();
+        context.Services.AddLogging();
+        var storage = new Mock<ILocalStorageService>();
+        storage.Setup(service => service.ContainKeyAsync("isThisFirstVisit", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        context.Services.AddSingleton(storage.Object);
+        var login = new Mock<ILoginService>();
+        login.Setup(service => service.Login("Guest", It.IsAny<string>()))
+            .ReturnsAsync(LoginResult.DemoUnavailable(TimeSpan.FromMinutes(7)));
+        context.Services.AddSingleton(login.Object);
+        context.Services.AddSingleton(new NewVisitorsHttpClient(new HttpClient(), NullLogger<NewVisitorsHttpClient>.Instance));
+        var cut = context.Render<LandingPage>();
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        var before = navigation.Uri;
+
+        await cut.Find("[data-testid=landing-demo]").ClickAsync();
+
+        Assert.Equal("The demo is busy right now. Please try again in about 7 minutes.",
+            cut.Find("[data-testid=landing-demo-error]").TextContent.Trim());
+        Assert.Equal(before, navigation.Uri);
     }
 }

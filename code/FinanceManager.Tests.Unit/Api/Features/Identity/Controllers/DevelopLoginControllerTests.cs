@@ -67,7 +67,7 @@ public class DevelopLoginControllerTests
     {
         var controller = CreateController(environmentName, out _);
         var guestToken = new LoginResponseModel { UserName = "guest", UserRole = UserRole.User, UserId = 7, AccessToken = "token" };
-        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>())).ReturnsAsync(guestToken);
+        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>())).ReturnsAsync(new GuestLoginResult(guestToken));
 
         var result = await controller.Login("Guest", TestContext.Current.CancellationToken);
 
@@ -79,12 +79,26 @@ public class DevelopLoginControllerTests
     public async Task Login_Guest_SeedingFails_ReturnsServerError()
     {
         var controller = CreateController("Development", out _);
-        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>())).ReturnsAsync((LoginResponseModel?)null);
+        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>())).ReturnsAsync(new GuestLoginResult(null));
 
         var result = await controller.Login("guest", TestContext.Current.CancellationToken);
 
         var status = Assert.IsType<StatusCodeResult>(result);
         Assert.Equal(StatusCodes.Status500InternalServerError, status.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_Guest_Refused_Returns503WithRetryAfterInWholeSeconds()
+    {
+        var controller = CreateController("Development", out var httpContext);
+        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GuestLoginResult(null, new(null, GuestRefusalReason.Full, TimeSpan.FromSeconds(90.2))));
+
+        var result = await controller.Login("guest", TestContext.Current.CancellationToken);
+
+        var status = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, status.StatusCode);
+        Assert.Equal("91", httpContext.Response.Headers.RetryAfter.ToString());
     }
 
     [Fact]

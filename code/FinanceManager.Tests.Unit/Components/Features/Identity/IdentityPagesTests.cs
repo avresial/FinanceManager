@@ -232,6 +232,25 @@ public sealed class IdentityPagesTests : BunitContext
     }
 
     [Theory]
+    [InlineData(720, "in about 12 minutes")]
+    [InlineData(60, "in about 1 minute")]
+    [InlineData(10, "in a few seconds")]
+    public async Task Demo_WhenRefused_SaysWhenToTryAgainAndStaysOnThePage(int seconds, string when)
+    {
+        _login.Setup(service => service.Login("Guest", It.IsAny<string>()))
+            .ReturnsAsync(LoginResult.DemoUnavailable(TimeSpan.FromSeconds(seconds)));
+        SetUpForm([]);
+        var page = Render<LoginComponent>();
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("login");
+
+        await page.Find("[data-testid=login-demo]").ClickAsync();
+
+        Assert.Equal($"The demo is busy right now. Please try again {when}.", page.Find("[data-testid=login-demo-error]").TextContent.Trim());
+        Assert.Equal(navigation.BaseUri + "login", navigation.Uri);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Registration_SignsInOrConfirmsTheNewAccount(bool signedIn)

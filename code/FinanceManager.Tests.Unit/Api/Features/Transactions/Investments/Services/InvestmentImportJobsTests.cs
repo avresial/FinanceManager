@@ -1,3 +1,4 @@
+using FinanceManager.Api.Features.Identity.Guest;
 using FinanceManager.Api.Features.Transactions.Investments.Services;
 using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Application.Assets.Discovery;
@@ -22,7 +23,7 @@ public class InvestmentImportJobsTests
     public void QueuedJobsReserveOnlyTheirOwnOwnerSlot()
     {
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        using var jobs = new InvestmentImportJobs(Mock.Of<IServiceScopeFactory>(), cache, NullLogger<InvestmentImportJobs>.Instance);
+        using var jobs = new InvestmentImportJobs(Mock.Of<IServiceScopeFactory>(), cache, NullLogger<InvestmentImportJobs>.Instance, Mock.Of<IGuestSessionStore>());
         InvestmentTradeImportRow[] rows = [new(2, new(2026, 3, 16), "CSPX", InvestmentTransactionTypeDto.Buy, 1m, 500m, "USD")];
 
         Assert.Equal(InvestmentImportJobs.StartOutcome.Queued, jobs.Start(71, null, rows, out var first));
@@ -54,7 +55,7 @@ public class InvestmentImportJobsTests
                 listings.Object, trades.Object, writer.Object, new ImportEntryLimitValidator(plan.Object), NullLogger<InvestmentTradeImportService>.Instance))
             .BuildServiceProvider();
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        using var jobs = new InvestmentImportJobs(services.GetRequiredService<IServiceScopeFactory>(), cache, NullLogger<InvestmentImportJobs>.Instance);
+        using var jobs = new InvestmentImportJobs(services.GetRequiredService<IServiceScopeFactory>(), cache, NullLogger<InvestmentImportJobs>.Instance, Mock.Of<IGuestSessionStore>());
 
         jobs.Start(71, null, [new(2, new(2026, 3, 16), "listing:15", InvestmentTransactionTypeDto.Buy, 1m, 500m, "USD")], out var id);
         await jobs.StartAsync(ct);

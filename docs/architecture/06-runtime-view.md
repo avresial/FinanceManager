@@ -365,28 +365,45 @@ sequenceDiagram
     participant L as LoginController
     participant G as GuestLoginService
     participant St as GuestSessionStore (process memory)
+    participant Gate as GuestPreparationGate
     participant Seed as GuestAccountSeeder
     participant Db as Per-guest InMemory AppDbContext
+    participant R as GuestSessionReleaser
     participant Cl as GuestSessionCleanupService
     B->>L: POST login (guest)
     L->>G: LoginAsGuest()
-    G->>St: CreateSession() → negative guest user id
-    G->>Seed: SeedForGuest(id) in a fresh scope pinned to the guest
-    Seed->>Db: Cash stream, bonds, trades, quotes
-    alt Seeding fails
-        G->>St: Remove(id)
-        G-->>L: failure (no half-seeded sandbox)
-    else Seeded
-        G-->>L: JWT with guest claim (no refresh token)
-        L-->>B: Access token
+    G->>St: TryReserve() → place and negative guest user id
+    opt All places taken
+        G->>R: ReleaseExpired()
+        G->>St: TryReserve() again
+    end
+    alt No place, or no preparation place within the wait
+        G-->>L: refusal with retry delay
+        L-->>B: 503 with Retry-After
+    else Place taken
+        G->>Gate: TryEnter()
+        G->>Seed: SeedForGuest(id) in a fresh scope pinned to the guest
+        Seed->>Db: Cash stream, bonds, trades, quotes
+        alt Seeding fails, is cancelled or times out
+            G->>R: Release(id) → drop database, give the place back
+        else Seeded
+            G->>St: Activate(id)
+            L-->>B: Access token with guest claim (no refresh token)
+        end
     end
     loop every 5 minutes
-        Cl->>St: GetExpired(1 hour TTL)
-        Cl->>Db: Drop expired sandboxes
+        Cl->>R: ReleaseExpired()
+        R->>Db: Drop expired sandboxes, then give their places back
     end
 ```
 
-Evidence: [GuestLoginService](../../code/FinanceManager.Api/Features/Identity/Guest/GuestLoginService.cs), [GuestSessionCleanupService](../../code/FinanceManager.Api/Features/Identity/Guest/GuestSessionCleanupService.cs). Guest data never reaches the relational database, the shared label-setter queue or user deletion; sandboxes are lost on process restart.
+Each server instance holds a limited number of demo sessions, counted from reservation, so sessions still being prepared count. The limits are [GuestSessionOptions](../../code/FinanceManager.Api/Features/Identity/Guest/GuestSessionOptions.cs), section `GuestSessions`, validated at startup. Instances do not share the count: two instances allow twice as many sessions. A live session is never dropped to make room, and ordinary sign-in does not go through these limits.
+
+A session lives for one hour. After that its token is rejected, even before the sweep. Token validation and the guest import workers hold the session while they run, and the releaser skips a held session, so a database is not dropped under running work and recreated as an orphan.
+
+The meter `FinanceManager` reports `financemanager.guest.sessions`, `financemanager.guest.sessions_preparing` and `financemanager.guest.refused` (tag `reason`: `full` or `busy`). Process memory comes from the runtime instrumentation (`dotnet.process.memory.working_set`). One warning is logged when refusals start; refusals less than five minutes apart count as the same episode.
+
+Evidence: [GuestLoginService](../../code/FinanceManager.Api/Features/Identity/Guest/GuestLoginService.cs), [GuestSessionStore](../../code/FinanceManager.Api/Features/Identity/Guest/GuestSessionStore.cs), [GuestSessionReleaser](../../code/FinanceManager.Api/Features/Identity/Guest/GuestSessionReleaser.cs). Guest data never reaches the relational database, the shared label-setter queue or user deletion; sandboxes are lost on process restart.
 
 ## 6.9 FX rate resolution
 

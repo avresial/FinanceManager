@@ -342,6 +342,22 @@ public class LoginServiceTests
         Assert.Equal(refreshes, handler.Refreshes);
     }
 
+    [Theory]
+    [InlineData(true, LoginResultStatus.DemoUnavailable)]
+    [InlineData(false, LoginResultStatus.Error)]
+    public async Task Login_ServiceUnavailable_IsARefusedDemoOnlyWithRetryAfter(bool withRetryAfter, LoginResultStatus expected)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        if (withRetryAfter)
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(90));
+        var loginService = CreateLoginService(new RecordingHandler(response));
+
+        var result = await loginService.Login("Guest", "GuestPassword");
+
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(withRetryAfter ? TimeSpan.FromSeconds(90) : null, result.RetryAfter);
+    }
+
     private sealed class AccessTokenHandler(int lifetimeMinutes) : HttpMessageHandler
     {
         public int Refreshes { get; private set; }

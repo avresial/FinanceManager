@@ -39,10 +39,14 @@
                                 <MudButton Href="register" Variant="Variant.Filled" Color="Color.Primary">
                                     <MudText Typo="Typo.h5" Class="">Register</MudText>
                                 </MudButton>
-                                <MudButton Variant="Variant.Outlined" Color="Color.Primary" @onclick=LogGuest>
+                                <MudButton Variant="Variant.Outlined" Color="Color.Primary" @onclick=LogGuest Disabled="_isOpeningDemo" data-testid="landing-demo">
                                     <MudText Typo="Typo.h5" Class="">Check out demo!</MudText>
                                 </MudButton>
                             </MudStack>
+                            @if (_demoError is not null)
+                            {
+                                <MudAlert Severity="Severity.Warning" Class="mt-4" data-testid="landing-demo-error">@_demoError</MudAlert>
+                            }
                         </div>
                     </MudPaper>
                 </div>

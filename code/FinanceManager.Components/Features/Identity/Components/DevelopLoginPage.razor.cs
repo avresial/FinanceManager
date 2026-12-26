@@ -1,3 +1,4 @@
+using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 
@@ -21,9 +22,12 @@ public partial class DevelopLoginPage
 
     protected override async Task OnInitializedAsync()
     {
-        if (!await LoginService.DevelopLogin(Login))
+        var result = await LoginService.DevelopLogin(Login);
+        if (!result.IsSuccess)
         {
-            _error = $"Develop login failed for '{Login}'. It only accepts 'guest' or 'testuser' and is disabled in Production/Release.";
+            _error = result.Status == LoginResultStatus.DemoUnavailable
+                ? LoginFailureMessages.Demo(result)
+                : $"Develop login failed for '{Login}'. It only accepts 'guest' or 'testuser' and is disabled in Production/Release.";
             return;
         }
 
