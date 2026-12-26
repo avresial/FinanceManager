@@ -1,0 +1,29 @@
+<div class="setting-picker">
+    <div class="setting-picker-away" @onclick="() => OnClose.InvokeAsync(true)"></div>
+    <input @ref="_input" role="combobox" aria-label="@Label" aria-autocomplete="list" aria-expanded="@(HasOptions ? "true" : "false")"
+           aria-controls="@(HasOptions ? _listId : null)" aria-activedescendant="@(_active >= 0 ? OptionId(_active) : null)"
+           placeholder="@Placeholder" autocomplete="off"
+           @oninput="args => FindAsync(args.Value?.ToString() ?? string.Empty)" @onkeydown="HandleKeyAsync" />
+    @if (_options is { Count: > 0 } options)
+    {
+        <div class="setting-picker-list" id="@_listId" role="listbox" aria-label="@Label" @onmousedown:preventDefault>
+            @for (var i = 0; i < options.Count; i++)
+            {
+                var option = options[i];
+                <div class="@(i == _active ? "option active" : "option")" id="@OptionId(i)" role="option"
+                     aria-selected="@(option.IsCurrent ? "true" : "false")" @onclick="option.Choose">
+                    <span>@option.Text</span>
+                    <small>@option.Detail</small>
+                    @if (option.IsCurrent)
+                    {
+                        <MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" aria-hidden="true" />
+                    }
+                </div>
+            }
+        </div>
+    }
+    else if (_options is not null)
+    {
+        <p class="setting-picker-list" role="status">Nothing found</p>
+    }
+</div>
