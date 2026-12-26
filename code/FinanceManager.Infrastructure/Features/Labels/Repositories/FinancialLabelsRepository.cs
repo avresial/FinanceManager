@@ -8,7 +8,7 @@ namespace FinanceManager.Infrastructure.Features.Labels.Repositories;
 
 internal class FinancialLabelsRepository(AppDbContext context) : IFinancialLabelsRepository
 {
-    // Only labels changes wait here: reading labels and putting them on transactions goes on. The in-memory database has no transactions.
+    // Reading labels goes on, and so does putting them on cash and investment transactions. The in-memory database has no transactions.
     public Task LockForChange(CancellationToken cancellationToken = default)
     {
         if (context.Database.IsNpgsql())

@@ -1,6 +1,10 @@
 using FinanceManager.Application.Labels.Changes;
+using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
+using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Infrastructure.Features.Labels.Repositories;
 using FinanceManager.Infrastructure.Features.TransactionRules.Repositories;
 using FinanceManager.Infrastructure.Persistence;
@@ -62,6 +66,27 @@ public sealed class ConcurrentLabelChangeTests
             service => service.Classify(label, _kind, "Essential", "Want", Ct));
         Assert.Equal(LabelChangeOutcome.Saved, changed.Outcome);
         Assert.Equal(LabelChangeOutcome.ChangedMeanwhile, changeBack.Outcome);
+    }
+
+    [Fact]
+    public async Task Removal_WhileACashEntryGetsTheLabel_Succeeds()
+    {
+        await using var database = await Database.Create("PostgreSql", Ct);
+        var labelId = await database.AddLabel("Hobbies", Ct);
+        await using var labelling = database.NewContext();
+        var entry = new CashEntry(0, DateTime.UtcNow, -10) { UserId = database.UserIds[0], CurrencyId = DefaultCurrency.PLN.Id, Labels = [] };
+        labelling.Add(entry);
+        await labelling.SaveChangesAsync(Ct);
+
+        await using var transaction = await labelling.Database.BeginTransactionAsync(Ct);
+        entry.Labels.Add(await labelling.FinancialLabels.SingleAsync(x => x.Id == labelId, Ct));
+        await labelling.SaveChangesAsync(Ct);
+        await using var removing = database.NewContext();
+        var removal = Task.Run(() => Service(removing).Delete(labelId, Ct), Ct);
+        Assert.NotSame(removal, await Task.WhenAny(removal, Task.Delay(TimeSpan.FromSeconds(2), Ct)));
+        await transaction.CommitAsync(Ct);
+
+        Assert.Equal(LabelChangeOutcome.Saved, (await removal).Outcome);
     }
 
     // The second change starts when the first holds the lock and has not written yet.

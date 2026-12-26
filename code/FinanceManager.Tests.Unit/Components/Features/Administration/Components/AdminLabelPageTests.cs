@@ -812,6 +812,42 @@ public sealed class AdminLabelPageTests
     }
 
     [Fact]
+    public async Task Spending_UndoAfterARefusedOne_OffersTheStoredType()
+    {
+        _server.Add("Rent", "Essential");
+        await using var context = Context();
+        var page = Loaded(context);
+        await SpendAsync(page, "Rent", "Want");
+        _server.Change("Rent", "Rent", "Investment");
+        _server.Hold(HttpStatusCode.PreconditionFailed);
+        var undo = page.InvokeAsync(_messages.PressAsync);
+        await SpendAsync(page, "Rent", "Want");
+        _server.Release();
+        await undo;
+
+        await page.InvokeAsync(_messages.PressAsync);
+
+        Assert.Equal("Investment", _server.Sent("add-classification")[^1]);
+    }
+
+    [Fact]
+    public async Task Rename_RefusedUndo_ClosesAnUntouchedFieldWithTheOldName()
+    {
+        _server.Add("Books");
+        await using var context = Context();
+        var page = Loaded(context);
+        await RenameAsync(page, "Books", "Novels");
+        await ClickAsync(page, "Rename Novels");
+        _server.Change("Books", "Stories");
+        _server.Statuses["update-name"] = HttpStatusCode.PreconditionFailed;
+
+        await page.InvokeAsync(_messages.PressAsync);
+
+        Assert.Empty(page.FindAll("[aria-label^='New name']"));
+        Assert.Equal(["Stories"], Names(page));
+    }
+
+    [Fact]
     public async Task Add_AfterAFailedLoad_ShowsTheList()
     {
         _server.Statuses["get-count"] = HttpStatusCode.InternalServerError;

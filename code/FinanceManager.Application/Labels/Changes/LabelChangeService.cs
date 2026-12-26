@@ -11,8 +11,9 @@ public sealed class LabelChangeService(
     ITransactionRuleRepository ruleRepository,
     IAtomicOperation atomicOperation) : ILabelChangeService
 {
+    // Repeatable read, so a rule edited meanwhile makes the rename fail rather than lose the edit.
     public Task<LabelChangeResult> Rename(int labelId, string newName, string? expectedName = null, CancellationToken cancellationToken = default) =>
-        Change(async (labels, token) =>
+        atomicOperation.ExecuteRepeatableReadAsync(Locked(async (labels, token) =>
         {
             var renamed = labels.SingleOrDefault(label => label.Id == labelId);
             if (expectedName is not null && renamed?.Name != expectedName)
@@ -34,19 +35,20 @@ public sealed class LabelChangeService(
                 await RenameInRules(oldName, newName.Trim(), token);
 
             return new(LabelChangeOutcome.Saved);
-        }, cancellationToken);
+        }), cancellationToken);
 
+    // Read committed, so a transaction that gets the label while this waits does not fail the removal.
     public Task<LabelChangeResult> Delete(int labelId, CancellationToken cancellationToken = default) =>
-        Change(async (labels, token) =>
+        atomicOperation.ExecuteAsync(Locked(async (labels, token) =>
         {
             if (IsOnlySalaryLabel(labels, labelId))
                 return new(LabelChangeOutcome.LastSalaryLabel);
 
             return Stored(await labelsRepository.Delete(labelId, token));
-        }, cancellationToken);
+        }), cancellationToken);
 
     public Task<LabelChangeResult> Classify(int labelId, string kind, string value, string? expectedValue = null, CancellationToken cancellationToken = default) =>
-        Change(async (labels, token) =>
+        atomicOperation.ExecuteAsync(Locked(async (labels, token) =>
         {
             if (expectedValue is not null)
             {
@@ -56,16 +58,16 @@ public sealed class LabelChangeService(
             }
 
             return Stored(await labelsRepository.AddClassification(labelId, kind, value, token));
-        }, cancellationToken);
+        }), cancellationToken);
 
-    private Task<LabelChangeResult> Change(
-        Func<List<FinancialLabel>, CancellationToken, Task<LabelChangeResult>> change, CancellationToken cancellationToken) =>
-        atomicOperation.ExecuteRepeatableReadAsync(async token =>
+    private Func<CancellationToken, Task<LabelChangeResult>> Locked(
+        Func<List<FinancialLabel>, CancellationToken, Task<LabelChangeResult>> change) =>
+        async token =>
         {
             // Before the first read, so the checks see what an overlapping change has stored.
             await labelsRepository.LockForChange(token);
             return await change(await labelsRepository.GetLabels(token).ToListAsync(token), token);
-        }, cancellationToken);
+        };
 
     private static LabelChangeResult Stored(bool isStored) => new(isStored ? LabelChangeOutcome.Saved : LabelChangeOutcome.NotSaved);
 

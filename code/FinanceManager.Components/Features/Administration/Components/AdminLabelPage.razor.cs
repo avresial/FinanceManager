@@ -223,7 +223,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         Messages.Settle(NameKey(label));
         label.IsSavingName = true;
         var result = await SendAsync(() => LabelClient.UpdateName(label.Id, name, expected));
-        var read = result.IsChangedMeanwhile ? await ReadStoredAsync(label.Id) : default;
+        var read = result.IsChangedMeanwhile && !IsLeft ? await ReadStoredAsync(label.Id) : default;
         label.IsSavingName = false;
         if (IsLeft)
         {
@@ -234,6 +234,8 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         if (result.IsChangedMeanwhile)
         {
             if (read.Stored is not null) label.Name = read.Stored.Name;
+            // An open field that was not typed in must not put the old name back.
+            if (label.Draft == oldName) EndEdit(label);
             TellChangedMeanwhile(label, oldName, read, $"It is now {label.Name}.", NameKey(label));
             return result;
         }
@@ -275,7 +277,10 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
             // A type picked after the Undo is an ordinary change.
             expected = null;
             if (result.IsSaved) label.SavedSpending = type;
-            read = result.IsChangedMeanwhile ? await ReadStoredAsync(label.Id) : default;
+            read = result.IsChangedMeanwhile && !IsLeft ? await ReadStoredAsync(label.Id) : default;
+            // What is stored now is what a later failure goes back to, and what a later Undo offers.
+            if (read.Stored is not null) before = label.SavedSpending = LabelEntry.SpendingOf(read.Stored);
+            if (read is (true, null)) break;
         }
         while (label.Spending != type && !_isSignedOut);
         _pendingSaves--;
@@ -293,7 +298,6 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
 
             if (result.IsChangedMeanwhile)
             {
-                if (read.Stored is not null) label.SavedSpending = LabelEntry.SpendingOf(read.Stored);
                 label.Spending = label.SavedSpending;
                 if (_labels.Contains(label))
                     TellChangedMeanwhile(label, label.Name, read, $"Spending is now {label.Spending ?? "not set"}.", SpendingKey(label));
@@ -459,8 +463,8 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         _pendingSaves++;
         try
         {
-            var count = await LabelClient.GetCount();
-            return (true, (await LabelClient.Get(0, count)).Find(label => label.Id == id));
+            // Everything in one request: the list has no order, so a count taken before could cut the label off.
+            return (true, (await LabelClient.Get(0, int.MaxValue)).Find(label => label.Id == id));
         }
         catch (Exception)
         {
@@ -480,6 +484,8 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         if (read is (true, null))
         {
             Drop(label);
+            Messages.Settle(NameKey(label));
+            Messages.Settle(SpendingKey(label));
             Messages.ShowError($"{name} was removed by someone else meanwhile.", about: about);
             return;
         }
