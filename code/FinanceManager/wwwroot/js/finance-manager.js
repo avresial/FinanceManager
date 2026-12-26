@@ -122,7 +122,7 @@ if (window.visualViewport) {
         const dialog = field?.closest('.fm-transaction-dialog');
         if (dialog && field.matches('input, textarea')) {
             const bounds = dialog.getBoundingClientRect();
-            const footer = Array.from(dialog.querySelectorAll('.form-actions'))
+            const footer = Array.from(dialog.querySelectorAll('.fm-dialog-save, .form-actions'))
                 .find(actions => actions.getClientRects().length > 0);
             const bottom = Math.min(bounds.bottom, footer?.getBoundingClientRect().top ?? bounds.bottom);
             const fieldBounds = field.getBoundingClientRect();

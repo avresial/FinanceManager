@@ -116,8 +116,15 @@
     min-block-size: 1.25rem;
 }
 
-.fm-dialog-form > .mud-alert {
+.fm-dialog-save > .mud-alert {
     margin: 0 var(--fm-dialog-padding, 0px) 8px;
+}
+
+.fm-transaction-dialog .fm-dialog-save {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--mud-palette-surface);
 }
 
 .fm-transaction-dialog .form-actions {
@@ -131,8 +138,14 @@
 }
 
 @media (max-width: 599.98px) {
+    .fm-transaction-overlay.mud-overlay {
+        align-items: flex-end;
+    }
+
     .fm-transaction-dialog.fm-entry-dialog {
         --fm-dialog-padding: 16px;
+        border-end-start-radius: 0;
+        border-end-end-radius: 0;
         width: 100%;
         height: calc(var(--fm-visual-height, 100dvh) - max(var(--fm-safe-top), 12px));
         max-height: none;
@@ -152,7 +165,7 @@
         min-height: 100%;
     }
 
-    .fm-transaction-dialog .form-actions {
+    .fm-transaction-dialog :is(.fm-dialog-save, .form-actions) {
         margin-top: auto;
     }
 
@@ -212,16 +225,16 @@
 
 
 @media (max-width: 599.98px) {
-    .mud-dialog.fm-export-dialog {
+    .mud-dialog-container .mud-dialog.fm-export-dialog {
         width: calc(100% - 24px);
         margin: 12px;
     }
 
-    .fm-export-dialog .mud-dialog-content {
+    .mud-dialog.fm-export-dialog .mud-dialog-content {
         padding-inline: 16px;
     }
 
-    .fm-export-dialog .fm-dialog-pair input {
+    .mud-dialog.fm-export-dialog .fm-dialog-pair input.mud-input-root {
         font-size: .875rem;
     }
 }

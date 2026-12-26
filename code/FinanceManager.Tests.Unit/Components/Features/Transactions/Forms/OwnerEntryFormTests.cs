@@ -20,6 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MudBlazor;
+using MudBlazor.Extensions;
 using MudBlazor.Services;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -211,6 +212,26 @@ public class OwnerEntryFormTests
         var body = JsonSerializer.Deserialize<UpdateCashEntryRequest>(request.Body, _web)!;
         Assert.Equal(12.50m, body.ValueChange);
         Assert.Equal([5], body.LabelIds);
+    }
+
+    [Fact]
+    public async Task EditCash_StripsAPastedMinusEvenWhenTheMagnitudeStaysTheSame()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms([], saved: CashItem());
+        await using var context = CreateContext(handler);
+        var entry = new CashEntry(42, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), 12m)
+        {
+            CurrencyId = DefaultCurrency.PLN.Id,
+            Description = "Sample payout"
+        };
+        var cut = context.Render<UpdateCurrencyEntry>(p => p.Add(x => x.CashEntry, entry));
+
+        await cut.InvokeAsync(() => cut.Find("input[data-testid=entry-amount]").InputAsync("-12"));
+        Assert.Equal("12", cut.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Amount").Instance.GetState(x => x.Text));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Save").ClickAsync());
+
+        var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
+        Assert.Equal(-12m, JsonSerializer.Deserialize<UpdateCashEntryRequest>(request.Body, _web)!.ValueChange);
     }
 
     [Fact]

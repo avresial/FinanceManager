@@ -93,7 +93,11 @@ public partial class AddBondEntry : ComponentBase
 
             await _form.Validate();
 
-            if (!_form.IsValid) return;
+            if (!_form.IsValid)
+            {
+                _errors = ["Check the highlighted fields before saving."];
+                return;
+            }
             if (!ValueChange.HasValue)
             {
                 _errors = ["Value change is required."];

@@ -9,8 +9,8 @@
             <MudToggleItem Value="false" Text="@IncomingLabel" />
         </MudToggleGroup>
     </div>
-    <MudTextField T="string" InputMode="@(InputMode.@decimal)" Immediate="true"
-                  Value="@Draft.Text" ValueChanged="Draft.SetText" Label="@Label" Placeholder="@Placeholder"
+    <MudTextField @ref="_field" T="string" InputMode="@(InputMode.@decimal)" Immediate="true"
+                  Value="@Draft.Text" ValueChanged="OnAmountChangedAsync" Label="@Label" Placeholder="@Placeholder"
                   Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled"
                   Validation="@((Func<string?, string?>)SignedEntryAmount.Validate)" data-testid="entry-amount" />
     @Trailing
@@ -25,6 +25,16 @@
     [Parameter] public string IncomingLabel { get; set; } = "Received";
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public RenderFragment? Trailing { get; set; }
+
+    private MudTextField<string>? _field;
+
+    private async Task OnAmountChangedAsync(string? input)
+    {
+        Draft.SetText(input);
+        // MudBlazor keeps its own input text when the resulting magnitude equals the previous parameter.
+        if (_field is not null && input != Draft.Text)
+            await _field.SetTextAsync(Draft.Text);
+    }
 
     private void SetDirection(bool outgoing) => Draft.Outgoing = outgoing;
 }

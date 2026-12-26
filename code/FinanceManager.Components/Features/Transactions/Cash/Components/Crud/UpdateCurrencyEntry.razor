@@ -22,15 +22,17 @@
                 <MudTextField @bind-Value="_contractorDetails" T="string" Label="Contractor details" Placeholder="Optional"
                               Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="140" Counter="140" />
             </div>
-            @foreach (var error in _errors)
-            {
-                <MudAlert Severity="Severity.Error" Dense="true" role="alert">@error</MudAlert>
-            }
-            <FormActions>
-                <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="@_isUpdating">Cancel</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Update"
-                           Disabled="@(_isResolvingCurrency || _isUpdating)" aria-busy="@(_isUpdating ? "true" : "false")">Save</MudButton>
-            </FormActions>
+            <div class="fm-dialog-save">
+                @foreach (var error in _errors)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" role="alert">@error</MudAlert>
+                }
+                <FormActions>
+                    <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="@_isUpdating">Cancel</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Update"
+                               Disabled="@(_isResolvingCurrency || _isUpdating)" aria-busy="@(_isUpdating ? "true" : "false")">Save</MudButton>
+                </FormActions>
+            </div>
         </MudForm>
     </TransactionDialogFrame>
 }

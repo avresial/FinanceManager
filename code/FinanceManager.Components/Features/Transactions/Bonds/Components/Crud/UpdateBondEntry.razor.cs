@@ -35,7 +35,6 @@ public partial class UpdateBondEntry
     private IReadOnlyCollection<string> _selectedLabels = [];
     private List<FinancialLabel> _possibleLabels = [];
 
-    [Parameter] public EventCallback<bool> IsSavingChanged { get; set; }
     [Parameter] public EventCallback ActionCompleted { get; set; }
     [Parameter] public required BondEntry BondEntry { get; set; }
 
@@ -87,11 +86,14 @@ public partial class UpdateBondEntry
         _isUpdating = true;
         try
         {
-            await IsSavingChanged.InvokeAsync(true);
             _errors = [];
             await _form.Validate();
 
-            if (!_form.IsValid) return;
+            if (!_form.IsValid)
+            {
+                _errors = ["Check the highlighted fields before saving."];
+                return;
+            }
             if (_amount.Value is not decimal change) return;
             if (!_postingDate.HasValue) return;
             if (!_time.HasValue) return;
@@ -129,7 +131,6 @@ public partial class UpdateBondEntry
         finally
         {
             _isUpdating = false;
-            await IsSavingChanged.InvokeAsync(false);
         }
     }
 

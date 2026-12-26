@@ -528,6 +528,7 @@ public class AddTransactionDialogTests
 
         cut.WaitForAssertion(() => Assert.Equal("Sale of 10 VUSA", cut.Instance.Description));
         Assert.Null(cut.Instance.BalanceChange);
+        Assert.Equal("true", cut.FindAll("button").Single(button => button.TextContent.Trim() == "Received").GetAttribute("aria-checked"));
         Assert.Equal(new DateTime(2026, 11, 20), cut.FindComponent<MudDatePicker>().Instance.Date);
         Assert.Equal("PLN", cut.FindComponent<MudSelect<Currency>>().Instance.GetState(x => x.Value)?.ShortName);
     }

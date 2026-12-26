@@ -77,6 +77,7 @@ public partial class AddCurrencyEntry : ComponentBase
 
         _postingDate = Prefill.Date.ToDateTime(TimeOnly.MinValue);
         Description = Prefill.Description;
+        _amount.Outgoing = Prefill.Amount < 0;
         // An amount in a currency the user cannot pick would be booked in the wrong one, so it is left for them to fill in.
         if (_currencies.FirstOrDefault(x => string.Equals(x.ShortName, Prefill.CurrencyCode, StringComparison.OrdinalIgnoreCase)) is not Currency currency) return;
 
@@ -99,7 +100,11 @@ public partial class AddCurrencyEntry : ComponentBase
 
             await _form.Validate();
 
-            if (!_form.IsValid) return;
+            if (!_form.IsValid)
+            {
+                _errors = ["Check the highlighted fields before saving."];
+                return;
+            }
             if (!BalanceChange.HasValue)
             {
                 _errors = ["Balance change is required."];

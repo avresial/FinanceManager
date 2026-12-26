@@ -29,17 +29,19 @@
         <MudTextField @bind-Value="_description" T="string" Label="Description (optional)" Immediate="true"
                       Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="512" Lines="2" />
     </div>
-    @foreach (var error in _errors)
-    {
-        <MudAlert Severity="Severity.Error" Dense="true" role="alert">@error</MudAlert>
-    }
-    <FormActions>
-        @if (CustomButton is not null)
+    <div class="fm-dialog-save">
+        @foreach (var error in _errors)
         {
-            @CustomButton
+            <MudAlert Severity="Severity.Error" Dense="true" role="alert">@error</MudAlert>
         }
-        <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="@_isAdding">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Add"
-                   Disabled="@_isAdding" aria-busy="@(_isAdding ? "true" : "false")">Add</MudButton>
-    </FormActions>
+        <FormActions>
+            @if (CustomButton is not null)
+            {
+                @CustomButton
+            }
+            <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="@_isAdding">Cancel</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Add"
+                       Disabled="@_isAdding" aria-busy="@(_isAdding ? "true" : "false")">Add</MudButton>
+        </FormActions>
+    </div>
 </MudForm>
