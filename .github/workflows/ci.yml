@@ -48,8 +48,8 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }}
 
-      - name: Build the solution
-        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release
+      - name: Build the solution with code analysis
+        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release /p:EnforceCodeStyleInBuild=true
 
   # Validates changelog/unreleased/ fragments (see changelog/README.md) and the compile script itself.
   changelog-check:
@@ -101,13 +101,10 @@ jobs:
       # are set to error severity, but the C# compiler does not run the naming analyzer during
       # `dotnet build`, so this `dotnet format` check is what actually enforces them in CI.
       - name: Enforce naming conventions
-        run: dotnet format style ./code --verify-no-changes --diagnostics IDE1006 --severity error
+        run: dotnet format style ./code --no-restore --verify-no-changes --diagnostics IDE1006 --severity error
 
       - name: Check code formatting
-        run: dotnet format ./code --verify-no-changes --verbosity diagnostic
-
-      - name: Build with code analysis
-        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release /p:EnforceCodeStyleInBuild=true
+        run: dotnet format ./code --no-restore --verify-no-changes --verbosity diagnostic
 
   security-scan:
     runs-on: ubuntu-latest
@@ -289,7 +286,7 @@ jobs:
       # inlined typeof) can distort the dependency graph, so the maintainers recommend
       # running architecture tests against a Debug build.
       - name: Build architecture tests (Debug)
-        run: dotnet build ./code/FinanceManager.Tests.Architecture/FinanceManager.Tests.Architecture.csproj --configuration Debug
+        run: dotnet build ./code/FinanceManager.Tests.Architecture/FinanceManager.Tests.Architecture.csproj --no-restore --configuration Debug
 
       - name: Run architecture tests
         run: |
