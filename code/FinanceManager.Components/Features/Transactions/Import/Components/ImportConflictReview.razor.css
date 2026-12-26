@@ -1,0 +1,99 @@
+.import-review {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.review-heading,
+.review-choices {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+
+.review-heading {
+    justify-content: space-between;
+    margin-bottom: 1rem;
+}
+
+.review-heading h2 {
+    font-size: 1.125rem;
+    font-weight: 500;
+}
+
+.review-heading p,
+.review-column-headings,
+.review-effect,
+.review-unchanged {
+    color: var(--mud-palette-text-secondary);
+    font-size: .8125rem;
+}
+
+.review-choices ::deep button {
+    min-height: 44px;
+    padding-inline: .5rem;
+    text-transform: none;
+    box-shadow: none;
+}
+
+.review-columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(.625rem, 3vw, 2rem);
+}
+
+.review-columns ul {
+    padding: 0;
+    margin: 0;
+}
+
+.review-column-headings {
+    padding-bottom: .5rem;
+}
+
+.review-day,
+.review-summary {
+    border-top: 1px solid var(--mud-palette-lines-default);
+    padding-block: .75rem;
+}
+
+.review-day h3 {
+    font-size: .9375rem;
+    font-weight: 500;
+    margin-bottom: .375rem;
+}
+
+.review-row {
+    list-style: none;
+    padding-block: .25rem;
+    font-size: .875rem;
+}
+
+.review-row-values {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    column-gap: .5rem;
+}
+
+.review-row-values[data-crossed-out="true"] {
+    text-decoration: line-through;
+}
+
+.review-amount {
+    font-variant-numeric: tabular-nums;
+}
+
+.review-unchanged {
+    margin-top: .375rem;
+}
+
+@media (max-width: 599.98px) {
+    .review-row-values {
+        display: block;
+    }
+
+    .review-amount {
+        display: block;
+    }
+}

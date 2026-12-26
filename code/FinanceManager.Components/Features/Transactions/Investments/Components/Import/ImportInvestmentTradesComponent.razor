@@ -1,7 +1,9 @@
 @using FinanceManager.Contracts.Transactions.Investments
 @inherits ImportEntriesComponentBase<ImportInvestmentTradesComponent>
 
-<PageHeader Title="Import investment trades" Subtitle="Upload a CSV of buys and sells, map the columns, and review duplicates." />
+<NavigationLock OnBeforeInternalNavigation="GuardImportNavigation" />
+
+<PageHeader Title="Import investment trades" Subtitle="@(_stepIndex == 2 ? null : "Upload a CSV of buys and sells, map the columns, and review duplicates.")" />
 
 <MudPaper Outlined="true" Elevation="0" Class="rounded-lg">
     <MudStepper Class="fm-import-stepper" @bind-ActiveIndex="_stepIndex" OnPreviewInteraction="PreviewInteractionAsync">
@@ -124,7 +126,7 @@
                     @if (_operationError is not null)
                     {
                         <MudAlert Severity="Severity.Error">@_operationError</MudAlert>
-                        @if (_status is not null)
+                        @if (_jobId.HasValue)
                         {
                             <MudButton OnClick="RefreshStatusAsync" Color="Color.Primary">Refresh status</MudButton>
                         }
@@ -134,7 +136,7 @@
                     {
                         <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@error</MudAlert>
                     }
-                    @if (!_isImportingData && _status is null && (_operationError is not null || _erorrs.Count != 0))
+                    @if (!_isImportingData && !_jobId.HasValue && (_operationError is not null || _erorrs.Count != 0))
                     {
                         <MudButton OnClick="BackToMapping" Color="Color.Primary">Back to mapping</MudButton>
                     }
@@ -154,51 +156,9 @@
                         }
                         @if (HasUnresolvedConflicts)
                         {
-                            <MudText Typo="Typo.subtitle1">Review trades</MudText>
-                            <MudText Typo="Typo.body2">@Summary(result)</MudText>
-                            <MudText Typo="Typo.body2">Trades with no identical record are selected. Unchecked trades will be skipped.</MudText>
-                            <MudPaper Outlined="true" Elevation="0" Class="px-4 py-2">
-                                <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Spacing="2" Class="mud-width-full">
-                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default">
-                                            @_selectedRows.Count / @result.Conflicts.Count
-                                        </MudChip>
-                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">selected</MudText>
-                                    </MudStack>
-                                    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
-                                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default" Style="white-space: nowrap;"
-                                                   OnClick="SelectAll">Keep all imported</MudButton>
-                                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default" Style="white-space: nowrap;"
-                                                   OnClick="SelectNone">Keep all existing</MudButton>
-                                    </MudStack>
-                                </MudStack>
-                            </MudPaper>
-                            @foreach (var conflict in result.Conflicts)
-                            {
-                                var row = conflict.Row;
-                                <MudPaper Outlined="true" Elevation="0" Class="pa-2" @key="row.RowNumber">
-                                    <MudCheckBox T="bool" Color="Color.Primary"
-                                                 Value="_selectedRows.Contains(row.RowNumber)"
-                                                 ValueChanged="@(selected => SetSelected(row.RowNumber, selected))"
-                                                 Label="@($"Row {row.RowNumber} · {row.Instrument} {row.ExchangeMic} · {DateFormatter.Format(row.TradeDate)}")" />
-                                    <MudText Typo="Typo.body2" Class="mx-3 mb-2">
-                                        @row.Type @FormatQuantity(row.Quantity) at @MoneyFormatter.FormatPrecise(row.UnitPrice, row.Currency)
-                                        @if (row.Fee is decimal fee)
-                                        {
-                                            <span> · Fee @MoneyFormatter.FormatPrecise(fee, row.Currency)</span>
-                                        }
-                                        @if (row.Notes is string notes)
-                                        {
-                                            <span> · @notes</span>
-                                        }
-                                    </MudText>
-                                    <MudText Typo="Typo.caption" Class="mx-3 mb-2 mud-text-secondary">
-                                        @(conflict.ExistingOccurrences == 1
-                                            ? "1 identical trade already recorded"
-                                            : $"{conflict.ExistingOccurrences} identical trades already recorded")
-                                    </MudText>
-                                </MudPaper>
-                            }
+                            <ImportConflictReview Days="_reviewDays" FileName="@_fileName" AlreadySaved="result.Imported"
+                                                  Busy="_isImportingData" UseFile="_includeReviewedTrades"
+                                                  UseFileChanged="SelectReviewChoice" FileChoice="Add file trades for all" />
                         }
                         else
                         {
@@ -214,7 +174,7 @@
         <ActionContent Context="stepper"></ActionContent>
     </MudStepper>
 
-    <ImportStepperFooter DisableClear="@(_isImportingData || ShowImportCompletedMessage)"
+    <ImportStepperFooter DisableClear="@(PrimaryOperationPending || _isImportingData || ShowImportCompletedMessage)"
                          ShowBackAction="@(_stepIndex == 1 && !_isImportingData)"
                          ShowPrimaryAction="ShowPrimaryAction"
                          CanContinue="CanContinue"

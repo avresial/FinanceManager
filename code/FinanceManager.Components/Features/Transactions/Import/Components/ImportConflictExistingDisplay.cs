@@ -2,8 +2,6 @@ namespace FinanceManager.Components.Features.Transactions.Import.Components;
 
 internal static class ImportConflictExistingDisplay
 {
-    public const string EmptyMessage = "Not in your transactions yet.";
-
     // Posting dates match at second precision, matching conflict detection.
     public static DateTime TruncateToSecond(DateTime date) =>
         new(date.Year, date.Month, date.Day, date.Hour, date.Minute, date.Second);
@@ -23,15 +21,4 @@ internal static class ImportConflictExistingDisplay
             .ToList();
     }
 
-    public static (int TotalCount, string Label)? DescribeSurplusSummary(int distinctKeys, int totalRecorded)
-    {
-        if (distinctKeys <= 0 || totalRecorded <= 0)
-            return null;
-
-        var label = distinctKeys == 1
-            ? (totalRecorded == 1 ? "identical entry" : "identical entries")
-            : "matching entries";
-
-        return (totalRecorded, label);
-    }
 }

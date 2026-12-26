@@ -6,16 +6,16 @@
         <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@error</MudAlert>
     }
 
-    @if (!RawPreview.Any() && !string.IsNullOrEmpty(FileName))
+    @if (IsLoading && !RawPreview.Any())
     {
         <MudStack AlignItems="AlignItems.Center" Justify="Justify.Center" Spacing="2" Class="py-12">
             <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
             <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                Reading <b>@FileName</b>...
+                Reading CSV…
             </MudText>
         </MudStack>
     }
-    else if (!RawPreview.Any())
+    @if (!RawPreview.Any())
     {
         <MudFileUpload T="IBrowserFile" Hidden="@false"
                        InputClass="absolute mud-width-full mud-height-full overflow-hidden z-10"

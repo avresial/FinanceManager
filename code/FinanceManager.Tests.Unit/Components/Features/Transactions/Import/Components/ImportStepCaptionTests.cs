@@ -1,6 +1,7 @@
 using Bunit;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Import.Components;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 
@@ -24,6 +25,8 @@ public class ImportStepCaptionTests
     public async Task CurrencyImport_AdvancingStepUpdatesCaption()
     {
         await using var context = new Bunit.BunitContext();
+        context.AddStatusMessages();
+        context.Services.AddScoped<ImportReviewSession>();
         context.JSInterop.Mode = Bunit.JSRuntimeMode.Loose;
         context.Services.AddLogging();
         context.Services.AddMudServices();

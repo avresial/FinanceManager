@@ -1,0 +1,10 @@
+.import-page {
+    --fm-content-width: 820px;
+    min-width: 0;
+}
+
+@media (max-width: 599.98px) {
+    .import-page ::deep .mud-button-root {
+        min-height: 44px;
+    }
+}

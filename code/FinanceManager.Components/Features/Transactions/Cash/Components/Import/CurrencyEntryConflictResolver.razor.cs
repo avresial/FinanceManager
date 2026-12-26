@@ -1,5 +1,6 @@
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Import.Components;
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Import;
 using Microsoft.AspNetCore.Components;
@@ -15,141 +16,101 @@ public partial class CurrencyEntryConflictResolver
     [Parameter, EditorRequired] public IReadOnlyCollection<ImportJobConflict> JobConflicts { get; set; } = [];
     [Parameter, EditorRequired] public Guid JobId { get; set; }
     [Parameter, EditorRequired] public string CurrencyCode { get; set; } = string.Empty;
-    [Parameter] public bool SkipExactMatches { get; set; } = true;
+    [Parameter] public string? FileName { get; set; }
+    [Parameter] public int AlreadySaved { get; set; }
     [Parameter] public EventCallback<IReadOnlyCollection<string>> OnConflictsResolved { get; set; }
     [Parameter] public EventCallback OnResolutionChanged { get; set; }
     [Parameter] public bool ShowSubmitError { get; set; }
     [Parameter] public EventCallback OnResolveFailed { get; set; }
 
-    private bool _isLoading = false;
-    private List<DayGroup> _dayGroups = [];
-    private readonly Dictionary<DateTime, ResolveChoice> _dayChoices = new();
-
-    public int ResolvedCount => _dayChoices.Count;
-    public int UnresolvedCount => Math.Max(0, _dayGroups.Count - _dayChoices.Count);
-    public int ImportedCount => _dayChoices.Values.Count(c => c == ResolveChoice.Imported);
-    public int ExistingCount => _dayChoices.Values.Count(c => c == ResolveChoice.Existing);
-    public bool AllResolved => _dayGroups.Count > 0 && _dayChoices.Count == _dayGroups.Count;
-
-    protected override void OnParametersSet()
-    {
-        _isLoading = true;
-        try
-        {
-            var source = JobConflicts
-                .Where(jc => !string.IsNullOrWhiteSpace(jc.ConflictId))
-                .Select(jc => new ResolverConflict(jc.Conflict, jc.ConflictId));
-
-            _dayGroups = source
-                .Where(c => c.Conflict.ImportEntry is not null || c.Conflict.ExistingEntry is not null)
-                .Where(c => !SkipExactMatches || !c.Conflict.IsExactMatch)
-                .GroupBy(c => (c.Conflict.ImportEntry?.PostingDate ?? c.Conflict.ExistingEntry!.PostingDate).Date)
-                .OrderBy(g => g.Key)
-                .Select(g => new DayGroup(g.Key, g.ToList()))
-                .ToList();
-
-            // Prune day choices for days that disappeared between renders.
-            var presentDays = new HashSet<DateTime>(_dayGroups.Select(g => g.Date));
-            foreach (var key in _dayChoices.Keys.Where(k => !presentDays.Contains(k)).ToList())
-                _dayChoices.Remove(key);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Error initializing {Component}", nameof(CurrencyEntryConflictResolver));
-        }
-        _isLoading = false;
-    }
-
-    public ResolveChoice? GetDayChoice(DateTime date) =>
-        _dayChoices.TryGetValue(date, out var c) ? c : null;
-
-    public async Task PickDay(DateTime date, ResolveChoice choice)
-    {
-        _dayChoices[date] = choice;
-        await OnResolutionChanged.InvokeAsync();
-        StateHasChanged();
-    }
+    private bool _isSubmitting;
+    private ResolveChoice? _choice;
+    public string? Outcome { get; private set; }
+    public bool AllResolved => _choice.HasValue && !_isSubmitting;
 
     public async Task PickAll(ResolveChoice choice)
     {
-        foreach (var g in _dayGroups)
-            _dayChoices[g.Date] = choice;
+        if (_isSubmitting)
+            return;
+
+        _choice = choice;
         await OnResolutionChanged.InvokeAsync();
-        StateHasChanged();
     }
 
     public async Task SubmitAsync()
     {
-        if (_dayChoices.Count == 0)
+        if (_isSubmitting || _choice is not ResolveChoice choice)
             return;
 
-        _isLoading = true;
+        _isSubmitting = true;
         var resolvedConflictIds = new List<string>();
         try
         {
-            var decisions = new List<CurrencyImportConflictResolutionDecisionDto>();
-            foreach (var g in _dayGroups)
-            {
-                if (!_dayChoices.TryGetValue(g.Date, out var choice)) continue;
-                foreach (var c in g.Conflicts)
-                {
-                    decisions.Add(new CurrencyImportConflictResolutionDecisionDto(
-                        c.ConflictId,
-                        choice == ResolveChoice.Imported,
-                        choice == ResolveChoice.Existing));
-                    resolvedConflictIds.Add(c.ConflictId);
-                }
-            }
-
+            await OnResolutionChanged.InvokeAsync();
+            var decisions = JobConflicts
+                .Where(conflict => !conflict.IsResolved && !conflict.Conflict.IsExactMatch)
+                .Select(conflict => new CurrencyImportConflictResolutionDecisionDto(
+                    conflict.ConflictId, choice == ResolveChoice.Imported, choice == ResolveChoice.Existing))
+                .ToList();
             if (decisions.Count == 0)
-            {
-                _isLoading = false;
                 return;
-            }
 
+            resolvedConflictIds.AddRange(decisions.Select(decision => decision.ConflictId));
             var request = new CurrencyImportResolveConflictsRequestDto
             {
                 JobId = JobId,
                 Decisions = decisions
             };
             await CashTransactions.ResolveAsyncCurrencyImportConflictsAsync(request);
+            Outcome = choice == ResolveChoice.Imported ? "Reviewed days now match the file." : "Kept your saved entries.";
             await OnConflictsResolved.InvokeAsync(resolvedConflictIds);
-            _dayChoices.Clear();
+            _choice = null;
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error submitting conflict resolutions");
             await OnResolveFailed.InvokeAsync();
         }
-        _isLoading = false;
-        StateHasChanged();
+        finally
+        {
+            _isSubmitting = false;
+            await OnResolutionChanged.InvokeAsync();
+            StateHasChanged();
+        }
     }
 
-    private static (List<ExistingDisplayRow> Rows, (int TotalCount, string Label)? SurplusSummary) GetExistingDisplay(DayGroup day)
+    private IReadOnlyList<ImportConflictReview.Day> BuildReview() =>
+        JobConflicts.Where(conflict => !conflict.IsResolved && !conflict.Conflict.IsExactMatch)
+            .Select(conflict => conflict.Conflict)
+            .GroupBy(conflict => conflict.DateTime.Date)
+            .OrderBy(day => day.Key)
+            .Select(day =>
+            {
+                var matches = ImportConflictExistingDisplay.GroupSurplusMatches(day,
+                    conflict => conflict.ImportEntry, conflict => conflict.ExistingMatchCount,
+                    row => (ImportConflictExistingDisplay.TruncateToSecond(row.PostingDate), row.ValueChange));
+                return new ImportConflictReview.Day(DateOnly.FromDateTime(day.Key),
+                    day.Where(conflict => conflict.ImportEntry is not null).Select(conflict =>
+                    {
+                        var row = conflict.ImportEntry!;
+                        return FormatRow(row.PostingDate, row.ContractorDetails, row.Description, row.ValueChange);
+                    }).ToArray(),
+                    day.Where(conflict => conflict.ExistingEntry is not null).Select(conflict =>
+                    {
+                        var row = conflict.ExistingEntry!;
+                        return FormatRow(row.PostingDate, row.ContractorDetails, row.Description, row.ValueChange, canRemove: conflict.ImportEntry is null);
+                    }).ToArray(),
+                    matches.Sum(match => match.Count));
+            })
+            .ToArray();
+
+    private ImportConflictReview.Row FormatRow(DateTime time, string? contractor, string? description, decimal amount, bool canRemove = false)
     {
-        List<ExistingDisplayRow> rows =
-        [
-            .. day.Conflicts
-                .Where(c => c.Conflict.ExistingEntry is not null)
-                .Select(c => new ExistingDisplayRow(c.Conflict.ExistingEntry!.PostingDate, c.Conflict.ExistingEntry.ValueChange, MatchCount: null,
-                    NotInFile: c.Conflict.ImportEntry is null))
-        ];
-
-        var surplusMatches = ImportConflictExistingDisplay.GroupSurplusMatches(
-            day.Conflicts,
-            c => c.Conflict.ImportEntry,
-            c => c.Conflict.ExistingMatchCount,
-            e => (ImportConflictExistingDisplay.TruncateToSecond(e.PostingDate), e.ValueChange));
-
-        rows.AddRange(surplusMatches.Select(m => new ExistingDisplayRow(m.Entry.PostingDate, m.Entry.ValueChange, m.Count, NotInFile: false)));
-
-        var summary = ImportConflictExistingDisplay.DescribeSurplusSummary(surplusMatches.Count, surplusMatches.Sum(m => m.Count));
-        return (rows, summary);
+        var timeLabel = time.ToString("HH:mm:ss", DateFormatter.Culture);
+        var title = string.IsNullOrWhiteSpace(contractor) ? timeLabel : contractor;
+        var detail = string.IsNullOrWhiteSpace(contractor) ? description : $"{timeLabel} · {description}";
+        return new(title, detail, MoneyFormatter.FormatSigned(amount, CurrencyCode), amount > 0, canRemove);
     }
 
     public enum ResolveChoice { Imported, Existing }
-
-    private sealed record ResolverConflict(ImportConflict Conflict, string ConflictId);
-    private sealed record DayGroup(DateTime Date, List<ResolverConflict> Conflicts);
-    private sealed record ExistingDisplayRow(DateTime PostingDate, decimal ValueChange, int? MatchCount, bool NotInFile);
 }

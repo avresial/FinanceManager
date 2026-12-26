@@ -16,6 +16,7 @@ using FinanceManager.Components.Features.TransactionRules.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.Services;
+using FinanceManager.Components.Features.Transactions.Import.Components;
 using FinanceManager.Components.Features.Transactions.Import.HttpClients;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
@@ -91,6 +92,7 @@ public static class ServiceCollectionExtension
                 .AddScoped<ITransactionsChangedHandler>(sp => sp.GetRequiredService<TransactionsSnapshotStore>())
                 .AddScoped<AdminDashboardSnapshotStore>()
                 .AddTransient<CurrencyImportJobTracker>()
+                .AddScoped<ImportReviewSession>()
                 .AddScoped<AssetsPageCardsRequestCoordinator>()
                 .AddScoped<CurrencyHttpClient>()
                 .AddScoped<IUserService, UserService>()

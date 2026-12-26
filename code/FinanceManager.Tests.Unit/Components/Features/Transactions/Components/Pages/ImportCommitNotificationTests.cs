@@ -19,6 +19,7 @@ using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Cash.Imports;
 using FinanceManager.Domain.Transactions.Import;
 using FinanceManager.Domain.Transactions.Import.Dtos;
+using FinanceManager.Tests.Unit.Components.Shared;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
@@ -91,10 +92,32 @@ public class ImportCommitNotificationTests
         Assert.Equal(0, published());
 
         var resolver = cut.FindComponent<BondEntryConflictResolver>();
-        cut.FindAll("button").First(button => button.TextContent.Contains("Keep all imported")).Click();
+        await cut.InvokeAsync(() => cut.FindAll("button").First(button => button.TextContent.Contains("Match file for all")).ClickAsync(new()));
         await cut.InvokeAsync(() => resolver.Instance.SubmitAsync());
 
         cut.WaitForAssertion(() => Assert.Equal(1, published()));
+    }
+
+    [Fact]
+    public async Task BondReview_ReopensAfterNavigationUntilTheDecisionIsSaved()
+    {
+        var date = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+        await using var context = CreateContext(BondRoutes(imported: 0, conflicts:
+            [new BondImportConflict(new BondEntryImport(date, 100, 1), null, "File difference")]));
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "bond"));
+        await BeginBondImport(cut);
+
+        cut.Render(p => p.Add(x => x.Kind, "unknown"));
+        cut.Render(p => p.Add(x => x.Kind, "bond"));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.FindComponent<BondEntryConflictResolver>()));
+        await ClickButton(cut, "Keep saved for all");
+        await ClickButton(cut, "Save review");
+        cut.WaitForAssertion(() => Assert.NotNull(cut.FindComponent<ImportCompletePanel>()));
+
+        cut.Render(p => p.Add(x => x.Kind, "unknown"));
+        cut.Render(p => p.Add(x => x.Kind, "bond"));
+        Assert.Empty(cut.FindComponents<BondEntryConflictResolver>());
+        Assert.Contains("Drop CSV file here", cut.Markup);
     }
 
     [Fact]
@@ -199,7 +222,7 @@ public class ImportCommitNotificationTests
             typeof(ImportCurrencyEntriesComponent).GetField("_startedImport", fields)!.SetValue(wizard, (jobId, "PLN"));
             typeof(ImportEntriesComponentBase<ImportCurrencyEntriesComponent>).GetField("_stepIndex", fields)!.SetValue(wizard, 2);
             tracker.JobId = jobId;
-            tracker.Receive(reopened);
+            tracker.Receive(reopened with { Status = AsyncImportJobState.CompletedWithConflicts, IsCompleted = true });
         });
         var originalResolver = cut.FindComponent<CurrencyEntryConflictResolver>().Instance;
         await cut.InvokeAsync(() => originalResolver.PickAll(CurrencyEntryConflictResolver.ResolveChoice.Imported));
@@ -227,7 +250,7 @@ public class ImportCommitNotificationTests
         {
             var remounted = cut.FindComponent<CurrencyEntryConflictResolver>();
             Assert.NotSame(originalResolver, remounted.Instance);
-            Assert.Contains("Could not submit conflict decisions. Please try again.", remounted.Markup);
+            Assert.Contains("Could not save the import decision.", remounted.Markup);
         });
 
         if (action == "SubmitConflictsAsync")
@@ -263,13 +286,12 @@ public class ImportCommitNotificationTests
         });
         var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "cash"));
         await MapImportColumns(cut);
-        var firstStart = cut.FindAll("button").Single(button => button.TextContent.Contains("Begin import"))
-            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        var firstStart = ClickButton(cut, "Begin import");
         try
         {
             cut.WaitForAssertion(() => Assert.Equal(1, Volatile.Read(ref starts)));
-            cut.FindAll("[role=tab]")[1].Click();
-            cut.FindAll("button").Single(button => button.TextContent.Contains("Begin import")).Click();
+            await cut.InvokeAsync(() => cut.FindAll("[role=tab]")[1].ClickAsync(new()));
+            Assert.DoesNotContain(cut.FindAll("button"), button => button.TextContent.Trim() == "Begin import");
             Assert.Equal(1, Volatile.Read(ref starts));
         }
         finally
@@ -293,7 +315,7 @@ public class ImportCommitNotificationTests
     private static async Task BeginBondImport(IRenderedComponent<TransactionsImportPage> cut)
     {
         await MapImportColumns(cut);
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Begin import")).Click();
+        await ClickButton(cut, "Begin import");
     }
 
     private static async Task MapImportColumns(IRenderedComponent<TransactionsImportPage> cut)
@@ -305,9 +327,12 @@ public class ImportCommitNotificationTests
             .Returns(() => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(_bondCsv)));
         await cut.InvokeAsync(() => cut.FindComponent<ImportCsvFileStep>().Instance.OnFilesChanged.InvokeAsync(new InputFileChangeEventArgs([file.Object])));
         cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(button => button.TextContent.Contains("Continue to mapping")).HasAttribute("disabled")));
-        cut.FindAll("button").Single(button => button.TextContent.Contains("Continue to mapping")).Click();
+        await ClickButton(cut, "Continue to mapping");
         cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(button => button.TextContent.Contains("Begin import")).HasAttribute("disabled")));
     }
+
+    private static Task ClickButton(IRenderedComponent<TransactionsImportPage> cut, string label) =>
+        cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == label).ClickAsync(new()));
 
     private static Func<HttpRequestMessage, HttpResponseMessage> BondRoutes(int imported, IReadOnlyList<BondImportConflict> conflicts, int failed = 0) => request =>
     {
@@ -336,6 +361,8 @@ public class ImportCommitNotificationTests
     private static BunitContext CreateContext(Func<HttpRequestMessage, Task<HttpResponseMessage>> routes)
     {
         var context = new BunitContext();
+        context.AddStatusMessages();
+        context.Services.AddScoped<ImportReviewSession>();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging();
         context.Services.AddMudServices();

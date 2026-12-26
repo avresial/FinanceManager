@@ -2,7 +2,7 @@
 @page "/Transactions/Import/{Kind}"
 <PageTitle>Import transactions</PageTitle>
 
-<TransactionFormContainer>
+<div class="fm-content-position import-page px-4 py-6">
     @* A way out at every step; the completion panel has its own link back once the import has run. *@
     <MudButton Href="/Transactions" Variant="Variant.Text" Color="Color.Default" Size="Size.Small"
                StartIcon="@Icons.Material.Filled.ArrowBack" Class="mb-2" data-testid="import-back">Back to Transactions</MudButton>
@@ -25,7 +25,7 @@
             Choose cash, bond, or investment from the Import / Export menu. <MudLink Href="/Transactions">Back to Transactions</MudLink>
         </MudAlert>
     }
-</TransactionFormContainer>
+</div>
 
 @code {
     [Parameter] public string Kind { get; set; } = string.Empty;

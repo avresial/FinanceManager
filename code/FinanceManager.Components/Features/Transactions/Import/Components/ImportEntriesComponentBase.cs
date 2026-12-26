@@ -1,8 +1,10 @@
 using FinanceManager.Components.Features.Transactions.Import.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Transactions.Import.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
 
@@ -23,6 +25,7 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
     protected long _fileSize;
     protected int _totalRowCount;
     protected bool _isImportingData;
+    protected bool PrimaryOperationPending { get; private set; }
     protected int _stepIndex;
 
     /// <summary>Titles of the three import steps, shared by the stepper and its phone caption.</summary>
@@ -34,6 +37,8 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
     private CancellationTokenSource? _regenCts;
     private string _delimiterBacking = ",";
 
+    [Inject] protected ImportReviewSession ReviewSession { get; set; } = default!;
+    [Inject] protected StatusMessages ImportStatusMessages { get; set; } = default!;
     [Inject] public required ILogger<TComponent> Logger { get; set; }
     [Inject] public required CsvHeaderMappingHttpClient MappingHttpClient { get; set; }
     [Inject] public required TransactionDataSynchronizationService DataSynchronization { get; set; }
@@ -68,17 +73,17 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
     {
         0 => "Continue to mapping",
         1 => "Begin import",
-        2 => ConflictActionLabel,
+        2 => PrimaryOperationPending ? "Saving…" : ConflictActionLabel,
         _ => "Continue"
     };
 
-    protected bool CanContinue => _stepIndex switch
+    protected bool CanContinue => !PrimaryOperationPending && (_stepIndex switch
     {
         0 => HasImportTarget && _rawPreview.Any() && _headers.Count >= MinimumHeaderCount,
         1 => !_erorrs.Any() && HasMappedPreview,
         2 => CanSubmitConflicts,
         _ => false
-    };
+    });
 
     protected bool ShowPrimaryAction => _stepIndex switch
     {
@@ -271,19 +276,38 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
 
     protected async Task OnPrimaryClick()
     {
-        if (_stepIndex == 1)
-        {
-            _stepIndex = 2;
-            await BeginImport();
-        }
-        else if (_stepIndex == 2)
-        {
-            await SubmitConflictsAsync();
-        }
-        else
+        if (!CanContinue)
+            return;
+
+        if (_stepIndex == 0)
         {
             _stepIndex++;
+            return;
         }
+
+        PrimaryOperationPending = true;
+        try
+        {
+            if (_stepIndex == 1)
+            {
+                _stepIndex = 2;
+                await BeginImport();
+            }
+            else
+            {
+                await SubmitConflictsAsync();
+            }
+        }
+        finally
+        {
+            PrimaryOperationPending = false;
+        }
+    }
+
+    protected void GuardImportNavigation(LocationChangingContext context)
+    {
+        if (PrimaryOperationPending)
+            context.PreventNavigation();
     }
 
     protected void GoToPreviousStep()
@@ -326,8 +350,14 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
         await Task.CompletedTask;
     }
 
-    protected async Task ControlStepNavigation(StepperInteractionEventArgs arg)
+    protected Task ControlStepNavigation(StepperInteractionEventArgs arg)
     {
+        if (PrimaryOperationPending || _stepIndex == 2 && HasUnresolvedConflicts)
+        {
+            arg.Cancel = true;
+            return Task.CompletedTask;
+        }
+
         switch (arg.StepIndex)
         {
             case 1:
@@ -344,7 +374,7 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
                 break;
         }
 
-        await Task.CompletedTask;
+        return Task.CompletedTask;
     }
 
     protected void DisposePreviewRegeneration()

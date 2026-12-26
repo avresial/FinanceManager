@@ -47,12 +47,12 @@ flowchart TB
     HOLD --> PAIR["Paired occurrences: already present<br/>(cash job never publishes them; bond result lists them<br/>as 'Exact match' and the wizard can hide them;<br/>investments only count them)"]
     HOLD --> SUR["Every unpaired incoming occurrence → review<br/>(key absent or surplus, with existing count)"]
     HOLD --> MIS["Cash/bonds: every unpaired existing row → review<br/>(no imported side; shown as 'will be removed')"]
-    SUR & MIS --> DEC{"User decision for the day"}
+    SUR & MIS --> DEC{"One review decision for all overlapping days"}
     DEC -->|imported side| ADD["Cash/bonds: keep paired rows, delete unpaired existing rows<br/>and insert unpaired file rows atomically<br/>investments: add the reviewed row"]
     DEC -->|existing side| SKIP["Skip — the group stays as it is"]
 ```
 
-Existing rows in a group that do not match never block an import. But one exact overlap holds back the whole group: its other incoming rows wait for review instead of being inserted, and for cash and bonds the group's existing rows missing from the file are offered too, because keeping the imported side removes them. The cash wizard presents review decisions grouped by day and the bond wizard by (day, definition), so one bond can be imported while another bond's rows on the same day are kept; investment review accepts individual CSV row numbers.
+Existing rows in a group that do not match never block an import. But one exact overlap holds back the whole group: its other incoming rows wait for review instead of being inserted, and for cash and bonds the group's existing rows missing from the file are offered too, because keeping the imported side removes them. The import wizard puts file differences beside saved entries, grouped by date. The user applies one choice to the whole review. Cash and bond entries that would be removed are crossed out before saving. Cash shows the matching counts available on surplus conflicts, while bonds can count all their paired entries. Investment review shows the reported identical trade counts and submits either all or none of the review row numbers. The review counts rows saved by the initial import separately. Started reviews can be reopened while navigating within the same signed-in app.
 
 ### Cash import
 

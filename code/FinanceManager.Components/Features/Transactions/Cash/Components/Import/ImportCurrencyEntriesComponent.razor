@@ -5,9 +5,11 @@
 @using System.Globalization
 @inherits ImportEntriesComponentBase<ImportCurrencyEntriesComponent>
 
+<NavigationLock OnBeforeInternalNavigation="GuardImportNavigation" />
+
 <div>
 
-    <PageHeader Title="Import cash transactions" Subtitle="Upload a CSV export, map your columns, and resolve any conflicts with existing entries." />
+    <PageHeader Title="Import cash transactions" Subtitle="@(_stepIndex == 2 ? null : "Upload a CSV export, map your columns, and resolve any conflicts with existing entries.")" />
 
     <MudPaper Outlined="true" Elevation="0" Class="rounded-lg">
         <MudStepper Class="fm-import-stepper" @bind-ActiveIndex="_stepIndex" OnPreviewInteraction="OnPreviewInteraction">
@@ -157,6 +159,12 @@
                     <ImportStepCaption ActiveIndex="_stepIndex" Steps="StepTitles" />
                     <MudStack Spacing="3" Class="pa-4">
 
+                        @if (JobTracker.StatusUnavailable)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true">The import status is temporarily unavailable. Reconnecting…</MudAlert>
+                            <MudButton Color="Color.Primary" OnClick="JobTracker.RefreshAsync">Try again</MudButton>
+                        }
+
                         @if (ShowImportProgress && ActiveJobStatus is not null)
                         {
                             <MudStack Spacing="2">
@@ -181,7 +189,7 @@
                                 </MudStack>
                             </MudStack>
                         }
-                        else if (_isImportingData || (ActiveImportJobId.HasValue && ActiveJobStatus is null))
+                        else if (!JobTracker.JobMissing && (_isImportingData || (ActiveImportJobId.HasValue && ActiveJobStatus is null)))
                         {
                             <MudSkeleton Height="40px" Animation="Animation.Wave" />
                         }
@@ -201,11 +209,11 @@
                             <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@JobError</MudAlert>
                         }
 
-                        @if (ActiveImportJobId is Guid jobId && _startedImport.JobId == jobId && LiveConflicts.Any(x => !x.IsResolved && !x.Conflict.IsExactMatch))
+                        @if (ActiveImportJobId is Guid jobId && _startedImport.JobId == jobId && IsReviewReady && HasUnresolvedConflicts)
                         {
-                            <CurrencyEntryConflictResolver @ref="_resolverRef"
+                            <CurrencyEntryConflictResolver @ref="_resolverRef" @key="jobId"
                                 JobConflicts="@LiveConflicts.Where(x => !x.IsResolved && !x.Conflict.IsExactMatch).ToList()"
-                                JobId="jobId"
+                                JobId="jobId" FileName="@_fileName" AlreadySaved="@(ActiveJobStatus?.Imported ?? 0)"
                                 CurrencyCode="@_startedImport.CurrencyCode"
                                 OnConflictsResolved="OnConflictsResolved"
                                 ShowSubmitError="@(_failedJobId == jobId)"
@@ -214,7 +222,7 @@
                         }
                         else if (ShowImportCompletedMessage)
                         {
-                            <ImportCompletePanel Clear="Clear" />
+                            <ImportCompletePanel Message="@CompletionMessage" Clear="Clear" />
                         }
 
                         @if (ShowImportFailedActions)
@@ -235,7 +243,7 @@
             </ActionContent>
         </MudStepper>
 
-        <ImportStepperFooter DisableClear="@(_step3Complete && !ShowImportFailedActions)"
+        <ImportStepperFooter DisableClear="@(PrimaryOperationPending || _step3Complete && !ShowImportFailedActions)"
                              ShowBackAction="ShowBackAction"
                              ShowPrimaryAction="ShowPrimaryAction"
                              CanContinue="CanContinue"

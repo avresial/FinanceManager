@@ -12,7 +12,6 @@ namespace FinanceManager.Components.Features.Transactions.Bonds.Components.Impor
 
 public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<ImportBondEntriesComponent>
 {
-    private List<string> _summaryInfos = [];
     private string? _selectedPostingDateHeader;
     private string? _selectedValueChangeHeader;
     private string? _selectedBondHeader;
@@ -30,7 +29,11 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
 
     protected override int MinimumHeaderCount => 3;
     protected override bool HasMappedPreview => _mappedPreview.Any();
-    protected override bool CanSubmitConflicts => _resolverRef?.AllResolved == true;
+    protected override bool CanSubmitConflicts => !_isImportingData && _resolverRef?.AllResolved == true;
+    protected override string ConflictActionLabel => _resolverRef?.HasSubmitError == true ? "Try again" : "Save review";
+    private string? _reviewOutcome;
+    private string CompletionMessage => _reviewOutcome ?? $"{_importResult?.Imported ?? 0} rows saved. No differences to review.";
+    private int ExactMatches => _importResult?.Conflicts.Count(conflict => conflict.IsExactMatch) ?? 0;
     protected override bool HasUnresolvedConflicts =>
         !_conflictsResolved &&
         _importResult is not null &&
@@ -38,6 +41,17 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
 
     protected override async Task OnInitializedAsync()
     {
+        if (ReviewSession.Bond is var (result, rows, fileName))
+        {
+            _importResult = result;
+            _importRows = rows;
+            _fileName = fileName;
+            _step1Complete = _step2Complete = true;
+            _stepIndex = 2;
+            _step3Complete = result.Failed == 0;
+            AddImportMessages(result);
+        }
+
         try
         {
             _possibleBonds = await BondDetailsHttpClient.GetAll();
@@ -107,8 +121,15 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
 
     protected override async Task BeginImport()
     {
+        if (_isImportingData)
+            return;
+
         _isImportingData = true;
-        _summaryInfos.Clear();
+        ReviewSession.Bond = null;
+        _resolverRef = null;
+        _importResult = null;
+        _importRows = null;
+        _reviewOutcome = null;
         _warnings.Clear();
         _conflictsResolved = false;
 
@@ -133,8 +154,17 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
                 .ToList();
 
             // Keep the mapped rows: resolving conflicts re-submits the rows of every accepted key.
+            var session = ImportStatusMessages.Session;
+            var result = await BondTransactionsHttpClient.ImportAsync(entries);
+            if (session != ImportStatusMessages.Session)
+            {
+                _isImportingData = false;
+                return;
+            }
             _importRows = entries;
-            _importResult = await BondTransactionsHttpClient.ImportAsync(entries);
+            _importResult = result;
+            if (HasUnresolvedConflicts)
+                ReviewSession.Bond = (_importResult, entries, _fileName);
             AddImportMessages(_importResult);
             if (_importResult.Imported > 0)
                 await PublishCommittedImportAsync();
@@ -159,9 +189,10 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
     {
         await base.Clear();
 
-        _summaryInfos.Clear();
         _conflictsResolved = false;
+        ReviewSession.Bond = null;
         _importResult = null;
+        _reviewOutcome = null;
         _importRows = null;
     }
 
@@ -184,6 +215,9 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
     private async Task OnConflictsSubmitted()
     {
         _conflictsResolved = true;
+        ReviewSession.Bond = null;
+        _reviewOutcome = _resolverRef?.Outcome;
+        if (_reviewOutcome is string outcome) ImportStatusMessages.Show(outcome);
         await PublishCommittedImportAsync();
     }
 
@@ -226,34 +260,10 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
         if (importResult is null)
             return;
 
-        if (importResult.Imported != 0)
-            _summaryInfos.Add($"Imported {importResult.Imported} entries.");
-
         if (importResult.Failed > 0)
         {
             var reason = importResult.Errors.Count > 0 ? $": {importResult.Errors[0]}" : ".";
             _warnings.Add($"{importResult.Imported} imported, {importResult.Failed} not imported{reason}");
         }
-
-        AddConflictWarnings(importResult.Conflicts);
-    }
-
-    private void AddConflictWarnings(IReadOnlyCollection<BondImportConflict> conflicts)
-    {
-        if (conflicts.Count == 0)
-            return;
-
-        var exactMatches = conflicts.Count(x => x.IsExactMatch);
-        // The resolver offers one decision per day and bond, so that is what is left to resolve.
-        var conflictDays = conflicts
-            .Where(x => !x.IsExactMatch)
-            .DistinctBy(x => (x.DateTime.Date, x.ImportEntry?.BondDetailsId ?? x.ExistingEntry!.BondDetailsId))
-            .Count();
-
-        if (exactMatches > 0)
-            _warnings.Add($"Already uploaded rows {exactMatches}.");
-
-        if (conflicts.Count - exactMatches > 0)
-            _warnings.Add($"Conflicts to resolve {conflictDays}.");
     }
 }

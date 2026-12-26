@@ -1,0 +1,88 @@
+<section aria-label="Import conflict review" aria-busy="@Busy.ToString().ToLowerInvariant()" class="import-review">
+    <div class="review-heading">
+        <div>
+            <h2>@Days.Count @(Days.Count == 1 ? "day has" : "days have") overlapping entries</h2>
+            @if (AlreadySaved > 0)
+            {
+                <p>@AlreadySaved @(AlreadySaved == 1 ? "other row is" : "other rows are") already saved.</p>
+            }
+        </div>
+        <div class="review-choices" role="group" aria-label="One choice for all days">
+            <MudButton Color="Color.Primary" Variant="@(UseFile == true ? Variant.Filled : Variant.Text)"
+                       Size="Size.Small" aria-pressed="@Pressed(true)" Disabled="Busy" OnClick="() => UseFileChanged.InvokeAsync(true)">@FileChoice</MudButton>
+            <MudButton Color="Color.Primary" Variant="@(UseFile == false ? Variant.Filled : Variant.Text)"
+                       Size="Size.Small" aria-pressed="@Pressed(false)" Disabled="Busy" OnClick="() => UseFileChanged.InvokeAsync(false)">Keep saved for all</MudButton>
+        </div>
+    </div>
+
+    <div class="review-columns review-column-headings" aria-hidden="true">
+        <span>@(FileName ?? "File")</span>
+        <span>Your saved entries</span>
+    </div>
+    @foreach (var day in Days)
+    {
+        <section @key="day.Date" class="review-day" aria-label="@DateFormatter.Format(day.Date)">
+            <h3>@DateFormatter.Format(day.Date)</h3>
+            <div class="review-columns">
+                <ul aria-label="File differences">
+                    @foreach (var row in day.File)
+                    {
+                        @RenderRow(row, UseFile == false, UseFile switch
+                        {
+                            true => "Will be added",
+                            false => "Left out",
+                            null => "Only in the file"
+                        })
+                    }
+                </ul>
+                <ul aria-label="Saved entries">
+                    @foreach (var row in day.Saved)
+                    {
+                        @RenderRow(row, row.CanRemove && UseFile == true,
+                            row.CanRemove ? (UseFile == true ? "Will be removed" : "Only in your list") : null)
+                    }
+                </ul>
+            </div>
+            @if (day.Unchanged > 0)
+            {
+                <p class="review-unchanged">@day.Unchanged @(day.Unchanged == 1 ? "matching entry already saved" : "matching entries already saved")</p>
+            }
+        </section>
+    }
+
+    <p role="status" class="review-summary">@Summary</p>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Day> Days { get; set; } = [];
+    [Parameter] public string? FileName { get; set; }
+    [Parameter] public int AlreadySaved { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool? UseFile { get; set; }
+    [Parameter] public EventCallback<bool> UseFileChanged { get; set; }
+    [Parameter] public string FileChoice { get; set; } = "Match file for all";
+
+    private string Pressed(bool value) => (UseFile == value).ToString().ToLowerInvariant();
+
+    private string Summary => UseFile switch
+    {
+        true => $"Adds {Days.Sum(day => day.File.Count)} · Removes {Days.Sum(day => day.Saved.Count(row => row.CanRemove))}",
+        false => "Saved entries stay as they are.",
+        null => "Choose once for all days."
+    };
+
+    private static RenderFragment RenderRow(Row row, bool crossedOut, string? effect) => @<li class="review-row">
+        <div class="review-row-values" data-crossed-out="@crossedOut.ToString().ToLowerInvariant()">
+            <span><strong>@row.Title</strong> @row.Detail</span>
+            <strong class="review-amount @(row.Positive ? "mud-success-text" : null)">@row.Amount</strong>
+        </div>
+        @if (effect is not null)
+        {
+            <small class="review-effect @(effect == "Will be removed" ? "mud-error-text" : null)"
+                   data-testid="@(row.CanRemove ? "existing-not-in-file" : null)">@effect</small>
+        }
+    </li>;
+
+    public sealed record Day(DateOnly Date, IReadOnlyList<Row> File, IReadOnlyList<Row> Saved, int Unchanged = 0);
+    public sealed record Row(string Title, string? Detail = null, string? Amount = null, bool Positive = false, bool CanRemove = false);
+}
