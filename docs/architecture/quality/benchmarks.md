@@ -64,12 +64,25 @@ BenchmarkDotNet category:
 usually the fastest route to a real improvement. Wall time is only meaningful *relative to another run
 on the same machine*.
 
-`P95` is reported next to `Mean` because a smoother UX is mostly about the slow requests.
+`P95` is reported next to `Mean`, but BenchmarkDotNet takes it over its ten iteration results, each an average of the requests in that iteration. It is not the P95 of single requests; use the [latency mode](#single-request-latency) for that.
 
 The `Writes` category carries wider error bars than the reads by construction. Resetting state between
 invocations forces BenchmarkDotNet down to one invocation per iteration, so each measurement is a single
 request rather than an average over many. Compare write numbers across runs using `Median` and `P95`, and
 treat a change smaller than the error column as noise.
+
+## Single-request latency
+
+```bash
+cd code/FinanceManager.Benchmarks
+dotnet run -c Release -- --latency                          # warm
+FM_BENCH_COLD_CACHE=1 dotnet run -c Release -- --latency    # cold
+dotnet run -c Release -- --latency Dashboard Assets         # only these categories
+```
+
+This mode runs the same benchmark methods without BenchmarkDotNet: 50 unmeasured requests per case, then 300 (warm) or 100 (cold) requests timed one by one. It prints the median, the nearest-rank P95 and the maximum. `Writes` is skipped in the cold run, because every write already drops the owner's cache.
+
+It is what the [response-time objective](../10-quality-requirements.md#105-response-time-objective) is checked with; the [first measurement](../../performance/1429-response-time-slo/README.md) shows the method and its noise.
 
 ## What is and is not measured
 
