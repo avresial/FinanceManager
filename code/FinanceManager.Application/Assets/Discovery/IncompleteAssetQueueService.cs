@@ -1,12 +1,14 @@
+using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace FinanceManager.Application.Assets.Discovery;
 
 public sealed class IncompleteAssetQueueService(
     IAssetRepository assets, IAssetListingRepository listings,
-    IMarketDataSymbolRepository symbols, IEnumerable<IMarketDataSymbolResolver> resolvers)
+    IMarketDataSymbolRepository symbols, IEnumerable<IMarketDataSymbolResolver> resolvers, IMemoryCache cache)
 {
     public Task<IncompleteAssetPage> GetAsync(int page, int pageSize, string? search, CancellationToken ct = default)
     {
@@ -67,11 +69,15 @@ public sealed class IncompleteAssetQueueService(
         if (replaced is not null)
         {
             entity = await symbols.SaveReplacement(entity, replaced.Id, ct);
+            ListingPriceVersion.Renew(cache, listingId);
         }
         else if (existing is null) await symbols.Add(entity, ct);
         else
         {
-            if (!await symbols.Update(entity, ct) || !await symbols.RecordFetchResult(entity.Id, entity.LastValidatedAt, null, ct))
+            if (!await symbols.Update(entity, ct))
+                throw new KeyNotFoundException("The symbol was removed during validation. Refresh the queue and retry.");
+            ListingPriceVersion.Renew(cache, listingId);
+            if (!await symbols.RecordFetchResult(entity.Id, entity.LastValidatedAt, null, ct))
                 throw new KeyNotFoundException("The symbol was removed during validation. Refresh the queue and retry.");
         }
         return entity.ToDto();

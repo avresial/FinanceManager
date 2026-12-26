@@ -19,8 +19,14 @@ public class PriceQuoteConfiguration : IEntityTypeConfiguration<PriceQuote>
         builder.HasIndex(x => new { x.AssetListingId, x.PriceTime });
         builder.HasIndex(x => x.MarketDataSymbolId);
         builder.HasIndex(x => x.Provider);
-        // Only one quote per listing/provider/time/type.
-        builder.HasIndex(x => new { x.AssetListingId, x.Provider, x.PriceTime, x.QuoteType }).IsUnique();
+        // Preserve the key for unlinked quotes, including manual prices, on both providers.
+        builder.HasIndex(x => new { x.AssetListingId, x.Provider, x.PriceTime, x.QuoteType })
+            .IsUnique()
+            .HasFilter("\"MarketDataSymbolId\" IS NULL");
+        builder.HasIndex(x => new { x.AssetListingId, x.Provider, x.PriceTime, x.QuoteType, x.MarketDataSymbolId })
+            .HasDatabaseName("IX_PriceQuotes_BySource")
+            .IsUnique()
+            .HasFilter("\"MarketDataSymbolId\" IS NOT NULL");
 
         builder.HasOne(x => x.AssetListing)
             .WithMany()
