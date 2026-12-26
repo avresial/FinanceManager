@@ -38,11 +38,29 @@ internal sealed class TwelveDataClient(
         DateTime start,
         DateTime end,
         Currency currency,
+        CancellationToken ct = default) =>
+        (await ReadDailySeries(MarketDataProvider.TwelveData, symbol, isin, start, end, currency, ct)).Prices;
+
+    public async Task<StockPriceSeries> ReadDailySeries(
+        MarketDataProvider provider,
+        string symbol,
+        string isin,
+        DateTime start,
+        DateTime end,
+        Currency currency,
         CancellationToken ct = default)
     {
         var response = await GetTimeSeriesAsync(ToProviderSymbol(symbol), start, end, ct);
-        if (response.Status != RequestStatus.Ok || response.Body?.Values is null)
-            return [];
+        switch (response.Status)
+        {
+            case RequestStatus.RateLimited: return StockPriceSeries.RateLimited(response.RetryAfter);
+            case RequestStatus.Unavailable: return StockPriceSeries.Unavailable;
+            case RequestStatus.Rejected: return StockPriceSeries.Rejected;
+            case RequestStatus.Error: return StockPriceSeries.Failed;
+        }
+
+        if (response.Body?.Values is null)
+            return StockPriceSeries.Ok([]);
 
         var prices = response.Body.Values
             .Select(x => TryMapPrice(x, isin, currency))
@@ -53,7 +71,7 @@ internal sealed class TwelveDataClient(
         logger.LogInformation(
             "Twelve Data returned {Returned} daily records for {Symbol} over {Start:yyyy-MM-dd}..{End:yyyy-MM-dd}.",
             prices.Count, Sanitize(symbol), start, end);
-        return prices;
+        return StockPriceSeries.Ok(prices);
     }
 
     public async Task<StockPrice?> GetLatestQuote(
@@ -102,7 +120,7 @@ internal sealed class TwelveDataClient(
 
         if (response.Status == RequestStatus.RateLimited)
             return FxDailyResult.RateLimited;
-        if (response.Status == RequestStatus.Error)
+        if (response.Status != RequestStatus.Ok)
             return FxDailyResult.Failed;
         if (response.Body?.Values is null)
             return FxDailyResult.Empty;
@@ -124,7 +142,7 @@ internal sealed class TwelveDataClient(
             $"time_series?{providerSymbol}&interval=1day&start_date={start:yyyy-MM-dd}&end_date={end:yyyy-MM-dd}&outputsize=5000&order=ASC",
             ct);
         if (response.Status != RequestStatus.Ok)
-            return new(response.Status, null);
+            return new(response.Status, null, response.RetryAfter);
 
         TwelveDataTimeSeriesResponse? body;
         try
@@ -152,13 +170,13 @@ internal sealed class TwelveDataClient(
         if (!options.Value.Enabled || !config.IsEnabled || string.IsNullOrWhiteSpace(config.ApiKey))
         {
             logger.LogWarning("Twelve Data is disabled or its API key is missing.");
-            return new(RequestStatus.Error, string.Empty);
+            return new(RequestStatus.Unavailable, string.Empty);
         }
 
-        if (!budget.TryConsume())
+        if (!budget.TryConsume(DateTimeOffset.UtcNow, out var retryAfter))
         {
             logger.LogWarning("Twelve Data configured credit budget is exhausted; deferring request.");
-            return new(RequestStatus.RateLimited, string.Empty);
+            return new(RequestStatus.RateLimited, string.Empty, retryAfter);
         }
 
         var url = $"{config.BaseUrl.TrimEnd('/')}/{pathAndQuery}";
@@ -173,11 +191,11 @@ internal sealed class TwelveDataClient(
             logger.LogDebug("Twelve Data request consumed credits; provider reports used {Used}, left {Left}.", creditsUsed, creditsLeft);
 
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                return new(RequestStatus.RateLimited, content);
+                return new(RequestStatus.RateLimited, content, RetryAfter(content));
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("Twelve Data request failed with status {StatusCode}.", response.StatusCode);
-                return new(RequestStatus.Error, content);
+                return new(IsRejection((int)response.StatusCode) ? RequestStatus.Rejected : RequestStatus.Error, content);
             }
 
             var error = JsonSerializer.Deserialize<TwelveDataErrorResponse>(content, _jsonOptions);
@@ -188,9 +206,9 @@ internal sealed class TwelveDataClient(
                     || errorMessage?.Contains("rate limit", StringComparison.OrdinalIgnoreCase) == true
                     || errorMessage?.Contains("credits", StringComparison.OrdinalIgnoreCase) == true
                     ? RequestStatus.RateLimited
-                    : RequestStatus.Error;
+                    : IsRejection(error?.Code) ? RequestStatus.Rejected : RequestStatus.Error;
                 logger.LogWarning("Twelve Data rejected a request: {Message}", Sanitize(errorMessage ?? "unknown error"));
-                return new(status, content);
+                return new(status, content, status == RequestStatus.RateLimited ? RetryAfter(content) : null);
             }
 
             return new(RequestStatus.Ok, content);
@@ -211,6 +229,13 @@ internal sealed class TwelveDataClient(
             return new(RequestStatus.Error, string.Empty);
         }
     }
+
+    // The source does not serve the symbol: unknown, malformed, or not part of the plan.
+    private static bool IsRejection(int? code) => code is 400 or 403 or 404;
+
+    // The credits of a minute come back soon; those of a day do not.
+    private static TimeSpan? RetryAfter(string content) =>
+        content.Contains("for the day", StringComparison.OrdinalIgnoreCase) ? null : TimeSpan.FromMinutes(1);
 
     private static string ToProviderSymbol(string symbol)
     {
@@ -245,9 +270,9 @@ internal sealed class TwelveDataClient(
 
     private static string Sanitize(string value) => value.Replace("\r", string.Empty).Replace("\n", string.Empty);
 
-    private enum RequestStatus { Ok, RateLimited, Error }
-    private readonly record struct HttpResult(RequestStatus Status, string Content);
-    private readonly record struct TimeSeriesResult(RequestStatus Status, TwelveDataTimeSeriesResponse? Body);
+    private enum RequestStatus { Ok, RateLimited, Rejected, Unavailable, Error }
+    private readonly record struct HttpResult(RequestStatus Status, string Content, TimeSpan? RetryAfter = null);
+    private readonly record struct TimeSeriesResult(RequestStatus Status, TwelveDataTimeSeriesResponse? Body, TimeSpan? RetryAfter = null);
 
     private sealed class TwelveDataTimeSeriesResponse
     {

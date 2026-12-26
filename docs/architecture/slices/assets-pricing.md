@@ -174,6 +174,7 @@ The checks are independent: a listing that prices fine but has no venue stays in
 | A13 | On the same listing and day, a manual price counts first, followed by a price from an enabled source. If several enabled sources have a price, the one saved first counts, so the answer of a fallback source does not change a day already shown. Older sources remain available on days without a current source price. Removing the manual price reveals the highest-priority market price. Single and range reads apply the same daily rule | [PriceOfTheDay.cs](../../../code/FinanceManager.Domain/Assets/Services/PriceOfTheDay.cs), [PriceQuoteRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/PriceQuoteRepository.cs) |
 | A14 | A manual price is given in the listing's trading currency and saved in the major currency (250 GBX as 2.50 GBP), like market prices; `PriceMultiplier` belongs to the source's prices and is not applied. Saving or removing one renews the listing's cached prices for every day, currency and user, and all cached dashboards | [ManualPriceService.cs](../../../code/FinanceManager.Application/Assets/Pricing/ManualPriceService.cs), [ListingPriceVersion.cs](../../../code/FinanceManager.Application/Assets/Pricing/ListingPriceVersion.cs) |
 | A15 | Linked quotes are unique by listing, provider, time, type and source. Manual and other unlinked quotes keep the original listing, provider, time and type key. A fetched quote is saved in one transaction with a write lock on its source row, and is skipped if that row is by then switched off, replaced or has another symbol, provider or listing. A row switched off and on again during the fetch is current, so its prices are saved. Editing the symbol of a row in place (`PUT api/admin/assets/symbols/{id}`) keeps the id, so later prices overwrite those saved under the earlier symbol; replacing a source adds a new row and keeps them. Updating or replacing a source and storing new quotes renew the listing's price cache version | [PriceQuoteConfiguration.cs](../../../code/FinanceManager.Infrastructure/Persistence/Configurations/PriceQuoteConfiguration.cs), [PriceQuoteRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/PriceQuoteRepository.cs), [ListingPriceVersion.cs](../../../code/FinanceManager.Application/Assets/Pricing/ListingPriceVersion.cs) |
+| A16 | An administrator can ask one chosen source again for the missing days of a month. Only days that still have no price are saved, so no manual price or price of another source is replaced. The administrator chooses the source, so it does not have to be the one next to the gap (A11, A12). One run at a time; it takes turns with the regular price update | [MissingPriceFetchJob.cs](../../../code/FinanceManager.Application/Assets/Pricing/MissingPriceFetchJob.cs), ingestion service |
 
 ## Edge cases
 
@@ -196,7 +197,7 @@ The checks are independent: a listing that prices fine but has no venue stays in
 | Layer | Where |
 | --- | --- |
 | Components | `Features/Administration` (asset editor, Incomplete tab), `Features/Assets/HttpClients` |
-| Api | `Features/Assets/Controllers`: `api/investments/instruments`, `api/admin/assets`, `api/admin/assets/discovery`, `api/admin/assets/incomplete`, manual prices under `api/admin/assets`; `Features/Maintenance` (backfill) |
+| Api | `Features/Assets/Controllers`: `api/investments/instruments`, `api/admin/assets`, `api/admin/assets/discovery`, `api/admin/assets/incomplete`, manual prices, missing prices and their fetch under `api/admin/assets`; `Features/Maintenance` (backfill) |
 | Application | `Assets/Pricing`, `Assets/Discovery`, `Assets/Resolution` |
 | Domain | `Assets/Entities`, `Assets/Repositories`, `Assets/Discovery` |
 | Infrastructure | `Features/Assets/Providers` (clients, resolvers, budgets), `Features/Assets/Repositories` |
@@ -205,6 +206,7 @@ The checks are independent: a listing that prices fine but has no venue stays in
 
 - Manual prices: `ManualPriceServiceTests` (unit), `ManualPriceControllerTests` and `AssetCatalogDatabaseTests` (Tests.Integration; the last on PostgreSQL and SQL Server).
 - Pricing: `InvestmentPriceProviderTests`, `PriceGapTests`, `PriceQuoteNormalizerTests`, `FallbackStockPriceSourceTests`, `InvestmentPriceBackfillServiceTests` (Tests.Unit/Application/Services/Assets, …/Stocks). Stored asked period: `AddMarketDataSymbolAskedPeriodMigrationTests` (Tests.Integration).
+- Missing prices: `MissingPriceDatabaseTests`, `MissingPriceControllerTests`, `MissingPriceFetchControllerTests` (Tests.Integration), `MissingPriceFetchJobTests` and `PriceSourceAnswerTests` (Tests.Unit).
 - Discovery and symbols: `MarketDataSymbolResolutionServiceTests`, `InstrumentImportServiceTests`, `AdminAssetDiscoveryServiceTests`, `IncompleteAssetQueueServiceTests`, `InstrumentCatalogMatcherTests`.
 - Providers and budgets: `AlphaVantage*Tests`, `TwelveData*Tests`, `Eodhd*Tests`, `OpenFigiClientTests` (Tests.Unit/Infrastructure/Features/Assets/Providers).
 - HTTP: `AdminAssetDiscoveryControllerTests`, `IncompleteAssetsControllerTests`, `InvestmentInstrumentDiscoveryControllerTests`, `PriceBackfillControllerTests` (Tests.Integration).
@@ -266,3 +268,37 @@ Cause evidence is applied in this order.
 The [monthly report service](../../../code/FinanceManager.Application/Assets/Pricing/MissingPriceService.cs) owns the missing-day rule. Its [repository](../../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/MissingPriceRepository.cs) folds historical trades into opening positions and uses set-based month reads plus indexed prior-price probes. [Provider integration tests](../../../code/FinanceManager.Tests.Integration/Repositories/MissingPriceDatabaseTests.cs) cover historical holdings, cause evidence, price precedence and decisions. [API integration tests](../../../code/FinanceManager.Tests.Integration/Features/Assets/Controllers/MissingPriceControllerTests.cs) cover access and request bounds.
 
 Local measurement on PostgreSQL 17 in Docker on 2026-12-26, with the branch based on `63756c483`: 1,000 held listings on 5 exchanges each missing four weekdays, 2,000 other listings on 15 other exchanges, one provider, roughly 1.69 million quotes across 26 months, and 260,000 invented trades. The service returned all 4,000 gaps in eight database commands. Five warm runs took 299–338 ms including materialization and grouping, with a median of 321 ms. The first call took 784 ms. These timings exclude HTTP serialization. `EXPLAIN (ANALYZE, BUFFERS)` showed indexed price reads and no sequential scan of `PriceQuotes`. The SQL Server plan was not measured. The exchange-coverage query reads the month for every exchange through the price-date index and took 32 ms in the sampled plan. The initial benchmark without that index showed a parallel sequential scan.
+
+### Fetching missing prices again
+
+[MissingPriceFetchController](../../../code/FinanceManager.Api/Features/Assets/Controllers/MissingPriceFetchController.cs) is for administrators only. There is one run for the whole app, so every browser sees the same one, also after a reload. The page polls the status.
+
+| Request to `api/admin/assets/prices/missing-fetch` | Answer |
+| --- | --- |
+| `POST` with `{ month, provider, listingIds, days? }`: the first day of a month, one source, 1 to 5,000 listings and optionally only some days of that month | 202 with the status; 400 with the reason as text; 409 when a run is active |
+| `GET` | 200 with the active or last run; 204 when none was started since the server started |
+| `DELETE {id}` | 200 with the last status after the run has ended; 404 for another id. A finished run is left as it is |
+
+```mermaid
+flowchart TB
+    S["Start: missing days from MissingPriceService<br/>for the chosen listings"] --> N["Next listing"]
+    N --> T["Wait for the turn<br/>(regular price update)"] --> R{"Days without a price now?"}
+    R -->|none| F["Filled"] --> N
+    R -->|some| Q["One request to the chosen source,<br/>first missing day through today"]
+    Q -->|answer| V["Save only the missing days<br/>· remember the asked period"] --> C["Filled or still missing"] --> N
+    Q -->|"no symbol · refused · error"| P["Failed, with a reason"] --> N
+    Q -->|"limit frees up within a minute"| W["Wait, then ask again<br/>(at most 3 times)"] --> T
+    Q -->|"daily limit · switched off<br/>· 5 errors in a row"| E["Ended early; the rest stays missing"]
+```
+
+The status counts days: `totalDays`, `doneDays`, `filledDays`, `stillMissingDays` (the source answered without a price) and `failedDays` with a short reason and number per reason in `problems`. `state` is `Running`, `Waiting`, `Stopping`, `Completed`, `Stopped` or `EndedEarly`, and `message` says why a run waits or ended early. Texts are fixed: they hold no answer of a source, no key and no owner data.
+
+**Which days.** The missing-day rule is the one of the monthly report, read once at the start; days marked as closed or accepted are therefore not asked for. Before each request the days are compared with the saved prices again, so a day that got a price meanwhile is left out. All sources answer with a range and count one call per symbol, so one request covers all days of a listing. It runs through today like a gap request (A11), so the answer can be remembered: a day that stays empty then has evidence for its cause in the report. Prices of other days in the answer are not saved. An administrator's run does not wait for the 30 days of A11, but a symbol that failed less than 15 minutes ago is skipped (A4).
+
+**Limits.** [StockPriceSeries](../../../code/FinanceManager.Application/Assets/Pricing/StockPriceSeries.cs) tells a used-up limit apart from a refused symbol, an error and an answer without prices. A limit that frees up within a minute (Twelve Data credits per minute, HTTP 429, one Alpha Vantage request per second) is waited for. A daily limit ends the run, because a run that waits until tomorrow would block the next one and would not survive a restart. Starting it again later asks only for what is left. A reached limit does not mark the symbol as failed. Calls count towards the same [local budgets](../concepts/integrations.md#instrument-import-symbol-searches) as regular prices, so a large run can use up the calls of a source for that day.
+
+**Other price updates.** The weekly and the startup update take one [turn](../../../code/FinanceManager.Application/Assets/Pricing/PriceUpdateTurn.cs) for their whole length, a run takes one per listing. An update therefore waits for at most one request of a run, and the run goes on after it. A price that a page asks for is not held back, except by the lock of the same listing (A3); while a run uses up the credits of a minute, such a request goes to the next source as before.
+
+**Restart and several servers.** The run is kept in memory. A restart ends it and forgets its status; the saved prices stay, and a new run asks only for the days that are still missing. Turns, the 409 answer, the status and the budgets belong to one process. The app runs as one instance; with more, each could have its own run. Prices would still be saved correctly (A15), but calls could be made twice.
+
+Local measurement on PostgreSQL 17 in Docker on 2026-12-26, with the branch based on `880456b7c`, a source that answers at once and has no limit, 1,000 held listings with four neighbouring missing days each and about 82,000 other prices: 1,000 source calls, 11,011 database commands (about 11 per listing) and 8.3 to 8.9 seconds in two runs, of which about 0.5 seconds for the start. All 4,000 days were filled. With the default limit of 8 Twelve Data credits per minute the same run would mostly wait and would end at the 800 credits of a day.

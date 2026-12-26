@@ -217,7 +217,7 @@ The [PWA guide](concepts/pwa.md) covers installation, service-worker assets and 
 
 EF Core repositories implement Domain contracts. The provider/connection precedence and guest stores are described in [section 7](07-deployment-view.md). Investment writes can use `IAtomicOperation` backed by EF transactions; check the specific use case before assuming an entire workflow is atomic.
 
-Hosted workers consume in-process channels for currency imports, price backfill, insights and labeling. SignalR publishes user/job progress; job stores/channels and guest sessions are process-local unless their specific implementation persists state. A process restart or additional instance can therefore change work/progress behavior. Queued submission is not proof of completed persistence. Inspect cancellation, committed partial work, conflict handling and invalidation before altering import batching.
+Hosted workers consume in-process channels for currency imports, price backfill, [missing prices](slices/assets-pricing.md#fetching-missing-prices-again), insights and labeling. SignalR publishes user/job progress; job stores/channels and guest sessions are process-local unless their specific implementation persists state. A process restart or additional instance can therefore change work/progress behavior. Queued submission is not proof of completed persistence. Inspect cancellation, committed partial work, conflict handling and invalidation before altering import batching.
 
 Apply schema changes using the [migration guide](operations/migrations.md) and use the [recovery runbook](operations/database-recovery.md) for backup/restore. SQLite benchmarks and EF InMemory tests do not establish PostgreSQL/SQL Server migration compatibility.
 

@@ -18,6 +18,7 @@ public class InvestmentPriceBackfillServiceTests
     private InvestmentPriceBackfillService CreateSut() => new(
         _transactionRepository.Object,
         _priceProvider.Object,
+        new PriceUpdateTurn(),
         NullLogger<InvestmentPriceBackfillService>.Instance);
 
     [Fact]

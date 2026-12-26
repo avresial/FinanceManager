@@ -1,4 +1,5 @@
 using FinanceManager.Api.Features.Administration.Logging;
+using FinanceManager.Api.Features.Assets.Services;
 using FinanceManager.Api.Features.Identity.Guest;
 using FinanceManager.Api.Features.Identity.Services;
 using FinanceManager.Api.Features.Insights.Services;
@@ -123,6 +124,7 @@ public static class ApiConfigurationExtensions
         services.AddHostedService(sp => sp.GetRequiredService<InvestmentImportJobs>());
         services.AddSingleton<IPriceBackfillJobChannel, PriceBackfillJobChannel>();
         services.AddHostedService<PriceBackfillBackgroundService>();
+        services.AddHostedService<MissingPriceFetchBackgroundService>();
         services.AddHostedService<StartupBackfillBackgroundService>();
 
         services.Configure<LogRetentionOptions>(configuration.GetSection(LogRetentionOptions.SectionName));
