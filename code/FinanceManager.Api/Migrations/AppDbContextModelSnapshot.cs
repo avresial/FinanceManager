@@ -631,6 +631,10 @@ namespace FinanceManager.Api.Migrations
                     b.Property<DateTime>("ConfirmedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ProviderFingerprint")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.HasKey("FromCurrency", "ToCurrency", "Date");
 
                     b.ToTable("ExchangeRateMisses");

@@ -1,3 +1,4 @@
+using FinanceManager.Application.Currencies.ExchangeRates;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
 using Microsoft.Extensions.Caching.Hybrid;
@@ -6,13 +7,14 @@ namespace FinanceManager.Application.Dashboard;
 
 public class CachingDashboardQueryService(
     DashboardQueryService inner,
-    HybridCache cache) : IDashboardQueryService
+    HybridCache cache,
+    ExchangeRateProviderSettings settings) : IDashboardQueryService
 {
     public async Task<DashboardOverviewDto?> GetOverview(
         int userId, int currencyId, DateTime start, DateTime end,
         CancellationToken cancellationToken = default)
     {
-        var key = $"dash:u{userId}:c{currencyId}:{start:O}:{end:O}";
+        var key = $"dash:u{userId}:c{currencyId}:{start:O}:{end:O}:{settings.Fingerprint}";
         var loaded = false;
         var overview = await cache.GetOrCreateAsync<DashboardOverviewDto?>(
             key,

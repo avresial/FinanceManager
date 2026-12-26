@@ -1,6 +1,7 @@
 using FinanceManager.Application.Dashboard;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
@@ -58,12 +59,17 @@ public class DashboardReadCutoffTests
         var services = new ServiceCollection();
         services.AddHybridCache();
         using var provider = services.BuildServiceProvider();
-        var service = new CachingDashboardQueryService(inner, provider.GetRequiredService<HybridCache>());
+        var service = new CachingDashboardQueryService(inner, provider.GetRequiredService<HybridCache>(), new([]));
         for (var visit = 0; visit < 2; visit++)
         {
             var result = await service.GetOverview(1, currency.Id, start, end, TestContext.Current.CancellationToken);
             Assert.Equal(2m, Assert.Single(result!.NetWorthSeries).Value);
         }
         worth.Verify(x => x.GetNetWorthSeries(1, currency, start, end, It.IsAny<ISet<string>>()), Times.Once);
+
+        var changed = new CachingDashboardQueryService(inner, provider.GetRequiredService<HybridCache>(),
+            new([Mock.Of<ICurrencyExchangeRateProvider>()]));
+        await changed.GetOverview(1, currency.Id, start, end, TestContext.Current.CancellationToken);
+        worth.Verify(x => x.GetNetWorthSeries(1, currency, start, end, It.IsAny<ISet<string>>()), Times.Exactly(2));
     }
 }

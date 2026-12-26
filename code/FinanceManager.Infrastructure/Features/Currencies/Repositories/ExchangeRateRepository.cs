@@ -15,12 +15,13 @@ public class ExchangeRateRepository(AppDbContext context) : IExchangeRateReposit
     // Per-guest in-memory databases disappear with the session. Keep their existing memory-only cache.
     public bool SupportsPersistentMisses => context.Database.IsRelational();
 
-    public async Task<HashSet<DateTime>> GetConfirmedMisses(string fromCurrency, string toCurrency, DateTime start, DateTime end, CancellationToken ct)
+    public async Task<HashSet<DateTime>> GetConfirmedMisses(string fromCurrency, string toCurrency, DateTime start, DateTime end, string fingerprint, CancellationToken ct)
     {
         await _contextLock.WaitAsync(ct);
         try
         {
             var misses = await Misses(Normalize(fromCurrency), Normalize(toCurrency), NormalizeDate(start), NormalizeDate(end))
+                .Where(x => x.ProviderFingerprint == fingerprint)
                 .AsNoTracking().ToListAsync(ct);
             var now = DateTime.UtcNow;
             return misses.Where(miss => miss.IsValidAt(now)).Select(miss => miss.Date).ToHashSet();
@@ -35,7 +36,7 @@ public class ExchangeRateRepository(AppDbContext context) : IExchangeRateReposit
         context.ExchangeRateMisses
             .Where(x => x.FromCurrency == from && x.ToCurrency == to && x.Date >= start && x.Date <= end);
 
-    public async Task AddConfirmedMisses(string fromCurrency, string toCurrency, IReadOnlyCollection<DateTime> dates, CancellationToken ct)
+    public async Task AddConfirmedMisses(string fromCurrency, string toCurrency, IReadOnlyCollection<DateTime> dates, string fingerprint, CancellationToken ct)
     {
         if (dates.Count == 0) return;
         var from = Normalize(fromCurrency);
@@ -55,12 +56,14 @@ public class ExchangeRateRepository(AppDbContext context) : IExchangeRateReposit
                 foreach (var requested in pending.Where(existing.Contains).Chunk(1000))
                 {
                     await range.Where(x => requested.Contains(x.Date) && x.ConfirmedAtUtc < confirmedAt)
-                        .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.ConfirmedAtUtc, confirmedAt), ct);
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(x => x.ConfirmedAtUtc, confirmedAt)
+                            .SetProperty(x => x.ProviderFingerprint, fingerprint), ct);
                 }
                 pending.RemoveAll(existing.Contains);
                 if (pending.Count == 0) return;
 
-                var inserts = pending.Select(day => new ExchangeRateMiss(from, to, day, confirmedAt)).ToList();
+                var inserts = pending.Select(day => new ExchangeRateMiss(from, to, day, confirmedAt) { ProviderFingerprint = fingerprint }).ToList();
                 context.ExchangeRateMisses.AddRange(inserts);
                 try
                 {

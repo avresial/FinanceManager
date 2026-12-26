@@ -14,10 +14,33 @@ internal sealed class CsvCurrencyExchangeProvider(
     IConfiguration configuration,
     ILogger<CsvCurrencyExchangeProvider> logger) : ICurrencyExchangeRateProvider
 {
+    private (string? Directory, string Catalog) Snapshot { get; } = ReadSnapshot(configuration["CurrencyExchangeRates:CsvDirectory"]);
+
+    public string MissCacheSettings => Snapshot.Catalog;
+
+    public bool BlocksMissConfirmation(Currency from, Currency to) => MissCacheSettings.Length == 0;
+
+    // CSV supports the pairs installed in the folder. Adding or removing a file changes that set.
+    private static (string? Directory, string Catalog) ReadSnapshot(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory)) return (directory, string.Empty);
+        try
+        {
+            var files = new DirectoryInfo(directory).EnumerateFiles("*_d.csv")
+                .OrderBy(file => file.Name, StringComparer.Ordinal)
+                .Select(file => $"{file.FullName.Length}:{file.FullName}:{file.LastWriteTimeUtc.Ticks}");
+            return (directory, string.Join('|', files));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return (directory, string.Empty);
+        }
+    }
+
     // Covers weekends and a Christmas closure that runs into a weekend.
     private const int _maxCarryForwardDays = 5;
 
-    private static readonly ConcurrentDictionary<string, List<(DateTime Date, decimal Close)>> _csvCache = new();
+    private static readonly ConcurrentDictionary<string, (DateTime Modified, List<(DateTime Date, decimal Close)> Rows)> _csvCache = new();
 
     public Task<CurrencyExchangeRateProviderResult> GetExchangeRateAsync(
         Currency fromCurrency,
@@ -41,7 +64,7 @@ internal sealed class CsvCurrencyExchangeProvider(
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var csvDirectory = configuration["CurrencyExchangeRates:CsvDirectory"];
+            var csvDirectory = Snapshot.Directory;
             if (string.IsNullOrWhiteSpace(csvDirectory))
                 return new(CurrencyExchangeRateProviderStatus.NotFound);
 
@@ -130,11 +153,12 @@ internal sealed class CsvCurrencyExchangeProvider(
         if (!File.Exists(filePath))
             return null;
 
-        if (_csvCache.TryGetValue(filePath, out var cached))
-            return cached;
+        var modified = File.GetLastWriteTimeUtc(filePath);
+        if (_csvCache.TryGetValue(filePath, out var cached) && cached.Modified == modified)
+            return cached.Rows;
 
         var rows = await LoadCsvRowsAsync(filePath, cancellationToken);
-        _csvCache[filePath] = rows;
+        _csvCache[filePath] = (modified, rows);
         return rows;
     }
 

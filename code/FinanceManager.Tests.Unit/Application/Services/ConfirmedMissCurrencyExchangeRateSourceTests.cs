@@ -71,14 +71,17 @@ public sealed class ConfirmedMissCurrencyExchangeRateSourceTests : IDisposable
     [InlineData(false)]
     public async Task TodayWithoutARate_IsRequestedAgainAsBefore(bool point) => await AssertCurrentBehaviourAsync(DateTime.UtcNow.Date, point);
 
-    [Fact]
-    public async Task ARateStoredLater_IsFoundDespiteTheRememberedMiss()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARateStoredLater_IsFoundDespiteTheRememberedMiss(bool point)
     {
-        await ReadAsync(_past, point: false);
+        await ReadAsync(_past, point);
+        _repository.Setup(x => x.Get("USD", "PLN", _past, default)).ReturnsAsync(4m);
         _repository.Setup(x => x.GetRange("USD", "PLN", _past, _past, default))
             .ReturnsAsync(new Dictionary<(string From, string To, DateTime Date), decimal> { [("USD", "PLN", _past)] = 4m });
 
-        Assert.Equal(4m, await ReadAsync(_past, point: false));
+        Assert.Equal(4m, await ReadAsync(_past, point));
     }
 
     [Fact]
@@ -116,7 +119,7 @@ public sealed class ConfirmedMissCurrencyExchangeRateSourceTests : IDisposable
 
     // The same chain as the application registers.
     private CurrencyExchangeService CreateSut() => new(new CachedCurrencyExchangeRateSource(new StoredCurrencyExchangeRateSource(_repository.Object,
-        new ConfirmedMissCurrencyExchangeRateSource(new CurrencyExchangeRateProviderSource([_provider.Object], new(_cache)), _cache, _repository.Object)), _cache));
+        new ConfirmedMissCurrencyExchangeRateSource(new CurrencyExchangeRateProviderSource([_provider.Object], new(_cache)), _cache, _repository.Object, new([_provider.Object]))), _cache));
 
     private sealed class TestClock : ISystemClock
     {
