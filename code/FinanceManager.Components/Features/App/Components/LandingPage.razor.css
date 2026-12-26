@@ -83,7 +83,6 @@ h1 {
 }
 
 .landing-primary:disabled {
-    opacity: .7;
     cursor: wait;
 }
 
@@ -201,5 +200,5 @@ h1 {
     .landing-plans { animation: fm-appear var(--fm-motion-appear) var(--fm-ease); }
 
     .landing-sign-in,
-    .landing-button { transition: background-color var(--fm-motion-appear) var(--fm-ease), opacity var(--fm-motion-appear) var(--fm-ease); }
+    .landing-button { transition: background-color var(--fm-motion-appear) var(--fm-ease); }
 }
