@@ -269,6 +269,11 @@ erDiagram
     BondEntries |o--o{ FinancialLabels : "BondAccountEntryEntryId"
     FinancialLabels }o--o{ InvestmentTransactions : "label join"
     FinancialLabels ||--o{ FinancialLabelClassifications : ""
+    ExchangeRateMisses {
+        string FromCurrency PK
+        string ToCurrency PK
+        date Date PK
+    }
     ExchangeRates {
         string FromCurrency
         string ToCurrency

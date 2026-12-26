@@ -12,6 +12,61 @@ public class ExchangeRateRepository(AppDbContext context) : IExchangeRateReposit
     // context access here so callers may keep their parallelism for the provider HTTP calls.
     private readonly SemaphoreSlim _contextLock = new(1, 1);
 
+    // Per-guest in-memory databases disappear with the session. Keep their existing memory-only cache.
+    public bool SupportsPersistentMisses => context.Database.IsRelational();
+
+    public async Task<HashSet<DateTime>> GetConfirmedMisses(string fromCurrency, string toCurrency, DateTime start, DateTime end, CancellationToken ct)
+    {
+        await _contextLock.WaitAsync(ct);
+        try
+        {
+            return await ReadMisses(Normalize(fromCurrency), Normalize(toCurrency), NormalizeDate(start), NormalizeDate(end), ct);
+        }
+        finally
+        {
+            _contextLock.Release();
+        }
+    }
+
+    private Task<HashSet<DateTime>> ReadMisses(string from, string to, DateTime start, DateTime end, CancellationToken ct) =>
+        context.ExchangeRateMisses
+            .Where(x => x.FromCurrency == from && x.ToCurrency == to && x.Date >= start && x.Date <= end)
+            .Select(x => x.Date)
+            .ToHashSetAsync(ct);
+
+    public async Task AddConfirmedMisses(string fromCurrency, string toCurrency, IReadOnlyCollection<DateTime> dates, CancellationToken ct)
+    {
+        var from = Normalize(fromCurrency);
+        var to = Normalize(toCurrency);
+        var pending = dates.Select(NormalizeDate).Distinct().Order().Select(day => new ExchangeRateMiss(from, to, day)).ToList();
+
+        await _contextLock.WaitAsync(ct);
+        try
+        {
+            // The caller already excluded known misses. Only re-read if another request won the race.
+            while (pending.Count > 0)
+            {
+                context.ExchangeRateMisses.AddRange(pending);
+                try
+                {
+                    await context.SaveChangesAsync(ct);
+                    return;
+                }
+                catch (DbUpdateException)
+                {
+                    foreach (var miss in pending)
+                        context.Entry(miss).State = EntityState.Detached;
+                    var stored = await ReadMisses(from, to, pending[0].Date, pending[^1].Date, ct);
+                    if (pending.RemoveAll(miss => stored.Contains(miss.Date)) == 0) throw;
+                }
+            }
+        }
+        finally
+        {
+            _contextLock.Release();
+        }
+    }
+
     public async Task<decimal?> Get(string fromCurrency, string toCurrency, DateTime date, CancellationToken ct = default)
     {
         var from = Normalize(fromCurrency);

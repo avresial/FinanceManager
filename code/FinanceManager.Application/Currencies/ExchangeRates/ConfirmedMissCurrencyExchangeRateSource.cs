@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -9,7 +10,7 @@ namespace FinanceManager.Application.Currencies.ExchangeRates;
 /// for every chart. Failed reads, today and rates that are not published yet are always asked again. It sits below the stored rates,
 /// so a rate that is added to the database later is still found.
 /// </summary>
-internal sealed class ConfirmedMissCurrencyExchangeRateSource(ICurrencyExchangeRateSource inner, IMemoryCache cache) : ICurrencyExchangeRateSource
+internal sealed class ConfirmedMissCurrencyExchangeRateSource(ICurrencyExchangeRateSource inner, IMemoryCache cache, IExchangeRateRepository repository) : ICurrencyExchangeRateSource
 {
     private static readonly TimeSpan _lifetime = TimeSpan.FromHours(24);
     private static readonly CurrencyExchangeRateResolution _noRate =
@@ -34,12 +35,34 @@ internal sealed class ConfirmedMissCurrencyExchangeRateSource(ICurrencyExchangeR
         }
         if (unknown.Count == 0) return results;
 
+        // Leave a week for late publications. The stored-rate source has already checked both directions.
+        var cutoff = today.AddDays(-7);
+        var persist = repository.SupportsPersistentMisses && unknown.Min() < cutoff;
+        if (persist)
+        {
+            var stored = await repository.GetConfirmedMisses(fromCurrency.ShortName, toCurrency.ShortName, unknown.Min(), unknown.Max(), ct);
+            foreach (var date in unknown)
+            {
+                if (!stored.Contains(date)) continue;
+                results[date] = _noRate;
+                cache.Set(Key(date), true, _lifetime);
+            }
+            unknown.RemoveAll(stored.Contains);
+            if (unknown.Count == 0) return results;
+        }
+
+        List<DateTime> confirmed = [];
         foreach (var (date, resolution) in await inner.ResolveAsync(fromCurrency, toCurrency, unknown, reuseCachedMisses, ct, context))
         {
             results[date] = resolution;
             if (resolution.Result is CurrencyExchangeRateResult.NotFound && date.Date < today)
+            {
                 cache.Set(Key(date), true, _lifetime);
+                if (persist && date < cutoff) confirmed.Add(date);
+            }
         }
+        if (confirmed.Count > 0)
+            await repository.AddConfirmedMisses(fromCurrency.ShortName, toCurrency.ShortName, confirmed, ct);
         return results;
 
         string Key(DateTime date) => $"EXCHANGE_RATE_NONE_{Code(fromCurrency)}_{Code(toCurrency)}_{date:yyyyMMdd}";
