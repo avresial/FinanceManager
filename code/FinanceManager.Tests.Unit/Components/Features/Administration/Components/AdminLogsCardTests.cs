@@ -7,6 +7,7 @@ using FinanceManager.Domain.Administration.Logging;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Tests.Unit.Components.Shared;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -264,18 +265,24 @@ public sealed class AdminLogsCardTests
         var cut = context.Render<AdminLogsCard>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".problem-row").Count));
 
-        cut.Find(".problem-row").Click();
-        Assert.Contains("msg-2", cut.Find("#dashboard-problem-details").TextContent);
-        Assert.Equal("true", cut.Find(".problem-row").GetAttribute("aria-expanded"));
+        await cut.InvokeAsync(() => cut.Find(".problem-row").ClickAsync(new()));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("msg-2", cut.Find("#dashboard-problem-details").TextContent);
+            Assert.Equal("true", cut.Find(".problem-row").GetAttribute("aria-expanded"));
+            context.JSInterop.VerifyFocusAsyncInvoke();
+        });
 
         await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync([Dto(3)]));
         Assert.DoesNotContain("msg-3", cut.Markup);
-        context.JSInterop.VerifyFocusAsyncInvoke();
-        cut.Find("#dashboard-problem-title").KeyDown("Escape");
+        await cut.InvokeAsync(() => cut.Find("#dashboard-problem-title").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
 
-        Assert.Equal(2, context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Count);
-        Assert.True(cut.Find("#dashboard-problem-details").HasAttribute("hidden"));
-        Assert.Contains("msg-3", cut.Find(".problem-row").TextContent);
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(2, context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Count);
+            Assert.True(cut.Find("#dashboard-problem-details").HasAttribute("hidden"));
+            Assert.Contains("msg-3", cut.Find(".problem-row").TextContent);
+        });
     }
 
     [Theory]
@@ -294,7 +301,7 @@ public sealed class AdminLogsCardTests
         var cut = context.Render<AdminLogsCard>();
         cut.WaitForAssertion(() => Assert.Contains("Failed to load logs.", cut.Markup));
 
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Try again").Click();
+        await cut.InvokeAsync(() => cut.Find("button.problems-retry").ClickAsync(new()));
 
         cut.WaitForAssertion(() => Assert.Contains("No recent problems.", cut.Markup));
         Assert.Equal(2, handler.Requests);
