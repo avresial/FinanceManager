@@ -21,11 +21,15 @@ internal static class AssetCatalogStep
             await transaction.CommitAsync(cancellationToken);
             return result;
         }
-        // Outside the transaction, so it is rolled back by now. A key taken since the caller checked it is a collision too.
-        catch (Exception exception) when (exception.IsWriteConflict() || exception.IsDuplicateKey())
+        // Outside the transaction, so it is rolled back by now.
+        catch (Exception exception)
         {
+            // A later save on this context would otherwise write what was rolled back, without the checks of this step.
             context.ChangeTracker.Clear();
-            throw new AssetChangeRefusedException(exception);
+            // A key taken since the caller checked it is a collision too.
+            if (exception.IsWriteConflict() || exception.IsDuplicateKey())
+                throw new AssetChangeRefusedException(exception);
+            throw;
         }
     }
 }

@@ -105,7 +105,7 @@ public class PriceQuoteIngestionService(
         }
     }
 
-    /// <summary>Returns false to try the next source. A write conflict ends the fetch so the caller can re-read the stored quotes.</summary>
+    /// <summary>Returns false to try the next source. A refused save ends the fetch, because the sources or prices read before it are out of date.</summary>
     private async Task<bool> TryFetchFromSymbolAsync(
         AssetListing listing,
         MarketDataSymbol symbol,
@@ -189,11 +189,15 @@ public class PriceQuoteIngestionService(
             try
             {
                 if ((await priceQuoteRepository.UpsertFetched(symbol, quotes, ct)).Count == 0)
-                    return false;
+                {
+                    logger.LogInformation("Prices for listing {ListingId} were not saved: source {Symbol} changed during the fetch.", listing.Id, symbol.Symbol);
+                    // The next call reads the current sources. Going on would ask only the sources known before the change.
+                    return true;
+                }
             }
             catch (AssetChangeRefusedException exception)
             {
-                logger.LogDebug(exception, "Price save for listing {ListingId} collided with a catalog change or another save.", listing.Id);
+                logger.LogInformation(exception, "Price save for listing {ListingId} collided with a catalog change or another save.", listing.Id);
                 // The caller can re-read the stored prices. A write conflict is not a failure of this source.
                 return true;
             }

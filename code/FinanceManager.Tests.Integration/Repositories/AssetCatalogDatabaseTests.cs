@@ -67,6 +67,7 @@ public sealed class AssetCatalogDatabaseTests
             await Replacement_RejectsLateQuotesAndPreservesOverlappingHistory();
             await QuoteSave_HoldsSourceLockUntilSaving();
             await SymbolChangedInPlace_RejectsLateQuotes();
+            await FailedQuoteSave_LeavesNothingForALaterSave();
             await TwoListingDeletesAtOnce_LeaveOneListing();
             await TwoReplacementsAtOnce_LeaveOnePrimary("A", "B");
             await TwoReplacementsAtOnce_LeaveOnePrimary("SAME", "SAME");
@@ -263,6 +264,19 @@ public sealed class AssetCatalogDatabaseTests
         Assert.Empty(await prices.UpsertFetched(Source(source), [late], Ct));
 
         Assert.DoesNotContain(await prices.GetRange(listing.Id, _now, _now, Ct), x => x.Price == 999m);
+    }
+
+    private async Task FailedQuoteSave_LeavesNothingForALaterSave()
+    {
+        var listing = (await AddAsset()).Listings[0];
+        var source = listing.MarketDataSymbols[0];
+        var quote = Quote(listing.Id, source);
+        quote.PriceTime = _now.AddDays(-1);
+        await using var context = CreateContext(() => throw new TimeoutException());
+
+        await Assert.ThrowsAsync<TimeoutException>(() => new PriceQuoteRepository(context).UpsertFetched(Source(source), [quote], Ct));
+
+        Assert.Empty(context.ChangeTracker.Entries());
     }
 
     private async Task TwoListingDeletesAtOnce_LeaveOneListing()

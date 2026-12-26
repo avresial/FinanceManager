@@ -104,6 +104,37 @@ public class PriceGapTests
     }
 
     [Fact]
+    public async Task SourceReplacedDuringTheFetch_EndsTheFetch_AndTheNextCallAsksAgain()
+    {
+        AddSource(_first);
+        AddSource(_second);
+        _quotes.RefuseFetched = true;
+
+        await LoadChart();
+
+        Assert.Equal([_first], _requests);
+        Assert.Empty(_quotes.All);
+
+        _quotes.RefuseFetched = false;
+        await LoadChart();
+
+        Assert.Equal([_first, _first], _requests);
+        Assert.Equal((_first, _fetched), PriceOn(_gapDay));
+    }
+
+    [Fact]
+    public void DayGivenTwice_IsSavedOnce()
+    {
+        var source = AddSource(_first);
+        var currency = new Currency(1, "USD", "$");
+        StockPrice Price(decimal price) => new() { Isin = "", Currency = currency, Date = _gapDay, PricePerUnit = price };
+
+        var quote = Assert.Single(PriceQuoteNormalizer.Normalize(_listing, source, "USD", [Price(1m), Price(2m)]));
+
+        Assert.Equal(2m, quote.Price);
+    }
+
+    [Fact]
     public async Task ManualPriceBesideAGap_StillCounts_AndItsMarketPriceIsSavedBesideIt()
     {
         AddSource(_first);
