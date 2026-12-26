@@ -9,6 +9,7 @@ using FinanceManager.Infrastructure.Features.Labels.Repositories;
 using FinanceManager.Infrastructure.Features.TransactionRules.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Infrastructure.Shared.Persistence;
+using FinanceManager.Tests.Integration.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Xunit;
@@ -18,6 +19,7 @@ namespace FinanceManager.Tests.Integration.Features.Labels.Changes;
 
 /// <summary>Two administrators change labels at once: the second change waits, then sees what the first has stored.</summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class ConcurrentLabelChangeTests
 {
     private const string _kind = FinancialLabelClassificationCatalog.SpendingNecessityKind;

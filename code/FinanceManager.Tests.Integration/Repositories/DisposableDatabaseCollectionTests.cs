@@ -10,14 +10,18 @@ public sealed partial class DisposableDatabaseCollectionTests
     [Fact]
     public void EveryClassThatStartsADatabaseContainer_IsInTheDisposableDatabaseCollection()
     {
-        var starting = Directory.EnumerateFiles(ProjectDirectory(), "*Tests.cs", SearchOption.AllDirectories)
-            .Where(path => StartsContainer().IsMatch(File.ReadAllText(path)))
+        var sources = Directory.EnumerateFiles(ProjectDirectory(), "*Tests.cs", SearchOption.AllDirectories)
+            .ToDictionary(path => Path.GetFileNameWithoutExtension(path), File.ReadAllText);
+
+        var direct = sources.Keys.Where(name => StartsContainer().IsMatch(sources[name])).ToList();
+        // A class also starts containers when it borrows the database of one that does.
+        var starting = sources.Keys
+            .Where(name => direct.Contains(name) || direct.Any(other => Regex.IsMatch(sources[name], $@"\b{other}\.\w")))
             .ToList();
 
-        Assert.NotEmpty(starting);
-        Assert.Empty(starting
-            .Where(path => !File.ReadAllText(path).Contains("[Collection(DisposableDatabaseServer.CollectionName)]", StringComparison.Ordinal))
-            .Select(Path.GetFileName));
+        Assert.NotEmpty(direct);
+        var missing = starting.Where(name => !sources[name].Contains("[Collection(DisposableDatabaseServer.CollectionName)]", StringComparison.Ordinal)).ToList();
+        Assert.Empty(missing);
     }
 
     // The shared helper, or a direct docker call as in PostgresConnectionTimeoutTests. The doubled
