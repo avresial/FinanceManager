@@ -1,0 +1,32 @@
+.rule-transaction {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    padding: 9px 0;
+    border-top: 1px solid var(--line);
+    overflow-wrap: anywhere;
+}
+
+.rule-transaction > b {
+    font-weight: 500;
+}
+
+.rule-transaction-labels {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px 10px;
+    max-width: 200px;
+    font-size: 13px;
+}
+
+.rule-transaction-dim,
+.rule-transaction-amount {
+    color: var(--dim);
+    font-size: 13px;
+}
+
+.rule-transaction-amount {
+    text-align: right;
+    white-space: nowrap;
+}

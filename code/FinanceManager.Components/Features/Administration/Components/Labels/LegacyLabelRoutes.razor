@@ -1,0 +1,14 @@
+@page "/Admin/AddLabel"
+@page "/Admin/EditLabel/{LabelId:int}"
+@attribute [Authorize(Roles = "Admin")]
+@layout AdminLayout
+@* Labels are added and changed in their list. These routes only keep old bookmarks working. *@
+
+@code {
+    // The router needs a matching property for the {LabelId} route segment, but it is not used.
+    [Parameter] public int LabelId { get; set; }
+
+    [Inject] public required NavigationManager Navigation { get; set; }
+
+    protected override void OnInitialized() => Navigation.NavigateTo("Admin/Labels", replace: true);
+}

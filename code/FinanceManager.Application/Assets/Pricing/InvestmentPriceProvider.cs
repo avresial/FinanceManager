@@ -59,7 +59,8 @@ public class InvestmentPriceProvider(
         var cacheScope = guestSessionAccessor?.IsGuest == true
             ? $"GUEST_{guestSessionAccessor.GuestUserId}_"
             : string.Empty;
-        var cacheKey = $"INVEST_PRICE_{cacheScope}{targetCurrency.ShortName}_{asOf:yyyyMMdd}_{assetListingId}_{ListingPriceVersion.Get(cache, assetListingId)}";
+        string CurrentCacheKey() => $"INVEST_PRICE_{cacheScope}{targetCurrency.ShortName}_{asOf:yyyyMMdd}_{assetListingId}_{ListingPriceVersion.Get(cache, assetListingId)}";
+        var cacheKey = CurrentCacheKey();
         if (cache.TryGetValue(cacheKey, out decimal cached)) return new InvestmentPriceResult.Success(cached);
 
         var listing = await listingRepository.Get(assetListingId, ct);
@@ -73,6 +74,7 @@ public class InvestmentPriceProvider(
         if (quote is null)
         {
             await quoteIngestion.FetchAndStoreAsync(listing, priceDate.AddDays(-FetchLookbackDays), priceDate, ct);
+            cacheKey = CurrentCacheKey();
             quote = await priceQuoteRepository.GetLatestOnOrBefore(assetListingId, DayEnd(priceDate), cancellationToken: ct);
         }
 

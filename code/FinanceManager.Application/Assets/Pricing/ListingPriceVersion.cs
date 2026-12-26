@@ -7,7 +7,7 @@ namespace FinanceManager.Application.Assets.Pricing;
 /// currencies and users, so a change renews the version instead of looking for the keys. A value computed from the old
 /// prices is saved under the old version, also when it is ready only after the change.
 /// </summary>
-internal static class ListingPriceVersion
+public static class ListingPriceVersion
 {
     // Longer than any value that uses the version, which is kept for at most an hour.
     private static readonly MemoryCacheEntryOptions _options = new()

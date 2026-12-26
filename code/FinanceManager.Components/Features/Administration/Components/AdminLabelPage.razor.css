@@ -1,14 +1,361 @@
-.admin-toolbar ::deep .mud-button-root {
-    white-space: nowrap;
-    flex-shrink: 0;
+.fm-content-position.fm-labels {
+    --fm-content-width: 640px;
+    --line: var(--mud-palette-divider);
+    --field-line: var(--mud-palette-text-secondary);
+    --hover: var(--mud-palette-action-default-hover);
+    font-size: 14px;
 }
 
-.admin-toolbar ::deep .admin-search {
+/* Without weight, so every part can set its own. */
+:where(.fm-labels) ::deep :where(button, input, select) {
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+}
+
+:where(.fm-labels) ::deep :where(button, select):not(:disabled) {
+    cursor: pointer;
+}
+
+.fm-labels :is(button, input, select):focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}
+
+.fm-labels-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.fm-labels-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.fm-labels-tools > :is(input, .fm-labels-field) {
+    flex: 1;
     min-width: 0;
 }
 
+.fm-labels-tools input,
+.fm-labels-field input {
+    width: 100%;
+    height: 44px;
+    padding-inline: 12px;
+    border: 1px solid var(--field-line);
+    color: var(--mud-palette-text-primary);
+}
+
+.fm-labels input::placeholder {
+    color: var(--mud-palette-text-secondary);
+    opacity: 1;
+}
+
+.fm-labels-field {
+    position: relative;
+}
+
+.fm-labels-field input[aria-invalid] {
+    border-color: var(--mud-palette-error);
+}
+
+.fm-labels-field input:read-only {
+    opacity: .7;
+}
+
+/* Over what is below, so the list does not move. */
+.fm-labels-problem {
+    position: absolute;
+    z-index: 2;
+    top: calc(100% + 2px);
+    left: 0;
+    width: max-content;
+    max-width: min(420px, 100vw - 32px);
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: var(--mud-palette-background);
+    box-shadow: 0 0 0 1px var(--mud-palette-error), 0 4px 16px rgb(0 0 0 / 30%);
+    color: var(--mud-palette-error);
+    font-size: 13px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+/* Stays for screen readers, which miss a text whose place appears together with it. */
+.fm-labels-problem:empty {
+    clip-path: inset(50%);
+    pointer-events: none;
+}
+
+.fm-labels-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    color: var(--mud-palette-text-secondary);
+}
+
+.fm-labels-primary {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 88px;
+    height: 44px;
+    padding-inline: 12px 16px;
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.fm-labels-primary[type=submit] {
+    padding-inline: 14px;
+}
+
+.fm-labels button:disabled {
+    opacity: .5;
+}
+
+.fm-label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 140px 88px;
+    align-items: center;
+    column-gap: 8px;
+    height: 45px;
+    padding-inline: 8px;
+    border-bottom: 1px solid var(--line);
+    color: var(--mud-palette-text-primary);
+}
+
+.fm-label--head {
+    height: 36px;
+    color: var(--mud-palette-text-secondary);
+    font-size: 13px;
+}
+
+/* The text of the field starts where the name starts: 12px padding, with the 1px border. */
+.fm-label-name {
+    min-width: 0;
+    margin-inline-start: -13px;
+}
+
+.fm-label-rename,
+.fm-label-fixed {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: flex-start;
+    max-width: 100%;
+    height: 44px;
+    padding-inline: 13px 12px;
+    text-align: start;
+}
+
+.fm-label-rename > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fm-label-rename ::deep .mud-icon-root {
+    flex: none;
+    font-size: 16px;
+    color: var(--mud-palette-text-secondary);
+    opacity: 0;
+}
+
+.fm-label-fixed small {
+    color: var(--mud-palette-text-secondary);
+    font-size: 13px;
+}
+
+.fm-label-spending {
+    position: relative;
+    margin-inline-start: -8px;
+}
+
+.fm-label-spending select {
+    width: 100%;
+    height: 44px;
+    padding-inline: 8px 28px;
+    appearance: none;
+}
+
+.fm-label-spending option {
+    background: var(--mud-palette-background);
+    color: var(--mud-palette-text-primary);
+}
+
+.fm-label-spending select.fm-label-unset {
+    color: var(--mud-palette-text-secondary);
+}
+
+.fm-label-spending ::deep .mud-icon-root {
+    position: absolute;
+    top: 12px;
+    right: 6px;
+    color: var(--mud-palette-text-secondary);
+    pointer-events: none;
+}
+
+.fm-label-actions {
+    display: flex;
+    justify-content: flex-end;
+    color: var(--mud-palette-text-secondary);
+    font-size: 13px;
+}
+
+.fm-label-save {
+    color: var(--fm-primary-text);
+}
+
+.fm-label--edited {
+    background: var(--hover);
+}
+
+.fm-label--added {
+    background: color-mix(in srgb, var(--mud-palette-primary) 12%, transparent);
+}
+
+.fm-label--loading > span {
+    width: 45%;
+    height: 12px;
+    border-radius: 6px;
+    background: var(--hover);
+}
+
+.fm-label--loading > span + span {
+    width: 60%;
+}
+
+.fm-labels-state {
+    display: grid;
+    justify-items: center;
+    margin: 0;
+    padding: 40px 8px;
+    border-top: 1px solid var(--line);
+    color: var(--mud-palette-text-secondary);
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.fm-labels-state p {
+    margin: 0;
+}
+
+.fm-labels-state button {
+    min-height: 44px;
+    padding-inline: 12px;
+    color: var(--fm-primary-text);
+    font-weight: 500;
+}
+
+.fm-labels-pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding-top: 8px;
+    color: var(--mud-palette-text-secondary);
+}
+
+.fm-labels-pager button {
+    min-height: 44px;
+    padding-inline: 12px;
+    color: var(--mud-palette-text-primary);
+    font-weight: 500;
+}
+
+@media (hover: hover) {
+    .fm-labels button:not(:disabled, .fm-labels-primary):hover,
+    .fm-label-spending select:not(:disabled):hover,
+    .fm-label:not(.fm-label--head, .fm-label--loading, .fm-label--added):hover {
+        background: var(--hover);
+    }
+
+    .fm-labels-primary:not(:disabled):hover {
+        background: color-mix(in srgb, var(--mud-palette-primary) 88%, white);
+    }
+
+    .fm-label:hover .fm-label-rename ::deep .mud-icon-root {
+        opacity: 1;
+    }
+
+    .fm-label-remove {
+        opacity: .75;
+    }
+
+    .fm-label:hover .fm-label-remove {
+        opacity: 1;
+    }
+}
+
+.fm-label-rename:focus-visible ::deep .mud-icon-root,
+.fm-label-remove:focus-visible {
+    opacity: 1;
+}
+
 @media (max-width: 599.98px) {
-    .admin-toolbar ::deep .admin-search {
-        flex-basis: 100%;
+    .fm-label {
+        grid-template-columns: minmax(0, 1fr) 118px 44px;
+        padding-inline: 0;
+    }
+
+    .fm-label--edited {
+        grid-template-columns: minmax(0, 1fr) 88px;
+    }
+
+    .fm-label--edited .fm-label-spending {
+        display: none;
+    }
+
+    /* Room for the focus ring beside the name. */
+    .fm-label-name {
+        margin-inline-start: -8px;
+    }
+
+    .fm-label--edited .fm-label-name {
+        margin-inline-start: 0;
+    }
+
+    .fm-label-rename,
+    .fm-label-fixed {
+        width: 100%;
+        padding-inline: 8px 0;
+    }
+
+    .fm-label-rename ::deep .mud-icon-root {
+        display: none;
+    }
+
+    /* Smaller text makes iPhones zoom in. */
+    .fm-labels input {
+        font-size: 16px;
+    }
+
+    /* "Removing…" is wider than the icon it stands for. */
+    .fm-label:not(.fm-label--edited) .fm-label-actions > [role=status] {
+        position: relative;
+        z-index: 1;
+        padding-inline-start: 8px;
+        background: var(--mud-palette-background);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-label,
+    .fm-labels :is(button, select) {
+        transition: background-color 120ms ease;
     }
 }
