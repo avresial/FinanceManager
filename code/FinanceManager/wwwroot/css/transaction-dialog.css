@@ -160,6 +160,10 @@
         width: 100%;
     }
 
+    .fm-dialog-amount {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
     .fm-dialog-amount:has(> :nth-child(3)) {
         grid-template-columns: minmax(0, 1fr) 92px;
     }
@@ -204,4 +208,26 @@
 .fm-export-range .mud-button-root {
     margin-inline-start: auto;
     flex-shrink: 0;
+}
+
+
+@media (max-width: 599.98px) {
+    .mud-dialog.fm-export-dialog {
+        width: calc(100% - 24px);
+        margin: 12px;
+    }
+
+    .fm-export-dialog .mud-dialog-content {
+        padding-inline: 16px;
+    }
+
+    .fm-export-dialog .fm-dialog-pair input {
+        font-size: .875rem;
+    }
+}
+
+@media (max-width: 359.98px) {
+    .fm-export-dialog .fm-dialog-pair {
+        grid-template-columns: 1fr;
+    }
 }
