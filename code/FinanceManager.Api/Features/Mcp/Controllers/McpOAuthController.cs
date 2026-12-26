@@ -1,3 +1,4 @@
+using FinanceManager.Api.Features.Identity.Services;
 using FinanceManager.Api.Features.Mcp.OAuth;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Repositories;
@@ -28,6 +29,8 @@ namespace FinanceManager.Api.Features.Mcp.Controllers;
 public sealed class McpOAuthController(
     IOptions<McpOAuthOptions> options,
     IUserRepository users,
+    IPasswordResetTokenRepository passwords,
+    McpOAuthGrantIssuer grants,
     IOpenIddictApplicationManager applications,
     IAntiforgery antiforgery,
     IOptions<AntiforgeryOptions> antiforgeryOptions,
@@ -99,7 +102,8 @@ public sealed class McpOAuthController(
             return isDecision ? InvalidDecision() : RedirectToLogin(oauthParameters);
 
         var user = await users.GetUser(userId);
-        if (user is null)
+        if (user is null || SessionIssuedAt.Read(session.Principal) is not DateTime issuedAt ||
+            await passwords.WasPasswordChangedSince(userId, issuedAt, cancellationToken))
         {
             await HttpContext.SignOutAsync(McpOAuthAuthentication.SessionScheme);
             return isDecision ? InvalidDecision() : RedirectToLogin(oauthParameters);
@@ -150,6 +154,17 @@ public sealed class McpOAuthController(
         principal.SetScopes(scopes);
         principal.SetResources(resources[0]);
         principal.SetDestinations(static _ => [Destinations.AccessToken]);
+
+        // Every token of this connection hangs on this authorization, so a later password reset or change that revokes it ends them all.
+        var authorizationId = await grants.TryCreateAsync(
+            identity, userId, request.ClientId!, principal.GetScopes(), issuedAt, cancellationToken);
+        if (authorizationId is null)
+        {
+            await HttpContext.SignOutAsync(McpOAuthAuthentication.SessionScheme);
+            return InvalidDecision();
+        }
+
+        principal.SetAuthorizationId(authorizationId);
 
         return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }

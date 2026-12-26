@@ -11,16 +11,18 @@ namespace FinanceManager.Api.Features.Identity.Services;
 
 public partial class JwtTokenGenerator(IOptions<JwtAuthOptions> jwtOptions)
 {
-    public LoginResponseModel GenerateToken(string userName, int userId, UserRole userRole, bool isGuest = false)
+    public LoginResponseModel GenerateToken(string userName, int userId, UserRole userRole, bool isGuest = false, DateTime? issuedAt = null)
     {
         ArgumentNullException.ThrowIfNull(userName);
 
+        var issued = issuedAt ?? DateTime.UtcNow;
         var tokenExpiryTimeStamp = DateTime.UtcNow.AddMinutes(jwtOptions.Value.TokenValidityMins);
 
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Name, userName),
             new(ClaimTypes.NameIdentifier, userId.ToString()),
+            SessionIssuedAt.ToClaim(issued),
         };
         claims.AddRange(userRole.GetAssignedRoles().Select(role => new Claim(ClaimTypes.Role, role)));
         if (isGuest)
@@ -29,6 +31,7 @@ public partial class JwtTokenGenerator(IOptions<JwtAuthOptions> jwtOptions)
         var tokenDescriptor = new SecurityTokenDescriptor()
         {
             Subject = new(claims),
+            IssuedAt = issued,
             Expires = tokenExpiryTimeStamp,
             Issuer = jwtOptions.Value.Issuer,
             Audience = jwtOptions.Value.Audience,

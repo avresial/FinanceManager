@@ -108,9 +108,14 @@ public static class ServiceCollectionExtension
             sp.GetRequiredService<TwelveDataClient>()
         ],
             sp.GetRequiredService<ILogger<FallbackFxDailySource>>()));
-#pragma warning restore EXTEXP0001
+        // A chart waits for this answer, so one short attempt: the cache asks again after a failure.
+        services.AddSingleton(new EurostatInflationIndexCache(TimeProvider.System));
         services.AddHttpClient<IInflationIndexProvider, EurostatInflationIndexProvider>(client =>
-            client.BaseAddress = new Uri("https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/"));
+        {
+            client.BaseAddress = new Uri("https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/");
+            client.Timeout = TimeSpan.FromSeconds(5);
+        }).RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
 
         services.AddAI();
 
@@ -169,9 +174,15 @@ public static class ServiceCollectionExtension
     {
         services.AddSingleton<PostgresConnectionOpenRetryInterceptor>();
         services.AddOpenIddict()
-            .AddCore(options => options.UseEntityFrameworkCore().UseDbContext<AppDbContext>());
+            .AddCore(options =>
+            {
+                var store = options.UseEntityFrameworkCore().UseDbContext<AppDbContext>();
+                if (configuration.GetValue("UseInMemoryDatabase", false))
+                    store.DisableBulkOperations();
+            });
         services.AddScoped<McpOAuthConfigurationReconciler>();
         services.AddScoped<McpOAuthGrantRevoker>();
+        services.AddScoped<McpOAuthGrantIssuer>();
 
         // The cleanup service builds standalone AppDbContexts to drop expired guest sandboxes; without a shared
         // root, EF Core's InMemory provider uses a per-internal-provider singleton, so the standalone context

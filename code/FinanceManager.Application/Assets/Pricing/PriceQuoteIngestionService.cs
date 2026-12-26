@@ -1,9 +1,11 @@
 using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Exceptions;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Investments.Entities;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 
@@ -20,7 +22,8 @@ public class PriceQuoteIngestionService(
     IStockPriceSource priceSource,
     ICurrencyRepository currencyRepository,
     IExternalServiceConfigService configService,
-    ILogger<PriceQuoteIngestionService> logger) : IPriceQuoteIngestionService
+    ILogger<PriceQuoteIngestionService> logger,
+    IMemoryCache cache) : IPriceQuoteIngestionService
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> _fetchLocks = new();
 
@@ -102,7 +105,7 @@ public class PriceQuoteIngestionService(
         }
     }
 
-    /// <summary>Returns true when quotes were stored from <paramref name="symbol"/>; false moves on to the next source.</summary>
+    /// <summary>Returns false to try the next source. A refused save ends the fetch, because the sources or prices read before it are out of date.</summary>
     private async Task<bool> TryFetchFromSymbolAsync(
         AssetListing listing,
         MarketDataSymbol symbol,
@@ -181,7 +184,27 @@ public class PriceQuoteIngestionService(
             quotes = PriceGaps.SelectStorable(stored, quotes, symbol);
         }
 
-        await priceQuoteRepository.UpsertRange(quotes, ct);
+        if (quotes.Count > 0)
+        {
+            try
+            {
+                if ((await priceQuoteRepository.UpsertFetched(symbol, quotes, ct)).Count == 0)
+                {
+                    logger.LogInformation("Prices for listing {ListingId} were not saved: source {Symbol} changed during the fetch.", listing.Id, symbol.Symbol);
+                    // The next call reads the current sources. Going on would ask only the sources known before the change.
+                    return true;
+                }
+            }
+            catch (AssetChangeRefusedException exception)
+            {
+                logger.LogInformation(exception, "Price save for listing {ListingId} collided with a catalog change or another save.", listing.Id);
+                // The caller can re-read the stored prices. A write conflict is not a failure of this source.
+                return true;
+            }
+
+            ListingPriceVersion.Renew(cache, listing.Id);
+        }
+
         await symbolRepository.RecordFetchResult(symbol.Id, DateTimeOffset.UtcNow, null, ct);
         if (gapsOnly)
             await symbolRepository.RecordPricesAsked(symbol.Id, DateOnly.FromDateTime(start), DateTimeOffset.UtcNow, ct);

@@ -130,6 +130,47 @@ Guest sessions have their own lifecycle and optional InMemory sandbox; JWT valid
 
 MCP has a separate OAuth authorization-code/refresh flow and `mcp` scope/resource policy using OpenIddict reference tokens. A SPA JWT does not itself authorize `/mcp`. [McpUserContext](../../code/FinanceManager.Api/Features/Mcp/McpUserContext.cs) resolves the authenticated subject; [tools](../../code/FinanceManager.Api/Features/Mcp/Tools/TransactionTools.cs) read owner-scoped data and do not accept another user's identity. Disabled MCP returns 404 for its endpoint/discovery surface. Configured redirect URIs and PKCE are reconciled at startup. The authorization endpoint requires an explicit decision for each request before OpenIddict issues an authorization code. The decision uses the short-lived bridge identity and is independent of the token refresh grant. Normal SPA logout and independent MCP grant revocation have distinct lifecycles; see [ADR 0004](decisions/0004-separate-mcp-authorization.md) and the [deployment runbook](operations/deployment.md).
 
+### Password reset
+
+The [password reset controller](../../code/FinanceManager.Api/Features/Identity/Controllers/PasswordResetController.cs)
+reports SMTP availability to the sign-in page. It returns the same acceptance response for any valid address
+and enqueues the request before account lookup. The bounded worker applies a per-instance rolling limit of five
+attempts per normalized address per hour. The token table enforces three issuances per account per hour across
+instances. Guest and development demo accounts are excluded. Pending email requests and address counters live in
+process memory. Restart discards pending requests. A full queue drops new requests with the same response and at
+most one warning a minute, and takes requests again as soon as it has room. The address table is bounded and forgets the address that has
+been quiet the longest, so asking for many addresses does not block others. A failed delivery is recorded with
+the error type only. It removes the undelivered link and does not count towards either limit, up to ten failures per
+address and hour.
+
+The worker uses the configured public URL and sends a 256-bit random token in the URL fragment. The browser
+removes the fragment after reading it and sends the token in the reset POST body. The database stores its
+SHA-256 digest and a 30-minute expiry by default. Issuing another link expires earlier links. A successful
+redemption consumes the link, changes the password, clears login lockout and revokes refresh sessions and
+OpenIddict authorizations and tokens for that account in one relational transaction. The database serializes
+issuance, redemption, password changes, MCP grant creation and refresh writes on the user row on PostgreSQL and SQL Server.
+Two refreshes of the same token that overlap both keep their
+session; replaying a token that was already rotated still ends its family. A refresh that reaches the server just after
+another tab's refresh was saved, with the old cookie, counts as such a replay and signs the browser out.
+
+A password change in the settings or by an administrator also expires open reset links and ends the refresh sessions and
+MCP grants of the account. The browser that changed its own password receives a new session. A change that
+overlaps a reset checks the current password again under the same lock. Signing out in another tab while the change
+is still running does not end that new session, because the change cannot see the refresh cookie.
+
+Both a reset and a password change store their time on the user (`PasswordChangedAt`) in that same transaction. An SPA
+access token or MCP bridge cookie issued at or before that time cannot approve a new MCP connection, and a grant approved
+while the reset or change runs is refused or revoked. Such a token cannot change a password either, which would otherwise
+give an older administrator session a new one. Sessions carry
+[their issue time in milliseconds](../../code/FinanceManager.Api/Features/Identity/Services/SessionIssuedAt.cs), so a sign-in
+or refresh right after the change is accepted within the same second. A session without that time, issued before this
+was introduced, is refused. No value on the user means that the password has not changed since then.
+
+Already issued SPA bearer JWTs remain valid for normal API calls until expiry, including the JWT validator's clock skew:
+up to 20 minutes with the default 15-minute lifetime. SignalR connections close when their authentication expires. The client then reconnects with a refreshed token, or stops after the
+default reconnect attempts when the session has ended. Requests already executing can finish.
+See the [SMTP setup](operations/deployment.md#password-reset-email).
+
 ## 8.3 Caching, rendered snapshots and invalidation
 
 Three mechanisms solve different problems:
@@ -194,7 +235,7 @@ flowchart TB
     subgraph HttpLevel["HTTP level — per HttpClient"]
         direction LR
         TT["Total timeout<br/>90 s (≤ 300)"] --> RT["Retry ×3<br/>backoff + jitter<br/>safe methods only"] --> CB["Circuit breaker"] --> AT["Attempt timeout<br/>30 s (≤ 120)"]
-        OPT["Resilience handlers removed:<br/>AlphaVantageClient · AlphaVantageFxClient · TwelveDataClient ·<br/>Alpha Vantage / Twelve Data / EODHD symbol resolvers<br/>(local quota budgets: Alpha Vantage and Twelve Data only)"]
+        OPT["Resilience handlers removed:<br/>AlphaVantageClient · AlphaVantageFxClient · TwelveDataClient ·<br/>Alpha Vantage / Twelve Data / EODHD symbol resolvers ·<br/>EurostatInflationIndexProvider (5 s, one attempt, cached)<br/>(local quota budgets: Alpha Vantage and Twelve Data only)"]
     end
     CHAIN --> TT
     AT --> NET(("Provider"))

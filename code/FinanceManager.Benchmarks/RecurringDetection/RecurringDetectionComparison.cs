@@ -24,13 +24,15 @@ internal static class RecurringDetectionComparison
     private delegate List<RecurringPattern> Detector(IReadOnlyList<RecurringEntry> entries, DateTime asOf, bool isIncome, string currency);
 
     private static readonly Detector _before = Baseline.RecurringYearlyHistory.DetectCandidates;
-    private static readonly Detector _after = RecurringYearlyHistory.DetectCandidates;
+    private static readonly Detector _after = (entries, asOf, isIncome, currency) =>
+        RecurringYearlyHistory.DetectCandidates(entries, asOf, isIncome, currency);
 
     private static readonly (string Name, Func<int, int, List<RecurringEntry>> Create, (int Entries, int Runs)[] Sizes)[] _histories =
     [
         ("Typical", RecurringHistory.Typical, [(100, 101), (1_000, 7), (1_700, 5), (3_900, 5)]),
         ("Random shopping", RecurringHistory.RandomShopping, [(100, 101), (1_000, 7), (1_700, 5), (3_900, 5)]),
-        ("Unique names", RecurringHistory.UniqueNames, [(100, 101), (1_000, 5), (3_900, 3)])
+        ("Unique names", RecurringHistory.UniqueNames, [(100, 101), (1_000, 5), (3_900, 3)]),
+        ("Look-alike names", RecurringHistory.LookAlikeNames, [(300, 3), (1_000, 1)])
     ];
 
     public static async Task Run(string[] args)
@@ -82,7 +84,9 @@ internal static class RecurringDetectionComparison
         Console.WriteLine($"{_checkedHistories} generated histories with {entries} transactions: identical ({series} series, {joined} with a price change, {older} from older history).");
 
         foreach (var (name, create, _) in _histories)
-            for (var seed = 1; seed <= 3; seed++) Verify(create(1_000, seed), RecurringHistory.AsOf, $"{name}, seed {seed}");
+            // Look-alike names take the code from before #1332 minutes at 1,000 payments.
+            for (var seed = 1; seed <= 3; seed++)
+                Verify(create(create == RecurringHistory.LookAlikeNames ? 300 : 1_000, seed), RecurringHistory.AsOf, $"{name}, seed {seed}");
         Verify([], RecurringHistory.AsOf, "empty history");
         Console.WriteLine("The benchmark histories and an empty one: identical.");
 

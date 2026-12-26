@@ -114,6 +114,20 @@ public class RecurringTransactionDetectorCardTests
     }
 
     [Fact]
+    public async Task ADisposedCard_CancelsItsRequest()
+    {
+        _handler.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var context = CreateContext();
+        var cut = context.Render<RecurringTransactionDetectorCard>();
+        cut.WaitForAssertion(() => Assert.Equal(1, _handler.Requests));
+
+        await context.Renderer.Dispatcher.InvokeAsync(context.DisposeComponentsAsync);
+
+        Assert.True(_handler.LastToken.IsCancellationRequested);
+        _handler.Gate.SetResult();
+    }
+
+    [Fact]
     public async Task AStoredSnapshot_IsPaintedBeforeTheRefreshReplacesIt()
     {
         _snapshots.Setup(x => x.GetAsync<RecurringTransactionsSnapshot>(_snapshotKey))
@@ -201,10 +215,12 @@ public class RecurringTransactionDetectorCardTests
         public int Requests { get; private set; }
         public string? LastRequest { get; private set; }
         public TaskCompletionSource? Gate { get; set; }
+        public CancellationToken LastToken { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests++;
+            LastToken = cancellationToken;
             LastRequest = request.RequestUri!.PathAndQuery;
             if (Gate is not null) await Gate.Task;
             return Fails

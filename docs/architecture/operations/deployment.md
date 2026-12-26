@@ -11,7 +11,7 @@ The CI workflow ([ci.yml](../../../.github/workflows/ci.yml)) auto-deploys to tw
 | `main`    | `FinanceManagerApi`     | `production`       | `AZURE_WEBAPP_PUBLISH_PROFILE`      |
 | `develop` | `FinanceManagerApi-dev` | `development`      | `AZURE_WEBAPP_PUBLISH_PROFILE_DEV`  |
 
-A merge to `develop` triggers build → unit tests → code-quality → security-scan → integration tests → publish → deploy to the dev app. The same chain runs for `main` and deploys to prod. Pull requests run build/tests only and never deploy.
+A merge to `develop` starts build, unit tests, code-quality, security-scan, integration tests, architecture tests and publish at the same time. Deploying to the dev app starts only after publish and all checks succeed. The same chain runs for `main` and deploys to prod. Pull requests run build/tests only and never deploy.
 
 ## One-time setup for the develop environment
 
@@ -108,3 +108,33 @@ Liveness and readiness return only the aggregate status word (no per-check detai
 Researched and intentionally skipped — see issue #189 discussion. Re-evaluate if/when the App Service plan moves to Standard or above (deployment slots) or if frontend previews via Azure Static Web Apps become worthwhile.
 
 Before deploying framework-dependent .NET 11 artifacts, configure both App Services with a supported .NET 11 runtime. The repository does not provision or verify that live setting. Keep migration tooling on `dotnet-ef` 10.x while EF Core/providers remain on 10.x. CI installs it with `--allow-roll-forward` so the tool can run on the installed .NET 11 runtime.
+
+## Password reset email
+
+Set the following Azure App Service application settings and restart the app. Locally, use equivalent
+configuration keys with `:` in place of `__` and use User Secrets for the SMTP password.
+
+| App setting | Value |
+| --- | --- |
+| `PasswordReset__PublicBaseUrl` | Public HTTPS base URL for FinanceManager. Include the deployment base path if needed. |
+| `PasswordReset__SenderAddress` | Sender mailbox authorized by the SMTP provider. |
+| `PasswordReset__SmtpHost` | SMTP server hostname. |
+| `PasswordReset__SmtpPort` | Port. Default 587. Use the provider's submission port, typically 587 or 465. |
+| `PasswordReset__SmtpSecurity` | `StartTls` (default, required TLS upgrade) or `ImplicitTls` (TLS on connect). |
+| `PasswordReset__SmtpUsername` | SMTP username for authenticated submission. Leave both credentials empty for a trusted relay. |
+| `PasswordReset__SmtpPassword` | Store the credential in Azure Key Vault and use an App Service Key Vault reference, or supply it through the app environment. |
+
+For a Key Vault reference, enable the App Service managed identity and give it the Key Vault Secrets User
+role on the vault when using Azure RBAC. Set the password setting to
+`@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/<secret-name>)` and verify that the
+App Service resolves the reference. [Microsoft Learn: Use Key Vault references in App Service](https://learn.microsoft.com/azure/app-service/app-service-key-vault-references)
+
+For local development with an unauthenticated loopback mail catcher, explicitly set `SmtpSecurity=None`
+and use an HTTP loopback public URL if needed. The feature stays hidden and its POST endpoints return 503
+until the settings are valid. Mail queued during a restart goes away with the application process. Users
+can request a new email within the configured limits. When mail does not arrive, look for the warning
+`A password reset email could not be processed` in the logs. It names the error type, for example an authentication or
+TLS error, and never the address or link.
+
+Optional settings under `PasswordReset` are `TokenValidityMinutes` (default 30, maximum 60),
+`AddressRequestLimit` (default 5), `AccountRequestLimit` (default 3), and `RequestWindowMinutes` (default 60).
