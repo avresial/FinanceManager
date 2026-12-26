@@ -3,7 +3,7 @@ using Xunit;
 
 namespace FinanceManager.Tests.Integration.Repositories;
 
-/// <summary>Fails when a test file starts a database container without joining the collection that runs such classes one at a time.</summary>
+/// <summary>Fails when a test file starts a database container without joining the collection that runs such classes one at a time in a test process.</summary>
 [Trait("Category", "Integration")]
 public sealed partial class DisposableDatabaseCollectionTests
 {

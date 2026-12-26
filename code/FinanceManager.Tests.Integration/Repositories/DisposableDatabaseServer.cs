@@ -10,6 +10,7 @@ internal static class DisposableDatabaseServer
 {
     // Put every class that starts a database container in this collection. Concurrent servers can exhaust
     // Docker's memory, but each test still owns its container and can run concurrent transactions.
+    // This applies within one test process; CI shards run on separate machines.
     public const string CollectionName = "Disposable database servers";
 
     private const string _sqlServerPassword = "Fm-Rules-Migration-1!";
