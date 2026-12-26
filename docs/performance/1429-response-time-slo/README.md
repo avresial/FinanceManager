@@ -11,7 +11,7 @@ This is the evidence behind the first response-time objective, recorded on 2026-
 | Code | `develop` at `d937429ce`, plus the `--latency` harness mode added with this report. No production code changed. |
 | Hardware | Apple M1 Max, 10 cores, 64 GB RAM, macOS 26.7.3 |
 | Runtime | .NET 11.0.0 (SDK 11.0.100), Release build, workstation GC with concurrent GC off (harness setting) |
-| Data | 6 months of generated demo data in SQLite, seeded 2026-12-25 and reused by every run: 337 cash entries, 7 investment trades, 6 bond entries, 184 price quotes |
+| Data | 6 months of generated demo data in SQLite, seeded 2026-12-25 and reused by every run: 337 cash entries, 7 investment trades, 6 bond entries, 184 price quotes. Seed template SHA-256 `3853fce65e2e27fd2705240c0b16d15692873f33571f06f75d944251d95073a6`; the file is not committed, and a new seed gives different rows |
 | Transport | In-memory (`WebApplicationFactory`), one request at a time, rate limiter and hosted services off, offline price and currency-rate providers |
 
 ## Method
@@ -19,10 +19,11 @@ This is the evidence behind the first response-time objective, recorded on 2026-
 `dotnet run -c Release -- --latency` calls each benchmarked request 50 times unmeasured, then times single requests with a stopwatch: **300 per case warm, 100 per case cold**. P95 is the nearest-rank percentile of those samples.
 
 - **Warm:** the application cache (`HybridCache`) is on.
-- **Cold:** `FM_BENCH_COLD_CACHE=1` replaces `HybridCache` with a pass-through, so no request finds a stored result. It also skips the cost of storing one, and repeats inside one request are computed again. Other in-process caches (such as exchange rates in `IMemoryCache`), compiled EF queries, JIT code and the operating system's file cache stay warm. This is not a process cold start.
+- **Cold:** `FM_BENCH_COLD_CACHE=1` replaces `HybridCache` with a pass-through, so no request finds a stored result, and no cost of storing one is paid. Other in-process caches (such as exchange rates in `IMemoryCache`), compiled EF queries and the operating system's file cache are not cleared. This is not a process cold start.
+- **Only the dashboard overview uses `HybridCache`** ([`CachingDashboardQueryService`](../../../code/FinanceManager.Application/Dashboard/CachingDashboardQueryService.cs)). Every other request runs the same code warm and cold; its two sets of columns differ only in sample count and noise.
 - **Writes:** one value only. The harness removes the appended entry and drops the owner's cache after every request, so there is no separate cold case.
 
-BenchmarkDotNet's own P95 column was not used: it is the P95 of ten iteration averages (for example 26 to 32 requests each for the warm dashboard overview), not of single requests. The existing BenchmarkDotNet suite is unchanged, so earlier results stay comparable.
+BenchmarkDotNet's own P95 column was not used. For reads it is taken over at most ten iteration averages (for example 26 to 32 requests each for the warm dashboard overview), not over single requests. For `Writes`, one request per iteration, it has at most ten samples. The existing BenchmarkDotNet suite is unchanged, so earlier results stay comparable.
 
 Each run held the machine's shared test lock and lasted under two minutes. Other work used the machine between runs.
 
@@ -79,7 +80,7 @@ Run 1 is kept but not used: the load rose to 15.6 while it ran, and some P95 val
 
 - Warm: the two runs differ by at most 19 % in the five groups with an objective.
 - Cold, runs 2 and 3: most cases agree within 25 %. Small liability reads do not: `GetEndLiabilitiesPerPosition` 4.9 and 3.7 ms, `GetLiabilitiesTimeSeries` 4.5 and 3.6 ms, `HasLiabilities` 2.8 and 2.2 ms.
-- Cold, run 4 (the repeat): `Assets` agrees with runs 2 and 3, but `Analysis` stays noisy. Several of its cases are 30–50 % higher, `GetEndLiabilitiesPerPosition` gave 14.9 ms and `GetEndLiabilitiesPerType` 10.7 ms (4.5 and 3.6 ms before). The cause was not found. The cold `Analysis` target rests on the highest of the three.
+- Cold, run 4 (the repeat): in `Assets`, the slowest endpoint, which sets the target, agrees (14.8 against 15.5 and 15.3 ms), but some faster ones are up to 30 % higher than before. `Analysis` stays noisy. Several of its cases are 30–50 % higher, `GetEndLiabilitiesPerPosition` gave 14.9 ms and `GetEndLiabilitiesPerType` 10.7 ms (4.5 and 3.6 ms before). The cause was not found; with 100 samples only five lie above the P95, and `Analysis` runs first in the process, so unfinished JIT tiering is possible. The `Analysis` target rests on the highest of the three.
 - A busy machine breaks the targets: in run 1 the cold six-month dashboard reached 61.5 ms (target 60) and the warm investment rate 49.8 ms (target 20).
 
 Median, maximum and request counts are in [raw](raw/).

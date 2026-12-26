@@ -12,8 +12,8 @@ namespace FinanceManager.Benchmarks.Latency;
 /// Times single requests of the benchmarked calls and reports percentiles over them.
 /// </summary>
 /// <remarks>
-/// BenchmarkDotNet's P95 column is taken over iteration averages (ten per case here, each covering as
-/// many requests as fit in 250 ms), so it hides the slow requests. This mode calls the same benchmark
+/// BenchmarkDotNet's P95 column is taken over at most ten iteration results per case (for reads, each an
+/// average of the requests that fit in 250 ms), so it hides the slow requests. This mode calls the same benchmark
 /// methods, one stopwatch sample per request, for response-time objectives.
 /// </remarks>
 public static class LatencyProbe

@@ -101,7 +101,7 @@ Use the [testing guide](quality/testing.md) for executable commands and current 
 
 CI declares build, analyzers/format, vulnerability/CodeQL, unit, integration and architecture checks. Their declaration is not proof of a green current revision. No consolidated checked-in coverage percentage or agreed coverage threshold is claimed here. Manual UI/keyboard verification and scenario-specific integration tests are still needed where coverage is absent.
 
-The [benchmark suite](quality/benchmarks.md) measures authenticated full-response server work through in-memory transport against seeded SQLite. It excludes Kestrel, sockets, TLS, concurrency, imports/exports, login hashing, background AI/admin work and OAuth/MCP. Validate endpoints before timing; measuring a 403 or empty response is not a useful baseline. SQLite decimal/date mappings and synthetic guest data prevent absolute production extrapolation. Its P95 column is taken over iteration averages, not single requests; the `--latency` mode times single requests and is what the [response-time objective](#105-response-time-objective) is checked with. Neither describes browser or network P95.
+The [benchmark suite](quality/benchmarks.md) measures authenticated full-response server work through in-memory transport against seeded SQLite. It excludes Kestrel, sockets, TLS, concurrency, imports/exports, login hashing, background AI/admin work and OAuth/MCP. Validate endpoints before timing; measuring a 403 or empty response is not a useful baseline. SQLite decimal/date mappings and synthetic guest data prevent absolute production extrapolation. Its P95 column is taken over at most ten iteration results (averages, for reads); the `--latency` mode times single requests and is what the [response-time objective](#105-response-time-objective) is checked with. Neither describes browser or network P95.
 
 The [2026-09-05 optimization audit](audits/performance-2026-09-05.md) is a static mechanism assessment. Its complexity illustrations and savings estimates are not measured speedups; opportunities overlap. Some paths have since changed, so revalidate each finding against the current implementation before remediation. The [accessibility audit](audits/accessibility-audit.md) is similarly date/route/tool scoped and explicitly lacks VoiceOver/NVDA/JAWS sessions. The [backend cleanup audit](audits/backend-cleanup.md) and [.NET 10 assessment](audits/dotnet10-upgrade/assessment.md) retain their historical context rather than assert present defects.
 
@@ -115,20 +115,22 @@ This is the first service-level objective (SLO) for Q9. It is a **server-time ob
 
 **Objective:** on the reference setup, 95 % of single requests to each endpoint in a group finish within the group's target.
 
-| Group | Warm: measured P95 (two runs) | Warm target | Cold: measured P95 (two runs) | Cold target |
+| Group | Warm: measured P95 (runs 2 / 3) | Warm target | Cold: measured P95 (runs 2 / 3) | Cold target |
 |---|---:|---:|---:|---:|
 | Dashboard overview | 8.8 / 8.3 ms | **15 ms** | 41.5 / 40.4 ms | **60 ms** |
 | MoneyFlow | 13.6 / 13.6 ms | **20 ms** | 13.0 / 12.0 ms | **20 ms** |
-| Assets | 13.4 / 11.8 ms | **20 ms** | 15.5 / 15.3 ms | **20 ms** |
-| Analysis | 9.8 / 9.1 ms | **15 ms** | 9.0 / 9.4 ms, third run 14.9 ms | **20 ms** |
+| Assets | 13.4 / 11.8 ms | **20 ms** | 15.5 / 15.3 ms, run 4 14.8 ms | **20 ms** |
+| Analysis | 9.8 / 9.1 ms | **20 ms** | 9.0 / 9.4 ms, run 4 14.9 ms | **20 ms** |
 | Writes (append a cash entry) | 11.2 / 9.9 ms | **15 ms** | not applicable | – |
 
 A measured value is the P95 of the slowest endpoint in the group in that run.
 
-**Rounding rule:** take the highest measured P95 of the group, add 25 % for noise, and round up to the next 5 ms (the next 10 ms above 50 ms).
+**Only the dashboard overview has a warm and a cold case.** It is the only one of these requests stored in the application cache (`HybridCache`). MoneyFlow, Assets and Analysis run the same code in both columns, so their two columns are repeated measurements of one path, and each of these groups has one target taken from all of its runs.
 
-**Reference setup:** recorded 2026-12-26 on `develop` at `d937429ce`; Apple M1 Max (10 cores, 64 GB), .NET 11.0.0, Release build; 6 months of seeded demo data in SQLite; in-memory transport; one request at a time. Warm means the application cache is on. Cold means it stores nothing; other process caches stay warm. The [measurement report](../performance/1429-response-time-slo/README.md) has every endpoint, the method and the noise.
+**Rounding rule:** take the highest measured P95 (of each cache state for the dashboard; of all runs for MoneyFlow, Assets and Analysis), add 25 % for noise, and round up to the next 5 ms (the next 10 ms above 50 ms).
 
-**Comparing a later run:** run the [`--latency` mode](quality/benchmarks.md#single-request-latency) warm and cold, twice at different times, on the same class of computer while it is otherwise quiet. A target is missed when an endpoint's P95 is above it in both runs. The targets are wide, so also compare each endpoint with the report to see a slowdown that still fits. A different computer, runtime, seeded history or database needs its own measurement before its numbers mean anything here.
+**Reference setup:** recorded 2026-12-26 on `develop` at `d937429ce` plus the `--latency` harness mode; Apple M1 Max (10 cores, 64 GB), .NET 11.0.0, Release build; 6 months of seeded demo data in SQLite; in-memory transport; one request at a time. Warm means the application cache is on. Cold means it stores nothing; other process caches, such as exchange rates, are not cleared. The [measurement report](../performance/1429-response-time-slo/README.md) has every endpoint, the method and the noise.
+
+**Comparing a later run:** run the [`--latency` mode](quality/benchmarks.md#single-request-latency) warm and cold, twice at different times, on the same class of computer while it is otherwise quiet. A target is missed when an endpoint's P95 is above it in both runs. The targets are wide, so also compare each endpoint with the report to see a slowdown that still fits. The demo data is generated from the day it is seeded and was not committed, so a later run on a fresh six-month seed has data of the same shape, not the same rows: treat small differences as noise, and compare before and after a change on one kept seed. A different computer, runtime, history length or database needs its own measurement before its numbers mean anything here.
 
 The objective is not a CI gate. **Tightening these targets is open and needs the user's agreement.**
