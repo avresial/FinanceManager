@@ -77,8 +77,24 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
     {
         if (IsLeft || _focusAfterRender is not (Control, int) target) return;
         _focusAfterRender = null;
-        var isOnPage = target.Item2 == 0 || Shown.Any(label => label.Id == target.Item2);
-        if (isOnPage && _controls.TryGetValue(target, out var control)) await control.FocusAsync();
+        if (OnScreen(target) is (Control, int) shown && _controls.TryGetValue(shown, out var control)) await control.FocusAsync();
+    }
+
+    /// <summary>
+    /// The control that now stands where the wanted one was, or null when its row is not shown. The browser throws on a control that is gone.
+    /// </summary>
+    private (Control, int)? OnScreen((Control Control, int Id) target)
+    {
+        if (target.Id == 0)
+        {
+            if (_newName is not null) return _newLabel;
+            return target == _newLabel ? _addLabel : target;
+        }
+
+        if (Shown.Find(label => label.Id == target.Id) is not LabelEntry label) return null;
+        if (label.Draft is not null) return (Control.Draft, label.Id);
+        if (target.Control == Control.Spending || label.IsSavingName || label.IsRemoving) return (Control.Spending, label.Id);
+        return (target.Control == Control.Remove || IsProtected(label) ? Control.Remove : Control.Name, label.Id);
     }
 
     // Runs after the row, if there is one, has noted that the focus entered it.
@@ -92,9 +108,11 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
     {
         _isLoading = true;
         _hasLoadError = false;
-        _hasLoadError = !await LoadAsync();
+        var isLoaded = await LoadAsync();
         _isLoading = false;
-        if (!_hasLoadError && _labels.Count == 0) OpenNewLabel();
+        // A label added meanwhile has brought the list with it.
+        _hasLoadError = !isLoaded && _labels.Count == 0;
+        if (isLoaded && _labels.Count == 0 && _newName is null) OpenNewLabel();
     }
 
     /// <summary>Adds what the list does not have yet. What it has stays as it is, because a change on it may be newer than the answer.</summary>
@@ -120,6 +138,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
             (var byName, _) => byName,
         });
         Find();
+        _hasLoadError = false;
         return true;
     }
 
@@ -206,7 +225,8 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
 
         if (!result.IsSaved) return result;
         label.Name = name;
-        OfferUndo(label, $"{oldName} is now {name}.", async () =>
+        // The server would refuse to rename the only Salary label back.
+        OfferUndo(label, $"{oldName} is now {name}.", IsProtected(label) ? null : async () =>
         {
             var undone = await RenameAsync(label, oldName);
             if (!undone.IsSaved && !IsLeft) Messages.ShowError($"{name} was not renamed back. {undone.Problem}", about: NameKey(label));
@@ -260,6 +280,8 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
 
     private void OpenNewLabel()
     {
+        // Its field makes room for the name, and a list narrowed by an unseen search would look incomplete.
+        Search(null);
         _newName = string.Empty;
         _focusAfterRender = _newLabel;
     }

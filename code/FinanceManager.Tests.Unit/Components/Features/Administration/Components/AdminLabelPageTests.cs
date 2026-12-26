@@ -16,6 +16,7 @@ using MudBlazor;
 using MudBlazor.Services;
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Web;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Administration.Components;
@@ -27,6 +28,7 @@ public sealed class AdminLabelPageTests
     private const string _failure = "The server could not do it.";
     private readonly Mock<ILoginService> _login = new();
     private readonly Server _server = new();
+    private readonly Dictionary<string, string> _controlNames = [];
     private StatusMessages _messages = default!;
 
     [Fact]
@@ -621,11 +623,157 @@ public sealed class AdminLabelPageTests
         Assert.Contains("No new suggestions.", dialogs.Markup);
     }
 
+    [Fact]
+    public async Task Focus_FollowsTheEditedLabel()
+    {
+        _server.Add("Books");
+        await using var context = Context();
+        var page = Loaded(context);
+
+        await OpenAsync(page, "Books", "Novels");
+        AssertFocused(context, page, "New name for Books");
+
+        await page.InvokeAsync(() => page.Find("form.fm-label").SubmitAsync());
+        AssertFocused(context, page, "Rename Novels");
+
+        await ClickTextAsync(page, "Add label");
+        AssertFocused(context, page, "Name of the new label");
+        await AddAsync(page, "Pets");
+        AssertFocused(context, page, "Spending for Pets");
+    }
+
+    [Fact]
+    public async Task Focus_AfterARemoval_GoesToTheOpenFieldOfTheNextLabel()
+    {
+        _server.Add("Art").Add("Books");
+        await using var context = Context();
+        var dialogs = context.Render<MudDialogProvider>();
+        var page = Loaded(context);
+        await ClickAsync(page, "Rename Books");
+
+        await RemoveAsync(page, dialogs, "Art");
+
+        AssertFocused(context, page, "New name for Books");
+    }
+
+    [Fact]
+    public async Task Focus_AfterRemovingTheLastLabel_StaysInTheOpenAddField()
+    {
+        _server.Add("Books");
+        await using var context = Context();
+        var dialogs = context.Render<MudDialogProvider>();
+        var page = Loaded(context);
+        await ClickTextAsync(page, "Add label");
+
+        await RemoveAsync(page, dialogs, "Books");
+
+        AssertFocused(context, page, "Name of the new label");
+    }
+
+    [Fact]
+    public async Task Rename_ToSalary_ProtectsTheLabel_SoItOffersNoUndo()
+    {
+        _server.Add("Pay");
+        await using var context = Context();
+        var page = Loaded(context);
+
+        await RenameAsync(page, "Pay", "Salary");
+
+        Assert.Equal("Pay is now Salary.", _messages.Current?.Text);
+        Assert.Null(_messages.Current?.Action);
+        AssertFocused(context, page, "Why Salary is always kept");
+    }
+
+    [Fact]
+    public async Task Rename_UndoFailed_SaysSo_AndKeepsTheNewName()
+    {
+        _server.Add("Books");
+        await using var context = Context();
+        var page = Loaded(context);
+        await RenameAsync(page, "Books", "Novels");
+        _server.Statuses["update-name"] = HttpStatusCode.InternalServerError;
+
+        await page.InvokeAsync(_messages.PressAsync);
+
+        Assert.Equal($"Novels was not renamed back. {_failure}", _messages.Current?.Text);
+        Assert.Equal(["Novels"], Names(page));
+    }
+
+    [Fact]
+    public async Task Add_AfterAFailedLoad_ShowsTheList()
+    {
+        _server.Statuses["get-count"] = HttpStatusCode.InternalServerError;
+        await using var context = Context();
+        var page = context.Render<AdminLabelPage>();
+        page.WaitForAssertion(() => Assert.Contains("Couldn’t load the labels.", page.Markup));
+        _server.Statuses.Clear();
+
+        await ClickTextAsync(page, "Add label");
+        await AddAsync(page, "Books");
+
+        Assert.DoesNotContain("Couldn’t load the labels.", page.Markup);
+        Assert.Equal(["Books"], Names(page));
+    }
+
+    [Fact]
+    public async Task AddLabel_EndsTheSearch_WhoseFieldItReplaces()
+    {
+        _server.Add("Rent").Add("Books");
+        await using var context = Context();
+        var page = Loaded(context);
+        await page.InvokeAsync(() => page.Find("[type=search]").InputAsync(new ChangeEventArgs { Value = "boo" }));
+
+        await ClickTextAsync(page, "Add label");
+
+        Assert.Equal(["Books", "Rent"], Names(page));
+    }
+
+    [Theory]
+    [InlineData(false, "Books was not changed to Want. " + _failure)]
+    [InlineData(true, null)]
+    public async Task SpendingFailure_AfterLeaving_IsToldOnlyToWhoIsStillSignedIn(bool signsOut, string? expected)
+    {
+        _server.Add("Books", "Essential");
+        await using var context = Context();
+        var page = Loaded(context);
+        _server.Hold(HttpStatusCode.InternalServerError);
+        var save = SpendAsync(page, "Books", "Want");
+
+        await LeaveAsync(context, signsOut);
+        _server.Release();
+        await save;
+
+        Assert.Equal(expected, _messages.Current?.Text);
+        Assert.Null(_messages.Current?.Action);
+    }
+
+    [Theory]
+    [InlineData(false, "Pets was not added. " + _failure)]
+    [InlineData(true, null)]
+    public async Task AddFailure_AfterLeaving_IsToldOnlyToWhoIsStillSignedIn(bool signsOut, string? expected)
+    {
+        _server.Add("Books");
+        await using var context = Context();
+        var page = Loaded(context);
+        await ClickTextAsync(page, "Add label");
+        _server.Hold(HttpStatusCode.InternalServerError);
+        var save = AddAsync(page, "Pets");
+        page.WaitForAssertion(() => Assert.Contains("Adding…", page.Markup));
+
+        await LeaveAsync(context, signsOut);
+        _server.Release();
+        await save;
+
+        Assert.Equal(expected, _messages.Current?.Text);
+    }
+
     [Theory]
     [InlineData("Admin/AddLabel")]
     [InlineData("Admin/EditLabel/5")]
     public async Task OldAddress_LeadsToTheList(string address)
     {
+        Assert.Equal(["/Admin/AddLabel", "/Admin/EditLabel/{LabelId:int}"],
+            typeof(LegacyLabelRoutes).GetCustomAttributes<RouteAttribute>().Select(route => route.Template).Order());
         await using var context = Context();
         var navigation = context.Services.GetRequiredService<NavigationManager>();
         navigation.NavigateTo(address);
@@ -635,11 +783,29 @@ public sealed class AdminLabelPageTests
         Assert.EndsWith("/Admin/Labels", navigation.Uri);
     }
 
-    private static IRenderedComponent<AdminLabelPage> Loaded(BunitContext context)
+    private IRenderedComponent<AdminLabelPage> Loaded(BunitContext context)
     {
         var page = context.Render<AdminLabelPage>();
+        NoteControls(page);
+        page.OnMarkupUpdated += (_, _) => NoteControls(page);
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("form.fm-label")));
         return page;
+    }
+
+    // Compares with the page as it is now: focusing a control that is gone breaks the page in a browser.
+    private void AssertFocused(BunitContext context, IRenderedComponent<AdminLabelPage> page, string name)
+    {
+        var focus = context.JSInterop.Invocations.Last(call => call.Identifier == "Blazor._internal.domWrapper.focus");
+        Assert.Equal(name, _controlNames[((ElementReference)focus.Arguments[0]!).Id]);
+        Assert.Single(page.FindAll($"[aria-label='{name}']"));
+    }
+
+    // bUnit shows the reference of a control only in the render that created it.
+    private void NoteControls(IRenderedComponent<AdminLabelPage> page)
+    {
+        foreach (var control in page.FindAll("input, select, button"))
+            if (control.GetAttribute("blazor:elementReference") is string { Length: > 0 } id)
+                _controlNames[id] = control.GetAttribute("aria-label") ?? control.TextContent.Trim();
     }
 
     private static List<string> Names(IRenderedComponent<AdminLabelPage> page) =>
