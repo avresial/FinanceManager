@@ -13,6 +13,7 @@ using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace FinanceManager.Api.Features.Identity.Controllers;
@@ -35,6 +36,7 @@ public class UserController(
     [AllowAnonymous]
     [HttpPost]
     [Route("Add")]
+    [EnableRateLimiting(RateLimitingServiceCollectionExtension.AnonymousPasswordPolicy)]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -48,10 +50,10 @@ public class UserController(
         var existingUser = await userRepository.GetUser(login);
         if (existingUser is not null) return Conflict();
 
-        var encryptedPassword = PasswordEncryptionProvider.EncryptPassword(addUserCommand.Password);
+        var passwordHash = PasswordHash.Create(addUserCommand.Password);
         try
         {
-            var result = await userRepository.AddUser(login, encryptedPassword, PricingLevel.Free, UserRole.User, addUserCommand.FirstName, addUserCommand.LastName);
+            var result = await userRepository.AddUser(login, passwordHash, PricingLevel.Free, UserRole.User, addUserCommand.FirstName, addUserCommand.LastName);
             return result ? Ok(result) : BadRequest();
         }
         catch (DuplicateLoginException)
@@ -124,6 +126,7 @@ public class UserController(
     [Authorize(Roles = "Admin, User")]
     [HttpPut]
     [Route("UpdatePassword")]
+    [EnableRateLimiting(RateLimitingServiceCollectionExtension.AuthPolicy)]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -142,7 +145,7 @@ public class UserController(
             await passwords.WasPasswordChangedSince(ApiAuthenticationHelper.GetUserId(User), issuedAt, cancellationToken))
             return Unauthorized();
 
-        string? encryptedCurrentPassword = null;
+        Func<string, bool>? verifyCurrentPassword = null;
         if (!ApiAuthenticationHelper.IsAdmin(User))
         {
             var user = await userRepository.GetUser(updatePassword.UserId);
@@ -151,22 +154,22 @@ public class UserController(
             if (string.IsNullOrEmpty(updatePassword.CurrentPassword))
                 return BadRequest("Current password is required.");
 
-            encryptedCurrentPassword = PasswordEncryptionProvider.EncryptPassword(updatePassword.CurrentPassword);
+            verifyCurrentPassword = hash => PasswordHash.Verify(updatePassword.CurrentPassword, hash);
         }
 
-        var encryptedPassword = PasswordEncryptionProvider.EncryptPassword(updatePassword.Password);
-        if (!await passwords.TryChangePassword(updatePassword.UserId, encryptedCurrentPassword, encryptedPassword, cancellationToken))
-            return encryptedCurrentPassword is null ? BadRequest() : BadRequest("Current password is incorrect.");
+        var passwordHash = PasswordHash.Create(updatePassword.Password);
+        if (!await passwords.TryChangePassword(updatePassword.UserId, verifyCurrentPassword, passwordHash, cancellationToken))
+            return verifyCurrentPassword is null ? BadRequest() : BadRequest("Current password is incorrect.");
 
         if (ApiAuthenticationHelper.IsAuthenticatedUser(User, updatePassword.UserId))
-            await KeepOwnSession(encryptedPassword, cancellationToken);
+            await KeepOwnSession(passwordHash, cancellationToken);
 
         return Ok(true);
     }
 
     // A password change ends every session of the account. The browser that made the change gets a new one, so only the
     // others are signed out. The presence cookie only tells whether this browser had a session to keep.
-    private async Task KeepOwnSession(string encryptedPassword, CancellationToken cancellationToken)
+    private async Task KeepOwnSession(string passwordHash, CancellationToken cancellationToken)
     {
         var userId = ApiAuthenticationHelper.GetUserId(User);
         if (userId <= 0 || !Request.Cookies.ContainsKey(RefreshTokenCookie.PresenceCookieName))
@@ -174,7 +177,7 @@ public class UserController(
 
         try
         {
-            var refreshToken = await refreshTokenService.IssueForPassword(userId, encryptedPassword, cancellationToken);
+            var refreshToken = await refreshTokenService.IssueForPassword(userId, passwordHash, cancellationToken);
             if (refreshToken is null) return;
 
             RefreshTokenCookie.Append(Response, Request.IsHttps, refreshOptions.Value.CookieName, refreshToken,
