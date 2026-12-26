@@ -50,7 +50,7 @@ public sealed class PasswordResetLifecycleTests
         var second = await harness.ResetAsync(raw, "second-new-password");
 
         Assert.Equal(HttpStatusCode.BadRequest, second.StatusCode);
-        Assert.Equal(PasswordEncryptionProvider.EncryptPassword("first-new-password"), await harness.StoredPasswordAsync(7102));
+        Assert.True(PasswordHash.Verify("first-new-password", await harness.StoredPasswordAsync(7102)));
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class PasswordResetLifecycleTests
 
         Assert.Equal(HttpStatusCode.BadRequest, older.StatusCode);
         Assert.Equal(HttpStatusCode.OK, newer.StatusCode);
-        Assert.Equal(PasswordEncryptionProvider.EncryptPassword("newer-link-password"), await harness.StoredPasswordAsync(7103));
+        Assert.True(PasswordHash.Verify("newer-link-password", await harness.StoredPasswordAsync(7103)));
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public sealed class PasswordResetLifecycleTests
         Assert.Equal(1, responses.Count(response => response.IsSuccessStatusCode));
         Assert.Equal(1, responses.Count(response => response.StatusCode == HttpStatusCode.BadRequest));
         var winningPassword = responses[0].IsSuccessStatusCode ? "first-racing-password" : "second-racing-password";
-        Assert.Equal(PasswordEncryptionProvider.EncryptPassword(winningPassword), await harness.StoredPasswordAsync(7106));
+        Assert.True(PasswordHash.Verify(winningPassword, await harness.StoredPasswordAsync(7106)));
     }
 
     [Fact]
@@ -223,8 +223,8 @@ public sealed class PasswordResetLifecycleTests
 
         public Task Discard(string tokenHash, CancellationToken cancellationToken) => inner.Discard(tokenHash, cancellationToken);
 
-        public Task<bool> TryChangePassword(int userId, string? currentPassword, string newPassword, CancellationToken cancellationToken) =>
-            inner.TryChangePassword(userId, currentPassword, newPassword, cancellationToken);
+        public Task<bool> TryChangePassword(int userId, Func<string, bool>? verifyCurrentPassword, string newPassword, CancellationToken cancellationToken) =>
+            inner.TryChangePassword(userId, verifyCurrentPassword, newPassword, cancellationToken);
 
         public Task<bool> WasPasswordChangedSince(int userId, DateTime since, CancellationToken cancellationToken) =>
             inner.WasPasswordChangedSince(userId, since, cancellationToken);

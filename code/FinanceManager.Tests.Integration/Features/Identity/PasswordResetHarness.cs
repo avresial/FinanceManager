@@ -92,7 +92,7 @@ public sealed class PasswordResetHarness : IDisposable
         await reached.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
     }
 
-    public async Task SeedUserAsync(string login, int userId, string password = OriginalPassword)
+    public async Task SeedUserAsync(string login, int userId, string password = OriginalPassword, bool legacyHash = false)
     {
         using var scope = _app.Services.CreateScope();
         var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -100,7 +100,7 @@ public sealed class PasswordResetHarness : IDisposable
         {
             Id = userId,
             Login = login,
-            Password = PasswordEncryptionProvider.EncryptPassword(password),
+            Password = legacyHash ? Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(password))) : PasswordHash.Create(password),
             CreationDate = StartUtc.AddDays(-30),
         });
         await database.SaveChangesAsync(TestContext.Current.CancellationToken);
