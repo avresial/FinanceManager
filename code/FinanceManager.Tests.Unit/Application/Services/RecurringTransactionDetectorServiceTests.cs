@@ -506,6 +506,22 @@ public class RecurringTransactionDetectorServiceTests
         Assert.All(results, result => Assert.Equal(RecurringCadence.Monthly, result.Cadence));
     }
 
+    [Fact]
+    public async Task GetRecurringTransactions_ForARequestThatWasGivenUp_StopsInsteadOfAnalysing()
+    {
+        var account = Account(
+            Entry(1, new DateTime(2026, 4, 15), -40m, "Rent"),
+            Entry(2, new DateTime(2026, 5, 15), -40m, "Rent"),
+            Entry(3, new DateTime(2026, 6, 15), -40m, "Rent"));
+        Setup(account, []);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => CreateService().GetRecurringTransactions(7, new CancellationToken(canceled: true)));
+        _subscriptions.Verify(
+            x => x.Save(It.IsAny<IEnumerable<RecurringSubscription>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     private RecurringTransactionDetectorService CreateService() =>
         new(_ledger, _subscriptions.Object, Mock.Of<ICurrencyExchangeService>(MockBehavior.Strict), Mock.Of<IExchangeRateRepository>(MockBehavior.Strict), _clock);
 

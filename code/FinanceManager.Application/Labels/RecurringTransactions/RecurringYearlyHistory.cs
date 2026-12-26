@@ -22,20 +22,21 @@ internal static class RecurringYearlyHistory
     /// What <see cref="RecurringPatternDetector.DetectCandidates"/> finds in the last 25 months, and yearly expense series that
     /// changed their price and need an older charge to show it.
     /// </summary>
-    public static List<RecurringPattern> DetectCandidates(IReadOnlyList<RecurringEntry> entries, DateTime asOf, bool isIncome, string currency)
+    public static List<RecurringPattern> DetectCandidates(IReadOnlyList<RecurringEntry> entries, DateTime asOf, bool isIncome, string currency,
+        CancellationToken cancellationToken = default)
     {
         var analysedFrom = AnalysedFrom(asOf);
         var analysed = entries.Where(x => x.Date >= analysedFrom).ToList();
         var merchants = new SimilarMerchants((isIncome ? analysed : entries).Select(x => x.Merchant));
-        var results = RecurringPatternDetector.DetectCandidates(analysed, merchants, asOf, isIncome, currency);
+        var results = RecurringPatternDetector.DetectCandidates(analysed, merchants, asOf, isIncome, currency, cancellationToken);
         if (isIncome) return results;
 
         var older = entries.Where(x => x.Date < analysedFrom).ToList();
         foreach (var merchant in MerchantsWithYearlyCharges(older, analysed, merchants))
         {
             var ofMerchant = entries.Where(x => merchants.AreSame(merchant, x.Merchant)).ToList();
-            foreach (var series in RecurringPatternDetector.DetectCandidates(ofMerchant, merchants, asOf, isIncome, currency))
-                if (NeedsOlderHistory(series, analysedFrom) && WasFoundAtItsNewPrice(series, ofMerchant, merchants)) Add(results, series);
+            foreach (var series in RecurringPatternDetector.DetectCandidates(ofMerchant, merchants, asOf, isIncome, currency, cancellationToken))
+                if (NeedsOlderHistory(series, analysedFrom) && WasFoundAtItsNewPrice(series, ofMerchant, merchants, cancellationToken)) Add(results, series);
         }
 
         return results;
@@ -79,11 +80,15 @@ internal static class RecurringYearlyHistory
 
     // Older purchases can make a merchant look more regular than it did, so the 25 months before the first charge at the new price
     // must have shown the change too. Older history keeps such a series and never finds one of its own.
-    private static bool WasFoundAtItsNewPrice(RecurringPattern series, List<RecurringEntry> ofMerchant, SimilarMerchants merchants)
+    private static bool WasFoundAtItsNewPrice(
+        RecurringPattern series,
+        List<RecurringEntry> ofMerchant,
+        SimilarMerchants merchants,
+        CancellationToken cancellationToken)
     {
         var changedOn = series.Result.Charges[^series.CurrentPriceCharges].Date;
         var known = ofMerchant.Where(x => x.Date >= AnalysedFrom(changedOn) && x.Date.Date <= changedOn).ToList();
-        return RecurringPatternDetector.DetectCandidates(known, merchants, changedOn, isIncome: false).Any(x =>
+        return RecurringPatternDetector.DetectCandidates(known, merchants, changedOn, isIncome: false, cancellationToken: cancellationToken).Any(x =>
             x.PreviousReferenceAmounts.Count > 0
             && x.Result.LastChargeDate == changedOn
             && EntryIds(x).All(EntryIds(series).Contains));

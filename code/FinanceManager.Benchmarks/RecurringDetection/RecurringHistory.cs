@@ -65,6 +65,23 @@ internal static class RecurringHistory
     }
 
     /// <summary>
+    /// Purchases at 400 merchants whose names differ only in a number, so that most of them count as the same merchant, and
+    /// with them most of the history is analysed again for every yearly-looking charge (#1449).
+    /// </summary>
+    public static List<RecurringEntry> LookAlikeNames(int count, int seed)
+    {
+        var random = new Random(seed);
+        return Enumerable.Range(1, count)
+            .Select(id =>
+            {
+                var merchant = random.Next(1, 401);
+                var amount = (10 + merchant % 90) * (50 + random.Next(100)) / 100m + random.Next(100) / 100m;
+                return new RecurringEntry($"Merchant {merchant}", RandomDate(random, Days), amount, id);
+            })
+            .ToList();
+    }
+
+    /// <summary>
     /// A small history of anything that decides how payments are grouped: names around the similarity threshold, every cadence, moved
     /// dates, price changes and returns, plans side by side, same-day payments, three currencies and entries in no particular order.
     /// </summary>
