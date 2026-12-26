@@ -21,7 +21,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
     private InvestmentImportJobStatus? _status;
     private Guid? _jobId;
     private IReadOnlyList<ImportConflictReview.Day> _reviewDays = [];
-    private bool? _includeReviewedTrades;
+    private readonly Dictionary<(DateOnly Date, int Partition), bool> _tradeChoices = [];
     private string? _operationError;
     private int _publishedCount;
     // The preview whose mapping the user edited; a suggestion that arrives late must not overwrite their choice.
@@ -33,8 +33,8 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
     protected override bool KeepEmptyPreviewColumns => true;
     protected override bool HasMappedPreview => _mappedPreview.Count != 0;
     protected override bool HasUnresolvedConflicts => _status?.Conflicts.Count > 0;
-    protected override bool CanSubmitConflicts => HasUnresolvedConflicts && _includeReviewedTrades.HasValue && !_isImportingData;
-    protected override string ConflictActionLabel => _operationError is null ? "Finish review" : "Try again";
+    protected override bool CanSubmitConflicts => HasUnresolvedConflicts && !_isImportingData;
+    protected override string ConflictActionLabel => _operationError is null ? "Finish" : "Try again";
 
     protected override async Task OnInitializedAsync()
     {
@@ -118,9 +118,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
         if (!CanSubmitConflicts || _status is not { } review)
             return Task.CompletedTask;
 
-        var rows = _includeReviewedTrades == true
-            ? review.Conflicts.Select(conflict => conflict.Row.RowNumber).ToArray()
-            : [];
+        var rows = _tradeChoices.Where(pair => pair.Value).Select(pair => pair.Key.Partition).ToArray();
         return RunImportOperation(async ct =>
         {
             _status = await TradesClient.ResolveImportAsync(review.JobId, rows, ct);
@@ -153,13 +151,11 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
                 "Failed to save investment mapping choices", investment: true, cancellationToken: ct);
         }
 
-        _reviewDays = _status.Conflicts
-            .GroupBy(conflict => conflict.Row.TradeDate)
-            .OrderBy(day => day.Key)
-            .Select(day => new ImportConflictReview.Day(day.Key,
-                day.Select(conflict => FormatTrade(conflict.Row)).ToArray(),
-                day.Select(conflict => FormatSavedTrades(conflict)).ToArray()))
-            .ToArray();
+        _reviewDays = _status.Conflicts.OrderBy(conflict => conflict.Row.TradeDate).ThenBy(conflict => conflict.Row.RowNumber)
+            .Select(conflict => new ImportConflictReview.Day(conflict.Row.TradeDate, [FormatTrade(conflict.Row)],
+                [FormatSavedTrades(conflict)], Partition: conflict.Row.RowNumber)).ToArray();
+        foreach (var conflict in _status.Conflicts)
+            _tradeChoices.TryAdd((conflict.Row.TradeDate, conflict.Row.RowNumber), conflict.ExistingOccurrences == 0);
 
         // A failed trade counts too, because an unconfirmed save may have stored it.
         if (_status.Imported + _status.Failed > _publishedCount)
@@ -211,7 +207,13 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
         OnMappingChanged();
     }
 
-    private void SelectReviewChoice(bool useFile) => _includeReviewedTrades = useFile;
+    private void SelectReviewChoice(bool useFile)
+    {
+        foreach (var day in _reviewDays) _tradeChoices[day.Key] = useFile;
+    }
+
+    private void SelectTrade(((DateOnly Date, int Partition) Key, bool UseFile) choice) =>
+        _tradeChoices[choice.Key] = choice.UseFile;
 
     private static ImportConflictReview.Row FormatTrade(InvestmentTradeImportRow row)
     {
@@ -255,7 +257,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
         _mapping.Clear();
         _mappedPreview.Clear();
         _reviewDays = [];
-        _includeReviewedTrades = null;
+        _tradeChoices.Clear();
         _status = null;
         _jobId = null;
         ReviewSession.Investment = null;

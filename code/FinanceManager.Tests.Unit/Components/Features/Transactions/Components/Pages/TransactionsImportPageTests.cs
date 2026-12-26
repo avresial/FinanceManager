@@ -66,9 +66,10 @@ public class TransactionsImportPageTests
     }
 
     [Theory]
+    [InlineData(null, 4)]
     [InlineData("Add file trades for all", 3, 4)]
-    [InlineData("Keep saved for all")]
-    public async Task InvestmentReviewRequiresOneChoiceForAllRows(string action, params int[] expectedRows)
+    [InlineData("Keep mine for all")]
+    public async Task InvestmentReviewRetainsRowDefaultsAndBulkChoices(string? action, params int[] expectedRows)
     {
         var id = Guid.NewGuid();
         var buy = new InvestmentTradeImportRow(3, new DateOnly(2026, 3, 16), "CSPX", InvestmentTransactionTypeDto.Buy, 1m, 500m, "USD");
@@ -103,11 +104,11 @@ public class TransactionsImportPageTests
         {
             Assert.Contains("1 identical trade already recorded", cut.Markup);
             Assert.Contains("No identical trades", cut.Markup);
-            Assert.True(cut.FindAll("button").Single(button => button.TextContent.Trim() == "Finish review").HasAttribute("disabled"));
+            Assert.False(cut.FindAll("button").Single(button => button.TextContent.Trim() == "Finish").HasAttribute("disabled"));
         });
 
-        await ClickButton(action);
-        await ClickButton("Finish review");
+        if (action is not null) await ClickButton(action);
+        await ClickButton("Finish");
 
         var submission = Assert.Single(handler.Requests, request => request.PathAndQuery == resolve);
         Assert.Equal(expectedRows, JsonSerializer.Deserialize<int[]>(submission.Body)!.Order());

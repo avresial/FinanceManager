@@ -24,22 +24,32 @@ public partial class CurrencyEntryConflictResolver
     [Parameter] public EventCallback OnResolveFailed { get; set; }
 
     private bool _isSubmitting;
-    private ResolveChoice? _choice;
+    private readonly Dictionary<(DateOnly Date, int Partition), bool> _choices = [];
+    private IReadOnlyList<ImportConflictReview.Day> _days = [];
+
+    protected override void OnParametersSet() => _days = BuildReview();
+
+    private async Task Pick(((DateOnly Date, int Partition) Key, bool UseFile) choice)
+    {
+        if (_isSubmitting) return;
+        _choices[choice.Key] = choice.UseFile;
+        await OnResolutionChanged.InvokeAsync();
+    }
     public string? Outcome { get; private set; }
-    public bool AllResolved => _choice.HasValue && !_isSubmitting;
+    public bool AllResolved => !_isSubmitting && _days.Count > 0 && _days.All(day => _choices.ContainsKey(day.Key));
 
     public async Task PickAll(ResolveChoice choice)
     {
         if (_isSubmitting)
             return;
 
-        _choice = choice;
+        foreach (var day in _days) _choices[day.Key] = choice == ResolveChoice.Imported;
         await OnResolutionChanged.InvokeAsync();
     }
 
     public async Task SubmitAsync()
     {
-        if (_isSubmitting || _choice is not ResolveChoice choice)
+        if (!AllResolved)
             return;
 
         _isSubmitting = true;
@@ -49,8 +59,11 @@ public partial class CurrencyEntryConflictResolver
             await OnResolutionChanged.InvokeAsync();
             var decisions = JobConflicts
                 .Where(conflict => !conflict.IsResolved && !conflict.Conflict.IsExactMatch)
-                .Select(conflict => new CurrencyImportConflictResolutionDecisionDto(
-                    conflict.ConflictId, choice == ResolveChoice.Imported, choice == ResolveChoice.Existing))
+                .Select(conflict =>
+                {
+                    var useFile = _choices[(DateOnly.FromDateTime(conflict.Conflict.DateTime), 0)];
+                    return new CurrencyImportConflictResolutionDecisionDto(conflict.ConflictId, useFile, !useFile);
+                })
                 .ToList();
             if (decisions.Count == 0)
                 return;
@@ -62,9 +75,9 @@ public partial class CurrencyEntryConflictResolver
                 Decisions = decisions
             };
             await CashTransactions.ResolveAsyncCurrencyImportConflictsAsync(request);
-            Outcome = choice == ResolveChoice.Imported ? "Reviewed days now match the file." : "Kept your saved entries.";
+            Outcome = "Import review saved.";
             await OnConflictsResolved.InvokeAsync(resolvedConflictIds);
-            _choice = null;
+            _choices.Clear();
         }
         catch (Exception ex)
         {
@@ -106,7 +119,7 @@ public partial class CurrencyEntryConflictResolver
 
     private ImportConflictReview.Row FormatRow(DateTime time, string? contractor, string? description, decimal amount, bool canRemove = false)
     {
-        var timeLabel = time.ToString("HH:mm:ss", DateFormatter.Culture);
+        var timeLabel = time.ToString("HH:mm", DateFormatter.Culture);
         var title = string.IsNullOrWhiteSpace(contractor) ? timeLabel : contractor;
         var detail = string.IsNullOrWhiteSpace(contractor) ? description : $"{timeLabel} · {description}";
         return new(title, detail, MoneyFormatter.FormatSigned(amount, CurrencyCode), amount > 0, canRemove);

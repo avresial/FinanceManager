@@ -1,4 +1,4 @@
 ---
 type: Changed
 ---
-Compare import differences beside saved entries and make one choice for all overlapping days. #1374
+Compare import differences beside saved entries and choose what to keep individually or in bulk. #1374

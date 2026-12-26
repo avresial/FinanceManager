@@ -11,7 +11,7 @@
 
     <PageHeader Title="Import cash transactions" Subtitle="@(_stepIndex == 2 ? null : "Upload a CSV export, map your columns, and resolve any conflicts with existing entries.")" />
 
-    <MudPaper Outlined="true" Elevation="0" Class="rounded-lg">
+    <MudPaper Elevation="0" Style="background: transparent;">
         <MudStepper Class="fm-import-stepper" @bind-ActiveIndex="_stepIndex" OnPreviewInteraction="OnPreviewInteraction">
             <ChildContent>
                 <MudStep Title="@StepTitles[0]" SecondaryText="CSV upload" @bind-Completed="_step1Complete">

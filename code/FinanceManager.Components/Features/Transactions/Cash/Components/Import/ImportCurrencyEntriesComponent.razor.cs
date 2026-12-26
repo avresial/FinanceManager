@@ -45,7 +45,7 @@ public partial class ImportCurrencyEntriesComponent :
     protected override bool HasMappedPreview => _mappedPreview.Any();
     protected override bool HasImportTarget => _currency is not null;
     protected override bool CanSubmitConflicts => IsReviewReady && !JobTracker.StatusUnavailable && _resolverRef?.AllResolved == true;
-    protected override string ConflictActionLabel => _failedJobId.HasValue ? "Try again" : "Save review";
+    protected override string ConflictActionLabel => _failedJobId.HasValue ? "Try again" : "Finish";
     private bool IsReviewReady => ActiveJobStatus?.Status == AsyncImportJobState.CompletedWithConflicts
         || _failedJobId.HasValue && ActiveJobStatus is { Status: AsyncImportJobState.WaitingForResolution } status &&
             status.ProcessedEntries >= status.TotalEntries;

@@ -5,7 +5,7 @@
 
 <PageHeader Title="Import investment trades" Subtitle="@(_stepIndex == 2 ? null : "Upload a CSV of buys and sells, map the columns, and review duplicates.")" />
 
-<MudPaper Outlined="true" Elevation="0" Class="rounded-lg">
+<MudPaper Elevation="0" Style="background: transparent;">
     <MudStepper Class="fm-import-stepper" @bind-ActiveIndex="_stepIndex" OnPreviewInteraction="PreviewInteractionAsync">
         <ChildContent>
             <MudStep Title="@StepTitles[0]" SecondaryText="CSV upload" @bind-Completed="_step1Complete">
@@ -157,7 +157,7 @@
                         @if (HasUnresolvedConflicts)
                         {
                             <ImportConflictReview Days="_reviewDays" FileName="@_fileName" AlreadySaved="result.Imported"
-                                                  Busy="_isImportingData" UseFile="_includeReviewedTrades"
+                                                  Busy="_isImportingData" Choices="_tradeChoices" Choose="SelectTrade" PerTrade="true"
                                                   UseFileChanged="SelectReviewChoice" FileChoice="Add file trades for all" />
                         }
                         else

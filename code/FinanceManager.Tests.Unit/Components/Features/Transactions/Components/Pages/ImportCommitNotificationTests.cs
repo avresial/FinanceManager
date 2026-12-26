@@ -110,8 +110,8 @@ public class ImportCommitNotificationTests
         cut.Render(p => p.Add(x => x.Kind, "unknown"));
         cut.Render(p => p.Add(x => x.Kind, "bond"));
         cut.WaitForAssertion(() => Assert.NotNull(cut.FindComponent<BondEntryConflictResolver>()));
-        await ClickButton(cut, "Keep saved for all");
-        await ClickButton(cut, "Save review");
+        await ClickButton(cut, "Keep mine for all");
+        await ClickButton(cut, "Finish");
         cut.WaitForAssertion(() => Assert.NotNull(cut.FindComponent<ImportCompletePanel>()));
 
         cut.Render(p => p.Add(x => x.Kind, "unknown"));

@@ -29,9 +29,19 @@ public partial class BondEntryConflictResolver
     [Parameter] public EventCallback OnSubmitted { get; set; }
 
     private bool _isSubmitting;
-    private ResolveChoice? _choice;
+    private readonly Dictionary<(DateOnly Date, int Partition), bool> _choices = [];
+    private IReadOnlyList<ImportConflictReview.Day> _days = [];
+
+    protected override void OnParametersSet() => _days = BuildReview();
+
+    private async Task Pick(((DateOnly Date, int Partition) Key, bool UseFile) choice)
+    {
+        if (_isSubmitting) return;
+        _choices[choice.Key] = choice.UseFile;
+        await OnResolutionChanged.InvokeAsync();
+    }
     public string? Outcome { get; private set; }
-    public bool AllResolved => _choice.HasValue && !_isSubmitting;
+    public bool AllResolved => !_isSubmitting && _days.Count > 0 && _days.All(day => _choices.ContainsKey(day.Key));
     private string? _errorMessage;
     public bool HasSubmitError => _errorMessage is not null;
     private Dictionary<int, string> _bondNamesById = [];
@@ -42,6 +52,7 @@ public partial class BondEntryConflictResolver
         {
             var bonds = await BondDetailsHttpClient.GetAll();
             _bondNamesById = bonds.ToDictionary(x => x.Id, x => x.Name);
+            _days = BuildReview();
         }
         catch (Exception ex)
         {
@@ -54,13 +65,13 @@ public partial class BondEntryConflictResolver
         if (_isSubmitting)
             return;
 
-        _choice = choice;
+        foreach (var day in _days) _choices[day.Key] = choice == ResolveChoice.Imported;
         await OnResolutionChanged.InvokeAsync();
     }
 
     public async Task SubmitAsync()
     {
-        if (_isSubmitting || _choice is not ResolveChoice choice)
+        if (!AllResolved)
             return;
 
         _isSubmitting = true;
@@ -68,12 +79,10 @@ public partial class BondEntryConflictResolver
         try
         {
             await OnResolutionChanged.InvokeAsync();
-            if (choice == ResolveChoice.Imported)
+            var acceptedRows = ImportRows.Where(row =>
+                _choices.TryGetValue((DateOnly.FromDateTime(row.PostingDate), row.BondDetailsId), out var useFile) && useFile).ToList();
+            if (acceptedRows.Count > 0)
             {
-                var partitions = Conflicts.Where(conflict => !conflict.IsExactMatch)
-                    .Select(conflict => (conflict.DateTime.Date, conflict.ImportEntry?.BondDetailsId ?? conflict.ExistingEntry!.BondDetailsId))
-                    .ToHashSet();
-                var acceptedRows = ImportRows.Where(row => partitions.Contains((row.PostingDate.Date, row.BondDetailsId))).ToList();
                 var result = await BondTransactionsHttpClient.ResolveImportAsync(acceptedRows);
                 if (result.Failed > 0 || result.Errors.Count > 0)
                 {
@@ -88,8 +97,8 @@ public partial class BondEntryConflictResolver
                 }
             }
 
-            Outcome = choice == ResolveChoice.Imported ? "Reviewed days now match the file." : "Kept your saved entries.";
-            _choice = null;
+            Outcome = "Import review saved.";
+            _choices.Clear();
             await OnSubmitted.InvokeAsync();
         }
         // The server explains a rejected request (such as units with too many decimals); show that, as the import step does.
@@ -115,10 +124,11 @@ public partial class BondEntryConflictResolver
         _bondNamesById.TryGetValue(bondDetailsId, out var name) ? name : $"Bond #{bondDetailsId}";
 
     private IReadOnlyList<ImportConflictReview.Day> BuildReview() =>
-        Conflicts.GroupBy(conflict => conflict.DateTime.Date)
+        Conflicts.GroupBy(conflict => (Date: conflict.DateTime.Date, Bond: conflict.ImportEntry?.BondDetailsId ?? conflict.ExistingEntry!.BondDetailsId))
             .Where(day => day.Any(conflict => !conflict.IsExactMatch))
-            .OrderBy(day => day.Key)
-            .Select(day => new ImportConflictReview.Day(DateOnly.FromDateTime(day.Key),
+            .OrderBy(day => day.Key.Date)
+            .ThenBy(day => day.Key.Bond)
+            .Select(day => new ImportConflictReview.Day(DateOnly.FromDateTime(day.Key.Date),
                 day.Where(conflict => !conflict.IsExactMatch && conflict.ImportEntry is not null).Select(conflict =>
                 {
                     var row = conflict.ImportEntry!;
@@ -129,11 +139,11 @@ public partial class BondEntryConflictResolver
                     var row = conflict.ExistingEntry!;
                     return FormatRow(row.BondDetailsId, row.PostingDate, row.Description, row.ValueChange, canRemove: conflict.ImportEntry is null);
                 }).ToArray(),
-                day.Count(conflict => conflict.IsExactMatch)))
+                day.Count(conflict => conflict.IsExactMatch), day.Key.Bond, GetBondName(day.Key.Bond)))
             .ToArray();
 
     private ImportConflictReview.Row FormatRow(int bondId, DateTime time, string? description, decimal units, bool canRemove = false) =>
-        new(GetBondName(bondId), $"{time.ToString("HH:mm:ss", DateFormatter.Culture)} · {description}", $"{MoneyFormatter.FormatSigned(units)} units", units > 0, canRemove);
+        new(GetBondName(bondId), $"{time.ToString("HH:mm", DateFormatter.Culture)} · {description}", $"{MoneyFormatter.FormatSigned(units)} units", units > 0, canRemove);
 
     public enum ResolveChoice { Imported, Existing }
 }

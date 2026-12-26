@@ -2,6 +2,6 @@
 {
     <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@_errorMessage</MudAlert>
 }
-<ImportConflictReview Days="BuildReview()" FileName="@FileName" AlreadySaved="AlreadySaved"
-                      Busy="_isSubmitting" UseFile="@(_choice is ResolveChoice choice ? choice == ResolveChoice.Imported : null)"
+<ImportConflictReview Days="_days" FileName="@FileName" AlreadySaved="AlreadySaved"
+                      Busy="_isSubmitting" Choices="_choices" Choose="Pick"
                       UseFileChanged="@(useFile => PickAll(useFile ? ResolveChoice.Imported : ResolveChoice.Existing))" />

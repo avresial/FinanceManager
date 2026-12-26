@@ -1,17 +1,17 @@
 <section aria-label="Import conflict review" aria-busy="@Busy.ToString().ToLowerInvariant()" class="import-review">
     <div class="review-heading">
         <div>
-            <h2>@Days.Count @(Days.Count == 1 ? "day has" : "days have") overlapping entries</h2>
+            <h2>@DayCount @(DayCount == 1 ? "day has" : "days have") overlapping entries</h2>
             @if (AlreadySaved > 0)
             {
                 <p>@AlreadySaved @(AlreadySaved == 1 ? "other row is" : "other rows are") already saved.</p>
             }
         </div>
-        <div class="review-choices" role="group" aria-label="One choice for all days">
-            <MudButton Color="Color.Primary" Variant="@(UseFile == true ? Variant.Filled : Variant.Text)"
-                       Size="Size.Small" aria-pressed="@Pressed(true)" Disabled="Busy" OnClick="() => UseFileChanged.InvokeAsync(true)">@FileChoice</MudButton>
-            <MudButton Color="Color.Primary" Variant="@(UseFile == false ? Variant.Filled : Variant.Text)"
-                       Size="Size.Small" aria-pressed="@Pressed(false)" Disabled="Busy" OnClick="() => UseFileChanged.InvokeAsync(false)">Keep saved for all</MudButton>
+        <div class="review-choices" role="group" aria-label="Bulk choices">
+            <MudButton Color="Color.Primary" Variant="Variant.Text"
+                       Size="Size.Small" Disabled="Busy" OnClick="() => UseFileChanged.InvokeAsync(true)">@FileChoice</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Text"
+                       Size="Size.Small" Disabled="Busy" OnClick="() => UseFileChanged.InvokeAsync(false)">Keep mine for all</MudButton>
         </div>
     </div>
 
@@ -21,13 +21,34 @@
     </div>
     @foreach (var day in Days)
     {
-        <section @key="day.Date" class="review-day" aria-label="@DateFormatter.Format(day.Date)">
-            <h3>@DateFormatter.Format(day.Date)</h3>
+        var useFile = Choices.TryGetValue(day.Key, out var choice) ? (bool?)choice : null;
+        var title = DateFormatter.Format(day.Date) + (day.Label is null ? "" : $" · {day.Label}");
+        <section @key="day.Key" class="review-day" aria-label="@title">
+            <div class="review-day-heading">
+                <h3>@title</h3>
+                @if (PerTrade)
+                {
+                    <MudCheckBox T="bool" Value="@(useFile == true)"
+                                 ValueChanged="@(value => Choose.InvokeAsync((day.Key, value)))"
+                                 Disabled="Busy" Label="@($"Add row {day.Partition}")" />
+                }
+                else
+                {
+                    <div class="review-choices" role="group" aria-label="@($"Keep for {title}")">
+                        <MudButton Color="Color.Primary" Variant="@(useFile == true ? Variant.Filled : Variant.Text)"
+                                   aria-pressed="@Pressed(useFile == true)" Size="Size.Small" Disabled="Busy"
+                                   OnClick="() => Choose.InvokeAsync((day.Key, true))">Match file</MudButton>
+                        <MudButton Color="Color.Primary" Variant="@(useFile == false ? Variant.Filled : Variant.Text)"
+                                   aria-pressed="@Pressed(useFile == false)" Size="Size.Small" Disabled="Busy"
+                                   OnClick="() => Choose.InvokeAsync((day.Key, false))">Keep mine</MudButton>
+                    </div>
+                }
+            </div>
             <div class="review-columns">
                 <ul aria-label="File differences">
                     @foreach (var row in day.File)
                     {
-                        @RenderRow(row, UseFile == false, UseFile switch
+                        @RenderRow(row, useFile == false, useFile switch
                         {
                             true => "Will be added",
                             false => "Left out",
@@ -38,14 +59,14 @@
                 <ul aria-label="Saved entries">
                     @foreach (var row in day.Saved)
                     {
-                        @RenderRow(row, row.CanRemove && UseFile == true,
-                            row.CanRemove ? (UseFile == true ? "Will be removed" : "Only in your list") : null)
+                        @RenderRow(row, row.CanRemove && useFile == true,
+                            row.CanRemove ? (useFile == true ? "Will be removed" : "Only in your list") : null)
                     }
                 </ul>
             </div>
             @if (day.Unchanged > 0)
             {
-                <p class="review-unchanged">@day.Unchanged @(day.Unchanged == 1 ? "matching entry already saved" : "matching entries already saved")</p>
+                <p class="review-unchanged">@day.Unchanged @(day.Unchanged == 1 ? "entry is in both and stays" : "entries are in both and stay")</p>
             }
         </section>
     }
@@ -58,18 +79,28 @@
     [Parameter] public string? FileName { get; set; }
     [Parameter] public int AlreadySaved { get; set; }
     [Parameter] public bool Busy { get; set; }
-    [Parameter] public bool? UseFile { get; set; }
+    [Parameter] public bool PerTrade { get; set; }
+    [Parameter] public IReadOnlyDictionary<(DateOnly Date, int Partition), bool> Choices { get; set; } = new Dictionary<(DateOnly, int), bool>();
+    [Parameter] public EventCallback<((DateOnly Date, int Partition) Key, bool UseFile)> Choose { get; set; }
     [Parameter] public EventCallback<bool> UseFileChanged { get; set; }
     [Parameter] public string FileChoice { get; set; } = "Match file for all";
 
-    private string Pressed(bool value) => (UseFile == value).ToString().ToLowerInvariant();
-
-    private string Summary => UseFile switch
+    private static string Pressed(bool value) => value.ToString().ToLowerInvariant();
+    private int DayCount => Days.Select(day => day.Date).Distinct().Count();
+    private string Summary
     {
-        true => $"Adds {Days.Sum(day => day.File.Count)} · Removes {Days.Sum(day => day.Saved.Count(row => row.CanRemove))}",
-        false => "Saved entries stay as they are.",
-        null => "Choose once for all days."
-    };
+        get
+        {
+            var remaining = Days.Count(day => !Choices.ContainsKey(day.Key));
+            if (remaining > 0)
+                return $"{remaining} {(remaining == 1 ? "day" : "days")} left to choose";
+
+            var selected = Days.Where(day => Choices.TryGetValue(day.Key, out var value) && value);
+            return PerTrade
+                ? $"Adds {selected.Sum(day => day.File.Count)}"
+                : $"Preview · Adds {selected.Sum(day => day.File.Count)} · Removes {selected.Sum(day => day.Saved.Count(row => row.CanRemove))}";
+        }
+    }
 
     private static RenderFragment RenderRow(Row row, bool crossedOut, string? effect) => @<li class="review-row">
         <div class="review-row-values" data-crossed-out="@crossedOut.ToString().ToLowerInvariant()">
@@ -83,6 +114,9 @@
         }
     </li>;
 
-    public sealed record Day(DateOnly Date, IReadOnlyList<Row> File, IReadOnlyList<Row> Saved, int Unchanged = 0);
+    public sealed record Day(DateOnly Date, IReadOnlyList<Row> File, IReadOnlyList<Row> Saved, int Unchanged = 0, int Partition = 0, string? Label = null)
+    {
+        public (DateOnly Date, int Partition) Key => (Date, Partition);
+    }
     public sealed record Row(string Title, string? Detail = null, string? Amount = null, bool Positive = false, bool CanRemove = false);
 }

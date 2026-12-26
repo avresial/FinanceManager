@@ -34,7 +34,7 @@ public class CurrencyEntryConflictResolverTests
             .Add(x => x.CurrencyCode, "USD")
             .Add(x => x.JobConflicts, [conflict]));
 
-        Assert.Contains("2 matching entries already saved", cut.Markup);
+        Assert.Contains("2 entries are in both and stay", cut.Markup);
         Assert.DoesNotContain("Not in your transactions yet.", cut.Markup);
         Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
         Assert.Contains("4 Mar 2025", cut.Markup);
@@ -58,7 +58,7 @@ public class CurrencyEntryConflictResolverTests
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.JobConflicts, [conflict]));
 
-        Assert.Contains("1 matching entry already saved", cut.Markup);
+        Assert.Contains("1 entry is in both and stays", cut.Markup);
         Assert.DoesNotContain("Not in your transactions yet.", cut.Markup);
     }
 
@@ -76,7 +76,7 @@ public class CurrencyEntryConflictResolverTests
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.JobConflicts, conflicts));
 
-        Assert.Contains("2 matching entries already saved", cut.Markup);
+        Assert.Contains("2 entries are in both and stay", cut.Markup);
         Assert.DoesNotContain("4 identical entries", cut.Markup);
     }
 
@@ -94,7 +94,7 @@ public class CurrencyEntryConflictResolverTests
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.JobConflicts, conflicts));
 
-        Assert.Contains("3 matching entries already saved", cut.Markup);
+        Assert.Contains("3 entries are in both and stay", cut.Markup);
         Assert.DoesNotContain("identical", cut.Markup);
     }
 
@@ -139,7 +139,7 @@ public class CurrencyEntryConflictResolverTests
     }
 
     [Fact]
-    public async Task PickingAllDays_SendsTheSameSideForEveryConflict()
+    public async Task BulkChoiceCanBeOverriddenForADay()
     {
         var handler = RecordingHttpHandler.ForEntryForms();
         await using var context = CreateContext(handler);
@@ -151,12 +151,16 @@ public class CurrencyEntryConflictResolverTests
             .Add(x => x.JobConflicts, conflicts));
 
         await ChooseAsync(cut, "Match file for all");
+        await cut.InvokeAsync(() => cut.FindAll(".review-day").Last().QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Keep mine").ClickAsync(new()));
         await cut.InvokeAsync(cut.Instance.SubmitAsync);
 
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery == $"/api/transactions/cash/import/jobs/{jobId}/resolve");
         var sent = JsonSerializer.Deserialize<CurrencyImportResolveConflictsRequestDto>(request.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.Equal(["surplus", "missing", "next-day"], sent.Decisions.Select(d => d.ConflictId));
-        Assert.All(sent.Decisions, d => Assert.True(d.PickImported && !d.PickExisting));
+        Assert.True(sent.Decisions[0].PickImported);
+        Assert.True(sent.Decisions[1].PickImported);
+        Assert.True(sent.Decisions[2].PickExisting);
     }
 
     [Fact]
@@ -175,7 +179,7 @@ public class CurrencyEntryConflictResolverTests
         Assert.Equal(300, cut.FindAll(".review-day").Count);
         await ChooseAsync(cut, "Match file for all");
         Assert.Equal(300, cut.FindAll("[data-crossed-out=true]").Count);
-        await ChooseAsync(cut, "Keep saved for all");
+        await ChooseAsync(cut, "Keep mine for all");
         Assert.Empty(cut.FindAll("[data-crossed-out=true]"));
 
         var submit = cut.InvokeAsync(cut.Instance.SubmitAsync);

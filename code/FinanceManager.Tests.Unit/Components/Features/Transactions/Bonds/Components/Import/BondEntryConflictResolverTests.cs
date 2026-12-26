@@ -21,7 +21,7 @@ public class BondEntryConflictResolverTests
     private static readonly DateTime _dayB = new(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public async Task SendsEveryFileRowOfEachConflictingDayAndBond()
+    public async Task SendsEveryFileRowForChosenBondDays()
     {
         var handler = RecordingHttpHandler.ForEntryForms(saved: new BondImportResult(1, 0, [], []));
         await using var context = CreateContext(handler);
@@ -36,11 +36,13 @@ public class BondEntryConflictResolverTests
 
         Assert.Contains("2 days have overlapping entries", cut.Markup);
         await ChooseAsync(cut, "Match file for all");
+        await cut.InvokeAsync(() => cut.FindAll(".review-day")[1].QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Keep mine").ClickAsync(new()));
         await cut.InvokeAsync(cut.Instance.SubmitAsync);
 
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery == "/api/transactions/bonds/import/resolve");
         var sent = JsonSerializer.Deserialize<BondEntryImportRecordDto[]>(request.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        Assert.Equal(["first", "second", "paired", "other bond", "other day"], sent.Select(row => row.Description));
+        Assert.Equal(["first", "second", "paired", "other day"], sent.Select(row => row.Description));
     }
 
     [Fact]
@@ -52,7 +54,7 @@ public class BondEntryConflictResolverTests
             .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 5m, 1, "first")])
             .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1)]));
 
-        await ChooseAsync(cut, "Keep saved for all");
+        await ChooseAsync(cut, "Keep mine for all");
         await cut.InvokeAsync(cut.Instance.SubmitAsync);
 
         Assert.DoesNotContain(handler.Requests, r => r.PathAndQuery.Contains("/import/resolve", StringComparison.Ordinal));

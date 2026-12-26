@@ -30,7 +30,7 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
     protected override int MinimumHeaderCount => 3;
     protected override bool HasMappedPreview => _mappedPreview.Any();
     protected override bool CanSubmitConflicts => !_isImportingData && _resolverRef?.AllResolved == true;
-    protected override string ConflictActionLabel => _resolverRef?.HasSubmitError == true ? "Try again" : "Save review";
+    protected override string ConflictActionLabel => _resolverRef?.HasSubmitError == true ? "Try again" : "Finish";
     private string? _reviewOutcome;
     private string CompletionMessage => _reviewOutcome ?? $"{_importResult?.Imported ?? 0} rows saved. No differences to review.";
     private int ExactMatches => _importResult?.Conflicts.Count(conflict => conflict.IsExactMatch) ?? 0;
