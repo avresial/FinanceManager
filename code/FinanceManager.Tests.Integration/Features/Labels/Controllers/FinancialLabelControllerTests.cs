@@ -237,6 +237,17 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
         Assert.Equal([expected], await LabelNames());
     }
 
+    [Fact]
+    public async Task UpdateName_OfALabelThatIsGone_IsNotReportedAsSaved()
+    {
+        var id = await AddLabel("Groceries");
+        Authorize("Admin", 1, UserRole.Admin);
+        var client = new FinancialLabelHttpClient(Client);
+        Assert.True(await client.Delete(id, TestContext.Current.CancellationToken));
+
+        Assert.False(await client.UpdateName(id, "Food", TestContext.Current.CancellationToken));
+    }
+
     [Theory]
     [InlineData("Salary", "salary")]
     [InlineData("Groceries", "Groceries")]

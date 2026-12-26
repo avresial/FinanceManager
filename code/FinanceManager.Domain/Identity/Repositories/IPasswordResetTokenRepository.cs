@@ -4,20 +4,16 @@ namespace FinanceManager.Domain.Identity.Repositories;
 
 public interface IPasswordResetTokenRepository
 {
-    Task Add(PasswordResetToken token);
-    Task<PasswordResetToken?> GetByHash(string tokenHash);
+    Task<bool> TryIssue(PasswordResetToken token, DateTime windowStart, int accountLimit, CancellationToken cancellationToken);
+
+    /// <summary>Removes an unused token whose mail was not delivered, so it does not count towards the account limit.</summary>
+    Task Discard(string tokenHash, CancellationToken cancellationToken);
+    Task<bool> TryReset(string tokenHash, string password, DateTime now, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Atomically marks the token with the given hash as used, but only if it is still unused. Returns
-    /// <c>true</c> only for the single caller that wins the claim, so a token can be redeemed exactly once even
-    /// when concurrent requests present the same link.
+    /// Changes the password in the same order of writes as a reset, and ends all sessions, MCP grants and open reset
+    /// links of the account. Returns <c>false</c> when <paramref name="currentPassword"/> is given and no longer matches.
     /// </summary>
-    Task<bool> TryConsume(string tokenHash, DateTime usedAt);
-
-    /// <summary>
-    /// Marks every still-active (unused) token for a user as used, so requesting a new reset link silently
-    /// invalidates any earlier ones — only the most recent link can ever be redeemed.
-    /// </summary>
-    Task InvalidateActiveTokensForUser(int userId, DateTime usedAt);
-
+    Task<bool> TryChangePassword(int userId, string? currentPassword, string newPassword, CancellationToken cancellationToken);
+    Task<bool> WasResetSince(int userId, DateTime since, CancellationToken cancellationToken);
 }
