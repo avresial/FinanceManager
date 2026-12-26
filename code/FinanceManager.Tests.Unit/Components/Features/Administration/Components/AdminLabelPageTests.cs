@@ -757,6 +757,8 @@ public sealed class AdminLabelPageTests
             {
                 "get-count" => () => _labels.Count,
                 "get-by-index-and-count" => () => _labels,
+                // Asked only after a rename that changed nothing: the label is gone.
+                "get-by-id" => () => null!,
                 "suggestions" => () => Suggestions,
                 "update-name" => Note(address, query["name"]!, () => RenameAnswer),
                 "delete" => Note(address, query["id"]!, () => true),
