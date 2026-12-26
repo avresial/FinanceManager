@@ -26,6 +26,16 @@ public class SecurityHeadersTests(OptionsProvider optionsProvider) : ControllerT
         Assert.Contains("frame-ancestors 'none'", csp);
     }
 
+    [Fact]
+    public async Task ResetPasswordPage_SendsNoReferrer()
+    {
+        // Served through the fallback to the app shell, which rewrites the request path.
+        var response = await Client.GetAsync("/reset-password", TestContext.Current.CancellationToken);
+
+        Assert.True(response.IsSuccessStatusCode);
+        Assert.Equal("no-referrer", Assert.Single(GetHeader(response, "Referrer-Policy")));
+    }
+
     private static IEnumerable<string> GetHeader(HttpResponseMessage response, string name)
     {
         if (response.Headers.TryGetValues(name, out var responseValues))

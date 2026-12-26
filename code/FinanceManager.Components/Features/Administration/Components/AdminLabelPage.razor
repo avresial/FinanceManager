@@ -1,141 +1,172 @@
 @page "/Admin/Labels"
-@using Microsoft.AspNetCore.Authorization
+@using FinanceManager.Domain.Labels.Entities
 @attribute [Authorize(Roles = "Admin")]
 @layout AdminLayout
 
 <PageTitle>Labels - Admin</PageTitle>
 <PageHeader Title="Labels" />
 
-@if (_isLoading)
-{
-    <MudProgressLinear Color="Color.Primary" Indeterminate aria-label="Loading labels…" />
-    <MudText role="status">Loading labels…</MudText>
-}
-else
-{
-    <MudGrid Spacing="3" Class="mt-1">
-        <MudItem xs="12" md="@(_showSuggestions ? 7 : 12)">
-            <MudStack Spacing="2">
-                <div class="admin-toolbar d-flex flex-wrap align-center gap-2">
-                    <MudTextField Variant="Variant.Outlined" T="string" Value="@_searchText" ValueChanged="OnSearchChanged"
-                                  Placeholder="Search by name" Immediate="true" Adornment="Adornment.Start"
-                                  AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Class="admin-search flex-grow-1" />
-                    <MudIconButton Icon="@Icons.Material.Filled.Add" aria-label="Add label" Href="Admin/AddLabel"
-                                   Color="Color.Primary" />
-                    @if (!_showSuggestions)
-                    {
-                        <MudButton StartIcon="@Icons.Material.Filled.AutoAwesome" Variant="Variant.Outlined"
-                                   Color="Color.Primary" OnClick="LoadSuggestions" Disabled="_isLoadingSuggestions">
-                            AI suggestions
-                        </MudButton>
-                    }
-                </div>
+<div class="fm-content-position fm-labels" @onfocusin="NoteFocus">
+    @if (_newName is null)
+    {
+        <div class="fm-labels-tools">
+            <input @ref="_controls[_search]" type="search" placeholder="Search labels" aria-label="Search labels"
+                   value="@_searchText" @oninput="args => Search(args.Value?.ToString())" />
+            <button type="button" class="fm-labels-icon" aria-label="Suggest labels" title="Suggest labels" @onclick="SuggestAsync">
+                <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Size="Size.Small" />
+            </button>
+            <button @ref="_controls[_addLabel]" type="button" class="fm-labels-primary" @onclick="OpenNewLabel">
+                <MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />
+                Add label
+            </button>
+        </div>
+    }
+    else
+    {
+        @* In place of the search and as high, so the list stays where it is. *@
+        <form class="fm-labels-tools" @onsubmit="AddNewLabelAsync" @onsubmit:preventDefault @onkeydown="args => { if (args.Key == _cancelKey) CloseNewLabel(); }">
+            <div class="fm-labels-field">
+                <input @ref="_controls[_newLabel]" @bind="_newName" @bind:event="oninput" @bind:after="() => _newNameProblem = null"
+                       placeholder="Name of the new label" aria-label="Name of the new label" maxlength="@_maxNameLength"
+                       autocomplete="off" readonly="@_isAdding" aria-invalid="@(_newNameProblem is null ? null : "true")"
+                       aria-describedby="new-label-problem" />
+                <span id="new-label-problem" class="fm-labels-problem" role="alert">@_newNameProblem</span>
+            </div>
+            <button type="submit" class="fm-labels-primary" disabled="@_isAdding">@(_isAdding ? "Adding…" : "Add")</button>
+            <button type="button" class="fm-labels-icon" aria-label="Cancel" title="Cancel (Esc)" disabled="@_isAdding" @onclick="CloseNewLabel">
+                <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
+            </button>
+        </form>
+    }
 
-                @if (_elements.Any())
+    <LabelSetterProgressCard AsLine />
+
+    @if (_hasLoadError)
+    {
+        <div class="fm-labels-state" role="alert">
+            <p>Couldn’t load the labels.</p>
+            <button type="button" @onclick="LoadFirstAsync">Try again</button>
+        </div>
+    }
+    else if (!_isLoading && _labels.Count == 0)
+    {
+        <p class="fm-labels-state" role="status">No labels yet.</p>
+    }
+    else if (!_isLoading && Shown.Count == 0)
+    {
+        <div class="fm-labels-state" role="status">
+            <p>No labels match “@_searchText”.</p>
+            <button type="button" @onclick="ClearSearch">Clear the search</button>
+        </div>
+    }
+    else
+    {
+        <div role="table" aria-label="Labels" aria-busy="@(_isLoading ? "true" : "false")">
+            <div class="fm-label fm-label--head" role="row">
+                <span role="columnheader">Name</span>
+                <span role="columnheader">Spending</span>
+                <span role="columnheader"><span class="fm-labels-hidden">Actions</span></span>
+            </div>
+            @if (_isLoading)
+            {
+                @for (var index = 0; index < 10; index++)
                 {
-                    <MudTable @ref="@Table" Items="@_elements" RowsPerPage="@_elementsPerPage" Dense Breakpoint="Breakpoint.Sm"
-                              LoadingProgressColor="Color.Info" Elevation="0">
-                        <HeaderContent>
-                            <MudTh>Label id</MudTh>
-                            <MudTh>Label name</MudTh>
-                            <MudTh>Action</MudTh>
-                        </HeaderContent>
-                        <RowTemplate>
-                            <MudTd DataLabel="Label id">@context.Id</MudTd>
-                            <MudTd DataLabel="Label name">@context.Name</MudTd>
-                            <MudTd DataLabel="Action">
-                                <MudMenu Label="Action" Variant="Variant.Text">
-                                    <MudMenuItem Label="Edit" Href=@($"Admin/EditLabel/{context.Id}") />
-                                    <MudMenuItem Label="Remove" OnClick="@(() => AskToRemoveLabel(context))" />
-                                </MudMenu>
-                            </MudTd>
-                        </RowTemplate>
-                        <PagerContent>
-                            @if (Table is not null && _pagesCount > 1)
-                            {
-                                <MudPagination SelectedChanged="PageChanged" Count="@_pagesCount" Selected="@SelectedPage"
-                                               Class="pa-4" />
-                            }
-                        </PagerContent>
-                    </MudTable>
+                    <div class="fm-label fm-label--loading" aria-hidden="true"><span></span><span></span></div>
                 }
-                else
-                {
-                    <MudAlert Severity="Severity.Info">
-                        @(_hasLoadError ? "The labels could not be loaded." : "No labels found.")
-                    </MudAlert>
-                }
-            </MudStack>
-        </MudItem>
-
-        @if (_showSuggestions)
-        {
-            <MudItem xs="12" md="5">
-                <MudStack Spacing="2">
-                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
-                        <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Color="Color.Primary" />
-                        <MudText Typo="Typo.h6">AI suggestions</MudText>
-                        <MudSpacer />
-                        <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="CloseSuggestions"
-                                       aria-label="Close AI suggestions" />
-                    </MudStack>
-
-                    @if (_isLoadingSuggestions)
-                    {
-                        <MudProgressLinear Color="Color.Primary" Indeterminate />
-                        <MudText Class="mud-text-secondary" Typo="Typo.caption">
-                            Running the AI model — typically 20–60 seconds.
-                        </MudText>
-                    }
-                    else if (_visibleSuggestions.Count == 0 && _suggestionsRan)
-                    {
-                        <MudAlert Severity="Severity.Info" Dense>
-                            No new suggestions. Existing labels already cover this sample.
-                        </MudAlert>
-                    }
-                    else
-                    {
-                        @foreach (var suggestion in _visibleSuggestions)
+            }
+            @foreach (var label in Shown)
+            {
+                var isProtected = IsProtected(label);
+                <form @key="label.Id" role="row" data-label="@label.Id"
+                      class="fm-label @(label.Draft is null ? null : "fm-label--edited") @(label == _added ? "fm-label--added" : null)"
+                      @onfocusin="() => _entered = label" @onsubmit="() => SaveNameAsync(label)" @onsubmit:preventDefault
+                      @onkeydown="args => { if (args.Key == _cancelKey) CancelEdit(label); }">
+                    <div role="cell" class="fm-label-name">
+                        @if (label.Draft is not null)
                         {
-                            <MudCard>
-                                <MudCardContent>
-                                <MudStack Spacing="1">
-                                    <div class="fm-card-info-header">
-                                        <CardInfoTooltip Text="A label the AI suggests for this sample, with the reason and example entries."
-                                                         AriaLabel="@($"About suggested label {suggestion.Name}")">
-                                            <MudText Typo="Typo.subtitle1"><b>@suggestion.Name</b></MudText>
-                                        </CardInfoTooltip>
-                                    </div>
-                                    <MudText Typo="Typo.body2">@suggestion.Rationale</MudText>
-                                        @if (suggestion.ExampleDescriptions.Count > 0)
-                                        {
-                                            <MudStack Row Wrap="Wrap.Wrap" Spacing="1" Class="mt-1">
-                                                @foreach (var example in suggestion.ExampleDescriptions)
-                                                {
-                                                    <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
-                                                        @example
-                                                    </MudChip>
-                                                }
-                                            </MudStack>
-                                        }
-                                </MudStack>
-                                </MudCardContent>
-                                <MudCardActions>
-                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
-                                               StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => AddSuggestion(suggestion))"
-                                               Disabled="_processing.Contains(suggestion.Name)">
-                                        Add
-                                    </MudButton>
-                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default"
-                                               OnClick="@(() => DismissSuggestion(suggestion))">
-                                        Dismiss
-                                    </MudButton>
-                                </MudCardActions>
-                            </MudCard>
+                            <div class="fm-labels-field">
+                                <input @ref="_controls[(Control.Draft, label.Id)]" @bind="label.Draft" @bind:event="oninput"
+                                       @bind:after="() => label.DraftProblem = null" aria-label="@($"New name for {label.Name}")"
+                                       maxlength="@_maxNameLength" autocomplete="off" readonly="@label.IsSavingName"
+                                       aria-invalid="@(label.DraftProblem is null ? null : "true")" aria-describedby="@($"label-problem-{label.Id}")" />
+                                <span id="@($"label-problem-{label.Id}")" class="fm-labels-problem" role="alert">@label.DraftProblem</span>
+                            </div>
                         }
-                    }
-                </MudStack>
-            </MudItem>
-        }
-    </MudGrid>
-}
+                        else if (isProtected)
+                        {
+                            <span class="fm-label-fixed">@label.Name <small>Always kept</small></span>
+                        }
+                        else
+                        {
+                            <button @ref="_controls[(Control.Name, label.Id)]" type="button" class="fm-label-rename"
+                                    aria-label="@($"Rename {label.Name}")" title="@($"{label.Name} (label {label.Id})")"
+                                    disabled="@(label.IsRemoving || label.IsSavingName)" @onclick="() => Edit(label)">
+                                <span>@label.Name</span>
+                                <MudIcon Icon="@Icons.Material.Filled.Edit" />
+                            </button>
+                        }
+                    </div>
+                    <div role="cell" class="fm-label-spending">
+                        <select @ref="_controls[(Control.Spending, label.Id)]" aria-label="@($"Spending for {label.Name}")"
+                                class="@(label.Spending is null or FinancialLabelClassificationCatalog.UnknownValue ? "fm-label-unset" : null)"
+                                disabled="@label.IsRemoving" value="@(label.Spending ?? string.Empty)"
+                                @onchange="args => ChangeSpendingAsync(label, args.Value?.ToString())">
+                            @if (label.Spending is null)
+                            {
+                                <option value="" disabled>Not set</option>
+                            }
+                            @foreach (var type in _spendingTypes)
+                            {
+                                <option value="@type">@type</option>
+                            }
+                            @if (label.Spending == FinancialLabelClassificationCatalog.UnknownValue)
+                            {
+                                <option value="@label.Spending">@label.Spending</option>
+                            }
+                        </select>
+                        <MudIcon Icon="@Icons.Material.Filled.ArrowDropDown" Size="Size.Small" />
+                    </div>
+                    <div role="cell" class="fm-label-actions">
+                        @if (label.IsSavingName || label.IsRemoving)
+                        {
+                            <span role="status">@(label.IsRemoving ? "Removing…" : "Saving…")</span>
+                        }
+                        else if (label.Draft is not null)
+                        {
+                            <button type="submit" class="fm-labels-icon fm-label-save" aria-label="Save" title="Save (Enter)">
+                                <MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" />
+                            </button>
+                            <button type="button" class="fm-labels-icon" aria-label="Cancel" title="Cancel (Esc)" @onclick="() => CancelEdit(label)">
+                                <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
+                            </button>
+                        }
+                        else if (isProtected)
+                        {
+                            <button @ref="_controls[(Control.Remove, label.Id)]" type="button" class="fm-labels-icon"
+                                    aria-label="@($"Why {label.Name} is always kept")" title="@ProtectedReason(label)"
+                                    @onclick="() => Messages.Show(ProtectedReason(label))">
+                                <MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" />
+                            </button>
+                        }
+                        else
+                        {
+                            <button @ref="_controls[(Control.Remove, label.Id)]" type="button" class="fm-labels-icon fm-label-remove"
+                                    aria-label="@($"Remove {label.Name}")" title="Remove" @onclick="args => AskToRemoveAsync(label, args)">
+                                <MudIcon Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" />
+                            </button>
+                        }
+                    </div>
+                </form>
+            }
+        </div>
+    }
+
+    @if (PageCount > 1)
+    {
+        <nav class="fm-labels-pager" aria-label="Label pages">
+            <button type="button" disabled="@(_page == 0)" @onclick="() => _page--">Previous</button>
+            <span>Page @(_page + 1) of @PageCount</span>
+            <button type="button" disabled="@(_page == PageCount - 1)" @onclick="() => _page++">Next</button>
+        </nav>
+    }
+</div>

@@ -1,15 +1,18 @@
 using FinanceManager.Application.Assets.Discovery;
+using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
+using Microsoft.Extensions.Caching.Memory;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services.Discovery;
 
 [Trait("Category", "Unit")]
-public class IncompleteAssetQueueServiceTests
+public class IncompleteAssetQueueServiceTests : IDisposable
 {
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private readonly Mock<IAssetRepository> _assets = new();
     private readonly Mock<IAssetListingRepository> _listings = new();
     private readonly Mock<IMarketDataSymbolRepository> _symbols = new();
@@ -27,7 +30,7 @@ public class IncompleteAssetQueueServiceTests
         _symbols.Setup(x => x.RecordFetchResult(It.IsAny<long>(), It.IsAny<DateTimeOffset?>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(true);
     }
 
-    private IncompleteAssetQueueService Service() => new(_assets.Object, _listings.Object, _symbols.Object, [_resolver.Object]);
+    private IncompleteAssetQueueService Service() => new(_assets.Object, _listings.Object, _symbols.Object, [_resolver.Object], _cache);
 
     [Theory]
     [InlineData(0, 20)]
@@ -145,8 +148,10 @@ public class IncompleteAssetQueueServiceTests
         _symbols.Setup(x => x.SaveReplacement(It.IsAny<MarketDataSymbol>(), 9, It.IsAny<CancellationToken>()))
             .ReturnsAsync((MarketDataSymbol symbol, long _, CancellationToken _) => symbol);
 
+        var before = ListingPriceVersion.Get(_cache, 4);
         var saved = await Service().ValidateAndSaveSymbolAsync(4, _draft, 9, TestContext.Current.CancellationToken);
 
+        Assert.NotEqual(before, ListingPriceVersion.Get(_cache, 4));
         _symbols.Verify(x => x.SaveReplacement(
             It.Is<MarketDataSymbol>(s => s.Symbol == "TEST" && s.AssetListingId == 4 && s.IsEnabled && s.IsPrimary && s.Currency == "PLN"),
             9,
@@ -181,5 +186,11 @@ public class IncompleteAssetQueueServiceTests
 
         _symbols.Verify(x => x.SaveReplacement(It.IsAny<MarketDataSymbol>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
         Assert.True(old.IsEnabled);
+    }
+
+    public void Dispose()
+    {
+        _cache.Dispose();
+        GC.SuppressFinalize(this);
     }
 }
