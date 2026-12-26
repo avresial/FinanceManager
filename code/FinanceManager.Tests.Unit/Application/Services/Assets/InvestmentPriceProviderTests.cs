@@ -198,6 +198,43 @@ public class InvestmentPriceProviderTests
         Assert.Equal([200m, 300m], requests.Select(request => prices[request]));
     }
 
+    [Fact]
+    public async Task GetStoredPricesPerUnit_StopsAtTheFirstDayWithoutAnyRate()
+    {
+        // The quote of 7 June also prices the later days.
+        (long, DateTime)[] requests = [.. SeedEuroQuotes(), .. new[] { 10, 11, 12 }.Select(day => (10L, new DateTime(2024, 6, day, 0, 0, 0, DateTimeKind.Utc)))];
+        _currencyExchangeService
+            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CurrencyExchangeRateResult.NotFound());
+
+        var prices = await CreateSut().GetStoredPricesPerUnitAsync(requests, new Currency(0, "PLN", "zł"), TestContext.Current.CancellationToken);
+
+        Assert.Empty(prices);
+        // The direct rate and the USD fallback of the first day only.
+        _currencyExchangeService.Verify(
+            x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task GetStoredPricesPerUnit_GoesOnPastAUsdFallback()
+    {
+        _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing());
+        var requests = SeedEuroQuotes();
+        _currencyExchangeService
+            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Currency _, Currency to, DateTime _, CancellationToken _) => to.ShortName == "USD"
+                ? new CurrencyExchangeRateResult.Success(1.5m)
+                : new CurrencyExchangeRateResult.NotFound());
+        var pln = new Currency(0, "PLN", "zł");
+
+        var prices = await CreateSut().GetStoredPricesPerUnitAsync(requests, pln, TestContext.Current.CancellationToken);
+
+        Assert.Equal([150m, 150m], requests.Select(request => prices[request]));
+        // The fallback is not a PLN price, so it is not cached as one.
+        Assert.Equal(0m, await CreateSut().GetPriceInTargetCurrencyAsync(10, pln, requests[0].Item2, TestContext.Current.CancellationToken));
+    }
+
     private (long, DateTime)[] SeedEuroQuotes()
     {
         (long, DateTime)[] requests = [(10L, new DateTime(2024, 6, 6, 0, 0, 0, DateTimeKind.Utc)), (10L, new DateTime(2024, 6, 7, 0, 0, 0, DateTimeKind.Utc))];

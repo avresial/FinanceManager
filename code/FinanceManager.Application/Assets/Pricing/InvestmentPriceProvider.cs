@@ -118,10 +118,12 @@ public class InvestmentPriceProvider(
 
             if (quote is null) continue;
 
-            // A USD fallback is not a price in the target currency; the single-price path reports it.
-            if (await ConvertAndCacheAsync(quote, targetCurrency, asOf, cacheKey, ct, allowUsdFallback: false, currencies)
-                is InvestmentPriceResult.Success(var price))
-                prices[(listingId, asOf)] = price;
+            // A day without any price makes the whole valuation unavailable, so converting the rest would be wasted.
+            if (await ConvertAndCacheAsync(quote, targetCurrency, asOf, cacheKey, ct, allowUsdFallback: true, currencies)
+                is not InvestmentPriceResult.Success(var price))
+                break;
+
+            prices[(listingId, asOf)] = price;
         }
 
         return prices;
