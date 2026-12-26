@@ -205,7 +205,8 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/TestResults"
           tests=./code/FinanceManager.Tests.Integration/bin/Release/net11.0/FinanceManager.Tests.Integration
-          "$tests" -list classes | grep '^FinanceManager\.' | LC_ALL=C sort > classes.txt
+          set -o pipefail
+          "$tests" -noColor -list classes/json | jq -r '.[]' | LC_ALL=C sort > classes.txt
           mapfile -t classes < <(awk -v shard="$SHARD" -v shards="$SHARDS" 'NR % shards == shard - 1' classes.txt)
           if [ "${#classes[@]}" -eq 0 ]; then
             echo "::error::Shard $SHARD has no test classes."
