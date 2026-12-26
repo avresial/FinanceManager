@@ -1,3 +1,4 @@
+using FinanceManager.Api.Features.Identity.Services;
 using FinanceManager.Api.Features.Mcp.OAuth;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
@@ -7,7 +8,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 
 namespace FinanceManager.Api.Features.Mcp.Controllers;
@@ -20,7 +20,7 @@ public sealed class McpOAuthBridgeController(
     IOptions<McpOAuthOptions> options,
     McpOAuthBridgeTokenValidator tokenValidator,
     IUserRepository users,
-    IPasswordResetTokenRepository passwordResets,
+    IPasswordResetTokenRepository passwords,
     IAntiforgery antiforgery,
     ILogger<McpOAuthBridgeController> logger) : ControllerBase
 {
@@ -42,8 +42,8 @@ public sealed class McpOAuthBridgeController(
             return StatusCode(StatusCodes.Status403Forbidden);
         if (!int.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ||
             await users.GetUser(userId) is null ||
-            !long.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Iat), out var issuedAt) ||
-            await passwordResets.WasResetSince(userId, DateTimeOffset.FromUnixTimeSeconds(issuedAt).UtcDateTime, cancellationToken))
+            SessionIssuedAt.Read(principal) is not DateTime issuedAt ||
+            await passwords.WasPasswordChangedSince(userId, issuedAt, cancellationToken))
         {
             return Unauthorized();
         }
@@ -51,13 +51,13 @@ public sealed class McpOAuthBridgeController(
         var sessionIdentity = new ClaimsIdentity(McpOAuthAuthentication.SessionScheme);
         sessionIdentity.AddClaim(new Claim(ClaimTypes.NameIdentifier, userId.ToString()));
         sessionIdentity.AddClaim(new Claim(McpOAuthAuthentication.SessionIdClaim, Guid.NewGuid().ToString("N")));
+        sessionIdentity.AddClaim(SessionIssuedAt.ToClaim(issuedAt));
         await HttpContext.SignInAsync(
             McpOAuthAuthentication.SessionScheme,
             new ClaimsPrincipal(sessionIdentity),
             new AuthenticationProperties
             {
                 IsPersistent = false,
-                IssuedUtc = DateTimeOffset.FromUnixTimeSeconds(issuedAt),
                 ExpiresUtc = DateTimeOffset.UtcNow.Add(options.Value.AuthorizationSessionLifetime)
             });
 

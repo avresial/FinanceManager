@@ -151,17 +151,22 @@ SHA-256 digest and a 30-minute expiry by default. Issuing another link expires e
 redemption consumes the link, changes the password, clears login lockout and revokes refresh sessions and
 OpenIddict authorizations and tokens for that account in one relational transaction. The database serializes
 issuance, redemption, password changes, MCP grant creation and refresh writes on the user row on PostgreSQL and SQL Server.
-An earlier MCP bridge cookie or SPA access token cannot start a new MCP consent session after reset, and a grant
-approved while the reset runs is refused or revoked. Two refreshes of the same token that overlap both keep their
+Two refreshes of the same token that overlap both keep their
 session; replaying a token that was already rotated still ends its family. A refresh that reaches the server just after
 another tab's refresh was saved, with the old cookie, counts as such a replay and signs the browser out.
 
 A password change in the settings or by an administrator also expires open reset links and ends the refresh sessions and
 MCP grants of the account. The browser that changed its own password receives a new session. A change that
 overlaps a reset checks the current password again under the same lock. Signing out in another tab while the change
-is still running does not end that new session, because the change cannot see the refresh cookie. Unlike a reset, a password change leaves
-no record that the MCP bridge can compare with, so an access token or bridge cookie issued before it can still approve
-a new MCP connection until it expires.
+is still running does not end that new session, because the change cannot see the refresh cookie.
+
+Both a reset and a password change store their time on the user (`PasswordChangedAt`) in that same transaction. An SPA
+access token or MCP bridge cookie issued at or before that time cannot approve a new MCP connection, and a grant approved
+while the reset or change runs is refused or revoked. Such a token cannot change a password either, which would otherwise
+give an older administrator session a new one. Sessions carry
+[their issue time in milliseconds](../../code/FinanceManager.Api/Features/Identity/Services/SessionIssuedAt.cs), so a sign-in
+or refresh right after the change is accepted within the same second. A session without that time, issued before this
+was introduced, is refused. No value on the user means that the password has not changed since then.
 
 Already issued SPA bearer JWTs remain valid for normal API calls until expiry, including the JWT validator's clock skew:
 up to 20 minutes with the default 15-minute lifetime. SignalR connections close when their authentication expires. The client then reconnects with a refreshed token, or stops after the
