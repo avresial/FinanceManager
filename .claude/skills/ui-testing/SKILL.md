@@ -9,7 +9,9 @@ A green build and passing unit tests prove the markup compiles — they do **not
 
 Follow the steps in order. Steps 1-2 start the app; skip them when the app is already running and you were given its address. **Step 3 takes every screenshot with one command — do not write a Playwright script for anything that command can do.**
 
-## 1. Build first
+## 1. Check the build
+
+Reuse the successful Debug solution build from [final validation](../../../AGENTS.md#validation-on-a-shared-machine) when this worktree and its inputs are unchanged. Otherwise build from the repository root before starting the API.
 
 ```bash
 dotnet build ./code/FinanceManager.slnx
@@ -17,7 +19,7 @@ dotnet build ./code/FinanceManager.slnx
 
 The Blazor WASM client is emitted into the API project's `wwwroot` during build, so the server serves stale UI unless you build before booting. (SDK install: see `CLAUDE.md` → "Installing the .NET SDK".)
 
-**Rebuild after `dotnet test`.** Running tests rebuilds the assemblies under a running API, and the client then hangs on the "98%" loading screen. Stop the API, build, and start it again before screenshots.
+Use `dotnet test --project <project> --no-build` against those same outputs. A test run that rebuilds assemblies under a running API can leave the client stuck at 98%. In that case stop your API, rebuild and restart it before screenshots.
 
 ## 2. Boot the API with the in-memory database
 
@@ -149,4 +151,4 @@ cd /tmp/pw-scratch && PORT=$PORT TARGET='Transactions' node ui-shot.mjs
 - **Playwright renders the light theme unless you set `colorScheme: 'dark'`.** Capture both. Use palette variables like `color: var(--mud-palette-text-primary);` so text contrasts in both themes, rather than relying on an inherited color that only happens to work in one.
 - **Simulate latency for loading states.** The local in-memory API answers too fast to show refresh indicators; add `page.route('**/api/**', r => setTimeout(() => r.continue(), 2500))` to capture in-flight states.
 - **`ignoreHTTPSErrors: true`** is required — the dev host emits a self-signed cert for some resources.
-- **Always rebuild before re-screenshotting**; `--no-build` serves the last build's `wwwroot`.
+- **Rebuild and restart after edits.** Changing only the viewport, theme or route can reuse the same running API.
