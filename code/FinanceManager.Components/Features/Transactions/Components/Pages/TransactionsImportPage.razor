@@ -2,10 +2,7 @@
 @page "/Transactions/Import/{Kind}"
 <PageTitle>Import transactions</PageTitle>
 
-<TransactionFormContainer>
-    @* A way out at every step; the completion panel has its own link back once the import has run. *@
-    <MudButton Href="/Transactions" Variant="Variant.Text" Color="Color.Default" Size="Size.Small"
-               StartIcon="@Icons.Material.Filled.ArrowBack" Class="mb-2" data-testid="import-back">Back to Transactions</MudButton>
+<div class="fm-content-position import-page px-4 py-4">
     @if (string.Equals(Kind, "cash", StringComparison.OrdinalIgnoreCase))
     {
         <ImportCurrencyEntriesComponent />
@@ -20,12 +17,12 @@
     }
     else
     {
-        <PageHeader Title="Import" />
+        <PageHeader BackHref="/Transactions" BackLabel="Back to Transactions" Title="Import" />
         <MudAlert Severity="Severity.Info">
             Choose cash, bond, or investment from the Import / Export menu. <MudLink Href="/Transactions">Back to Transactions</MudLink>
         </MudAlert>
     }
-</TransactionFormContainer>
+</div>
 
 @code {
     [Parameter] public string Kind { get; set; } = string.Empty;

@@ -291,17 +291,6 @@ code {
     }
 }
 
-/* Import stepper on phones: three titled steps don't fit, and the scrolling nav hid
-   "Review" off-screen. Keep the numbered dots for every step but label only the active one. */
-@media (max-width: 599.98px) {
-    .fm-import-stepper .mud-step:not(.active) .mud-step-label-content,
-    .fm-import-stepper .mud-step-label-content-secondary-text {
-        display: none;
-    }
-
-
-}
-
 /* MudBlazor's default dialogs (delete confirmations) span the full phone width with no gutter.
    Keep the same 16px side gutter as the page content. */
 @media (max-width: 599.98px) {
@@ -521,15 +510,40 @@ code {
     color: var(--mud-palette-primary) !important;
 }
 
-/* Import steps that are not reachable yet render in MudBlazor's disabled colour (1.6:1 in dark), so the user
-   could not read what comes next. They stay muted but legible; only the active step gets the primary disc. */
-.fm-import-stepper .mud-stepper-nav .mud-step:disabled .mud-typography {
+/* Import steps are three equal bars, so every title fits on a phone. Reached steps carry the primary colour; steps that
+   are not reachable yet stay legible instead of MudBlazor's disabled colour (1.6:1 in dark). */
+.mud-stepper.fm-import-stepper .mud-stepper-nav.mud-stepper-nav-scrollable {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.mud-stepper.fm-import-stepper .mud-stepper-nav .mud-stepper-nav-connector,
+.mud-stepper.fm-import-stepper .mud-stepper-nav .mud-step .mud-step-label .mud-step-label-icon {
+    display: none;
+}
+
+.mud-stepper.fm-import-stepper .mud-stepper-nav .mud-step {
+    flex: initial;
+    align-items: flex-start;
+    justify-content: flex-start;
+    min-height: 44px;
+    margin: 0;
+    padding: 6px 0;
+    border-radius: 0;
+    border-top: 3px solid var(--mud-palette-lines-default);
+}
+
+.mud-stepper.fm-import-stepper .mud-stepper-nav .mud-step:is(.active, .mud-step-completed) {
+    border-top-color: var(--mud-palette-primary);
+}
+
+.mud-stepper.fm-import-stepper .mud-stepper-nav .mud-step:disabled .mud-typography {
     color: var(--mud-palette-text-secondary) !important;
 }
 
-.fm-import-stepper .mud-stepper-nav .mud-step:disabled .mud-step-label-icon {
-    background-color: var(--mud-palette-action-default-hover) !important;
-    border: 1px solid var(--mud-palette-lines-default);
+.mud-stepper.fm-import-stepper .mud-stepper-content {
+    padding-inline: 0;
 }
 
 /* Add/edit entry overlays (cash, bond, investment) share one width so the dialogs match. */
