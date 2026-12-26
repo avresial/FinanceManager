@@ -58,6 +58,7 @@ public class PasswordResetTokenRepository(AppDbContext context, McpOAuthGrantRev
 
             token.UsedAt = resetAt;
             user.Password = password;
+            user.PasswordChangedAt = resetAt;
             user.FailedLoginAttempts = 0;
             user.LockoutEndUtc = null;
 
@@ -81,13 +82,14 @@ public class PasswordResetTokenRepository(AppDbContext context, McpOAuthGrantRev
             await EndSessions(userId, now, cancellationToken);
             await ExpireActiveLinks(userId, now, cancellationToken);
             user.Password = newPassword;
+            user.PasswordChangedAt = now;
 
             await context.SaveChangesAsync(cancellationToken);
             return true;
         }, cancellationToken);
 
-    public Task<bool> WasResetSince(int userId, DateTime since, CancellationToken cancellationToken) =>
-        context.PasswordResetTokens.AnyAsync(x => x.UserId == userId && x.UsedAt >= since, cancellationToken);
+    public Task<bool> WasPasswordChangedSince(int userId, DateTime since, CancellationToken cancellationToken) =>
+        context.Users.AnyAsync(x => x.Id == userId && x.PasswordChangedAt >= since, cancellationToken);
 
     private Task<int?> FindOwner(string tokenHash, CancellationToken cancellationToken) =>
         context.PasswordResetTokens.AsNoTracking().Where(x => x.TokenHash == tokenHash)
