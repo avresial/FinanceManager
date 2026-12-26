@@ -323,6 +323,19 @@ public class CurrencyExchangeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetExchangeRateResultAsync_GivesTheCallersTokenToTheStoredRateRead()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var date = new DateTime(2024, 3, 15);
+        _exchangeRateRepositoryMock.Setup(x => x.Get("USD", "EUR", date, caller.Token)).ReturnsAsync(0.92m);
+        ICurrencyExchangeService service = CreateService();
+
+        var result = await service.GetExchangeRateResultAsync(new Currency(1, "USD", "$"), new Currency(2, "EUR", "€"), date, caller.Token);
+
+        Assert.Equal(new CurrencyExchangeRateResult.Success(0.92m), result);
+    }
+
+    [Fact]
     public async Task GetExchangeRateAsync_RateStoredInDatabase_DoesNotCallExternalProvider()
     {
         // Arrange

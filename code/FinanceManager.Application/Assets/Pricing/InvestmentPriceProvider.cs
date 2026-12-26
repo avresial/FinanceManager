@@ -109,6 +109,8 @@ public class InvestmentPriceProvider(
         Dictionary<string, Currency> currencies = new(StringComparer.OrdinalIgnoreCase);
         foreach (var (listingId, asOf, priceDate, cacheKey) in pending)
         {
+            // Cached currencies and rates answer without looking at the token.
+            ct.ThrowIfCancellationRequested();
             var quote = quotes[listingId].FirstOrDefault(quote => quote.PriceTime <= DayEnd(priceDate));
             // Nothing in the loaded range means the latest quote is older than it, the same one for every such day.
             if (quote is null && !olderQuotes.TryGetValue(listingId, out quote))
@@ -339,7 +341,7 @@ public class InvestmentPriceProvider(
             currencies?.Add(sourceCurrencyName, sourceCurrency);
         }
 
-        var rateResult = await currencyExchangeService.GetExchangeRateResultAsync(sourceCurrency, targetCurrency, date.Date);
+        var rateResult = await currencyExchangeService.GetExchangeRateResultAsync(sourceCurrency, targetCurrency, date.Date, ct);
         if (rateResult is CurrencyExchangeRateResult.Success(var rate)) return (Priced(price * rate), true);
 
         if (rateResult is CurrencyExchangeRateResult.NotYetPublished pending)
@@ -357,7 +359,7 @@ public class InvestmentPriceProvider(
         if (string.Equals(sourceCurrencyName, DefaultCurrency.USD.ShortName, StringComparison.OrdinalIgnoreCase))
             return (new InvestmentPriceResult.Success(price), false);
 
-        var usdRateResult = await currencyExchangeService.GetExchangeRateResultAsync(sourceCurrency, DefaultCurrency.USD, date.Date);
+        var usdRateResult = await currencyExchangeService.GetExchangeRateResultAsync(sourceCurrency, DefaultCurrency.USD, date.Date, ct);
         if (usdRateResult is CurrencyExchangeRateResult.NotYetPublished usdPending)
         {
             logger.LogInformation("{Message}", usdPending.Message);
