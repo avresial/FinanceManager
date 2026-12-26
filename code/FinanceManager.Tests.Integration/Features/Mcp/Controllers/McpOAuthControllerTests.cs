@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Moq;
+using OpenIddict.EntityFrameworkCore.Models;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -30,6 +31,7 @@ public sealed class McpOAuthControllerTests : IDisposable
     private const string _callback = "http://127.0.0.1:6274/oauth/callback";
     private readonly FinanceManagerApiTestApp _app;
     private readonly TestClock _clock = new();
+    private readonly Mock<IPasswordResetTokenRepository> _passwordResets = new();
 
     public McpOAuthControllerTests()
     {
@@ -48,6 +50,8 @@ public sealed class McpOAuthControllerTests : IDisposable
             services.RemoveAll<IUserRepository>();
             services.AddSingleton(users.Object);
             services.AddSingleton<TimeProvider>(_clock);
+            services.RemoveAll<IPasswordResetTokenRepository>();
+            services.AddSingleton(_passwordResets.Object);
         }, hostSettings: new Dictionary<string, string?>
         {
             ["UseInMemoryDatabase"] = "true",
@@ -278,6 +282,25 @@ public sealed class McpOAuthControllerTests : IDisposable
         var allowed = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Redirect);
         Assert.True(QueryHelpers.ParseQuery(allowed.Headers.Location!.Query).ContainsKey("code"));
         AssertRejected(Assert.Single(responses, response => response != allowed));
+    }
+
+    [Fact]
+    public async Task ResetWhileApproving_LeavesNoGrantBehind()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl(_clientId, _callback, includePkce: true, out _);
+        await SignIn(browser, url, cancellationToken);
+        var fields = await ReadConsentForm(browser, url, cancellationToken);
+        // The reset finishes after the approval was accepted and before the grant is stored.
+        _passwordResets.SetupSequence(x => x.WasResetSince(_userId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false)
+            .ReturnsAsync(true);
+
+        AssertRejected(await SubmitDecision(browser, fields, "allow", cancellationToken));
+
+        using var scope = _app.Services.CreateScope();
+        Assert.Empty(scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<OpenIddictEntityFrameworkCoreAuthorization>());
     }
 
     [Fact]

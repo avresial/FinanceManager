@@ -1,0 +1,162 @@
+@using FinanceManager.Components.Features.TransactionRules.Models
+@using FinanceManager.Domain.TransactionRules.Conditions
+@using FinanceManager.Domain.TransactionRules.Models
+@using static FinanceManager.Components.Features.TransactionRules.Services.TransactionRuleText
+
+@* Here and not on the page, because only the card is drawn again while somebody types. *@
+<NavigationLock ConfirmExternalNavigation="IsDirty || IsBusy" />
+<form class="rules-card-body" id="rule-form" data-scroll novalidate @onsubmit="SaveAsync">
+    <fieldset disabled="@IsBusy">
+        <div>
+            <label>
+                <span>Name</span>
+                <input data-spot="name" maxlength="200" autocomplete="off" value="@_draft.Name" aria-invalid="@Invalid("name")" aria-describedby="@ErrorId("name")"
+                       @oninput="@(args => Type("name", () => _draft.Name = ToText(args)))" />
+            </label>
+            @ErrorOf("name")
+        </div>
+
+        <section aria-labelledby="rule-when">
+            <div class="rule-part">
+                <h3 id="rule-when">When all of this is true</h3>
+                <button type="button" class="rule-add" data-spot="add-condition" aria-label="Add a condition" @onclick="AddCondition"><MudIcon Icon="@Icons.Material.Filled.Add" />Condition</button>
+            </div>
+            @if (_draft.Conditions.Count == 0)
+            {
+                <p class="rule-every">Every transaction</p>
+            }
+            @foreach (var condition in _draft.Conditions)
+            {
+                <div @key="condition" class="rule-line" role="group" aria-label="Condition" data-reveal>
+                    <select aria-label="Condition" data-spot="@condition.TypeSpot" value="@condition.Type" aria-invalid="@Invalid(condition.TypeSpot)" aria-describedby="@ErrorId(condition.TypeSpot)"
+                            @onchange="args => ChangeType(condition, ToText(args))">
+                        @if (!ConditionEditorModel.Types.Contains(condition.Type))
+                        {
+                            <option value="@condition.Type">@condition.Type</option>
+                        }
+                        @foreach (var type in ConditionEditorModel.Types)
+                        {
+                            <option value="@type">@type</option>
+                        }
+                    </select>
+                    @if (condition.IsText)
+                    {
+                        <select aria-label="Match" value="@condition.MatchOperator" @onchange="args => Type(condition.ValueSpot, () => condition.MatchOperator = ToEnum<TextMatchOperator>(args))">
+                            @foreach (var match in _textMatches)
+                            {
+                                <option value="@match">@DescribeMatch(match)</option>
+                            }
+                        </select>
+                        <div class="rule-line-value">
+                            <input aria-label="Text" data-spot="@condition.ValueSpot" autocomplete="off" value="@condition.Pattern" aria-invalid="@Invalid(condition.ValueSpot)" aria-describedby="@ErrorId(condition.ValueSpot)"
+                                   @oninput="args => Type(condition.ValueSpot, () => condition.Pattern = ToText(args))" />
+                            <button type="button" class="rule-case" aria-pressed="@(condition.IgnoreCase ? "false" : "true")" aria-label="Match case" title="Match case"
+                                    @onclick="() => Type(condition.ValueSpot, () => condition.IgnoreCase = !condition.IgnoreCase)">Aa</button>
+                        </div>
+                    }
+                    else if (condition.Type is ConditionEditorModel.Amount or ConditionEditorModel.DirectionOnly)
+                    {
+                        <select aria-label="Direction" value="@condition.Direction" @onchange="args => Type(condition.TypeSpot, () => condition.Direction = ToEnum<TransactionDirection>(args))">
+                            @foreach (var direction in Enum.GetValues<TransactionDirection>())
+                            {
+                                <option value="@direction">@direction</option>
+                            }
+                        </select>
+                    }
+                    @if (condition.Type == ConditionEditorModel.Amount)
+                    {
+                        <div class="rule-line-value">
+                            <select aria-label="Comparison" value="@condition.Match" @onchange="args => ChangeMatch(condition, ToEnum<AmountMatch>(args))">
+                                @foreach (var match in Enum.GetValues<AmountMatch>())
+                                {
+                                    <option value="@match">@DescribeMatch(match)</option>
+                                }
+                            </select>
+                            <input aria-label="@(condition.Match == AmountMatch.Between ? "Lowest amount" : "Amount")" data-spot="@condition.ValueSpot" inputmode="decimal" autocomplete="off" value="@condition.From"
+                                   aria-invalid="@Invalid(condition.ValueSpot)" aria-describedby="@ErrorId(condition.ValueSpot)" @oninput="args => Type(condition.ValueSpot, () => condition.From = ToText(args))" />
+                            @if (condition.Match == AmountMatch.Between)
+                            {
+                                <span>and</span>
+                                <input aria-label="Highest amount" data-spot="@condition.ToSpot" inputmode="decimal" autocomplete="off" value="@condition.To"
+                                       aria-invalid="@Invalid(condition.ToSpot)" aria-describedby="@ErrorId(condition.ToSpot)" @oninput="args => Type(condition.ToSpot, () => condition.To = ToText(args))" />
+                            }
+                        </div>
+                    }
+                    <button type="button" class="rule-remove" aria-label="Remove condition" title="Remove condition" @onclick="() => RemoveCondition(condition)"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
+                    @ErrorOf(condition.TypeSpot)
+                    @ErrorOf(condition.ValueSpot)
+                    @ErrorOf(condition.ToSpot)
+                </div>
+            }
+        </section>
+
+        <section aria-labelledby="rule-then">
+            <div class="rule-part">
+                <h3 id="rule-then">Then</h3>
+                <button type="button" class="rule-add" data-spot="add-action" aria-label="Add an action" @onclick="AddAction"><MudIcon Icon="@Icons.Material.Filled.Add" />Action</button>
+            </div>
+            @foreach (var action in _draft.Actions)
+            {
+                <div @key="action" class="rule-line rule-line--action" role="group" aria-label="Action" data-reveal>
+                    <select aria-label="Action" data-spot="@action.KindSpot" value="@action.Kind" @onchange="args => Type(action.ValueSpot, () => action.Change(ToEnum<ActionKind>(args)))">
+                        @foreach (var kind in Enum.GetValues<ActionKind>())
+                        {
+                            <option value="@kind">@DescribeAction(kind)</option>
+                        }
+                    </select>
+                    @if (action.HasLabels)
+                    {
+                        <div class="rule-line-value">
+                            <LabelPicker Action="action" Labels="Labels" IsInvalid="_errors.ContainsKey(action.ValueSpot)" DescribedBy="@ErrorId(action.ValueSpot)" OnChanged="() => Type(action.ValueSpot)" />
+                        </div>
+                    }
+                    else if (action.HasText)
+                    {
+                        <div class="rule-line-value">
+                            <input aria-label="New text" data-spot="@action.ValueSpot" autocomplete="off" value="@action.Value" aria-invalid="@Invalid(action.ValueSpot)" aria-describedby="@ErrorId(action.ValueSpot)"
+                                   @oninput="args => Type(action.ValueSpot, () => action.Value = ToText(args))" />
+                        </div>
+                    }
+                    <button type="button" class="rule-remove" aria-label="Remove action" title="Remove action" disabled="@(_draft.Actions.Count == 1)" @onclick="() => RemoveAction(action)"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
+                    @ErrorOf(action.ValueSpot)
+                </div>
+            }
+        </section>
+
+        <div class="rule-stop">
+            <span>Skip the rules below after a match</span>
+            <RuleSwitch IsOn="_draft.StopProcessing" Label="Skip the rules below after a match" OnToggle="() => Type(string.Empty, () => _draft.StopProcessing = !_draft.StopProcessing)" />
+        </div>
+    </fieldset>
+
+    <div class="rule-results" aria-live="polite">
+        @if (_results is not null)
+        {
+            <h3 data-spot="results" tabindex="-1">@(_results.Count == 0 ? "No matching transactions" : "Matching transactions")</h3>
+            @foreach (var result in _results)
+            {
+                <RuleTransaction @key="result.TransactionId" Before="result.Before" After="result.After" Date="@DateFormatter.Format(result.Date)"
+                                 Amount="@MoneyFormatter.FormatSigned(result.Amount, result.CurrencyCode)" />
+            }
+        }
+    </div>
+</form>
+<div class="rules-card-foot">
+    <p class="rules-error" role="alert">@_problem</p>
+    @if (Rule is not null)
+    {
+        <button type="button" class="rules-delete" aria-label="Delete rule" title="Delete rule" disabled="@IsBusy" @onclick="OnDelete"><MudIcon Icon="@Icons.Material.Outlined.Delete" /></button>
+    }
+    <button type="button" class="rules-button rules-button--accent" aria-busy="@(_isTesting ? "true" : null)" disabled="@IsBusy" @onclick="TestAsync">@(_isTesting ? "Testing…" : "Test")</button>
+    <button type="button" class="rules-button rules-button--quiet" disabled="@IsBusy" @onclick="OnClose">Cancel</button>
+    <button type="submit" form="rule-form" class="rules-button rules-button--primary" aria-busy="@(IsBusy ? "true" : null)" disabled="@(!IsBusy && Rule is not null && !IsDirty)">
+        @(IsBusy ? "Saving…" : Rule is null ? "Create" : "Save")
+    </button>
+</div>
+
+@code {
+    private RenderFragment ErrorOf(string spot) => @<text>@if (_errors.TryGetValue(spot, out var problem))
+    {
+        <span class="rules-error" id="@ErrorId(spot)">@problem</span>
+    }</text>;
+}
