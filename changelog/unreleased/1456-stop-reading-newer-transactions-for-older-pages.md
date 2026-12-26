@@ -1,4 +1,4 @@
 ---
 type: Changed
 ---
-Older pages of a long transaction history load as fast as the first ones, and applying rules with none switched on no longer reads every transaction. #1456
+Applying rules to all past transactions takes less time, and finishes at once when every rule is switched off. #1456
