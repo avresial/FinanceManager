@@ -1,7 +1,29 @@
 @using FinanceManager.Domain.Labels.Dtos
 @implements IAsyncDisposable
 
-@if (AsLine)
+@if (InTotals)
+{
+    @* The second line is there in every state, so the totals never change height. *@
+    <AdminDashboardTotal Label="@(_snapshot?.CurrentJob is LabelSetterJobProgress labelled ? $"AI labels, user {labelled.UserId}" : "AI labels")"
+                         Description="Progress of the AI job that assigns labels to uncategorised entries."
+                         Value="@TotalValue" LoadFailed="@(_loadError is not null)" OnRetry="RetryAsync">
+        <div class="fm-labelling-total">
+            @if (_snapshot?.CurrentJob is LabelSetterJobProgress job)
+            {
+                <progress max="@Math.Max(1, job.TotalEntries)" value="@job.ProcessedEntries" aria-label="AI labelling"></progress>
+            }
+            @if (_snapshot?.QueuedJobsCount > 0)
+            {
+                <span>@_snapshot.QueuedJobsCount waiting</span>
+            }
+            @if (_snapshot is not null && _liveUpdatesError is not null)
+            {
+                <span title="@_liveUpdatesError">Not live</span>
+            }
+        </div>
+    </AdminDashboardTotal>
+}
+else
 {
     @* As high in every state, so the page below it stays where it is. *@
     <div class="fm-labelling">
@@ -24,72 +46,4 @@
             <span class="fm-labelling-stale" title="@_liveUpdatesError">Not live</span>
         }
     </div>
-}
-else
-{
-    <MudCard Outlined Class="h-100">
-        <MudCardContent>
-            <MudPaper Class="d-flex justify-start gap-3 flex-grow-1 flex-column px-3 py-1" Elevation="0">
-                <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="fm-card-info-header">
-                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
-                        <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Color="Color.Primary" />
-                        <CardInfoTooltip Text="Progress of the AI job that assigns labels to uncategorised entries."
-                                         AriaLabel="About AI label setter card">
-                            <MudText>AI label setter</MudText>
-                        </CardInfoTooltip>
-                    </MudStack>
-                    <div class="fm-card-info-actions">
-                        @if (_snapshot is not null && _snapshot.QueuedJobsCount > 0)
-                        {
-                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
-                                @_snapshot.QueuedJobsCount queued
-                            </MudChip>
-                        }
-                    </div>
-                </MudStack>
-
-                @if (_loadError is not null)
-                {
-                    <MudAlert Severity="Severity.Error" Dense>@_loadError</MudAlert>
-                }
-                @if (_liveUpdatesError is not null)
-                {
-                    <MudAlert Severity="Severity.Warning" Dense>@_liveUpdatesError</MudAlert>
-                }
-                @if (_snapshot is null)
-                {
-                    @if (_loadError is null)
-                    {
-                        <StringSpinner CharactersCount="6" />
-                    }
-                }
-                else if (_snapshot.CurrentJob is null)
-                {
-                    <MudText Class="mud-text-secondary" Typo="Typo.body2">
-                        No active labelling job.
-                    </MudText>
-                    <MudText Class="mud-text-secondary" Typo="Typo.caption">
-                        Queue is empty — new entries will trigger this automatically.
-                    </MudText>
-                }
-                else
-                {
-                    var job = _snapshot.CurrentJob;
-                    var percent = job.TotalEntries > 0
-                        ? Math.Round((double)job.ProcessedEntries / job.TotalEntries * 100d, 1)
-                        : 0d;
-
-                    <MudText Typo="Typo.body2">
-                        <b>User #@job.UserId</b>
-                    </MudText>
-                    <MudProgressLinear Color="Color.Primary" Value="@percent" Class="my-1" Size="Size.Large" />
-                    <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
-                        <MudText Typo="Typo.subtitle2">@job.ProcessedEntries / @job.TotalEntries</MudText>
-                        <MudSpacer />
-                        <MudText Typo="Typo.subtitle2">@percent%</MudText>
-                    </MudStack>
-                }
-            </MudPaper>
-        </MudCardContent>
-    </MudCard>
 }
