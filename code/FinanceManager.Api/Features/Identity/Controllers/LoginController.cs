@@ -51,6 +51,7 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
             return StatusCode(StatusCodes.Status403Forbidden, _lockedOutMessage);
         }
 
+        var issuedAt = DateTime.UtcNow;
         var encryptedPassword = PasswordEncryptionProvider.EncryptPassword(requestModel.Password);
         var user = await userRepository.GetUser(userName, encryptedPassword);
 
@@ -62,7 +63,7 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
 
         await accountLockoutService.Reset(userName, cancellationToken);
 
-        var token = jwtTokenGenerator.GenerateToken(userName, user.UserId, user.UserRole);
+        var token = jwtTokenGenerator.GenerateToken(userName, user.UserId, user.UserRole, issuedAt: issuedAt);
 
         try
         {
@@ -94,7 +95,8 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
         // deliberately excluded below — their sandboxes are throwaway and stay on a single short-lived token.
         try
         {
-            var refreshToken = await refreshTokenService.Issue(user.UserId, cancellationToken);
+            var refreshToken = await refreshTokenService.IssueForPassword(user.UserId, encryptedPassword, cancellationToken);
+            if (refreshToken is null) return Forbid();
             RefreshTokenCookie.Append(Response, Request.IsHttps, refreshOptions.Value.CookieName, refreshToken,
                 DateTimeOffset.UtcNow.AddDays(refreshOptions.Value.SlidingValidityDays));
         }

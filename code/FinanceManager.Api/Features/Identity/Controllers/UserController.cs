@@ -1,6 +1,8 @@
+using FinanceManager.Api.Features.Identity.Services;
 using FinanceManager.Api.Shared.Helpers;
 using FinanceManager.Application.Identity;
 using FinanceManager.Application.Identity.Users;
+using FinanceManager.Application.Shared.Options;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Identity.Commands;
@@ -8,8 +10,10 @@ using FinanceManager.Domain.Identity.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Exceptions;
 using FinanceManager.Domain.Identity.Repositories;
+using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace FinanceManager.Api.Features.Identity.Controllers;
 
@@ -21,7 +25,11 @@ public class UserController(
     UsersService usersService,
     IUserPlanVerifier userPlanVerifier,
     ICurrencyRepository currencyRepository,
-    IAssetListingRepository assetListingRepository) : ControllerBase
+    IAssetListingRepository assetListingRepository,
+    IPasswordResetTokenRepository passwords,
+    IRefreshTokenService refreshTokenService,
+    IOptions<RefreshTokenOptions> refreshOptions,
+    ILogger<UserController> logger) : ControllerBase
 {
 
     [AllowAnonymous]
@@ -127,23 +135,49 @@ public class UserController(
         if (!ApiAuthenticationHelper.IsAdminOrAuthenticatedUser(User, updatePassword.UserId))
             return Forbid();
 
+        string? encryptedCurrentPassword = null;
         if (!ApiAuthenticationHelper.IsAdmin(User))
         {
-
             var user = await userRepository.GetUser(updatePassword.UserId);
             if (user is null) return NotFound();
 
             if (string.IsNullOrEmpty(updatePassword.CurrentPassword))
                 return BadRequest("Current password is required.");
 
-            var encryptedCurrentPassword = PasswordEncryptionProvider.EncryptPassword(updatePassword.CurrentPassword);
-            if (await userRepository.GetUser(user.Login, encryptedCurrentPassword) is null)
-                return BadRequest("Current password is incorrect.");
+            encryptedCurrentPassword = PasswordEncryptionProvider.EncryptPassword(updatePassword.CurrentPassword);
         }
 
         var encryptedPassword = PasswordEncryptionProvider.EncryptPassword(updatePassword.Password);
-        var result = await userRepository.UpdatePassword(updatePassword.UserId, encryptedPassword);
-        return result ? Ok(result) : BadRequest();
+        if (!await passwords.TryChangePassword(updatePassword.UserId, encryptedCurrentPassword, encryptedPassword, cancellationToken))
+            return encryptedCurrentPassword is null ? BadRequest() : BadRequest("Current password is incorrect.");
+
+        if (ApiAuthenticationHelper.IsAuthenticatedUser(User, updatePassword.UserId))
+            await KeepOwnSession(encryptedPassword, cancellationToken);
+
+        return Ok(true);
+    }
+
+    // A password change ends every session of the account. The browser that made the change gets a new one, so only the
+    // others are signed out. The presence cookie only tells whether this browser had a session to keep.
+    private async Task KeepOwnSession(string encryptedPassword, CancellationToken cancellationToken)
+    {
+        var userId = ApiAuthenticationHelper.GetUserId(User);
+        if (userId <= 0 || !Request.Cookies.ContainsKey(RefreshTokenCookie.PresenceCookieName))
+            return;
+
+        try
+        {
+            var refreshToken = await refreshTokenService.IssueForPassword(userId, encryptedPassword, cancellationToken);
+            if (refreshToken is null) return;
+
+            RefreshTokenCookie.Append(Response, Request.IsHttps, refreshOptions.Value.CookieName, refreshToken,
+                DateTimeOffset.UtcNow.AddDays(refreshOptions.Value.SlidingValidityDays));
+        }
+        catch (Exception ex)
+        {
+            // The password is already changed; without a new session the user signs in again.
+            logger.LogError(ex, "Could not renew the session of user {UserId} after a password change", userId);
+        }
     }
 
     [Authorize(Roles = "Admin, User")]

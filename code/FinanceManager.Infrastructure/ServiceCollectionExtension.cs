@@ -174,9 +174,15 @@ public static class ServiceCollectionExtension
     {
         services.AddSingleton<PostgresConnectionOpenRetryInterceptor>();
         services.AddOpenIddict()
-            .AddCore(options => options.UseEntityFrameworkCore().UseDbContext<AppDbContext>());
+            .AddCore(options =>
+            {
+                var store = options.UseEntityFrameworkCore().UseDbContext<AppDbContext>();
+                if (configuration.GetValue("UseInMemoryDatabase", false))
+                    store.DisableBulkOperations();
+            });
         services.AddScoped<McpOAuthConfigurationReconciler>();
         services.AddScoped<McpOAuthGrantRevoker>();
+        services.AddScoped<McpOAuthGrantIssuer>();
 
         // The cleanup service builds standalone AppDbContexts to drop expired guest sandboxes; without a shared
         // root, EF Core's InMemory provider uses a per-internal-provider singleton, so the standalone context

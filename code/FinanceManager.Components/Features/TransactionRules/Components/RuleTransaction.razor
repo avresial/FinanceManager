@@ -1,0 +1,45 @@
+@* What a transaction is now, with what it was in dimmed text. *@
+@using FinanceManager.Domain.TransactionRules.Models
+<div class="rule-transaction">
+    <b>@(After.Contractor.Length == 0 ? "No contractor" : After.Contractor)</b>
+    <span class="rule-transaction-labels">
+        @foreach (var label in After.Labels)
+        {
+            <RuleLabel Name="@label" />
+        }
+        @if (After.Labels.Count == 0)
+        {
+            <span class="rule-transaction-dim">No labels</span>
+        }
+    </span>
+    <span class="rule-transaction-dim">@string.Join(" · ", Details)</span>
+    @if (Amount is not null)
+    {
+        <span class="rule-transaction-amount">@Amount</span>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public TransactionFacts After { get; set; } = TransactionFacts.Empty;
+    /// <summary>The transaction before the rule, to tell what it was. Null when that is on the page already.</summary>
+    [Parameter] public TransactionFacts? Before { get; set; }
+    [Parameter] public string? Date { get; set; }
+    [Parameter] public string? Amount { get; set; }
+
+    private IEnumerable<string> Details
+    {
+        get
+        {
+            if (Date is not null) yield return Date;
+            yield return After.Description.Length == 0 ? "No description" : After.Description;
+            if (Before is null) yield break;
+            if (Before.Contractor != After.Contractor) yield return $"was {OrNothing(Before.Contractor)}";
+            if (Before.Description != After.Description) yield return $"was {OrNothing(Before.Description)}";
+            var removed = Before.Labels.Except(After.Labels).ToList();
+            if (removed.Count > 0) yield return $"was {string.Join(", ", removed)}";
+            if (Before == After) yield return "no change";
+        }
+    }
+
+    private static string OrNothing(string text) => text.Length == 0 ? "empty" : text;
+}

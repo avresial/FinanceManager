@@ -25,6 +25,13 @@ public interface ILoginService
     Task<UserSession?> GetLoggedUser();
 
     /// <summary>
+    /// The access token for a connection that authenticates once and stays open, such as a SignalR hub. Refreshes a
+    /// token that has expired or is about to, because no 401 handler does that here. Returns <c>null</c> when signed
+    /// out or when the session cannot be refreshed.
+    /// </summary>
+    Task<string?> GetAccessToken();
+
+    /// <summary>
     /// Attempts to obtain a fresh access token from the refresh-token cookie. Returns <c>true</c> when the session
     /// was restored. Safe to call when not logged in (the server simply returns 401).
     /// </summary>

@@ -1,0 +1,11 @@
+<button type="button" role="switch" class="rule-switch" data-spot="@Spot" aria-checked="@(IsOn ? "true" : "false")" aria-label="@Label"
+        aria-busy="@(IsBusy ? "true" : null)" title="@Title" @onclick="OnToggle"></button>
+
+@code {
+    [Parameter, EditorRequired] public bool IsOn { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter] public string? Spot { get; set; }
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public EventCallback OnToggle { get; set; }
+}

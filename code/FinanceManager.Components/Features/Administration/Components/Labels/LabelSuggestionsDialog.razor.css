@@ -1,0 +1,84 @@
+/* As high as a few suggestions from the start, so the dialog does not grow when they arrive. */
+.fm-suggestions {
+    min-height: 250px;
+    color: var(--mud-palette-text-secondary);
+    font-size: 14px;
+}
+
+.fm-suggestions p {
+    margin: 0;
+    padding-block: 12px;
+}
+
+.fm-suggestions ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.fm-suggestions li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 44px;
+    align-items: center;
+    padding-block: 12px;
+}
+
+.fm-suggestions li + li {
+    border-top: 1px solid var(--mud-palette-divider);
+}
+
+.fm-suggestions li div {
+    display: grid;
+    overflow-wrap: anywhere;
+}
+
+.fm-suggestions strong {
+    color: var(--mud-palette-text-primary);
+    font-weight: 500;
+}
+
+.fm-suggestions li span {
+    font-size: 13px;
+}
+
+.fm-suggestions button {
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.fm-suggestions .fm-suggestion-add {
+    padding-inline: 12px;
+    color: var(--fm-primary-text);
+    font-weight: 500;
+}
+
+.fm-suggestion-dismiss {
+    display: grid;
+    place-items: center;
+}
+
+.fm-suggestions button:disabled {
+    opacity: .55;
+    cursor: default;
+}
+
+.fm-suggestions button:hover:not(:disabled) {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.fm-suggestions button:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}
+
+@media (max-width: 599.98px) {
+    .fm-suggestions {
+        min-height: 304px;
+    }
+}
