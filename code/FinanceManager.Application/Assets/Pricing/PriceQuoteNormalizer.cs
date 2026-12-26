@@ -15,6 +15,9 @@ internal static class PriceQuoteNormalizer
         var normalizedCurrencyName = NormalizedCurrencyName(rawCurrencyName, listing.PriceMultiplier);
         return prices
             .Where(price => price.PricePerUnit > 0)
+            // A day given twice would break the unique key of saved prices and refuse the whole answer.
+            .GroupBy(price => price.Date.Date)
+            .Select(day => day.Last())
             .Select(price => new PriceQuote
             {
                 AssetListingId = listing.Id,

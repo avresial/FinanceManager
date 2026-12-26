@@ -36,7 +36,7 @@ public class BottomNavigationTests
     [InlineData("Admin/Users?user=3", "Users")]
     [InlineData("Admin/Assets", "Assets")]
     [InlineData("Admin/Logs", "Logs")]
-    [InlineData("Admin/EditLabel/5", "More")]
+    [InlineData("Admin/Labels", "More")]
     [InlineData("Admin/GiftCodes", "More")]
     [InlineData("Admin/AiProviders", "More")]
     public async Task AdminArea_HasItsOwnPages(string path, string expected)

@@ -237,6 +237,17 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
         Assert.Equal([expected], await LabelNames());
     }
 
+    [Fact]
+    public async Task UpdateName_OfALabelThatIsGone_IsNotReportedAsSaved()
+    {
+        var id = await AddLabel("Groceries");
+        Authorize("Admin", 1, UserRole.Admin);
+        var client = new FinancialLabelHttpClient(Client);
+        Assert.True(await client.Delete(id, TestContext.Current.CancellationToken));
+
+        Assert.False(await client.UpdateName(id, "Food", TestContext.Current.CancellationToken));
+    }
+
     [Theory]
     [InlineData("Salary", "salary")]
     [InlineData("Groceries", "Groceries")]
@@ -279,6 +290,39 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
         Assert.True(await client.Delete(thirdId, TestContext.Current.CancellationToken));
 
         Assert.Equal(["Groceries", "Pet care"], await LabelNames());
+    }
+
+    [Fact]
+    public async Task UpdateName_ExpectingAnotherName_ChangesNothing()
+    {
+        var id = await AddLabel("Stories");
+        Authorize("Admin", 1, UserRole.Admin);
+        var client = new FinancialLabelHttpClient(Client);
+
+        await Assert.ThrowsAsync<LabelChangedException>(() => client.UpdateName(id, "Books", "Novels", TestContext.Current.CancellationToken));
+        Assert.Equal(["Stories"], await LabelNames());
+
+        Assert.True(await client.UpdateName(id, "Books", "Stories", TestContext.Current.CancellationToken));
+        Assert.Equal(["Books"], await LabelNames());
+    }
+
+    [Fact]
+    public async Task AddClassification_ExpectingAnotherValue_ChangesNothing()
+    {
+        var id = await AddLabel("Rent");
+        Authorize("Admin", 1, UserRole.Admin);
+        var client = new FinancialLabelHttpClient(Client);
+        Task<bool> Set(string value, string? expected) => client.AddClassification(
+            new(id, FinancialLabelClassificationCatalog.SpendingNecessityKind, value, expected), TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<LabelChangedException>(() => Set("Want", "Essential"));
+        Assert.True(await Set("Investment", null));
+        await Assert.ThrowsAsync<LabelChangedException>(() => Set("Want", "Essential"));
+        Assert.True(await Set("Essential", "Investment"));
+
+        var stored = await _testDatabase!.Context.FinancialLabelClassifications.AsNoTracking()
+            .SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("Essential", stored.Value);
     }
 
     [Fact]

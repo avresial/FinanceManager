@@ -154,3 +154,7 @@ WHERE NOT EXISTS (SELECT 1 FROM "Bonds" b WHERE b."Id" = e."BondDetailsId");
 After they are repaired, the key can be validated with `ALTER TABLE "BondEntries" VALIDATE CONSTRAINT "FK_BondEntries_Bonds_BondDetailsId"` (PostgreSQL) or `ALTER TABLE [BondEntries] WITH CHECK CHECK CONSTRAINT [FK_BondEntries_Bonds_BondDetailsId]` (SQL Server).
 
 `Down` drops the key and the index.
+
+## Monthly missing-price decisions (#1416)
+
+`AddMissingPriceDecisions` adds `ExchangePriceClosures` and `AcceptedPriceDays`. The latter references the listing and its decisions are removed when the listing is deleted. It adds a price-date index for exchange coverage queries. Creating the index reads the existing price table and can block writes during migration. The existing rows and prices stay intact. Rollback drops the index and both tables, discarding saved decisions.

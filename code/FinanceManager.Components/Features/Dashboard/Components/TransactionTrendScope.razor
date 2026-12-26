@@ -1,11 +1,15 @@
 @using FinanceManager.Components.Features.MoneyFlow.HttpClients
 @using FinanceManager.Components.Features.Transactions.Shared.Services
 @using Microsoft.Extensions.Logging
+@using FinanceManager.Components.Features.Dashboard.Models
 @implements IDisposable
 
-<CascadingValue Value="_cache" IsFixed="true">@ChildContent</CascadingValue>
+<CascadingValue Value="_cache" IsFixed="true">
+    <CascadingValue Value="LoadedItems">@ChildContent</CascadingValue>
+</CascadingValue>
 
 @code {
+    [Parameter] public IReadOnlyList<TransactionHistoryItem>? LoadedItems { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Inject] public TransactionLogHttpClient Client { get; set; } = default!;
     [Inject] public TransactionDataSynchronizationService Changes { get; set; } = default!;

@@ -13,35 +13,60 @@ public class RefreshTokenRepository(AppDbContext context) : IRefreshTokenReposit
         await context.SaveChangesAsync();
     }
 
+    public Task<bool> TryAddForPassword(RefreshToken token, string password, CancellationToken cancellationToken) =>
+        UserWriteLock.Execute(context, token.UserId, async () =>
+        {
+            var currentPassword = await context.Users.Where(x => x.Id == token.UserId)
+                .Select(x => x.Password).SingleOrDefaultAsync(cancellationToken);
+            if (!string.Equals(currentPassword, password, StringComparison.Ordinal))
+                return false;
+
+            context.RefreshTokens.Add(token);
+            await context.SaveChangesAsync(cancellationToken);
+            return true;
+        }, cancellationToken);
+
     public Task<RefreshToken?> GetByHash(string tokenHash) =>
         context.RefreshTokens.FirstOrDefaultAsync(x => x.TokenHash == tokenHash);
 
-    public async Task Update(RefreshToken token)
-    {
-        context.RefreshTokens.Update(token);
-        await context.SaveChangesAsync();
-    }
+    public Task<bool> Rotate(RefreshToken revoked, RefreshToken replacement) =>
+        UserWriteLock.Execute(context, revoked.UserId, async () =>
+        {
+            var stored = await context.RefreshTokens.AsNoTracking().SingleOrDefaultAsync(x => x.Id == revoked.Id);
+            if (stored is { RevokedAt: null })
+            {
+                context.RefreshTokens.Update(revoked);
+            }
+            else
+            {
+                // The winner's link to its replacement must stay as stored.
+                context.Entry(revoked).State = EntityState.Detached;
 
-    public async Task Rotate(RefreshToken revoked, RefreshToken replacement)
-    {
-        context.RefreshTokens.Update(revoked);
-        await context.RefreshTokens.AddAsync(replacement);
-        // A single SaveChangesAsync commits both writes together (one transaction on a relational provider).
-        await context.SaveChangesAsync();
-    }
+                // The caller read this token as active, so another request rotated it in the meantime: two tabs
+                // refreshing at once. Both keep a session, but only while the winner's replacement is still active.
+                // A password reset, a password change or a sign-out has revoked that one too.
+                if (stored?.ReplacedByTokenHash is not string winner ||
+                    !await context.RefreshTokens.AnyAsync(x => x.TokenHash == winner && x.RevokedAt == null))
+                    return false;
+            }
 
-    public async Task RevokeFamily(Guid familyId, DateTime revokedAt)
-    {
-        var familyTokens = await context.RefreshTokens
-            .Where(x => x.FamilyId == familyId && x.RevokedAt == null)
-            .ToListAsync();
+            context.RefreshTokens.Add(replacement);
+            await context.SaveChangesAsync();
+            return true;
+        });
 
-        if (familyTokens.Count == 0) return;
+    // Locked like a rotation, so a refresh that is running cannot add a token this would miss.
+    public Task RevokeFamily(int userId, Guid familyId, DateTime revokedAt) =>
+        UserWriteLock.Execute(context, userId, async () =>
+        {
+            var familyTokens = await context.RefreshTokens
+                .Where(x => x.FamilyId == familyId && x.RevokedAt == null)
+                .ToListAsync();
+            foreach (var token in familyTokens)
+                token.RevokedAt = revokedAt;
 
-        foreach (var token in familyTokens)
-            token.RevokedAt = revokedAt;
-
-        await context.SaveChangesAsync();
-    }
+            await context.SaveChangesAsync();
+            return true;
+        });
 
 }

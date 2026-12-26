@@ -84,6 +84,57 @@ public class PriceGapTests
     }
 
     [Fact]
+    public async Task DaysWithPricesOfTheReplacedAndTheNewSource_LetTheNewSourceFillItsGap()
+    {
+        var replaced = AddSource(_first);
+        replaced.IsEnabled = false;
+        var current = AddSource(_second);
+        var replacement = _gapDay.AddDays(-14);
+        Seed(replaced, TradingDays(_start, _today).Where(d => d != _gapDay));
+        Seed(current, TradingDays(replacement, _today).Where(d => d != _gapDay));
+
+        await LoadChart();
+        await LoadChart();
+
+        Assert.Equal([_second], _requests);
+        Assert.Equal((_second, _fetched), PriceOn(_gapDay));
+        // Days that only the replaced source has keep its price.
+        Assert.Equal((_first, _stored), PriceOn(_start));
+        Assert.All(_quotes.All.Where(q => q.Provider == _first), q => Assert.Equal(_stored, q.Price));
+    }
+
+    [Fact]
+    public async Task SourceReplacedDuringTheFetch_EndsTheFetch_AndTheNextCallAsksAgain()
+    {
+        AddSource(_first);
+        AddSource(_second);
+        _quotes.RefuseFetched = true;
+
+        await LoadChart();
+
+        Assert.Equal([_first], _requests);
+        Assert.Empty(_quotes.All);
+
+        _quotes.RefuseFetched = false;
+        await LoadChart();
+
+        Assert.Equal([_first, _first], _requests);
+        Assert.Equal((_first, _fetched), PriceOn(_gapDay));
+    }
+
+    [Fact]
+    public void DayGivenTwice_IsSavedOnce()
+    {
+        var source = AddSource(_first);
+        var currency = new Currency(1, "USD", "$");
+        StockPrice Price(decimal price) => new() { Isin = "", Currency = currency, Date = _gapDay, PricePerUnit = price };
+
+        var quote = Assert.Single(PriceQuoteNormalizer.Normalize(_listing, source, "USD", [Price(1m), Price(2m)]));
+
+        Assert.Equal(2m, quote.Price);
+    }
+
+    [Fact]
     public async Task ManualPriceBesideAGap_StillCounts_AndItsMarketPriceIsSavedBesideIt()
     {
         AddSource(_first);
@@ -319,13 +370,14 @@ public class PriceGapTests
         config.Setup(x => x.GetServiceAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string service, CancellationToken _) =>
             new ExternalServiceConfiguration { IsEnabled = service != _switchedOff?.ToString() });
 
+        var cache = new MemoryCache(new MemoryCacheOptions());
         return new(
             listings.Object,
             _quotes,
-            new PriceQuoteIngestionService(symbols.Object, _quotes, _source.Object, currencies.Object, config.Object, NullLogger<PriceQuoteIngestionService>.Instance),
+            new PriceQuoteIngestionService(symbols.Object, _quotes, _source.Object, currencies.Object, config.Object, NullLogger<PriceQuoteIngestionService>.Instance, cache),
             currencies.Object,
             Mock.Of<ICurrencyExchangeService>(),
-            new MemoryCache(new MemoryCacheOptions()),
+            cache,
             NullLogger<InvestmentPriceProvider>.Instance);
     }
 

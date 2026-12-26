@@ -1,0 +1,12 @@
+.rule-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.rule-label ::deep .mud-icon-root {
+    flex: none;
+    font-size: 16px;
+}

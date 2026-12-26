@@ -1,3 +1,4 @@
+using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Exceptions;
@@ -6,6 +7,7 @@ using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace FinanceManager.Api.Features.Assets.Controllers;
 
@@ -174,7 +176,7 @@ public class AssetController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> UpdateSymbol(long id, [FromBody] MarketDataSymbolDto dto, CancellationToken cancellationToken)
+    public async Task<IActionResult> UpdateSymbol(long id, [FromBody] MarketDataSymbolDto dto, [FromServices] IMemoryCache cache, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(dto.Symbol))
             return BadRequest("Symbol is required.");
@@ -185,8 +187,11 @@ public class AssetController(
             return BadRequest(_symbolTaken);
 
         dto.ApplyTo(existing);
-        var updated = await symbolRepository.Update(existing, cancellationToken);
-        return updated ? NoContent() : NotFound();
+        if (!await symbolRepository.Update(existing, cancellationToken))
+            return NotFound();
+
+        ListingPriceVersion.Renew(cache, existing.AssetListingId);
+        return NoContent();
     }
 
     [HttpDelete("symbols/{id:long}")]

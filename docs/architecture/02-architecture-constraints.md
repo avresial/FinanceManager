@@ -118,7 +118,7 @@ dotnet test --project ./FinanceManager.Tests.Integration/FinanceManager.Tests.In
 dotnet test --project ./FinanceManager.Tests.Architecture/FinanceManager.Tests.Architecture.csproj --configuration Debug
 ```
 
-The Debug architecture build avoids optimization affecting IL-based dependency analysis. GitHub Actions builds, checks formatting/naming, scans vulnerable packages and CodeQL, runs unit/integration/architecture tests, then publishes the API only after the required jobs succeed. See [CI configuration](../../.github/workflows/ci.yml) and [testing](quality/testing.md) for coverage collection and provider-specific test prerequisites.
+The Debug architecture build avoids optimization affecting IL-based dependency analysis. GitHub Actions builds, checks formatting/naming, scans vulnerable packages and CodeQL, runs unit/integration/architecture tests, packages the API alongside them, and deploys only after all these jobs succeed. See [CI configuration](../../.github/workflows/ci.yml) and [testing](quality/testing.md) for coverage collection and provider-specific test prerequisites.
 
 ## 2.3 Configuration and runtime constraints
 

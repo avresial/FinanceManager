@@ -5,13 +5,13 @@ namespace FinanceManager.Domain.Identity.Repositories;
 public interface IUserRepository
 {
     Task<int> GetUsersCount();
-    Task<User?> GetUser(string login, string password);
+    Task<(User User, string PasswordHash)?> GetCredentials(string login, CancellationToken cancellationToken);
+    Task<bool> TryUpgradePasswordHash(int userId, string expectedHash, string upgradedHash, CancellationToken cancellationToken);
     Task<User?> GetUser(string login);
     Task<User?> GetUser(int id);
     IAsyncEnumerable<User> GetUsers(DateTime startDate, DateTime endDate);
     IAsyncEnumerable<User> GetUsers(int recordIndex, int recordsCount);
     IAsyncEnumerable<int> GetUsersIds(int recordIndex, int recordsCount);
-    Task<bool> UpdatePassword(int userId, string password);
     Task<bool> UpdatePreferredCurrency(int userId, int currencyId);
     Task<bool> UpdatePreferredBenchmark(int userId, long? assetListingId);
     Task<bool> UpdateRole(int userId, UserRole userRole);

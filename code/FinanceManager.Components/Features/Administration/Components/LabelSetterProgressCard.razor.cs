@@ -21,12 +21,43 @@ public partial class LabelSetterProgressCard : ComponentBase, IAsyncDisposable
     private int? _userId;
     private bool _disposed;
 
+    /// <summary>A row of the Dashboard totals instead of one quiet line above a page's own content.</summary>
+    [Parameter] public bool InTotals { get; set; }
+
     [Inject] public required LabelSetterProgressHttpClient ProgressHttpClient { get; set; }
     [Inject] public required NavigationManager NavigationManager { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required ISnapshotRefreshCoordinator SnapshotRefreshCoordinator { get; set; }
     [Inject] public required ISnapshotService SnapshotService { get; set; }
     [Inject] public required ILogger<LabelSetterProgressCard> Logger { get; set; }
+
+    private string? TotalValue => _snapshot switch
+    {
+        null => null,
+        { CurrentJob: LabelSetterJobProgress job } => $"{job.ProcessedEntries} of {job.TotalEntries}",
+        _ => "Not running",
+    };
+
+    private async Task RetryAsync()
+    {
+        _loadError = null;
+        if (_liveUpdatesError is null)
+        {
+            await RefreshAsync();
+            return;
+        }
+
+        // Automatic reconnect does not cover a connection that never started.
+        _liveUpdatesError = null;
+        if (_hubConnection is not null)
+        {
+            await _hubConnection.DisposeAsync();
+            _hubConnection = null;
+        }
+
+        if (!_disposed)
+            await Task.WhenAll(RefreshAsync(), ConnectHub());
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -144,7 +175,7 @@ public partial class LabelSetterProgressCard : ComponentBase, IAsyncDisposable
             _hubConnection = new HubConnectionBuilder()
                 .WithUrl(NavigationManager.ToAbsoluteUri("hubs/label-setter-progress"), options =>
                 {
-                    options.AccessTokenProvider = async () => (await LoginService.GetLoggedUser())?.Token;
+                    options.AccessTokenProvider = LoginService.GetAccessToken;
                 })
                 .WithAutomaticReconnect()
                 .Build();

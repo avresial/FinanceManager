@@ -17,10 +17,10 @@ public class PriceQuoteNormalizerTests
         var listing = new AssetListing { Id = 42, TradingCurrency = "EUR", PriceMultiplier = decimal.Parse(multiplier, System.Globalization.CultureInfo.InvariantCulture) };
         var symbol = new MarketDataSymbol { Id = 7, Provider = MarketDataProvider.YahooFinance };
         var date = new DateTime(2026, 11, 2, 15, 30, 0, DateTimeKind.Utc);
-        StockPrice Price(decimal value) => new() { Isin = "test", Currency = new Currency(), PricePerUnit = value, Date = date };
+        StockPrice Price(decimal value, int day = 0) => new() { Isin = "test", Currency = new Currency(), PricePerUnit = value, Date = date.AddDays(day) };
         var before = DateTimeOffset.UtcNow;
 
-        var quotes = PriceQuoteNormalizer.Normalize(listing, symbol, currency, [Price(0), Price(250), Price(-1), Price(100)]);
+        var quotes = PriceQuoteNormalizer.Normalize(listing, symbol, currency, [Price(0), Price(250), Price(-1), Price(100, day: 1)]);
 
         Assert.Equal(2, quotes.Count);
         Assert.Equal(new[] { 250m * listing.PriceMultiplier, 100m * listing.PriceMultiplier }, quotes.Select(q => q.Price));

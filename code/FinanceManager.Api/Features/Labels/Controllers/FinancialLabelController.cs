@@ -1,4 +1,4 @@
-using FinanceManager.Application.Labels.Renaming;
+using FinanceManager.Application.Labels.Changes;
 using FinanceManager.Application.Labels.Suggestions;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Labels.Commands;
@@ -16,7 +16,7 @@ namespace FinanceManager.Api.Features.Labels.Controllers;
 public class FinancialLabelController(
     IFinancialLabelsRepository financialLabelsRepository,
     ILabelSuggestionAiService labelSuggestionAiService,
-    ILabelRenameService labelRenameService) : ControllerBase
+    ILabelChangeService labelChangeService) : ControllerBase
 {
     private const string _salaryUseMessage = "It is used to find salary payments for the What you keep and Investment rate cards.";
 
@@ -44,53 +44,41 @@ public class FinancialLabelController(
     {
         var labels = await financialLabelsRepository.GetLabels(cancellationToken).ToListAsync(cancellationToken);
         if (FindByName(labels, addFinancialLabel.Name) is FinancialLabel existing)
-            return Conflict(AlreadyExistsMessage(existing));
+            return Conflict(AlreadyExistsMessage(existing.Name));
 
         return Ok(await financialLabelsRepository.Add(addFinancialLabel.Name.Trim(), cancellationToken));
     }
 
+    /// <param name="expectedName">When given, the label is renamed only while it still has this name, else the answer is 412.</param>
     [HttpPost("update-name")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> UpdateName([FromQuery] int id, string name, CancellationToken cancellationToken = default)
-    {
-        var labels = await financialLabelsRepository.GetLabels(cancellationToken).ToListAsync(cancellationToken);
-        if (!WellKnownFinancialLabels.IsSalary(name) && IsOnlySalaryLabel(labels, id))
-            return Conflict($"The \"{WellKnownFinancialLabels.Salary}\" label cannot be renamed. {_salaryUseMessage}");
-        if (FindByName(labels.Where(label => label.Id != id), name) is FinancialLabel existing)
-            return Conflict(AlreadyExistsMessage(existing));
-
-        return Ok(await labelRenameService.Rename(id, name.Trim(), cancellationToken));
-    }
+    [ProducesResponseType(StatusCodes.Status412PreconditionFailed)]
+    public async Task<IActionResult> UpdateName([FromQuery] int id, string name, string? expectedName = null, CancellationToken cancellationToken = default) =>
+        Answer(await labelChangeService.Rename(id, name, expectedName, cancellationToken), "renamed");
 
     [HttpPost("add-classification")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status412PreconditionFailed)]
     public async Task<IActionResult> AddClassification(AddFinancialLabelClassification classification, CancellationToken cancellationToken = default)
     {
         if (!FinancialLabelClassificationCatalog.TryNormalize(classification.Kind, classification.Value, out string normalizedKind, out string normalizedValue))
             return BadRequest("Invalid financial label classification.");
 
-        return Ok(await financialLabelsRepository.AddClassification(classification.LabelId, normalizedKind, normalizedValue, cancellationToken));
+        return Answer(await labelChangeService.Classify(
+            classification.LabelId, normalizedKind, normalizedValue, classification.ExpectedValue, cancellationToken), "changed");
     }
 
     [HttpDelete("delete")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Delete([FromQuery] int id, CancellationToken cancellationToken = default)
-    {
-        var labels = await financialLabelsRepository.GetLabels(cancellationToken).ToListAsync(cancellationToken);
-        if (IsOnlySalaryLabel(labels, id))
-            return Conflict($"The \"{WellKnownFinancialLabels.Salary}\" label cannot be deleted. {_salaryUseMessage}");
-
-        return Ok(await financialLabelsRepository.Delete(id, cancellationToken));
-    }
+    public async Task<IActionResult> Delete([FromQuery] int id, CancellationToken cancellationToken = default) =>
+        Answer(await labelChangeService.Delete(id, cancellationToken), "deleted");
 
     [HttpGet("suggestions")]
     [Authorize(Roles = "Admin")]
@@ -101,12 +89,16 @@ public class FinancialLabelController(
         CancellationToken cancellationToken = default) =>
         Ok(await labelSuggestionAiService.SuggestLabels(sampleSize, maxSuggestions, cancellationToken));
 
-    // An older database can hold duplicates; those may be cleaned up as long as one label stays.
-    private static bool IsOnlySalaryLabel(IEnumerable<FinancialLabel> labels, int id) =>
-        labels.Where(label => WellKnownFinancialLabels.IsSalary(label.Name)).Select(label => label.Id).SequenceEqual([id]);
+    private IActionResult Answer(LabelChangeResult result, string verb) => result.Outcome switch
+    {
+        LabelChangeOutcome.ChangedMeanwhile => StatusCode(StatusCodes.Status412PreconditionFailed, "Someone else changed this label meanwhile."),
+        LabelChangeOutcome.LastSalaryLabel => Conflict($"The \"{WellKnownFinancialLabels.Salary}\" label cannot be {verb}. {_salaryUseMessage}"),
+        LabelChangeOutcome.NameTaken => Conflict(AlreadyExistsMessage(result.TakenName!)),
+        _ => Ok(result.Outcome == LabelChangeOutcome.Saved)
+    };
 
     private static FinancialLabel? FindByName(IEnumerable<FinancialLabel> labels, string name) =>
         labels.FirstOrDefault(label => FinancialLabelNames.Comparer.Equals(label.Name, name));
 
-    private static string AlreadyExistsMessage(FinancialLabel existing) => $"A label named \"{existing.Name}\" already exists.";
+    private static string AlreadyExistsMessage(string name) => $"A label named \"{name}\" already exists.";
 }

@@ -103,6 +103,9 @@ public static class ApiConfigurationExtensions
     public static IServiceCollection AddApiBackgroundServices(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<JwtTokenGenerator>();
+        services.AddSingleton<PasswordResetEmailWorker>();
+        services.AddHostedService(sp => sp.GetRequiredService<PasswordResetEmailWorker>());
+        services.AddScoped<IPasswordResetEmailSender, SmtpPasswordResetEmailSender>();
         services.AddScoped<IGuestLoginService, GuestLoginService>();
         services.AddSingleton<IGuestSessionStore, GuestSessionStore>();
         services.AddScoped<IGuestSessionAccessor, GuestSessionAccessor>();

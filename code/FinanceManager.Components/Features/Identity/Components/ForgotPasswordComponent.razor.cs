@@ -36,7 +36,8 @@ public partial class ForgotPasswordComponent
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error requesting password reset.");
+            // Logged by type only: the request body carries the entered email.
+            Logger.LogError("Error requesting password reset ({ExceptionType}).", ex.GetType().Name);
             _error = "Something went wrong. Please try again.";
         }
     }

@@ -1,0 +1,7 @@
+@using FinanceManager.Components.Shared.Helpers
+
+<span class="rule-label"><MudIcon Icon="@TransactionRowPresentation.IconFor(Name)" />@Name</span>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = string.Empty;
+}

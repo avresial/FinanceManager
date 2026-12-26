@@ -1,73 +1,423 @@
-.rules-heading,
-.rule-detail-header,
-.rule-detail-actions {
+/* The hard rule of this page: opening, changing or closing a rule never moves anything in the list. The shared position
+   (app.css) keeps the place of the card free, and centres the list alone under 1280 px, where the card covers the page. */
+.fm-rules {
+    --fm-content-width: 624px;
+    --fm-card-width: min(424px, 100vw - var(--mud-drawer-width-left) - var(--fm-content-width) - 72px);
+    --strong: #212121;
+    --dim: #5f5f5f;
+    --accent: #7a4d00;
+    --bad: #ac2922;
+    --line: rgba(0, 0, 0, .13);
+    --fill: rgba(0, 0, 0, .05);
+    --fill-strong: rgba(0, 0, 0, .09);
+    --field-line: #888;
+    --tint: color-mix(in srgb, var(--mud-palette-primary) 20%, transparent);
+    --raised: var(--mud-palette-background);
+    align-items: start;
+    width: calc(100% - 32px);
+    padding-block: 24px;
+    color: var(--strong);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+    letter-spacing: normal;
+}
+
+@media (prefers-color-scheme: dark) {
+    .fm-rules {
+        color-scheme: dark;
+        --strong: #ececec;
+        --dim: #b0b0b0;
+        --accent: #ffc55c;
+        --bad: #ffa39b;
+        --line: rgba(255, 255, 255, .13);
+        --fill: rgba(255, 255, 255, .06);
+        --fill-strong: rgba(255, 255, 255, .11);
+        --field-line: #868686;
+        --tint: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
+        --raised: #2e2e2e;
+    }
+}
+
+@media (min-width: 1360px) {
+    .fm-rules {
+        --fm-content-width: 672px;
+    }
+}
+
+.fm-rules-list {
+    grid-area: 1 / 1;
+    min-width: 0;
+}
+
+.fm-rules-loading {
+    border-top: 1px solid var(--line);
+}
+
+.fm-rules-loading > div {
+    display: grid;
+    align-content: center;
+    gap: 12px;
+    height: 65px;
+    padding-left: 36px;
+    border-bottom: 1px solid var(--line);
+}
+
+.fm-rules-loading i {
+    width: 112px;
+    height: 12px;
+    border-radius: 6px;
+    background: var(--fill-strong);
+}
+
+.fm-rules-loading i + i {
+    width: 64%;
+}
+
+/* As tall as the row, so the card stays in view along a long list. */
+.fm-rules-side {
+    grid-area: 1 / 2;
+    align-self: stretch;
+    pointer-events: none;
+}
+
+.fm-rules-card {
+    position: sticky;
+    top: calc(var(--fm-appbar-space) + 24px);
     display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--fm-appbar-space) - 48px);
+    border-radius: 16px;
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--line), 0 6px 28px rgba(0, 0, 0, .25);
+    opacity: 0;
+    transform: translateX(16px);
+    visibility: hidden;
+}
+
+.fm-rules-card--open {
+    opacity: 1;
+    transform: none;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+/* Without weight, so every part can set its own. */
+:where(.fm-rules-card) ::deep :where(button, input, select) {
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+}
+
+:where(.fm-rules-card) ::deep :where(button) {
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+:where(.fm-rules-card) ::deep :where(p, h2, h3) {
+    margin: 0;
+}
+
+:where(.fm-rules-card) ::deep :where(h3) {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.45;
+}
+
+:where(.fm-rules-card) ::deep :where(:focus-visible) {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 1px;
+}
+
+.fm-rules-back {
+    display: none;
+}
+
+.fm-rules-card-top {
+    display: flex;
+    flex: none;
     align-items: center;
-    justify-content: space-between;
+    padding: 12px 12px 6px 20px;
+}
+
+.fm-rules-card-top h2 {
+    flex: 1;
+    min-width: 0;
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 1.35;
+}
+
+.fm-rules-card-top h2:focus {
+    outline: none;
+}
+
+.fm-rules-close {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+}
+
+.fm-rules ::deep .rules-card-body {
+    flex: 0 1 auto;
+    min-height: 0;
+    padding: 4px 20px 18px;
+    overflow: auto;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.fm-rules ::deep label {
+    display: block;
+    min-width: 0;
+}
+
+.fm-rules ::deep label > span:first-child {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--dim);
+    font-size: 13px;
+}
+
+.fm-rules ::deep .rules-card-body :is(label > input, select, .rule-line-value > input) {
+    width: 100%;
+    min-width: 0;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--field-line);
+    border-radius: 9px;
+    background-color: transparent;
+}
+
+.fm-rules ::deep .rules-card-body select {
+    padding-right: 30px;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23999'%3E%3Cpath d='m7 10 5 5 5-5z'/%3E%3C/svg%3E");
+    background-position: right 5px center;
+    background-repeat: no-repeat;
+    background-size: 24px;
+    text-overflow: ellipsis;
+}
+
+.fm-rules ::deep option {
+    background: var(--raised);
+    color: var(--strong);
+}
+
+.fm-rules ::deep .rules-card-body :is(label > input, select, .rule-line-value > input):hover {
+    border-color: var(--dim);
+}
+
+.fm-rules ::deep .rules-card-body :is(label > input, .rule-line-value > input):focus,
+.fm-rules ::deep .rules-card-body select:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -1px;
+}
+
+.fm-rules ::deep .rules-card-body :is(input, select)[aria-invalid="true"] {
+    border-color: var(--bad);
+}
+
+.fm-rules ::deep .rules-error {
+    display: block;
+    color: var(--bad);
+    font-size: 13px;
+}
+
+.fm-rules ::deep label + .rules-error {
+    margin-top: 5px;
+}
+
+.fm-rules ::deep .rules-error button {
+    min-height: 32px;
+    color: var(--accent);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.fm-rules ::deep .rules-card-foot {
+    display: flex;
+    flex: none;
     flex-wrap: wrap;
-    gap: 1rem;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 20px 14px;
+    border-top: 1px solid var(--line);
 }
 
-.rules-heading { margin-bottom: .75rem; }
-.rule-list { list-style: none; padding: 0; margin: 0; }
-.rule-item { margin-bottom: .75rem; border: 1px solid var(--mud-palette-divider); border-radius: 8px; overflow: hidden; background: var(--mud-palette-surface); }
-.rule-row { display: flex; align-items: center; gap: 1rem; width: 100%; padding: 1rem; border: 0; text-align: left; cursor: pointer; color: var(--mud-palette-text-primary); background: transparent; font: inherit; }
-.rule-row:hover, .is-expanded > .rule-row { background: var(--mud-palette-action-default-hover); }
-.rule-row:focus-visible { outline: 3px solid var(--mud-palette-primary); outline-offset: -3px; }
-.rule-number { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--fm-primary-text); }
-.rule-row-copy { flex: 1; min-width: 0; }
-.rule-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.rule-detail-header > div { min-width: 0; max-width: 100%; }
-.rule-detail-header ::deep .rule-name { overflow-wrap: anywhere; }
-.rule-summary { display: block; color: var(--mud-palette-text-secondary); font-size: .875rem; margin-top: .25rem; overflow-wrap: anywhere; }
-.rule-state { font-size: .75rem; border: 1px solid var(--mud-palette-divider); padding: .25rem .5rem; border-radius: 1rem; white-space: nowrap; }
-.rule-state.enabled { color: var(--mud-palette-success-text); background: var(--mud-palette-success); }
-.rule-chevron { font-size: 1.5rem; width: 1rem; text-align: center; }
-.rule-detail { padding: 1.25rem; border-top: 2px solid var(--mud-palette-primary); }
-.rule-workspace { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.5rem; margin-top: 1.25rem; }
-.rule-definition { min-width: 0; }
-.rule-step { display: flex; gap: 1rem; margin-bottom: 1.5rem; }
-.rule-step > div { min-width: 0; }
-.step-label { display: inline-flex; flex-shrink: 0; justify-content: center; align-items: center; width: 2.5rem; height: 2rem; border-radius: 4px; color: var(--fm-primary-text); background: var(--mud-palette-action-default-hover); font-weight: 700; font-size: .75rem; }
-.do-label { color: var(--mud-palette-text-primary); }
-.condition-list, .action-list, .sequence-trail { padding-left: 1.25rem; margin: .5rem 0; }
-.condition-list li, .action-list li, .sequence-trail li { padding: .3rem 0; overflow-wrap: anywhere; }
-.rule-options { border-top: 1px solid var(--mud-palette-divider); padding-top: .75rem; }
-.rule-preview { padding: 1rem; border: 1px solid var(--mud-palette-divider); border-radius: 6px; min-width: 0; align-self: start; }
-.rule-detail-actions { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--mud-palette-divider); }
-.transaction-result { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--mud-palette-divider); }
-.before-after { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: .75rem; margin: 1rem 0; }
-.facts-column { min-width: 0; }
-.facts-heading { text-transform: uppercase; font-size: .75rem; font-weight: 600; color: var(--mud-palette-text-secondary); }
-.facts-column dl { margin-top: .5rem; }
-.facts-column dt { font-size: .75rem; color: var(--mud-palette-text-secondary); }
-.facts-column dd { margin: 0 0 .75rem; overflow-wrap: anywhere; font-size: .875rem; }
-.facts-arrow { align-self: center; color: var(--fm-primary-text); }
-.changed-value { font-weight: 700; }
-::deep .enable-confirmation .mud-alert-message { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-/* Confirmation buttons are the only way forward on a phone: keep them at the 44px touch target. */
-::deep .enable-confirmation .mud-button-root { min-height: 44px; min-width: 44px; }
-.creation-workspace { border: 1px solid var(--mud-palette-divider); border-radius: 8px; padding: 1rem; }
-/* The editor's MudGrid columns follow viewport breakpoints, not the column width, and the page
-   container caps the width, so beside the preview the editor squeezed the Match select to "C"
-   and pushed "Ignore case" out of its box. Keep the preview under the editor instead. */
-.creation-workspace .rule-workspace { margin-top: 0; }
-.creation-workspace .rule-workspace, .rule-workspace--editing { grid-template-columns: minmax(0, 1fr); }
-
-@media (max-width: 959px) {
-    .rule-workspace { grid-template-columns: minmax(0, 1fr); }
+.fm-rules ::deep .rules-card-foot > .rules-error {
+    flex: 0 0 100%;
+    padding-bottom: 4px;
 }
 
-@media (max-width: 599px) {
-    .rule-row { gap: .5rem; padding: .75rem; flex-wrap: wrap; }
-    .rule-number { align-self: flex-start; }
-    .rule-row-copy { flex-basis: calc(100% - 3rem); }
-    .rule-state { margin-left: 1.5rem; }
-    .rule-chevron { margin-left: auto; }
-    .rule-detail { padding: .75rem; }
-    .rule-step { gap: .75rem; }
-    /* Three nested frames (workspace, editor, condition box) left the condition fields about
-       270px wide, wrapping "Stop after match" and "Ignore case". Drop the outer frame on phones. */
-    .creation-workspace { padding: 0; border: none; }
-    ::deep .rule-editor { padding: 12px !important; }
+.fm-rules ::deep .rules-card-foot > .rules-error:empty {
+    display: none;
+}
+
+.fm-rules ::deep .rules-button {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 9px;
+    font-weight: 500;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.fm-rules ::deep .rules-button--accent {
+    margin-right: auto;
+    padding: 0 10px;
+    color: var(--accent);
+}
+
+.fm-rules ::deep .rules-button--primary {
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+    font-weight: 600;
+}
+
+.fm-rules ::deep .rules-button:disabled {
+    opacity: .4;
+}
+
+.fm-rules ::deep .rules-button[aria-busy="true"] {
+    opacity: .75;
+    pointer-events: none;
+}
+
+.fm-rules ::deep .rules-delete {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: -10px;
+    border-radius: 9px;
+}
+
+@media (hover: hover) {
+    .fm-rules-close:hover,
+    .fm-rules-back:hover,
+    .fm-rules ::deep .rules-delete:hover,
+    .fm-rules ::deep .rules-button:enabled:not(.rules-button--primary):hover {
+        background: var(--fill);
+    }
+
+    .fm-rules ::deep .rules-button--primary:enabled:hover {
+        background: color-mix(in srgb, var(--mud-palette-primary) 86%, #fff);
+    }
+}
+
+/* Under 1280 px there is no room for both: the card covers the whole page. */
+@media (max-width: 1279.98px) {
+    .fm-rules-card {
+        --raised: var(--mud-palette-background);
+        --side: max(20px, 50% - 280px);
+        position: fixed;
+        z-index: calc(var(--mud-zindex-appbar) + 1);
+        inset: 0;
+        max-height: none;
+        padding: var(--fm-safe-top) env(safe-area-inset-right) var(--fm-safe-bottom) env(safe-area-inset-left);
+        border-radius: 0;
+        box-shadow: none;
+        opacity: 1;
+        transform: translateY(100%);
+    }
+
+    .fm-rules-card--open {
+        transform: none;
+    }
+
+    .fm-rules-close {
+        display: none;
+    }
+
+    .fm-rules-back {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        align-self: flex-start;
+        gap: 8px;
+        min-height: 44px;
+        margin: 5px;
+        padding: 0 12px;
+        border-radius: 9px;
+        color: var(--dim);
+        font-weight: 500;
+    }
+
+    .fm-rules-back ::deep .mud-icon-root {
+        font-size: 20px;
+    }
+
+    .fm-rules-card-top {
+        padding: 4px var(--side) 10px;
+    }
+
+    .fm-rules ::deep .rules-card-body {
+        flex: 1;
+        padding-inline: var(--side);
+    }
+
+    .fm-rules ::deep .rules-card-foot {
+        padding-inline: var(--side);
+    }
+
+    /* Smaller text makes iOS zoom into the field. */
+    .fm-rules ::deep .rules-card-body :is(label > input, select, .rule-line-value > input) {
+        height: 44px;
+        font-size: 16px;
+    }
+
+    .fm-rules ::deep .rules-error button {
+        min-height: 44px;
+    }
+}
+
+/* On a phone the list comes first; the buttons for all rules follow it, or are in the top bar. */
+@media (max-width: 959.98px) {
+    .fm-rules {
+        padding-block: 8px 32px;
+    }
+
+    .fm-rules-list {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .fm-rules-list > ::deep .rule-tools {
+        order: 1;
+    }
+
+    .fm-rules-list ::deep .mud-button-root {
+        min-height: 44px;
+    }
+}
+
+/* Only the card moves. */
+@media (prefers-reduced-motion: no-preference) {
+    .fm-rules-card {
+        transition: transform var(--fm-motion-sheet-out) var(--fm-ease), opacity var(--fm-motion-sheet-out) var(--fm-ease), visibility var(--fm-motion-sheet-out);
+    }
+
+    .fm-rules-card--open {
+        transition: transform var(--fm-motion-sheet-in) var(--fm-ease), opacity var(--fm-motion-sheet-in) var(--fm-ease), visibility 0s;
+    }
+
+    .fm-rules ::deep .rules-button {
+        transition: background var(--fm-motion-appear) var(--fm-ease);
+    }
+
+    .fm-rules-loading i {
+        animation: fm-rules-pulse 1.4s ease-in-out infinite alternate;
+    }
+
+    @keyframes fm-rules-pulse {
+        to { opacity: .45; }
+    }
 }

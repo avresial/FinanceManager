@@ -1,0 +1,119 @@
+.fm-admin-dashboard {
+    max-width: 996px;
+    margin-inline: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+}
+
+.dashboard-totals {
+    display: grid;
+    height: 100%;
+    margin: 0;
+    padding: 4px 16px;
+    border: 1px solid var(--mud-palette-divider);
+    border-radius: 12px;
+    background: var(--mud-palette-surface);
+}
+
+.dashboard-totals ::deep .dashboard-total {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    align-items: center;
+    gap: 8px;
+    min-height: 56px;
+    padding-block: 4px;
+    font-size: .875rem;
+}
+
+.dashboard-totals ::deep .total-extra {
+    grid-column: 1 / -1;
+    margin-top: -8px;
+}
+
+.dashboard-totals ::deep .dashboard-total + .dashboard-total {
+    border-top: 1px solid var(--mud-palette-divider);
+}
+
+.dashboard-totals ::deep dt {
+    font-weight: 400;
+    color: var(--mud-palette-text-secondary);
+}
+
+.dashboard-totals ::deep dd {
+    margin: 0;
+    text-align: end;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+
+.chart-body {
+    min-height: 327px;
+    padding-top: 12px;
+    min-width: 0;
+}
+
+.chart-toolbar,
+.chart-switch {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.chart-switch button {
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font: inherit;
+    font-size: .875rem;
+    color: var(--mud-palette-text-primary);
+}
+
+.chart-switch button[aria-pressed=true],
+.chart-switch button:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.chart-switch button[aria-pressed=true] {
+    font-weight: 600;
+    box-shadow: inset 0 -2px var(--mud-palette-primary);
+}
+
+.chart-latest {
+    margin-block: 0;
+    margin-inline-start: auto;
+    color: var(--mud-palette-text-secondary);
+    text-align: end;
+    font-size: .875rem;
+}
+
+.chart-switch button:focus-visible,
+.chart-info:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+.fm-admin-dashboard ::deep .mud-button-root {
+    min-height: 44px;
+}
+
+.dashboard-totals ::deep .total-label {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+}
+
+@media (max-width: 960.98px) {
+    .fm-admin-dashboard {
+        max-width: 640px;
+    }
+}
+
+.chart-info {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+}

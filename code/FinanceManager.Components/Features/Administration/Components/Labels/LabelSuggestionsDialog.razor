@@ -1,0 +1,109 @@
+@using FinanceManager.Domain.Labels.Entities
+@implements IDisposable
+
+<MudDialog>
+    <TitleContent><MudText Typo="Typo.h6">Suggested labels</MudText></TitleContent>
+    <DialogContent>
+        <div class="fm-suggestions">
+            @if (_isLoading)
+            {
+                <p role="status">Reading @_sampleSize transactions. This can take a minute.</p>
+            }
+            else if (_hasFailed)
+            {
+                <p role="alert">Couldn’t get suggestions.</p>
+                <button type="button" class="fm-suggestion-add" @onclick="LoadAsync">Try again</button>
+            }
+            else if (_suggestions.Count == 0)
+            {
+                <p role="status">No new suggestions.</p>
+            }
+            else
+            {
+                <ul>
+                    @foreach (var suggestion in _suggestions)
+                    {
+                        <li @key="suggestion.Name">
+                            <div>
+                                <strong>@suggestion.Name</strong>
+                                <span>@suggestion.Rationale</span>
+                                @if (suggestion.ExampleDescriptions.Count > 0)
+                                {
+                                    <span>@string.Join(", ", suggestion.ExampleDescriptions)</span>
+                                }
+                            </div>
+                            <button type="button" class="fm-suggestion-add" aria-label="@($"Add {suggestion.Name}")"
+                                    disabled="@(_adding is not null)" @onclick="() => AddAsync(suggestion)">
+                                @(_adding == suggestion ? "Adding…" : "Add")
+                            </button>
+                            <button type="button" class="fm-suggestion-dismiss" aria-label="@($"Dismiss {suggestion.Name}")" title="Dismiss"
+                                    disabled="@(_adding == suggestion)" @onclick="() => _suggestions.Remove(suggestion)">
+                                <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
+                            </button>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Style="min-height: 44px" OnClick="() => Dialog?.Close()">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const int _sampleSize = 100;
+    private const int _maxSuggestions = 5;
+
+    // Closing the dialog gives up on an answer that is still on its way.
+    private readonly CancellationTokenSource _closed = new();
+    private List<LabelSuggestion> _suggestions = [];
+    private LabelSuggestion? _adding;
+    private bool _isLoading;
+    private bool _hasFailed;
+
+    /// <summary>Adds a label with this name and tells the user how it went. Returns whether it was added.</summary>
+    [Parameter, EditorRequired] public required Func<string, Task<bool>> Add { get; set; }
+    [CascadingParameter] private IMudDialogInstance? Dialog { get; set; }
+    [Inject] public required FinancialLabelHttpClient LabelClient { get; set; }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _hasFailed = false;
+        try
+        {
+            _suggestions = await LabelClient.GetSuggestions(_sampleSize, _maxSuggestions, _closed.Token);
+        }
+        catch (Exception)
+        {
+            _hasFailed = true;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task AddAsync(LabelSuggestion suggestion)
+    {
+        if (_adding is not null) return;
+        _adding = suggestion;
+        try
+        {
+            if (await Add(suggestion.Name)) _suggestions.Remove(suggestion);
+        }
+        finally
+        {
+            _adding = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+}

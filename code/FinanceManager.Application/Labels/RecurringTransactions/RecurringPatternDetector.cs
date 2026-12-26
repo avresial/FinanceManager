@@ -30,17 +30,22 @@ internal static class RecurringPatternDetector
         SimilarMerchants merchants,
         DateTime asOf,
         bool isIncome,
-        string currency = "")
+        string currency = "",
+        CancellationToken cancellationToken = default)
     {
-        var clusters = Cluster(allEntries, merchants)
+        var clusters = Cluster(allEntries, merchants, cancellationToken)
             .Select(cluster => new RecurringCluster(cluster))
             .ToList();
         var groups = clusters.Select(x => x.Group).OfType<RecurringGroup>().ToList();
         // Judged against the groups as they are before any join, so a price change never alters another series.
-        bool IsReported(RecurringGroup group) => isIncome || HasEnoughEvidence(group, groups, allEntries, merchants);
+        bool IsReported(RecurringGroup group)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return isIncome || HasEnoughEvidence(group, groups, allEntries, merchants);
+        }
 
         // Income has no price: a changed salary is not a changed subscription.
-        var results = isIncome ? groups : RecurringPriceChanges.Join(clusters, merchants, IsReported);
+        var results = isIncome ? groups : RecurringPriceChanges.Join(clusters, merchants, IsReported, cancellationToken);
 
         return results
             .Where(group => asOf.Date - group.Occurrences[^1].Date <= RecurringCadenceRules.MaximumAge(group.Cadence))
@@ -51,29 +56,35 @@ internal static class RecurringPatternDetector
 
     // Entries join the first cluster with a similar merchant whose amounts all stay within tolerance
     // of the cluster's median once the entry is added.
-    private static List<List<RecurringEntry>> Cluster(IEnumerable<RecurringEntry> entries, SimilarMerchants merchants)
+    private static List<List<RecurringEntry>> Cluster(
+        IEnumerable<RecurringEntry> entries,
+        SimilarMerchants merchants,
+        CancellationToken cancellationToken)
     {
         var result = new List<List<RecurringEntry>>();
         // By the merchant that started the cluster: a later one can be similar to it and still differ from the others.
-        var byMerchant = new SimilarMerchantLookup<List<RecurringEntry>>(merchants);
+        var byMerchant = new SimilarMerchantLookup<(List<RecurringEntry> Entries, RecurringClusterAmounts Amounts)>(merchants);
 
         foreach (var entry in entries.OrderBy(x => x.Date))
         {
-            var cluster = byMerchant.Find(entry.Merchant).FirstOrDefault(candidate =>
+            cancellationToken.ThrowIfCancellationRequested();
+            (List<RecurringEntry> Entries, RecurringClusterAmounts Amounts)? found = null;
+            foreach (var candidate in byMerchant.Find(entry.Merchant))
             {
-                List<RecurringEntry> prospective = [.. candidate, entry];
-                var referenceAmount = RecurringAmounts.Median(prospective.Select(x => x.Amount));
-                return prospective.All(item => RecurringAmounts.AreSimilar(referenceAmount, item.Amount));
-            });
+                if (!candidate.Amounts.Fits(entry.Amount)) continue;
+                found = candidate;
+                break;
+            }
 
-            if (cluster is null)
+            var cluster = found ?? ([], new());
+            if (found is null)
             {
-                cluster = [];
-                result.Add(cluster);
+                result.Add(cluster.Entries);
                 byMerchant.Add(entry.Merchant, cluster);
             }
 
-            cluster.Add(entry);
+            cluster.Entries.Add(entry);
+            cluster.Amounts.Add(entry.Amount);
         }
 
         return result;

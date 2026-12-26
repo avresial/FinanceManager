@@ -56,7 +56,7 @@ public class InvestmentPriceProviderTests
             _priceSource.Object,
             _currencyRepository.Object,
             _configService.Object,
-            LoggerFactory.Create(_ => { }).CreateLogger<PriceQuoteIngestionService>()),
+            LoggerFactory.Create(_ => { }).CreateLogger<PriceQuoteIngestionService>(), _cache),
         _currencyRepository.Object,
         _currencyExchangeService.Object,
         _cache,
@@ -874,6 +874,9 @@ public class InvestmentPriceProviderTests
         public IReadOnlyList<PriceQuote> All => _quotes;
         public int BulkUpsertCalls { get; private set; }
 
+        /// <summary>Acts as if the source was replaced during the fetch.</summary>
+        public bool RefuseFetched { get; set; }
+
         public Task<IReadOnlyDictionary<long, DateTimeOffset>> GetFirstQuoteTimes(IReadOnlyCollection<long> listingIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<long, DateTimeOffset>>(_quotes.Where(q => listingIds.Contains(q.AssetListingId) && q.Price > 0m)
                 .GroupBy(q => q.AssetListingId).ToDictionary(g => g.Key, g => g.Min(q => q.PriceTime)));
@@ -914,7 +917,8 @@ public class InvestmentPriceProviderTests
                     x.AssetListingId == quote.AssetListingId
                     && x.Provider == quote.Provider
                     && x.PriceTime == quote.PriceTime
-                    && x.QuoteType == quote.QuoteType);
+                    && x.QuoteType == quote.QuoteType
+                    && x.MarketDataSymbolId == quote.MarketDataSymbolId);
 
                 if (existing is not null)
                 {
@@ -922,7 +926,6 @@ public class InvestmentPriceProviderTests
                     existing.Currency = quote.Currency;
                     existing.RawPrice = quote.RawPrice;
                     existing.RawCurrency = quote.RawCurrency;
-                    existing.MarketDataSymbolId = quote.MarketDataSymbolId;
                     result.Add(existing);
                 }
                 else
@@ -935,6 +938,9 @@ public class InvestmentPriceProviderTests
 
             return Task.FromResult<IReadOnlyList<PriceQuote>>(result);
         }
+
+        public Task<IReadOnlyList<PriceQuote>> UpsertFetched(MarketDataSymbol source, IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default) =>
+            RefuseFetched ? Task.FromResult<IReadOnlyList<PriceQuote>>([]) : UpsertRange(quotes, cancellationToken);
 
         public Task<bool> DeleteManual(long assetListingId, DateOnly day, CancellationToken cancellationToken = default) =>
             Task.FromResult(_quotes.RemoveAll(x => x.AssetListingId == assetListingId && x.IsManual() && DateOnly.FromDateTime(x.PriceTime.Date) == day) > 0);

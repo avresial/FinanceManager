@@ -1,0 +1,48 @@
+@using FinanceManager.Components.Features.TransactionRules.Models
+@using static FinanceManager.Components.Features.TransactionRules.Services.TransactionRuleText
+
+@* The number is what a row is dragged by; the two arrows do the same for the keyboard and for a tap. *@
+<ol @ref="_list" class="rule-list" aria-label="Rules in the order they run" data-arrange-list>
+    @for (var index = 0; index < Rules.Count; index++)
+    {
+        var rule = Rules[index];
+        var number = index + 1;
+        var isOpen = rule.Id == OpenId;
+        <li @key="rule.Id" class="rule-row @(rule.IsEnabled ? null : "rule-row--off") @(isOpen ? "rule-row--open" : null)" data-card-id="@rule.Id">
+            <span class="rule-grip" data-arrange-grip title="Drag to change the order">
+                <span data-arrange-number>@number</span><MudIcon Icon="@Icons.Material.Filled.DragIndicator" />
+            </span>
+            <button type="button" class="rule-open" data-spot="@($"rule-{rule.Id}")" aria-expanded="@(isOpen ? "true" : "false")" aria-controls="fm-rules-card"
+                    @onclick="() => OnPick.InvokeAsync(rule)">
+                <b>@rule.Name</b>
+                <span class="rule-sentence">
+                    @DescribeConditions(rule) <span class="visually-hidden">then</span><span class="rule-arrow" aria-hidden="true">→</span>@for (var i = 0; i < rule.Actions.Count; i++)
+                    {
+                        var action = ActionEditorModel.FromDto(0, rule.Actions[i]);
+                        var labels = action.Labels;
+                        @(i > 0 ? ", " : null)@(labels.Count == 1 && action.Kind == ActionKind.AddLabels ? "add label" : DescribeAction(action.Kind).ToLowerInvariant())@(" ")
+                        @if (action.HasLabels)
+                        {
+                            @for (var j = 0; j < labels.Count; j++)
+                            {
+                                @(j > 0 ? ", " : null)<span class="rule-value"><RuleLabel Name="@labels[j]" /></span>
+                            }
+                        }
+                        else if (action.HasText)
+                        {
+                            <span class="rule-value">@Quote(action.Value)</span>
+                        }
+                    }@(rule.Actions.Count == 0 ? "no change" : null)@(rule.StopProcessing ? ", then stop" : null)
+                </span>
+            </button>
+            <span class="rule-moves">
+                <button type="button" data-spot="@($"up-{rule.Id}")" title="Move up" aria-label="@($"Move {rule.Name} up")" disabled="@(index == 0)"
+                        @onclick="() => StepAsync(rule, -1)"><MudIcon Icon="@Icons.Material.Filled.KeyboardArrowUp" /></button>
+                <button type="button" data-spot="@($"down-{rule.Id}")" title="Move down" aria-label="@($"Move {rule.Name} down")" disabled="@(number == Rules.Count)"
+                        @onclick="() => StepAsync(rule, 1)"><MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" /></button>
+            </span>
+            <RuleSwitch IsOn="rule.IsEnabled" Label="@($"{rule.Name} on")" Spot="@($"switch-{rule.Id}")" IsBusy="BusyIds.Contains(rule.Id)"
+                        Title="@(rule.IsEnabled ? "Turn off" : "Turn on")" OnToggle="() => OnToggle.InvokeAsync(rule)" />
+        </li>
+    }
+</ol>

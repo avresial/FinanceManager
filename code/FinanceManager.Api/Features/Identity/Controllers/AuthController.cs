@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using System.Security.Claims;
 
 namespace FinanceManager.Api.Features.Identity.Controllers;
 
@@ -40,6 +41,7 @@ public class AuthController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public IActionResult GetCsrfToken()
     {
+        IgnoreBearer();
         var tokens = antiforgery.GetAndStoreTokens(HttpContext);
         Response.Cookies.Append(CsrfTokenCookieName, tokens.RequestToken!, new CookieOptions
         {
@@ -71,6 +73,7 @@ public class AuthController(
         if (!Request.Cookies.TryGetValue(Options.CookieName, out var rawToken) || string.IsNullOrWhiteSpace(rawToken))
             return Unauthorized();
 
+        var issuedAt = DateTime.UtcNow;
         var rotation = await refreshTokenService.ValidateAndRotate(rawToken, cancellationToken);
         if (rotation is not RefreshTokenRotationResult.Rotated(var userId, var newRefreshToken))
         {
@@ -88,7 +91,7 @@ public class AuthController(
             return Unauthorized();
         }
 
-        var token = jwtTokenGenerator.GenerateToken(user.Login, user.UserId, user.UserRole);
+        var token = jwtTokenGenerator.GenerateToken(user.Login, user.UserId, user.UserRole, issuedAt: issuedAt);
         AppendCookie(newRefreshToken);
         return Ok(token);
     }
@@ -118,8 +121,14 @@ public class AuthController(
     private void ClearCookie() =>
         RefreshTokenCookie.Delete(Response, Request.IsHttps, Options.CookieName);
 
+    // Refresh and logout authenticate by cookie, yet the browser also sends its access token while it has one. The
+    // antiforgery token is tied to the caller's identity, so it would stop matching whenever that token starts or
+    // stops being valid. Tying it to nobody keeps an early refresh, or a sign-out after a page reload, from failing.
+    private void IgnoreBearer() => HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
+
     private async Task<bool> ValidateAntiforgeryToken()
     {
+        IgnoreBearer();
         try
         {
             await antiforgery.ValidateRequestAsync(HttpContext);

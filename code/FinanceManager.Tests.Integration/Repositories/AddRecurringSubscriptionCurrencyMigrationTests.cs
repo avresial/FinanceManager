@@ -3,7 +3,6 @@ using FinanceManager.Application.Labels.RecurringTransactions;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
-using FinanceManager.Domain.Identity.Dtos;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Cash.Entities;
@@ -151,10 +150,8 @@ public sealed class AddRecurringSubscriptionCurrencyMigrationTests
         foreach (var currency in new[] { DefaultCurrency.PLN, DefaultCurrency.USD })
             if (!await context.Currencies.AnyAsync(x => x.Id == currency.Id, ct))
                 context.Currencies.Add(new Currency(currency.Id, currency.ShortName, currency.Symbol));
-        // The key is database generated on SQL Server.
-        var user = new UserDto { Login = "subscriptions", Password = "x", CreationDate = _today };
-        context.Users.Add(user);
         await context.SaveChangesAsync(ct);
+        var userId = await OldSchemaUser.Add(context, "subscriptions", ct);
 
         foreach (var month in Enumerable.Range(4, 4))
         {
@@ -163,12 +160,12 @@ public sealed class AddRecurringSubscriptionCurrencyMigrationTests
             AddPayment(month, DefaultCurrency.PLN.Id, -30m, _longestMerchant);
         }
         await context.SaveChangesAsync(ct);
-        return user.Id;
+        return userId;
 
         void AddPayment(int month, int currencyId, decimal amount, string merchant) =>
             context.CurrencyEntries.Add(new CashEntry(0, new DateTime(2026, month, 9, 0, 0, 0, DateTimeKind.Utc), amount)
             {
-                UserId = user.Id,
+                UserId = userId,
                 CurrencyId = currencyId,
                 Description = merchant
             });
