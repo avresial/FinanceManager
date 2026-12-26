@@ -150,9 +150,9 @@ internal sealed class NbpCurrencyExchangeRateProvider(
         return results;
     }
 
-    // Returns (Failed, effectiveDate→mid). Failed marks a transport/parse error so the caller can report
-    // it distinctly; a 404 (non-publication day or unknown currency) is not a failure and yields an empty
-    // map so the date is simply reported as NotFound.
+    // Returns (Failed, effectiveDate→mid). NBP answers a day or range with no data (and an unknown currency) with a
+    // 404 saying so, which yields an empty map so the date is simply reported as NotFound. Any other answer without
+    // usable rates is a failure, because an empty map is remembered as "no rate on these days".
     private async Task<(bool Failed, Dictionary<DateTime, decimal> Rates)> FetchSeriesAsync(
         string url,
         string code,
@@ -163,7 +163,7 @@ internal sealed class NbpCurrencyExchangeRateProvider(
         try
         {
             using var response = await httpClient.GetAsync(url, cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            if (response.StatusCode == HttpStatusCode.NotFound && IsNoDataAnswer(await response.Content.ReadAsStringAsync(cancellationToken)))
                 return (false, []);
 
             if (!response.IsSuccessStatusCode)
@@ -174,17 +174,15 @@ internal sealed class NbpCurrencyExchangeRateProvider(
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             var payload = await JsonSerializer.DeserializeAsync<NbpRatesResponse>(stream, _jsonOptions, cancellationToken);
-            if (payload?.Rates is null || payload.Rates.Count == 0)
-                return (false, []);
-
             Dictionary<DateTime, decimal> rates = [];
-            foreach (var rate in payload.Rates)
+            foreach (var rate in payload?.Rates ?? [])
             {
-                if (DateTime.TryParseExact(rate.EffectiveDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && rate.Mid > 0)
-                    rates[day.Date] = rate.Mid;
+                if (!DateTime.TryParseExact(rate?.EffectiveDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) || rate!.Mid <= 0)
+                    return Unrecognised();
+                rates[day.Date] = rate.Mid;
             }
 
-            return (false, rates);
+            return rates.Count > 0 ? (false, rates) : Unrecognised();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -205,7 +203,18 @@ internal sealed class NbpCurrencyExchangeRateProvider(
             logger.LogError(ex, "NBP request failed for {Code} {Start:yyyy-MM-dd}..{End:yyyy-MM-dd}.", code, start, end);
             return (true, []);
         }
+
+        (bool Failed, Dictionary<DateTime, decimal> Rates) Unrecognised()
+        {
+            logger.LogWarning("NBP returned an unrecognised answer for {Code} {Start:yyyy-MM-dd}..{End:yyyy-MM-dd}.", code, start, end);
+            return (true, []);
+        }
     }
+
+    // NBP's texts: "404 NotFound - Not Found - Brak danych" and, for old ranges, "... Bark danych / No data available".
+    private static bool IsNoDataAnswer(string body) =>
+        body.StartsWith("404 NotFound", StringComparison.Ordinal) &&
+        (body.Contains("Brak danych", StringComparison.Ordinal) || body.Contains("No data available", StringComparison.Ordinal));
 
     // Exactly one side must be PLN for a direct NBP lookup. `invert` is true for PLN→CODE (the mid must be
     // inverted), false for CODE→PLN.
