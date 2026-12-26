@@ -17,6 +17,7 @@ namespace FinanceManager.Tests.Integration.Features.Labels.Renaming;
 
 /// <summary>Renaming a label and the transaction rules that name it, on relational databases, where the transaction is real.</summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class LabelRenameTests
 {
     [Theory]

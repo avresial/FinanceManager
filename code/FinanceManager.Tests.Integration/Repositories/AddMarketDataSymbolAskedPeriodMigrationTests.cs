@@ -11,6 +11,7 @@ namespace FinanceManager.Tests.Integration.Repositories;
 
 /// <summary>Runs the migration on a disposable PostgreSQL and SQL Server that already hold a price source, up, down and up again.</summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class AddMarketDataSymbolAskedPeriodMigrationTests
 {
     private const string _previous = "AddBondEntryBondForeignKey";
