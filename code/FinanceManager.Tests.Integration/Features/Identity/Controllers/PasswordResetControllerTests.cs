@@ -98,7 +98,7 @@ public sealed class PasswordResetControllerTests
         var reset = await harness.ResetAsync(raw, "brand-new-password");
 
         reset.EnsureSuccessStatusCode();
-        Assert.Equal(PasswordEncryptionProvider.EncryptPassword("brand-new-password"), await harness.StoredPasswordAsync(7004));
+        Assert.True(PasswordHash.Verify("brand-new-password", await harness.StoredPasswordAsync(7004)));
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class PasswordResetControllerTests
         var reset = await harness.ResetAsync("not-a-real-token", "brand-new-password");
 
         Assert.Equal(HttpStatusCode.BadRequest, reset.StatusCode);
-        Assert.Equal(PasswordEncryptionProvider.EncryptPassword(PasswordResetHarness.OriginalPassword), await harness.StoredPasswordAsync(7005));
+        Assert.True(PasswordHash.Verify(PasswordResetHarness.OriginalPassword, await harness.StoredPasswordAsync(7005)));
     }
 
     [Fact]

@@ -144,6 +144,16 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<MissingPriceMonth> GetMissingPrices(DateOnly month, CancellationToken ct = default) =>
+        await httpClient.GetFromJsonAsync<MissingPriceMonth>(MissingPricesUrl(month), ct)
+        ?? throw new InvalidOperationException("The missing price response was empty.");
+
+    public Task SaveMissingPriceDecisions(DateOnly month, MissingPriceDecisions decisions, CancellationToken ct = default) =>
+        WriteAsync(httpClient.PutAsJsonAsync($"{MissingPricesUrl(month)}/decisions", decisions, ct), ct);
+
+    private string MissingPricesUrl(DateOnly month) =>
+        FormattableString.Invariant($"{Base}/prices/missing/{month:yyyy-MM}");
+
     public async Task<bool> AddManualPrice(long listingId, ManualPriceRequest request, CancellationToken cancellationToken = default) =>
         (await httpClient.PostAsJsonAsync($"{Base}/listings/{listingId}/prices/manual", request, cancellationToken)).IsSuccessStatusCode;
 }

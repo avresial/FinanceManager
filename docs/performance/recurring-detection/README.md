@@ -34,6 +34,23 @@ Now each name is cleaned once and each pair of different names is compared once 
 
 The remaining cost grows with the square of the number of **different names**, not of payments. A bank that writes a new reference number into every name still makes 3,900 payments take 4.5 seconds, a third of the time before.
 
+## Look-alike names — #1449
+
+Measured 2026-12-26 on the same machine, detection only, synthetic data. Baseline: `develop` at `4bb5d110f`.
+
+About 400 merchants whose names differ only in a number (`Merchant 123`, `Merchant 456`), so most count as the same merchant. Median of 3 runs, identical results.
+
+| Payments | Before | After | Memory before → after |
+|---:|---:|---:|---:|
+| 4,000 | 8.5 s | 2.9 s | 17 → 3.5 GB |
+| 8,000 | 35.8 s | 8.5 s | 68 → 12 GB |
+
+Fitting a payment into a group copied and sorted all amounts of that group. Each group now keeps its amounts sorted and needs only the median, the smallest and the largest. The analysis also stops when the request is cancelled.
+
+The rest of the time comes from `RecurringYearlyHistory`, which repeats the analysis for every merchant with a yearly-looking charge, about 400 times at 8,000 payments. It was left as it is: similarity is not transitive (A can match B and B match C while A does not match C), so analysing those merchants together can give other results, and almost none of them share the same set of payments.
+
+The harness has the same data as **Look-alike names**, compared with the code from before #1332: 300 payments 12 ms → 7.5 ms, 1,000 payments 912 ms → 168 ms.
+
 ## Repeat it
 
 From `code/FinanceManager.Benchmarks`; no database or Docker is needed:
@@ -45,6 +62,6 @@ dotnet run -c Release -- --recurring-detection --check   # identical results, ab
 
 "Before" is an unchanged copy of the four replaced files in `RecurringDetection/Baseline`. The sides alternate, and all data is generated from fixed random seeds.
 
-`--check` compares every field of every result, in order, as expenses and as income, per currency and for all currencies together. It covers 2,500 small generated histories (similar names, moved dates, price changes and returns to an old price, yearly series that need older history, three currencies, same-day payments, entries in random order), the histories of the table at 1,000 payments, an empty one and the demo data.
+`--check` compares every field of every result, in order, as expenses and as income, per currency and for all currencies together. It covers 2,500 small generated histories (similar names, moved dates, price changes and returns to an old price, yearly series that need older history, three currencies, same-day payments, entries in random order), the histories of the table at 1,000 payments (look-alike names at 300), an empty one and the demo data.
 
 The copy is only valid while the detection rules stay the same. A change to them should delete `RecurringDetection` with its command. `SimilarMerchantsTests` stays: it compares the faster name comparison with a plain distance table.

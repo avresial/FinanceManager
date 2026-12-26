@@ -1,0 +1,49 @@
+@using Microsoft.AspNetCore.Components.Web
+
+<div class="dashboard-total">
+    <dt>
+        <MudTooltip Text="@Description" ShowOnClick="true">
+            <span @ref="_label" tabindex="0" class="total-label" aria-label="@($"{Label}. {Description}")">@Label</span>
+        </MudTooltip>
+    </dt>
+    <dd>
+        @if (Value is string value)
+        {
+            <strong>@value</strong>
+        }
+        else if (LoadFailed)
+        {
+            <span role="status">Unavailable</span>
+            <MudButton Color="Color.Primary" Size="Size.Small" OnClick="RetryAsync"
+                       aria-label="@($"Try again loading {Label}")">Try again</MudButton>
+        }
+        else
+        {
+            <span role="status" aria-label="@($"Loading {Label}")">
+                <StringSpinner CharactersCount="3" />
+            </span>
+        }
+    </dd>
+    @if (ChildContent is not null)
+    {
+        <dd class="total-extra">@ChildContent</dd>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Description { get; set; } = "";
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public bool LoadFailed { get; set; }
+    [Parameter] public EventCallback OnRetry { get; set; }
+    /// <summary>A second line across the row.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private ElementReference _label;
+
+    private async Task RetryAsync()
+    {
+        await _label.FocusAsync(preventScroll: true);
+        await OnRetry.InvokeAsync();
+    }
+}

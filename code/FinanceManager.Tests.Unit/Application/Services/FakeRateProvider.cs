@@ -14,6 +14,11 @@ internal sealed class FakeRateProvider<TName> : ICurrencyExchangeRateProvider
     /// <summary>Whether the given request, counted from one, never gets an answer.</summary>
     public Func<int, bool> Hangs { get; set; } = _ => false;
 
+    public bool RequestsEachDaySeparately { get; set; }
+
+    /// <summary>How long an answer takes.</summary>
+    public TimeSpan Delay { get; set; }
+
     public Task<CurrencyExchangeRateProviderResult> GetExchangeRateAsync(Currency fromCurrency, Currency toCurrency, DateTime date) =>
         GetExchangeRateAsync(fromCurrency, toCurrency, date, CancellationToken.None);
 
@@ -29,6 +34,7 @@ internal sealed class FakeRateProvider<TName> : ICurrencyExchangeRateProvider
     {
         Requests.Add((fromCurrency.ShortName, toCurrency.ShortName, dateStart, dateEnd));
         if (Hangs(Requests.Count)) await Task.Delay(Timeout.Infinite, cancellationToken);
+        if (Delay > TimeSpan.Zero) await Task.Delay(Delay, cancellationToken);
         return [.. Enumerable.Range(0, (dateEnd - dateStart).Days + 1).Select(day => (dateStart.AddDays(day), Answer(dateStart.AddDays(day))))];
     }
 }

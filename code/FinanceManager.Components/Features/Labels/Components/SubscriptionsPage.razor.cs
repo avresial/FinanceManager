@@ -27,7 +27,7 @@ namespace FinanceManager.Components.Features.Labels.Components;
 /// the page already made, so splitting the snapshots costs no extra HTTP call. See
 /// docs/architecture/concepts/ui-snapshots.md.
 /// </remarks>
-public partial class SubscriptionsPage : ComponentBase
+public partial class SubscriptionsPage : ComponentBase, IDisposable
 {
     /// <summary>How far the calendar goes forward: far enough to reach every yearly payment once.</summary>
     private const int _monthsAhead = 12;
@@ -48,6 +48,7 @@ public partial class SubscriptionsPage : ComponentBase
     // Shared by both surfaces so one reload claims a single version for the pair; a newer reload
     // then supersedes both together rather than leaving the summary and the list from different runs.
     private readonly RefreshVersionGate _refreshGate = new();
+    private readonly CancellationTokenSource _disposed = new();
 
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
@@ -91,6 +92,7 @@ public partial class SubscriptionsPage : ComponentBase
         // Claimed here rather than inside the coordinator so the same version guards the logged-out
         // branch below and is shared by both surfaces.
         var version = _refreshGate.Claim();
+        var cancellationToken = _disposed.Token;
 
         var user = await LoginService.GetLoggedUser();
         if (!_refreshGate.IsCurrent(version)) return;
@@ -112,7 +114,7 @@ public partial class SubscriptionsPage : ComponentBase
         // One request feeds both surfaces: the first surface to reach its fetch starts it, the other
         // awaits the same task. Lazy is thread-safe by default, so neither ordering issues a second call.
         var subscriptions = new Lazy<Task<List<RecurringTransactionResult>>>(
-            async () => (await HttpClient.GetRecurringTransactions(user.UserId, currencyId))
+            async () => (await HttpClient.GetRecurringTransactions(user.UserId, currencyId, cancellationToken))
                 .Where(x => !x.IsIncome)
                 .ToList());
 
@@ -158,6 +160,14 @@ public partial class SubscriptionsPage : ComponentBase
         }
 
         StateHasChanged();
+    }
+
+    // The server stops working on a list nobody waits for.
+    public void Dispose()
+    {
+        _refreshGate.Claim();
+        _disposed.Cancel();
+        _disposed.Dispose();
     }
 
     private Task ShowSummary(SubscriptionsSummaryModel model)

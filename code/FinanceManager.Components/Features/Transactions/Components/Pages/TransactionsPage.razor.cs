@@ -585,10 +585,17 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
             var page = await TransactionLogHttpClient.GetItemsPage(userId, BuildQuery(cursor), cts.Token);
             if (_disposed || !_loadGate.IsCurrent(version)) return;
 
-            _entries = [.. _entries, .. page.Items];
+            _entries.AddRange(page.Items);
             _nextCursor = page.NextCursor;
             _missingRowCount = Math.Max(0, NextRowCount - page.Items.Count);
-            GroupEntries();
+            // The cursor is newest first. Only the final visible day can straddle the page boundary.
+            var visible = page.Items.Where(item => !Messages.IsDeleted(item.Key));
+            if (_dayGroups.Count > 0)
+            {
+                visible = _dayGroups[^1].Items.Concat(visible);
+                _dayGroups.RemoveAt(_dayGroups.Count - 1);
+            }
+            _dayGroups.AddRange(TransactionDayGroup.Build(visible, lastDayMayContinue: _nextCursor is not null));
             _ = EnrichAsync(page.Items);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)

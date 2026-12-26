@@ -1,69 +1,76 @@
-@using FinanceManager.Domain.Identity.Entities
 @implements IAsyncDisposable
 
-<MudCard Outlined Class="h-100">
-    <MudCardContent>
-        <MudPaper Class="d-flex justify-start gap-2 flex-grow-1 flex-column px-3 py-1" Elevation="0">
-            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="fm-card-info-header">
-                <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
-                    <MudIcon Icon="@Icons.Material.Filled.ReportProblem" Color="Color.Warning" />
-                    <CardInfoTooltip Text="Recent warning and error events recorded by the application."
-                                     AriaLabel="About recent warnings and errors card">
-                        <MudText>Recent warnings & errors</MudText>
-                    </CardInfoTooltip>
-                </MudStack>
-                <div class="fm-card-info-actions">
-                    <MudLink Href="Admin/Logs">View all</MudLink>
-                </div>
-            </MudStack>
+<div class="dashboard-problems fm-content-position fm-content-position--with-card"
+     data-inspecting="@(_selected is not null ? "true" : "false")" @onkeydown="HandleKey">
+    <section class="problems-list" aria-labelledby="dashboard-problems-title">
+        <header class="problems-header">
+            <h2 id="dashboard-problems-title" tabindex="-1" @ref="_listHeading">Recent problems</h2>
+            <MudLink Href="Admin/Logs" Class="all-logs">All logs</MudLink>
+        </header>
 
-            @if (_loadError is not null)
+        @if ((_inspectionRows ?? Entries) is List<AdminLogEntryView> entries)
+        {
+            @if (entries.Count == 0)
             {
-                <MudAlert Severity="Severity.Error" Dense>@_loadError</MudAlert>
-            }
-            @if (_liveUpdatesError is not null)
-            {
-                <MudAlert Severity="Severity.Warning" Dense>@_liveUpdatesError</MudAlert>
-            }
-            @if (Entries is not List<AdminLogEntryView> entries)
-            {
-                @if (_loadError is null)
-                {
-                    <StringSpinner CharactersCount="6" />
-                }
-            }
-            else if (entries.Count == 0)
-            {
-                <MudText Class="mud-text-secondary" Typo="Typo.body2">
-                    No warnings or errors recorded.
-                </MudText>
+                <p class="problems-state" role="status">No recent problems.</p>
             }
             else
             {
-                <MudList T="AdminLogEntryView" Dense DisablePadding>
+                <ul aria-label="Recent warnings, errors and critical events">
                     @foreach (var entry in entries)
                     {
-                        <MudListItem T="AdminLogEntryView">
-                            <div class="admin-log-entry d-flex gap-2 w-100">
-                                @* Fixed chip width keeps every message aligned whatever the level name's length. *@
-                                <MudChip T="string" Size="Size.Small" Color="@LevelColor(entry.Level)" Variant="Variant.Filled"
-                                         Style="min-width:76px; justify-content:center; flex-shrink:0;">
-                                    @entry.Level.ToString()
-                                </MudChip>
-                                <MudStack Spacing="0" Class="flex-grow-1" Style="min-width:0">
-                                    <MudText Typo="Typo.body2" Class="admin-log-message">
-                                        @entry.Message
-                                    </MudText>
-                                    @* Time first: long logger categories are truncated, and the time must stay visible. *@
-                                    <MudText Class="mud-text-secondary" Typo="Typo.caption" Style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                                        @DateFormatter.FormatDateTime(entry.TimestampUtc.ToLocalTime()) · @entry.Category
-                                    </MudText>
-                                </MudStack>
-                            </div>
-                        </MudListItem>
+                        <li @key="entry.Id">
+                            <button @ref="_rows[entry.Id]" type="button" class="problem-row" aria-controls="dashboard-problem-details"
+                                    aria-expanded="@(_selected?.Id == entry.Id ? "true" : "false")"
+                                    @onclick="() => Open(entry, entries)">
+                                <MudIcon Icon="@LevelIcon(entry.Level)" Color="@LevelColor(entry.Level)" Size="Size.Small"
+                                         aria-hidden="true" />
+                                <span class="problem-text">
+                                    <span class="visually-hidden">@entry.Level: </span>
+                                    <span class="problem-message">@entry.Message</span>
+                                    <span class="problem-category">@entry.Category</span>
+                                </span>
+                                <time datetime="@entry.TimestampUtc.ToString("O")" aria-label="@LocalTimestamp(entry)" title="@LocalTimestamp(entry)">
+                                    @RowTimestamp(entry.TimestampUtc.ToLocalTime(), DateTime.Today)
+                                </time>
+                            </button>
+                        </li>
                     }
-                </MudList>
+                </ul>
             }
-        </MudPaper>
-    </MudCardContent>
-</MudCard>
+        }
+        else if (_loadError is not null)
+        {
+            <p class="problems-state" role="status">@_loadError</p>
+            <MudButton Color="Color.Primary" Class="problems-retry" OnClick="RetryAsync">Try again</MudButton>
+        }
+        else
+        {
+            <div role="status">
+                <span class="visually-hidden">Loading recent problems…</span>
+                @for (var index = 0; index < _maxEntries; index++)
+                {
+                    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="32px" Class="problem-skeleton" />
+                }
+            </div>
+        }
+    </section>
+
+    <div class="problems-totals">@ChildContent</div>
+
+    <aside id="dashboard-problem-details" class="problem-inspector" aria-labelledby="dashboard-problem-title"
+           inert="@(_selected is null)" hidden="@(_selected is null)">
+        @if (_selected is AdminLogEntryView entryDetails)
+        {
+            <header class="problems-header">
+                <h2 id="dashboard-problem-title" tabindex="-1" @ref="_detailsHeading">Problem details</h2>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="Close" aria-label="Close problem details" />
+            </header>
+            <div class="problem-details-content" tabindex="0" @key="entryDetails.Id">
+                <p><strong>@entryDetails.Level</strong> · <time datetime="@entryDetails.TimestampUtc.ToString("O")">@LocalTimestamp(entryDetails)</time></p>
+                <p class="problem-category">@entryDetails.Category</p>
+                <p class="problem-full-message">@entryDetails.Message</p>
+            </div>
+        }
+    </aside>
+</div>

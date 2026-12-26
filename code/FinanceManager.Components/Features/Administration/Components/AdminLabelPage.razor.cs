@@ -215,17 +215,28 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         if (focusMoves == _focusMoves) _focusAfterRender = (result.IsSaved ? Control.Name : Control.Draft, label.Id);
     }
 
-    private async Task<LabelSaveResult> RenameAsync(LabelEntry label, string name)
+    /// <param name="expected">For an Undo: the name it replaces. Another name stored by now stays.</param>
+    private async Task<LabelSaveResult> RenameAsync(LabelEntry label, string name, string? expected = null)
     {
         var oldName = label.Name;
         EndUndo(label);
         Messages.Settle(NameKey(label));
         label.IsSavingName = true;
-        var result = await SendAsync(() => LabelClient.UpdateName(label.Id, name));
+        var result = await SendAsync(() => LabelClient.UpdateName(label.Id, name, expected));
+        var read = result.IsChangedMeanwhile && !IsLeft ? await ReadStoredAsync(label.Id) : default;
         label.IsSavingName = false;
         if (IsLeft)
         {
             if (!result.IsSaved) TellAfterLeaving($"{oldName} was not renamed. {result.Problem}");
+            return result;
+        }
+
+        if (result.IsChangedMeanwhile)
+        {
+            if (read.Stored is not null) label.Name = read.Stored.Name;
+            // An open field that was not typed in must not put the old name back.
+            if (label.Draft == oldName) EndEdit(label);
+            TellChangedMeanwhile(label, oldName, read, $"It is now {label.Name}.", NameKey(label));
             return result;
         }
 
@@ -234,8 +245,8 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         // The server would refuse to rename the only Salary label back.
         OfferUndo(label, $"{oldName} is now {name}.", IsProtected(label) ? null : async () =>
         {
-            var undone = await RenameAsync(label, oldName);
-            if (!undone.IsSaved && !IsLeft) Messages.ShowError($"{name} was not renamed back. {undone.Problem}", about: NameKey(label));
+            var undone = await RenameAsync(label, oldName, name);
+            if (!undone.IsSaved && !undone.IsChangedMeanwhile && !IsLeft) Messages.ShowError($"{name} was not renamed back. {undone.Problem}", about: NameKey(label));
         });
         return result;
     }
@@ -243,7 +254,8 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
     /// <summary>
     /// Shows the new type at once and saves it. A second change of the same label waits for the first, so the last one wins.
     /// </summary>
-    private async Task ChangeSpendingAsync(LabelEntry label, string? type)
+    /// <param name="expected">For an Undo: the type it replaces. Another type stored by now stays.</param>
+    private async Task ChangeSpendingAsync(LabelEntry label, string? type, string? expected = null)
     {
         if (string.IsNullOrEmpty(type) || label.IsRemoving) return;
         EndUndo(label);
@@ -254,14 +266,21 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         label.IsSavingSpending = true;
         var before = label.SavedSpending;
         LabelSaveResult result;
+        (bool IsRead, FinancialLabel? Stored) read;
         // One save until the last type is sent, so a sign-out between two of them is still noticed.
         _pendingSaves++;
         do
         {
             type = label.Spending;
             result = await SendAsync(() => LabelClient.AddClassification(
-                new(label.Id, FinancialLabelClassificationCatalog.SpendingNecessityKind, type)));
+                new(label.Id, FinancialLabelClassificationCatalog.SpendingNecessityKind, type, expected)));
+            // A type picked after the Undo is an ordinary change.
+            expected = null;
             if (result.IsSaved) label.SavedSpending = type;
+            read = result.IsChangedMeanwhile && !IsLeft ? await ReadStoredAsync(label.Id) : default;
+            // What is stored now is what a later failure goes back to, and what a later Undo offers.
+            if (read.Stored is not null) before = label.SavedSpending = LabelEntry.SpendingOf(read.Stored);
+            if (read is (true, null)) break;
         }
         while (label.Spending != type && !_isSignedOut);
         _pendingSaves--;
@@ -277,6 +296,14 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
                 return;
             }
 
+            if (result.IsChangedMeanwhile)
+            {
+                label.Spending = label.SavedSpending;
+                if (_labels.Contains(label))
+                    TellChangedMeanwhile(label, label.Name, read, $"Spending is now {label.Spending ?? "not set"}.", SpendingKey(label));
+                return;
+            }
+
             label.Spending = label.SavedSpending;
             // Removed meanwhile, so there is nothing left to change.
             if (_labels.Contains(label)) Messages.ShowError(problem, () => OnPageAsync(() => ChangeSpendingAsync(label, type)), SpendingKey(label));
@@ -285,7 +312,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
 
         if (IsLeft || before == type || !_labels.Contains(label)) return;
         // The server cannot go back to "Not set".
-        OfferUndo(label, $"{label.Name} is now {type}.", before is null ? null : () => ChangeSpendingAsync(label, before));
+        OfferUndo(label, $"{label.Name} is now {type}.", before is null ? null : () => ChangeSpendingAsync(label, before, type));
     }
 
     private void OpenNewLabel()
@@ -415,14 +442,55 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         Messages.Show($"{label.Name} removed.");
         if (IsLeft) return;
         var place = Shown.IndexOf(label);
-        _removedIds.Add(label.Id);
-        _labels.Remove(label);
-        _found.Remove(label);
-        StayOnAPage();
+        Drop(label);
         // The question gives the focus back to this row when it closes, which is no move of the user.
         if ((focusMoves != _focusMoves && _focused != label) || place < 0) return;
         var shown = Shown;
         _focusAfterRender = shown.Count == 0 ? _search : (Control.Remove, shown[Math.Min(place, shown.Count - 1)].Id);
+    }
+
+    private void Drop(LabelEntry label)
+    {
+        _removedIds.Add(label.Id);
+        _labels.Remove(label);
+        _found.Remove(label);
+        StayOnAPage();
+    }
+
+    /// <summary>What the server has for the label now. No label when it was removed; not read when the server does not answer.</summary>
+    private async Task<(bool IsRead, FinancialLabel? Stored)> ReadStoredAsync(int id)
+    {
+        _pendingSaves++;
+        try
+        {
+            // Everything in one request: the list has no order, so a count taken before could cut the label off.
+            return (true, (await LabelClient.Get(0, int.MaxValue)).Find(label => label.Id == id));
+        }
+        catch (Exception)
+        {
+            return default;
+        }
+        finally
+        {
+            _pendingSaves--;
+            StopListening();
+        }
+    }
+
+    // Nothing to try again: the newer change stays.
+    private void TellChangedMeanwhile(
+        LabelEntry label, string name, (bool IsRead, FinancialLabel? Stored) read, string current, object about)
+    {
+        if (read is (true, null))
+        {
+            Drop(label);
+            Messages.Settle(NameKey(label));
+            Messages.Settle(SpendingKey(label));
+            Messages.ShowError($"{name} was removed by someone else meanwhile.", about: about);
+            return;
+        }
+
+        Messages.ShowError($"{name} was changed by someone else meanwhile.{(read.IsRead ? $" {current}" : null)}", about: about);
     }
 
     private async Task<LabelSaveResult> SendAsync(Func<Task<bool>> send)
@@ -434,7 +502,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         }
         catch (InvalidOperationException ex)
         {
-            return new(false, ex.Message);
+            return new(false, ex.Message, ex is LabelChangedException);
         }
         finally
         {

@@ -132,6 +132,27 @@ Guest sessions have their own lifecycle and optional InMemory sandbox; JWT valid
 
 MCP has a separate OAuth authorization-code/refresh flow and `mcp` scope/resource policy using OpenIddict reference tokens. A SPA JWT does not itself authorize `/mcp`. [McpUserContext](../../code/FinanceManager.Api/Features/Mcp/McpUserContext.cs) resolves the authenticated subject; [tools](../../code/FinanceManager.Api/Features/Mcp/Tools/TransactionTools.cs) read owner-scoped data and do not accept another user's identity. Disabled MCP returns 404 for its endpoint/discovery surface. Configured redirect URIs and PKCE are reconciled at startup. The authorization endpoint requires an explicit decision for each request before OpenIddict issues an authorization code. The decision uses the short-lived bridge identity and is independent of the token refresh grant. Normal SPA logout and independent MCP grant revocation have distinct lifecycles; see [ADR 0004](decisions/0004-separate-mcp-authorization.md) and the [deployment runbook](operations/deployment.md).
 
+### Password storage
+
+[Password hashing](../../code/FinanceManager.Application/Identity/PasswordHash.cs) uses .NET PBKDF2-HMAC-SHA256 with
+600,000 iterations, a fresh 16-byte random salt per write and a 32-byte derived key. The stored format identifies the
+version and iteration count. New passwords use UTF-8. PostgreSQL `text` and SQL Server `nvarchar(max)` can store the
+new value without a migration. The work factor follows the [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+
+Sign-in verifies stored hashes in constant time. Missing accounts and failed legacy verification also run a full
+password derivation. Sign-in, registration and password reset share one budget per IP address, even when a token is
+sent. Password change uses the auth budget of the signed-in user. Both budgets have the `RateLimiting:Auth` limit.
+Sign-in also uses per-account lockout. Guest sandboxes have no password
+credential, and use the existing guest sign-in path.
+
+Existing SHA-256 hex hashes keep their original ASCII verification until successful sign-in. The API derives a new
+hash from the typed password and replaces the old value only if it still matches under the user-row lock. A lost
+race or a failed upgrade leaves sign-in intact. Upgrading a hash preserves refresh sessions
+and MCP grants, and leaves `PasswordChangedAt` alone because the password itself is the same.
+
+Sign-in returns an access token only after its refresh session is stored. That write checks, under the same lock, that
+the verified password is still current, so a database error during a password change fails the sign-in.
+
 ### Password reset
 
 The [password reset controller](../../code/FinanceManager.Api/Features/Identity/Controllers/PasswordResetController.cs)
@@ -157,7 +178,7 @@ another tab's refresh was saved, with the old cookie, counts as such a replay an
 
 A password change in the settings or by an administrator also expires open reset links and ends the refresh sessions and
 MCP grants of the account. The browser that changed its own password receives a new session. A change that
-overlaps a reset checks the current password again under the same lock. Signing out in another tab while the change
+overlaps a reset checks the current password against the latest hash under the same lock. Signing out in another tab while the change
 is still running does not end that new session, because the change cannot see the refresh cookie.
 
 Both a reset and a password change store their time on the user (`PasswordChangedAt`) in that same transaction. An SPA
@@ -237,7 +258,7 @@ flowchart TB
     subgraph HttpLevel["HTTP level — per HttpClient"]
         direction LR
         TT["Total timeout<br/>90 s (≤ 300)"] --> RT["Retry ×3<br/>backoff + jitter<br/>safe methods only"] --> CB["Circuit breaker"] --> AT["Attempt timeout<br/>30 s (≤ 120)"]
-        OPT["Resilience handlers removed:<br/>AlphaVantageClient · AlphaVantageFxClient · TwelveDataClient ·<br/>Alpha Vantage / Twelve Data / EODHD symbol resolvers<br/>(local quota budgets: Alpha Vantage and Twelve Data only)"]
+        OPT["Resilience handlers removed:<br/>AlphaVantageClient · AlphaVantageFxClient · TwelveDataClient ·<br/>Alpha Vantage / Twelve Data / EODHD symbol resolvers ·<br/>EurostatInflationIndexProvider (5 s, one attempt, cached)<br/>(local quota budgets: Alpha Vantage and Twelve Data only)"]
     end
     CHAIN --> TT
     AT --> NET(("Provider"))
@@ -341,6 +362,7 @@ Every result, error and delete is told in one place: the bar over the middle of 
 - **Before an action that must not see the deleted record**, such as reusing its name, await `SendDeletesAsync()`. When it returns false, stop: the delete failed and the user is already told.
 - **A button that works on the page**, such as Undo from the server or Try again, leaves together with the page. A page that was disposed while it was loading must not tell its failure any more.
 - **Ask a question only** when nothing can be taken back and much would be lost: deleting the own account, removing a user, deleting an asset with listings and saved prices, removing a label (it is taken off all users' transactions), discarding edits. Once confirmed, send it at once and tell the result with `Show` or `ShowError`; no Undo on top of a question.
+- **An Undo sent to the server must not overwrite a newer change.** For labels it names the value it expects to replace (`expectedName`, `ExpectedValue`); when that is not stored any more the answer is `412`, the page shows what is stored and offers no Try again. [LabelChangeService](../../code/FinanceManager.Application/Labels/Changes/LabelChangeService.cs) takes a lock before it reads, so label renames, removals and spending types are checked and written one at a time on PostgreSQL and SQL Server; the last Salary label therefore survives overlapping requests.
 - **Content that could not be loaded** keeps its notice where the content would be.
 - **Not moved yet:** the admin Alerts page and the sign-in pages.
 

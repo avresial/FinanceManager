@@ -65,6 +65,7 @@ public sealed class AdminDashboardSnapshotTests
         using var handler = new ChartHandler(chart.Task, metrics.Task, newVisitors: newVisitors.Task);
         await using var context = Context(snapshots, handler);
         var cut = context.Render<AdminDashboard>();
+        SelectNewUsers(cut);
         cut.WaitForAssertion(() =>
         {
             Assert.Contains("42", cut.Markup);
@@ -100,6 +101,7 @@ public sealed class AdminDashboardSnapshotTests
         using var handler = new ChartHandler(response.Task, metrics.Task);
         await using var context = Context(snapshots, handler);
         var cut = context.Render<AdminDashboard>();
+        SelectNewUsers(cut);
         cut.WaitForAssertion(() => Assert.Equal(3, Series(cut).Single().Value));
         Assert.Equal(1, handler.ChartRequests);
         var initialChart = cut.FindComponent<ApexChart<ChartEntryModel>>().Instance;
@@ -125,6 +127,7 @@ public sealed class AdminDashboardSnapshotTests
         using var handler = new ChartHandler(response.Task);
         await using var context = Context(snapshots, handler);
         var cut = context.Render<AdminDashboard>();
+        SelectNewUsers(cut);
         cut.WaitForAssertion(() => Assert.Equal(3, Series(cut).Single().Value));
         response.SetResult(mode switch
         {
@@ -144,6 +147,7 @@ public sealed class AdminDashboardSnapshotTests
         using var handler = new ChartHandler(Task.FromResult(Json(new List<ChartEntryModel>())));
         await using var context = Context(snapshots, handler);
         var cut = context.Render<AdminDashboard>();
+        SelectNewUsers(cut);
         cut.WaitForAssertion(() => Assert.Empty(Series(cut)));
         snapshots.Verify(service => service.SetAsync("new-users-chart-7",
             It.Is<NewUsersSnapshot>(snapshot => snapshot.Entries.Count == 0)), Times.Once);
@@ -158,6 +162,7 @@ public sealed class AdminDashboardSnapshotTests
         using var handler = new ChartHandler(Task.FromResult(Json(Entries(9))));
         await using var context = Context(snapshots, handler, userId);
         var cut = context.Render<AdminDashboard>();
+        SelectNewUsers(cut);
         cut.WaitForAssertion(() => Assert.Equal(9, Series(cut).Single().Value));
         snapshots.Verify(service => service.GetAsync<NewUsersSnapshot>($"new-users-chart-{userId}"), Times.Once);
         snapshots.Verify(service => service.SetAsync($"new-users-chart-{userId}", It.IsAny<NewUsersSnapshot>()), Times.Once);
@@ -172,19 +177,58 @@ public sealed class AdminDashboardSnapshotTests
         using var handler = new ChartHandler(Task.FromResult(Json(Entries(9))));
         await using var context = Context(snapshots, handler);
         var cut = context.Render<AdminDashboard>();
+        SelectNewUsers(cut);
         cut.WaitForAssertion(() => Assert.Equal(9, Series(cut).Single().Value));
     }
 
     [Fact]
-    public async Task ChartsOwnSeparateOptionsAndIdentifiers()
+    public async Task ChartSwitch_DisplaysOneSeriesAndRetainsBothLoadedResults()
     {
-        using var handler = new ChartHandler(Task.FromResult(Json(Entries(9))));
+        using var handler = new ChartHandler(Task.FromResult(Json(Entries(9))), dailyActive: Task.FromResult(Json(Entries(4))));
         await using var context = Context(new Mock<ISnapshotService>(), handler);
         var cut = context.Render<AdminDashboard>();
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindComponents<ApexChart<ChartEntryModel>>().Count));
-        var charts = cut.FindComponents<ApexChart<ChartEntryModel>>();
-        Assert.NotSame(charts[0].Instance.Options, charts[1].Instance.Options);
-        Assert.NotEqual(charts[0].Instance.Options.Chart.Id, charts[1].Instance.Options.Chart.Id);
+        cut.WaitForAssertion(() => Assert.Equal(4, DailyActiveSeries(cut).Single().Value));
+        var active = DailyActiveChart(cut);
+
+        SelectNewUsers(cut);
+
+        Assert.Equal(9, cut.FindComponent<ApexPointSeries<ChartEntryModel>>().Instance.Items.Single().Value);
+        var signups = cut.FindComponent<ApexChart<ChartEntryModel>>().Instance;
+        Assert.NotSame(active.Options, signups.Options);
+        Assert.NotEqual(active.Options.Chart.Id, signups.Options.Chart.Id);
+
+        cut.Find(".chart-switch button:first-child").Click();
+        Assert.Equal(4, DailyActiveSeries(cut).Single().Value);
+        Assert.Equal(1, handler.ChartRequests);
+        Assert.Equal(1, handler.DailyActiveRequests);
+    }
+
+    [Fact]
+    public async Task Chart_HighlightsOnlyTheNewestDay()
+    {
+        List<ChartEntryModel> entries = [new(new DateTime(2026, 10, 1), 4), new(new DateTime(2026, 10, 2), 4), new(new DateTime(2026, 10, 3), 4)];
+        using var handler = new ChartHandler(Task.FromResult(Json(Entries(9))), dailyActive: Task.FromResult(Json(entries)));
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+        var cut = context.Render<AdminDashboard>();
+        cut.WaitForAssertion(() => Assert.Equal(3, DailyActiveSeries(cut).Count()), _dailyActiveTimeout);
+
+        var series = cut.FindComponent<ApexPointSeries<ChartEntryModel>>().Instance;
+        var colors = series.Items.Select(series.PointColor).ToList();
+
+        Assert.Equal(colors[0], colors[1]);
+        Assert.NotEqual(colors[1], colors[2]);
+    }
+
+    [Fact]
+    public async Task FailedTotalsWithoutSnapshots_OfferTryAgain()
+    {
+        var failure = Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        using var handler = new ChartHandler(Task.FromResult(Json(Entries(9))), metrics: failure, newVisitors: failure, totalMoney: failure);
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+
+        var cut = context.Render<AdminDashboard>();
+
+        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("button[aria-label^='Try again loading']").Count));
     }
 
     [Fact]
@@ -193,6 +237,7 @@ public sealed class AdminDashboardSnapshotTests
         using var handler = new ChartHandler(Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
         await using var context = Context(new Mock<ISnapshotService>(), handler);
         var cut = context.Render<AdminDashboard>();
+        SelectNewUsers(cut);
 
         // A failed chart load is shown in its card instead of crashing the dashboard.
         cut.WaitForAssertion(() => Assert.Contains("Unable to load new users.", cut.Markup));
@@ -222,6 +267,7 @@ public sealed class AdminDashboardSnapshotTests
         using var handler = new ChartHandler(response.Task);
         await using var context = Context(snapshots, handler);
         var cut = context.Render<AdminDashboard>();
+        SelectNewUsers(cut);
         cut.WaitForAssertion(() => Assert.Equal(3, Series(cut).Single().Value));
         var coordinator = context.Services.GetRequiredService<TrackingCoordinator>();
         Assert.NotNull(coordinator.Gate);
@@ -314,6 +360,7 @@ public sealed class AdminDashboardSnapshotTests
             dailyActive: Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
         await using var context = Context(snapshots, handler);
         var cut = context.Render<AdminDashboard>();
+        SelectNewUsers(cut);
         cut.WaitForAssertion(() => Assert.Equal(9, Series(cut).Single().Value), _dailyActiveTimeout);
         snapshots.Verify(service => service.SetAsync(It.IsAny<string>(), It.IsAny<DailyActiveUsersSnapshot>()), Times.Never);
     }
@@ -353,8 +400,11 @@ public sealed class AdminDashboardSnapshotTests
 
     private static List<ChartEntryModel> Entries(int value) => [new(new DateTime(2026, 10, 1), value)];
     private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+    private static void SelectNewUsers(IRenderedComponent<AdminDashboard> cut) =>
+        cut.Find(".chart-switch button:last-child").Click();
+
     private static IEnumerable<ChartEntryModel> Series(IRenderedComponent<AdminDashboard> cut) =>
-        cut.FindComponents<ApexPointSeries<ChartEntryModel>>().Last().Instance.Items;
+        cut.FindComponent<ApexPointSeries<ChartEntryModel>>().Instance.Items;
 
     private static IEnumerable<ChartEntryModel> DailyActiveSeries(IRenderedComponent<AdminDashboard> cut) =>
         cut.FindComponents<ApexPointSeries<ChartEntryModel>>().First().Instance.Items;
@@ -385,7 +435,7 @@ public sealed class AdminDashboardSnapshotTests
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
         context.ComponentFactories.AddStub<LabelSetterProgressCard>();
-        context.ComponentFactories.AddStub<AdminLogsCard>();
+        context.ComponentFactories.AddStub<AdminLogsCard>(parameters => parameters.Get(x => x.ChildContent) ?? (_ => { }));
         var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         context.Services.AddSingleton(new AdministrationUsersHttpClient(http));
         context.Services.AddSingleton(new NewVisitorsHttpClient(http, NullLogger<NewVisitorsHttpClient>.Instance));
