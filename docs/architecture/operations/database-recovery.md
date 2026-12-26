@@ -177,6 +177,19 @@ Important:
 3. Query `__EFMigrationsHistory` again after startup to confirm the bad migration remains absent, then verify login, dashboard load, and core transaction flows.
 4. Review application logs for migration or startup failures before restoring traffic.
 
+### Password hash compatibility
+
+After deploying #1462, a build that only understands legacy SHA-256 rejects credentials created, changed, reset
+or upgraded by a build that writes the newer format. This also applies while both versions serve traffic during a
+rolling deployment. Use an application build that reads both formats to roll back other changes while keeping the
+current database.
+
+Avoid returning to a legacy-only build on the current database. Every successful sign-in on the newer build, including
+one made to check access, upgrades that account and locks it out of the older build. No supported step turns a new hash
+back into a legacy one. Accounts with an email address can use a password reset on the older build. Seeded accounts such
+as `admin@localhost` and `testuser` cannot, and their seeders skip accounts that already exist. If a legacy-only build is
+unavoidable, restore a backup taken before #1462 was deployed, and accept the loss of later data.
+
 ## 6. Restore From Backup
 
 Stop/drain application writers and prevent automatic restarts before restoring. Select an application artifact compatible with the backup schema and data; after restoration, start that artifact and verify migration history before restoring traffic. Starting an artifact containing later migrations can change the restored schema immediately.

@@ -46,7 +46,7 @@ public class PasswordResetService(
         if (string.IsNullOrWhiteSpace(rawToken) || !NewPasswordRule.IsMet(newPassword))
             return Task.FromResult(false);
 
-        return tokenRepository.TryReset(Hash(rawToken), PasswordEncryptionProvider.EncryptPassword(newPassword),
+        return tokenRepository.TryReset(Hash(rawToken), PasswordHash.Create(newPassword),
             dateTimeProvider.UtcNow, cancellationToken);
     }
 

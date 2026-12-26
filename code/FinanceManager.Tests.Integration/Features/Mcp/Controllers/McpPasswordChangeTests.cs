@@ -90,7 +90,7 @@ public sealed class McpPasswordChangeTests : IDisposable
             var passwords = scope.ServiceProvider.GetRequiredService<IPasswordResetTokenRepository>();
             var link = new PasswordResetToken { UserId = _userId, TokenHash = "invented-hash", CreatedAt = now, ExpiresAt = now.AddMinutes(30) };
             Assert.True(await passwords.TryIssue(link, now.AddHours(-1), 3, Ct));
-            Assert.True(await passwords.TryReset("invented-hash", PasswordEncryptionProvider.EncryptPassword(_newPassword), now, Ct));
+            Assert.True(await passwords.TryReset("invented-hash", PasswordHash.Create(_newPassword), now, Ct));
         }
 
         await AssertCannotConnect(otherDevice, idleDevice, otherToken, openConsent);
@@ -175,7 +175,7 @@ public sealed class McpPasswordChangeTests : IDisposable
         {
             Id = _userId,
             Login = _login,
-            Password = PasswordEncryptionProvider.EncryptPassword(_oldPassword),
+            Password = PasswordHash.Create(_oldPassword),
             UserRole = role,
             CreationDate = DateTime.UtcNow
         });

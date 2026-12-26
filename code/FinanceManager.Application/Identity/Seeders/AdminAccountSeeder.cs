@@ -27,7 +27,7 @@ public class AdminAccountSeeder(IUserRepository userRepository, IConfiguration c
             return;
         }
 
-        var encryptedPassword = PasswordEncryptionProvider.EncryptPassword(password);
-        await userRepository.AddUser(_defaultAdminUserName, encryptedPassword, PricingLevel.Free, UserRole.Admin);
+        var passwordHash = PasswordHash.Create(password);
+        await userRepository.AddUser(_defaultAdminUserName, passwordHash, PricingLevel.Free, UserRole.Admin);
     }
 }

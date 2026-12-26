@@ -84,10 +84,15 @@ public class PasswordResetServiceTests
         const string token = "invented-token";
         var password = new string('p', length);
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
-        var encryptedPassword = PasswordEncryptionProvider.EncryptPassword(password);
-        _tokens.Setup(x => x.TryReset(digest, encryptedPassword, _now, ct)).ReturnsAsync(true);
+        _tokens.Setup(x => x.TryReset(digest, It.IsAny<string>(), _now, ct))
+            .Callback<string, string, DateTime, CancellationToken>((_, hash, _, _) =>
+            {
+                Assert.True(PasswordHash.Verify(password, hash, out var needsUpgrade));
+                Assert.False(needsUpgrade);
+            })
+            .ReturnsAsync(true);
 
         Assert.Equal(allowed, await CreateService().ResetPassword(token, password, ct));
-        _tokens.Verify(x => x.TryReset(digest, encryptedPassword, _now, ct), allowed ? Times.Once() : Times.Never());
+        _tokens.Verify(x => x.TryReset(digest, It.IsAny<string>(), _now, ct), allowed ? Times.Once() : Times.Never());
     }
 }

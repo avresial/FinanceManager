@@ -5,7 +5,8 @@ namespace FinanceManager.Domain.Identity.Repositories;
 public interface IUserRepository
 {
     Task<int> GetUsersCount();
-    Task<User?> GetUser(string login, string password);
+    Task<(User User, string PasswordHash)?> GetCredentials(string login, CancellationToken cancellationToken);
+    Task<bool> TryUpgradePasswordHash(int userId, string expectedHash, string upgradedHash, CancellationToken cancellationToken);
     Task<User?> GetUser(string login);
     Task<User?> GetUser(int id);
     IAsyncEnumerable<User> GetUsers(DateTime startDate, DateTime endDate);

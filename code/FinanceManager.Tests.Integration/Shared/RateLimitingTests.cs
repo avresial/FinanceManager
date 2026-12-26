@@ -1,7 +1,9 @@
 using FinanceManager.Application.Shared.Options;
+using FinanceManager.Domain.Identity.Entities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using System.Net;
+using System.Net.Http.Headers;
 using Xunit;
 
 namespace FinanceManager.Tests.Integration.Shared;
@@ -57,6 +59,47 @@ public class RateLimitingTests(OptionsProvider optionsProvider) : ControllerTest
             var response = await Client.GetAsync("api/Auth/csrf-token", TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         }
+    }
+
+    [Theory]
+    [InlineData("POST", "api/User/Add", HttpStatusCode.BadRequest)]
+    [InlineData("PUT", "api/User/UpdatePassword", HttpStatusCode.Unauthorized)]
+    public async Task PasswordWritingEndpoint_ConsumesTheAuthBudget(string method, string path, HttpStatusCode ordinaryStatus)
+    {
+        using var app = new FinanceManagerApiTestApp(ConfigureServices);
+        for (var attempt = 0; attempt <= _authPermitLimit; attempt++)
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), path)
+            {
+                Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json")
+            };
+            using var response = await app.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+            if (attempt < _authPermitLimit)
+                Assert.Equal(ordinaryStatus, response.StatusCode);
+            else
+                Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task SignUp_SharesOneBudgetPerAddress_WhateverTokenIsSent()
+    {
+        using var app = new FinanceManagerApiTestApp(ConfigureServices);
+        for (var attempt = 0; attempt <= _authPermitLimit; attempt++)
+        {
+            var token = Authorize($"guest-{attempt}", 9000 + attempt, UserRole.User);
+            Assert.NotNull(token);
+            app.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+            using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+            using var response = await app.Client.PostAsync("api/User/Add", content, TestContext.Current.CancellationToken);
+
+            Assert.Equal(attempt < _authPermitLimit ? HttpStatusCode.BadRequest : HttpStatusCode.TooManyRequests, response.StatusCode);
+        }
+
+        // Refresh has its own budget, so password traffic from the same address cannot end other sessions.
+        using var refresh = await app.Client.PostAsync("api/Auth/refresh", content: null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, refresh.StatusCode);
     }
 
     [Fact]

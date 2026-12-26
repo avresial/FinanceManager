@@ -18,7 +18,7 @@ namespace FinanceManager.Api.Features.Identity.Controllers;
 [Route("api/[controller]")]
 [ApiController]
 [Tags("Authentication")]
-[EnableRateLimiting(RateLimitingServiceCollectionExtension.AuthPolicy)]
+[EnableRateLimiting(RateLimitingServiceCollectionExtension.AnonymousPasswordPolicy)]
 public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepository userRepository, IActiveUsersRepository activeUsersRepository,
     IGuestLoginService guestLoginService,
     IInsightsGenerationChannel insightsGenerationChannel,
@@ -52,18 +52,39 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
         }
 
         var issuedAt = DateTime.UtcNow;
-        var encryptedPassword = PasswordEncryptionProvider.EncryptPassword(requestModel.Password);
-        var user = await userRepository.GetUser(userName, encryptedPassword);
-
-        if (user is null)
+        var credentials = await userRepository.GetCredentials(userName, cancellationToken);
+        if (!PasswordHash.Verify(requestModel.Password, credentials?.PasswordHash, out var needsUpgrade) ||
+            credentials is not { } verified)
         {
             await accountLockoutService.RegisterFailedAttempt(userName, cancellationToken);
             return Forbid();
         }
 
+        var user = verified.User;
         await accountLockoutService.Reset(userName, cancellationToken);
 
+        // Storing the session also confirms, under the user-row lock, that the password is still the one checked above.
+        // Without that no token may leave here, so an error in this step fails the sign-in. It runs before the
+        // best-effort steps below, whose failed writes could otherwise block it.
+        // Guests are excluded: their sandboxes are throwaway and stay on a single short-lived token.
+        var refreshToken = await refreshTokenService.IssueForPassword(user.UserId, verified.PasswordHash, cancellationToken);
+        if (refreshToken is null)
+        {
+            // A concurrent sign-in may have upgraded the hash after we verified it, or the password was replaced.
+            var latest = await userRepository.GetCredentials(userName, cancellationToken);
+            if (latest is not { } current || current.User.UserId != user.UserId ||
+                current.PasswordHash == verified.PasswordHash ||
+                !PasswordHash.Verify(requestModel.Password, current.PasswordHash))
+                return Forbid();
+
+            refreshToken = await refreshTokenService.IssueForPassword(user.UserId, current.PasswordHash, cancellationToken);
+            if (refreshToken is null) return Forbid();
+            needsUpgrade = false;
+        }
+
         var token = jwtTokenGenerator.GenerateToken(userName, user.UserId, user.UserRole, issuedAt: issuedAt);
+        RefreshTokenCookie.Append(Response, Request.IsHttps, refreshOptions.Value.CookieName, refreshToken,
+            DateTimeOffset.UtcNow.AddDays(refreshOptions.Value.SlidingValidityDays));
 
         try
         {
@@ -91,22 +112,17 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
             logger.LogError(ex, "Error occurred while queueing user {UserId} for insights generation", token.UserId);
         }
 
-        // Persist the session beyond the short-lived access token by issuing a rotating refresh token. Guests are
-        // deliberately excluded below — their sandboxes are throwaway and stay on a single short-lived token.
-        try
+        if (needsUpgrade)
         {
-            var refreshToken = await refreshTokenService.IssueForPassword(user.UserId, encryptedPassword, cancellationToken);
-            if (refreshToken is null) return Forbid();
-            RefreshTokenCookie.Append(Response, Request.IsHttps, refreshOptions.Value.CookieName, refreshToken,
-                DateTimeOffset.UtcNow.AddDays(refreshOptions.Value.SlidingValidityDays));
-        }
-        catch (OperationCanceledException ex)
-        {
-            logger.LogDebug(ex, "Refresh-token issuance cancelled for user {UserId}.", user.UserId);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Error occurred while issuing a refresh token for user {UserId}", user.UserId);
+            try
+            {
+                await userRepository.TryUpgradePasswordHash(user.UserId, verified.PasswordHash,
+                    PasswordHash.Create(requestModel.Password), cancellationToken);
+            }
+            catch (Exception)
+            {
+                logger.LogWarning("Could not upgrade the password hash for user {UserId}.", user.UserId);
+            }
         }
 
         return Ok(token);

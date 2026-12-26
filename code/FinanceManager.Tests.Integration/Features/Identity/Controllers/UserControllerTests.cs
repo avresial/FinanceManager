@@ -55,7 +55,7 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
         {
             Id = _testUserId,
             Login = _testUserName,
-            Password = PasswordEncryptionProvider.EncryptPassword(_testUserPassword), // original password before update
+            Password = PasswordHash.Create(_testUserPassword), // original password before update
             PricingLevel = PricingLevel.Basic,
             UserRole = UserRole.User,
             CreationDate = DateTime.UtcNow
@@ -201,7 +201,7 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
         // arrange
         await SeedUser();
         Authorize(_testUserName, _testUserId, UserRole.User);
-        UpdatePassword cmd = new(_testUserId, "new-long-password", _testUserPassword);
+        UpdatePassword cmd = new(_testUserId, "nowe-żółte-hasło", _testUserPassword);
         Assert.NotNull(_testDatabase);
         var originalPassword = (await _testDatabase!.Context.Users.FirstAsync(u => u.Id == _testUserId, TestContext.Current.CancellationToken)).Password;
 
@@ -213,8 +213,8 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
 
         // verify password changed in persistence layer
         var updatedPassword = (await _testDatabase.Context.Users.FirstAsync(u => u.Id == _testUserId, TestContext.Current.CancellationToken)).Password;
-        Assert.NotEqual(originalPassword, updatedPassword);
-        Assert.False(string.IsNullOrWhiteSpace(updatedPassword));
+        Assert.True(originalPassword != updatedPassword);
+        Assert.True(PasswordHash.Verify(cmd.Password, updatedPassword));
     }
 
     [Theory]

@@ -28,7 +28,7 @@ public class PasswordResetController(
     public ActionResult<bool> Availability() => IsAvailable();
 
     [HttpPost("forgot-password")]
-    [EnableRateLimiting(RateLimitingServiceCollectionExtension.AuthPolicy)]
+    [EnableRateLimiting(RateLimitingServiceCollectionExtension.AnonymousPasswordPolicy)]
     public IActionResult ForgotPassword(ForgotPasswordRequest request)
     {
         if (!IsAvailable()) return StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -38,7 +38,7 @@ public class PasswordResetController(
     }
 
     [HttpPost("reset-password")]
-    [EnableRateLimiting(RateLimitingServiceCollectionExtension.AuthPolicy)]
+    [EnableRateLimiting(RateLimitingServiceCollectionExtension.AnonymousPasswordPolicy)]
     public async Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken cancellationToken)
     {
         if (!IsAvailable()) return StatusCode(StatusCodes.Status503ServiceUnavailable);
