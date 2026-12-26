@@ -34,8 +34,7 @@ public interface IInvestmentPriceProvider
 
     /// <summary>
     /// <see cref="GetPricePerUnitAsync"/> for many listings and days, reading the stored quotes in one query. It never
-    /// fetches from a provider and leaves out every request it cannot price in the target currency from stored data, or
-    /// whose day has prices from several sources;
+    /// fetches from a provider and leaves out every request it cannot price in the target currency from stored data;
     /// ask <see cref="GetPricePerUnitAsync"/> for those. Keys are the requested listing and calendar day.
     /// </summary>
     Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> GetStoredPricesPerUnitAsync(

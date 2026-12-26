@@ -247,6 +247,35 @@ public sealed class LabelSetterProgressCardTests
     }
 
     [Fact]
+    public async Task AsLine_ShowsTheRunningJob_ThenThatItIsOver()
+    {
+        using var handler = new StubHandler(Task.FromResult(Json(Progress(processed: 3, queued: 2))));
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+        var cut = context.Render<LabelSetterProgressCard>(parameters => parameters.Add(card => card.AsLine, true));
+
+        cut.WaitForAssertion(() => Assert.Contains("3 of 10, 2 waiting", cut.Markup), _timeout);
+        Assert.Contains("AI is labelling for user 7", cut.Markup);
+        Assert.Equal(("3", "10"), (cut.Find("progress").GetAttribute("value"), cut.Find("progress").GetAttribute("max")));
+        cut.WaitForAssertion(() => Assert.Contains("Not live", cut.Markup), _timeout);
+
+        await cut.InvokeAsync(() => cut.Instance.ApplyLiveProgressAsync(new(null, 0)));
+
+        Assert.Contains("AI labelling is not running", cut.Markup);
+        Assert.Empty(cut.FindAll("progress"));
+        Assert.DoesNotContain("Not live", cut.Markup);
+    }
+
+    [Fact]
+    public async Task AsLine_SaysWhenTheProgressCannotBeLoaded()
+    {
+        using var handler = new StubHandler(Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)));
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+        var cut = context.Render<LabelSetterProgressCard>(parameters => parameters.Add(card => card.AsLine, true));
+
+        cut.WaitForAssertion(() => Assert.Contains("Couldn’t load the AI progress", cut.Markup), _timeout);
+    }
+
+    [Fact]
     public async Task LiveEvent_ClearsLiveUpdatesWarning()
     {
         var snapshots = SnapshotsWith(7, Progress(processed: 3));

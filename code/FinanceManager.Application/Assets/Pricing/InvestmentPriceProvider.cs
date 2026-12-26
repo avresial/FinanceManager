@@ -69,6 +69,7 @@ public class InvestmentPriceProvider(
         if (quote is null)
         {
             await quoteIngestion.FetchAndStoreAsync(listing, priceDate.AddDays(-FetchLookbackDays), priceDate, ct);
+            cacheKey = CacheKey(assetListingId, targetCurrency, asOf);
             quote = await priceQuoteRepository.GetLatestOnOrBefore(assetListingId, DayEnd(priceDate), cancellationToken: ct);
         }
 
@@ -108,12 +109,7 @@ public class InvestmentPriceProvider(
         Dictionary<string, Currency> currencies = new(StringComparer.OrdinalIgnoreCase);
         foreach (var (listingId, asOf, priceDate, cacheKey) in pending)
         {
-            var best = quotes[listingId].SkipWhile(quote => quote.PriceTime > DayEnd(priceDate)).Take(2).ToList();
-            // Two sources tie for the day: only the single-price query says which one counts, so leave it to that.
-            if (best is [var first, var second] && first.PriceTime == second.PriceTime && first.IsManual() == second.IsManual())
-                continue;
-
-            var quote = best.FirstOrDefault();
+            var quote = quotes[listingId].FirstOrDefault(quote => quote.PriceTime <= DayEnd(priceDate));
             // Nothing in the loaded range means the latest quote is older than it, the same one for every such day.
             if (quote is null && !olderQuotes.TryGetValue(listingId, out quote))
                 olderQuotes[listingId] = quote = await priceQuoteRepository.GetLatestOnOrBefore(listingId, start.AddTicks(-1), cancellationToken: ct);

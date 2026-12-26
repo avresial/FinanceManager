@@ -1062,11 +1062,12 @@ public class InvestmentModelRepositoryTests
         var quoteRepo = new PriceQuoteRepository(ctx);
         var day = new DateTimeOffset(2026, 1, 9, 0, 0, 0, TimeSpan.Zero);
 
-        // Two days for listing 1; a manual and a market price on one day for listing 2.
+        // Two market providers on one day for listing 1; a manual and a market price on one day for listing 2.
         foreach (var (listingId, provider, time, price) in new[]
         {
             (1L, MarketDataProvider.AlphaVantage, day.AddDays(-1), 1m),
-            (1L, MarketDataProvider.Stooq, day, 3m),
+            (1L, MarketDataProvider.AlphaVantage, day, 3m),
+            (1L, MarketDataProvider.Stooq, day, 2m),
             (2L, MarketDataProvider.Manual, day, 4m),
             (2L, MarketDataProvider.Stooq, day, 5m),
             (3L, MarketDataProvider.Stooq, day, 6m),
