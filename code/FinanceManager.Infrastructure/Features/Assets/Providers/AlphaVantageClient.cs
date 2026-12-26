@@ -149,7 +149,7 @@ internal sealed class AlphaVantageClient(
 
             if (prices.Count == 0)
                 logger.LogWarning("Stock API returned {Count} daily prices for {Ticker}, but none between {Start} and {End}.",
-                    answer.Series.Count, ticker, start.Date, end.Date);
+                    answer.Series.Count, Sanitize(ticker), start.Date, end.Date);
 
             return StockPriceSeries.Ok(prices);
         }
@@ -165,7 +165,7 @@ internal sealed class AlphaVantageClient(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Stock API daily series failed for ticker {Ticker}", ticker);
+            logger.LogError(ex, "Stock API daily series failed for ticker {Ticker}", Sanitize(ticker));
             return StockPriceSeries.Failed;
         }
     }
@@ -175,8 +175,8 @@ internal sealed class AlphaVantageClient(
     {
         // The text about a used-up limit repeats the key.
         var reason = (answer?.Information ?? answer?.Note ?? answer?.ErrorMessage ?? "empty response")
-            .Replace(apiKey, "***", StringComparison.OrdinalIgnoreCase).Replace('\r', ' ').Replace('\n', ' ');
-        logger.LogWarning("Stock API returned no daily prices for {Ticker} ({Reason}).", ticker, reason);
+            .Replace(apiKey, "***", StringComparison.OrdinalIgnoreCase);
+        logger.LogWarning("Stock API returned no daily prices for {Ticker} ({Reason}).", Sanitize(ticker), Sanitize(reason));
 
         if (Mentions("1 request per second")) return StockPriceSeries.RateLimited(TimeSpan.FromSeconds(2), keepPace: true);
         if (Mentions("rate limit") || Mentions("per day") || Mentions("per minute")) return StockPriceSeries.RateLimited(null);
@@ -185,6 +185,9 @@ internal sealed class AlphaVantageClient(
 
         bool Mentions(string text) => reason.Contains(text, StringComparison.OrdinalIgnoreCase);
     }
+
+    // Strip CR/LF so a stored symbol or an answer cannot forge log entries (log injection).
+    private static string Sanitize(string value) => value.Replace("\r", string.Empty).Replace("\n", string.Empty);
 
     private static string BuildUrl(string query, string baseUrl)
     {
