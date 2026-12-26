@@ -221,6 +221,11 @@ public sealed class PasswordResetLifecycleTests
         public Task<bool> TryIssue(PasswordResetToken token, DateTime windowStart, int accountLimit, CancellationToken cancellationToken) =>
             inner.TryIssue(token, windowStart, accountLimit, cancellationToken);
 
+        public Task Discard(string tokenHash, CancellationToken cancellationToken) => inner.Discard(tokenHash, cancellationToken);
+
+        public Task<bool> TryChangePassword(int userId, string? currentPassword, string newPassword, CancellationToken cancellationToken) =>
+            inner.TryChangePassword(userId, currentPassword, newPassword, cancellationToken);
+
         public Task<bool> WasResetSince(int userId, DateTime since, CancellationToken cancellationToken) =>
             inner.WasResetSince(userId, since, cancellationToken);
     }

@@ -38,6 +38,9 @@ public class PasswordResetService(
         return issued ? rawToken : null;
     }
 
+    public Task DiscardReset(string rawToken, CancellationToken cancellationToken = default) =>
+        tokenRepository.Discard(Hash(rawToken), cancellationToken);
+
     public Task<bool> ResetPassword(string rawToken, string newPassword, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(rawToken) || !NewPasswordRule.IsMet(newPassword))

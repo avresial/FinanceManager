@@ -22,7 +22,17 @@ public sealed class PasswordResetEmailWorker(
     });
     private readonly Dictionary<string, Queue<DateTime>> _attempts = new(StringComparer.Ordinal);
 
-    public void Enqueue(string address) => _requests.Writer.TryWrite(address);
+    // Set while requests are being dropped, so a flood leaves one warning instead of one per request.
+    private int _isDropping;
+
+    /// <summary>Never waits or reports back: the caller answers the same whether or not the request was taken.</summary>
+    public void Enqueue(string address)
+    {
+        if (_requests.Writer.TryWrite(address))
+            Interlocked.Exchange(ref _isDropping, 0);
+        else if (Interlocked.Exchange(ref _isDropping, 1) == 0)
+            logger.LogWarning("The password reset queue is full; new requests are dropped until it has room.");
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -44,16 +54,26 @@ public sealed class PasswordResetEmailWorker(
                 var baseUri = new Uri(settings.PublicBaseUrl!.TrimEnd('/') + "/");
                 var link = new Uri(baseUri, $"reset-password#token={token}");
                 var sender = scope.ServiceProvider.GetRequiredService<IPasswordResetEmailSender>();
-                await sender.Send(login, link, settings.TokenValidityMinutes, stoppingToken);
+                try
+                {
+                    await sender.Send(login, link, settings.TokenValidityMinutes, stoppingToken);
+                }
+                catch (Exception) when (!stoppingToken.IsCancellationRequested)
+                {
+                    // A mail that never left must not use up the limits of the person asking for it.
+                    ReturnAttempt(login);
+                    await reset.DiscardReset(token, stoppingToken);
+                    throw;
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 return;
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // Transport errors can echo the SMTP envelope and message contents.
-                logger.LogWarning("A password reset email could not be processed.");
+                // Transport errors can echo the SMTP envelope and message contents, so only their type is logged.
+                logger.LogWarning("A password reset email could not be processed ({ErrorType}).", exception.GetType().Name);
             }
         }
     }
@@ -61,17 +81,13 @@ public sealed class PasswordResetEmailWorker(
     private bool AllowAddress(string login, DateTime now, PasswordResetOptions settings)
     {
         var cutoff = now.AddMinutes(-settings.RequestWindowMinutes);
-        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(login)));
+        var key = KeyOf(login);
         if (!_attempts.TryGetValue(key, out var attempts))
         {
+            // Forget the address that has been quiet the longest instead of refusing new ones, so asking for many
+            // addresses cannot lock everybody else out. The account limit in the database still holds.
             if (_attempts.Count == _addressCapacity)
-            {
-                foreach (var expired in _attempts.Where(x => x.Value.Last() <= cutoff).Select(x => x.Key).ToArray())
-                    _attempts.Remove(expired);
-
-                if (_attempts.Count == _addressCapacity)
-                    return false;
-            }
+                _attempts.Remove(_attempts.MinBy(x => x.Value.LastOrDefault()).Key);
 
             attempts = new Queue<DateTime>();
             _attempts.Add(key, attempts);
@@ -86,4 +102,12 @@ public sealed class PasswordResetEmailWorker(
         attempts.Enqueue(now);
         return true;
     }
+
+    private void ReturnAttempt(string login)
+    {
+        if (_attempts.TryGetValue(KeyOf(login), out var attempts))
+            attempts.TryDequeue(out _);
+    }
+
+    private static string KeyOf(string login) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(login)));
 }

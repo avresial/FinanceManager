@@ -38,16 +38,24 @@ public class RefreshTokenRepository(AppDbContext context) : IRefreshTokenReposit
     public Task<bool> Rotate(RefreshToken revoked, RefreshToken replacement) =>
         UserWriteLock.Execute(context, revoked.UserId, async () =>
         {
-            var stillActive = await context.RefreshTokens.AsNoTracking()
-                .AnyAsync(x => x.Id == revoked.Id && x.RevokedAt == null);
-            if (!stillActive)
+            var stored = await context.RefreshTokens.AsNoTracking().SingleOrDefaultAsync(x => x.Id == revoked.Id);
+            if (stored is { RevokedAt: null })
             {
-                // A failed rotation must not leave the attempted replacement on the tracked token.
+                context.RefreshTokens.Update(revoked);
+            }
+            else
+            {
+                // The winner's link to its replacement must stay as stored.
                 context.Entry(revoked).State = EntityState.Detached;
-                return false;
+
+                // The caller read this token as active, so another request rotated it in the meantime: two tabs
+                // refreshing at once. Both keep a session, but only while the winner's replacement is still active.
+                // A password reset, a password change or a sign-out has revoked that one too.
+                if (stored?.ReplacedByTokenHash is not string winner ||
+                    !await context.RefreshTokens.AnyAsync(x => x.TokenHash == winner && x.RevokedAt == null))
+                    return false;
             }
 
-            context.RefreshTokens.Update(revoked);
             context.RefreshTokens.Add(replacement);
             await context.SaveChangesAsync();
             return true;

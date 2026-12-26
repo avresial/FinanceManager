@@ -39,6 +39,14 @@ internal sealed class SmtpPasswordResetEmailSender(IOptions<PasswordResetOptions
         if (!string.IsNullOrWhiteSpace(settings.SmtpUsername))
             await smtp.AuthenticateAsync(settings.SmtpUsername, settings.SmtpPassword!, timeout.Token);
         await smtp.SendAsync(message, timeout.Token);
-        await smtp.DisconnectAsync(true, timeout.Token);
+
+        try
+        {
+            await smtp.DisconnectAsync(true, timeout.Token);
+        }
+        catch (Exception)
+        {
+            // The server has accepted the mail, so a failed goodbye must not count as a failed delivery.
+        }
     }
 }

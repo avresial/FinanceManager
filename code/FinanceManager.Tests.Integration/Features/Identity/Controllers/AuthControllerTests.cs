@@ -92,6 +92,25 @@ public class AuthControllerTests(OptionsProvider optionsProvider) : ControllerTe
         Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RefreshAndLogout_WorkWhetherOrNotTheCsrfTokenWasFetchedWithALiveAccessToken(bool fetchedSignedIn)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        (await Client.PostAsJsonAsync("api/Login", new LoginRequestModel(_userName, _password), ct)).EnsureSuccessStatusCode();
+        if (fetchedSignedIn) Authorize(_userName, _userId, UserRole.User);
+        var csrfToken = await BootstrapCsrfToken(ct);
+        if (fetchedSignedIn) ClearAuthorization();
+        else Authorize(_userName, _userId, UserRole.User);
+
+        Assert.Equal(HttpStatusCode.OK, (await PostWithCsrf("api/Auth/refresh", csrfToken, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostWithCsrf("api/Auth/logout", csrfToken, ct)).StatusCode);
+
+        ClearAuthorization();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostWithCsrf("api/Auth/refresh", csrfToken, ct)).StatusCode);
+    }
+
     [Fact]
     public async Task Login_SetsAScriptReadableSessionPresenceCookieAlongsideTheRefreshToken()
     {

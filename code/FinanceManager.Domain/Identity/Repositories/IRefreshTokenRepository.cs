@@ -11,7 +11,8 @@ public interface IRefreshTokenRepository
 
     /// <summary>
     /// Atomically revokes one token and inserts its replacement in a single commit, so a rotation can never leave
-    /// the old token revoked without a persisted replacement.
+    /// the old token revoked without a persisted replacement. A request that overlapped another rotation of the same
+    /// token gets its own replacement. Returns <c>false</c> when the session has ended since the token was read.
     /// </summary>
     Task<bool> Rotate(RefreshToken revoked, RefreshToken replacement);
 

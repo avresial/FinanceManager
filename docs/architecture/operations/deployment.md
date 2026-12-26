@@ -132,7 +132,9 @@ App Service resolves the reference. [Microsoft Learn: Use Key Vault references i
 For local development with an unauthenticated loopback mail catcher, explicitly set `SmtpSecurity=None`
 and use an HTTP loopback public URL if needed. The feature stays hidden and its POST endpoints return 503
 until the settings are valid. Mail queued during a restart goes away with the application process. Users
-can request a new email within the configured limits.
+can request a new email within the configured limits. When mail does not arrive, look for the warning
+`A password reset email could not be processed` in the logs. It names the error type, for example an authentication or
+TLS error, and never the address or link.
 
 Optional settings under `PasswordReset` are `TokenValidityMinutes` (default 30, maximum 60),
 `AddressRequestLimit` (default 5), `AccountRequestLimit` (default 3), and `RequestWindowMinutes` (default 60).

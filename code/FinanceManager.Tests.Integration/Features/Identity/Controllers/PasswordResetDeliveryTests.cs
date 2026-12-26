@@ -1,4 +1,6 @@
+using FinanceManager.Api.Features.Identity.Services;
 using FinanceManager.Application.Shared.Options;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using Xunit;
 
@@ -83,6 +85,58 @@ public sealed class PasswordResetDeliveryTests
         var token = PasswordResetHarness.TokenFrom(Assert.Single(harness.Sender.Sent).Link);
         Assert.DoesNotContain(token, knownBody, StringComparison.Ordinal);
         AssertLogsHold(harness, _login, token);
+    }
+
+    [Fact]
+    public async Task FailedDeliveries_DoNotUseUpTheAddressOrAccountLimit()
+    {
+        using var harness = new PasswordResetHarness();
+        await harness.SeedUserAsync(_login, 7305);
+        harness.Sender.FailWith = new IOException("relay refused the connection");
+        for (var attempt = 0; attempt < 6; attempt++)
+            (await harness.ForgotAsync(_login)).EnsureSuccessStatusCode();
+        await harness.DrainAsync();
+        Assert.Equal(6, harness.Sender.Sent.Count);
+        Assert.Empty(await harness.ResetTokensAsync(7305));
+
+        harness.Sender.FailWith = null;
+        (await harness.ForgotAsync(_login)).EnsureSuccessStatusCode();
+        await harness.DrainAsync();
+
+        var raw = PasswordResetHarness.TokenFrom(harness.Sender.Sent[^1].Link);
+        Assert.Equal(HttpStatusCode.OK, (await harness.ResetAsync(raw, "brand-new-password")).StatusCode);
+    }
+
+    [Fact]
+    public async Task FullQueue_KeepsTheAnswer_WarnsOnceWithoutAddress_AndRecovers()
+    {
+        using var harness = new PasswordResetHarness();
+        var ct = TestContext.Current.CancellationToken;
+        await harness.SeedUserAsync(_login, 7306);
+        await harness.SeedUserAsync("later.user@example.test", 7307);
+        var worker = harness.Services.GetRequiredService<PasswordResetEmailWorker>();
+        var sendStarted = harness.Sender.BlockNextSend();
+        var accepted = await harness.ForgotAsync(_login);
+        await sendStarted.WaitAsync(ct);
+
+        for (var index = 0; index < 256; index++)
+            worker.Enqueue($"filler-{index}@example.test");
+        var dropped = await harness.ForgotAsync("dropped.user@example.test");
+        await harness.ForgotAsync("dropped.user@example.test");
+
+        Assert.Equal(accepted.StatusCode, dropped.StatusCode);
+        Assert.Equal(await accepted.Content.ReadAsStringAsync(ct), await dropped.Content.ReadAsStringAsync(ct));
+        Assert.Single(harness.Logs.Messages, message => message.Contains("queue is full", StringComparison.Ordinal));
+        Assert.DoesNotContain(harness.Logs.Messages, message => message.Contains("dropped.user", StringComparison.OrdinalIgnoreCase));
+
+        harness.Sender.ReleaseBlockedSend();
+        for (var wait = 0; wait < 100 && harness.Sender.Sent.Count < 2; wait++)
+        {
+            worker.Enqueue("later.user@example.test");
+            await Task.Delay(50, ct);
+        }
+
+        Assert.Equal("later.user@example.test", harness.Sender.Sent[1].Address);
     }
 
     [Fact]

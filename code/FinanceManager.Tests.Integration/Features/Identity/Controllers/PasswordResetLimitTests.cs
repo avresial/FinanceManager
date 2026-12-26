@@ -1,3 +1,5 @@
+using FinanceManager.Api.Features.Identity.Services;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using Xunit;
 
@@ -66,6 +68,27 @@ public sealed class PasswordResetLimitTests
 
         await harness.DrainAsync();
         Assert.Equal(4, harness.Sender.Sent.Count);
+    }
+
+    [Fact]
+    public async Task AskingForManyAddresses_DoesNotStopMailForOthers()
+    {
+        using var harness = new PasswordResetHarness();
+        await harness.SeedUserAsync(_login, 7206);
+        var worker = harness.Services.GetRequiredService<PasswordResetEmailWorker>();
+        for (var batch = 0; batch < 50; batch++)
+        {
+            for (var index = 0; index < 200; index++)
+                worker.Enqueue($"many-{batch}-{index}@example.test");
+            await harness.DrainAsync();
+        }
+
+        (await harness.ForgotAsync(_login)).EnsureSuccessStatusCode();
+
+        // A drain here would hide the outcome behind its own address, so the mail itself is awaited.
+        for (var wait = 0; wait < 100 && harness.Sender.Sent.Count == 0; wait++)
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Equal(_login, Assert.Single(harness.Sender.Sent).Address);
     }
 
     [Fact]

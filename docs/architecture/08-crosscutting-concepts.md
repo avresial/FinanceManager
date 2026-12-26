@@ -137,18 +137,30 @@ reports SMTP availability to the sign-in page. It returns the same acceptance re
 and enqueues the request before account lookup. The bounded worker applies a per-instance rolling limit of five
 attempts per normalized address per hour. The token table enforces three issuances per account per hour across
 instances. Guest and development demo accounts are excluded. Pending email requests and address counters live in
-process memory. Restart discards pending requests, and a full queue drops new requests. A failed delivery is
-recorded without recipient or link details. The user can retry within the limits.
+process memory. Restart discards pending requests. A full queue drops new requests with the same response and one
+warning, and takes requests again as soon as it has room. The address table is bounded and forgets the address that has
+been quiet the longest, so asking for many addresses does not block others. A failed delivery is recorded with
+the error type only. It removes the undelivered link and does not count towards either limit.
 
 The worker uses the configured public URL and sends a 256-bit random token in the URL fragment. The browser
 removes the fragment after reading it and sends the token in the reset POST body. The database stores its
 SHA-256 digest and a 30-minute expiry by default. Issuing another link expires earlier links. A successful
 redemption consumes the link, changes the password, clears login lockout and revokes refresh sessions and
 OpenIddict authorizations and tokens for that account in one relational transaction. The database serializes
-issuance, redemption and refresh writes on the user row on PostgreSQL and SQL Server. An earlier MCP bridge
-cookie or SPA access token cannot start a new MCP consent session after reset. Already issued SPA bearer JWTs
-remain valid for normal API calls until expiry, including the JWT validator's clock skew. SignalR connections
-close when their authentication expires, and requests already executing can finish.
+issuance, redemption, password changes, MCP grant creation and refresh writes on the user row on PostgreSQL and SQL Server.
+An earlier MCP bridge cookie or SPA access token cannot start a new MCP consent session after reset, and a grant
+approved while the reset runs is refused or revoked. Two refreshes of the same token that overlap both keep their
+session; replaying a token that was already rotated still ends its family.
+
+A password change in the settings or by an administrator also expires open reset links and ends the refresh sessions and
+MCP grants of the account. The browser that changed its own password receives a new session. A change that
+overlaps a reset checks the current password again under the same lock. Unlike a reset, a password change leaves
+no record that the MCP bridge can compare with, so an access token or bridge cookie issued before it can still approve
+a new MCP connection until it expires.
+
+Already issued SPA bearer JWTs remain valid for normal API calls until expiry, including the JWT validator's clock skew:
+up to 20 minutes with the default 15-minute lifetime. SignalR connections close when their authentication expires. The client then reconnects with a refreshed token, or stops after the
+default reconnect attempts when the session has ended. Requests already executing can finish.
 See the [SMTP setup](operations/deployment.md#password-reset-email).
 
 ## 8.3 Caching, rendered snapshots and invalidation

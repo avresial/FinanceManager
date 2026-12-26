@@ -125,7 +125,7 @@ public sealed class CurrencyImportJobTracker(
     {
         _hub = new HubConnectionBuilder()
             .WithUrl(navigation.ToAbsoluteUri("hubs/currency-import"), options =>
-                options.AccessTokenProvider = async () => (await loginService.GetLoggedUser())?.Token)
+                options.AccessTokenProvider = loginService.GetAccessToken)
             .WithAutomaticReconnect().Build();
         _hub.On<CurrencyImportJobStatusDto>("ImportStatusUpdated", Receive);
         _hub.On<ImportJobConflict>("ConflictDiscovered", conflict =>
