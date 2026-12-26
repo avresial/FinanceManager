@@ -13,6 +13,7 @@ using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace FinanceManager.Api.Features.Identity.Controllers;
@@ -35,6 +36,7 @@ public class UserController(
     [AllowAnonymous]
     [HttpPost]
     [Route("Add")]
+    [EnableRateLimiting(RateLimitingServiceCollectionExtension.AuthPolicy)]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -124,6 +126,7 @@ public class UserController(
     [Authorize(Roles = "Admin, User")]
     [HttpPut]
     [Route("UpdatePassword")]
+    [EnableRateLimiting(RateLimitingServiceCollectionExtension.AuthPolicy)]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

@@ -59,6 +59,27 @@ public class RateLimitingTests(OptionsProvider optionsProvider) : ControllerTest
         }
     }
 
+    [Theory]
+    [InlineData("POST", "api/User/Add", HttpStatusCode.BadRequest)]
+    [InlineData("PUT", "api/User/UpdatePassword", HttpStatusCode.Unauthorized)]
+    public async Task PasswordWritingEndpoint_ConsumesTheAuthBudget(string method, string path, HttpStatusCode ordinaryStatus)
+    {
+        using var app = new FinanceManagerApiTestApp(ConfigureServices);
+        for (var attempt = 0; attempt <= _authPermitLimit; attempt++)
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), path)
+            {
+                Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json")
+            };
+            using var response = await app.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+            if (attempt < _authPermitLimit)
+                Assert.Equal(ordinaryStatus, response.StatusCode);
+            else
+                Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        }
+    }
+
     [Fact]
     public async Task LogoutEndpoint_ReturnsTooManyRequests_OnceLimitExceeded()
     {

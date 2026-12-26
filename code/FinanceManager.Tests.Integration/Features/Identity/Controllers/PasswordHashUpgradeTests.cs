@@ -1,6 +1,8 @@
 using FinanceManager.Application.Commands.Login;
 using FinanceManager.Application.Identity;
+using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using Xunit;
@@ -37,6 +39,10 @@ public class PasswordHashUpgradeTests
 
         using var wrong = await Login("???te-has?o");
         Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
+        using var scope = harness.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+        Assert.Equal(1, (await users.GetLoginThrottlingState(login))?.FailedAttempts);
+
         using var upgraded = await Login(password);
         upgraded.EnsureSuccessStatusCode();
         Assert.True(upgradedHash == await harness.StoredPasswordAsync(userId));

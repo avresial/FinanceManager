@@ -144,6 +144,44 @@ public class LoginControllerTests(OptionsProvider optionsProvider) : ControllerT
     }
 
     [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.Forbidden)]
+    public async Task LoginRechecksThePasswordWhenTheStoredHashChanges(bool samePassword, HttpStatusCode expectedStatus)
+    {
+        var user = new User { UserId = 99, Login = _testUserName, CreationDate = DateTime.UtcNow };
+        var legacyHash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(_testPassword)));
+        var latestHash = samePassword ? _testPasswordHash : PasswordHash.Create("different-password");
+        var users = new Mock<IUserRepository>();
+        users.SetupSequence(x => x.GetCredentials(_testUserName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((user, legacyHash))
+            .ReturnsAsync((user, latestHash));
+
+        var refresh = new Mock<IRefreshTokenService>();
+        var attempts = 0;
+        refresh.Setup(x => x.IssueForPassword(user.UserId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, string hash, CancellationToken _) =>
+            {
+                attempts++;
+                Assert.True(hash == (attempts == 1 ? legacyHash : latestHash));
+                return attempts == 1 ? null : "invented-refresh-token";
+            });
+
+        using var app = new FinanceManagerApiTestApp(services =>
+        {
+            ConfigureServices(services);
+            services.AddSingleton(users.Object);
+            services.AddSingleton(refresh.Object);
+        });
+
+        using var response = await app.Client.PostAsJsonAsync("api/Login", new LoginRequestModel(_testUserName, _testPassword),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectedStatus, response.StatusCode);
+        Assert.Equal(samePassword ? 2 : 1, attempts);
+        users.Verify(x => x.TryUpgradePasswordHash(user.UserId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
     [InlineData("guest")]
     [InlineData("Guest")]
     [InlineData("GUEST")]

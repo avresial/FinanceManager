@@ -177,6 +177,17 @@ Important:
 3. Query `__EFMigrationsHistory` again after startup to confirm the bad migration remains absent, then verify login, dashboard load, and core transaction flows.
 4. Review application logs for migration or startup failures before restoring traffic.
 
+### Password hash compatibility
+
+After deploying #1462, a build that only understands legacy SHA-256 rejects credentials created, changed, reset
+or upgraded by a build that writes the newer format. This also applies while both versions serve traffic during a
+rolling deployment. Use an application build that reads both formats to roll back other changes while keeping the
+current database.
+
+Before restoring a legacy-only build, verify that an administrator can still sign in or recover access. Password reset
+by email is unavailable to seeded accounts such as `admin@localhost` and `testuser`. If these accounts already have
+new hashes, recover them through a compatible build and verify administrator access before proceeding.
+
 ## 6. Restore From Backup
 
 Stop/drain application writers and prevent automatic restarts before restoring. Select an application artifact compatible with the backup schema and data; after restoration, start that artifact and verify migration history before restoring traffic. Starting an artifact containing later migrations can change the restored schema immediately.
@@ -289,11 +300,3 @@ This runbook was verified against:
 - Supabase Backup and Restore using the CLI docs: https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore
 - EF Core migration application docs: https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying
 - EF Core CLI docs: https://learn.microsoft.com/en-us/ef/core/cli/dotnet
-
-
-### Password hash compatibility
-
-After deploying #1462, a build that only understands legacy SHA-256 cannot verify passwords that were created,
-changed, reset or upgraded on sign-in by the newer build. Keep password verification compatible with both formats
-when rolling back other changes. Rolling back to a legacy-only build while keeping current data requires password
-resets for affected accounts. Existing accounts still holding legacy hashes remain compatible.

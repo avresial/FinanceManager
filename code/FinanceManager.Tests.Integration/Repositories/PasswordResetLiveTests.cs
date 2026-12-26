@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using FinanceManager.Application.Identity;
 using FinanceManager.Application.Identity.RefreshTokens;
 using FinanceManager.Application.Shared.Options;
@@ -21,6 +19,8 @@ using Npgsql;
 using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore.Models;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Xunit;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
