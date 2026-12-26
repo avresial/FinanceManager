@@ -1,468 +1,70 @@
 @page "/TransactionRules"
 @attribute [Authorize]
-@using FinanceManager.Domain.TransactionRules
-@using FinanceManager.Domain.TransactionRules.Commands
-@using FinanceManager.Domain.TransactionRules.Conditions
-@using FinanceManager.Domain.TransactionRules.Dtos
-@using FinanceManager.Domain.TransactionRules.Models
-@using FinanceManager.Components.Features.TransactionRules.Services
-@using static FinanceManager.Components.Features.TransactionRules.Services.TransactionRuleText
 
 <PageTitle>Transaction automation</PageTitle>
+<PageHeader Title="Transaction automation" />
+<NavigationLock OnBeforeInternalNavigation="OnLeavingAsync" />
+@if (HasTools)
+{
+    <SectionContent SectionName="page-actions">
+        <RuleTools IsInTopBar IsDisabled="_rules is null" OnNew="() => OpenAsync(_new)" />
+    </SectionContent>
+}
 
-<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
-    <PageHeader Title="Transaction automation"
-                Subtitle="Rules run from top to bottom. Each rule sees changes made by earlier rules.">
-        <Actions>
-            @if (Rules.Count > 0 || _isCreating || _hasLoadError)
-            {
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
-                       Disabled="@(_isLoading || IsBusy)" OnClick="BeginCreate" aria-label="Create a new rule">Create rule</MudButton>
-            }
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
-                       Disabled="@(_isLoading || IsBusy)" OnClick="RefreshAsync">Refresh</MudButton>
-        </Actions>
-    </PageHeader>
-
-    @if (_isLoading && Rules.Count == 0)
-    {
-        <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="180px" />
-    }
-    else if (Rules.Count == 0 && _hasLoadError)
-    {
-        <MudText>The rules could not be loaded.</MudText>
-    }
-    else if (Rules.Count == 0 && !_isCreating)
-    {
-        <MudPaper Outlined>
-            <EmptyState Icon="@Icons.Material.Filled.AutoFixHigh" Title="No automation rules yet"
-                        Description="Create your first rule to keep new and imported transactions tidy."
-                        ActionLabel="Create rule" ActionAriaLabel="Create a new rule" OnAction="BeginCreate"
-                        Disabled="@IsBusy" />
-        </MudPaper>
-    }
-    else if (Rules.Count > 0)
-    {
-        <div class="rules-heading">
-            <MudText Typo="Typo.h6">Rules · @Rules.Count</MudText>
-            <MudText Typo="Typo.caption">Change order in rule details</MudText>
-        </div>
-        <ol class="rule-list" aria-label="Ordered transaction rules">
-            @for (var index = 0; index < Rules.Count; index++)
-            {
-                // Copied for the fold, which renders after the loop has moved on.
-                var position = index;
-                var rule = Rules[position];
-                var number = (index + 1).ToString("D2");
-                var isExpanded = _expandedId == rule.Id;
-                <li @key="rule.Id" class="rule-item @(isExpanded ? "is-expanded" : null)" data-rule-id="@rule.Id">
-                    <button type="button" class="rule-row" aria-expanded="@isExpanded.ToString().ToLowerInvariant()"
-                            aria-controls="@DetailId(rule)" aria-label="@($"Rule {number}: {rule.Name}")"
-                            disabled="@_isSaving" @onclick="@(() => ExpandRuleAsync(rule))">
-                        <span class="rule-number">@number</span>
-                        <span class="rule-row-copy">
-                            <span class="rule-name">@rule.Name</span>
-                            <span class="rule-summary">@DescribeConditions(rule) → @DescribeActions(rule)</span>
-                        </span>
-                        <span class="rule-state @(rule.IsEnabled ? "enabled" : null)">@(rule.IsEnabled ? "Enabled" : "Disabled")</span>
-                        <span class="rule-chevron" aria-hidden="true">@(isExpanded ? "−" : "+")</span>
-                    </button>
-                    <Fold Expanded="isExpanded">
-                        <section id="@DetailId(rule)" class="rule-detail" aria-label="@($"Details for {rule.Name}")">
-                            <div class="rule-detail-header">
-                                <div>
-                                    <MudText Typo="Typo.overline" Class="mud-text-secondary">Rule @number · @(rule.IsEnabled ? "Enabled" : "Disabled")</MudText>
-                                    <MudText Typo="Typo.h6" Class="rule-name">@rule.Name</MudText>
-                                </div>
-                                @if (_draft.EditingId != rule.Id)
-                                {
-                                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@IsBusy" OnClick="@(() => BeginEdit(rule))" aria-label="@($"Edit {rule.Name}")">Edit fields</MudButton>
-                                }
-                            </div>
-                            <div class="@(_draft.EditingId == rule.Id ? "rule-workspace rule-workspace--editing" : "rule-workspace")">
-                                <div class="rule-definition">
-                                    @if (_draft.EditingId == rule.Id)
-                                    {
-                                        @RuleEditor
-                                    }
-                                    else
-                                    {
-                                        <div class="rule-step">
-                                            <span class="step-label">IF</span>
-                                            <div>
-                                                <MudText Typo="Typo.subtitle2">All conditions must match</MudText>
-                                                <ul class="condition-list">
-                                                    @if (rule.Conditions.Count == 0)
-                                                    {
-                                                        <li>Every transaction (no conditions configured)</li>
-                                                    }
-                                                    @foreach (var condition in rule.Conditions)
-                                                    {
-                                                        <li>@DescribeCondition(condition, true)</li>
-                                                    }
-                                                </ul>
-                                                @if (rule.Conditions.Count == 0 && !rule.IsEnabled)
-                                                {
-                                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Disabled with no conditions. This rule used a filter that no longer exists — review it before enabling.</MudText>
-                                                }
-                                            </div>
-                                        </div>
-                                        <div class="rule-step">
-                                            <span class="step-label do-label">DO</span>
-                                            <div>
-                                                <MudText Typo="Typo.subtitle2">Apply actions in order</MudText>
-                                                <ol class="action-list">
-                                                    @foreach (var action in rule.Actions)
-                                                    {
-                                                        <li>@DescribeAction(action)</li>
-                                                    }
-                                                </ol>
-                                            </div>
-                                        </div>
-                                        <div class="rule-options" id="@EnableSwitchId(rule.Id)">
-                                            <MudSwitch @key="@($"{rule.Id}-{_switchVersion}")" T="bool" Value="@rule.IsEnabled" ValueChanged="@(value => ToggleAsync(rule, value))" Disabled="@IsBusy" Color="Color.Primary" Label="Enabled" aria-label="@($"Enable {rule.Name}")" />
-                                            @if (_confirmEnableId == rule.Id)
-                                            {
-                                                <MudAlert Severity="Severity.Warning" Dense="true" Class="enable-confirmation" role="alert">
-                                                    <MudText Typo="Typo.body2">This rule will apply to all cash transactions.</MudText>
-                                                    <MudButton @ref="_confirmEnableButton" Color="Color.Warning" Variant="Variant.Filled" Disabled="@IsBusy" OnClick="@(() => ConfirmEnableAsync(rule))">Enable rule</MudButton>
-                                                    <MudButton Disabled="@IsBusy" OnClick="CancelEnable">Cancel</MudButton>
-                                                </MudAlert>
-                                            }
-                                            <MudText Typo="Typo.body2"><strong>Stop after match:</strong> @(rule.StopProcessing ? "On" : "Off")</MudText>
-                                            <MudText Typo="Typo.caption">When all conditions match, run this rule's actions first, then @(rule.StopProcessing ? "skip the remaining rules." : "continue to the next rule.")</MudText>
-                                        </div>
-                                    }
-                                </div>
-                                @RuleTestResults
-                            </div>
-                            <div class="rule-detail-actions">
-                                <div class="d-flex flex-wrap gap-2">
-                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.KeyboardArrowUp" Disabled="@(position == 0 || IsBusy)" OnClick="@(() => MoveAsync(rule, -1))" aria-label="@($"Move {rule.Name} up")">Move up</MudButton>
-                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.KeyboardArrowDown" Disabled="@(position == Rules.Count - 1 || IsBusy)" OnClick="@(() => MoveAsync(rule, 1))" aria-label="@($"Move {rule.Name} down")">Move down</MudButton>
-                                </div>
-                                <MudButton Color="Color.Error" Size="Size.Small" Disabled="@IsBusy" OnClick="@(() => DeleteAsync(rule))" aria-label="@($"Delete {rule.Name}")">Delete rule</MudButton>
-                            </div>
-                        </section>
-                    </Fold>
-                </li>
-            }
-        </ol>
-    }
-    @if (_isCreating)
-    {
-        <section class="creation-workspace mt-4" aria-label="Create a rule">
-            <div class="rule-workspace">
-                @RuleEditor
-                @RuleTestResults
-            </div>
-        </section>
-    }
-    @if (Rules.Count > 0)
-    {
-        <MudPaper Outlined Class="pa-4 mt-5">
-            <MudText Typo="Typo.h6">Test the full sequence</MudText>
-            <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
-                Test the current saved rule set against a transaction without changing your data.
-            </MudText>
-            <MudGrid Spacing="2" Class="mx-0 w-100">
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" @bind-Value="_previewContractor" @bind-Value:after="InvalidatePreview" Label="Contractor" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" @bind-Value="_previewDescription" @bind-Value:after="InvalidatePreview" Label="Description" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                </MudItem>
-                <MudItem xs="6" sm="4">
-                    <MudNumericField T="decimal" @bind-Value="_previewAmount" @bind-Value:after="InvalidatePreview" Label="Amount" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                </MudItem>
-                <MudItem xs="6" sm="4">
-                    <MudSelect T="TransactionDirection" @bind-Value="_previewDirection" @bind-Value:after="InvalidatePreview" Label="Direction" Variant="Variant.Outlined" Margin="Margin.Dense">
-                        @foreach (var direction in Enum.GetValues<TransactionDirection>())
-                        {
-                            <MudSelectItem T="TransactionDirection" Value="@direction">@direction</MudSelectItem>
-                        }
-                    </MudSelect>
-                </MudItem>
-                <MudItem xs="12" sm="4" Class="d-flex align-center">
-                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@IsBusy" OnClick="PreviewAsync">Preview sequence</MudButton>
-                </MudItem>
-            </MudGrid>
-            @if (_preview is not null)
-            {
-                <div class="sequence-results mt-3" role="status" aria-live="polite">
-                    <MudText Typo="Typo.subtitle2">Saved sequence results</MudText>
-                    <ol class="sequence-trail">
-                        @foreach (var outcome in _preview.RuleOutcomes)
-                        {
-                            <li><strong>@outcome.RuleName</strong> · @DescribeOutcome(outcome)</li>
-                        }
-                    </ol>
-                    @BeforeAfter(_preview.OriginalFacts, _preview.FinalFacts)
-                    @if (!_preview.HasChanges)
-                    {
-                        <MudText Typo="Typo.body2">No effective change.</MudText>
-                    }
-                </div>
-            }
-        </MudPaper>
-        <MudPaper Outlined Class="pa-4 mt-5">
-            <MudText Typo="Typo.h6">Apply to existing cash transactions</MudText>
-            <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
-                Retroactive application changes matching cash transactions. Confirm before running it.
-            </MudText>
-            <MudCheckBox T="bool" @bind-Value="_confirmApply" Label="I understand that matching transactions will be updated" Color="Color.Warning" />
-            <MudButton Variant="Variant.Outlined" Color="Color.Warning" Disabled="@(!_confirmApply || IsBusy)" OnClick="ApplyAsync">
-                Apply to all cash transactions
-            </MudButton>
-            @if (_applyResult is not null)
-            {
-                <MudText Typo="Typo.body2" Color="Color.Success" Class="mt-2">Checked @_applyResult.Examined transactions and updated @_applyResult.Updated.</MudText>
-            }
-        </MudPaper>
-
-    }
-</MudContainer>
-
-@code {
-    private RenderFragment RuleEditor => @<text>
-<MudForm @ref="_ruleForm" FieldChanged="OnEditorChanged">
-        <MudPaper Outlined Class="pa-4 rule-editor">
-            <div class="d-flex justify-space-between align-center mb-3">
-                <MudText Typo="Typo.h6">@(_draft.EditingId is null ? "Create a rule" : "Edit rule")</MudText>
-                @if (_draft.EditingId is not null || _isCreating)
-                {
-                    <MudButton Variant="Variant.Text" OnClick="ResetForm">Cancel</MudButton>
-                }
-            </div>
-
-        <MudGrid Spacing="2" Class="mx-0 w-100">
-            <MudItem xs="12" md="6">
-                <MudTextField T="string" @bind-Value="_draft.Name" Label="Rule name"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="200" />
-            </MudItem>
-            <MudItem xs="12" sm="6" md="3">
-                <MudSwitch T="bool" @bind-Value="_draft.Enabled" Color="Color.Primary" Label="Enabled" />
-            </MudItem>
-            <MudItem xs="12" sm="6" md="3">
-                <MudSwitch T="bool" @bind-Value="_draft.StopProcessing" Color="Color.Primary" Label="Stop after match" />
-            </MudItem>
-        </MudGrid>
-        <MudText Typo="Typo.caption">Stop after match takes effect after this rule's actions, only when all conditions match.</MudText>
-
-        <div class="d-flex flex-wrap justify-space-between align-center mt-4 mb-2">
-            <MudText Typo="Typo.subtitle2">Match all of these conditions</MudText>
-            <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddCondition">
-                Add condition
-            </MudButton>
-        </div>
-        @if (_draft.Conditions.Count == 0)
+<div @ref="_root" class="fm-rules fm-content-position fm-content-position--with-card">
+    <section class="fm-rules-list" aria-label="Rules">
+        @if (HasTools)
         {
-            <MudAlert Severity="@(_draft.Enabled ? Severity.Warning : Severity.Info)" Dense="true" Class="mb-3" role="status">
-                No conditions: this rule matches every cash transaction@(_draft.Enabled ? ", and it is enabled" : ""). This rule used a filter that no longer exists. Add a condition to narrow the rule.
-            </MudAlert>
+            <RuleTools IsDisabled="_rules is null" IsLoading="_isLoading" OnTry="() => OpenAsync(_try)" OnRun="() => OpenAsync(_run)" OnRefresh="RefreshAsync" OnNew="() => OpenAsync(_new)" />
         }
-        @for (var index = 0; index < _draft.Conditions.Count; index++)
+        @if (Rules.Count > 0)
         {
-            var condition = _draft.Conditions[index];
-            var conditionIndex = index;
-            <MudPaper Outlined Class="pa-3 mb-3" @key="condition">
-                <div class="d-flex justify-space-between align-center mb-2">
-                    <MudText Typo="Typo.subtitle2">Condition @(conditionIndex + 1)</MudText>
-                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
-                                   OnClick="@(() => RemoveCondition(condition))"
-                                   aria-label="@(string.Concat("Remove condition ", conditionIndex + 1))" />
-                </div>
-                <MudGrid Spacing="2" Class="mx-0 w-100">
-                    <MudItem xs="12" sm="4">
-                        <MudSelect T="string" @bind-Value="condition.Type" Label="Condition" Variant="Variant.Outlined" Margin="Margin.Dense">
-                            <MudSelectItem Value="@("Contractor")">Contractor</MudSelectItem>
-                            <MudSelectItem Value="@("Description")">Description</MudSelectItem>
-                            <MudSelectItem Value="@("Amount")">Amount</MudSelectItem>
-                            <MudSelectItem Value="@("Direction")">Direction</MudSelectItem>
-                        </MudSelect>
-                    </MudItem>
-                    @if (condition.Type is "Contractor" or "Description")
-                    {
-                        <MudItem xs="12" sm="4">
-                            <MudTextField T="string" @bind-Value="condition.Pattern" Label="Text" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                          Required="true" RequiredError="Enter the text to match" />
-                        </MudItem>
-                        <MudItem xs="6" sm="2">
-                            <MudSelect T="TextMatchOperator" @bind-Value="condition.MatchOperator" Label="Match" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                <MudSelectItem Value="@TextMatchOperator.Equals">Equals</MudSelectItem>
-                                <MudSelectItem Value="@TextMatchOperator.Contains">Contains</MudSelectItem>
-                                <MudSelectItem Value="@TextMatchOperator.StartsWith">Starts with</MudSelectItem>
-                                <MudSelectItem Value="@TextMatchOperator.EndsWith">Ends with</MudSelectItem>
-                                <MudSelectItem Value="@TextMatchOperator.RegularExpression">Regular expression</MudSelectItem>
-                            </MudSelect>
-                        </MudItem>
-                        <MudItem xs="6" sm="2">
-                            <MudCheckBox T="bool" @bind-Value="condition.IgnoreCase" Label="Ignore case" Color="Color.Primary" />
-                        </MudItem>
-                    }
-                    else if (condition.Type == "Direction")
-                    {
-                        <MudItem xs="12" sm="4">
-                            <MudSelect T="TransactionDirection" @bind-Value="condition.Direction" Label="Direction" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                @foreach (var direction in Enum.GetValues<TransactionDirection>())
-                                {
-                                    <MudSelectItem T="TransactionDirection" Value="@direction">@direction</MudSelectItem>
-                                }
-                            </MudSelect>
-                        </MudItem>
-                    }
-                    else
-                    {
-                        <MudItem xs="12" sm="4">
-                            <MudSelect T="TransactionDirection" @bind-Value="condition.Direction" Label="Direction" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                @foreach (var direction in Enum.GetValues<TransactionDirection>())
-                                {
-                                    <MudSelectItem T="TransactionDirection" Value="@direction">@direction</MudSelectItem>
-                                }
-                            </MudSelect>
-                        </MudItem>
-                        <MudItem xs="6" sm="2">
-                            <MudNumericField T="decimal?" @bind-Value="condition.MinAmount" Label="Minimum" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                        <MudItem xs="6" sm="2">
-                            <MudNumericField T="decimal?" @bind-Value="condition.MaxAmount" Label="Maximum" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                        <MudItem xs="12" sm="2">
-                            <MudNumericField T="decimal?" @bind-Value="condition.Threshold" Label="Threshold" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                        <MudItem xs="12" sm="4">
-                            <MudSelect T="AmountComparison" @bind-Value="condition.Comparison" Label="Amount comparison" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                @foreach (var comparison in Enum.GetValues<AmountComparison>())
-                                {
-                                    <MudSelectItem T="AmountComparison" Value="@comparison">@DescribeComparison(comparison)</MudSelectItem>
-                                }
-                            </MudSelect>
-                        </MudItem>
-                        <MudItem xs="12">
-                            <MudText Typo="Typo.caption">Use either an inclusive minimum/maximum range or a threshold with its comparison.</MudText>
-                        </MudItem>
-                    }
-                </MudGrid>
-            </MudPaper>
+            <RuleList Rules="Rules" OpenId="_openId" BusyIds="_busy" OnPick="rule => OpenAsync(ToKey(rule.Id))" OnToggle="ToggleAsync" OnPlace="Place" OnOrdered="SaveOrderAsync" Script="AfterRender" />
         }
-
-        <div class="d-flex flex-wrap justify-space-between align-center mt-4 mb-2">
-            <MudText Typo="Typo.subtitle2">Actions</MudText>
-            <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAction">
-                Add action
-            </MudButton>
-        </div>
-        @for (var index = 0; index < _draft.Actions.Count; index++)
+        else if (_rules is not null)
         {
-            var action = _draft.Actions[index];
-            var actionIndex = index;
-            <MudPaper Outlined Class="pa-3 mb-3" @key="action">
-                <div class="d-flex justify-space-between align-center mb-2">
-                    <MudText Typo="Typo.subtitle2">Action @(actionIndex + 1)</MudText>
-                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
-                                   Disabled="@(_draft.Actions.Count == 1)" OnClick="@(() => RemoveAction(action))"
-                                   aria-label="@(string.Concat("Remove action ", actionIndex + 1))" />
-                </div>
-                <MudGrid Spacing="2" Class="mx-0 w-100">
-                    <MudItem xs="12" sm="4">
-                        <MudSelect T="string" @bind-Value="action.Type" Label="Action" Variant="Variant.Outlined" Margin="Margin.Dense">
-                            <MudSelectItem Value="@("SetLabels")">Set labels</MudSelectItem>
-                            <MudSelectItem Value="@("NormalizeContractor")">Normalize contractor</MudSelectItem>
-                            <MudSelectItem Value="@("NormalizeDescription")">Normalize description</MudSelectItem>
-                        </MudSelect>
-                    </MudItem>
-                    @if (action.Type == "SetLabels")
-                    {
-                        <MudItem xs="12" sm="5">
-                            <MudTextField T="string" @bind-Value="action.LabelsText" Label="Labels" HelperText="Comma-separated labels" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                        <MudItem xs="12" sm="3">
-                            <MudCheckBox T="bool" @bind-Value="action.ReplaceExisting" Label="Replace existing" Color="Color.Primary" />
-                        </MudItem>
-                    }
-                    else
-                    {
-                        <MudItem xs="12" sm="8">
-                            <MudTextField T="string" @bind-Value="action.Value" Label="Normalized value" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                    }
-                </MudGrid>
-            </MudPaper>
+            <EmptyState Icon="@Icons.Material.Filled.AutoFixHigh" Title="No rules yet" TitleHtmlTag="h2" Description="A rule names and labels new cash transactions for you."
+                        ActionLabel="New rule" OnAction="() => OpenAsync(_new)" />
         }
-
-            <div class="d-flex flex-wrap justify-end gap-2 mt-4">
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@IsBusy" OnClick="TestAsync">
-                    @(_isTesting ? "Testing..." : "Test")
-                </MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsBusy" OnClick="SaveAsync">
-                    @(_draft.EditingId is null ? "Create rule" : "Save changes")
-                </MudButton>
-            </div>
-
-        </MudPaper>
-    </MudForm>
-    </text>;
-
-    private RenderFragment RuleTestResults => @<aside class="rule-preview" aria-label="Transaction preview">
-        <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
-            <MudText Typo="Typo.h6">Transaction preview</MudText>
-            @if (_draft.EditingId is null && !_isCreating && ExpandedRule is TransactionRuleDto rule)
-            {
-                <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="@IsBusy" OnClick="@(() => TestSavedRuleAsync(rule))">@(_isTesting ? "Testing..." : "Test this rule")</MudButton>
-            }
-        </div>
-        <MudText Typo="Typo.caption">Read-only test against up to five existing transactions. No rule or transaction is saved.</MudText>
-        @if (_testResults is null)
+        else if (_hasLoadError)
         {
-            <MudText Typo="Typo.body2" Class="mt-4">@(_isTesting ? "Finding matching transactions…" : "Run a test to see actual before → after results.")</MudText>
+            <EmptyState Icon="@Icons.Material.Outlined.CloudOff" Title="Couldn’t load the rules" TitleHtmlTag="h2" Description="Check the connection and try again."
+                        ActionLabel="Try again" StartIcon="@Icons.Material.Filled.Refresh" OnAction="LoadAsync" />
         }
         else
         {
-            <div role="status" aria-live="polite">
-                <MudText Typo="Typo.subtitle2" Class="mt-3">@(_draft.EditingId is not null || _isCreating ? "Draft test results" : "Test results")</MudText>
-                @if (!_testEnabled)
+            <div class="fm-rules-loading" role="status" aria-label="Loading rules">
+                @for (var i = 0; i < 5; i++)
                 {
-                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mt-3">Disabled rule: no actions are applied.</MudAlert>
-                }
-                else if (_testResults.Count == 0)
-                {
-                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mt-3">No matching transactions found.</MudAlert>
-                }
-                else
-                {
-                    @foreach (var result in _testResults)
-                    {
-                        <div class="transaction-result">
-                            <div class="d-flex flex-wrap justify-space-between gap-2 mb-2">
-                                <MudText Typo="Typo.subtitle2">@DateFormatter.Format(result.Date)</MudText>
-                                <MudText Typo="Typo.subtitle2">@MoneyFormatter.Format(result.Amount, result.CurrencyCode) · @result.Before.Direction</MudText>
-                            </div>
-                            @BeforeAfter(result.Before, result.After)
-                            <MudText Typo="Typo.caption">@(result.HasChanges ? "Matched · changes shown above." : "Rule matches but produces no effective change.")</MudText>
-                        </div>
-                    }
+                    <div><i></i><i></i></div>
                 }
             </div>
         }
-    </aside>;
+    </section>
 
-    private RenderFragment BeforeAfter(TransactionFacts before, TransactionFacts after) => @<div class="before-after">
-        <div class="facts-column">
-            <span class="facts-heading">Before</span>
-            <dl>
-                <dt>Contractor</dt><dd>@DisplayText(before.Contractor)</dd>
-                <dt>Description</dt><dd>@DisplayText(before.Description)</dd>
-                <dt>Labels</dt><dd>@FormatLabels(before.Labels)</dd>
-            </dl>
-        </div>
-        <span class="facts-arrow" aria-hidden="true">→</span>
-        <div class="facts-column">
-            <span class="facts-heading">After</span>
-            <dl>
-                <dt>Contractor</dt><dd class="@(before.Contractor != after.Contractor ? "changed-value" : null)">@DisplayText(after.Contractor)</dd>
-                <dt>Description</dt><dd class="@(before.Description != after.Description ? "changed-value" : null)">@DisplayText(after.Description)</dd>
-                <dt>Labels</dt><dd class="@(!before.Labels.SequenceEqual(after.Labels) ? "changed-value" : null)">@FormatLabels(after.Labels)</dd>
-            </dl>
-        </div>
-    </div>;
-}
+    <div class="fm-rules-side">
+        @* The rule stays in the card while it slides out. *@
+        <aside id="fm-rules-card" class="fm-rules-card @(_openKey is null ? null : "fm-rules-card--open")" aria-labelledby="fm-rules-card-title" inert="@(_openKey is null)">
+            @if (_shownKey is not null)
+            {
+                <button type="button" class="fm-rules-back" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.ArrowBack" />Back to rules</button>
+                <div class="fm-rules-card-top">
+                    <h2 id="fm-rules-card-title" tabindex="-1" data-spot="title">@Heading</h2>
+                    <button type="button" class="fm-rules-close" title="Close" aria-label="Close" @onclick="CloseAsync"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
+                </div>
+                @if (_shownKey == _try)
+                {
+                    <RuleExample Example="_example" RulesVersion="_rulesVersion" Ask="AskAsync" />
+                }
+                else if (_shownKey == _run)
+                {
+                    <RunRules Count="Rules.Count(rule => rule.IsEnabled)" IsRunning="_isRunning" OnRun="RunAsync" OnClose="CloseAsync" />
+                }
+                else
+                {
+                    <RuleCard @key="_session" @ref="_card" Rule="_shown" Labels="_labels" Save="draft => SaveAsync(_shown, draft)" OnDelete="DeleteAsync" OnClose="CloseAsync" Script="AfterRender" />
+                }
+            }
+        </aside>
+    </div>
+</div>

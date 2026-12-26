@@ -1,0 +1,27 @@
+@* The chosen labels, and a field that finds another one. *@
+<div class="label-picker" @onfocusout="LeaveAsync">
+    <div class="label-box" aria-invalid="@(IsInvalid ? "true" : null)">
+        @foreach (var label in Action.Labels)
+        {
+            <button @key="label" type="button" class="label-chip" title="@($"Remove {label}")" aria-label="@($"Remove {label}")" @onclick="() => RemoveAsync(label)">
+                <RuleLabel Name="@label" /><MudIcon Icon="@Icons.Material.Filled.Close" />
+            </button>
+        }
+        <input @ref="_input" role="combobox" aria-label="Label" aria-autocomplete="list" aria-expanded="@(HasOptions ? "true" : "false")"
+               aria-controls="@(HasOptions ? _listId : null)" aria-activedescendant="@(HasOptions && _active >= 0 ? OptionId(_active) : null)"
+               aria-invalid="@(IsInvalid ? "true" : null)" aria-describedby="@DescribedBy" data-spot="@Action.ValueSpot" autocomplete="off"
+               placeholder="@(Action.Labels.Count == 0 ? "Label" : null)" value="@Action.LabelText"
+               @onclick="Open" @oninput="args => TypeAsync(args.Value?.ToString() ?? string.Empty)" @onkeydown="HandleKeyAsync" />
+    </div>
+    @if (HasOptions)
+    {
+        <div class="label-options" id="@_listId" role="listbox" aria-label="Labels" @onmousedown:preventDefault>
+            @for (var i = 0; i < Options.Count; i++)
+            {
+                var option = Options[i];
+                <div @key="option" class="@(i == _active ? "active" : null)" id="@OptionId(i)" role="option" aria-selected="@(i == _active ? "true" : "false")"
+                     @onclick="() => ChooseAsync(option)"><RuleLabel Name="@option" /></div>
+            }
+        </div>
+    }
+</div>

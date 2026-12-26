@@ -1,0 +1,52 @@
+@using FinanceManager.Domain.TransactionRules
+@using FinanceManager.Domain.TransactionRules.Models
+@using static FinanceManager.Components.Features.TransactionRules.Services.TransactionRuleText
+
+<div class="rules-card-body" data-scroll>
+    <div class="rule-example">
+        <label><span>Contractor</span><input data-spot="contractor" autocomplete="off" value="@Example.Contractor" @oninput="args => TypeAsync(() => Example.Contractor = ToText(args))" /></label>
+        <label><span>Description</span><input data-spot="description" autocomplete="off" value="@Example.Description" @oninput="args => TypeAsync(() => Example.Description = ToText(args))" /></label>
+        <label>
+            <span>Amount</span>
+            <input data-spot="amount" inputmode="decimal" autocomplete="off" value="@Example.Amount" aria-invalid="@(_isInvalid ? "true" : null)" aria-describedby="rule-example-error"
+                   @oninput="args => TypeAsync(() => Example.Amount = ToText(args))" />
+        </label>
+        <label>
+            <span>Direction</span>
+            <select data-spot="direction" value="@Example.Direction" @onchange="args => TypeAsync(() => Example.Direction = Enum.Parse<TransactionDirection>(ToText(args)))">
+                @foreach (var direction in Enum.GetValues<TransactionDirection>())
+                {
+                    <option value="@direction">@direction</option>
+                }
+            </select>
+        </label>
+        <p class="rules-error" id="rule-example-error" role="alert">@(_isInvalid ? "Enter an amount." : null)</p>
+    </div>
+    <div class="rule-answer" aria-live="polite" aria-busy="@(_isAsking ? "true" : null)">
+        @if (_hasFailed)
+        {
+            <p class="rules-error">Couldn’t try the rules. <button type="button" @onclick="AskAsync">Try again</button></p>
+        }
+        else if (_answer is not null)
+        {
+            <RuleTransaction After="_answer.FinalFacts" />
+            <ol class="rule-trail">
+                @foreach (var (index, outcome) in _answer.RuleOutcomes.Index())
+                {
+                    <li class="@(IsHit(outcome) ? "rule-trail-hit" : null)">
+                        <span>@(index + 1)</span>
+                        <span>@outcome.RuleName</span>
+                        <span class="rule-trail-outcome">
+                            @DescribeOutcome(outcome)
+                            @foreach (var label in outcome.Labels ?? [])
+                            {
+                                <RuleLabel @key="label" Name="@label" />
+                            }
+                            @(outcome.StoppedProcessing ? "stops" : null)
+                        </span>
+                    </li>
+                }
+            </ol>
+        }
+    </div>
+</div>
