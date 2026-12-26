@@ -1,3 +1,4 @@
+using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Entities;
@@ -85,7 +86,7 @@ internal class InvestmentBenchmarkService(
     {
         var firstPurchase = days.Min;
         // A history that starts too late looks incomplete to the price provider, which would download it again for every chart.
-        var shortHistoryKey = $"BENCHMARK_SHORT_HISTORY_{userId}_{listingId}_{firstPurchase:yyyyMMdd}";
+        var shortHistoryKey = $"BENCHMARK_SHORT_HISTORY_{userId}_{listingId}_{firstPurchase:yyyyMMdd}_{ListingPriceVersion.Get(cache, listingId)}";
         if (cache.TryGetValue(shortHistoryKey, out _)) return ([], PriceHistoryTooShort);
 
         var quotes = await priceProvider.GetNativePriceSeriesAsync(listingId, firstPurchase.AddDays(-_closedDays), readUntil, ct);

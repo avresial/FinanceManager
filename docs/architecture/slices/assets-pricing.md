@@ -44,7 +44,7 @@ Users never own catalog rows; they own trades that point at a listing ([owner le
 flowchart TB
     IN["ResolvePriceAsync(listing, target currency, as-of)"] --> V0{"listing id > 0?"}
     V0 -->|no| NF1[NotFound]
-    V0 -->|yes| C{"Memory cache hit?<br/>key: guest scope · currency · day · listing"}
+    V0 -->|yes| C{"Memory cache hit?<br/>key: guest scope · currency · day · listing · its price version"}
     C -->|yes| OK1["Success (cached)"]
     C -->|no| LD{"Listing exists?"}
     LD -->|no| NF2[NotFound]
@@ -52,7 +52,7 @@ flowchart TB
     MD --> Q1{"Stored quote on or<br/>before that day?"}
     Q1 -->|no| ING["Quote ingestion<br/>(price day − 7 … price day)"] --> Q2{"Quote now?"}
     Q2 -->|no| NF3[NotFound]
-    Q1 -->|yes| CV
+    Q1 -->|"yes: latest day, manual first (A13)"| CV
     Q2 -->|yes| CV{"Convert quote currency → target"}
     CV -->|"price ≤ 0"| NF4[NotFound]
     CV -->|"same currency or FX success"| OK2["Success → cache 60 min"]
@@ -93,7 +93,7 @@ flowchart TB
     LK --> RC{"Stored quotes cover both edges?<br/>(7-day boundary rule)"}
     RC -->|yes| GAP{"Day missing between stored prices that<br/>a source next to it was not asked for? (A11)"}
     GAP -->|no| X3[return]
-    GAP -->|yes| ASK["One request to that source, through today"] --> KEEP["Store own prices and days next to them (A12) ·<br/>remember the asked period"]
+    GAP -->|yes| ASK["One request to that source, through today"] --> KEEP["Store own prices and days next to them,<br/>beside manual prices (A12) ·<br/>remember the asked period"]
     RC -->|no| LOOP["Next symbol"]
     LOOP --> CD{"Failed < 15 min ago?"}
     CD -->|yes| LOOP
@@ -170,7 +170,9 @@ The checks are independent: a listing that prices fine but has no venue stays in
 | A9 | No provider HTTP runs inside a catalog database operation | [ValidatedInstrumentImport.cs](../../../code/FinanceManager.Domain/Assets/Discovery/ValidatedInstrumentImport.cs) |
 | A10 | Quota-counted Alpha Vantage and Twelve Data calls have local budgets and no automatic HTTP retries | [integrations](../concepts/integrations.md#instrument-import-symbol-searches) |
 | A11 | When both ends of a period are covered, trading days missing between two stored prices are asked for, with at most one request per call, and only from the source that supplied the nearest automatic price before or after them. If that source is gone or disabled, the gap stays. A source that answered is not asked for the same days again for 30 days, or for 1 day if the day was under 3 days old at the time (late publishing). The answered period is stored on the symbol (`PricesAskedFrom`, `PricesAskedAt`; null = never asked) and cleared when its provider, symbol or listing changes; failures are not remembered (A4) | [PriceGaps.cs](../../../code/FinanceManager.Application/Assets/Pricing/PriceGaps.cs), [MarketDataSymbolRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/MarketDataSymbolRepository.cs) |
-| A12 | A gap request replaces the source's own prices and fills days next to them. It never touches manual prices or prices of another source, whose closes can be on another scale | same |
+| A12 | A gap request replaces the source's own prices and fills days next to them. It never touches prices of another source, whose closes can be on another scale. The market price of a day with a manual price is saved beside it (A13) | same |
+| A13 | On the same listing and day a manual price counts above every market price, whichever was saved later. Every read of saved prices picks through this one rule. Both prices stay saved under their own provider, so an automatic update never replaces a manual price, and removing it makes the market price count again | [PriceOfTheDay.cs](../../../code/FinanceManager.Domain/Assets/Services/PriceOfTheDay.cs), [PriceQuoteRepository.cs](../../../code/FinanceManager.Infrastructure/Features/Assets/Repositories/PriceQuoteRepository.cs), price provider |
+| A14 | A manual price is given in the listing's trading currency and saved in the major currency (250 GBX as 2.50 GBP), like market prices; `PriceMultiplier` belongs to the source's prices and is not applied. Saving or removing one renews the listing's cached prices for every day, currency and user, and all cached dashboards | [ManualPriceService.cs](../../../code/FinanceManager.Application/Assets/Pricing/ManualPriceService.cs), [ListingPriceVersion.cs](../../../code/FinanceManager.Application/Assets/Pricing/ListingPriceVersion.cs) |
 
 ## Edge cases
 
@@ -183,20 +185,24 @@ The checks are independent: a listing that prices fine but has no venue stays in
 | As-of date is Saturday or Sunday | Priced from the last market day; weekend-only windows never fetch |
 | Today's FX rate not yet published | `NotYetPublished` with a retry time; totals omit the position |
 | Historical FX missing | USD fallback amount through `GetPricePerUnitAsync`; the quote→USD lookup can itself be `NotYetPublished` or `NotFound` ([R4](../11-risks-and-technical-debt.md)) |
-| GBX listing | Multiplier 0.01 stores GBP prices |
+| GBX listing | Multiplier 0.01 stores GBP prices; manual prices are stored in GBP too. A manual price saved as GBX before #1415 has no exchange rate and must be saved again |
+| Manual price removed on a day without a saved market price | The day is empty again and can be fetched under the usual rules (A11); until then the last known price is carried |
+| Manual price on a weekend | Refused, because a weekend is valued at Friday's close. One saved before this rule can still be removed |
+| Some rows of a bulk request are refused | The other rows are saved; each refused row is returned with its position and reason |
 
 ## Code map
 
 | Layer | Where |
 | --- | --- |
 | Components | `Features/Administration` (asset editor, Incomplete tab), `Features/Assets/HttpClients` |
-| Api | `Features/Assets/Controllers`: `api/investments/instruments`, `api/admin/assets`, `api/admin/assets/discovery`, `api/admin/assets/incomplete`; `Features/Maintenance` (backfill) |
+| Api | `Features/Assets/Controllers`: `api/investments/instruments`, `api/admin/assets`, `api/admin/assets/discovery`, `api/admin/assets/incomplete`, manual prices under `api/admin/assets`; `Features/Maintenance` (backfill) |
 | Application | `Assets/Pricing`, `Assets/Discovery`, `Assets/Resolution` |
 | Domain | `Assets/Entities`, `Assets/Repositories`, `Assets/Discovery` |
 | Infrastructure | `Features/Assets/Providers` (clients, resolvers, budgets), `Features/Assets/Repositories` |
 
 ## Tests that prove it
 
+- Manual prices: `ManualPriceServiceTests` (unit), `ManualPriceControllerTests` and `AssetCatalogDatabaseTests` (Tests.Integration; the last on PostgreSQL and SQL Server).
 - Pricing: `InvestmentPriceProviderTests`, `PriceGapTests`, `PriceQuoteNormalizerTests`, `FallbackStockPriceSourceTests`, `InvestmentPriceBackfillServiceTests` (Tests.Unit/Application/Services/Assets, …/Stocks). Stored asked period: `AddMarketDataSymbolAskedPeriodMigrationTests` (Tests.Integration).
 - Discovery and symbols: `MarketDataSymbolResolutionServiceTests`, `InstrumentImportServiceTests`, `AdminAssetDiscoveryServiceTests`, `IncompleteAssetQueueServiceTests`, `InstrumentCatalogMatcherTests`.
 - Providers and budgets: `AlphaVantage*Tests`, `TwelveData*Tests`, `Eodhd*Tests`, `OpenFigiClientTests` (Tests.Unit/Infrastructure/Features/Assets/Providers).
@@ -213,6 +219,18 @@ The checks are independent: a listing that prices fine but has no venue stays in
 [InstrumentImportService](../../../code/FinanceManager.Application/Assets/Discovery/InstrumentImportService.cs) delegates market-data mapping to [MarketDataSymbolResolutionService](../../../code/FinanceManager.Application/Assets/Discovery/MarketDataSymbolResolutionService.cs). Its Application [resolver port](../../../code/FinanceManager.Application/Assets/Discovery/IMarketDataSymbolResolver.cs) has Alpha Vantage, Twelve Data and EODHD Infrastructure adapters. Each searches the listing identity, correlates ticker/venue/currency and validates a candidate against that provider's recent prices. The orchestrator returns a separate result for each configured adapter; failures do not short-circuit the remaining providers.
 
 Administrator import persists both resolved and failed diagnostic mappings, while user-initiated transaction import saves confirmed external instruments directly to the shared catalog even when venue (`ExchangeMic`), `TradingCurrency`, `AssetType`, or provider symbols are missing. Transaction import carries a [validated import](../../../code/FinanceManager.Domain/Assets/Discovery/ValidatedInstrumentImport.cs) into the atomic database operation so no provider HTTP runs inside it: resolved provider mappings are persisted and enabled, whereas unresolved or unavailable providers leave no symbol rows so listings without enabled symbols surface for later administrative completion. Transaction import refuses an instrument with no catalog or external match, and an external one missing its name or ticker or whose security type is not a stock or ETF and contains a blocked word (case-insensitive: bond, debt, note, bill, govt, muni, option, future, swap, warrant, index, curncy, currency). The type check is a blocklist: a blank or unrecognized type such as `Mutual Fund` is admitted. Existing catalog listings skip this external-instrument check. Existing administrator-maintained asset and mapping values are preserved.
+
+### Manual prices
+
+[ManualPriceController](../../../code/FinanceManager.Api/Features/Assets/Controllers/ManualPriceController.cs) is for administrators only:
+
+| Request | Answer |
+| --- | --- |
+| `POST listings/{listingId}/prices/manual` | 200, or 404/400 with the reason as text |
+| `POST prices/manual` with `{ prices: [{ listingId, day, price, currency }] }`, at most 10,000 rows | 200 with `{ saved, refused: [{ row, listingId, day, reason, message }] }` |
+| `DELETE listings/{listingId}/prices/manual/{yyyy-MM-dd}` | 204, or 404 when the day has no manual price |
+
+Rows without a problem are saved in one step even when others are refused, so one typing mistake does not lose the rest. `row` starts at 0. `reason` is `InvalidPrice`, `InvalidDay` (in the future, on a weekend, or before 1900), `UnknownListing`, `ListingWithoutCurrency`, `WrongCurrency` or `Duplicate`. Every row that shares its listing and day with another valid row is a `Duplicate` and none of them is saved, because nothing tells which price is right. `currency` can be left out; when given it must be the listing's trading currency. A request that cannot be read, such as one with an impossible date, is refused as a whole with 400. When another request saves the same day at the same moment, nothing is saved and the answer is 409. Listings and existing manual prices are each read once per request.
 
 ### Admin catalog discovery
 

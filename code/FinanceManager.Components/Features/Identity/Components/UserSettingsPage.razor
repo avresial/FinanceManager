@@ -1,246 +1,180 @@
 @page "/UserSettings"
-@using FinanceManager.Domain.Identity.Validation
+@using FinanceManager.Components.Shared.Components
 @using FinanceManager.Domain.Assets.Dtos
-@using FinanceManager.Domain.Identity.Entities
+@using FinanceManager.Domain.Currencies.Entities
+@using FinanceManager.Domain.Identity.Validation
 
 <PageTitle>User settings</PageTitle>
+<PageHeader Title="Settings" />
 
-<SectionContent SectionName="page-title">
-    <MudText Typo="Typo.h6">Settings</MudText>
-</SectionContent>
-
-<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+<div class="fm-content-position settings" aria-busy="@_isLoadingPage.ToString().ToLowerInvariant()">
     @if (_userData is not null)
     {
-        <MudGrid>
-            <MudItem xs="12" md="3" Class="d-none d-md-block">
-                <div class="settings-nav">
-                    <MudList T="string"
-                             SelectionMode="SelectionMode.SingleSelection"
-                             @bind-SelectedValue="_selectedSection"
-                             @bind-SelectedValue:after="OnSectionSelectedAfter">
-                        <MudListItem T="string" Value="@("profile")" Text="Profile" />
-                        <MudListItem T="string" Value="@("preferences")" Text="Preferences" />
-                        <MudListItem T="string" Value="@("password")" Text="Password" />
-                        <MudListItem T="string" Value="@("subscription")" Text="Subscription" />
-                        <MudListItem T="string" Value="@("danger")" Text="Danger zone" />
-                    </MudList>
+        <section aria-labelledby="preference-heading">
+            <h2 id="preference-heading">Preferences</h2>
+            <div class="setting-rows">
+                <div class="setting-row" @onkeydown="HandleEditorKey">
+                    <span>Currency</span>
+                    @if (_editor == Editor.Currency)
+                    {
+                        <SettingPicker Label="Currency" Placeholder="Find a currency" Search="FindCurrenciesAsync" OnClose="CloseEditor" />
+                    }
+                    else if (_currencies.Count > 0)
+                    {
+                        <button @ref="_currencyButton" type="button" class="setting-action"
+                                disabled="@IsSaving" aria-label="@($"Currency: {CurrencyName(_currencies.Find(currency => currency.Id == _currencyId))}. Change currency")" @onclick="() => OpenEditor(Editor.Currency)">
+                            @CurrencyName(_currencies.Find(currency => currency.Id == _currencyId))
+                            <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Size="Size.Small" aria-hidden="true" />
+                        </button>
+                    }
+                    else
+                    {
+                        <span>@(_isLoadingPage ? "Loading…" : "Unavailable")</span>
+                    }
                 </div>
-            </MudItem>
+                <div class="setting-row" @onkeydown="HandleEditorKey">
+                    <span>Compare investments with</span>
+                    @if (_editor == Editor.Benchmark)
+                    {
+                        <SettingPicker @ref="_benchmarkPicker" Label="Compare investments with" Placeholder="Ticker or name"
+                                       Search="FindBenchmarksAsync" OnClose="CloseEditor" />
+                    }
+                    else if (_benchmarkLoaded)
+                    {
+                        <button @ref="_benchmarkButton" type="button" class="setting-action" disabled="@IsSaving"
+                                aria-label="@($"Compare investments with {CurrentBenchmarkName}. Change benchmark")"
+                                @onclick="() => OpenEditor(Editor.Benchmark)">
+                            @CurrentBenchmarkName <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Size="Size.Small" aria-hidden="true" />
+                        </button>
+                    }
+                    else
+                    {
+                        <span>@(_isLoadingPage ? "Loading…" : "Unavailable")</span>
+                    }
+                </div>
+            </div>
+        </section>
 
-            <MudItem xs="12" md="9" Style="max-width:720px;">
-                <MudText Class="mud-text-secondary" Typo="Typo.body2">
-                    Manage your Finance Manager account, security, and subscription.
-                </MudText>
-
-                <MudDivider Class="mt-4 mb-6" />
-
-                <section class="settings-section" id="profile">
-                    <MudText Typo="Typo.h6">Profile</MudText>
-                    <MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
-                        Your public identity within Finance Manager.
-                    </MudText>
-
-                    <div class="d-flex flex-column flex-md-row align-md-center gap-3 mb-4">
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3" Class="mud-width-full" Style="min-width:0;">
-                            <MudAvatar Color="Color.Primary" Size="Size.Large">@char.ToUpperInvariant(_displayName[0])</MudAvatar>
-                            <MudStack Spacing="0" Style="min-width:0;">
-                                <MudText Typo="Typo.subtitle1" Style="word-break:break-word;">@_displayName</MudText>
-                                <MudText Class="mud-text-secondary" Typo="Typo.body2" Style="word-break:break-word;">@_userData.Login</MudText>
-                            </MudStack>
-                        </MudStack>
-                        <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="flex-shrink-0">
-                            <MudButton Variant="Variant.Outlined" Disabled="true">Upload photo</MudButton>
-                            <MudButton Variant="Variant.Text" Disabled="true">Remove</MudButton>
-                        </MudStack>
-                    </div>
-
-                    <MudGrid>
-                        <MudItem xs="12" md="6">
-                            <MudTextField T="string"
-                                          Label="Display name"
-                                          Variant="Variant.Outlined"
-                                          Margin="Margin.Dense"
-                                          Value="@_displayName"
-                                          ReadOnly="true"
-                                          HelperText="Taken from your account." />
-                        </MudItem>
-                        <MudItem xs="12" md="6">
-                            <MudTextField T="string"
-                                          Label="Email"
-                                          Variant="Variant.Outlined"
-                                          Margin="Margin.Dense"
-                                          Value="@_email"
-                                          Disabled="true" />
-                        </MudItem>
-                    </MudGrid>
-                </section>
-
-                <MudDivider Class="my-6" />
-
-                <section class="settings-section" id="preferences">
-                    <MudText Typo="Typo.h6">Preferences</MudText>
-                    <MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
-                        All balances and asset values are recalculated to your preferred currency.
-                    </MudText>
-
-                    <MudGrid>
-                        <MudItem xs="12" md="6">
-                            <MudSelect T="int"
-                                       Label="Preferred currency"
-                                       Variant="Variant.Outlined"
-                                       Margin="Margin.Dense"
-                                       Value="@_selectedCurrencyId"
-                                       ValueChanged="@(v => _selectedCurrencyId = v)">
-                                @foreach (var currency in _currencies)
-                                {
-                                    <MudSelectItem T="int" Value="@currency.Id">@($"{currency.ShortName} ({currency.Symbol})")</MudSelectItem>
-                                }
-                            </MudSelect>
-                        </MudItem>
-                        <MudItem xs="12" md="6">
-                            <MudAutocomplete T="InstrumentSearchResultDto"
-                                             Label="Investment benchmark"
-                                             Value="@_selectedBenchmark"
-                                             ValueChanged="OnBenchmarkChanged"
-                                             SearchFunc="SearchBenchmarksAsync"
-                                             ToStringFunc="@(benchmark => benchmark is null ? string.Empty : $"{benchmark.Ticker} — {benchmark.ExchangeName}")"
-                                             HelperText="Leave empty to compare against Polish inflation."
-                                             Placeholder="Polish inflation"
-                                             Class="fm-benchmark-field"
-                                             Clearable="true"
-                                             AdornmentAriaLabel="Show benchmark suggestions"
-                                             MinCharacters="1"
-                                             DebounceInterval="300"
-                                             ResetValueOnEmptyText="true"
-                                             CoerceText="false"
-                                             Variant="Variant.Outlined"
-                                             Margin="Margin.Dense" />
-                        </MudItem>
-                    </MudGrid>
-                    <div class="d-flex justify-end mt-4">
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Check"
-                                   Disabled="@(!HasPreferenceChanges || _isSavingPreferences)" OnClick="SavePreferencesAsync"
-                                   data-testid="save-preferences">Save preferences</MudButton>
-                    </div>
-                </section>
-
-                <MudDivider Class="my-6" />
-
-                <section class="settings-section" id="password">
-                    <MudText Typo="Typo.h6">Password</MudText>
-                    <MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
-                        @NewPasswordRule.Hint
-                    </MudText>
-
-                    <div @key="_passwordFormVersion">
-                        <MudGrid>
-                            <MudItem xs="12">
-                                <MudTextField T="string"
-                                              @bind-Value="_currentPassword"
-                                              Immediate="true"
-                                              Label="Current password"
-                                              Variant="Variant.Outlined"
-                                              Margin="Margin.Dense"
-                                              InputType="InputType.Password" />
-                            </MudItem>
-                            <MudItem xs="12" md="6">
-                                <MudTextField T="string"
-                                              @bind-Value="_newPassword"
-                                              Immediate="true"
-                                              Label="New password"
-                                              Variant="Variant.Outlined"
-                                              Margin="Margin.Dense"
-                                              InputType="InputType.Password"
-                                              Validation="@(new Func<string, IEnumerable<string>>(PasswordStrength))" />
-                            </MudItem>
-                            <MudItem xs="12" md="6">
-                                <MudTextField T="string"
-                                              @bind-Value="_confirmPassword"
-                                              Immediate="true"
-                                              Label="Repeat new password"
-                                              Variant="Variant.Outlined"
-                                              Margin="Margin.Dense"
-                                              InputType="InputType.Password"
-                                              Validation="@(new Func<string, string?>(PasswordMatch))" />
-                            </MudItem>
-                        </MudGrid>
-                        <div class="d-flex justify-end mt-4">
-                            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Check"
-                                       Disabled="@(!CanChangePassword || _isSavingPassword)" OnClick="SavePasswordAsync"
-                                       data-testid="save-password">Update password</MudButton>
+        <section aria-labelledby="account-heading">
+            <h2 id="account-heading">Account</h2>
+            <div class="setting-rows">
+                <div class="setting-row"><span>Name</span><span>@UserDisplayName.From(_userData)</span></div>
+                <div class="setting-row"><span>Email</span><span>@_userData.Login</span></div>
+                <div class="setting-row @(_editor == Editor.Password ? "opens-below" : null)" id="password" @onkeydown="HandleEditorKey">
+                    <span>Password</span>
+                    @if (_editor == Editor.Password)
+                    {
+                        <form class="setting-form" @onsubmit="SavePasswordAsync" @onsubmit:preventDefault>
+                            <input @ref="_firstField" type="@(_showPasswords ? "text" : "password")" autocomplete="current-password"
+                                   aria-label="Current password" aria-describedby="password-feedback"
+                                   aria-invalid="@(_fieldError is not null && !_isNewPasswordRefused ? "true" : "false")"
+                                   placeholder="Current password" @bind="_currentPassword" @bind:event="oninput" @bind:after="ClearFieldError"
+                                   disabled="@_isSavingPassword" />
+                            <div class="with-eye">
+                                <input type="@(_showPasswords ? "text" : "password")" autocomplete="new-password" aria-label="New password"
+                                       aria-describedby="password-feedback" aria-invalid="@(_isNewPasswordRefused ? "true" : "false")"
+                                       placeholder="New password" @bind="_newPassword" @bind:event="oninput" @bind:after="ClearFieldError"
+                                       @onchange="CheckNewPassword" disabled="@_isSavingPassword" />
+                                <button type="button" class="setting-icon" aria-label="@(_showPasswords ? "Hide passwords" : "Show passwords")"
+                                        title="@(_showPasswords ? "Hide passwords" : "Show passwords")" @onclick="() => _showPasswords = !_showPasswords">
+                                    <MudIcon Icon="@(_showPasswords ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)" Size="Size.Small" />
+                                </button>
+                            </div>
+                            <button type="submit" class="setting-submit" data-testid="save-password"
+                                    disabled="@(!CanChangePassword || _isSavingPassword)">@(_isSavingPassword ? "Saving…" : "Save")</button>
+                            <button type="button" class="setting-icon" aria-label="Cancel" title="Cancel" disabled="@_isSavingPassword" @onclick="CancelEditor">
+                                <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
+                            </button>
+                            <small id="password-feedback" class="@FeedbackClass" aria-live="polite">@(_fieldError ?? NewPasswordRule.Hint)</small>
+                        </form>
+                    }
+                    else
+                    {
+                        <div class="setting-value">
+                            <span class="dots" aria-hidden="true">••••••••</span>
+                            <button @ref="_passwordButton" type="button" class="setting-action muted" aria-label="Change password" disabled="@IsSaving"
+                                    @onclick="() => OpenEditor(Editor.Password)">Change</button>
                         </div>
-                    </div>
-                </section>
+                    }
+                </div>
+            </div>
+        </section>
 
-                <MudDivider Class="my-6" />
-
-                <section class="settings-section" id="subscription">
-                    <MudText Typo="Typo.h6">Subscription</MudText>
-                    <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);" Class="mb-4">
-                        You're on the lifetime @_userData.PricingLevel plan.
-                    </MudText>
-
+        <section aria-labelledby="plan-heading">
+            <h2 id="plan-heading">Plan</h2>
+            <div class="setting-rows">
+                <div class="setting-row"><span>Current plan</span><span>@($"Lifetime {_userData.PricingLevel}")</span></div>
+                <div class="setting-row">
+                    <span>Records used</span>
                     @if (_recordCapacity is not null)
                     {
-                        <MudText Typo="Typo.body2" Class="mb-1">Storage usage</MudText>
-                        <MudProgressLinear Color="@GetStorageIndicatorColor()" Size="Size.Medium" Value="@_recordCapacity.GetStorageUsedPercentage()" Class="mb-1" />
-                        <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);" Class="mb-4">
-                            @($"{_recordCapacity.UsedCapacity} of {_recordCapacity.TotalCapacity} records")
-                        </MudText>
+                        <div class="record-usage">
+                            <span>@($"{_recordCapacity.UsedCapacity:N0} of {_recordCapacity.TotalCapacity:N0}")</span>
+                            <MudProgressLinear Color="@GetStorageIndicatorColor()" Value="@_recordCapacity.GetStorageUsedPercentage()"
+                                               aria-label="Storage used" />
+                        </div>
                     }
+                    else
+                    {
+                        <span>@(_isLoadingPage ? "Loading…" : "Unavailable")</span>
+                    }
+                </div>
+                <div class="setting-row @(_editor == Editor.GiftCode ? "opens-below" : null)" @onkeydown="HandleEditorKey">
+                    <span>Gift code</span>
+                    @if (_editor == Editor.GiftCode)
+                    {
+                        <form class="setting-form gift-code" @onsubmit="RedeemGiftCode" @onsubmit:preventDefault>
+                            <input @ref="_firstField" aria-label="Gift code" aria-describedby="gift-feedback" aria-invalid="@(_fieldError is not null ? "true" : "false")"
+                                   placeholder="Code" autocomplete="off" maxlength="64" @bind="_giftCode" @bind:event="oninput" @bind:after="ClearFieldError"
+                                   disabled="@_isRedeemingGiftCode" />
+                            <button type="submit" class="setting-submit"
+                                    disabled="@(_isRedeemingGiftCode || string.IsNullOrWhiteSpace(_giftCode))">@(_isRedeemingGiftCode ? "Checking…" : "Redeem")</button>
+                            <button type="button" class="setting-icon" aria-label="Cancel" title="Cancel" disabled="@_isRedeemingGiftCode" @onclick="CancelEditor">
+                                <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
+                            </button>
+                            <small id="gift-feedback" class="@FeedbackClass" aria-live="polite">@_fieldError</small>
+                        </form>
+                    }
+                    else
+                    {
+                        <button @ref="_giftButton" type="button" class="setting-action muted" aria-label="Enter a gift code" disabled="@IsSaving"
+                                @onclick="() => OpenEditor(Editor.GiftCode)">Enter</button>
+                    }
+                </div>
+            </div>
+        </section>
 
-                    <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);" Class="mb-3">
-                        Paid tiers are granted with one-time gift codes. Redeemed upgrades remain active for the lifetime of your account.
-                    </MudText>
-                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="flex-wrap">
-                        <MudTextField T="string" @bind-Value="_giftCode" Label="Gift code" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                      Immediate="true" MaxLength="64" Disabled="_isRedeemingGiftCode" Class="flex-grow-1" />
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="RedeemGiftCode"
-                                   Disabled="@(_isRedeemingGiftCode || string.IsNullOrWhiteSpace(_giftCode))"
-                                   StartIcon="@Icons.Material.Filled.CardGiftcard">
-                            @(_isRedeemingGiftCode ? "Redeeming…" : "Redeem")
-                        </MudButton>
-                    </MudStack>
-                </section>
-
-                <MudDivider Class="my-6" />
-
-                <section class="settings-section" id="danger">
-                    <MudText Typo="Typo.h6" Color="Color.Error">Danger zone</MudText>
-                    <MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
-                        Permanently delete this account and all associated financial data. This cannot be undone.
-                    </MudText>
-
-                    <div class="d-flex flex-column flex-sm-row align-sm-center gap-3">
-                        <MudTextField T="string"
-                                      @bind-Value="_deleteConfirmation"
-                                      Immediate="true"
-                                      Variant="Variant.Outlined"
-                                      Margin="Margin.Dense"
-                                      Label="@($"Type '{_requiredDeleteConfirmation}' to confirm")"
-                                      Error="@(!string.IsNullOrEmpty(_deleteConfirmation) && _deleteConfirmation != _requiredDeleteConfirmation)"
-                                      Class="flex-grow-1" />
-                        <MudButton Variant="Variant.Outlined"
-                                   Color="Color.Error"
-                                   Disabled="@(_isDeletingAccount || _deleteConfirmation != _requiredDeleteConfirmation)"
-                                   OnClick="DeleteMyAccount">
-                            @(_isDeletingAccount ? "Deleting…" : "Delete account")
-                        </MudButton>
+        <section aria-labelledby="ai-heading">
+            <h2 id="ai-heading">AI apps</h2>
+            <div class="setting-rows">
+                <div class="setting-row">
+                    <span>Address</span>
+                    <div class="setting-value ai-address">
+                        @if (_mcpAddress is not null)
+                        {
+                            <span>@_mcpAddress[..McpPathStart]<wbr />@_mcpAddress[McpPathStart..]</span>
+                            <button type="button" class="setting-icon" aria-label="Copy address for AI apps" title="Copy address" @onclick="CopyAddressAsync">
+                                <MudIcon Icon="@Icons.Material.Outlined.ContentCopy" Size="Size.Small" />
+                            </button>
+                        }
+                        else
+                        {
+                            <span>@(_isLoadingPage ? "Loading…" : _mcpEnabled ? "Unavailable" : "Not enabled")</span>
+                        }
+                        <a class="setting-action muted" href="/connect/mcp">How to connect</a>
                     </div>
-                </section>
-            </MudItem>
-        </MudGrid>
+                </div>
+            </div>
+        </section>
+
+        <button type="button" class="setting-action delete-account" disabled="@IsSaving" @onclick="OpenDeleteConfirmation">Delete account</button>
     }
     else if (_isLoadingPage)
     {
-        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" role="status">
-            <MudProgressCircular Indeterminate="true" Color="Color.Primary" Size="Size.Small" />
-            <MudText>Loading settings…</MudText>
-        </MudStack>
+        <p role="status">Loading settings…</p>
     }
     else
     {
-        <MudAlert Severity="Severity.Error">User data could not be loaded. Please refresh the page.</MudAlert>
+        <p>Settings could not be loaded.</p>
     }
-</MudContainer>
+</div>

@@ -89,24 +89,16 @@ public class UserService(UserHttpClient httpClient, ILogger<UserService> logger)
 
         return false;
     }
+
+    // False means refused. Everything else throws, so that a lost connection is not told as a wrong password.
     public async Task<bool> UpdatePassword(int userId, string newPassword, string? currentPassword = null)
     {
-        try
-        {
-            var existingUser = await GetUser(userId);
-            if (existingUser is null) return false;
-            if (await httpClient.UpdatePassword(new(userId, newPassword, currentPassword)))
-            {
-                OnUserChangeEvent?.Invoke(existingUser);
-                return true;
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, $"Error removing user {userId}", userId);
-        }
-        return false;
+        var existingUser = await GetUser(userId) ?? throw new InvalidOperationException("The user could not be loaded.");
+        if (!await httpClient.UpdatePassword(new(userId, newPassword, currentPassword))) return false;
+        OnUserChangeEvent?.Invoke(existingUser);
+        return true;
     }
+
     public void NotifyUserChanged(User user) => OnUserChangeEvent?.Invoke(user);
 
     public async Task<bool> UpdatePreferredCurrency(int userId, int currencyId)

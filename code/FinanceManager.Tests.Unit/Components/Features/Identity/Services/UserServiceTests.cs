@@ -74,6 +74,15 @@ public class UserServiceTests
         Assert.False(await service.Delete(7));
     }
 
+    [Fact]
+    public async Task UpdatePassword_TellsARefusalApartFromAFailure()
+    {
+        Assert.True(await CreateService(new ChangeHandler(HttpStatusCode.OK)).UpdatePassword(7, "demo new password", "demo"));
+        Assert.False(await CreateService(new ChangeHandler(HttpStatusCode.BadRequest)).UpdatePassword(7, "demo new password", "demo"));
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateService(new ChangeHandler(HttpStatusCode.ServiceUnavailable)).UpdatePassword(7, "demo new password", "demo"));
+    }
+
     private static object UserFor(string path) => new User
     {
         UserId = int.Parse(path[(path.LastIndexOf('/') + 1)..]),
