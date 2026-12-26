@@ -109,29 +109,31 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Assert.All(responses, x => Assert.Equal(HttpStatusCode.Unauthorized, x.StatusCode));
     }
 
-    [Fact]
-    public async Task Create_StoresAnOwnerRowWithASignedDelta_AndReturnsThePersistedRow()
+    [Theory]
+    [InlineData(_pln, "PLN")]
+    [InlineData(_usd, "USD")]
+    public async Task Create_StoresAnOwnerRowWithASignedDelta_AndReturnsThePersistedRow(int currencyId, string currencyCode)
     {
         Seed();
         Authorize("owner", _owner, UserRole.User);
         var ct = TestContext.Current.CancellationToken;
         var label = await SeedLabel("food");
 
-        using var response = await Client.PostAsJsonAsync(_route, Create(_pln, -12.5m, [label]), ct);
+        using var response = await Client.PostAsJsonAsync(_route, Create(currencyId, -12.5m, [label]), ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var dto = await response.Content.ReadFromJsonAsync<CurrencyTransactionLogItemDto>(ct);
         Assert.NotNull(dto);
         Assert.Equal(-12.5m, dto.ValueChange);
-        Assert.Equal(_pln, dto.CurrencyId);
-        Assert.Equal("PLN", dto.Currency);
+        Assert.Equal(currencyId, dto.CurrencyId);
+        Assert.Equal(currencyCode, dto.Currency);
         Assert.Equal("Coffee", dto.Description);
         Assert.Equal("Cafe", dto.ContractorDetails);
         Assert.Equal("food", Assert.Single(dto.Labels).Name);
         var stored = await Db.CurrencyEntries.SingleAsync(ct);
         Assert.Equal(dto.EntryId, stored.EntryId);
         Assert.Equal(_owner, stored.UserId);
-        Assert.Equal(_pln, stored.CurrencyId);
+        Assert.Equal(currencyId, stored.CurrencyId);
         Assert.Equal(_day.AddHours(9), stored.PostingDate);
     }
 
@@ -163,20 +165,6 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Assert.Equal(HttpStatusCode.OK, labelled.StatusCode);
         Assert.Equal(HttpStatusCode.OK, guest.StatusCode);
         _labelSetter.Verify(x => x.QueueEntries(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Create_InAnotherCurrency_KeepsTheCurrencyPartitionsApart()
-    {
-        Seed();
-        Authorize("owner", _owner, UserRole.User);
-        var ct = TestContext.Current.CancellationToken;
-
-        using var response = await Client.PostAsJsonAsync(_route, Create(_usd), ct);
-
-        var dto = await response.Content.ReadFromJsonAsync<CurrencyTransactionLogItemDto>(ct);
-        Assert.Equal("USD", dto!.Currency);
-        Assert.Equal(_usd, (await Db.CurrencyEntries.SingleAsync(ct)).CurrencyId);
     }
 
     [Fact]
@@ -308,7 +296,7 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Assert.Equal("Id,PostingDate,ValueChange,ContractorDetails,Description", lines[0]);
         Assert.Equal(3, lines.Length);
         Assert.EndsWith(",2024-06-03T01:00:00Z,10,,first", lines[1][lines[1].IndexOf(',')..]);
-        Assert.Contains("-3", lines[2]);
+        Assert.EndsWith(",2024-06-03T02:00:00Z,-3,,\"free, \"\"quoted\"\"\"", lines[2][lines[2].IndexOf(',')..]);
         Assert.Contains("\"free, \"\"quoted\"\"\"", lines[2]);
     }
 

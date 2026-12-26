@@ -27,7 +27,10 @@ public class LabelSetterProgressControllerTests(OptionsProvider optionsProvider)
         var response = await Client.GetAsync("api/LabelSetterProgress", TestContext.Current.CancellationToken);
 
         Assert.True(response.IsSuccessStatusCode);
-        var content = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.Contains("\"queuedJobsCount\":2", content, StringComparison.OrdinalIgnoreCase);
+
+        Authorize("user", 2, UserRole.User);
+        var forbidden = await Client.GetAsync("api/LabelSetterProgress", TestContext.Current.CancellationToken);
+
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, forbidden.StatusCode);
     }
 }

@@ -61,7 +61,7 @@ public class DiversificationProxyCardTests
     }
 
     [Fact]
-    public void BuildExplanations_LimitedBand_NoSubScoreLow_ReturnsEmpty()
+    public void BuildExplanations_LimitedBand_OnlyHoldingsLow_ReturnsOnlyHoldingsBullet()
     {
         var score = new DiversificationScore(33, 20, 13, "Limited");
 

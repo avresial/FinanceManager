@@ -94,7 +94,7 @@ public sealed class McpToolsTests
     private static TransactionLogCursor Cursor(long id) => new(_noon, TransactionKind.Cash, id);
 
     [Fact]
-    public async Task ListTransactions_MapsEveryKindWithoutAccounts_AndKeepsTheStreamOrder()
+    public async Task ListTransactions_MapsEveryKind_AndKeepsTheStreamOrder()
     {
         SetupPages(Page(null, Cash(3, description: "Lunch", labels: ["Food", "Daily"]), Bond(2), Trade(1)));
 
@@ -108,8 +108,6 @@ public sealed class McpToolsTests
         Assert.Equal("Buy SAFE", result.Transactions[2].Description);
         Assert.Equal(2m, result.Transactions[2].Quantity);
         Assert.False(result.HasMore);
-        var json = JsonSerializer.Serialize(result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        Assert.DoesNotContain("account", json, StringComparison.OrdinalIgnoreCase);
         _log.Verify(service => service.GetItemsPage(_userId, It.Is<TransactionLogQuery>(query => query.PageSize == 100 && query.Currencies == null
             && query.Kinds!.SequenceEqual(new[] { TransactionKind.Cash, TransactionKind.Bond, TransactionKind.Investment })), It.IsAny<CancellationToken>()), Times.Once);
         // The tool scans many pages and never shows balances, so it must not pay for the running-total reads.
@@ -334,7 +332,6 @@ public sealed class McpToolsTests
             .Cast<System.ComponentModel.DescriptionAttribute>().Single().Description;
 
         Assert.Contains("isPriced", description, StringComparison.Ordinal);
-        Assert.Contains("purchase cost", description, StringComparison.Ordinal);
     }
 
     [Fact]

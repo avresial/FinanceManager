@@ -368,7 +368,7 @@ public sealed class AdminUsersTests : IAsyncDisposable
         if (message is null) Assert.Null(_messages.Current);
         else Assert.Contains(message, Message(page));
         // Trying again makes sense only while the code works.
-        Assert.Equal(staysVisible ? 1 : 0, (_messages.Current?.ActionName is null ? 0 : 1));
+        Assert.Equal(staysVisible ? "Try again" : null, _messages.Current?.ActionName);
     }
 
     [Fact]

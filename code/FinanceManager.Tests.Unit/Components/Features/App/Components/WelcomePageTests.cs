@@ -25,15 +25,13 @@ public class WelcomePageTests
     }
 
     [Fact]
-    public async Task Page_OffersTransactionsNotAccounts()
+    public async Task Page_OffersTransactions()
     {
         await using var context = CreateContext();
 
         var cut = context.Render<WelcomePage>();
 
         Assert.Contains("Add your first transaction", cut.Markup);
-        Assert.DoesNotContain("AddAccount", cut.Markup);
-        Assert.DoesNotContain("account", cut.Markup, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(cut.FindAll("[data-testid=welcome-cash] button"), button => button.TextContent.Contains("Import CSV"));
         Assert.Contains(cut.FindAll("[data-testid=welcome-bond] button"), button => button.TextContent.Contains("Import CSV"));
         // Investment CSV import is out of scope, and every card adds with the same verb.

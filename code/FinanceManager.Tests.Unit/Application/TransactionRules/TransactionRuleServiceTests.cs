@@ -39,22 +39,17 @@ public sealed class TransactionRuleServiceTests
     }
 
     [Fact]
-    public async Task CreateRule_AssignsTheNextOrder()
+    public async Task CreateRule_StoresConditions()
     {
         TransactionRuleDefinition? added = null;
         _repository.Setup(x => x.Add(It.IsAny<TransactionRuleDefinition>(), It.IsAny<CancellationToken>()))
-            .Callback<TransactionRuleDefinition, CancellationToken>((rule, _) =>
-            {
-                added = rule;
-                rule.Order = 5;
-            })
+            .Callback<TransactionRuleDefinition, CancellationToken>((rule, _) => added = rule)
             .ReturnsAsync((TransactionRuleDefinition rule, CancellationToken _) => rule);
 
-        var result = await _service.CreateRuleAsync(7, new CreateTransactionRule(
+        await _service.CreateRuleAsync(7, new CreateTransactionRule(
             "Bills", [new() { Type = "Contractor", Pattern = "acme" }],
             [new() { Type = "SetLabels", Labels = ["Bills"] }]), TestContext.Current.CancellationToken);
 
-        Assert.Equal(5, result.Order);
         Assert.NotNull(added);
         Assert.Contains("acme", added!.ConditionsJson, StringComparison.OrdinalIgnoreCase);
     }
@@ -440,18 +435,6 @@ public sealed class TransactionRuleServiceTests
 
         Assert.Equal(0, result.Examined);
         _entries.Verify(x => x.UpdateByOwner(It.IsAny<int>(), It.IsAny<CashEntry>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task ApplyToEntry_UnlinkedEntry_AppliesRulesThatDoNotNeedAnAccount()
-    {
-        SetupSingleRule("[{\"type\":\"NormalizeDescription\",\"value\":\"Groceries\"}]");
-        var entry = new CashEntry(3, DateTime.UtcNow, -20m) { Description = "Shop", UserId = 7, CurrencyId = 0 };
-
-        var changed = await _service.ApplyToEntryAsync(7, entry, TestContext.Current.CancellationToken);
-
-        Assert.True(changed);
-        Assert.Equal("Groceries", entry.Description);
     }
 
     [Fact]

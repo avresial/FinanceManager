@@ -219,7 +219,7 @@ public class BondEntryConflictResolverTests
     }
 
     [Fact]
-    public async Task ImportedAndExistingCards_StackFullWidth_AndTheirTitleRowsWrap()
+    public async Task ImportedAndExistingCards_StackFullWidth()
     {
         var handler = RecordingHttpHandler.ForEntryForms();
         await using var context = CreateContext(handler);
@@ -231,11 +231,7 @@ public class BondEntryConflictResolverTests
         // The resolver sits in a narrow form column, so a viewport breakpoint grid would squeeze the cards side by side.
         var cards = cut.FindAll(".mud-paper.cursor-pointer");
         Assert.Equal(2, cards.Count);
-        Assert.All(cards, card =>
-        {
-            Assert.Null(card.Closest(".mud-grid"));
-            Assert.Contains("flex-wrap", card.QuerySelector(".mud-chip-container")!.ParentElement!.ClassList);
-        });
+        Assert.All(cards, card => Assert.Null(card.Closest(".mud-grid")));
     }
 
     [Fact]

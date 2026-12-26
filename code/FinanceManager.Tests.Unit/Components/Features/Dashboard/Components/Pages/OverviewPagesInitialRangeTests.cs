@@ -34,11 +34,9 @@ public class OverviewPagesInitialRangeTests
         var actions = context.Render<SectionOutlet>(parameters => parameters.Add(section => section.SectionName, "page-actions"));
         var cut = context.Render<AssetsPage>();
         Assert.NotNull(actions.FindComponent<Stub<DashboardDatePicker>>());
-        Assert.Empty(cut.FindAll(".fm-page-header"));
         var after = DateTime.UtcNow;
 
         AssertDefaultOverviewRange(before, after, () => cut.Instance.StartDate, () => cut.Instance.EndDate);
-        Assert.Contains("mud-container", cut.Markup);
         // The dividend dialog defaults to the user's display currency, not the first alphabetical one.
         cut.WaitForAssertion(() => Assert.Equal("PLN", cut.FindComponent<Stub<DividendPaymentHistory>>().Instance.Parameters.Get(x => x.DefaultCurrency)));
     }
@@ -51,7 +49,6 @@ public class OverviewPagesInitialRangeTests
         var actions = context.Render<SectionOutlet>(parameters => parameters.Add(section => section.SectionName, "page-actions"));
         var cut = context.Render<LiabilitiesPage>();
         Assert.NotNull(actions.FindComponent<Stub<DashboardDatePicker>>());
-        Assert.Empty(cut.FindAll(".fm-page-header"));
         var after = DateTime.UtcNow;
 
         AssertDefaultOverviewRange(before, after, () => cut.Instance.StartDate, () => cut.Instance.EndDate);

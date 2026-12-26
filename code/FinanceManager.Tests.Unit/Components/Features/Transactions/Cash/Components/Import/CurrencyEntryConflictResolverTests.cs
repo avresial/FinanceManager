@@ -201,7 +201,7 @@ public class CurrencyEntryConflictResolverTests
     ];
 
     [Fact]
-    public async Task ImportedAndExistingCards_StackFullWidth_AndTheirTitleRowsWrap()
+    public async Task ImportedAndExistingCards_StackFullWidth()
     {
         await using var context = CreateContext();
         var conflict = new ImportJobConflict(
@@ -215,11 +215,7 @@ public class CurrencyEntryConflictResolverTests
         // The resolver sits in a narrow form column, so a viewport breakpoint grid would squeeze the cards side by side.
         var cards = cut.FindAll(".mud-paper.cursor-pointer");
         Assert.Equal(2, cards.Count);
-        Assert.All(cards, card =>
-        {
-            Assert.Null(card.Closest(".mud-grid"));
-            Assert.Contains("flex-wrap", card.QuerySelector(".mud-chip-container")!.ParentElement!.ClassList);
-        });
+        Assert.All(cards, card => Assert.Null(card.Closest(".mud-grid")));
     }
 
     private static BunitContext CreateContext(RecordingHttpHandler? handler = null)

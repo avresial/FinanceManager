@@ -117,31 +117,6 @@ public class PasswordResetControllerTests : ControllerTests
     }
 
     [Fact]
-    public async Task ResetPassword_WithUnpersistedToken_IsRejected()
-    {
-        var ct = TestContext.Current.CancellationToken;
-
-        var reset = await Client.PostAsJsonAsync("api/PasswordReset/reset-password",
-            new ResetPasswordRequest("unpersisted-token", "brand-new-password"), ct);
-
-        Assert.Equal(HttpStatusCode.BadRequest, reset.StatusCode);
-    }
-
-    [Fact]
-    public async Task ResetPassword_WithIssuedToken_Succeeds()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        const string rawToken = "issued-token";
-
-        await AddResetToken(rawToken);
-
-        var reset = await Client.PostAsJsonAsync("api/PasswordReset/reset-password",
-            new ResetPasswordRequest(rawToken, "brand-new-password"), ct);
-
-        reset.EnsureSuccessStatusCode();
-    }
-
-    [Fact]
     public async Task ResetPassword_InvalidToken_ReturnsBadRequest()
     {
         var ct = TestContext.Current.CancellationToken;

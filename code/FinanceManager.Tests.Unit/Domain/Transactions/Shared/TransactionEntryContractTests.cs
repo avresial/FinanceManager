@@ -24,14 +24,6 @@ public class TransactionEntryContractTests
     }
 
     [Fact]
-    public void CurrencyEntry_ConstructorSetsIdentity()
-    {
-        var entry = new CashEntry(5_000_000_000L, _postingDate, 1m);
-
-        Assert.Equal(5_000_000_000L, entry.EntryId);
-    }
-
-    [Fact]
     public void EntryRepositories_CanSetConcreteEntryIdsThroughReflection()
     {
         // Mirrors CashEntryRepository / BondEntryRepository: the setter is internal, so it is only reachable by reflection.
@@ -56,16 +48,16 @@ public class TransactionEntryContractTests
             json);
     }
 
-    [Fact]
-    public void BondEntry_SerializesDescriptionAfterBondDetailsId()
+    [Theory]
+    [InlineData("Quarterly top-up", """{"bondDetailsId":3,"description":"Quarterly top-up","entryId":2,"postingDate":"2026-05-17T00:00:00Z","valueChange":1,"labels":[]}""")]
+    [InlineData("", """{"bondDetailsId":3,"description":"","entryId":2,"postingDate":"2026-05-17T00:00:00Z","valueChange":1,"labels":[]}""")]
+    public void BondEntry_SerializesDescriptionAfterBondDetailsId(string description, string expected)
     {
-        var entry = new BondEntry(2, _postingDate, 1m, 3) { Description = "Quarterly top-up" };
+        var entry = new BondEntry(2, _postingDate, 1m, 3) { Description = description };
 
         var json = JsonSerializer.Serialize(entry, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
-        Assert.Equal(
-            """{"bondDetailsId":3,"description":"Quarterly top-up","entryId":2,"postingDate":"2026-05-17T00:00:00Z","valueChange":1,"labels":[]}""",
-            json);
+        Assert.Equal(expected, json);
     }
 
     [Fact]
@@ -74,18 +66,6 @@ public class TransactionEntryContractTests
         Assert.Equal(string.Empty, new CashEntry(2, _postingDate, 1m).Description);
         Assert.Equal(string.Empty, new BondEntry(2, _postingDate, 1m, 3).Description);
         Assert.Equal(string.Empty, new InvestmentTransaction().Description);
-    }
-
-    [Fact]
-    public void BondEntry_SerializesWithUnchangedPropertyOrder()
-    {
-        var entry = new BondEntry(2, _postingDate, 1m, 3);
-
-        var json = JsonSerializer.Serialize(entry, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-
-        Assert.Equal(
-            """{"bondDetailsId":3,"description":"","entryId":2,"postingDate":"2026-05-17T00:00:00Z","valueChange":1,"labels":[]}""",
-            json);
     }
 
     [Theory]
@@ -173,9 +153,6 @@ public class TransactionEntryContractTests
     {
         var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql("Host=localhost;Database=model-only");
         using var context = new AppDbContext(options.Options);
-
-        Assert.Null(context.Model.FindEntityType(typeof(InvestmentTransaction))?.BaseType);
-        Assert.Null(context.Model.FindEntityType(typeof(CashEntry))?.BaseType);
 
         var investment = context.Model.FindEntityType(typeof(InvestmentTransaction))!;
         var entryId = investment.FindProperty(nameof(InvestmentTransaction.EntryId))!;

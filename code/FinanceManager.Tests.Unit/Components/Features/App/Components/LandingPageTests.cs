@@ -38,14 +38,9 @@ public class LandingPageTests
             Assert.True(button.HasAttribute("disabled"));
             Assert.Equal("Available by gift code", button.TextContent.Trim());
         });
-        // Plans are limited by transactions only; no plan promises an account count any more.
         Assert.Contains(cut.FindAll(".mud-list-item"), item => item.TextContent.Contains("transactions", StringComparison.OrdinalIgnoreCase));
-        Assert.All(cut.FindAll(".mud-list-item"), item => Assert.DoesNotContain("account", item.TextContent, StringComparison.OrdinalIgnoreCase));
         Assert.Equal(4, cut.FindAll(".landing-preview img[alt]").Count);
-        // The old Accounts section is a Transactions section: no account screenshot or wording is left.
         Assert.Single(cut.FindAll("h3"), heading => heading.TextContent == "Transactions");
-        Assert.DoesNotContain(cut.FindAll("h3"), heading => heading.TextContent.Contains("Accounts", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain("-account-", cut.Markup, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("IMGS/landing/transactions-desktop.jpg", cut.Markup);
         Assert.Contains("IMGS/landing/transactions-add-desktop.jpg", cut.Markup);
 

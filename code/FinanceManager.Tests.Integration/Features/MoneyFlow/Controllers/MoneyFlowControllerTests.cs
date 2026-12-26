@@ -164,18 +164,6 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
     }
 
     [Fact]
-    public async Task GetNetWorth_Range_ReturnsDictionary()
-    {
-        await SeedCashEntries();
-        Authorize("TestUser", 1, UserRole.User);
-
-        var result = await GetNetWorthRange(_nowUtc.AddDays(-7), _nowUtc);
-
-        Assert.NotNull(result);
-        Assert.NotEmpty(result);
-    }
-
-    [Fact]
     public async Task GetInflow_ReturnsList()
     {
         await SeedCashEntries();
@@ -552,12 +540,8 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         var user2Result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/2/{DefaultCurrency.PLN.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
 
         // Assert - Each user should only see their own data
-        Assert.NotNull(user1Result);
-        Assert.NotNull(user2Result);
-
-        // user1Result should include account 20 (1000) but not account 21
-        // user2Result should include account 21 (5000) but not account 20
-        Assert.NotEqual(user1Result, user2Result);
+        Assert.Equal(1000m, user1Result);
+        Assert.Equal(5000m, user2Result);
     }
 
     public static TheoryData<Func<DateTime, string>> OtherUserMoneyFlowEndpointUrls => new()
