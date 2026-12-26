@@ -8,6 +8,6 @@ public sealed class AdminLogsCardSnapshot : SnapshotBase
     /// <summary>Owner of the data. A snapshot read for a different user is rejected rather than painted.</summary>
     public int UserId { get; set; }
 
-    /// <summary>The entries the card last displayed, newest first.</summary>
+    /// <summary>The retained window of up to 50 entries, newest first.</summary>
     public List<AdminLogEntryView> Entries { get; set; } = [];
 }

@@ -15,7 +15,8 @@ namespace FinanceManager.Components.Features.Administration.Components;
 
 public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
 {
-    private const int _maxEntries = 5;
+    private const int _maxProblems = 5;
+    private const int _readLimit = 50;
 
     // Gate only orders REST reads against each other (initial load vs reconnect re-read) and dispose.
     // Live entries never claim it: entries are a set, so they are merged instead of superseding reads.
@@ -27,11 +28,13 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
     private List<AdminLogEntryView> _live = [];
     private string? _loadError;
     private readonly object _liveUpdatesStatus = new();
-    private AdminLogEntryView? _selected;
-    private List<AdminLogEntryView>? _inspectionRows;
+    private List<Problem>? _problems;
+    private ProblemKey? _selected;
+    private List<Problem>? _inspectionRows;
+    private Problem? SelectedProblem => _inspectionRows?.Find(problem => problem.Key == _selected);
     private ElementReference _listHeading;
     private ElementReference _detailsHeading;
-    private readonly Dictionary<int, ElementReference> _rows = [];
+    private readonly Dictionary<ProblemKey, ElementReference> _rows = [];
     private ElementReference? _nextFocus;
     private bool _focusDetails;
     private HubConnection? _hubConnection;
@@ -56,18 +59,18 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
             ? localTimestamp.ToString("HH:mm", DateFormatter.Culture)
             : DateFormatter.FormatDayMonth(localTimestamp);
 
-    private void Open(AdminLogEntryView entry, List<AdminLogEntryView> entries)
+    private void Open(Problem problem, List<Problem> problems)
     {
-        _selected = entry;
-        _inspectionRows = entries;
+        _selected = problem.Key;
+        _inspectionRows = problems;
         _focusDetails = true;
     }
 
     private void Close()
     {
-        _nextFocus = _selected is AdminLogEntryView selected &&
-                     Entries?.Any(entry => entry.Id == selected.Id) == true &&
-                     _rows.TryGetValue(selected.Id, out var row) ? row : _listHeading;
+        _nextFocus = _selected is ProblemKey selected &&
+                     _problems?.Exists(problem => problem.Key == selected) == true &&
+                     _rows.TryGetValue(selected, out var row) ? row : _listHeading;
         _selected = null;
         _inspectionRows = null;
     }
@@ -80,9 +83,9 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var visible = _inspectionRows ?? Entries;
-        foreach (var id in _rows.Keys.Where(id => visible?.Any(entry => entry.Id == id) != true).ToArray())
-            _rows.Remove(id);
+        var visible = _inspectionRows ?? _problems;
+        foreach (var key in _rows.Keys.Where(key => visible?.Exists(problem => problem.Key == key) != true).ToArray())
+            _rows.Remove(key);
 
         if (_nextFocus is ElementReference target)
         {
@@ -170,7 +173,7 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
     /// <summary>Reads the latest entries and merges the live ones as of response time, so the merged list is what gets compared and stored.</summary>
     private async Task<List<AdminLogEntryView>> FetchMergedAsync()
     {
-        var latest = await AdminLogsHttpClient.GetLatest(_maxEntries);
+        var latest = await AdminLogsHttpClient.GetLatest(_readLimit);
         return Merge(latest.Select(ToView), _live);
     }
 
@@ -182,6 +185,7 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
 
         _live = Merge(_live, batch.Select(ToView));
         _loadError = null;
+        UpdateProblems();
         if (!_disposed)
             await InvokeAsync(StateHasChanged);
 
@@ -206,15 +210,34 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
     private static AdminLogEntryView ToView(LogEntryDto entry) =>
         new(entry.Id, entry.TimestampUtc, entry.Level, entry.Category, entry.Message);
 
-    /// <summary>Union by Id, newest first (timestamp, then Id), capped to the card size. Shared by the live and REST paths.</summary>
+    /// <summary>Union by Id, newest first (timestamp, then Id), capped to the read window. Shared by the live and REST paths.</summary>
     private static List<AdminLogEntryView> Merge(IEnumerable<AdminLogEntryView> first, IEnumerable<AdminLogEntryView> second) =>
         first.Concat(second)
             .Where(e => e.Level is LogSeverity.Warning or LogSeverity.Error or LogSeverity.Critical)
             .DistinctBy(e => e.Id)
             .OrderByDescending(e => e.TimestampUtc)
             .ThenByDescending(e => e.Id)
-            .Take(_maxEntries)
+            .Take(_readLimit)
             .ToList();
+
+    private void UpdateProblems()
+    {
+        if (Entries is not List<AdminLogEntryView> entries)
+            return;
+
+        // Entries are already newest first, so each group's first entry also determines its position.
+        var groups = entries
+            .GroupBy(entry => new ProblemKey(entry.Level, entry.Category, entry.Message))
+            .Select(group => new Problem(group.Key, group.First(), group.Count()))
+            .ToList();
+        _problems = groups.Take(_maxProblems).ToList();
+        if (_inspectionRows is null)
+            return;
+
+        // Keep the open list in place, even if a problem ages out before the inspector closes.
+        var updated = groups.ToDictionary(problem => problem.Key);
+        _inspectionRows = _inspectionRows.Select(problem => updated.GetValueOrDefault(problem.Key, problem)).ToList();
+    }
 
     private async Task PaintStoredAsync(List<AdminLogEntryView> stored)
     {
@@ -222,6 +245,7 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
         if (_baseline is null)
         {
             _baseline = stored;
+            UpdateProblems();
             if (!_disposed)
                 await InvokeAsync(StateHasChanged);
         }
@@ -231,6 +255,7 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
     {
         _baseline = merged;
         _loadError = null;
+        UpdateProblems();
         if (!_disposed)
             await InvokeAsync(StateHasChanged);
     }
@@ -247,14 +272,14 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
                 .WithAutomaticReconnect()
                 .Build();
 
-            _hubConnection.On<LogEntryDto[]>("LogsAppended", ApplyLiveBatchAsync);
+            _hubConnection.On<LogEntryDto[]>("LogsAppended", batch => InvokeAsync(() => ApplyLiveBatchAsync(batch)));
 
             _hubConnection.Reconnected += async _ =>
             {
                 if (_hubConnection is not null)
                     await _hubConnection.InvokeAsync("Subscribe");
                 // Entries missed while disconnected are recovered by a read that is merged with live ones.
-                await RefreshAsync();
+                await InvokeAsync(RefreshAsync);
             };
 
             await _hubConnection.StartAsync();
@@ -304,7 +329,10 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
         }
     }
 
-    /// <summary>Compares only the displayed fields in order, so an unchanged list never repaints or rewrites.</summary>
+    private readonly record struct ProblemKey(LogSeverity Level, string Category, string Message);
+    private sealed record Problem(ProblemKey Key, AdminLogEntryView Latest, int Count);
+
+    /// <summary>Compares the retained entries in order, so an unchanged list never repaints or rewrites.</summary>
     private sealed class DisplayedContentComparer : IEqualityComparer<List<AdminLogEntryView>>
     {
         public static DisplayedContentComparer Instance { get; } = new();
