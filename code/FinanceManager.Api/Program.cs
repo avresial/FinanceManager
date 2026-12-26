@@ -70,10 +70,6 @@ builder.Logging.AddFilter<DatabaseLoggerProvider>("Microsoft.AspNetCore.Http.Con
 
 var app = builder.Build();
 
-if (!app.Environment.IsDevelopment())
-    app.Logger.LogDebug(
-        "Password reset endpoints are disabled outside Development until transactional email delivery is implemented.");
-
 // Must run before any middleware that inspects the scheme or client IP (HTTPS redirect, CORS,
 // rate limiter): it rewrites Request.Scheme/IsHttps and the remote IP from the proxy's
 // X-Forwarded-* headers so the rest of the pipeline sees the original client request.
@@ -132,9 +128,9 @@ app.MapStaticAssets().DisableRateLimiting();
 
 app.MapControllers();
 app.MapMcpFeature(app.Configuration);
-app.MapHub<CashImportHub>("/hubs/currency-import");
-app.MapHub<LabelSetterProgressHub>("/hubs/label-setter-progress");
-app.MapHub<AdminLogsHub>("/hubs/admin-logs");
+app.MapHub<CashImportHub>("/hubs/currency-import", options => options.CloseOnAuthenticationExpiration = true);
+app.MapHub<LabelSetterProgressHub>("/hubs/label-setter-progress", options => options.CloseOnAuthenticationExpiration = true);
+app.MapHub<AdminLogsHub>("/hubs/admin-logs", options => options.CloseOnAuthenticationExpiration = true);
 // index.html names the current fingerprinted assets, so it must be revalidated on every visit.
 app.MapFallbackToFile("index.html", new StaticFileOptions
 {
