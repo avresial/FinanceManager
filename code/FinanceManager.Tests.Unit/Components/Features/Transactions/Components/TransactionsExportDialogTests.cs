@@ -362,6 +362,40 @@ public class TransactionsExportDialogTests
         Assert.Equal("cash-pln-20260301-20260315.csv", Assert.Single(download.Invocations).Arguments[0]);
     }
 
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("close")]
+    [InlineData("escape")]
+    public async Task ClosingDuringAnExport_AbortsIt_AndDownloadsNothing(string way)
+    {
+        var exportGate = new TaskCompletionSource();
+        await using var context = CreateContext(new GatedHttpHandler(async request =>
+        {
+            if (Lookup(request) is HttpResponseMessage lookup) return lookup;
+            if (request.RequestUri!.AbsolutePath.EndsWith("/export/range", StringComparison.Ordinal)) return Json(_wideRange);
+            await exportGate.Task;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("a;b"u8.ToArray()) };
+        }).CreateClient());
+        var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
+        var closed = 0;
+        var cut = Open(context, TransactionKind.Cash, "PLN", onClose: () => closed++);
+        cut.WaitForElement("[data-testid=export-available-range]");
+        var exporting = cut.Find("[data-testid=export-submit]").ClickAsync(new());
+
+        await cut.InvokeAsync(() => way switch
+        {
+            "cancel" => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Cancel").ClickAsync(),
+            "close" => cut.Find("[aria-label='Close dialog']").ClickAsync(),
+            _ => cut.Find(".fm-transaction-dialog-inner").KeyDownAsync("Escape")
+        });
+
+        // The answer is still held back, so the export can only end by being aborted.
+        await exporting.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal(1, closed);
+        Assert.Empty(download.Invocations);
+        exportGate.SetResult();
+    }
+
     private static IReadOnlyList<IRenderedComponent<MudDatePicker>> Pickers(IRenderedComponent<TransactionsExportDialog> cut) => cut.FindComponents<MudDatePicker>();
 
     private static DateTime QueryDate(string pathAndQuery, string name)
@@ -386,7 +420,7 @@ public class TransactionsExportDialogTests
     {
         public HttpClient CreateClient() => new(this, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") };
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => respond(request);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => respond(request).WaitAsync(cancellationToken);
     }
 
     private static IRenderedComponent<TransactionsExportDialog> Open(

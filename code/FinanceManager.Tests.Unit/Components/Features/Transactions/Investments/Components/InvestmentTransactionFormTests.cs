@@ -214,6 +214,26 @@ public class InvestmentTransactionFormTests
     }
 
     [Fact]
+    public async Task Escape_InAnOpenInstrumentList_LeavesTheDialogOpen()
+    {
+        await using var context = CreateBunitContext(new StubHttpHandler(_ => Task.FromResult(JsonResponse(Array.Empty<Currency>()))));
+        context.Render<MudPopoverProvider>();
+        var closed = 0;
+        var cut = context.Render<InvestmentTransactionForm>(p => p
+            .Add(x => x.Visible, true)
+            .Add(x => x.VisibleChanged, _ => closed++));
+        var instrument = cut.FindComponent<MudAutocomplete<InvestmentInstrumentOptionDto>>();
+
+        await cut.InvokeAsync(() => instrument.Instance.OpenChanged.InvokeAsync(true));
+        await cut.InvokeAsync(() => cut.Find(".fm-dialog-fields input").KeyDownAsync("Escape"));
+        Assert.Equal(0, closed);
+
+        await cut.InvokeAsync(() => instrument.Instance.OpenChanged.InvokeAsync(false));
+        await cut.InvokeAsync(() => cut.Find(".fm-dialog-fields input").KeyDownAsync("Escape"));
+        Assert.Equal(1, closed);
+    }
+
+    [Fact]
     public async Task ParentRerenderWhileEditInitializes_DoesNotStartASecondInitialization()
     {
         var labelsReleased = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -369,9 +389,9 @@ public class InvestmentTransactionFormTests
 
             return JsonResponse(Array.Empty<Currency>());
         });
-        await using var context = CreateBunitContext(handler);
+        await using var context = CreateBunitContext(handler, [new() { Id = 7, Name = "Long term" }, new() { Id = 8, Name = "Core" }]);
         var trade = new InvestmentTransactionDto(5, 1, 3, InvestmentTransactionTypeDto.Buy, 2m, 10m, "PLN",
-            DateOnly.FromDateTime(DateTime.Today), null, null, "TCK", Labels: []);
+            DateOnly.FromDateTime(DateTime.Today), null, null, "TCK", Labels: [new() { Id = 7, Name = "Long term" }]);
         var cut = context.Render<InvestmentTransactionForm>(p => p.Add(x => x.Visible, true).Add(x => x.Transaction, trade));
         cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled")));
 
@@ -379,6 +399,7 @@ public class InvestmentTransactionFormTests
 
         Assert.Equal("/api/transactions/investment/5", path);
         Assert.Equal((3L, 2m, 10m), (captured!.AssetListingId, captured.Quantity, captured.UnitPrice));
+        Assert.Equal([7], captured.LabelIds);
     }
 
     [Fact]

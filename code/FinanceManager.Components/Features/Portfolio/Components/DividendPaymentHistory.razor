@@ -62,9 +62,9 @@
 @if (_editVisible)
 {
     <MudOverlay Visible DarkBackground ZIndex="1300">
-        <MudFocusTrap DefaultFocus="DefaultFocus.Element">
-            <MudPaper Class="pa-5" Style="width:min(520px,92vw);max-height:90dvh;overflow-y:auto" role="dialog" aria-modal="true" aria-label="@(_editingPayment is null ? "Record dividend" : "Edit dividend")"
-                      @onkeydown="OnDialogKeyDown">
+        <MudPaper Class="pa-5" Style="width:min(520px,92vw);max-height:90dvh;overflow-y:auto" role="dialog" aria-modal="true" aria-label="@(_editingPayment is null ? "Record dividend" : "Edit dividend")"
+                  @onkeydown="OnDialogKeyDown">
+            <MudFocusTrap DefaultFocus="DefaultFocus.Element">
                 <MudText Typo="Typo.h6" Class="mb-3">@(_editingPayment is null ? "Record dividend" : "Edit dividend")</MudText>
                 <DividendPaymentFormBody @key="_editingPayment?.Id ?? 0"
                                          Payment="_editingPayment"
@@ -75,7 +75,7 @@
                                          OnSaved="OnDividendSavedAsync"
                                          OnCancel="CloseEdit"
                                          IsSavingChanged="OnSavingChanged" />
-            </MudPaper>
-        </MudFocusTrap>
+            </MudFocusTrap>
+        </MudPaper>
     </MudOverlay>
 }

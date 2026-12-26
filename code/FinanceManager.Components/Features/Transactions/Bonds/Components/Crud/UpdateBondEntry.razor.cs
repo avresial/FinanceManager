@@ -141,4 +141,7 @@ public partial class UpdateBondEntry
     {
         await ActionCompleted.InvokeAsync();
     }
+
+    // A single-line input drops line breaks as soon as its text is edited, so a stored multi-line description gets a text area.
+    private static bool HasLineBreaks(string? text) => text?.AsSpan().IndexOfAny('\r', '\n') >= 0;
 }

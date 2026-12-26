@@ -253,6 +253,38 @@ public class OwnerEntryFormTests
     }
 
     [Theory]
+    [InlineData("Lunch\nwith a friend", "TEXTAREA")]
+    [InlineData("Lunch", "INPUT")]
+    public async Task EditCash_KeepsLineBreaksEditable(string description, string element)
+    {
+        await using var context = CreateContext(RecordingHttpHandler.ForEntryForms([], saved: CashItem()));
+        var entry = new CashEntry(42, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), -3m) { Description = description, CurrencyId = DefaultCurrency.PLN.Id };
+
+        var cut = context.Render<UpdateCurrencyEntry>(p => p.Add(x => x.CashEntry, entry));
+
+        // A browser strips line breaks from an input's value, but not from a text area's.
+        Assert.Equal(element, cut.Find("[placeholder='What was it for?']").TagName);
+    }
+
+    [Fact]
+    public async Task EditBond_CanChangeDirectionWithoutRetypingTheUnits()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms([], [_bond], saved: BondItem());
+        await using var context = CreateContext(handler);
+        var entry = new BondEntry(9, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), 2m, _bond.Id) { Description = "First line\nsecond line" };
+        var cut = context.Render<UpdateBondEntry>(p => p.Add(x => x.BondEntry, entry));
+        cut.WaitForAssertion(() => Assert.Contains("EDO1234", cut.Markup));
+        Assert.Equal("TEXTAREA", cut.Find("[placeholder=Optional]").TagName);
+
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Redeemed").ClickAsync());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").ClickAsync());
+
+        var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
+        var body = JsonSerializer.Deserialize<SaveBondEntryRequest>(request.Body, _web)!;
+        Assert.Equal((-2m, entry.Description), (body.ValueChange, body.Description));
+    }
+
+    [Theory]
     [InlineData("-1234.5", "1234,5")]
     [InlineData("1234567.89", "1234567,89")]
     [InlineData("-1000", "1000")]

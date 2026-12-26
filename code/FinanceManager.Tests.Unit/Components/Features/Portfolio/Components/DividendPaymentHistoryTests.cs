@@ -114,6 +114,8 @@ public class DividendPaymentHistoryTests
             .Add(x => x.DefaultCurrency, "PLN"));
 
         await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.GetAttribute("aria-label") == "Record dividend").Click());
+        // The trap holds the focus on touch devices, so it must lie inside the dialog that listens for Escape.
+        Assert.NotNull(cut.Find("[role=dialog] .mud-focus-trap"));
 
         // The payout currency is explicitly selectable independently of the listing.
         var holdingSelect = cut.FindComponents<MudSelect<long>>()

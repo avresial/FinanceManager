@@ -171,7 +171,7 @@ The Transactions page is the write surface for these routes. `TransactionsPageAc
 
 Cash add and edit show an unsigned amount with Spent / Received, and bond forms use Redeemed / Bought with unsigned units. These choices convert to the existing signed delta before submitting, so cash rules and automatic labelling still receive the stored sign. Cash edit shows its existing currency as read-only. Descriptions take 512 characters, the limit the owner routes enforce.
 
-The add, edit and export dialogs share `TransactionDialogFrame`: heading, close button, Escape and focus trap. On opening it calls `financeManager.openTransactionDialog`, which focuses the field marked `data-initial-focus` unless the device is touch-only, and keeps the dialog inside the visual viewport while an on-screen keyboard is open. Its listeners end with the dialog.
+The add, edit and export dialogs share `TransactionDialogFrame`: heading, close button, Escape and focus trap. On opening it calls `financeManager.openTransactionDialog`, which focuses the field marked `data-initial-focus` unless the device is touch-only, and keeps the dialog inside the visual viewport while an on-screen keyboard is open. `closeTransactionDialog` ends its listeners when the dialog closes.
 
 The repositories add `GetByOwner` (one entry, or a partition's date stream, both over `UserId`), `UpdateByOwner` and `DeleteByOwner`; the owner never comes from the entry passed in. Both also take a batch: the cash `UpdateByOwner` saves the whole batch at once, which is how applying rules to the existing history writes each page of 200 entries. `GetEntriesCountPerUser` counts a user's own rows. Import comparison rules are in [imports](imports.md#detailed-rules).
 

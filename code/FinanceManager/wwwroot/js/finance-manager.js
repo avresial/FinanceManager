@@ -118,7 +118,7 @@ window.financeManager.focusInitialField = function (container) {
 };
 
 // iOS resizes and pans the visual viewport for its keyboard without resizing fixed overlays. The listeners exist only
-// while a transaction dialog is open: they start with it and remove themselves once it has left the page.
+// while a transaction dialog is open: they start with it and closeTransactionDialog ends them.
 window.financeManager.openTransactionDialog = function (dialog) {
     window.financeManager.focusInitialField(dialog);
 
@@ -126,13 +126,13 @@ window.financeManager.openTransactionDialog = function (dialog) {
     if (!viewport || !dialog) return;
     const root = document.documentElement;
     const listeners = new AbortController();
-    window.financeManager._dialogListeners?.abort();
-    window.financeManager._dialogListeners = listeners;
+    window.financeManager._dialogViewport?.abort();
     let height = viewport.height;
 
+    const abort = () => listeners.abort();
     const follow = () => {
         if (!dialog.isConnected) {
-            listeners.abort();
+            abort();
             root.style.removeProperty('--fm-visual-height');
             root.style.removeProperty('--fm-visual-top');
             return;
@@ -146,11 +146,18 @@ window.financeManager.openTransactionDialog = function (dialog) {
     viewport.addEventListener('resize', () => {
         follow();
         // Only the opening keyboard takes this much height. A collapsing toolbar or a scroll must not move the form.
-        const keyboardOpened = height - viewport.height > 100;
+        const keyboardOpened = viewport.scale === 1 && height - viewport.height > 100;
         height = viewport.height;
         const field = document.activeElement;
         if (keyboardOpened && dialog.contains(field) && field.matches('input, textarea'))
             field.scrollIntoView({ block: 'center', inline: 'nearest' });
     }, { signal: listeners.signal });
+    window.financeManager._dialogViewport = { abort, follow };
     follow();
+};
+
+// Blazor calls this before it takes the dialog off the page, so the check waits a frame. It leaves a dialog that
+// opened in the meantime alone.
+window.financeManager.closeTransactionDialog = function () {
+    requestAnimationFrame(() => window.financeManager._dialogViewport?.follow());
 };

@@ -1,4 +1,5 @@
 @using Microsoft.JSInterop
+@implements IAsyncDisposable
 <MudOverlay Visible="Visible" DarkBackground="true" ZIndex="1300" Class="fm-transaction-overlay">
     <MudPaper Class="@($"fm-entry-dialog fm-transaction-dialog{(Short ? " fm-transaction-dialog--short" : null)}")" role="dialog" aria-modal="true" aria-label="@Title">
         <div @ref="_dialog" class="fm-transaction-dialog-inner" data-testid="@TestId" @onkeydown="OnKeyDown">
@@ -35,6 +36,14 @@
         if (_opened == Visible) return;
         _opened = Visible;
         if (_opened) await JSRuntime.InvokeVoidAsync("financeManager.openTransactionDialog", _dialog);
+        else await JSRuntime.InvokeVoidAsync("financeManager.closeTransactionDialog");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_opened) return;
+        _opened = false;
+        await JSRuntime.InvokeVoidAsync("financeManager.closeTransactionDialog");
     }
 
     private Task OnKeyDown(KeyboardEventArgs args) =>

@@ -30,7 +30,8 @@
                 </div>
                 <TransactionLabelChoices Labels="_possibleLabels" @bind-SelectedIds="_selectedLabelIds" Disabled="_isUpdating" />
                 <MudTextField @bind-Value="_description" T="string" Label="Description" Placeholder="Optional" Immediate="true"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="512" />
+                              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="512"
+                              Lines="@(HasLineBreaks(BondEntry.Description) ? 3 : 1)" />
             </div>
             <div class="fm-dialog-save">
                 @foreach (var error in _errors)
