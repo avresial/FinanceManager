@@ -67,7 +67,6 @@ jobs:
 
   code-quality:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 20
 
@@ -97,7 +96,6 @@ jobs:
 
   security-scan:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 25
     permissions:
@@ -141,7 +139,6 @@ jobs:
 
   unit-tests:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 20
     permissions:
@@ -180,7 +177,6 @@ jobs:
 
   integration-tests:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 25
     permissions:
@@ -220,7 +216,6 @@ jobs:
 
   architecture-tests:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 15
     permissions:
