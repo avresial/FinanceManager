@@ -93,18 +93,22 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
 
         // Persist the session beyond the short-lived access token by issuing a rotating refresh token. Guests are
         // deliberately excluded below — their sandboxes are throwaway and stay on a single short-lived token.
+        var storedHashChanged = false;
         try
         {
             var refreshToken = await refreshTokenService.IssueForPassword(user.UserId, verified.PasswordHash, cancellationToken);
             if (refreshToken is null)
             {
-                // A concurrent sign-in may have upgraded the hash after we verified it.
+                // A concurrent sign-in may have upgraded the hash after we verified it, or the password was replaced.
+                // Until the typed password is checked again, an error below must fail the sign-in.
+                storedHashChanged = true;
                 var latest = await userRepository.GetCredentials(userName, cancellationToken);
                 if (latest is not { } current || current.User.UserId != user.UserId ||
                     current.PasswordHash == verified.PasswordHash ||
                     !PasswordHash.Verify(requestModel.Password, current.PasswordHash))
                     return Forbid();
 
+                storedHashChanged = false;
                 refreshToken = await refreshTokenService.IssueForPassword(user.UserId, current.PasswordHash, cancellationToken);
                 if (refreshToken is null) return Forbid();
                 needsUpgrade = false;
@@ -112,11 +116,11 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
             RefreshTokenCookie.Append(Response, Request.IsHttps, refreshOptions.Value.CookieName, refreshToken,
                 DateTimeOffset.UtcNow.AddDays(refreshOptions.Value.SlidingValidityDays));
         }
-        catch (OperationCanceledException ex)
+        catch (OperationCanceledException ex) when (!storedHashChanged)
         {
             logger.LogDebug(ex, "Refresh-token issuance cancelled for user {UserId}.", user.UserId);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!storedHashChanged)
         {
             logger.LogError(ex, "Error occurred while issuing a refresh token for user {UserId}", user.UserId);
         }

@@ -181,6 +181,32 @@ public class LoginControllerTests(OptionsProvider optionsProvider) : ControllerT
         users.Verify(x => x.TryUpgradePasswordHash(user.UserId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task LoginFailsWhenAChangedHashCannotBeReadAgain()
+    {
+        var user = new User { UserId = 99, Login = _testUserName, CreationDate = DateTime.UtcNow };
+        var users = new Mock<IUserRepository>();
+        users.SetupSequence(x => x.GetCredentials(_testUserName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((user, _testPasswordHash))
+            .ThrowsAsync(new InvalidOperationException("Database unavailable."));
+
+        var refresh = new Mock<IRefreshTokenService>();
+        refresh.Setup(x => x.IssueForPassword(user.UserId, _testPasswordHash, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string?)null);
+
+        using var app = new FinanceManagerApiTestApp(services =>
+        {
+            ConfigureServices(services);
+            services.AddSingleton(users.Object);
+            services.AddSingleton(refresh.Object);
+        });
+
+        using var response = await app.Client.PostAsJsonAsync("api/Login", new LoginRequestModel(_testUserName, _testPassword),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("guest")]
     [InlineData("Guest")]
