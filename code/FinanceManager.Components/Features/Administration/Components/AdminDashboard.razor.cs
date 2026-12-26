@@ -6,6 +6,7 @@ using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Shared.Charting;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
 using System.Security.Claims;
@@ -14,6 +15,31 @@ namespace FinanceManager.Components.Features.Administration.Components;
 
 public partial class AdminDashboard : ComponentBase
 {
+    private int _adminUserId;
+    private string _chartUserId = "";
+    private bool _showSignups;
+    private ElementReference _activeUsersSwitch;
+    private ElementReference _signupsSwitch;
+
+    private List<ChartEntryModel>? SelectedSeries => _showSignups ? _newUsers : _dailyActiveUsers;
+    private int SelectedChartVersion => _showSignups ? _newUsersChartVersion : _dailyActiveUsersChartVersion;
+    private ApexChartOptions<ChartEntryModel> SelectedChartOptions => _showSignups ? _newUsersChartOptions : _chartOptions;
+    private bool SelectedChartFailed => _showSignups ? _newUsersLoadFailed : _dailyActiveUsersLoadFailed;
+
+    private async Task RetryChartAsync()
+    {
+        if (_showSignups)
+        {
+            await _signupsSwitch.FocusAsync(preventScroll: true);
+            await RefreshNewUsersAsync(_chartUserId);
+        }
+        else
+        {
+            await _activeUsersSwitch.FocusAsync(preventScroll: true);
+            await RefreshDailyActiveUsersAsync(_chartUserId);
+        }
+    }
+
     private int? _userCount = default;
     private decimal? _totalTrackedMoney = default;
     private int? _newVisitorsToday = default;
@@ -36,6 +62,7 @@ public partial class AdminDashboard : ComponentBase
             Background = "transparent",
             Toolbar = new Toolbar { Show = false },
             Zoom = new Zoom { Enabled = false },
+            Animations = new Animations { Enabled = false },
             FontFamily = "Roboto, sans-serif",
         },
         Colors = ["#ffab00"],
@@ -63,9 +90,20 @@ public partial class AdminDashboard : ComponentBase
             {
                 Rotate = 0,
                 HideOverlappingLabels = true,
-                Style = new AxisLabelStyle { Colors = "rgba(130,130,130,0.95)", FontSize = "12px" },
+                Style = new AxisLabelStyle { Colors = "var(--mud-palette-text-secondary)", FontSize = "12px" },
             },
         },
+        Responsive =
+        [
+            new Responsive<ChartEntryModel>
+            {
+                Breakpoint = 600,
+                Options = new ApexChartOptions<ChartEntryModel>
+                {
+                    Xaxis = new XAxis { TickAmount = 3 },
+                },
+            },
+        ],
         Yaxis =
         [
             new YAxis
@@ -76,7 +114,7 @@ public partial class AdminDashboard : ComponentBase
                 {
                     // User counts are whole numbers; skip the fractional ticks (0.2, 0.4…) a small max produces.
                     Formatter = "function(v){ return Number.isInteger(v) ? v : ''; }",
-                    Style = new AxisLabelStyle { Colors = "rgba(130,130,130,0.95)", FontSize = "12px" },
+                    Style = new AxisLabelStyle { Colors = "var(--mud-palette-text-secondary)", FontSize = "12px" },
                 },
             },
         ],
@@ -108,6 +146,9 @@ public partial class AdminDashboard : ComponentBase
                 || !int.TryParse(userId, out var adminUserId))
                 throw new InvalidOperationException("An authenticated admin user is required.");
 
+            _adminUserId = adminUserId;
+            _chartUserId = userId!;
+
             await Task.WhenAll(
                 LoadUserCountAsync(adminUserId),
                 LoadNewVisitorsTodayAsync(adminUserId),
@@ -124,13 +165,13 @@ public partial class AdminDashboard : ComponentBase
 
     private async Task LoadTotalTrackedMoneyAsync(int userId)
     {
+        _totalTrackedMoneyLoadFailed = false;
         var result = await SnapshotStore.RefreshTotalTrackedMoneyAsync(userId, _totalTrackedMoneyGate,
             () => AdministrationUsersHttpClient.GetTotalTrackedMoney(),
             onSnapshotPainted: ShowTotalTrackedMoney,
             onRefreshed: ShowTotalTrackedMoney);
         _totalTrackedMoneyLoadFailed = result.IsBlockingFailure;
-        if (_totalTrackedMoneyLoadFailed)
-            StateHasChanged();
+        StateHasChanged();
     }
 
     private Task ShowTotalTrackedMoney(AdminTotalTrackedMoneyCardModel model)
@@ -142,6 +183,7 @@ public partial class AdminDashboard : ComponentBase
 
     private async Task LoadUserCountAsync(int userId)
     {
+        _userCountLoadFailed = false;
         var result = await SnapshotStore.RefreshUsersCountAsync(
             userId,
             _userCountGate,
@@ -150,8 +192,7 @@ public partial class AdminDashboard : ComponentBase
             onSnapshotPainted: ShowUserCount,
             onRefreshed: ShowUserCount);
         _userCountLoadFailed = result.IsBlockingFailure;
-        if (_userCountLoadFailed)
-            StateHasChanged();
+        StateHasChanged();
     }
 
     private Task ShowUserCount(AdminUsersCountCardModel model)
@@ -163,6 +204,7 @@ public partial class AdminDashboard : ComponentBase
 
     private async Task LoadNewVisitorsTodayAsync(int userId)
     {
+        _newVisitorsTodayLoadFailed = false;
         var result = await SnapshotStore.RefreshNewVisitorsTodayAsync(
             userId,
             DateTime.UtcNow.Date,
@@ -172,8 +214,7 @@ public partial class AdminDashboard : ComponentBase
             onSnapshotPainted: ShowNewVisitorsToday,
             onRefreshed: ShowNewVisitorsToday);
         _newVisitorsTodayLoadFailed = result.IsBlockingFailure;
-        if (_newVisitorsTodayLoadFailed)
-            StateHasChanged();
+        StateHasChanged();
     }
 
     private Task ShowNewVisitorsToday(AdminNewVisitorsTodayCardModel model)
@@ -185,6 +226,7 @@ public partial class AdminDashboard : ComponentBase
 
     private async Task RefreshNewUsersAsync(string userId)
     {
+        _newUsersLoadFailed = false;
         var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<NewUsersSnapshot, List<ChartEntryModel>>
         {
             Key = $"new-users-chart-{userId}",
@@ -215,6 +257,7 @@ public partial class AdminDashboard : ComponentBase
 
     private async Task RefreshDailyActiveUsersAsync(string userId)
     {
+        _dailyActiveUsersLoadFailed = false;
         var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<DailyActiveUsersSnapshot, List<ChartEntryModel>>
         {
             Key = $"daily-active-users-chart-{userId}",

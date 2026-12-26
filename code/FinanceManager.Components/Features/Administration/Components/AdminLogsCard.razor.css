@@ -1,28 +1,180 @@
-.admin-log-entry {
-    align-items: center;
+.dashboard-problems.fm-content-position--with-card {
+    --fm-content-width: 640px;
+    --fm-card-width: minmax(0, 340px);
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--fm-card-width);
+    width: 100%;
+    max-width: 996px;
+    gap: 16px;
 }
 
-.admin-log-entry ::deep .admin-log-message {
+.problems-list {
+    min-width: 0;
+    min-height: calc(44px + 5 * 48px);
+    grid-area: 1 / 1;
+}
+
+.problems-totals {
+    min-width: 0;
+    grid-area: 1 / 2;
+}
+
+.problems-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+}
+
+.problems-header h2 {
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.problems-header ::deep .all-logs {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 8px;
     white-space: nowrap;
+    color: var(--mud-palette-text-primary);
+    text-decoration: underline;
+}
+
+.problems-list ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    border-top: 1px solid var(--mud-palette-divider);
+}
+
+.problem-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 48px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--mud-palette-divider);
+    text-align: start;
+    color: inherit;
+    font: inherit;
+    font-size: .875rem;
+}
+
+.problem-row[aria-expanded=true],
+.problem-row:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.problem-row:focus-visible,
+.problems-header ::deep :focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+.problems-header h2:focus {
+    outline: none;
+}
+
+.problem-message,
+.problem-row .problem-category {
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-@media (max-width: 599.98px) {
-    .admin-log-entry {
-        flex-direction: column;
-        align-items: stretch;
+.problem-category,
+.problem-row time {
+    font-size: .75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.problem-row time {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.problems-list ::deep .problems-retry {
+    min-height: 44px;
+}
+
+.problems-state {
+    margin: 12px 0;
+}
+
+.problems-list ::deep .problem-skeleton {
+    margin: 8px;
+}
+
+.problem-inspector {
+    position: absolute;
+    inset: 0;
+    grid-area: 1 / 2;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 4px 16px;
+    border: 1px solid var(--mud-palette-divider);
+    border-radius: 12px;
+    background: var(--mud-palette-surface);
+}
+
+.problem-inspector[hidden] {
+    display: none;
+}
+
+.problem-inspector ::deep .mud-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+}
+
+.problem-details-content {
+    overflow: auto;
+    overflow-wrap: anywhere;
+    font-size: .875rem;
+}
+
+.problem-full-message {
+    margin-block: 12px;
+    white-space: pre-wrap;
+}
+
+@media (min-width: 961px) {
+    .dashboard-problems[data-inspecting=true] .problems-totals {
+        visibility: hidden;
+    }
+}
+
+@media (max-width: 960.98px) {
+    .dashboard-problems.fm-content-position--with-card {
+        grid-template-columns: minmax(0, 1fr);
+        max-width: 640px;
     }
 
-    .admin-log-entry ::deep .mud-chip {
-        align-self: flex-start;
+    .problems-totals {
+        grid-area: 2 / 1;
     }
 
-    .admin-log-entry ::deep .admin-log-message {
-        white-space: normal;
-        overflow-wrap: anywhere;
-        display: -webkit-box;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 2;
+    .problem-inspector {
+        grid-area: 1 / 1;
+    }
+
+    .dashboard-problems[data-inspecting=true] .problems-list {
+        visibility: hidden;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .problem-inspector:not([hidden]) {
+        animation: problem-reveal 180ms ease-out;
+    }
+
+    @keyframes problem-reveal {
+        from { opacity: 0; transform: translateX(6px); }
     }
 }

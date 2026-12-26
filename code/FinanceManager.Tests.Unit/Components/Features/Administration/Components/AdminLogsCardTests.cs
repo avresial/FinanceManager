@@ -6,6 +6,7 @@ using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Administration.Logging;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -255,6 +256,50 @@ public sealed class AdminLogsCardTests
         response.SetResult(Json(Entry(1)));
     }
 
+    [Fact]
+    public async Task OpenProblem_KeepsRowsInPlaceUntilInspectorCloses()
+    {
+        using var handler = new StubHandler(Task.FromResult(Json(Entry(2), Entry(1))));
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+        var cut = context.Render<AdminLogsCard>();
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".problem-row").Count));
+
+        cut.Find(".problem-row").Click();
+        Assert.Contains("msg-2", cut.Find("#dashboard-problem-details").TextContent);
+        Assert.Equal("true", cut.Find(".problem-row").GetAttribute("aria-expanded"));
+
+        await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync([Dto(3)]));
+        Assert.DoesNotContain("msg-3", cut.Markup);
+        context.JSInterop.VerifyFocusAsyncInvoke();
+        cut.Find("#dashboard-problem-title").KeyDown("Escape");
+
+        Assert.Equal(2, context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Count);
+        Assert.True(cut.Find("#dashboard-problem-details").HasAttribute("hidden"));
+        Assert.Contains("msg-3", cut.Find(".problem-row").TextContent);
+    }
+
+    [Theory]
+    [InlineData(26, "14:02")]
+    [InlineData(25, "25 Dec")]
+    public void RowTimestamp_DistinguishesEarlierDays(int day, string expected) =>
+        Assert.Equal(expected, AdminLogsCard.RowTimestamp(new DateTime(2026, 12, day, 14, 2, 0), new DateTime(2026, 12, 26)));
+
+    [Fact]
+    public async Task TryAgain_ReplacesLoadErrorWithEmptyState()
+    {
+        using var handler = new StubHandler(
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
+            Task.FromResult(Json()));
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+        var cut = context.Render<AdminLogsCard>();
+        cut.WaitForAssertion(() => Assert.Contains("Failed to load logs.", cut.Markup));
+
+        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Try again").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("No recent problems.", cut.Markup));
+        Assert.Equal(2, handler.Requests);
+    }
+
     private static AdminLogEntryView Entry(int id) => new(id, _baseTime.AddMinutes(id), LogSeverity.Error, "Cat", $"msg-{id}");
 
     private static LogEntryDto Dto(int id) => new(id, _baseTime.AddMinutes(id), LogSeverity.Error, "Cat", $"msg-{id}", null, null, null);
@@ -277,6 +322,7 @@ public sealed class AdminLogsCardTests
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
+        context.AddStatusMessages();
         var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         context.Services.AddSingleton(new AdminLogsHttpClient(http));
         var login = new Mock<ILoginService>();
