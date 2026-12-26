@@ -11,12 +11,12 @@ namespace FinanceManager.Infrastructure.Features.Mcp.OAuth;
 
 public sealed class McpOAuthGrantIssuer(
     AppDbContext context,
-    IPasswordResetTokenRepository passwordResets,
+    IPasswordResetTokenRepository passwords,
     IOpenIddictApplicationManager applications,
     IOpenIddictAuthorizationManager authorizations)
 {
     /// <summary>
-    /// Stores the authorization under the account's write lock. A password reset either finished before, and the session
+    /// Stores the authorization under the account's write lock. A password reset or change either finished before, and the session
     /// that approved the grant is refused, or comes after and revokes it. Returns <c>null</c> when refused.
     /// </summary>
     public async Task<string?> TryCreateAsync(ClaimsIdentity identity, int userId, string clientId,
@@ -29,7 +29,7 @@ public sealed class McpOAuthGrantIssuer(
         string? authorizationId = null;
         var created = await UserWriteLock.Execute(context, userId, async () =>
         {
-            if (await passwordResets.WasResetSince(userId, sessionIssuedAt, cancellationToken)) return false;
+            if (await passwords.WasPasswordChangedSince(userId, sessionIssuedAt, cancellationToken)) return false;
 
             var authorization = await authorizations.CreateAsync(identity, userId.ToString(CultureInfo.InvariantCulture),
                 applicationId, AuthorizationTypes.AdHoc, scopes, cancellationToken);
