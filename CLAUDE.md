@@ -46,7 +46,9 @@ Branch naming is **critical for the changelog to work**. Every changelog entry e
 
 When opening a pull request that resolves a GitHub issue, the PR body must include a GitHub auto-close keyword referencing the issue (e.g. `closes #123`) so that merging the PR automatically closes the linked issue.
 
-**Subscribe to the PR the instant it is created.** In the *same turn* as the `create_pull_request` call, immediately call `subscribe_pr_activity` for the new PR number — do not wait to be asked and do not defer it. The subscription only delivers events that occur *after* it is active, so subscribing late (e.g. after CI has already finished) silently misses the run. Subscribing as part of PR creation guarantees the subscription is live before CI starts. Note that wake events are delivered for CI **failures** and review/comment activity; a fully green run may not push an event, so do not treat silence as failure.
+**Subscribe immediately when the host provides `subscribe_pr_activity`.** Call it in the same turn as PR creation so early failures and review comments reach you. A successful run may send no event.
+
+In T3 Code, use `watch_pull_request` when asked to monitor a PR or when requested work still depends on checks or reviews. Finish any required pushes first, then let the watch wake you. Avoid sleep loops and repeated `gh pr checks` calls. If no watch is available, report pending checks explicitly. Always verify the current head and check results before reporting success.
 
 ## T-Shirt Size Estimation
 
