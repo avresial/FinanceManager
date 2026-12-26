@@ -416,6 +416,9 @@ public class PortfolioReturnConsistencyTests
         var bondReader = new Mock<IBondTransactionReader>();
         var transactionRepository = new Mock<IInvestmentTransactionRepository>();
         var priceProvider = new Mock<IInvestmentPriceProvider>();
+        priceProvider
+            .Setup(x => x.GetStoredPricesPerUnitAsync(It.IsAny<IReadOnlyCollection<(long, DateTime)>>(), It.IsAny<Currency>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<(long, DateTime), decimal>());
         var bondDetailsRepository = new Mock<IBondDetailsRepository>();
         var currencyExchange = new Mock<ICurrencyExchangeService>();
         var orderedPrices = prices.OrderBy(price => price.Day).ToArray();
