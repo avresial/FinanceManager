@@ -1,0 +1,21 @@
+@* The rules cannot be undone on what is saved already, so this asks once. *@
+<div class="rules-card-body" data-scroll>
+    <p>@(Count switch
+    {
+        0 => "No rule is on.",
+        1 => "The rule that is on changes the cash transactions you have already saved. This can’t be undone.",
+        _ => $"The {Count} rules that are on change the cash transactions you have already saved. This can’t be undone.",
+    })</p>
+</div>
+<div class="rules-card-foot">
+    <button type="button" class="rules-button rules-button--quiet" @onclick="OnClose">@(IsRunning ? "Close" : "Cancel")</button>
+    <button type="button" class="rules-button rules-button--primary" aria-busy="@(IsRunning ? "true" : null)" disabled="@(Count == 0)" @onclick="OnRun">@(IsRunning ? "Running…" : "Run")</button>
+</div>
+
+@code {
+    /// <summary>How many rules are on.</summary>
+    [Parameter, EditorRequired] public int Count { get; set; }
+    [Parameter] public bool IsRunning { get; set; }
+    [Parameter] public EventCallback OnRun { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+}

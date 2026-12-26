@@ -48,7 +48,9 @@ internal sealed class TestDatabase : IDisposable
     private static AppDbContext CreateContext(string databaseName)
     {
         var databaseRoot = _databaseRoots.GetOrAdd(databaseName, static _ => new InMemoryDatabaseRoot());
-        var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(databaseName, databaseRoot);
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(databaseName, databaseRoot)
+            // The production registration maps the MCP grants, which a password change revokes.
+            .UseOpenIddict();
         return new AppDbContext(options.Options);
     }
 

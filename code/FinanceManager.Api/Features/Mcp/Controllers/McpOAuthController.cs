@@ -28,6 +28,8 @@ namespace FinanceManager.Api.Features.Mcp.Controllers;
 public sealed class McpOAuthController(
     IOptions<McpOAuthOptions> options,
     IUserRepository users,
+    IPasswordResetTokenRepository passwordResets,
+    McpOAuthGrantIssuer grants,
     IOpenIddictApplicationManager applications,
     IAntiforgery antiforgery,
     IOptions<AntiforgeryOptions> antiforgeryOptions,
@@ -99,7 +101,8 @@ public sealed class McpOAuthController(
             return isDecision ? InvalidDecision() : RedirectToLogin(oauthParameters);
 
         var user = await users.GetUser(userId);
-        if (user is null)
+        if (user is null || session.Properties?.IssuedUtc is not DateTimeOffset issuedAt ||
+            await passwordResets.WasResetSince(userId, issuedAt.UtcDateTime, cancellationToken))
         {
             await HttpContext.SignOutAsync(McpOAuthAuthentication.SessionScheme);
             return isDecision ? InvalidDecision() : RedirectToLogin(oauthParameters);
@@ -150,6 +153,17 @@ public sealed class McpOAuthController(
         principal.SetScopes(scopes);
         principal.SetResources(resources[0]);
         principal.SetDestinations(static _ => [Destinations.AccessToken]);
+
+        // Every token of this connection hangs on this authorization, so a later reset that revokes it ends them all.
+        var authorizationId = await grants.TryCreateAsync(
+            identity, userId, request.ClientId!, principal.GetScopes(), issuedAt.UtcDateTime, cancellationToken);
+        if (authorizationId is null)
+        {
+            await HttpContext.SignOutAsync(McpOAuthAuthentication.SessionScheme);
+            return InvalidDecision();
+        }
+
+        principal.SetAuthorizationId(authorizationId);
 
         return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
