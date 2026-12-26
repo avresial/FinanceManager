@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Shared;
 
 namespace FinanceManager.Application.Assets.Pricing;
@@ -38,11 +39,12 @@ internal static class PriceGaps
 
     /// <summary>
     /// The fetched prices that may be stored: those that replace the source's own price, and those for a day without
-    /// any price next to one of its own. Manual prices and prices of other sources stay as they are.
+    /// a market price next to one of its own. Prices of other sources stay as they are. A manual price is saved beside the
+    /// market price and still counts, so the market price of its day is stored too and is there when the manual one is removed.
     /// </summary>
     public static List<PriceQuote> SelectStorable(IReadOnlyList<PriceQuote> stored, IEnumerable<PriceQuote> fetched, MarketDataSymbol symbol)
     {
-        var storedByDay = stored.ToLookup(q => q.PriceTime.Date);
+        var storedByDay = stored.Where(IsAutomatic).ToLookup(q => q.PriceTime.Date);
         var neighbours = new AutomaticNeighbours(stored);
         return fetched
             .Where(q => storedByDay.Contains(q.PriceTime.Date)
@@ -69,8 +71,7 @@ internal static class PriceGaps
     private static bool IsFrom(PriceQuote quote, MarketDataSymbol symbol) =>
         IsAutomatic(quote) && quote.Provider == symbol.Provider && quote.MarketDataSymbolId == symbol.Id;
 
-    private static bool IsAutomatic(PriceQuote quote) =>
-        quote.QuoteType != PriceQuoteType.Manual && quote.Provider != MarketDataProvider.Manual;
+    private static bool IsAutomatic(PriceQuote quote) => !quote.IsManual();
 
     /// <summary>Finds the nearest automatic prices before and after a day; manual prices in between are skipped.</summary>
     private sealed class AutomaticNeighbours(IReadOnlyList<PriceQuote> stored)

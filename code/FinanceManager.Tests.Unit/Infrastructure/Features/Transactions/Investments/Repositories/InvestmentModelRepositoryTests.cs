@@ -460,8 +460,8 @@ public class InvestmentModelRepositoryTests
             QuoteType = PriceQuoteType.EndOfDay
         };
 
-        await quoteRepo.Upsert(MakeQuote(500m), ct);
-        await quoteRepo.Upsert(MakeQuote(505m), ct);
+        await quoteRepo.UpsertRange([MakeQuote(500m)], ct);
+        await quoteRepo.UpsertRange([MakeQuote(505m)], ct);
 
         var range = await quoteRepo.GetRange(listing.Id, time, time, ct);
         Assert.Single(range);

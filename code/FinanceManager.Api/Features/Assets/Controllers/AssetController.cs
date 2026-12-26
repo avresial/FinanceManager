@@ -21,7 +21,6 @@ public class AssetController(
     IAssetRepository assetRepository,
     IAssetListingRepository listingRepository,
     IMarketDataSymbolRepository symbolRepository,
-    IPriceQuoteRepository priceQuoteRepository,
     ICurrencyRepository currencyRepository) : ControllerBase
 {
     // ----- Assets -----
@@ -203,45 +202,6 @@ public class AssetController(
         }
         catch (AssetReferenceConflictException ex) { return ReferenceConflict(ex); }
         catch (AssetChangeRefusedException ex) { return this.ChangeRefused(ex); }
-    }
-
-    // ----- Manual prices -----
-
-    [HttpPost("listings/{listingId:long}/prices/manual")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> AddManualPrice(
-        long listingId,
-        [FromBody] ManualPriceRequest request,
-        CancellationToken cancellationToken)
-    {
-        if (request.Price <= 0m)
-            return BadRequest("Price must be greater than zero.");
-        if (request.Date > DateTimeOffset.UtcNow)
-            return BadRequest("Price date cannot be in the future.");
-
-        var listing = await listingRepository.Get(listingId, cancellationToken);
-        if (listing is null)
-            return NotFound("Listing not found.");
-        if (string.IsNullOrWhiteSpace(listing.TradingCurrency))
-            return BadRequest("Set the listing trading currency before adding a manual price.");
-
-        var priceQuote = new PriceQuote
-        {
-            AssetListingId = listingId,
-            Provider = MarketDataProvider.Manual,
-            QuoteType = PriceQuoteType.Manual,
-            Price = request.Price,
-            Currency = listing.TradingCurrency,
-            PriceTime = new DateTimeOffset(request.Date.UtcDateTime.Date, TimeSpan.Zero),
-            RawPrice = request.Price,
-            RawCurrency = listing.TradingCurrency,
-            FetchedAt = DateTimeOffset.UtcNow
-        };
-
-        await priceQuoteRepository.Upsert(priceQuote, cancellationToken);
-        return Ok();
     }
 
     // 409 with a stable machine-readable "reason" extension. Clients branch on the reason, not the message.

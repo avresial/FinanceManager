@@ -61,6 +61,8 @@ public sealed class AssetCatalogDatabaseTests
             await SourceSwitchedOffDuringThePriceCheck_IsSwitchedOnAgain();
             await SymbolTakenDuringThePriceCheck_IsRefused();
             await AssetDeleteThatMeetsAListingDelete_IsRefused();
+            await ManualPrices_WinOverMarketPrices_AndAreSavedInBulk();
+            await ManualPriceSavedByTwoAtOnce_IsRefusedForOne();
         }
         finally
         {
@@ -206,6 +208,43 @@ public sealed class AssetCatalogDatabaseTests
         Assert.Equal(1, await reading.AssetListings.CountAsync(x => x.AssetId == asset.Id, Ct));
     }
 
+    private async Task ManualPrices_WinOverMarketPrices_AndAreSavedInBulk()
+    {
+        // Each listing already has a market price on this day.
+        var listing = (await AddAsset()).Listings[0];
+        var day = DateOnly.FromDateTime(_now.UtcDateTime);
+        await using AppDbContext context = new(_options);
+        PriceQuoteRepository prices = new(context);
+        await prices.DeleteManual(listing.Id, day, Ct);
+        var quotes = Enumerable.Range(0, 4000).Select(i => Quote(listing.Id, null)).ToList();
+        for (var i = 0; i < quotes.Count; i++)
+            (quotes[i].PriceTime, quotes[i].Price) = (_now.AddDays(-i), 20m);
+
+        await prices.UpsertRange(quotes, Ct);
+        await using (AppDbContext updating = new(_options))
+            await new PriceQuoteRepository(updating).UpsertRange([Quote(listing.Id, listing.MarketDataSymbols[0])], Ct);
+
+        Assert.Equal(20m, (await prices.GetLatestOnOrBefore(listing.Id, _now, cancellationToken: Ct))!.Price);
+        Assert.True(await prices.DeleteManual(listing.Id, day, Ct));
+        Assert.False(await prices.DeleteManual(listing.Id, day, Ct));
+        Assert.Equal(10m, (await prices.GetLatestOnOrBefore(listing.Id, _now, cancellationToken: Ct))!.Price);
+        Assert.Equal(3999, await context.PriceQuotes.CountAsync(x => x.AssetListingId == listing.Id && x.QuoteType == PriceQuoteType.Manual, Ct));
+    }
+
+    private async Task ManualPriceSavedByTwoAtOnce_IsRefusedForOne()
+    {
+        var listing = (await AddAsset()).Listings[0];
+        PriceQuote NewPrice()
+        {
+            var quote = Quote(listing.Id, null);
+            quote.PriceTime = _now.AddDays(-30);
+            return quote;
+        }
+        await using var context = CreateContext(() => Save(NewPrice()));
+
+        await Assert.ThrowsAsync<AssetChangeRefusedException>(() => new PriceQuoteRepository(context).UpsertRange([NewPrice()], Ct));
+    }
+
     private static void AssertRefused(IActionResult result)
     {
         var refused = Assert.IsType<ObjectResult>(result);
@@ -236,7 +275,7 @@ public sealed class AssetCatalogDatabaseTests
     }
 
     private static AssetController CreateController(AppDbContext context) => new(new AssetRepository(context), new AssetListingRepository(context),
-        new MarketDataSymbolRepository(context), Mock.Of<IPriceQuoteRepository>(), Mock.Of<ICurrencyRepository>());
+        new MarketDataSymbolRepository(context), Mock.Of<ICurrencyRepository>());
 
     private static Task<IActionResult> Replace(AppDbContext context, long listingId, long replacedId, string symbol, Func<Task>? duringPriceCheck = null)
     {
