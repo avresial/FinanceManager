@@ -2,6 +2,7 @@ using FinanceManager.Api.Migrations;
 using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Infrastructure.Features.Assets.Repositories;
 using FinanceManager.Infrastructure.Persistence;
@@ -191,7 +192,19 @@ public sealed class MissingPriceDatabaseTests
         await db.SaveChangesAsync(Ct);
         db.ChangeTracker.Clear();
 
-        var service = new MissingPriceService(new MissingPriceRepository(db));
+        var repository = new MissingPriceRepository(db);
+        var activity = await repository.ReadExchangeMarketDays(
+            _month.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), _today.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), Ct);
+        ExchangePriceActivity[] expectedActivity =
+        [
+            new("xnas alt", Day(2), MarketDataProvider.AlphaVantage),
+            new("xnas alt", Day(3), MarketDataProvider.Eodhd),
+            new("xnas alt", Day(7), MarketDataProvider.AlphaVantage),
+            new("xnas alt", Day(7), MarketDataProvider.Eodhd)
+        ];
+        Assert.Equal(expectedActivity, activity.OrderBy(row => row.Day).ThenBy(row => row.Provider));
+
+        var service = new MissingPriceService(repository);
         var result = await service.ReadMonth(_month, _today, Ct);
         Assert.Equal(2, result.Listings.Count);
         Assert.DoesNotContain(Flatten(result), day => day.Day.Day is 5 or 6 or >= 10);
@@ -236,13 +249,16 @@ public sealed class MissingPriceDatabaseTests
             Ticker = ticker,
             TradingCurrency = currency,
             ExchangeMic = exchange,
-            MarketDataSymbols = [new()
-        {
-            Provider = provider,
-            Symbol = ticker,
-            PricesAskedFrom = _month,
-            PricesAskedAt = Day(8).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
-        }]
+            MarketDataSymbols =
+            [
+                new()
+                {
+                    Provider = provider,
+                    Symbol = ticker,
+                    PricesAskedFrom = _month,
+                    PricesAskedAt = Day(8).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
+                }
+            ]
         };
 
     private static PriceQuote Quote(AssetListing listing, MarketDataSymbol? source, DateOnly day, decimal price) => new()
