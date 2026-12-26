@@ -19,6 +19,13 @@ internal sealed class CachedCurrencyExchangeRateSource(
         AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(15)
     };
 
+    // A failed read may come from a provider that was only skipped, so it is kept just long enough not to repeat the database
+    // reads for the same day many times, and recovery is not held back once the provider is asked again.
+    private static readonly MemoryCacheEntryOptions _failureCacheOptions = new()
+    {
+        AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(30)
+    };
+
     public async Task<IReadOnlyDictionary<DateTime, CurrencyExchangeRateResolution>> ResolveAsync(
         Currency fromCurrency,
         Currency toCurrency,
@@ -66,7 +73,8 @@ internal sealed class CachedCurrencyExchangeRateSource(
             }
             else if (reuseCachedMisses && resolution.Result is not CurrencyExchangeRateResult.Success)
             {
-                cache.Set(GetCacheKey(fromCurrency, toCurrency, date), resolution, _missCacheOptions);
+                cache.Set(GetCacheKey(fromCurrency, toCurrency, date), resolution,
+                    resolution.Result is CurrencyExchangeRateResult.Failed ? _failureCacheOptions : _missCacheOptions);
             }
         }
 
