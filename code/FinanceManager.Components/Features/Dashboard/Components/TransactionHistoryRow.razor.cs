@@ -10,7 +10,6 @@ namespace FinanceManager.Components.Features.Dashboard.Components;
 public partial class TransactionHistoryRow : ComponentBase
 {
     [Parameter, EditorRequired] public required TransactionHistoryItem Item { get; set; }
-    [Parameter] public IReadOnlyList<TransactionHistoryItem>? LoadedItems { get; set; }
     [Parameter] public int? UserId { get; set; }
     [Parameter] public bool IsMobile { get; set; }
 
@@ -27,4 +26,19 @@ public partial class TransactionHistoryRow : ComponentBase
     [Parameter] public EventCallback<InvestmentTransactionDto> OnDeleteInvestment { get; set; }
     [Parameter] public EventCallback<DividendPaymentDto> OnEditDividend { get; set; }
     [Parameter] public EventCallback<DividendPaymentDto> OnDeleteDividend { get; set; }
+
+    private TransactionRowSnapshot? _snapshot;
+    private TransactionRowSettings _settings;
+    private bool _changed;
+
+    protected override void OnParametersSet()
+    {
+        var settings = new TransactionRowSettings(UserId, IsMobile, ReadOnly, OnEditInvestment, OnDeleteInvestment, OnEditDividend, OnDeleteDividend);
+        _changed = !_settings.Equals(settings) || _snapshot?.Matches(Item, BondDetails, Valuation) != true;
+        if (!_changed) return;
+        _settings = settings;
+        _snapshot = new(Item, BondDetails, Valuation);
+    }
+
+    protected override bool ShouldRender() => _changed;
 }

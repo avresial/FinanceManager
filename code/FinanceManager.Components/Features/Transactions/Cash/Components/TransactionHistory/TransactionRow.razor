@@ -21,25 +21,27 @@
         {
             <CashBalanceTrend UserId="user" Currency="@Currency" Day="Entry.PostingDate" Expanded="_expanded" />
         }
-        @if (LabelTotal() is var (count, total, noun) && count > 1)
-        {
-            <div>
-                <small>@FirstLabel in this list</small>
-                <strong class="@(total > 0 ? "mud-success-text" : null)">@MoneyFormatter.FormatSigned(total, Currency)</strong>
-                <small>@count @noun</small>
-            </div>
-        }
-        else if (BalanceAfter is decimal closing)
-        {
-            @if (Entry.ValueChange < 0 && closing >= 0)
+        <TransactionListFigures Context="items">
+            @if (LabelTotal(items ?? LoadedItems) is var (count, total, noun) && count > 1)
             {
-                <div><small>Share of balance</small><strong>@((-Entry.ValueChange / (closing - Entry.ValueChange) * 100).ToString("N1"))%</strong></div>
+                <div>
+                    <small>@FirstLabel in this list</small>
+                    <strong class="@(total > 0 ? "mud-success-text" : null)">@MoneyFormatter.FormatSigned(total, Currency)</strong>
+                    <small>@count @noun</small>
+                </div>
             }
-            else
+            else if (BalanceAfter is decimal closing)
             {
-                <div><small>Balance after</small><strong>@MoneyFormatter.Format(closing, Currency)</strong></div>
+                @if (Entry.ValueChange < 0 && closing >= 0)
+                {
+                    <div><small>Share of balance</small><strong>@((-Entry.ValueChange / (closing - Entry.ValueChange) * 100).ToString("N1"))%</strong></div>
+                }
+                else
+                {
+                    <div><small>Balance after</small><strong>@MoneyFormatter.Format(closing, Currency)</strong></div>
+                }
             }
-        }
+        </TransactionListFigures>
     </Figures>
     <Details>
         <MudGrid Spacing="3">

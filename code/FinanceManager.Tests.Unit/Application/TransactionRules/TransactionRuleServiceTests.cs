@@ -304,7 +304,7 @@ public sealed class TransactionRuleServiceTests
         Assert.Equal(2, reads);
     }
 
-    private void SetupSingleRule(string actionsJson) =>
+    private void SetupSingleRule(string actionsJson, bool isEnabled = true) =>
         _repository.Setup(x => x.GetByUserId(7, It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 new TransactionRuleDefinition
@@ -312,6 +312,7 @@ public sealed class TransactionRuleServiceTests
                     UserId = 7,
                     Name = "Rule",
                     Order = 1,
+                    IsEnabled = isEnabled,
                     ConditionsJson = "[]",
                     ActionsJson = actionsJson
                 }
@@ -393,6 +394,20 @@ public sealed class TransactionRuleServiceTests
         Assert.All(entries, entry => Assert.Equal("Receipt", entry.Description));
         _entries.Verify(x => x.UpdateByOwner(7, It.IsAny<IReadOnlyCollection<CashEntry>>(), It.IsAny<CancellationToken>()), Times.Once);
         _alerts.Verify(x => x.EvaluateAlertsAsync(7, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ApplyRetroactively_WithoutAnEnabledRule_CountsTheEntriesInsteadOfReadingThem()
+    {
+        SetupSingleRule("[{\"type\":\"NormalizeDescription\",\"value\":\"Receipt\"}]", isEnabled: false);
+        _entries.Setup(x => x.GetEntriesCountPerUser(It.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 7 })), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<int, int> { [7] = 1234 });
+
+        var result = await _service.ApplyRetroactivelyAsync(7, new ApplyTransactionRules(true), TestContext.Current.CancellationToken);
+
+        Assert.Equal((1234, 0), (result.Examined, result.Updated));
+        _cash.Verify(x => x.GetHistory(It.IsAny<int>(), It.IsAny<OwnerHistoryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+        _entries.Verify(x => x.GetByIds(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

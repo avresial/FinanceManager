@@ -34,10 +34,10 @@ public partial class InvestmentTransactionRow
         $"cash impact {MoneyFormatter.FormatSigned(CashImpact, Transaction.Currency)}" +
         (Transaction.UnitPrice <= 0 ? ", price cannot be obtained" : "");
 
-    private TransactionTrendPlot? PriceTrend()
+    private TransactionTrendPlot? PriceTrend(IReadOnlyList<TransactionHistoryItem>? items)
     {
-        if (LoadedItems is null || string.IsNullOrWhiteSpace(Transaction.Ticker)) return null;
-        var trades = LoadedItems.OfType<InvestmentTransactionHistoryItem>().Select(item => item.Transaction)
+        if (items is null || string.IsNullOrWhiteSpace(Transaction.Ticker)) return null;
+        var trades = items.OfType<InvestmentTransactionHistoryItem>().Select(item => item.Transaction)
             .Where(t => t.UnitPrice > 0 && t.Ticker.Equals(Transaction.Ticker, StringComparison.OrdinalIgnoreCase)
                 && t.Currency.Equals(Transaction.Currency, StringComparison.OrdinalIgnoreCase))
             .OrderBy(t => t.TradeDate).ThenBy(t => t.Id).ToList();

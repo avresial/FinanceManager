@@ -12,9 +12,9 @@ public interface IPasswordResetTokenRepository
 
     /// <summary>
     /// Changes the password in the same order of writes as a reset, and ends all sessions, MCP grants and open reset
-    /// links of the account. Returns <c>false</c> when <paramref name="currentPassword"/> is given and no longer matches.
+    /// links of the account. When present, <paramref name="verifyCurrentPassword"/> checks the latest stored hash under the lock.
     /// </summary>
-    Task<bool> TryChangePassword(int userId, string? currentPassword, string newPassword, CancellationToken cancellationToken);
+    Task<bool> TryChangePassword(int userId, Func<string, bool>? verifyCurrentPassword, string newPassword, CancellationToken cancellationToken);
 
     /// <summary>Whether the password was reset or changed at or after <paramref name="since"/>, read from the database.</summary>
     Task<bool> WasPasswordChangedSince(int userId, DateTime since, CancellationToken cancellationToken);

@@ -31,11 +31,11 @@
         }
         else if (_dayGroups.Count != 0)
         {
-            <TransactionTrendScope>
+            <TransactionTrendScope LoadedItems="_entries">
                 @foreach (var group in _dayGroups)
                 {
                     <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsPartial="@group.IsPartial"
-                                                    FitsContainer ReadOnly LoadedItems="_entries" UserId="_userId"
+                                                    FitsContainer ReadOnly UserId="_userId"
                                                     BondDetails="_enrichment.BondDetails" Valuations="_enrichment.Valuations" />
                 }
             </TransactionTrendScope>

@@ -1,10 +1,12 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Identity.Services;
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Administration.Logging;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
@@ -24,7 +26,14 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
     // is merged with these, so a late read can never drop a newer live entry.
     private List<AdminLogEntryView> _live = [];
     private string? _loadError;
-    private string? _liveUpdatesError;
+    private readonly object _liveUpdatesStatus = new();
+    private AdminLogEntryView? _selected;
+    private List<AdminLogEntryView>? _inspectionRows;
+    private ElementReference _listHeading;
+    private ElementReference _detailsHeading;
+    private readonly Dictionary<int, ElementReference> _rows = [];
+    private ElementReference? _nextFocus;
+    private bool _focusDetails;
     private HubConnection? _hubConnection;
     private int? _userId;
     private bool _disposed;
@@ -35,6 +44,63 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
     [Inject] public required ISnapshotRefreshCoordinator SnapshotRefreshCoordinator { get; set; }
     [Inject] public required ISnapshotService SnapshotService { get; set; }
     [Inject] public required ILogger<AdminLogsCard> Logger { get; set; }
+
+    [Inject] public required StatusMessages Messages { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private static string LocalTimestamp(AdminLogEntryView entry) =>
+        DateFormatter.FormatDateTime(entry.TimestampUtc.ToLocalTime());
+
+    internal static string RowTimestamp(DateTime localTimestamp, DateTime today) =>
+        localTimestamp.Date == today.Date
+            ? localTimestamp.ToString("HH:mm", DateFormatter.Culture)
+            : DateFormatter.FormatDayMonth(localTimestamp);
+
+    private void Open(AdminLogEntryView entry, List<AdminLogEntryView> entries)
+    {
+        _selected = entry;
+        _inspectionRows = entries;
+        _focusDetails = true;
+    }
+
+    private void Close()
+    {
+        _nextFocus = _selected is AdminLogEntryView selected &&
+                     Entries?.Any(entry => entry.Id == selected.Id) == true &&
+                     _rows.TryGetValue(selected.Id, out var row) ? row : _listHeading;
+        _selected = null;
+        _inspectionRows = null;
+    }
+
+    private void HandleKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape" && _selected is not null)
+            Close();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var visible = _inspectionRows ?? Entries;
+        foreach (var id in _rows.Keys.Where(id => visible?.Any(entry => entry.Id == id) != true).ToArray())
+            _rows.Remove(id);
+
+        if (_nextFocus is ElementReference target)
+        {
+            _nextFocus = null;
+            await target.FocusAsync(preventScroll: true);
+        }
+        else if (_focusDetails)
+        {
+            _focusDetails = false;
+            await _detailsHeading.FocusAsync(preventScroll: true);
+        }
+    }
+
+    private async Task RetryAsync()
+    {
+        _nextFocus = _listHeading;
+        await RefreshAsync();
+    }
 
     /// <summary>What the card shows: the committed list merged with live entries, or null while nothing is known.</summary>
     private List<AdminLogEntryView>? Entries =>
@@ -52,6 +118,7 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
     internal async Task RefreshAsync()
     {
         var version = _gate.Claim();
+        _loadError = null;
 
         if (_userId is not int userId)
         {
@@ -75,7 +142,8 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
         // A failed read only blocks the card while nothing is on screen.
         if (result.IsBlockingFailure && Entries is null)
         {
-            _loadError = $"Failed to load logs: {result.Error?.Message}";
+            Logger.LogWarning(result.Error, "Failed to load recent admin logs.");
+            _loadError = "Failed to load logs.";
             await InvokeAsync(StateHasChanged);
         }
     }
@@ -90,9 +158,10 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            if (Entries is null)
+            if (_gate.IsCurrent(version) && Entries is null)
             {
-                _loadError = $"Failed to load logs: {ex.Message}";
+                Logger.LogWarning(ex, "Failed to load recent admin logs.");
+                _loadError = "Failed to load logs.";
                 await InvokeAsync(StateHasChanged);
             }
         }
@@ -140,6 +209,7 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
     /// <summary>Union by Id, newest first (timestamp, then Id), capped to the card size. Shared by the live and REST paths.</summary>
     private static List<AdminLogEntryView> Merge(IEnumerable<AdminLogEntryView> first, IEnumerable<AdminLogEntryView> second) =>
         first.Concat(second)
+            .Where(e => e.Level is LogSeverity.Warning or LogSeverity.Error or LogSeverity.Critical)
             .DistinctBy(e => e.Id)
             .OrderByDescending(e => e.TimestampUtc)
             .ThenByDescending(e => e.Id)
@@ -192,11 +262,27 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _liveUpdatesError = $"Live updates disabled: {ex.Message}";
+            Logger.LogWarning(ex, "Failed to connect to live admin logs.");
             if (!_disposed)
-                await InvokeAsync(StateHasChanged);
+                await InvokeAsync(() => Messages.ShowError(
+                    "Live updates for recent problems are unavailable.", RetryLiveAsync, _liveUpdatesStatus));
         }
     }
+
+    private async Task RetryLiveAsync()
+    {
+        if (_hubConnection is not null)
+        {
+            await _hubConnection.DisposeAsync();
+            _hubConnection = null;
+        }
+
+        if (!_disposed)
+            await Task.WhenAll(ConnectHub(), RefreshAsync());
+    }
+
+    private static string LevelIcon(LogSeverity level) =>
+        level == LogSeverity.Warning ? Icons.Material.Filled.Warning : Icons.Material.Filled.Error;
 
     private static Color LevelColor(LogSeverity level) => level switch
     {
@@ -209,6 +295,7 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        Messages.Settle(_liveUpdatesStatus);
         _gate.Claim();
         if (_hubConnection is not null)
         {

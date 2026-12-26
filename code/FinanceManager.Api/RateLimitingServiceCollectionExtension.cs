@@ -18,6 +18,13 @@ public static class RateLimitingServiceCollectionExtension
     /// <summary>Policy guarding authentication endpoints against brute-force / credential stuffing.</summary>
     public const string AuthPolicy = "auth";
 
+    /// <summary>
+    /// Policy guarding sign-in, sign-up and password reset, which hash a password for anonymous callers. It uses the
+    /// <see cref="AuthPolicy"/> limit but always counts per address: anyone can get many guest tokens, and a token must
+    /// not buy a fresh budget. Refresh and logout stay on <see cref="AuthPolicy"/>, so this traffic cannot block them.
+    /// </summary>
+    public const string AnonymousPasswordPolicy = "anonymous-password";
+
     /// <summary>Policy guarding endpoints that fan out to paid/quota'd external providers.</summary>
     public const string ExternalProviderPolicy = "external-provider";
 
@@ -35,6 +42,7 @@ public static class RateLimitingServiceCollectionExtension
                 CreatePartition(httpContext, "global", o => o.Global));
 
             limiterOptions.AddPolicy(AuthPolicy, httpContext => CreatePartition(httpContext, "auth", o => o.Auth));
+            limiterOptions.AddPolicy(AnonymousPasswordPolicy, httpContext => CreatePartition(httpContext, "password", o => o.Auth, byAddress: true));
             limiterOptions.AddPolicy(ExternalProviderPolicy, httpContext => CreatePartition(httpContext, "ext", o => o.ExternalProvider));
 
             limiterOptions.OnRejected = async (context, token) =>
@@ -60,14 +68,14 @@ public static class RateLimitingServiceCollectionExtension
     }
 
     private static RateLimitPartition<string> CreatePartition(
-        HttpContext httpContext, string scope, Func<RateLimitingOptions, RateLimitPolicyOptions> selectPolicy)
+        HttpContext httpContext, string scope, Func<RateLimitingOptions, RateLimitPolicyOptions> selectPolicy, bool byAddress = false)
     {
         var options = httpContext.RequestServices.GetRequiredService<IOptionsMonitor<RateLimitingOptions>>().CurrentValue;
         if (!options.Enabled)
             return RateLimitPartition.GetNoLimiter("disabled");
 
         var policy = selectPolicy(options);
-        return RateLimitPartition.GetFixedWindowLimiter($"{scope}:{GetPartitionKey(httpContext)}", _ => new FixedWindowRateLimiterOptions
+        return RateLimitPartition.GetFixedWindowLimiter($"{scope}:{GetPartitionKey(httpContext, byAddress)}", _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = policy.PermitLimit,
             Window = TimeSpan.FromSeconds(policy.WindowSeconds),
@@ -77,12 +85,12 @@ public static class RateLimitingServiceCollectionExtension
         });
     }
 
-    private static string GetPartitionKey(HttpContext httpContext)
+    private static string GetPartitionKey(HttpContext httpContext, bool byAddress)
     {
         // Partition by authenticated user when present so callers sharing a NAT'd IP don't exhaust each other's
         // budget; fall back to the remote IP for anonymous traffic (login, refresh, public stock reads).
         var userId = httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        if (!string.IsNullOrEmpty(userId))
+        if (!byAddress && !string.IsNullOrEmpty(userId))
             return $"user:{userId}";
 
         var ip = httpContext.Connection.RemoteIpAddress?.ToString();

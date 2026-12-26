@@ -37,9 +37,9 @@ public class ManualPriceController(ManualPriceService manualPrices) : Controller
     /// <summary>Saves many manual prices at once.</summary>
     /// <remarks>
     /// Rows without a problem are saved even when others are refused; each refused row is returned with its position in the
-    /// request and a reason. All rows with the same listing and day are refused as duplicates. The whole request is refused
-    /// only when it cannot be read or has more than 10,000 rows (400), or when another change saved the same day at the same
-    /// moment (409).
+    /// request and a reason. Duplicate listing/day pairs are checked only among rows without another problem.
+    /// An unreadable request or one with more than 10,000 rows is refused (400). Two competing inserts of a new manual price
+    /// for the same listing and day can return 409. If the manual price already exists, the later save replaces it.
     /// </remarks>
     [HttpPost("prices/manual")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(ManualPricesResult))]

@@ -11,6 +11,7 @@ using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Tests.Unit.Components.Features.Transactions;
 using FinanceManager.Tests.Unit.Components.Shared;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -224,6 +225,25 @@ public class TransactionRowTests
         Assert.Contains(net, metrics);
         Assert.Contains(count, metrics);
         Assert.DoesNotContain("Balance before", metrics);
+    }
+
+    [Fact]
+    public async Task ExpandedLabelTotalIncludesLaterPagesWithoutRedrawingTheSummary()
+    {
+        await using var context = CreateContext();
+        static CurrencyTransactionHistoryItem Payment(int id) =>
+            new("PLN", new CashEntry(id, DateTime.UtcNow, -20) { Labels = [new() { Name = "Dining" }] });
+        List<TransactionHistoryItem> items = [Payment(1)];
+        void Feed(ComponentParameterCollectionBuilder<CascadingValue<IReadOnlyList<TransactionHistoryItem>>> parameters) =>
+            parameters.Add(x => x.Value, items).AddChildContent<TransactionHistoryRow>(row => row.Add(x => x.Item, items[0]));
+
+        var cut = context.Render<CascadingValue<IReadOnlyList<TransactionHistoryItem>>>(Feed);
+        cut.Find(".feed-summary").Click();
+        Assert.DoesNotContain("Dining in this list", cut.Markup);
+        items.Add(Payment(2));
+        cut.Render(Feed);
+        Assert.Contains("Dining in this list", cut.Markup);
+        Assert.Contains("-40.00 PLN", cut.Find(".feed-figures").TextContent);
     }
 
     private static IRenderedComponent<TransactionRow> RenderRow(BunitContext context, bool initiallyExpanded, string description = "Groceries")

@@ -17,6 +17,8 @@ public class PriceQuoteConfiguration : IEntityTypeConfiguration<PriceQuote>
         builder.Property(x => x.RawCurrency).HasMaxLength(3);
 
         builder.HasIndex(x => new { x.AssetListingId, x.PriceTime });
+        // Monthly coverage at an exchange can span many listings. Bound the probe by price date first.
+        builder.HasIndex(x => x.PriceTime);
         builder.HasIndex(x => x.MarketDataSymbolId);
         builder.HasIndex(x => x.Provider);
         // Preserve the key for unlinked quotes, including manual prices, on both providers.
