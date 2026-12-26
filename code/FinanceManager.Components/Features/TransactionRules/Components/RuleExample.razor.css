@@ -1,0 +1,47 @@
+.rule-example {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px 12px;
+    padding-bottom: 14px;
+}
+
+.rule-example > p {
+    grid-column: 1 / -1;
+}
+
+.rule-example > p:empty {
+    display: none;
+}
+
+.rule-trail {
+    margin: 0;
+    padding: 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--dim);
+    list-style: none;
+}
+
+.rule-trail li {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, max-content);
+    gap: 0 8px;
+    align-items: center;
+    min-height: 40px;
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
+    overflow-wrap: anywhere;
+}
+
+.rule-trail-hit > :not(:first-child) {
+    color: var(--strong);
+}
+
+.rule-trail-outcome {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 8px;
+    max-width: 190px;
+    font-size: 13px;
+    text-align: right;
+}
