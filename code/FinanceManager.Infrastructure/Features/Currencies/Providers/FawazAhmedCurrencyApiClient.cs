@@ -63,7 +63,11 @@ internal sealed class FawazAhmedCurrencyApiClient(
 
                 var errorMessage = await response.Content.ReadAsStringAsync(cancellationToken);
                 logger.LogWarning("Currency API returned {StatusCode} for {FromCurrency} to {ToCurrency} on {Date}: {Message}", response.StatusCode, fromCurrency, toCurrency, date, errorMessage.Trim());
-                return new(response.StatusCode == HttpStatusCode.NotFound
+                // jsDelivr's own texts for a date or a currency it does not have; any other 404 is not an answer.
+                var noSuchRate = response.StatusCode == HttpStatusCode.NotFound &&
+                    (errorMessage.StartsWith("Couldn't find the requested release version", StringComparison.Ordinal) ||
+                     errorMessage.StartsWith("Couldn't find the requested file", StringComparison.Ordinal));
+                return new(noSuchRate
                     ? CurrencyExchangeRateProviderStatus.NotFound
                     : CurrencyExchangeRateProviderStatus.Failed);
             }
@@ -71,12 +75,18 @@ internal sealed class FawazAhmedCurrencyApiClient(
             await using var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var document = await JsonDocument.ParseAsync(contentStream, cancellationToken: cancellationToken);
 
-            if (document.RootElement.TryGetProperty(fromCurrency.ShortName.ToLowerInvariant(), out var fromCurrencyRates) &&
-                fromCurrencyRates.TryGetProperty(toCurrency.ShortName.ToLowerInvariant(), out var exchangeRate) &&
-                exchangeRate.TryGetDecimal(out var value))
-                return new(CurrencyExchangeRateProviderStatus.Success, value);
+            if (!document.RootElement.TryGetProperty(fromCurrency.ShortName.ToLowerInvariant(), out var fromCurrencyRates))
+            {
+                logger.LogWarning("Currency API returned no rates for {FromCurrency} on {Date}.", fromCurrency, date);
+                return new(CurrencyExchangeRateProviderStatus.Failed);
+            }
 
-            return new(CurrencyExchangeRateProviderStatus.NotFound);
+            if (!fromCurrencyRates.TryGetProperty(toCurrency.ShortName.ToLowerInvariant(), out var exchangeRate))
+                return new(CurrencyExchangeRateProviderStatus.NotFound);
+
+            return exchangeRate.TryGetDecimal(out var value)
+                ? new(CurrencyExchangeRateProviderStatus.Success, value)
+                : new(CurrencyExchangeRateProviderStatus.Failed);
         }
         catch (JsonException ex)
         {

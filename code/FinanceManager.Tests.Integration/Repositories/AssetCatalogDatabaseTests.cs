@@ -76,11 +76,58 @@ public sealed class AssetCatalogDatabaseTests
             await AssetDeleteThatMeetsAListingDelete_IsRefused();
             await ManualPrices_WinOverMarketPrices_AndAreSavedInBulk();
             await ManualPriceSavedByTwoAtOnce_IsRefusedForOne();
+            await BatchRead_PicksTheSamePriceAsTheSingleRead();
         }
         finally
         {
             await DisposableDatabaseServer.Remove(containerName);
         }
+    }
+
+    // Several sources price the same days: two enabled ones, a switched-off one, and a manual price on top.
+    private async Task BatchRead_PicksTheSamePriceAsTheSingleRead()
+    {
+        var listing = (await AddAsset()).Listings[0];
+        var first = listing.MarketDataSymbols[0];
+        MarketDataSymbol second = new() { AssetListingId = listing.Id, Provider = MarketDataProvider.Stooq, Symbol = $"{first.Symbol}.SECOND", Currency = "EUR" };
+        MarketDataSymbol replaced = new() { AssetListingId = listing.Id, Provider = MarketDataProvider.Finnhub, Symbol = $"{first.Symbol}.OLD", Currency = "EUR", IsEnabled = false };
+        await Save(second);
+        await Save(replaced);
+        var start = _now.AddDays(-30);
+        // Saved in this order: the switched-off source first, so the lowest id alone would not give the answer.
+        foreach (var (day, symbol) in new (int, MarketDataSymbolDto?)[]
+        {
+            (0, replaced.ToDto()), (0, second.ToDto()), (0, first),
+            (1, null), (1, first), (1, second.ToDto()),
+            (2, replaced.ToDto()), (2, null),
+            (3, first), (3, second.ToDto()),
+        })
+        {
+            var quote = Quote(listing.Id, symbol ?? first);
+            quote.PriceTime = start.AddDays(day);
+            if (symbol is null) quote.MarketDataSymbolId = null;
+            await Save(quote);
+        }
+
+        var manual = Quote(listing.Id, first);
+        manual.PriceTime = start.AddDays(3);
+        manual.Provider = MarketDataProvider.Manual;
+        manual.QuoteType = PriceQuoteType.Manual;
+        manual.MarketDataSymbolId = null;
+        await Save(manual);
+
+        await using AppDbContext reading = new(_options);
+        PriceQuoteRepository prices = new(reading);
+        var batch = await prices.GetRangeBestFirst([listing.Id], start, start.AddDays(4), Ct);
+
+        for (var day = 0; day <= 4; day++)
+        {
+            var single = await prices.GetLatestOnOrBefore(listing.Id, start.AddDays(day), cancellationToken: Ct);
+            Assert.Equal(single!.Id, batch.First(quote => quote.PriceTime <= start.AddDays(day)).Id);
+        }
+
+        Assert.Equal(second.Id, batch.First(quote => quote.PriceTime == start).MarketDataSymbolId);
+        Assert.Equal(manual.Id, batch[0].Id);
     }
 
     // The reference is saved after the check for references and before the delete.

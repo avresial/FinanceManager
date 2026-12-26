@@ -176,8 +176,9 @@ internal sealed class EcbCurrencyExchangeRateProvider(
         return series.TryGetValue(date.Date, out var value) ? (false, value) : (false, null);
     }
 
-    // Returns (Failed, date→(code per EUR)). Failed marks a transport/parse error; a 404 (unsupported
-    // currency or a range with no published observations) is not a failure and yields an empty map.
+    // Returns (Failed, date→(code per EUR)). ECB answers a range with no observations with an empty CSV body and an
+    // unknown series with a 404 naming it; both yield an empty map. Any other answer is a failure, because an empty
+    // map is remembered as "no rate on these days".
     private async Task<(bool Failed, Dictionary<DateTime, decimal> Series)> GetSeriesAsync(
         string code,
         DateTime start,
@@ -190,7 +191,8 @@ internal sealed class EcbCurrencyExchangeRateProvider(
         try
         {
             using var response = await httpClient.GetAsync(url, cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            var responseContent = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound && responseContent.Contains("No Series was returned", StringComparison.Ordinal))
                 return (false, []);
 
             if (!response.IsSuccessStatusCode)
@@ -199,8 +201,11 @@ internal sealed class EcbCurrencyExchangeRateProvider(
                 return (true, []);
             }
 
-            var responseContent = await response.Content.ReadAsStringAsync(cancellationToken);
-            return (false, ParseCsv(responseContent));
+            if (response.Content.Headers.ContentType?.MediaType == "text/csv" && ParseCsv(responseContent) is { } series)
+                return (false, series);
+
+            logger.LogWarning("ECB returned an unrecognised answer for {Code} {Start:yyyy-MM-dd}..{End:yyyy-MM-dd}.", code, start, end);
+            return (true, []);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -219,29 +224,29 @@ internal sealed class EcbCurrencyExchangeRateProvider(
     }
 
     // ECB csvdata is a header row followed by one observation per line; TIME_PERIOD and OBS_VALUE column
-    // positions are resolved from the header so the parser tolerates column-order changes.
-    private static Dictionary<DateTime, decimal> ParseCsv(string content)
+    // positions are resolved from the header so the parser tolerates column-order changes. A holiday row has an
+    // empty OBS_VALUE. Returns null when the content is not such a CSV.
+    private static Dictionary<DateTime, decimal>? ParseCsv(string content)
     {
         Dictionary<DateTime, decimal> series = [];
-        if (string.IsNullOrWhiteSpace(content)) return series;
-
-        var lines = content.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length < 2) return series;
+        var lines = content.Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
+        if (lines.Length == 0) return series;
 
         var header = SplitCsvLine(lines[0]);
         var timeIndex = Array.FindIndex(header, h => h.Equals("TIME_PERIOD", StringComparison.OrdinalIgnoreCase));
         var valueIndex = Array.FindIndex(header, h => h.Equals("OBS_VALUE", StringComparison.OrdinalIgnoreCase));
-        if (timeIndex < 0 || valueIndex < 0) return series;
+        if (timeIndex < 0 || valueIndex < 0) return null;
 
-        for (var i = 1; i < lines.Length; i++)
+        foreach (var line in lines.Skip(1))
         {
-            var fields = SplitCsvLine(lines[i]);
-            if (fields.Length <= timeIndex || fields.Length <= valueIndex) continue;
-
-            if (DateTime.TryParseExact(fields[timeIndex], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) &&
-                decimal.TryParse(fields[valueIndex], NumberStyles.Any, CultureInfo.InvariantCulture, out var value) &&
-                value > 0)
-                series[day.Date] = value;
+            var fields = SplitCsvLine(line);
+            if (fields.Length <= timeIndex || fields.Length <= valueIndex) return null;
+            if (!DateTime.TryParseExact(fields[timeIndex], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+                return null;
+            if (fields[valueIndex].Length == 0) continue;
+            if (!decimal.TryParse(fields[valueIndex], NumberStyles.Any, CultureInfo.InvariantCulture, out var value) || value <= 0)
+                return null;
+            series[day.Date] = value;
         }
 
         return series;
