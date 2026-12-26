@@ -8,21 +8,22 @@
             <MudLink Href="Admin/Logs" Class="all-logs">All logs</MudLink>
         </header>
 
-        @if ((_inspectionRows ?? Entries) is List<AdminLogEntryView> entries)
+        @if ((_inspectionRows ?? _problems) is List<Problem> problems)
         {
-            @if (entries.Count == 0)
+            @if (problems.Count == 0)
             {
                 <p class="problems-state" role="status">No recent problems.</p>
             }
             else
             {
                 <ul aria-label="Recent warnings, errors and critical events">
-                    @foreach (var entry in entries)
+                    @foreach (var problem in problems)
                     {
-                        <li @key="entry.Id">
-                            <button @ref="_rows[entry.Id]" type="button" class="problem-row" aria-controls="dashboard-problem-details"
-                                    aria-expanded="@(_selected?.Id == entry.Id ? "true" : "false")"
-                                    @onclick="() => Open(entry, entries)">
+                        var entry = problem.Latest;
+                        <li @key="problem.Key">
+                            <button @ref="_rows[problem.Key]" type="button" class="problem-row" aria-controls="dashboard-problem-details"
+                                    aria-expanded="@(_selected == problem.Key ? "true" : "false")"
+                                    @onclick="() => Open(problem, problems)">
                                 <MudIcon Icon="@LevelIcon(entry.Level)" Color="@LevelColor(entry.Level)" Size="Size.Small"
                                          aria-hidden="true" />
                                 <span class="problem-text">
@@ -30,9 +31,16 @@
                                     <span class="problem-message">@entry.Message</span>
                                     <span class="problem-category">@entry.Category</span>
                                 </span>
-                                <time datetime="@entry.TimestampUtc.ToString("O")" aria-label="@LocalTimestamp(entry)" title="@LocalTimestamp(entry)">
-                                    @RowTimestamp(entry.TimestampUtc.ToLocalTime(), DateTime.Today)
-                                </time>
+                                <span class="problem-meta">
+                                    <time datetime="@entry.TimestampUtc.ToString("O")" aria-label="@LocalTimestamp(entry)" title="@LocalTimestamp(entry)">
+                                        @RowTimestamp(entry.TimestampUtc.ToLocalTime(), DateTime.Today)
+                                    </time>
+                                    @if (problem.Count > 1)
+                                    {
+                                        <span class="problem-count" aria-hidden="true">×@problem.Count</span>
+                                        <span class="visually-hidden">@problem.Count occurrences</span>
+                                    }
+                                </span>
                             </button>
                         </li>
                     }
@@ -48,7 +56,7 @@
         {
             <div role="status">
                 <span class="visually-hidden">Loading recent problems…</span>
-                @for (var index = 0; index < _maxEntries; index++)
+                @for (var index = 0; index < _maxProblems; index++)
                 {
                     <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="32px" Class="problem-skeleton" />
                 }
@@ -60,14 +68,21 @@
 
     <aside id="dashboard-problem-details" class="problem-inspector" aria-labelledby="dashboard-problem-title"
            inert="@(_selected is null)" hidden="@(_selected is null)">
-        @if (_selected is AdminLogEntryView entryDetails)
+        @if (SelectedProblem is Problem selected)
         {
+            var entryDetails = selected.Latest;
             <header class="problems-header">
                 <h2 id="dashboard-problem-title" tabindex="-1" @ref="_detailsHeading">Problem details</h2>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="Close" aria-label="Close problem details" />
             </header>
-            <div class="problem-details-content" tabindex="0" @key="entryDetails.Id">
-                <p><strong>@entryDetails.Level</strong> · <time datetime="@entryDetails.TimestampUtc.ToString("O")">@LocalTimestamp(entryDetails)</time></p>
+            <div class="problem-details-content" tabindex="0" @key="selected.Key">
+                <p>
+                    <strong>@entryDetails.Level</strong> · <time datetime="@entryDetails.TimestampUtc.ToString("O")">@LocalTimestamp(entryDetails)</time>
+                    @if (selected.Count > 1)
+                    {
+                        <span> · @selected.Count occurrences</span>
+                    }
+                </p>
                 <p class="problem-category">@entryDetails.Category</p>
                 <p class="problem-full-message">@entryDetails.Message</p>
             </div>

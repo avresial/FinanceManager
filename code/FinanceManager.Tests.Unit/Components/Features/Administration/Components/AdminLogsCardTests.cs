@@ -79,7 +79,7 @@ public sealed class AdminLogsCardTests
     }
 
     [Fact]
-    public async Task LiveBatch_UpdatesRenderAndWritesSnapshot_CappedAtFiveNewestFirst()
+    public async Task LiveBatch_NewProblemEntersTopFiveAndSnapshotRetainsOlderEntries()
     {
         var snapshots = SnapshotsWith(7, Entry(5), Entry(4), Entry(3), Entry(2), Entry(1));
         var response = new TaskCompletionSource<HttpResponseMessage>();
@@ -97,8 +97,50 @@ public sealed class AdminLogsCardTests
             Assert.DoesNotContain("msg-2", cut.Markup);
         }, _timeout);
         snapshots.Verify(s => s.SetAsync("admin-logs:7", It.Is<AdminLogsCardSnapshot>(
-            snapshot => Ids(snapshot) == "7,6,5,4,3")), Times.Once);
+            snapshot => Ids(snapshot) == "7,6,5,4,3,2,1")), Times.Once);
         response.SetResult(Json(Entry(5), Entry(4), Entry(3), Entry(2), Entry(1)));
+    }
+
+    [Fact]
+    public async Task RestRead_GroupsExactMatchesAndUsesFreedRows()
+    {
+        var repeated = Entry(10);
+        using var handler = new StubHandler(Task.FromResult(Json(
+            repeated,
+            repeated with { Id = 9 },
+            repeated with { Id = 8, Level = LogSeverity.Warning },
+            repeated with { Id = 7, Category = "Other source" },
+            Entry(6), Entry(5), Entry(4))));
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+        var cut = context.Render<AdminLogsCard>();
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(5, cut.FindAll(".problem-row").Count);
+            Assert.Equal("×2", cut.Find(".problem-count").TextContent.Trim());
+            Assert.Equal("2 occurrences", cut.Find(".problem-meta .visually-hidden").TextContent.Trim());
+            Assert.Equal(3, cut.FindAll(".problem-message").Count(message => message.TextContent == repeated.Message));
+            Assert.Contains("msg-5", cut.FindAll(".problem-message")[4].TextContent);
+        });
+    }
+
+    [Fact]
+    public async Task RestRead_AllFiftyEntriesMatch_ShowsOneRowAndCapsLiveCount()
+    {
+        var repeated = Entry(1);
+        using var handler = new StubHandler(Task.FromResult(Json(
+            Enumerable.Range(1, 50).Select(id => repeated with { Id = id }).ToArray())));
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+        var cut = context.Render<AdminLogsCard>();
+
+        cut.WaitForAssertion(() => Assert.Equal("×50", cut.Find(".problem-count").TextContent.Trim()));
+        Assert.Equal("?count=50", handler.LastQuery);
+        Assert.Single(cut.FindAll(".problem-row"));
+
+        await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync([Dto(51) with { Message = repeated.Message }]));
+        Assert.Single(cut.FindAll(".problem-row"));
+        Assert.Equal("×50", cut.Find(".problem-count").TextContent.Trim());
+        Assert.Equal(Entry(51).TimestampUtc.ToString("O"), cut.Find(".problem-row time").GetAttribute("datetime"));
     }
 
     [Fact]
@@ -167,7 +209,7 @@ public sealed class AdminLogsCardTests
     }
 
     [Fact]
-    public async Task LiveEntryDuringReconnectRead_IsNotDroppedByLateResult()
+    public async Task LiveEntryDuringReconnectRead_IsMergedAndDeduplicated()
     {
         var snapshots = SnapshotsWith(7, Entry(2), Entry(1));
         var initial = Task.FromResult(Json(Entry(2), Entry(1)));
@@ -179,11 +221,12 @@ public sealed class AdminLogsCardTests
 
         var refresh = cut.InvokeAsync(() => cut.Instance.RefreshAsync());
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests), _timeout);
-        await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync([Dto(9)]));
-        reconnect.SetResult(Json(Entry(3), Entry(2), Entry(1)));
+        await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync([Dto(9) with { Message = "msg-2" }]));
+        reconnect.SetResult(Json(Entry(9) with { Message = "msg-2" }, Entry(3), Entry(2), Entry(1)));
         await refresh;
 
-        Assert.Contains("msg-9", cut.Markup);
+        Assert.Equal("×2", cut.Find(".problem-count").TextContent.Trim());
+        Assert.Equal(Entry(9).TimestampUtc.ToString("O"), cut.Find(".problem-row time").GetAttribute("datetime"));
         Assert.Contains("msg-3", cut.Markup);
         snapshots.Verify(s => s.SetAsync(It.IsAny<string>(), It.Is<AdminLogsCardSnapshot>(
             snapshot => !snapshot.Entries.Any(e => e.Id == 9) && snapshot.Entries.Any(e => e.Id == 3))), Times.Never);
@@ -265,23 +308,26 @@ public sealed class AdminLogsCardTests
         var cut = context.Render<AdminLogsCard>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".problem-row").Count));
 
-        await cut.InvokeAsync(() => cut.Find(".problem-row").ClickAsync(new()));
+        await cut.InvokeAsync(() => cut.FindAll(".problem-row")[1].ClickAsync(new()));
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("msg-2", cut.Find("#dashboard-problem-details").TextContent);
-            Assert.Equal("true", cut.Find(".problem-row").GetAttribute("aria-expanded"));
+            Assert.Contains("msg-1", cut.Find("#dashboard-problem-details").TextContent);
+            Assert.Equal("true", cut.FindAll(".problem-row")[1].GetAttribute("aria-expanded"));
             context.JSInterop.VerifyFocusAsyncInvoke();
         });
 
-        await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync([Dto(3)]));
-        Assert.DoesNotContain("msg-3", cut.Markup);
+        await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync([Dto(3), Dto(4) with { Message = "msg-1" }]));
+        Assert.Equal(new[] { "msg-2", "msg-1" }, cut.FindAll(".problem-message").Select(message => message.TextContent));
+        Assert.Equal("×2", cut.Find(".problem-count").TextContent.Trim());
+        Assert.Contains("2 occurrences", cut.Find("#dashboard-problem-details").TextContent);
+        Assert.Equal(Entry(4).TimestampUtc.ToString("O"), cut.Find("#dashboard-problem-details time").GetAttribute("datetime"));
         await cut.InvokeAsync(() => cut.Find("#dashboard-problem-title").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
 
         cut.WaitForAssertion(() =>
         {
             Assert.Equal(2, context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Count);
             Assert.True(cut.Find("#dashboard-problem-details").HasAttribute("hidden"));
-            Assert.Contains("msg-3", cut.Find(".problem-row").TextContent);
+            Assert.Equal(new[] { "msg-1", "msg-3", "msg-2" }, cut.FindAll(".problem-message").Select(message => message.TextContent));
         });
     }
 
@@ -314,7 +360,7 @@ public sealed class AdminLogsCardTests
     private static string Ids(AdminLogsCardSnapshot snapshot) => string.Join(",", snapshot.Entries.Select(e => e.Id));
 
     private static HttpResponseMessage Json(params AdminLogEntryView[] entries) =>
-        new(HttpStatusCode.OK) { Content = JsonContent.Create(entries.Select(e => Dto(e.Id)).ToArray()) };
+        new(HttpStatusCode.OK) { Content = JsonContent.Create(entries.Select(e => new LogEntryDto(e.Id, e.TimestampUtc, e.Level, e.Category, e.Message, null, null, null)).ToArray()) };
 
     private static Mock<ISnapshotService> SnapshotsWith(int userId, params AdminLogEntryView[] entries)
     {
@@ -367,9 +413,11 @@ public sealed class AdminLogsCardTests
     {
         private int _requests;
         public int Requests => Volatile.Read(ref _requests);
+        public string? LastQuery { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            LastQuery = request.RequestUri?.Query;
             var index = Interlocked.Increment(ref _requests) - 1;
             return await responses[Math.Min(index, responses.Length - 1)];
         }
