@@ -12,6 +12,80 @@ public class ExchangeRateRepository(AppDbContext context) : IExchangeRateReposit
     // context access here so callers may keep their parallelism for the provider HTTP calls.
     private readonly SemaphoreSlim _contextLock = new(1, 1);
 
+    // Per-guest in-memory databases disappear with the session. Keep their existing memory-only cache.
+    public bool SupportsPersistentMisses => context.Database.IsRelational();
+
+    public async Task<HashSet<DateTime>> GetConfirmedMisses(string fromCurrency, string toCurrency, DateTime start, DateTime end, CancellationToken ct)
+    {
+        await _contextLock.WaitAsync(ct);
+        try
+        {
+            var misses = await Misses(Normalize(fromCurrency), Normalize(toCurrency), NormalizeDate(start), NormalizeDate(end))
+                .AsNoTracking().ToListAsync(ct);
+            var now = DateTime.UtcNow;
+            return misses.Where(miss => miss.IsValidAt(now)).Select(miss => miss.Date).ToHashSet();
+        }
+        finally
+        {
+            _contextLock.Release();
+        }
+    }
+
+    private IQueryable<ExchangeRateMiss> Misses(string from, string to, DateTime start, DateTime end) =>
+        context.ExchangeRateMisses
+            .Where(x => x.FromCurrency == from && x.ToCurrency == to && x.Date >= start && x.Date <= end);
+
+    public async Task AddConfirmedMisses(string fromCurrency, string toCurrency, IReadOnlyCollection<DateTime> dates, CancellationToken ct)
+    {
+        if (dates.Count == 0) return;
+        var from = Normalize(fromCurrency);
+        var to = Normalize(toCurrency);
+        var confirmedAt = DateTime.UtcNow;
+        var pending = dates.Select(NormalizeDate).Distinct().Order().ToList();
+
+        await _contextLock.WaitAsync(ct);
+        try
+        {
+            var range = Misses(from, to, pending[0], pending[^1]);
+            while (pending.Count > 0)
+            {
+                // Include expired rows and never move a concurrent confirmation backwards.
+                var existing = await range.Select(x => x.Date).ToHashSetAsync(ct);
+                // Bound SQL Server parameter counts even for a long history.
+                foreach (var requested in pending.Where(existing.Contains).Chunk(1000))
+                {
+                    await range.Where(x => requested.Contains(x.Date) && x.ConfirmedAtUtc < confirmedAt)
+                        .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.ConfirmedAtUtc, confirmedAt), ct);
+                }
+                pending.RemoveAll(existing.Contains);
+                if (pending.Count == 0) return;
+
+                var inserts = pending.Select(day => new ExchangeRateMiss(from, to, day, confirmedAt)).ToList();
+                context.ExchangeRateMisses.AddRange(inserts);
+                try
+                {
+                    await context.SaveChangesAsync(ct);
+                    return;
+                }
+                catch (DbUpdateException)
+                {
+                    // Retry only when an overlapping insert explains the conflict.
+                    var stored = await range.Select(x => x.Date).ToHashSetAsync(ct);
+                    if (!stored.Overlaps(pending)) throw;
+                }
+                finally
+                {
+                    foreach (var miss in inserts)
+                        context.Entry(miss).State = EntityState.Detached;
+                }
+            }
+        }
+        finally
+        {
+            _contextLock.Release();
+        }
+    }
+
     public async Task<decimal?> Get(string fromCurrency, string toCurrency, DateTime date, CancellationToken ct = default)
     {
         var from = Normalize(fromCurrency);
