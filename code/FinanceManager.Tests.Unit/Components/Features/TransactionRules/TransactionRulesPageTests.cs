@@ -993,6 +993,8 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
 
             await _context.Renderer.Dispatcher.InvokeAsync(_context.DisposeComponentsAsync);
             Navigation.NavigateTo("Transactions");
+            // bUnit finishes a navigation in the background.
+            Assert.True(SpinWait.SpinUntil(() => Navigation.Uri.EndsWith("/Transactions", StringComparison.Ordinal), TimeSpan.FromSeconds(5)));
             // Nobody waits for these answers any more; a change still has to arrive.
             if (call is "test" or "preview") Assert.True(SpinWait.SpinUntil(() => _api.GivenUp.Contains(call), TimeSpan.FromSeconds(5)));
             else Assert.Empty(_api.GivenUp);
