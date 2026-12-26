@@ -49,7 +49,7 @@ public class FinancialLabelHttpClient(HttpClient httpClient)
             var response = await httpClient.PostAsync($"{httpClient.BaseAddress}api/FinancialLabel/update-name?id={id}&name={encoded}", null, cancellationToken);
             await ThrowIfRefused(response, cancellationToken);
             response.EnsureSuccessStatusCode();
-            return true;
+            return await response.Content.ReadFromJsonAsync<bool>(cancellationToken: cancellationToken);
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
