@@ -318,7 +318,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
 
         (_newName, _newNameProblem) = (null, null);
         _added = _labels.Find(label => FinancialLabelNames.Comparer.Equals(label.Name, name));
-        // The user may have gone on to a row meanwhile, which must stay in sight and keep the focus.
+        // The user may have gone on to a row meanwhile, so neither the page nor the focus moves.
         if (focusMoves != _focusMoves) return;
         _focusAfterRender = _addLabel;
         if (_added is null) return;
