@@ -60,13 +60,35 @@ public class UserRepository(AppDbContext context) : IUserRepository
 
         return true;
     }
-    public async Task<User?> GetUser(string login, string password)
+    public async Task<(User User, string PasswordHash)?> GetCredentials(string login, CancellationToken cancellationToken)
     {
-        var userDto = await context.Users.FirstOrDefaultAsync(x => x.Login == login);
-        if (userDto is null || userDto.Password != password) return null;
-
-        return userDto.ToUser();
+        var user = await context.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Login == login, cancellationToken);
+        return user is null ? null : (user.ToUser(), user.Password);
     }
+
+    public Task<bool> TryUpgradePasswordHash(int userId, string expectedHash, string upgradedHash, CancellationToken cancellationToken) =>
+        UserWriteLock.Execute(context, userId, async () =>
+        {
+            var user = await context.Users.SingleOrDefaultAsync(x => x.Id == userId, cancellationToken);
+            if (user is null) return false;
+
+            await context.Entry(user).ReloadAsync(cancellationToken);
+            if (!string.Equals(user.Password, expectedHash, StringComparison.Ordinal)) return false;
+
+            user.Password = upgradedHash;
+            try
+            {
+                await context.SaveChangesAsync(cancellationToken);
+            }
+            finally
+            {
+                // A failed best-effort write must not leave a pending password change in this context.
+                context.Entry(user).State = EntityState.Detached;
+            }
+
+            return true;
+        }, cancellationToken);
+
     public async Task<User?> GetUser(string login)
     {
         var userDto = await context.Users.FirstOrDefaultAsync(x => x.Login == login);

@@ -26,7 +26,7 @@ public class TestUserAccountSeeder(IUserRepository userRepository, IConfiguratio
             return;
         }
 
-        var encryptedPassword = PasswordEncryptionProvider.EncryptPassword(password);
-        await userRepository.AddUser(_defaultTestUserName, encryptedPassword, PricingLevel.Free, UserRole.User);
+        var passwordHash = PasswordHash.Create(password);
+        await userRepository.AddUser(_defaultTestUserName, passwordHash, PricingLevel.Free, UserRole.User);
     }
 }

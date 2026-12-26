@@ -67,7 +67,7 @@ public class PasswordResetTokenRepository(AppDbContext context, McpOAuthGrantRev
         }, cancellationToken);
     }
 
-    public Task<bool> TryChangePassword(int userId, string? currentPassword, string newPassword, CancellationToken cancellationToken) =>
+    public Task<bool> TryChangePassword(int userId, Func<string, bool>? verifyCurrentPassword, string newPassword, CancellationToken cancellationToken) =>
         UserWriteLock.Execute(context, userId, async () =>
         {
             var user = await context.Users.SingleOrDefaultAsync(x => x.Id == userId, cancellationToken);
@@ -75,7 +75,7 @@ public class PasswordResetTokenRepository(AppDbContext context, McpOAuthGrantRev
 
             // The request may already track this user from before the lock; a reset can have finished since then.
             await context.Entry(user).ReloadAsync(cancellationToken);
-            if (currentPassword is not null && !string.Equals(user.Password, currentPassword, StringComparison.Ordinal))
+            if (verifyCurrentPassword is not null && !verifyCurrentPassword(user.Password))
                 return false;
 
             var now = clock.UtcNow;
