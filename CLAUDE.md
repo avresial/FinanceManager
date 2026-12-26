@@ -169,7 +169,7 @@ dotnet FinanceManager.Tests.Unit/bin/Debug/net11.0/FinanceManager.Tests.Unit.dll
 ### Sharing a machine
 
 - Add `-m:1` to the build when other builds are competing for the machine.
-- When handing off or stopping, note which checks passed, on which commit and local edits, and where the logs are. Before resuming, check that these still match and that no earlier command is still running.
+- When handing off or stopping, note which checks passed, on which commit and local edits, and where the logs are. Keep independent reviews separate. Before resuming, check that these still match and that no earlier command is still running.
 - Run integration tests from one worktree at a time, because they share one Docker daemon. On macOS, sibling T3 worktrees share this lock (run from `code/`, keep the lock file):
 
   ```bash
