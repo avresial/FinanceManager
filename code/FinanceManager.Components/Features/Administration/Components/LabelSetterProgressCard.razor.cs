@@ -21,6 +21,9 @@ public partial class LabelSetterProgressCard : ComponentBase, IAsyncDisposable
     private int? _userId;
     private bool _disposed;
 
+    /// <summary>One quiet line instead of a card, for a page that has the progress above its own content.</summary>
+    [Parameter] public bool AsLine { get; set; }
+
     [Inject] public required LabelSetterProgressHttpClient ProgressHttpClient { get; set; }
     [Inject] public required NavigationManager NavigationManager { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }

@@ -36,7 +36,7 @@
     "/DevelopLogin/{Login}/{*TargetPage}": "the sign-in entry path itself",
     "/Admin/Dashboard": "admin only; guest cannot open it",
     "/Admin/Assets": "admin only; guest cannot open it",
-    "/Admin/EditLabel/{LabelId:int}": "admin only; guest cannot open it",
+    "/Admin/EditLabel/{LabelId:int}": "old link; redirects to /Admin/Labels",
     "/Admin/Labels": "admin only; guest cannot open it",
     "/Admin/GiftCodes": "admin only; guest cannot open it",
     "/Admin/ServiceKeys": "admin only; guest cannot open it",
@@ -44,7 +44,7 @@
     "/Admin/Logs": "admin only; guest cannot open it",
     "/Admin/Prices": "admin only; guest cannot open it",
     "/Admin/Users": "admin only; guest cannot open it",
-    "/Admin/AddLabel": "admin only; guest cannot open it",
+    "/Admin/AddLabel": "old link; redirects to /Admin/Labels",
     "/Admin/AiProviders": "admin only; guest cannot open it"
   }
 }
