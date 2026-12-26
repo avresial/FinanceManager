@@ -17,6 +17,10 @@ public partial class CurrencyEntryConflictResolver
     [Parameter, EditorRequired] public Guid JobId { get; set; }
     [Parameter, EditorRequired] public string CurrencyCode { get; set; } = string.Empty;
     [Parameter] public string? FileName { get; set; }
+
+    /// <summary>How many rows the file has on each day. The server does not report the rows that are in both.</summary>
+    [Parameter] public IReadOnlyDictionary<DateOnly, int> FileRowsByDay { get; set; } = new Dictionary<DateOnly, int>();
+
     [Parameter] public int AlreadySaved { get; set; }
     [Parameter] public EventCallback<IReadOnlyCollection<string>> OnConflictsResolved { get; set; }
     [Parameter] public EventCallback OnResolutionChanged { get; set; }
@@ -27,7 +31,20 @@ public partial class CurrencyEntryConflictResolver
     private readonly Dictionary<(DateOnly Date, int Partition), bool> _choices = [];
     private IReadOnlyList<ImportConflictReview.Day> _days = [];
 
-    protected override void OnParametersSet() => _days = BuildReview();
+    private (IReadOnlyCollection<ImportJobConflict> Conflicts, string CurrencyCode)? _reviewed;
+
+    protected override void OnParametersSet()
+    {
+        // The wizard passes the conflicts on every render; the same ones must keep the same days, so only a changed day renders.
+        if (_reviewed is var (conflicts, currencyCode) && currencyCode == CurrencyCode && conflicts.SequenceEqual(JobConflicts))
+            return;
+
+        _reviewed = (JobConflicts, CurrencyCode);
+        _days = BuildReview();
+    }
+
+    // The wizard shows the summary in its footer and can read it only once this component exists.
+    protected override Task OnAfterRenderAsync(bool firstRender) => firstRender ? OnResolutionChanged.InvokeAsync() : Task.CompletedTask;
 
     private async Task Pick(((DateOnly Date, int Partition) Key, bool UseFile) choice)
     {
@@ -35,7 +52,9 @@ public partial class CurrencyEntryConflictResolver
         _choices[choice.Key] = choice.UseFile;
         await OnResolutionChanged.InvokeAsync();
     }
+
     public string? Outcome { get; private set; }
+    public string Summary => ImportConflictReview.Summarize(_days, _choices);
     public bool AllResolved => !_isSubmitting && _days.Count > 0 && _days.All(day => _choices.ContainsKey(day.Key));
 
     public async Task PickAll(ResolveChoice choice)
@@ -75,7 +94,7 @@ public partial class CurrencyEntryConflictResolver
                 Decisions = decisions
             };
             await CashTransactions.ResolveAsyncCurrencyImportConflictsAsync(request);
-            Outcome = "Import review saved.";
+            Outcome = ImportConflictReview.DescribeOutcome(_days, _choices);
             await OnConflictsResolved.InvokeAsync(resolvedConflictIds);
             _choices.Clear();
         }
@@ -99,21 +118,21 @@ public partial class CurrencyEntryConflictResolver
             .OrderBy(day => day.Key)
             .Select(day =>
             {
-                var matches = ImportConflictExistingDisplay.GroupSurplusMatches(day,
-                    conflict => conflict.ImportEntry, conflict => conflict.ExistingMatchCount,
-                    row => (ImportConflictExistingDisplay.TruncateToSecond(row.PostingDate), row.ValueChange));
-                return new ImportConflictReview.Day(DateOnly.FromDateTime(day.Key),
-                    day.Where(conflict => conflict.ImportEntry is not null).Select(conflict =>
-                    {
-                        var row = conflict.ImportEntry!;
-                        return FormatRow(row.PostingDate, row.ContractorDetails, row.Description, row.ValueChange);
-                    }).ToArray(),
+                var date = DateOnly.FromDateTime(day.Key);
+                var file = day.Where(conflict => conflict.ImportEntry is not null).Select(conflict =>
+                {
+                    var row = conflict.ImportEntry!;
+                    return FormatRow(row.PostingDate, row.ContractorDetails, row.Description, row.ValueChange);
+                }).ToArray();
+                return new ImportConflictReview.Day(date,
+                    file,
                     day.Where(conflict => conflict.ExistingEntry is not null).Select(conflict =>
                     {
                         var row = conflict.ExistingEntry!;
                         return FormatRow(row.PostingDate, row.ContractorDetails, row.Description, row.ValueChange, canRemove: conflict.ImportEntry is null);
                     }).ToArray(),
-                    matches.Sum(match => match.Count));
+                    // Every file row of a reviewed day is either listed as a difference or paired with a saved entry.
+                    Math.Max(0, FileRowsByDay.GetValueOrDefault(date) - file.Length));
             })
             .ToArray();
 

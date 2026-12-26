@@ -61,7 +61,7 @@ public class ImportCommitNotificationTests
 
         await BeginBondImport(cut);
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='import-back']")));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.FindComponent<ImportCompletePanel>()));
         Assert.Equal(0, published());
     }
 
@@ -106,10 +106,11 @@ public class ImportCommitNotificationTests
             [new BondImportConflict(new BondEntryImport(date, 100, 1), null, "File difference")]));
         var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "bond"));
         await BeginBondImport(cut);
+        cut.WaitForAssertion(() => Assert.Equal("1 bond day left to choose", cut.Find("p[role=status]").TextContent));
 
         cut.Render(p => p.Add(x => x.Kind, "unknown"));
         cut.Render(p => p.Add(x => x.Kind, "bond"));
-        cut.WaitForAssertion(() => Assert.NotNull(cut.FindComponent<BondEntryConflictResolver>()));
+        cut.WaitForAssertion(() => Assert.Equal("1 bond day left to choose", cut.Find("p[role=status]").TextContent));
         await ClickButton(cut, "Keep mine for all");
         await ClickButton(cut, "Finish");
         cut.WaitForAssertion(() => Assert.NotNull(cut.FindComponent<ImportCompletePanel>()));

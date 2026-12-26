@@ -3,13 +3,12 @@
 
 <NavigationLock OnBeforeInternalNavigation="GuardImportNavigation" />
 
-<PageHeader Title="Import investment trades" Subtitle="@(_stepIndex == 2 ? null : "Upload a CSV of buys and sells, map the columns, and review duplicates.")" />
+<PageHeader BackHref="@ReturnHref" BackLabel="@ReturnText" Title="Import investment trades" Subtitle="@(_stepIndex == 2 ? null : "Upload a CSV of buys and sells, map the columns, and review duplicates.")" />
 
 <MudPaper Elevation="0" Style="background: transparent;">
     <MudStepper Class="fm-import-stepper" @bind-ActiveIndex="_stepIndex" OnPreviewInteraction="PreviewInteractionAsync">
         <ChildContent>
-            <MudStep Title="@StepTitles[0]" SecondaryText="CSV upload" @bind-Completed="_step1Complete">
-                <ImportStepCaption ActiveIndex="_stepIndex" Steps="StepTitles" />
+            <MudStep Title="@StepTitles[0]" @bind-Completed="_step1Complete">
                 <ImportCsvFileStep Errors="_erorrs"
                                    RawPreview="_rawPreview"
                                    Headers="_headers"
@@ -26,9 +25,8 @@
                                    ClearDragClass="ClearDragClass" />
             </MudStep>
 
-            <MudStep Title="@StepTitles[1]" SecondaryText="Required fields" @bind-Completed="_step2Complete" Disabled="@(!_step1Complete)">
-                <ImportStepCaption ActiveIndex="_stepIndex" Steps="StepTitles" />
-                <MudStack Spacing="3" Class="pa-4">
+            <MudStep Title="@StepTitles[1]" @bind-Completed="_step2Complete" Disabled="@(!_step1Complete)">
+                <MudStack Spacing="3" Class="py-4">
                     <MudStack Spacing="0">
                         <MudText Typo="Typo.subtitle2">Column mapping</MudText>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">Map the CSV headers to the trade fields below.</MudText>
@@ -114,9 +112,8 @@
                 </MudStack>
             </MudStep>
 
-            <MudStep Title="@StepTitles[2]" SecondaryText="Resolve conflicts" Completed="@ShowImportCompletedMessage" Disabled="@(!_step2Complete)">
-                <ImportStepCaption ActiveIndex="_stepIndex" Steps="StepTitles" />
-                <MudStack Spacing="3" Class="pa-4" aria-live="polite">
+            <MudStep Title="@StepTitles[2]" Completed="@ShowImportCompletedMessage" Disabled="@(!_step2Complete)">
+                <MudStack Spacing="3" Class="py-4" aria-live="polite">
                     @if (_isImportingData)
                     {
                         <MudProgressLinear Indeterminate="true" aria-label="Processing investment trades" />
@@ -158,7 +155,7 @@
                         {
                             <ImportConflictReview Days="_reviewDays" FileName="@_fileName" AlreadySaved="result.Imported"
                                                   Busy="_isImportingData" Choices="_tradeChoices" Choose="SelectTrade" PerTrade="true"
-                                                  UseFileChanged="SelectReviewChoice" FileChoice="Add file trades for all" />
+                                                  ChooseAll="SelectReviewChoice" FileChoice="Add file trades for all" />
                         }
                         else
                         {
@@ -175,6 +172,7 @@
     </MudStepper>
 
     <ImportStepperFooter DisableClear="@(PrimaryOperationPending || _isImportingData || ShowImportCompletedMessage)"
+                         Status="@(HasUnresolvedConflicts ? ImportConflictReview.Summarize(_reviewDays, _tradeChoices) : null)"
                          ShowBackAction="@(_stepIndex == 1 && !_isImportingData)"
                          ShowPrimaryAction="ShowPrimaryAction"
                          CanContinue="CanContinue"

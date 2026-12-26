@@ -32,7 +32,20 @@ public partial class BondEntryConflictResolver
     private readonly Dictionary<(DateOnly Date, int Partition), bool> _choices = [];
     private IReadOnlyList<ImportConflictReview.Day> _days = [];
 
-    protected override void OnParametersSet() => _days = BuildReview();
+    private IReadOnlyCollection<BondImportConflict>? _reviewed;
+
+    protected override void OnParametersSet()
+    {
+        // The same conflicts must keep the same days, so a choice renders only its own day.
+        if (ReferenceEquals(_reviewed, Conflicts))
+            return;
+
+        _reviewed = Conflicts;
+        _days = BuildReview();
+    }
+
+    // The wizard shows the summary in its footer and can read it only once this component exists.
+    protected override Task OnAfterRenderAsync(bool firstRender) => firstRender ? OnResolutionChanged.InvokeAsync() : Task.CompletedTask;
 
     private async Task Pick(((DateOnly Date, int Partition) Key, bool UseFile) choice)
     {
@@ -40,7 +53,9 @@ public partial class BondEntryConflictResolver
         _choices[choice.Key] = choice.UseFile;
         await OnResolutionChanged.InvokeAsync();
     }
+
     public string? Outcome { get; private set; }
+    public string Summary => ImportConflictReview.Summarize(_days, _choices);
     public bool AllResolved => !_isSubmitting && _days.Count > 0 && _days.All(day => _choices.ContainsKey(day.Key));
     private string? _errorMessage;
     public bool HasSubmitError => _errorMessage is not null;
@@ -48,6 +63,8 @@ public partial class BondEntryConflictResolver
 
     protected override async Task OnInitializedAsync()
     {
+        // The first render comes before the names arrive and must show the days already.
+        OnParametersSet();
         try
         {
             var bonds = await BondDetailsHttpClient.GetAll();
@@ -97,7 +114,7 @@ public partial class BondEntryConflictResolver
                 }
             }
 
-            Outcome = "Import review saved.";
+            Outcome = ImportConflictReview.DescribeOutcome(_days, _choices);
             _choices.Clear();
             await OnSubmitted.InvokeAsync();
         }
@@ -132,18 +149,23 @@ public partial class BondEntryConflictResolver
                 day.Where(conflict => !conflict.IsExactMatch && conflict.ImportEntry is not null).Select(conflict =>
                 {
                     var row = conflict.ImportEntry!;
-                    return FormatRow(row.BondDetailsId, row.PostingDate, row.Description, row.ValueChange);
+                    return FormatRow(row.PostingDate, row.Description, row.ValueChange);
                 }).ToArray(),
                 day.Where(conflict => !conflict.IsExactMatch && conflict.ExistingEntry is not null).Select(conflict =>
                 {
                     var row = conflict.ExistingEntry!;
-                    return FormatRow(row.BondDetailsId, row.PostingDate, row.Description, row.ValueChange, canRemove: conflict.ImportEntry is null);
+                    return FormatRow(row.PostingDate, row.Description, row.ValueChange, canRemove: conflict.ImportEntry is null);
                 }).ToArray(),
                 day.Count(conflict => conflict.IsExactMatch), day.Key.Bond, GetBondName(day.Key.Bond)))
             .ToArray();
 
-    private ImportConflictReview.Row FormatRow(int bondId, DateTime time, string? description, decimal units, bool canRemove = false) =>
-        new(GetBondName(bondId), $"{time.ToString("HH:mm", DateFormatter.Culture)} · {description}", $"{MoneyFormatter.FormatSigned(units)} units", units > 0, canRemove);
+    // The day heading names the bond already.
+    private static ImportConflictReview.Row FormatRow(DateTime time, string? description, decimal units, bool canRemove = false)
+    {
+        var timeLabel = time.ToString("HH:mm", DateFormatter.Culture);
+        var hasDescription = !string.IsNullOrWhiteSpace(description);
+        return new(hasDescription ? description! : timeLabel, hasDescription ? timeLabel : null, $"{MoneyFormatter.FormatSigned(units)} units", units > 0, canRemove);
+    }
 
     public enum ResolveChoice { Imported, Existing }
 }

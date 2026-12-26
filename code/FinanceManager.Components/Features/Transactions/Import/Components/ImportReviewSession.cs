@@ -15,7 +15,7 @@ public sealed class ImportReviewSession : IDisposable
         _login.LogginStateChanged += OnLoginChanged;
     }
 
-    internal (Guid JobId, string Currency, string? FileName)? Cash { get; set; }
+    internal (Guid JobId, string Currency, string? FileName, IReadOnlyDictionary<DateOnly, int> FileRowsByDay)? Cash { get; set; }
     internal (BondImportResult Result, IReadOnlyList<BondEntryImportRecordDto> Rows, string? FileName)? Bond { get; set; }
     internal (Guid JobId, string? FileName)? Investment { get; set; }
 

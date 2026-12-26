@@ -1,0 +1,77 @@
+<section class="review-day" aria-label="@Title">
+    <div class="review-day-heading">
+        <h3>@Title</h3>
+        @if (PerTrade)
+        {
+            <MudCheckBox T="bool" Value="@(UseFile == true)" ValueChanged="Pick" Disabled="Busy" Label="@($"Add row {Day.Partition}")" />
+        }
+        else
+        {
+            <div class="review-choice" role="group" aria-label="@($"Keep for {Title}")">
+                <button type="button" aria-pressed="@Pressed(true)" disabled="@Busy" @onclick="() => Pick(true)">Match file</button>
+                <button type="button" aria-pressed="@Pressed(false)" disabled="@Busy" @onclick="() => Pick(false)">Keep mine</button>
+            </div>
+        }
+    </div>
+    <div class="review-columns">
+        <ul aria-label="File differences">
+            @foreach (var row in Day.File)
+            {
+                @RenderRow(row, UseFile == false, UseFile switch
+                {
+                    true => "Will be added",
+                    false => "Left out",
+                    null => "Only in the file"
+                }, UseFile == true ? "mud-success-text" : null)
+            }
+        </ul>
+        <ul aria-label="Saved entries">
+            @foreach (var row in Day.Saved)
+            {
+                @RenderRow(row, row.CanRemove && UseFile == true, !row.CanRemove ? null : UseFile switch
+                {
+                    true => "Will be removed",
+                    false => "Stays",
+                    null => "Only in your list"
+                }, UseFile == true ? "mud-error-text" : null)
+            }
+        </ul>
+    </div>
+    @if (Day.Unchanged > 0)
+    {
+        <p class="review-unchanged">@Day.Unchanged @(Day.Unchanged == 1 ? "entry is in both and stays" : "entries are in both and stay")</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ImportConflictReview.Day Day { get; set; } = default!;
+    [Parameter] public bool? UseFile { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool PerTrade { get; set; }
+    [Parameter] public EventCallback<((DateOnly Date, int Partition) Key, bool UseFile)> Choose { get; set; }
+
+    private (ImportConflictReview.Day Day, bool? UseFile, bool Busy)? _rendered;
+
+    private string Title => DateFormatter.Format(Day.Date) + (Day.Label is null ? "" : $" · {Day.Label}");
+
+    // A choice on one of several hundred days must not render the others again.
+    protected override bool ShouldRender() =>
+        _rendered is not var (day, useFile, busy) || !ReferenceEquals(day, Day) || useFile != UseFile || busy != Busy;
+
+    protected override void OnAfterRender(bool firstRender) => _rendered = (Day, UseFile, Busy);
+
+    private Task Pick(bool useFile) => Choose.InvokeAsync((Day.Key, useFile));
+
+    private string Pressed(bool useFile) => UseFile == useFile ? "true" : "false";
+
+    private static RenderFragment RenderRow(ImportConflictReview.Row row, bool crossedOut, string? effect, string? effectClass) => @<li class="review-row">
+        <div class="review-row-values" data-crossed-out="@(crossedOut ? "true" : "false")">
+            <span class="review-text"><span class="review-title">@row.Title</span> <span class="review-detail">@row.Detail</span></span>
+            <span class="review-amount @(row.Positive ? "mud-success-text" : null)">@row.Amount</span>
+        </div>
+        @if (effect is not null)
+        {
+            <small class="review-effect @effectClass" data-testid="@(row.CanRemove ? "existing-not-in-file" : null)">@effect</small>
+        }
+    </li>;
+}

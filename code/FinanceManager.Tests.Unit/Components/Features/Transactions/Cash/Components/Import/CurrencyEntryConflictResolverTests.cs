@@ -1,6 +1,7 @@
 using Bunit;
 using FinanceManager.Components.Features.Transactions.Cash.Components.Import;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
+using FinanceManager.Components.Features.Transactions.Import.Components;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Imports;
@@ -17,85 +18,48 @@ public class CurrencyEntryConflictResolverTests
 {
     private static readonly DateTime _day = new(2025, 3, 4, 10, 0, 0, DateTimeKind.Utc);
 
-    [Fact]
-    public async Task SurplusConflict_RendersMatchCountAndCurrency()
+    [Theory]
+    [InlineData(1, null)]
+    [InlineData(2, "1 entry is in both and stays")]
+    [InlineData(3, "2 entries are in both and stay")]
+    public async Task RowsOfTheDayThatAreNoDifference_AreCountedAsInBoth(int fileRows, string? expected)
     {
         await using var context = CreateContext();
-        var conflict = new ImportJobConflict(
-            "c1",
-            new ImportConflict(
-                new CurrencyEntryImport(_day, -42.50m, "Corner Cafe", "Morning coffee"),
-                ExistingEntry: null,
-                Reason: "Import not found in existing",
-                ExistingMatchCount: 2));
+        var conflict = new ImportJobConflict("c1", new ImportConflict(
+            new CurrencyEntryImport(_day, -42.50m, "Corner Cafe", "Morning coffee"), ExistingEntry: null, Reason: "Import not found in existing"));
 
         var cut = context.Render<CurrencyEntryConflictResolver>(p => p
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.CurrencyCode, "USD")
+            .Add(x => x.FileRowsByDay, new Dictionary<DateOnly, int> { [DateOnly.FromDateTime(_day)] = fileRows })
             .Add(x => x.JobConflicts, [conflict]));
 
-        Assert.Contains("2 entries are in both and stay", cut.Markup);
-        Assert.DoesNotContain("Not in your transactions yet.", cut.Markup);
-        Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
+        if (expected is null)
+            Assert.DoesNotContain("in both", cut.Markup);
+        else
+            Assert.Contains(expected, cut.Markup);
         Assert.Contains("4 Mar 2025", cut.Markup);
-        Assert.Contains("-42.50", cut.Markup);
-        Assert.Contains("USD", cut.Find(".review-amount").TextContent);
+        Assert.Equal("-42.50 USD", cut.Find(".review-amount").TextContent.Replace('\u00a0', ' '));
     }
 
     [Fact]
-    public async Task SurplusConflict_SingleMatch_UsesSingularText()
-    {
-        await using var context = CreateContext();
-        var conflict = new ImportJobConflict(
-            "c1",
-            new ImportConflict(
-                new CurrencyEntryImport(_day, 10m),
-                ExistingEntry: null,
-                Reason: "Import not found in existing",
-                ExistingMatchCount: 1));
-
-        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
-            .Add(x => x.JobId, Guid.NewGuid())
-            .Add(x => x.JobConflicts, [conflict]));
-
-        Assert.Contains("1 entry is in both and stays", cut.Markup);
-        Assert.DoesNotContain("Not in your transactions yet.", cut.Markup);
-    }
-
-    [Fact]
-    public async Task MultipleSurplusConflictsForSameKey_DeduplicatesExistingMatchSummary()
+    public async Task AChoice_RendersOnlyItsOwnDay()
     {
         await using var context = CreateContext();
         ImportJobConflict[] conflicts =
         [
-            new("c1", new ImportConflict(new CurrencyEntryImport(_day, 10m, Description: "third"), null, "Import not found in existing", ExistingMatchCount: 2)),
-            new("c2", new ImportConflict(new CurrencyEntryImport(_day, 10m, Description: "fourth"), null, "Import not found in existing", ExistingMatchCount: 2)),
+            new("c1", new ImportConflict(new CurrencyEntryImport(_day, 1m), null, "File only")),
+            new("c2", new ImportConflict(new CurrencyEntryImport(_day.AddDays(1), 2m), null, "File only")),
         ];
+        var cut = context.Render<CurrencyEntryConflictResolver>(p => p.Add(x => x.JobConflicts, conflicts));
+        var days = cut.FindComponents<ImportConflictDay>();
+        var renders = days.Select(day => day.RenderCount).ToArray();
 
-        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
-            .Add(x => x.JobId, Guid.NewGuid())
-            .Add(x => x.JobConflicts, conflicts));
+        await cut.InvokeAsync(() => cut.FindAll("button").First(button => button.TextContent == "Match file").ClickAsync(new()));
 
-        Assert.Contains("2 entries are in both and stay", cut.Markup);
-        Assert.DoesNotContain("4 identical entries", cut.Markup);
-    }
-
-    [Fact]
-    public async Task MultipleDistinctSurplusKeys_CountsEachKey()
-    {
-        await using var context = CreateContext();
-        ImportJobConflict[] conflicts =
-        [
-            new("c1", new ImportConflict(new CurrencyEntryImport(_day, -42.50m), null, "Import not found in existing", ExistingMatchCount: 2)),
-            new("c2", new ImportConflict(new CurrencyEntryImport(_day.AddHours(2), -15m), null, "Import not found in existing", ExistingMatchCount: 1)),
-        ];
-
-        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
-            .Add(x => x.JobId, Guid.NewGuid())
-            .Add(x => x.JobConflicts, conflicts));
-
-        Assert.Contains("3 entries are in both and stay", cut.Markup);
-        Assert.DoesNotContain("identical", cut.Markup);
+        Assert.Equal("1 day left to choose", cut.Instance.Summary);
+        Assert.Equal(renders[0] + 1, days[0].RenderCount);
+        Assert.Equal(renders[1], days[1].RenderCount);
     }
 
     [Fact]

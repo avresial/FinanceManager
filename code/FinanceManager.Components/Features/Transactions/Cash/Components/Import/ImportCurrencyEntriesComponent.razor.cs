@@ -25,6 +25,7 @@ public partial class ImportCurrencyEntriesComponent :
     private List<Currency> _currencies = [];
     private Currency? _currency;
     private (Guid JobId, string CurrencyCode) _startedImport;
+    private IReadOnlyDictionary<DateOnly, int> _fileRowsByDay = new Dictionary<DateOnly, int>();
     private bool _isStartingImport;
     private Guid? _failedJobId;
 
@@ -50,7 +51,10 @@ public partial class ImportCurrencyEntriesComponent :
         || _failedJobId.HasValue && ActiveJobStatus is { Status: AsyncImportJobState.WaitingForResolution } status &&
             status.ProcessedEntries >= status.TotalEntries;
     private string? _reviewOutcome;
-    private string CompletionMessage => _reviewOutcome ?? $"{ActiveJobStatus?.Imported ?? 0} rows saved. No differences to review.";
+    // The server can announce a finished review before the answer to the submitted choices arrives.
+    private string CompletionMessage => _reviewOutcome ?? (ActiveJobStatus?.ConflictCount > 0
+        ? "Your choices are saved."
+        : $"{ActiveJobStatus?.Imported ?? 0} rows saved. No differences to review.");
     protected override bool HasUnresolvedConflicts =>
         ActiveImportJobId.HasValue && LiveConflicts.Any(x => !x.IsResolved && !x.Conflict.IsExactMatch);
 
@@ -78,10 +82,11 @@ public partial class ImportCurrencyEntriesComponent :
     {
         JobTracker.Changed += OnTrackingChanged;
         await LoadCurrenciesAsync();
-        if (ReviewSession.Cash is var (jobId, currency, fileName))
+        if (ReviewSession.Cash is var (jobId, currency, fileName, fileRowsByDay))
         {
             _startedImport = (jobId, currency);
             _fileName = fileName;
+            _fileRowsByDay = fileRowsByDay;
             _step1Complete = _step2Complete = _step3Complete = true;
             _stepIndex = 2;
             await JobTracker.StartAsync(jobId);
@@ -233,7 +238,8 @@ public partial class ImportCurrencyEntriesComponent :
             var startResponse = await CashTransactionsHttpClient.StartImportAsync(currency.Id, entries);
             if (session != ImportStatusMessages.Session)
                 return;
-            ReviewSession.Cash = (startResponse.JobId, currency.ShortName, _fileName);
+            _fileRowsByDay = entries.CountBy(entry => DateOnly.FromDateTime(entry.PostingDate)).ToDictionary();
+            ReviewSession.Cash = (startResponse.JobId, currency.ShortName, _fileName, _fileRowsByDay);
             _startedImport = (startResponse.JobId, currency.ShortName);
 
             await JobTracker.StartAsync(startResponse.JobId);

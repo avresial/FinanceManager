@@ -124,7 +124,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
             _status = await TradesClient.ResolveImportAsync(review.JobId, rows, ct);
             await WaitForJobAsync(ct);
             if (_status.Failed == 0 && _status.Errors.Count == 0 && _status.Conflicts.Count == 0)
-                ImportStatusMessages.Show(rows.Length == 0 ? "Kept your saved trades." : "Investment trade review saved.");
+                ImportStatusMessages.Show(rows.Length == 0 ? "No trades added." : rows.Length == 1 ? "Added 1 trade." : $"Added {rows.Length} trades.");
         });
     }
 

@@ -4,4 +4,4 @@
 }
 <ImportConflictReview Days="_days" FileName="@FileName" AlreadySaved="AlreadySaved"
                       Busy="_isSubmitting" Choices="_choices" Choose="Pick"
-                      UseFileChanged="@(useFile => PickAll(useFile ? ResolveChoice.Imported : ResolveChoice.Existing))" />
+                      ChooseAll="@(useFile => PickAll(useFile ? ResolveChoice.Imported : ResolveChoice.Existing))" />

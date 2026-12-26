@@ -34,7 +34,7 @@ public class BondEntryConflictResolverTests
             .Add(x => x.ImportRows, rows)
             .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1), Conflict(_dayA, 7m, 2), Conflict(_dayB, 5m, 1)]));
 
-        Assert.Contains("2 days have overlapping entries", cut.Markup);
+        Assert.Contains("2 days already have entries", cut.Markup);
         await ChooseAsync(cut, "Match file for all");
         await cut.InvokeAsync(() => cut.FindAll(".review-day")[1].QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Keep mine").ClickAsync(new()));
@@ -138,7 +138,7 @@ public class BondEntryConflictResolverTests
             .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 10m, 1, "bond A"), new BondEntryImportRecordDto(_dayA, 5m, 2, "bond B")])
             .Add(x => x.Conflicts, conflicts));
 
-        Assert.Contains("1 day has overlapping entries", cut.Markup);
+        Assert.Contains("1 day already has entries", cut.Markup);
         Assert.DoesNotContain("3 matching entries", cut.Markup);
         Assert.Contains("EDO0130", cut.Markup);
         Assert.Contains("COI0129", cut.Markup);

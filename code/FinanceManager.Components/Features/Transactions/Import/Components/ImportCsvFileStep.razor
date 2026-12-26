@@ -1,6 +1,6 @@
 @using Microsoft.AspNetCore.Components.Forms
 
-<MudStack Spacing="3" Class="pa-4">
+<MudStack Spacing="3" Class="py-4">
     @foreach (var error in Errors)
     {
         <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@error</MudAlert>

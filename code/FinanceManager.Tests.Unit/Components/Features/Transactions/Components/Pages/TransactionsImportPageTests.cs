@@ -11,6 +11,7 @@ using FinanceManager.Components.Features.Transactions.Import.HttpClients;
 using FinanceManager.Components.Features.Transactions.Investments.Components.Import;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
+using FinanceManager.Components.Shared.Components;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
@@ -161,7 +162,7 @@ public class TransactionsImportPageTests
 
         var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, kind));
 
-        Assert.Equal("/Transactions", cut.Find("[data-testid=import-back]").GetAttribute("href"));
+        Assert.Equal("/Transactions", cut.FindComponent<PageHeader>().Instance.BackHref);
     }
 
     [Fact]
