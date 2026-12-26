@@ -15,5 +15,7 @@ public interface IPasswordResetTokenRepository
     /// links of the account. When present, <paramref name="verifyCurrentPassword"/> checks the latest stored hash under the lock.
     /// </summary>
     Task<bool> TryChangePassword(int userId, Func<string, bool>? verifyCurrentPassword, string newPassword, CancellationToken cancellationToken);
-    Task<bool> WasResetSince(int userId, DateTime since, CancellationToken cancellationToken);
+
+    /// <summary>Whether the password was reset or changed at or after <paramref name="since"/>, read from the database.</summary>
+    Task<bool> WasPasswordChangedSince(int userId, DateTime since, CancellationToken cancellationToken);
 }

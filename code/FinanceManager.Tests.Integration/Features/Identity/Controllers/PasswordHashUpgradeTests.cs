@@ -37,9 +37,12 @@ public class PasswordHashUpgradeTests
         Assert.False(needsUpgrade);
         Assert.IsType<RefreshTokenRotationResult.Rotated>(await harness.RotateRefreshTokenAsync(session));
 
+        using var scope = harness.Services.CreateScope();
+        var passwords = scope.ServiceProvider.GetRequiredService<IPasswordResetTokenRepository>();
+        Assert.False(await passwords.WasPasswordChangedSince(userId, DateTime.MinValue, TestContext.Current.CancellationToken));
+
         using var wrong = await Login("???te-has?o");
         Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
-        using var scope = harness.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
         Assert.Equal(1, (await users.GetLoginThrottlingState(login))?.FailedAttempts);
 

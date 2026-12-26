@@ -31,7 +31,7 @@ public sealed class McpOAuthControllerTests : IDisposable
     private const string _callback = "http://127.0.0.1:6274/oauth/callback";
     private readonly FinanceManagerApiTestApp _app;
     private readonly TestClock _clock = new();
-    private readonly Mock<IPasswordResetTokenRepository> _passwordResets = new();
+    private readonly Mock<IPasswordResetTokenRepository> _passwords = new();
 
     public McpOAuthControllerTests()
     {
@@ -51,7 +51,7 @@ public sealed class McpOAuthControllerTests : IDisposable
             services.AddSingleton(users.Object);
             services.AddSingleton<TimeProvider>(_clock);
             services.RemoveAll<IPasswordResetTokenRepository>();
-            services.AddSingleton(_passwordResets.Object);
+            services.AddSingleton(_passwords.Object);
         }, hostSettings: new Dictionary<string, string?>
         {
             ["UseInMemoryDatabase"] = "true",
@@ -293,7 +293,7 @@ public sealed class McpOAuthControllerTests : IDisposable
         await SignIn(browser, url, cancellationToken);
         var fields = await ReadConsentForm(browser, url, cancellationToken);
         // The reset finishes after the approval was accepted and before the grant is stored.
-        _passwordResets.SetupSequence(x => x.WasResetSince(_userId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _passwords.SetupSequence(x => x.WasPasswordChangedSince(_userId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false)
             .ReturnsAsync(true);
 

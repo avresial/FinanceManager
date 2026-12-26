@@ -166,24 +166,30 @@ public sealed class PasswordResetLiveTests
     }
 
     [Theory, InlineData(false), InlineData(true)]
-    public async Task GrantApprovedDuringAReset_DoesNotSurviveIt(bool sqlServer)
+    public async Task GrantApprovedDuringAResetOrChange_DoesNotSurviveIt(bool sqlServer)
     {
         await using var database = await LiveDatabase.Create(sqlServer);
         for (var round = 0; round < _rounds; round++)
         {
-            var userId = await database.AddUser();
-            var signedInAt = DateTime.UtcNow.AddMinutes(-1);
-            await database.Issue(userId, $"grant-{round}");
-            Func<Task<bool>> reset = () => database.Reset($"grant-{round}", "reset");
-            Func<Task<bool>> approve = () => database.Approve(userId, signedInAt);
+            foreach (var isReset in new[] { true, false })
+            {
+                var userId = await database.AddUser();
+                var signedInAt = DateTime.UtcNow.AddMinutes(-1);
+                var link = $"grant-{round}";
+                if (isReset) await database.Issue(userId, link);
+                Func<Task<bool>> replace = isReset
+                    ? () => database.Reset(link, "replaced")
+                    : () => database.ChangePassword(userId, "original", "replaced");
+                Func<Task<bool>> approve = () => database.Approve(userId, signedInAt);
 
-            var resetFirst = round % 2 == 0;
-            var results = resetFirst ? await database.Race(userId, reset, approve) : await database.Race(userId, approve, reset);
+                var replaceFirst = round % 2 == 0;
+                var results = replaceFirst ? await database.Race(userId, replace, approve) : await database.Race(userId, approve, replace);
 
-            Assert.True(results[resetFirst ? 0 : 1]);
-            Assert.Equal(0, await database.Count(context => context.Set<OpenIddictEntityFrameworkCoreAuthorization>()
-                .CountAsync(x => x.Subject == userId.ToString() && x.Status == Statuses.Valid)));
-            Assert.True(await database.Approve(userId, DateTime.UtcNow.AddMinutes(1)));
+                Assert.True(results[replaceFirst ? 0 : 1]);
+                Assert.Equal(0, await database.Count(context => context.Set<OpenIddictEntityFrameworkCoreAuthorization>()
+                    .CountAsync(x => x.Subject == userId.ToString() && x.Status == Statuses.Valid)));
+                Assert.True(await database.Approve(userId, DateTime.UtcNow));
+            }
         }
     }
 

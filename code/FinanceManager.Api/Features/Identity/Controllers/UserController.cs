@@ -129,6 +129,7 @@ public class UserController(
     [EnableRateLimiting(RateLimitingServiceCollectionExtension.AuthPolicy)]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UpdatePassword(UpdatePassword updatePassword, CancellationToken cancellationToken = default)
@@ -137,6 +138,12 @@ public class UserController(
         // Admins may reset any user's password without supplying the current password.
         if (!ApiAuthenticationHelper.IsAdminOrAuthenticatedUser(User, updatePassword.UserId))
             return Forbid();
+
+        // Changing a password again would renew a session that the last change ended, and an administrator needs no
+        // current password for it. The app answers a 401 by refreshing, which only a session that is still valid can do.
+        if (SessionIssuedAt.Read(User) is not DateTime issuedAt ||
+            await passwords.WasPasswordChangedSince(ApiAuthenticationHelper.GetUserId(User), issuedAt, cancellationToken))
+            return Unauthorized();
 
         Func<string, bool>? verifyCurrentPassword = null;
         if (!ApiAuthenticationHelper.IsAdmin(User))
