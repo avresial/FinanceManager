@@ -310,6 +310,62 @@ public class LoginServiceTests
         Assert.NotNull(loggedUser);
     }
 
+    [Theory]
+    [InlineData(15, 1)]
+    [InlineData(1, 2)]
+    public async Task GetAccessToken_RefreshesOnlyATokenThatIsAboutToExpire(int lifetimeMinutes, int expectedRefreshes)
+    {
+        var handler = new AccessTokenHandler(lifetimeMinutes);
+        var loginService = CreateLoginService(handler);
+        await loginService.GetLoggedUser();
+
+        var token = await loginService.GetAccessToken();
+
+        Assert.Equal(expectedRefreshes, handler.Refreshes);
+        Assert.Equal($"token-{expectedRefreshes}", token);
+    }
+
+    [Fact]
+    public async Task GetAccessToken_WhenTheSessionHasEnded_ReturnsNothingRatherThanTheExpiredToken()
+    {
+        var handler = new AccessTokenHandler(lifetimeMinutes: 1);
+        var loginService = CreateLoginService(handler);
+        await loginService.GetLoggedUser();
+        handler.HasEnded = true;
+
+        Assert.Null(await loginService.GetAccessToken());
+
+        // A signed-out user has nothing to refresh, so a reconnecting hub must not ask the server either.
+        await loginService.EndSession();
+        var refreshes = handler.Refreshes;
+        Assert.Null(await loginService.GetAccessToken());
+        Assert.Equal(refreshes, handler.Refreshes);
+    }
+
+    private sealed class AccessTokenHandler(int lifetimeMinutes) : HttpMessageHandler
+    {
+        public int Refreshes { get; private set; }
+        public bool HasEnded { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Refreshes++;
+            return Task.FromResult(HasEnded
+                ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new LoginResponseModel
+                    {
+                        UserId = 7,
+                        UserName = "hub.user@example.test",
+                        UserRole = UserRole.User,
+                        AccessToken = $"token-{Refreshes}",
+                        ExpiresIn = lifetimeMinutes,
+                    }),
+                });
+        }
+    }
+
     private static LoginService CreateLoginService(
         HttpMessageHandler handler,
         IBrowserCookieReader? cookieReader = null,

@@ -517,7 +517,13 @@ namespace FinanceManager.Api.Migrations
                     b.HasIndex("AssetListingId", "PriceTime");
 
                     b.HasIndex("AssetListingId", "Provider", "PriceTime", "QuoteType")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"MarketDataSymbolId\" IS NULL");
+
+                    b.HasIndex("AssetListingId", "Provider", "PriceTime", "QuoteType", "MarketDataSymbolId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_PriceQuotes_BySource")
+                        .HasFilter("\"MarketDataSymbolId\" IS NOT NULL");
 
                     b.ToTable("PriceQuotes");
                 });

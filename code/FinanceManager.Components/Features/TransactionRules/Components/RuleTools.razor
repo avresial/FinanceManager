@@ -1,0 +1,20 @@
+@* What can be done with all rules. On small screens the one for a new rule is in the top bar, and the others are below the list. *@
+<div class="rule-tools @(IsInTopBar ? "rule-tools--bar" : null)">
+    @if (!IsInTopBar)
+    {
+        <button type="button" class="rule-tool" data-spot="try" disabled="@IsDisabled" @onclick="OnTry"><MudIcon Icon="@Icons.Material.Outlined.Science" />Try a transaction</button>
+        <button type="button" class="rule-tool" data-spot="run" disabled="@IsDisabled" @onclick="OnRun"><MudIcon Icon="@Icons.Material.Filled.PlaylistPlay" />Run on saved transactions</button>
+        <button type="button" class="rule-tool rule-tool--refresh" title="Refresh" aria-label="Refresh" disabled="@IsDisabled" aria-busy="@(IsLoading ? "true" : null)" @onclick="OnRefresh"><MudIcon Icon="@Icons.Material.Filled.Refresh" /><span>Refresh</span></button>
+    }
+    <button type="button" class="rule-tool rule-tool--new" data-spot="new" disabled="@IsDisabled" @onclick="OnNew"><MudIcon Icon="@Icons.Material.Filled.Add" />New rule</button>
+</div>
+
+@code {
+    [Parameter] public bool IsInTopBar { get; set; }
+    [Parameter] public bool IsDisabled { get; set; }
+    [Parameter] public bool IsLoading { get; set; }
+    [Parameter] public EventCallback OnTry { get; set; }
+    [Parameter] public EventCallback OnRun { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
+    [Parameter] public EventCallback OnNew { get; set; }
+}

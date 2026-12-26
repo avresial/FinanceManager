@@ -1,4 +1,5 @@
 using Blazored.LocalStorage;
+using FinanceManager.Components.Features.Identity.HttpClients;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
@@ -16,6 +17,7 @@ public partial class LoginComponent
     private string? _loginError;
     private bool _isProcessing;
     private bool _isOpeningDemo;
+    private bool _forgotPasswordAvailable;
     private bool IsAppSignIn => !string.IsNullOrWhiteSpace(ReturnUrl);
 
     [Inject] public required ILogger<LoginComponent> Logger { get; set; }
@@ -25,6 +27,7 @@ public partial class LoginComponent
     [Inject] public required ILocalStorageService LocalStorageService { get; set; }
     [Inject] public required ISnackbar Snackbar { get; set; }
     [Inject] public required IJSRuntime JSRuntime { get; set; }
+    [Inject] public required PasswordResetHttpClient PasswordResetHttpClient { get; set; }
 
     [Parameter] public string? ReturnUrl { get; set; }
 
@@ -50,6 +53,9 @@ public partial class LoginComponent
 
             Navigation.NavigateTo("");
         }
+
+        // Asked last so that the redirects above never wait on it. Shown only when the server says it can send links.
+        _forgotPasswordAvailable = await PasswordResetHttpClient.IsForgotPasswordAvailable();
     }
 
     private async Task NotifyIfSessionExpired()
