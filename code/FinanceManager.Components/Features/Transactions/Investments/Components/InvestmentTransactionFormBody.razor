@@ -3,14 +3,14 @@
 @using FinanceManager.Domain.Assets.Discovery
 <div class="fm-dialog-form">
     <div class="fm-dialog-fields" inert="@_saving">
-        <MudAutocomplete @ref="_instrumentField" Variant="Variant.Outlined" Margin="Margin.Dense" T="InvestmentInstrumentOptionDto" Label="Instrument"
+        <MudAutocomplete @ref="_instrumentField" Variant="Variant.Outlined" Margin="Margin.Dense" T="InvestmentInstrumentOptionDto" Label="Instrument" Placeholder="Search name or ticker"
                          Value="_selectedInstrument"
                          ValueChanged="OnInstrumentSelectedAsync"
                          TextChanged="OnInstrumentTextChanged"
                          SearchFunc="SearchInstrumentsAsync"
                          ToStringFunc="FormatInstrumentLabel"
                          MinCharacters="1" DebounceInterval="300" ResetValueOnEmptyText="true"
-                         CoerceText="false" Dense="true">
+                         CoerceText="false" Dense="true" data-initial-focus="@(Transaction is null ? "true" : null)">
             <ItemTemplate Context="option">
                 <MudStack Spacing="0">
                     <MudText Typo="Typo.body2">@FormatInstrumentLabel(option)</MudText>
@@ -47,10 +47,6 @@
                 }
             </MudAlert>
         }
-        @if (_error is not null)
-        {
-            <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
-        }
         <div class="fm-view-toggle fm-view-toggle--block">
             <MudToggleGroup T="InvestmentTransactionType" @bind-Value="_formType" Disabled="_saving"
                             SelectionMode="SelectionMode.SingleSelection" Color="Color.Default" aria-label="Trade type">
@@ -60,7 +56,8 @@
         </div>
         <div class="fm-dialog-trade-amount">
             <MudNumericField Variant="Variant.Outlined" Margin="Margin.Dense" T="decimal" Label="Units" @bind-Value="_formQuantity"
-                             Min="0" Step="0.0001M" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" />
+                             Min="0" Step="0.0001M" HideSpinButtons="true" InputMode="@(InputMode.@decimal)"
+                             data-initial-focus="@(Transaction is null ? null : "true")" />
             <MudNumericField Variant="Variant.Outlined" Margin="Margin.Dense" T="decimal" Label="Unit price" @bind-Value="_formUnitPrice"
                              Min="0" Step="0.0001M" HideSpinButtons="true" InputMode="@(InputMode.@decimal)"
                              Disabled="@(_selectedInstrument is null || _isPriceLoading)" />
@@ -75,7 +72,7 @@
             }
             else
             {
-                <MudTextField Variant="Variant.Outlined" Margin="Margin.Dense" T="string" Label="Currency" Value="@_formCurrency" ReadOnly="true" />
+                <MudTextField Variant="Variant.Outlined" Margin="Margin.Dense" T="string" Label="Currency" Placeholder="—" Value="@_formCurrency" ReadOnly="true" />
             }
         </div>
         @if (_isPriceLoading)
@@ -93,19 +90,20 @@
         <div class="fm-dialog-pair">
             <MudDatePicker Variant="Variant.Outlined" Margin="Margin.Dense" Label="Trade date" Date="_formTradeDate"
                            DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" DateChanged="OnTradeDateChangedAsync" />
-            <MudNumericField Variant="Variant.Outlined" Margin="Margin.Dense" T="decimal?" Label="Fee (optional)" @bind-Value="_formFee"
+            <MudNumericField Variant="Variant.Outlined" Margin="Margin.Dense" T="decimal?" Label="Fee" Placeholder="Optional" @bind-Value="_formFee"
                              Min="0" Step="0.01M" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" />
         </div>
-        <MudSelect Variant="Variant.Outlined" Margin="Margin.Dense" T="int" Label="Labels (optional)" ToStringFunc="@(id => _possibleLabels.FirstOrDefault(x => x.Id == id)?.Name ?? id.ToString())" MultiSelection="true" @bind-SelectedValues="_selectedLabelIds">
-            @foreach (var label in _possibleLabels)
-            {
-                <MudSelectItem T="int" Value="label.Id">@label.Name</MudSelectItem>
-            }
-        </MudSelect>
-        <MudTextField Variant="Variant.Outlined" Margin="Margin.Dense" T="string" Label="Notes (optional)" @bind-Value="_formNotes" Immediate="true" />
+        <TransactionLabelChoices Labels="_possibleLabels" @bind-SelectedIds="_selectedLabelIds" Disabled="_saving" />
+        <MudTextField Variant="Variant.Outlined" Margin="Margin.Dense" T="string" Label="Notes" Placeholder="Optional" @bind-Value="_formNotes" Immediate="true" />
     </div>
-    <FormActions>
-        <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="OnCancel" Disabled="@_saving">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_saving || !CanSave)">Save</MudButton>
-    </FormActions>
+    <div class="fm-dialog-save">
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" role="alert">@_error</MudAlert>
+        }
+        <FormActions>
+            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="OnCancel" Disabled="@_saving">Cancel</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveAsync" Disabled="@(_saving || !CanSave)" aria-busy="@(_saving ? "true" : "false")">@(Transaction is null ? "Add" : "Save")</MudButton>
+        </FormActions>
+    </div>
 </div>

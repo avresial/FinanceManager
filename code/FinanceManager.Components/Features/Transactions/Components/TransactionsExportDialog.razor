@@ -1,84 +1,76 @@
 @using FinanceManager.Domain.Currencies.Entities
 @using FinanceManager.Domain.Transactions.Bonds.Entities
 @using FinanceManager.Domain.Dashboard.Dtos
-<MudDialog Class="fm-export-dialog">
-    <DialogContent>
-        <MudStack Spacing="2">
-            <div class="fm-view-toggle fm-view-toggle--block">
-                <MudToggleGroup T="TransactionKind" Value="_kind" ValueChanged="OnKindChanged"
-                                SelectionMode="SelectionMode.SingleSelection" Size="Size.Small" Color="Color.Default"
-                                aria-label="Export kind" data-testid="export-kind">
-                    <MudToggleItem Value="TransactionKind.Cash" Text="Cash" />
-                    <MudToggleItem Value="TransactionKind.Bond" Text="Bond" />
-                </MudToggleGroup>
-            </div>
-            @if (_kind == TransactionKind.Cash)
-            {
-                <MudSelect T="Currency" Label="Currency" Variant="Variant.Outlined" Margin="Margin.Dense" Value="_currency" ValueChanged="OnCurrencyChanged"
-                           ToStringFunc="@(c => c?.ShortName)">
-                    @foreach (var currency in _currencies)
-                    {
-                        <MudSelectItem T="Currency" Value="@currency">@currency.ShortName</MudSelectItem>
-                    }
-                </MudSelect>
-            }
-            else
-            {
-                <MudSelect T="BondDetails" Label="Bond" Variant="Variant.Outlined" Margin="Margin.Dense" Value="_bond" ValueChanged="OnBondChanged"
-                           ToStringFunc="@(b => b?.Name)">
-                    @foreach (var bond in _bonds)
-                    {
-                        <MudSelectItem T="BondDetails" Value="@bond">@bond.Name</MudSelectItem>
-                    }
-                </MudSelect>
-            }
-            <div class="fm-dialog-pair">
-                <MudDatePicker Label="From" Variant="Variant.Outlined" Margin="Margin.Dense" Date="_from" DateChanged="OnFromChanged"
-                               Disabled="_hasNoEntries" MinDate="_availableRange?.First" MaxDate="_availableRange?.Last"
-                               DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" />
-                <MudDatePicker Label="To" Variant="Variant.Outlined" Margin="Margin.Dense" Date="_to" DateChanged="OnToChanged"
-                               Disabled="_hasNoEntries" MinDate="_availableRange?.First" MaxDate="_availableRange?.Last"
-                               DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" />
-            </div>
-            <div class="fm-export-range" aria-live="polite">
-                @if (_isLoadingRange)
+<TransactionDialogFrame Title="Export to CSV" Short="true" Close="Cancel" TestId="export-dialog">
+    <div class="fm-dialog-fields">
+        <div class="fm-view-toggle fm-view-toggle--block">
+            <MudToggleGroup T="TransactionKind" Value="_kind" ValueChanged="OnKindChanged"
+                            SelectionMode="SelectionMode.SingleSelection" Size="Size.Small" Color="Color.Default"
+                            aria-label="Export kind" data-testid="export-kind">
+                <MudToggleItem Value="TransactionKind.Cash" Text="Cash" />
+                <MudToggleItem Value="TransactionKind.Bond" Text="Bond" />
+            </MudToggleGroup>
+        </div>
+        @if (_kind == TransactionKind.Cash)
+        {
+            <MudSelect T="Currency" Label="Currency" Variant="Variant.Outlined" Margin="Margin.Dense" Value="_currency" ValueChanged="OnCurrencyChanged"
+                       ToStringFunc="@(c => c?.ShortName)">
+                @foreach (var currency in _currencies)
                 {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="export-range-loading">Loading available range…</MudText>
+                    <MudSelectItem T="Currency" Value="@currency">@currency.ShortName</MudSelectItem>
                 }
-                else if (_availableRange is (DateTime first, DateTime last))
+            </MudSelect>
+        }
+        else
+        {
+            <MudSelect T="BondDetails" Label="Bond" Variant="Variant.Outlined" Margin="Margin.Dense" Value="_bond" ValueChanged="OnBondChanged"
+                       ToStringFunc="@(b => b?.Name)">
+                @foreach (var bond in _bonds)
                 {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="export-available-range">
-                        Available range: @DateFormatter.FormatRange(first, last)
-                    </MudText>
+                    <MudSelectItem T="BondDetails" Value="@bond">@bond.Name</MudSelectItem>
                 }
-                <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="ExportAllAsync" Disabled="@(!CanExportAll)"
-                           data-testid="export-all">Export all</MudButton>
-            </div>
-            @if (_hasNoEntries)
+            </MudSelect>
+        }
+        <div class="fm-dialog-pair">
+            <MudDatePicker Label="From" Variant="Variant.Outlined" Margin="Margin.Dense" Date="_from" DateChanged="OnFromChanged"
+                           Disabled="_hasNoEntries" MinDate="_availableRange?.First" MaxDate="_availableRange?.Last"
+                           DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" />
+            <MudDatePicker Label="To" Variant="Variant.Outlined" Margin="Margin.Dense" Date="_to" DateChanged="OnToChanged"
+                           Disabled="_hasNoEntries" MinDate="_availableRange?.First" MaxDate="_availableRange?.Last"
+                           DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" />
+        </div>
+        <div class="fm-export-range" aria-live="polite">
+            @if (_isLoadingRange)
             {
-                <MudAlert Severity="Severity.Info" Dense="true" data-testid="export-no-entries">
-                    This @(_kind == TransactionKind.Cash ? "currency" : "bond") has no entries available to export.
-                </MudAlert>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="export-range-loading">Loading available range…</MudText>
             }
-            else if (!HasValidDates)
+            else if (_availableRange is (DateTime first, DateTime last))
             {
-                <MudAlert Severity="Severity.Warning" Dense="true" data-testid="export-invalid-range">Please provide a valid date range.</MudAlert>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="export-available-range">
+                    Available range: @DateFormatter.FormatRange(first, last)
+                </MudText>
             }
-            @if (_message is not null)
-            {
-                <MudAlert Severity="@_messageSeverity" Dense="true" data-testid="export-message">@_message</MudAlert>
-            }
-        </MudStack>
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="Cancel">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ExportAsync" Disabled="@(!CanExport)"
-                   data-testid="export-submit">
-            @if (_isDownloading)
-            {
-                <MudProgressCircular Class="mr-2" Color="Color.Inherit" Size="Size.Small" Indeterminate="true" />
-            }
-            Export
-        </MudButton>
-    </DialogActions>
-</MudDialog>
+            <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="ExportAllAsync" Disabled="@(!CanExportAll)"
+                       data-testid="export-all">Export all</MudButton>
+        </div>
+        @if (_hasNoEntries)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" data-testid="export-no-entries">
+                This @(_kind == TransactionKind.Cash ? "currency" : "bond") has no entries available to export.
+            </MudAlert>
+        }
+        else if (!HasValidDates)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" data-testid="export-invalid-range">Please provide a valid date range.</MudAlert>
+        }
+        @if (_message is not null)
+        {
+            <MudAlert Severity="@_messageSeverity" Dense="true" data-testid="export-message">@_message</MudAlert>
+        }
+    </div>
+    <FormActions>
+        <MudButton Variant="Variant.Text" OnClick="Cancel">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="ExportAsync" Disabled="@(!CanExport)"
+                   aria-busy="@(_isDownloading ? "true" : "false")" data-testid="export-submit">Export</MudButton>
+    </FormActions>
+</TransactionDialogFrame>

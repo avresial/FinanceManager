@@ -12,7 +12,7 @@
     <MudTextField @ref="_field" T="string" InputMode="@(InputMode.@decimal)" Immediate="true"
                   Value="@Draft.Text" ValueChanged="OnAmountChangedAsync" Label="@Label" Placeholder="@Placeholder"
                   Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled"
-                  Validation="@((Func<string?, string?>)SignedEntryAmount.Validate)" data-testid="entry-amount" />
+                  Validation="@((Func<string?, string?>)SignedEntryAmount.Validate)" data-testid="entry-amount" data-initial-focus="true" />
     @Trailing
 </div>
 

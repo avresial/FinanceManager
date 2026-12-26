@@ -25,9 +25,9 @@
                            Validation="@(new NotInFutureAttribute())" />
             <MudTimePicker Variant="Variant.Outlined" Margin="Margin.Dense" Label="Time" @bind-Time="_time" Required="true" Validation="@(new NotInFutureAttributeTime(_postingDate))" />
         </div>
-        <TransactionLabelChoices Labels="_possibleLabels" @bind-Selected="_selectedLabels" Disabled="_isAdding" />
-        <MudTextField @bind-Value="_description" T="string" Label="Description (optional)" Immediate="true"
-                      Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="512" Lines="2" />
+        <TransactionLabelChoices Labels="_possibleLabels" @bind-SelectedIds="_selectedLabelIds" Disabled="_isAdding" />
+        <MudTextField @bind-Value="_description" T="string" Label="Description" Placeholder="Optional" Immediate="true"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="512" />
     </div>
     <div class="fm-dialog-save">
         @foreach (var error in _errors)

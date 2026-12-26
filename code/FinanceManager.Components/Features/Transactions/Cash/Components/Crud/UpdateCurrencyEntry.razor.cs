@@ -31,7 +31,7 @@ public partial class UpdateCurrencyEntry
     private string? _contractorDetails;
     private readonly SignedEntryAmount _amount = new() { Outgoing = true };
 
-    private IReadOnlyCollection<string> _selectedLabels = [];
+    private IReadOnlyCollection<int> _selectedLabelIds = [];
     private List<FinancialLabel> _possibleLabels = [];
 
     [Parameter] public EventCallback ActionCompleted { get; set; }
@@ -65,7 +65,7 @@ public partial class UpdateCurrencyEntry
         _contractorDetails = CashEntry.ContractorDetails;
         _amount.Value = CashEntry.ValueChange;
 
-        _selectedLabels = CashEntry.Labels?.Select(x => x.Name.ToString()).ToList() ?? [];
+        _selectedLabelIds = [.. CashEntry.Labels?.Select(x => x.Id) ?? []];
 
         _isResolvingCurrency = true;
         try
@@ -110,7 +110,7 @@ public partial class UpdateCurrencyEntry
             {
                 var description = _description ?? string.Empty;
                 await CashTransactionsHttpClient.UpdateAsync(CashEntry.EntryId, new UpdateCashEntryRequest(
-                    date, change, description, _contractorDetails, [.. GetLabels().Select(x => x.Id)]));
+                    date, change, description, _contractorDetails, GetLabelIds()));
             }
             // The owner routes explain a rejection (plan quota, validation); show their message.
             catch (HttpRequestException ex) when (!string.IsNullOrWhiteSpace(ex.Message))
@@ -137,17 +137,9 @@ public partial class UpdateCurrencyEntry
         }
     }
 
-    public IEnumerable<FinancialLabel> GetLabels()
-    {
-        if (_selectedLabels is null || _selectedLabels.Count() == 0) yield break;
+    // A painted snapshot can still carry a label that was deleted since; the server rejects unknown ids.
+    private int[] GetLabelIds() => [.. _possibleLabels.Select(x => x.Id).Where(_selectedLabelIds.Contains)];
 
-        foreach (var selectedLabel in _selectedLabels)
-        {
-            var existingLabel = _possibleLabels.FirstOrDefault(x => x.Name == selectedLabel);
-            if (existingLabel is null) continue;
-            yield return existingLabel;
-        }
-    }
     public async Task Cancel()
     {
         await ActionCompleted.InvokeAsync();

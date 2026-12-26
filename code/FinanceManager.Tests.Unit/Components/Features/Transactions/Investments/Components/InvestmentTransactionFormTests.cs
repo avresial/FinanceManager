@@ -3,6 +3,7 @@ using FinanceManager.Components.Features.Assets.HttpClients;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Transactions.Investments.Components;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
+using FinanceManager.Components.Features.Transactions.Shared.Components;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Discovery;
@@ -44,7 +45,7 @@ public class InvestmentTransactionFormTests
         cut.FindComponent<InvestmentTransactionFormBody>().Render();
 
         Assert.Contains("No recognized instrument matched \"ZZZZNOTREAL999\"", cut.Markup);
-        var saveButton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save");
+        var saveButton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add");
         Assert.True(saveButton.HasAttribute("disabled"));
     }
 
@@ -114,7 +115,7 @@ public class InvestmentTransactionFormTests
         Assert.False(unitPriceField.Instance.Disabled);
         await cut.InvokeAsync(() => unitPriceField.Instance.ValueChanged.InvokeAsync(118.25m));
 
-        var saveButton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save");
+        var saveButton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add");
         Assert.False(saveButton.HasAttribute("disabled"));
         await cut.InvokeAsync(() => saveButton.Click());
 
@@ -200,15 +201,16 @@ public class InvestmentTransactionFormTests
     }
 
     [Fact]
-    public async Task SelectedLabel_ShowsNameInsteadOfId()
+    public async Task Labels_AreChipsThatToggle_AsInTheOtherForms()
     {
         await using var context = CreateBunitContext(new StubHttpHandler(_ => Task.FromResult(JsonResponse(Array.Empty<Currency>()))),
             [new FinanceManager.Domain.Labels.Entities.FinancialLabel { Id = 7, Name = "Long term" }]);
         context.Render<MudPopoverProvider>();
         var cut = context.Render<InvestmentTransactionForm>(p => p.Add(x => x.Visible, true));
-        var select = cut.FindComponent<MudSelect<int>>();
-        await cut.InvokeAsync(() => select.Instance.SelectedValuesChanged.InvokeAsync(new int[] { 7 }));
-        cut.WaitForAssertion(() => Assert.Equal("Long term", select.Instance.GetState(x => x.Text)));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Long term").ClickAsync());
+
+        Assert.Equal("true", cut.FindAll("button").Single(button => button.TextContent.Trim() == "Long term").GetAttribute("aria-pressed"));
+        Assert.Equal([7], cut.FindComponent<TransactionLabelChoices>().Instance.SelectedIds);
     }
 
     [Fact]
@@ -342,8 +344,8 @@ public class InvestmentTransactionFormTests
             .Add(x => x.OnSaved, () => saved++));
 
         await cut.InvokeAsync(() => cut.FindComponent<MudAutocomplete<InvestmentInstrumentOptionDto>>().Instance.SelectOptionAsync(option));
-        cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled")));
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+        cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").HasAttribute("disabled")));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").Click());
 
         Assert.Equal("/api/transactions/investment", path);
         Assert.Equal((1L, "USD", 5m), (captured!.AssetListingId, captured.Currency, captured.UnitPrice));
@@ -461,8 +463,8 @@ public class InvestmentTransactionFormTests
         var cut = context.Render<InvestmentTransactionFormBody>(parameters);
 
         await cut.InvokeAsync(() => cut.FindComponent<MudAutocomplete<InvestmentInstrumentOptionDto>>().Instance.SelectOptionAsync(option));
-        cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled")));
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+        cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").HasAttribute("disabled")));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").Click());
         return cut;
     }
 

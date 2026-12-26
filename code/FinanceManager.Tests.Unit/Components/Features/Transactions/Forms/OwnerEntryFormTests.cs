@@ -22,6 +22,7 @@ using Moq;
 using MudBlazor;
 using MudBlazor.Extensions;
 using MudBlazor.Services;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -232,6 +233,51 @@ public class OwnerEntryFormTests
 
         var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
         Assert.Equal(-12m, JsonSerializer.Deserialize<UpdateCashEntryRequest>(request.Body, _web)!.ValueChange);
+    }
+
+    [Fact]
+    public async Task EditCash_KeepsADescriptionLongerThanTheLimit_WhenAnotherFieldChanges()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms([], saved: CashItem());
+        await using var context = CreateContext(handler);
+        var description = new string('a', 600) + "\nsecond line";
+        var entry = new CashEntry(42, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), -3m) { Description = description, CurrencyId = DefaultCurrency.PLN.Id };
+        var cut = context.Render<UpdateCurrencyEntry>(p => p.Add(x => x.CashEntry, entry));
+
+        await cut.InvokeAsync(() => cut.Find("input[data-testid=entry-amount]").InputAsync("4"));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Save").ClickAsync());
+
+        var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
+        var body = JsonSerializer.Deserialize<UpdateCashEntryRequest>(request.Body, _web)!;
+        Assert.Equal((-4m, description), (body.ValueChange, body.Description));
+    }
+
+    [Theory]
+    [InlineData("-1234.5", "1234,5")]
+    [InlineData("1234567.89", "1234567,89")]
+    [InlineData("-1000", "1000")]
+    public async Task EditCash_InACommaCulture_ShowsAndSavesTheStoredAmount(string stored, string shown)
+    {
+        var amount = decimal.Parse(stored, CultureInfo.InvariantCulture);
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pl-PL");
+        try
+        {
+            var handler = RecordingHttpHandler.ForEntryForms([], saved: CashItem());
+            await using var context = CreateContext(handler);
+            var entry = new CashEntry(42, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), amount) { Description = "Sample", CurrencyId = DefaultCurrency.PLN.Id };
+            var cut = context.Render<UpdateCurrencyEntry>(p => p.Add(x => x.CashEntry, entry));
+            Assert.Equal(shown, cut.Find("input[data-testid=entry-amount]").GetAttribute("value"));
+
+            await cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Save").ClickAsync());
+
+            var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
+            Assert.Equal(amount, JsonSerializer.Deserialize<UpdateCashEntryRequest>(request.Body, _web)!.ValueChange);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
     }
 
     [Fact]

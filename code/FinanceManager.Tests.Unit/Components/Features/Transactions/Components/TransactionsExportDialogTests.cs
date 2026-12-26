@@ -32,7 +32,7 @@ public class TransactionsExportDialogTests
     {
         await using var context = CreateContext(new HttpResponseMessage(HttpStatusCode.OK));
 
-        var (cut, _) = await Open(context, TransactionKind.Cash, "USD");
+        var cut = Open(context, TransactionKind.Cash, "USD");
 
         cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("input"), input => input.GetAttribute("value") == DefaultCurrency.USD.ShortName));
         var pickers = cut.FindComponents<MudDatePicker>();
@@ -47,10 +47,10 @@ public class TransactionsExportDialogTests
         var handler = CreateHandler(csv);
         await using var context = CreateContext(handler);
         var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
-        var (cut, _) = await Open(context, TransactionKind.Cash, "USD");
+        var cut = Open(context, TransactionKind.Cash, "USD");
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-submit]").HasAttribute("disabled")));
 
-        await cut.InvokeAsync(() => cut.Find("[data-testid=export-submit]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-testid=export-submit]").ClickAsync());
 
         var (startUtc, endUtc) = DateRangeHelper.LocalDaysToUtc(_start, _end);
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery.StartsWith("/api/transactions/cash/export?", StringComparison.Ordinal));
@@ -68,10 +68,10 @@ public class TransactionsExportDialogTests
         var handler = CreateHandler(csv, [Bond(5)]);
         await using var context = CreateContext(handler);
         var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
-        var (cut, _) = await Open(context, TransactionKind.Bond, null);
+        var cut = Open(context, TransactionKind.Bond, null);
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-submit]").HasAttribute("disabled")));
 
-        await cut.InvokeAsync(() => cut.Find("[data-testid=export-submit]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-testid=export-submit]").ClickAsync());
 
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery.StartsWith("/api/transactions/bonds/export?", StringComparison.Ordinal));
         Assert.Contains("bondDetailsId=5", request.PathAndQuery);
@@ -84,10 +84,10 @@ public class TransactionsExportDialogTests
         var csv = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("a;b"u8.ToArray()) };
         await using var context = CreateContext(csv);
         context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true).SetException(new InvalidOperationException("js interop internals"));
-        var (cut, _) = await Open(context, TransactionKind.Cash, null);
+        var cut = Open(context, TransactionKind.Cash, null);
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-submit]").HasAttribute("disabled")));
 
-        await cut.InvokeAsync(() => cut.Find("[data-testid=export-submit]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-testid=export-submit]").ClickAsync());
 
         Assert.Equal("Could not export the transactions.", cut.Find("[data-testid=export-message]").TextContent);
     }
@@ -97,10 +97,10 @@ public class TransactionsExportDialogTests
     {
         var handler = CreateHandler(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) });
         await using var context = CreateContext(handler);
-        var (cut, _) = await Open(context, TransactionKind.Cash, null);
+        var cut = Open(context, TransactionKind.Cash, null);
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-submit]").HasAttribute("disabled")));
 
-        await cut.InvokeAsync(() => cut.Find("[data-testid=export-submit]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-testid=export-submit]").ClickAsync());
 
         Assert.Contains("Nothing to export", cut.Find("[data-testid=export-message]").TextContent);
         Assert.DoesNotContain(context.JSInterop.Invocations, call => call.Identifier == "financeManager.downloadFileFromBase64");
@@ -111,13 +111,14 @@ public class TransactionsExportDialogTests
     {
         var handler = CreateHandler(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("\"Start must be on or before end.\"") });
         await using var context = CreateContext(handler);
-        var (cut, dialog) = await Open(context, TransactionKind.Cash, null);
+        var closed = false;
+        var cut = Open(context, TransactionKind.Cash, null, onClose: () => closed = true);
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-submit]").HasAttribute("disabled")));
 
-        await cut.InvokeAsync(() => cut.Find("[data-testid=export-submit]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-testid=export-submit]").ClickAsync());
 
         Assert.Equal("Start must be on or before end.", cut.Find("[data-testid=export-message]").TextContent);
-        Assert.False(dialog.Result.IsCompleted);
+        Assert.False(closed);
     }
 
     [Fact]
@@ -126,7 +127,7 @@ public class TransactionsExportDialogTests
         var handler = CreateHandler(new HttpResponseMessage(HttpStatusCode.OK), range: _ => _wideRange);
         await using var context = CreateContext(handler);
 
-        var (cut, _) = await Open(context, TransactionKind.Cash, "USD");
+        var cut = Open(context, TransactionKind.Cash, "USD");
 
         var (first, last) = (LocalDay(_wideRange.FirstPostingDate), LocalDay(_wideRange.LastPostingDate));
         cut.WaitForAssertion(() => Assert.Equal($"Available range: {DateFormatter.FormatRange(first, last)}", cut.Find("[data-testid=export-available-range]").TextContent.Trim()));
@@ -145,7 +146,7 @@ public class TransactionsExportDialogTests
         TransactionEntryDateRangeDto range = new(new(2026, 3, 5, 12, 0, 0, DateTimeKind.Utc), new(2026, 3, 10, 12, 0, 0, DateTimeKind.Utc));
         await using var context = CreateContext(CreateHandler(new HttpResponseMessage(HttpStatusCode.OK), range: _ => range));
 
-        var (cut, _) = await Open(context, TransactionKind.Cash, null);
+        var cut = Open(context, TransactionKind.Cash, null);
 
         cut.WaitForAssertion(() => Assert.Equal(
             [LocalDay(range.FirstPostingDate), LocalDay(range.LastPostingDate)],
@@ -158,7 +159,7 @@ public class TransactionsExportDialogTests
         TransactionEntryDateRangeDto range = new(new(2025, 1, 2, 12, 0, 0, DateTimeKind.Utc), new(2025, 2, 3, 12, 0, 0, DateTimeKind.Utc));
         await using var context = CreateContext(CreateHandler(new HttpResponseMessage(HttpStatusCode.OK), range: _ => range));
 
-        var (cut, _) = await Open(context, TransactionKind.Cash, null);
+        var cut = Open(context, TransactionKind.Cash, null);
 
         cut.WaitForAssertion(() => Assert.Equal(
             [LocalDay(range.FirstPostingDate), LocalDay(range.LastPostingDate)],
@@ -172,10 +173,10 @@ public class TransactionsExportDialogTests
         var handler = CreateHandler(csv, range: _ => _wideRange);
         await using var context = CreateContext(handler);
         var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
-        var (cut, _) = await Open(context, TransactionKind.Cash, "USD");
+        var cut = Open(context, TransactionKind.Cash, "USD");
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-all]").HasAttribute("disabled")));
 
-        await cut.InvokeAsync(() => cut.Find("[data-testid=export-all]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-testid=export-all]").ClickAsync());
 
         var (first, last) = (LocalDay(_wideRange.FirstPostingDate), LocalDay(_wideRange.LastPostingDate));
         var (startUtc, endUtc) = DateRangeHelper.LocalDaysToUtc(first, last);
@@ -190,7 +191,7 @@ public class TransactionsExportDialogTests
     {
         await using var context = CreateContext(CreateHandler(new HttpResponseMessage(HttpStatusCode.OK), range: _ => null));
 
-        var (cut, _) = await Open(context, TransactionKind.Cash, null);
+        var cut = Open(context, TransactionKind.Cash, null);
 
         cut.WaitForAssertion(() => Assert.Equal("This currency has no entries available to export.", cut.Find("[data-testid=export-no-entries]").TextContent.Trim()));
         Assert.True(cut.Find("[data-testid=export-submit]").HasAttribute("disabled"));
@@ -204,7 +205,7 @@ public class TransactionsExportDialogTests
         var handler = CreateHandler(new HttpResponseMessage(HttpStatusCode.OK), [Bond(5)],
             range: path => path.StartsWith("/api/transactions/cash/", StringComparison.Ordinal) ? _wideRange : null);
         await using var context = CreateContext(handler);
-        var (cut, _) = await Open(context, TransactionKind.Cash, null);
+        var cut = Open(context, TransactionKind.Cash, null);
         cut.WaitForElement("[data-testid=export-available-range]");
 
         await cut.InvokeAsync(() => cut.FindComponent<MudToggleGroup<TransactionKind>>().Instance.ValueChanged.InvokeAsync(TransactionKind.Bond));
@@ -219,7 +220,7 @@ public class TransactionsExportDialogTests
     {
         await using var context = CreateContext(CreateHandler(new HttpResponseMessage(HttpStatusCode.OK), range: _ => _wideRange));
 
-        var (cut, _) = await Open(context, TransactionKind.Cash, null, start: _end, end: _start);
+        var cut = Open(context, TransactionKind.Cash, null, start: _end, end: _start);
 
         cut.WaitForAssertion(() => Assert.Equal("Please provide a valid date range.", cut.Find("[data-testid=export-invalid-range]").TextContent.Trim()));
         Assert.True(cut.Find("[data-testid=export-submit]").HasAttribute("disabled"));
@@ -231,7 +232,7 @@ public class TransactionsExportDialogTests
     {
         await using var context = CreateContext(CreateHandler(new HttpResponseMessage(HttpStatusCode.OK), rangeFails: true));
 
-        var (cut, _) = await Open(context, TransactionKind.Cash, null);
+        var cut = Open(context, TransactionKind.Cash, null);
 
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-submit]").HasAttribute("disabled")));
         Assert.True(cut.Find("[data-testid=export-all]").HasAttribute("disabled"));
@@ -246,7 +247,7 @@ public class TransactionsExportDialogTests
         TransactionEntryDateRangeDto bondRange = new(new(2026, 1, 10, 12, 0, 0, DateTimeKind.Utc), new(2026, 3, 10, 12, 0, 0, DateTimeKind.Utc));
         await using var context = CreateContext(CreateHandler(new HttpResponseMessage(HttpStatusCode.OK), [Bond(5)],
             range: path => path.StartsWith("/api/transactions/bonds/", StringComparison.Ordinal) ? bondRange : _wideRange));
-        var (cut, _) = await Open(context, TransactionKind.Cash, null);
+        var cut = Open(context, TransactionKind.Cash, null);
         cut.WaitForElement("[data-testid=export-available-range]");
         var toggle = cut.FindComponent<MudToggleGroup<TransactionKind>>();
 
@@ -263,7 +264,7 @@ public class TransactionsExportDialogTests
         TransactionEntryDateRangeDto bondRange = new(new(2026, 1, 10, 12, 0, 0, DateTimeKind.Utc), new(2026, 3, 10, 12, 0, 0, DateTimeKind.Utc));
         await using var context = CreateContext(CreateHandler(new HttpResponseMessage(HttpStatusCode.OK), [Bond(5)],
             range: path => path.StartsWith("/api/transactions/bonds/", StringComparison.Ordinal) ? bondRange : _wideRange));
-        var (cut, _) = await Open(context, TransactionKind.Cash, null);
+        var cut = Open(context, TransactionKind.Cash, null);
         cut.WaitForElement("[data-testid=export-available-range]");
         var picked = new DateTime(2026, 3, 12);
         await cut.InvokeAsync(() => Pickers(cut)[1].Instance.DateChanged.InvokeAsync(picked));
@@ -294,7 +295,7 @@ public class TransactionsExportDialogTests
 
             return Json(_wideRange);
         }).CreateClient());
-        var (cut, _) = await Open(context, TransactionKind.Cash, "PLN");
+        var cut = Open(context, TransactionKind.Cash, "PLN");
         cut.WaitForElement("[data-testid=export-range-loading]");
         // A pending range read does not block the dated export.
         Assert.False(cut.Find("[data-testid=export-submit]").HasAttribute("disabled"));
@@ -325,10 +326,10 @@ public class TransactionsExportDialogTests
         var handler = CreateHandler(csv, range: _ => range);
         await using var context = CreateContext(handler);
         context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
-        var (cut, _) = await Open(context, TransactionKind.Cash, null);
+        var cut = Open(context, TransactionKind.Cash, null);
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-all]").HasAttribute("disabled")));
 
-        await cut.InvokeAsync(() => cut.Find("[data-testid=export-all]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-testid=export-all]").ClickAsync());
 
         var query = Assert.Single(handler.Requests, r => r.PathAndQuery.StartsWith("/api/transactions/cash/export?", StringComparison.Ordinal)).PathAndQuery;
         var (start, end) = (QueryDate(query, "startDate"), QueryDate(query, "endDate"));
@@ -349,7 +350,7 @@ public class TransactionsExportDialogTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("a;b"u8.ToArray()) };
         }).CreateClient());
         var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
-        var (cut, _) = await Open(context, TransactionKind.Cash, "PLN");
+        var cut = Open(context, TransactionKind.Cash, "PLN");
         cut.WaitForElement("[data-testid=export-available-range]");
 
         // The click's task ends when the export does, which is held until the selection has changed.
@@ -361,7 +362,7 @@ public class TransactionsExportDialogTests
         Assert.Equal("cash-pln-20260301-20260315.csv", Assert.Single(download.Invocations).Arguments[0]);
     }
 
-    private static IReadOnlyList<IRenderedComponent<MudDatePicker>> Pickers(IRenderedComponent<MudDialogProvider> cut) => cut.FindComponents<MudDatePicker>();
+    private static IReadOnlyList<IRenderedComponent<MudDatePicker>> Pickers(IRenderedComponent<TransactionsExportDialog> cut) => cut.FindComponents<MudDatePicker>();
 
     private static DateTime QueryDate(string pathAndQuery, string name)
     {
@@ -388,20 +389,14 @@ public class TransactionsExportDialogTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => respond(request);
     }
 
-    private static async Task<(IRenderedComponent<MudDialogProvider> Provider, IDialogReference Dialog)> Open(
-        BunitContext context, TransactionKind kind, string? currency, DateTime? start = null, DateTime? end = null)
-    {
-        var provider = context.Render<MudDialogProvider>();
-        var dialog = await context.Services.GetRequiredService<IDialogService>().ShowAsync<TransactionsExportDialog>("Export CSV", new DialogParameters<TransactionsExportDialog>
-        {
-            { x => x.Kind, kind },
-            { x => x.CurrencyCode, currency },
-            { x => x.RangeStart, start ?? _start },
-            { x => x.RangeEnd, end ?? _end },
-        });
-        provider.WaitForElement("[data-testid=export-submit]");
-        return (provider, dialog);
-    }
+    private static IRenderedComponent<TransactionsExportDialog> Open(
+        BunitContext context, TransactionKind kind, string? currency, DateTime? start = null, DateTime? end = null, Action? onClose = null) =>
+        context.Render<TransactionsExportDialog>(p => p
+            .Add(x => x.Kind, kind)
+            .Add(x => x.CurrencyCode, currency)
+            .Add(x => x.RangeStart, start ?? _start)
+            .Add(x => x.RangeEnd, end ?? _end)
+            .Add(x => x.Close, () => onClose?.Invoke()));
 
     private static BondDetails Bond(int id) => new($"Bond {id}", "Issuer", new DateOnly(2023, 1, 1), new DateOnly(2030, 1, 1),
         [new BondCalculationMethod { Id = id, DateOperator = DateOperator.UntilDate, DateValue = "2030-01-01", Rate = 0.05m }])

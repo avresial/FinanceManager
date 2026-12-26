@@ -110,27 +110,47 @@ window.financeManager.unobserveLazyMount = function (element) {
     window.financeManager.isReady = () => document.documentElement.dataset.fmReady === 'true';
 })();
 
-// iOS resizes and pans the visual viewport for its keyboard without resizing fixed overlays.
-if (window.visualViewport) {
+// Focuses the field a dialog marks as its first one. Touch devices wait for a tap: focusing would open the keyboard.
+window.financeManager.focusInitialField = function (container) {
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    // The focus trap takes the focus while the dialog renders, so the field follows on the next frame.
+    requestAnimationFrame(() => container?.querySelector('[data-initial-focus]')?.focus({ preventScroll: true }));
+};
+
+// iOS resizes and pans the visual viewport for its keyboard without resizing fixed overlays. The listeners exist only
+// while a transaction dialog is open: they start with it and remove themselves once it has left the page.
+window.financeManager.openTransactionDialog = function (dialog) {
+    window.financeManager.focusInitialField(dialog);
+
     const viewport = window.visualViewport;
-    const updateTransactionViewport = () => {
+    if (!viewport || !dialog) return;
+    const root = document.documentElement;
+    const listeners = new AbortController();
+    window.financeManager._dialogListeners?.abort();
+    window.financeManager._dialogListeners = listeners;
+    let height = viewport.height;
+
+    const follow = () => {
+        if (!dialog.isConnected) {
+            listeners.abort();
+            root.style.removeProperty('--fm-visual-height');
+            root.style.removeProperty('--fm-visual-top');
+            return;
+        }
         if (viewport.scale !== 1) return;
-        const root = document.documentElement;
         root.style.setProperty('--fm-visual-height', viewport.height + 'px');
         root.style.setProperty('--fm-visual-top', viewport.offsetTop + 'px');
-        const field = document.activeElement;
-        const dialog = field?.closest('.fm-transaction-dialog');
-        if (dialog && field.matches('input, textarea')) {
-            const bounds = dialog.getBoundingClientRect();
-            const footer = Array.from(dialog.querySelectorAll('.fm-dialog-save, .form-actions'))
-                .find(actions => actions.getClientRects().length > 0);
-            const bottom = Math.min(bounds.bottom, footer?.getBoundingClientRect().top ?? bounds.bottom);
-            const fieldBounds = field.getBoundingClientRect();
-            if (fieldBounds.bottom > bottom || fieldBounds.top < bounds.top)
-                field.scrollIntoView({ block: 'center', inline: 'nearest' });
-        }
     };
-    viewport.addEventListener('resize', updateTransactionViewport);
-    viewport.addEventListener('scroll', updateTransactionViewport);
-    updateTransactionViewport();
-}
+
+    viewport.addEventListener('scroll', follow, { signal: listeners.signal });
+    viewport.addEventListener('resize', () => {
+        follow();
+        // Only the opening keyboard takes this much height. A collapsing toolbar or a scroll must not move the form.
+        const keyboardOpened = height - viewport.height > 100;
+        height = viewport.height;
+        const field = document.activeElement;
+        if (keyboardOpened && dialog.contains(field) && field.matches('input, textarea'))
+            field.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }, { signal: listeners.signal });
+    follow();
+};

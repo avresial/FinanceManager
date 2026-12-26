@@ -27,7 +27,7 @@
                                                    OnCancel="CloseAsync" IsSavingChanged="OnSavingChanged" />
                     break;
                 case AddTransactionKind.Dividend:
-                    <DividendPaymentFormBody DefaultCurrency="@DefaultCurrencyCode"
+                    <DividendPaymentFormBody DefaultCurrency="@DefaultCurrencyCode" FocusAmountOnOpen="@(InitialKind == AddTransactionKind.Dividend)"
                                              OnSaved="OnEntrySavedAsync" OnCancel="CloseAsync"
                                              IsSavingChanged="OnSavingChanged" />
                     break;

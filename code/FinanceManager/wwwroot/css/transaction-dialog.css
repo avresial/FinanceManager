@@ -20,20 +20,18 @@
     padding: 8px var(--fm-dialog-padding) 6px;
 }
 
-
-.fm-transaction-dialog .fm-view-toggle .mud-toggle-group,
-.fm-export-dialog .fm-view-toggle .mud-toggle-group {
+.fm-transaction-dialog .fm-view-toggle .mud-toggle-group {
     border: 0;
     border-radius: 10px;
     background: var(--mud-palette-action-default-hover);
     padding: 2px;
 }
 
-:is(.fm-transaction-dialog, .fm-export-dialog) .fm-view-toggle .mud-toggle-group::before {
+.fm-transaction-dialog .fm-view-toggle .mud-toggle-group::before {
     content: none;
 }
 
-:is(.fm-transaction-dialog, .fm-export-dialog) .fm-view-toggle .mud-toggle-group .mud-toggle-item {
+.fm-transaction-dialog .fm-view-toggle .mud-toggle-group .mud-toggle-item {
     border: 0;
     border-radius: 8px;
     font-size: .8125rem;
@@ -41,7 +39,7 @@
     font-weight: 500;
 }
 
-:is(.fm-transaction-dialog, .fm-export-dialog) .fm-view-toggle .mud-toggle-item.mud-toggle-item-selected {
+.fm-transaction-dialog .fm-view-toggle .mud-toggle-item.mud-toggle-item-selected {
     background: color-mix(in srgb, var(--mud-palette-primary) 20%, transparent);
     box-shadow: none;
 }
@@ -56,6 +54,12 @@
     padding: 4px var(--fm-dialog-padding, 0px) 16px;
 }
 
+/* One height for every field, in line with the direction toggle beside the amount. */
+.fm-transaction-dialog .mud-input > .mud-input-slot.mud-input-root-margin-dense {
+    box-sizing: border-box;
+    min-height: 44px;
+}
+
 .fm-dialog-pair, .fm-dialog-amount, .fm-dialog-trade-amount {
     display: grid;
     gap: 10px;
@@ -68,11 +72,16 @@
 }
 
 .fm-dialog-amount > .fm-view-toggle {
-    margin-block-start: 4px;
+    margin-block-start: 8px;
 }
 
-.fm-dialog-amount input[inputmode=decimal] {
-    font-size: 1.125rem;
+.fm-dialog-amount .mud-input > input.mud-input-slot[inputmode=decimal] {
+    font-size: 1.25rem;
+    font-weight: 500;
+}
+
+.fm-dialog-amount .mud-input > input[inputmode=decimal]::placeholder {
+    font-weight: 400;
 }
 
 .fm-dialog-trade-amount {
@@ -85,7 +94,7 @@
     min-inline-size: 0;
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px 6px;
 }
 
 .fm-dialog-labels legend {
@@ -94,8 +103,10 @@
     margin-bottom: 4px;
 }
 
-.fm-dialog-labels .fm-dialog-label {
+.fm-transaction-dialog .fm-dialog-labels .fm-dialog-label {
     border-radius: 24px;
+    min-height: 36px;
+    position: relative;
     border-color: var(--mud-palette-lines-default);
     color: var(--mud-palette-text-primary);
     text-transform: none;
@@ -104,7 +115,19 @@
     font-size: .8125rem;
     font-weight: 400;
     letter-spacing: normal;
-    padding-inline: 8px;
+    padding-inline: 10px 12px;
+}
+
+.fm-dialog-label .mud-button-icon-start {
+    color: var(--mud-palette-primary);
+    margin-inline: 0 6px;
+}
+
+/* A label looks 36px high but takes a tap over 44px: half of the gap between two rows belongs to each. */
+.fm-dialog-label::after {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
 }
 
 .fm-dialog-label[aria-pressed=true] {
@@ -114,6 +137,19 @@
 
 .fm-dialog-hint {
     min-block-size: 1.25rem;
+}
+
+/* The counter's line lies in the padding above the actions. */
+.fm-dialog-contractor {
+    margin-block-end: -16px;
+}
+
+.fm-dialog-contractor .mud-input-helper-text {
+    visibility: hidden;
+}
+
+.fm-dialog-contractor:is(:focus-within, .fm-dialog-contractor--full) .mud-input-helper-text {
+    visibility: visible;
 }
 
 .fm-dialog-save > .mud-alert {
@@ -132,9 +168,13 @@
     padding: 12px var(--fm-dialog-padding) max(12px, var(--fm-safe-bottom));
 }
 
+.fm-transaction-dialog .mud-button-root {
+    border-radius: 8px;
+    text-transform: none;
+}
+
 .fm-transaction-dialog .form-actions .mud-button-root {
     min-width: 88px;
-    text-transform: none;
 }
 
 @media (max-width: 599.98px) {
@@ -149,6 +189,11 @@
         width: 100%;
         height: calc(var(--fm-visual-height, 100dvh) - max(var(--fm-safe-top), 12px));
         max-height: none;
+    }
+
+    .fm-transaction-dialog--short.fm-entry-dialog {
+        height: auto;
+        max-height: calc(var(--fm-visual-height, 100dvh) - max(var(--fm-safe-top), 12px));
     }
 
     .fm-transaction-dialog-inner,
@@ -190,8 +235,7 @@
         padding-inline: 4px !important;
     }
 
-    .fm-transaction-dialog :is(.mud-button-root, .mud-icon-button, .mud-toggle-group .mud-toggle-item),
-    .fm-export-dialog :is(.mud-button-root, .mud-toggle-group .mud-toggle-item) {
+    .fm-transaction-dialog :is(.mud-button-root:not(.fm-dialog-label), .mud-icon-button, .mud-toggle-group .mud-toggle-item) {
         min-height: 44px;
     }
 
@@ -199,12 +243,7 @@
         flex: 1 1 0;
     }
 
-    :is(.fm-transaction-dialog, .fm-export-dialog) .mud-input-root-margin-dense {
-        box-sizing: border-box;
-        min-height: 44px;
-    }
-
-    :is(.fm-transaction-dialog, .fm-export-dialog) .mud-icon-button {
+    .fm-transaction-dialog .mud-icon-button {
         min-width: 44px;
         min-height: 44px;
     }
@@ -221,26 +260,4 @@
 .fm-export-range .mud-button-root {
     margin-inline-start: auto;
     flex-shrink: 0;
-}
-
-
-@media (max-width: 599.98px) {
-    .mud-dialog-container .mud-dialog.fm-export-dialog {
-        width: calc(100% - 24px);
-        margin: 12px;
-    }
-
-    .mud-dialog.fm-export-dialog .mud-dialog-content {
-        padding-inline: 16px;
-    }
-
-    .mud-dialog.fm-export-dialog .fm-dialog-pair input.mud-input-root {
-        font-size: .875rem;
-    }
-}
-
-@media (max-width: 359.98px) {
-    .fm-export-dialog .fm-dialog-pair {
-        grid-template-columns: 1fr;
-    }
 }

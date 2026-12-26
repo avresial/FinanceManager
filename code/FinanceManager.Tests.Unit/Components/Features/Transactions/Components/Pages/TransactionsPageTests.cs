@@ -2248,7 +2248,7 @@ public sealed class TransactionsPageTests
 
         var cashField = cut.FindComponents<MudNumericField<decimal?>>().Single(f => f.Instance.Label == "Cash received");
         await cut.InvokeAsync(() => cashField.Instance.ValueChanged.InvokeAsync(75m));
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+        await cut.InvokeAsync(() => cut.FindAll("[data-testid=add-transaction-form-dividend] button").Single(b => b.TextContent.Trim() == "Add").Click());
 
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);

@@ -127,7 +127,7 @@ public class DividendPaymentHistoryTests
             .Single(f => f.Instance.Label == "Cash received");
         await cut.InvokeAsync(() => cashField.Instance.ValueChanged.InvokeAsync(150m));
 
-        var saveButton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save");
+        var saveButton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add");
         Assert.False(saveButton.HasAttribute("disabled"));
         await cut.InvokeAsync(() => saveButton.Click());
 
@@ -179,7 +179,7 @@ public class DividendPaymentHistoryTests
         await cut.InvokeAsync(() => notesField.ValueChanged.InvokeAsync("Rejected note"));
         await cut.InvokeAsync(() => cut.FindComponent<MudDatePicker>().Instance.DateChanged.InvokeAsync(new DateTime(2026, 9, 1)));
 
-        var saveButton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save");
+        var saveButton = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add");
         Assert.False(saveButton.HasAttribute("disabled"));
         await cut.InvokeAsync(() => saveButton.Click());
 
@@ -453,7 +453,7 @@ public class DividendPaymentHistoryTests
         Assert.Equal("Alpha ETF (ALPH)", ShownValue(cut.FindComponents<MudSelect<long>>().Single(s => s.Instance.Label == "Holding")));
         Assert.Equal("USD", ShownValue(cut.FindComponents<MudSelect<string>>().Single(s => s.Instance.Label == "Payout currency")));
         Assert.Equal(string.Empty, ShownValue(cut.FindComponents<MudNumericField<decimal?>>().Single(f => f.Instance.Label == "Cash received")));
-        Assert.True(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled"));
+        Assert.True(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").HasAttribute("disabled"));
     }
 
     [Fact]
@@ -512,13 +512,17 @@ public class DividendPaymentHistoryTests
 
         await cut.InvokeAsync(() => recordButton.Click());
         var opened = FocusedElementIds(context);
+        var initialField = Assert.Single(cut.FindAll("[data-initial-focus]"));
         var cashInput = cut.FindComponents<MudNumericField<decimal?>>().Single(f => f.Instance.Label == "Cash received").Find("input");
         var holdingInput = cut.FindComponents<MudSelect<long>>().Single(s => s.Instance.Label == "Holding").Find("input");
         await cut.InvokeAsync(() => cut.Find("[role=dialog]").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" }));
         var closed = FocusedElementIds(context);
 
         // Opening focuses the field the user fills (the long Holding name would scroll to its end on a phone).
-        Assert.Equal(cashInput.GetAttribute("blazor:elementreference"), Assert.Single(opened));
+        Assert.Equal(cashInput.OuterHtml, initialField.OuterHtml);
+        Assert.Single(context.JSInterop.Invocations, i => i.Identifier == "financeManager.focusInitialField");
+        // The trap holds the focus until then, and on touch devices, where the field waits for a tap.
+        Assert.Single(opened);
         Assert.NotEqual(holdingInput.GetAttribute("blazor:elementreference"), opened[0]);
         // Closing hands focus back to the Record button.
         Assert.Equal(2, closed.Count);
