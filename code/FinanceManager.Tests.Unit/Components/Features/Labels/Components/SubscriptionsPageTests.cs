@@ -225,6 +225,22 @@ public class SubscriptionsPageTests
     }
 
     [Fact]
+    public async Task LeavingWhileLoading_CancelsTheRequest()
+    {
+        var handler = new UnansweredHandler();
+        await using var context = CreateContext();
+        context.Services.AddSingleton(new RecurringTransactionDetectorHttpClient(
+            new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") }));
+        context.Render<SubscriptionsPage>();
+        var token = await handler.Requested.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+
+        // Called off a busy dispatcher, bUnit forgets the components before it detaches them, so nothing is disposed.
+        await context.Renderer.Dispatcher.InvokeAsync(context.DisposeComponentsAsync);
+
+        Assert.True(token.IsCancellationRequested);
+    }
+
+    [Fact]
     public async Task NoSubscriptions_ExplainsWhyAndLinksToTheImport()
     {
         await using var context = CreateContext();
@@ -378,6 +394,17 @@ public class SubscriptionsPageTests
         context.Services.AddSingleton(new RecurringTransactionDetectorHttpClient(
             new HttpClient(new SubscriptionsHandler(subscriptions, _requests, () => _fails)) { BaseAddress = new Uri("http://localhost/") }));
         return context;
+    }
+
+    private sealed class UnansweredHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource<CancellationToken> Requested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requested.TrySetResult(cancellationToken);
+            return new TaskCompletionSource<HttpResponseMessage>().Task;
+        }
     }
 
     private sealed class SubscriptionsHandler(RecurringTransactionResult[] subscriptions, List<string> requests, Func<bool> fails) : HttpMessageHandler

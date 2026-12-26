@@ -13,6 +13,9 @@ public sealed class TransactionRuleApplication(
     IReadOnlyCollection<TransactionRule> rules,
     IReadOnlyCollection<FinancialLabel> availableLabels)
 {
+    /// <summary>False when no entry can change, so there is no reason to read any.</summary>
+    public bool HasEnabledRules => rules.Any(rule => rule.IsEnabled);
+
     public bool ApplyTo(CashEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
