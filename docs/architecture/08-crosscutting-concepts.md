@@ -235,7 +235,7 @@ flowchart TB
     subgraph HttpLevel["HTTP level — per HttpClient"]
         direction LR
         TT["Total timeout<br/>90 s (≤ 300)"] --> RT["Retry ×3<br/>backoff + jitter<br/>safe methods only"] --> CB["Circuit breaker"] --> AT["Attempt timeout<br/>30 s (≤ 120)"]
-        OPT["Resilience handlers removed:<br/>AlphaVantageClient · AlphaVantageFxClient · TwelveDataClient ·<br/>Alpha Vantage / Twelve Data / EODHD symbol resolvers<br/>(local quota budgets: Alpha Vantage and Twelve Data only)"]
+        OPT["Resilience handlers removed:<br/>AlphaVantageClient · AlphaVantageFxClient · TwelveDataClient ·<br/>Alpha Vantage / Twelve Data / EODHD symbol resolvers ·<br/>EurostatInflationIndexProvider (5 s, one attempt, cached)<br/>(local quota budgets: Alpha Vantage and Twelve Data only)"]
     end
     CHAIN --> TT
     AT --> NET(("Provider"))
