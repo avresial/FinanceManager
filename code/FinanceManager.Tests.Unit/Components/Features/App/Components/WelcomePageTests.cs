@@ -1,56 +1,46 @@
 using Bunit;
 using FinanceManager.Components.Features.App.Components;
-using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 
 namespace FinanceManager.Tests.Unit.Components.Features.App.Components;
 
 [Trait("Category", "Unit")]
-public class WelcomePageTests
+public sealed class WelcomePageTests : BunitContext
 {
-    [Theory]
-    [InlineData("welcome-add-cash", "Transactions?dialog=add-entry&kind=cash")]
-    [InlineData("welcome-add-bond", "Transactions?dialog=add-entry&kind=bond")]
-    [InlineData("welcome-add-investment", "Transactions?dialog=add-entry&kind=investment")]
-    [InlineData("welcome-import-csv", "Transactions/Import/cash")]
-    [InlineData("welcome-import-bond-csv", "Transactions/Import/bond")]
-    public async Task Tiles_OpenTheTransactionsFlows(string testId, string expectedRelativeUri)
+    public WelcomePageTests()
     {
-        await using var context = CreateContext();
-        var cut = context.Render<WelcomePage>();
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddMudServices();
+    }
 
-        cut.Find($"[data-testid={testId}]").Click();
+    [Theory]
+    [InlineData("cash", "cash")]
+    [InlineData("bond", "bonds")]
+    [InlineData("investment", "investments")]
+    public void EachKind_CanBeAddedOrImportedFromItsRow(string kind, string name)
+    {
+        var page = Render<WelcomePage>();
 
-        Assert.EndsWith("/" + expectedRelativeUri, context.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri);
+        var add = page.Find($"[data-testid=welcome-add-{kind}]");
+        var import = page.Find($"[data-testid=welcome-import-{kind}]");
+
+        Assert.Equal($"Transactions?dialog=add-entry&kind={kind}", add.GetAttribute("href"));
+        Assert.Equal($"Transactions/Import/{kind}", import.GetAttribute("href"));
+        // On a phone the links show only an icon, so the label has to name them.
+        Assert.Equal($"Add {name}", add.GetAttribute("aria-label"));
+        Assert.Equal($"Import {name} from a file", import.GetAttribute("aria-label"));
+        Assert.Same(add.ParentElement, import.ParentElement);
     }
 
     [Fact]
-    public async Task Page_OffersTransactionsNotAccounts()
+    public void Page_AsksOneQuestionWithThreeAnswers()
     {
-        await using var context = CreateContext();
+        var page = Render<WelcomePage>();
 
-        var cut = context.Render<WelcomePage>();
-
-        Assert.Contains("Add your first transaction", cut.Markup);
-        Assert.DoesNotContain("AddAccount", cut.Markup);
-        Assert.DoesNotContain("account", cut.Markup, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(cut.FindAll("[data-testid=welcome-cash] button"), button => button.TextContent.Contains("Import CSV"));
-        Assert.Contains(cut.FindAll("[data-testid=welcome-bond] button"), button => button.TextContent.Contains("Import CSV"));
-        // Investment CSV import is out of scope, and every card adds with the same verb.
-        Assert.DoesNotContain("Import", cut.Find("[data-testid=welcome-investment]").TextContent);
-        Assert.All(new[] { "welcome-add-cash", "welcome-add-bond", "welcome-add-investment" },
-            id => Assert.Equal("Add transaction", cut.Find($"[data-testid={id}]").TextContent.Trim()));
-        // The dashboard preview appears once, as the first carousel slide, not also as a hero image.
-        Assert.Empty(cut.FindAll(".onb-hero"));
-        Assert.Single(cut.FindAll("img.onb-light[src$='dashboard-light.jpg']"));
-        Assert.All(cut.FindAll(".onb-carousel"), image => Assert.DoesNotContain("currency-", image.GetAttribute("src")));
-    }
-
-    private static BunitContext CreateContext()
-    {
-        var context = new BunitContext();
-        context.JSInterop.Mode = JSRuntimeMode.Loose;
-        context.Services.AddMudServices();
-        return context;
+        Assert.Equal("What do you want to add first?", page.Find("h2").TextContent);
+        Assert.Equal(["Cash", "Bonds", "Investments"], page.FindAll("li b").Select(kind => kind.TextContent));
+        Assert.Equal(6, page.FindAll("a").Count);
+        Assert.Empty(page.FindAll("img"));
+        Assert.DoesNotContain("account", page.Markup, StringComparison.OrdinalIgnoreCase);
     }
 }

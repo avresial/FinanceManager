@@ -9,11 +9,6 @@
     min-width: 0;
 }
 
-.fm-card-info-centered {
-    width: 100%;
-    text-align: center;
-}
-
 /* The card title is the affordance. A quiet dotted cue appears only while the
    title is interactive, so the card stays calm at rest without hiding the hint. */
 .fm-card-info-trigger {
