@@ -314,19 +314,11 @@ jobs:
   # RID-scoping (optional, further shrinks foreign-RID native libs): once the App Service OS is
   # confirmed, add "-r <rid> --self-contained false" (e.g. linux-x64 or win-x64) to the Publish API
   # step below. Do NOT guess the RID — publishing the wrong one yields an app that will not start.
+  # Runs next to the checks to save time. The deploy jobs need every check, so an artifact of a
+  # revision that failed one is never deployed.
   publish:
     runs-on: ubuntu-latest
-    needs: [build, unit-tests, integration-tests, architecture-tests, code-quality, security-scan]
-    if: |
-      always()
-      && github.event_name == 'push'
-      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
-      && needs.build.result == 'success'
-      && needs.unit-tests.result == 'success'
-      && needs.integration-tests.result == 'success'
-      && needs.architecture-tests.result == 'success'
-      && needs.code-quality.result == 'success'
-      && needs.security-scan.result == 'success'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     timeout-minutes: 20
 
     steps:
@@ -362,12 +354,8 @@ jobs:
   deploy:
     name: Deploy to Azure Web App (production)
     runs-on: ubuntu-latest
-    needs: publish
-    if: |
-      always()
-      && github.event_name == 'push'
-      && github.ref == 'refs/heads/main'
-      && needs.publish.result == 'success'
+    needs: [publish, build, unit-tests, integration-tests, architecture-tests, code-quality, security-scan]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: production
       url: https://${{ env.AZURE_WEBAPP_NAME }}.azurewebsites.net
@@ -419,12 +407,8 @@ jobs:
   deploy-dev:
     name: Deploy to Azure Web App (develop)
     runs-on: ubuntu-latest
-    needs: publish
-    if: |
-      always()
-      && github.event_name == 'push'
-      && github.ref == 'refs/heads/develop'
-      && needs.publish.result == 'success'
+    needs: [publish, build, unit-tests, integration-tests, architecture-tests, code-quality, security-scan]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     environment:
       name: development
       url: https://${{ env.AZURE_WEBAPP_NAME_DEV }}.azurewebsites.net
