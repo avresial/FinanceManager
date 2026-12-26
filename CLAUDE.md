@@ -110,6 +110,16 @@ Every code change that has a user-visible effect must add a changelog fragment, 
 - **Render and screenshot any UI change on the guest account.** A green build is not proof the UI looks right. Whenever a change touches the Blazor UI (any `.razor`/`.razor.cs`/`.razor.css`, layouts, or styling), boot the app, log in via the built-in guest account, and screenshot the affected page on both a mobile and a desktop viewport before reporting the task complete. Follow [`.claude/skills/ui-testing/SKILL.md`](./.claude/skills/ui-testing/SKILL.md) for the exact steps and sandbox gotchas (blocked chart CDN, light-vs-dark theme, SPA navigation).
 - **Send the screenshot of the changed feature.** Before reporting a task complete, if the work changed the UI in the current thread, run the app and send me the screenshot(s) of the feature that changed (use `SendUserFile`) so I can see the change — capture the affected page/component on both a mobile and a desktop viewport per the rule above. If the thread made **no** UI change, do not run the app for a screenshot and do not send one.
 
+### Quick C# whitespace check while editing
+
+For feedback on one file, run this from the repository root. Replace the example path with a path relative to `code/`.
+
+```bash
+dotnet format whitespace ./code --folder --include FinanceManager.Tests.Unit/Components/CardInfoAffordanceCoverageTests.cs --verify-no-changes --verbosity diagnostic
+```
+
+Check the file count. `Formatted 0 of 1 files` means the file passed. `0 of 0` means the path matched nothing, even when the command succeeded. Folder mode skips project loading and analyzer checks. Still run the full solution formatter before final validation.
+
 ### Installing the .NET SDK (cloud sandbox)
 
 The Microsoft installer hosts (`dot.net`, `aka.ms`, `dotnetcli.azureedge.net`, `builds.dotnet.microsoft.com`) are **not** on the cloud sandbox's network allowlist, so `curl https://dot.net/v1/dotnet-install.sh | bash` fails with `Host not in allowlist`. Use a configured distribution feed that provides .NET 11 instead; do not assume the base Ubuntu feed already contains it:
