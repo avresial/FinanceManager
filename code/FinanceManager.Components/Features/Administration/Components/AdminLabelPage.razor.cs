@@ -394,6 +394,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
     {
         if (IsLeft || label.IsRemoving) return;
         EndUndo(label);
+        Messages.Settle(RemoveKey(label));
         label.IsRemoving = true;
         StateHasChanged();
         var focusMoves = _focusMoves;
@@ -403,7 +404,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         if (!result.IsSaved)
         {
             // Try again works on this page, so it is not offered once the user has left.
-            Messages.ShowError($"{label.Name} was not removed. {result.Problem}", IsLeft ? null : () => OnPageAsync(() => RemoveAsync(label)));
+            Messages.ShowError($"{label.Name} was not removed. {result.Problem}", IsLeft ? null : () => OnPageAsync(() => RemoveAsync(label)), RemoveKey(label));
             if (focusMoves == _focusMoves) _focusAfterRender = (Control.Remove, label.Id);
             return;
         }
@@ -469,6 +470,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
 
     private static object NameKey(LabelEntry label) => ("label-name", label.Id);
     private static object SpendingKey(LabelEntry label) => ("label-spending", label.Id);
+    private static object RemoveKey(LabelEntry label) => ("label-remove", label.Id);
 
     private void OnLoginStateChanged(bool isSignedIn) => _isSignedOut |= !isSignedIn;
 

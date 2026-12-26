@@ -840,18 +840,28 @@ public sealed class AdminLabelPageTests
         Assert.Equal(20, Names(page).Count);
     }
 
-    [Fact]
-    public async Task Remove_EndsTheFailedChangeOfThatLabel_ThatStillWaitsToBeTold()
+    [Theory]
+    [InlineData("update-name")]
+    [InlineData("add-classification")]
+    [InlineData("delete")]
+    public async Task Remove_EndsTheFailedChangeOfThatLabel_ThatStillWaitsToBeTold(string failing)
     {
         _server.Add("Books", "Want").Add("Rent", "Want");
         await using var context = Context();
         var dialogs = context.Render<MudDialogProvider>();
         var page = Loaded(context);
         await SpendAsync(page, "Rent", "Essential");
-        _server.Statuses["add-classification"] = HttpStatusCode.InternalServerError;
+        _server.Statuses[failing] = HttpStatusCode.InternalServerError;
         // Waits, because the Undo for Rent is still there.
-        await SpendAsync(page, "Books", "Essential");
+        if (failing == "update-name")
+        {
+            await RenameAsync(page, "Books", "Novels");
+            await ClickAsync(page, "Cancel");
+        }
+        else if (failing == "add-classification") await SpendAsync(page, "Books", "Essential");
+        else await RemoveAsync(page, dialogs, "Books");
         Assert.Equal("Rent is now Essential.", _messages.Current?.Text);
+        _server.Statuses.Clear();
 
         await RemoveAsync(page, dialogs, "Books");
         Assert.Equal("Books removed.", _messages.Current?.Text);
