@@ -40,7 +40,7 @@ public sealed class AlertsPageTests
         cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
         Assert.Empty(cut.FindAll(".fm-alert-head"));
 
-        cut.Find(".fm-alerts-state button").Click();
+        await ClickAsync(cut, ".fm-alerts-state button");
 
         Assert.Equal("New alert", Title(cut));
         Assert.Equal("0", Currency(cut));
@@ -57,7 +57,7 @@ public sealed class AlertsPageTests
         Assert.DoesNotContain("No alerts yet", cut.Markup);
 
         handler.EvaluationStatus = HttpStatusCode.OK;
-        cut.Find(".fm-alerts-state button").Click();
+        await ClickAsync(cut, ".fm-alerts-state button");
 
         cut.WaitForAssertion(() => Assert.Contains("Fresh alert", cut.Markup));
         Assert.DoesNotContain("Couldn’t load your alerts", cut.Markup);
@@ -73,6 +73,8 @@ public sealed class AlertsPageTests
 
         cut.WaitForAssertion(() => Assert.Contains("Cached alert", cut.Markup));
         Assert.Empty(cut.FindAll(".fm-alert-row--loading"));
+        // A request renders nothing, so WaitForAssertion would never check again.
+        SpinWait.SpinUntil(() => handler.GetCount == 1 && handler.EvaluateCount == 1, TimeSpan.FromSeconds(5));
         Assert.Equal(1, handler.GetCount);
         Assert.Equal(1, handler.EvaluateCount);
 
@@ -101,7 +103,7 @@ public sealed class AlertsPageTests
         var cut = Loaded(context);
         Assert.True(cut.Find("#fm-alerts-card").HasAttribute("inert"));
 
-        Open(cut);
+        await OpenAsync(cut);
 
         Assert.Equal("Fresh alert", Title(cut));
         Assert.Contains($"alert={_alertId}", Address(context));
@@ -110,7 +112,7 @@ public sealed class AlertsPageTests
         Assert.Contains("above 100.00 PLN", cut.Find("dl").TextContent);
         Assert.DoesNotContain("Period", cut.Find("dl").TextContent);
 
-        cut.Find(".fm-alerts-close").Click();
+        await ClickAsync(cut, ".fm-alerts-close");
         Assert.Single(context.JSInterop.Invocations["history.back"]);
     }
 
@@ -131,16 +133,16 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler { MatchCount = 7, AllMatchesStatus = HttpStatusCode.ServiceUnavailable };
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
-        Open(cut);
+        await OpenAsync(cut);
         Assert.Equal("7 matching transactions", cut.Find("h3").TextContent);
         Assert.Equal(5, cut.FindAll(".fm-alert-body li").Count);
 
-        cut.Find(".fm-alert-more").Click();
+        await ClickAsync(cut, ".fm-alert-more");
         cut.WaitForAssertion(() => Assert.Contains("Couldn’t load the other transactions", cut.Markup));
         Assert.Equal(5, cut.FindAll(".fm-alert-body li").Count);
 
         handler.AllMatchesStatus = HttpStatusCode.OK;
-        cut.Find(".fm-alert-more").Click();
+        await ClickAsync(cut, ".fm-alert-more");
         cut.WaitForAssertion(() => Assert.Equal(7, cut.FindAll(".fm-alert-body li").Count));
         Assert.Empty(cut.FindAll(".fm-alert-more"));
     }
@@ -151,7 +153,7 @@ public sealed class AlertsPageTests
         await using var context = CreateContext(new AlertsHandler(), new SnapshotStore());
         var cut = Loaded(context);
 
-        OpenNew(cut);
+        await OpenNewAsync(cut);
 
         Assert.Equal("0", Currency(cut));
         // EUR exists in the catalog but the user has no EUR transactions.
@@ -163,7 +165,7 @@ public sealed class AlertsPageTests
     {
         await using var context = CreateContext(new AlertsHandler(), new SnapshotStore(), ownedCurrencies: HttpStatusCode.ServiceUnavailable);
         var cut = Loaded(context);
-        OpenNew(cut);
+        await OpenNewAsync(cut);
 
         Assert.Equal(["EUR", "PLN", "USD"], CurrencyOptions(cut));
     }
@@ -173,8 +175,8 @@ public sealed class AlertsPageTests
     {
         await using var context = CreateContext(new AlertsHandler { StoredCurrencyId = 1 }, new SnapshotStore());
         var cut = Loaded(context);
-        Open(cut);
-        Edit(cut);
+        await OpenAsync(cut);
+        await EditAsync(cut);
 
         Assert.Equal(["EUR", "PLN", "USD"], CurrencyOptions(cut));
     }
@@ -185,17 +187,17 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler();
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
-        OpenNew(cut);
+        await OpenNewAsync(cut);
 
-        Save(cut);
+        await SaveAsync(cut);
         Assert.Contains("Give the alert a name.", cut.Markup);
         Assert.Contains("Enter a number.", cut.Markup);
         Assert.Null(handler.LastCreate);
 
-        Field(cut, "title").Input("Fuel");
+        await Field(cut, "title").InputAsync("Fuel");
         Assert.DoesNotContain("Give the alert a name.", cut.Markup);
-        Field(cut, "limit").Input("1 250,50");
-        Save(cut);
+        await Field(cut, "limit").InputAsync("1 250,50");
+        await SaveAsync(cut);
 
         cut.WaitForAssertion(() => Assert.Equal("Fuel", Title(cut)));
         Assert.Contains("\"threshold\":1250.50", handler.LastCreate);
@@ -213,11 +215,11 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler { ChangeStatus = status };
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
-        Open(cut);
-        Edit(cut);
-        Field(cut, "title").Input("Renamed");
+        await OpenAsync(cut);
+        await EditAsync(cut);
+        await Field(cut, "title").InputAsync("Renamed");
 
-        Save(cut);
+        await SaveAsync(cut);
 
         cut.WaitForAssertion(() => Assert.Contains(expected, cut.Find(".fm-alert-foot").TextContent));
         Assert.Equal("Renamed", Field(cut, "title").GetAttribute("value"));
@@ -234,13 +236,13 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler { ChangeStatus = status };
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
-        Open(cut);
-        Edit(cut);
-        Field(cut, "title").Input("Renamed");
+        await OpenAsync(cut);
+        await EditAsync(cut);
+        await Field(cut, "title").InputAsync("Renamed");
         // Changed on the server, although it did not say so.
         handler.AlertTitle = "Renamed";
         if (isGone) handler.DeleteElsewhere();
-        Save(cut);
+        await SaveAsync(cut);
         cut.WaitForAssertion(() => Assert.Contains(isGone ? "No alerts yet" : ">Renamed</button>", cut.Find(".fm-alerts-list").InnerHtml));
         Assert.Equal("Renamed", Field(cut, "title").GetAttribute("value"));
 
@@ -258,9 +260,9 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler { ChangeStatus = status };
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
-        FillNew(cut);
+        await FillNewAsync(cut);
 
-        Save(cut);
+        await SaveAsync(cut);
 
         cut.WaitForAssertion(() => Assert.Contains(expected, cut.Find(".fm-alert-foot").TextContent));
         cut.WaitForAssertion(() => Assert.Equal(checks, handler.EvaluateCount));
@@ -273,11 +275,13 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler { DelayChange = true };
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
-        FillNew(cut);
+        await FillNewAsync(cut);
 
-        Save(cut);
-        Save(cut);
+        var first = SaveAsync(cut);
+        var second = SaveAsync(cut);
         handler.CompleteChange();
+        await first;
+        await second;
 
         cut.WaitForAssertion(() => Assert.Equal("Fuel", Title(cut)));
         Assert.Equal(1, handler.ChangeCount);
@@ -291,11 +295,13 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler { DelayChange = true, ChangeStatus = status };
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
-        FillNew(cut);
-        Save(cut);
+        await FillNewAsync(cut);
+        var saving = SaveAsync(cut);
+        cut.WaitForAssertion(() => Assert.Equal(1, handler.ChangeCount));
 
         await LeaveAsync(context);
         handler.CompleteChange();
+        await saving;
 
         // A page that was left does not render any more, so there is nothing to wait for in it.
         SpinWait.SpinUntil(() => _messages.Current is not null, TimeSpan.FromSeconds(5));
@@ -308,10 +314,13 @@ public sealed class AlertsPageTests
     {
         var handler = new AlertsHandler { DelayChange = true, ChangeStatus = HttpStatusCode.InternalServerError };
         await using var context = CreateContext(handler, new SnapshotStore());
-        Switch(Loaded(context)).Click();
+        var cut = Loaded(context);
+        var switching = ClickAsync(cut, "[role=switch]");
+        cut.WaitForAssertion(() => Assert.Equal(1, handler.ChangeCount));
 
         await LeaveAsync(context);
         handler.CompleteChange();
+        await switching;
 
         SpinWait.SpinUntil(() => _messages.Current is not null, TimeSpan.FromSeconds(5));
         Assert.Contains("Fresh alert may be on or off", Message);
@@ -342,12 +351,12 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler();
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
-        Open(cut);
-        Edit(cut);
-        Field(cut, "title").Input("Half typed");
+        await OpenAsync(cut);
+        await EditAsync(cut);
+        await Field(cut, "title").InputAsync("Half typed");
         handler.DeleteElsewhere();
 
-        cut.Find(".fm-alert-check").Click();
+        await ClickAsync(cut, ".fm-alert-check");
 
         cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
         Assert.Equal("Half typed", Field(cut, "title").GetAttribute("value"));
@@ -358,8 +367,8 @@ public sealed class AlertsPageTests
     {
         await using var context = CreateContext(new AlertsHandler(), new SnapshotStore());
         var cut = Loaded(context);
-        Open(cut);
-        Edit(cut);
+        await OpenAsync(cut);
+        await EditAsync(cut);
 
         await cut.InvokeAsync(cut.Instance.OnEscapeAsync);
         Assert.Empty(cut.FindAll("form"));
@@ -381,15 +390,16 @@ public sealed class AlertsPageTests
         Assert.True(Switch(cut).HasAttribute("disabled"));
         Assert.Empty(cut.Find(".fm-alert-now").TextContent);
 
-        cut.Find(".fm-alert-open").Click();
+        // The list re-renders on its own when the currencies arrive, and the page's markup can keep its old handler ids.
+        await cut.InvokeAsync(() => cut.FindComponent<AlertList>().Find(".fm-alert-open").ClickAsync(new()));
         Assert.Contains("Choose a currency to turn this alert back on.", cut.Markup);
         Assert.Equal(string.Empty, Currency(cut));
-        Save(cut);
+        await SaveAsync(cut);
         Assert.Contains("Choose one.", cut.Markup);
         Assert.Null(handler.LastUpdate);
 
-        Field(cut, "currency").Change("2");
-        Save(cut);
+        await Field(cut, "currency").ChangeAsync("2");
+        await SaveAsync(cut);
 
         cut.WaitForAssertion(() => Assert.Contains("Alert saved and turned on.", Message));
         Assert.Contains("\"currencyId\":2", handler.LastUpdate);
@@ -402,9 +412,9 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler { StartDisabled = true };
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
-        Open(cut);
-        Edit(cut);
-        Save(cut);
+        await OpenAsync(cut);
+        await EditAsync(cut);
+        await SaveAsync(cut);
 
         cut.WaitForAssertion(() => Assert.Contains("\"isEnabled\":false", handler.LastUpdate));
     }
@@ -419,7 +429,7 @@ public sealed class AlertsPageTests
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
 
-        Switch(cut).Click();
+        await ClickAsync(cut, "[role=switch]");
 
         if (expectedMessage is not null) cut.WaitForAssertion(() => Assert.Contains(expectedMessage, Message));
         cut.WaitForAssertion(() => Assert.Equal(expectedChecked, Switch(cut).GetAttribute("aria-checked")));
@@ -433,7 +443,7 @@ public sealed class AlertsPageTests
         var cut = Loaded(context);
         handler.EvaluationStatus = HttpStatusCode.ServiceUnavailable;
 
-        Switch(cut).Click();
+        await ClickAsync(cut, "[role=switch]");
 
         cut.WaitForAssertion(() => Assert.Contains("Fresh alert may be on or off", Message));
     }
@@ -446,7 +456,7 @@ public sealed class AlertsPageTests
         var cut = Loaded(context);
         handler.HasEvaluationError = true;
 
-        cut.Find(".fm-alert-check").Click();
+        await ClickAsync(cut, ".fm-alert-check");
 
         cut.WaitForAssertion(() => Assert.Equal("Some alerts could not be checked.", Message));
         Assert.Equal("Couldn’t check", cut.Find(".fm-alert-status").TextContent);
@@ -459,9 +469,9 @@ public sealed class AlertsPageTests
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = context.Render<AlertsPage>();
         cut.WaitForAssertion(() => Assert.Equal("Choose currency", cut.Find(".fm-alert-status").TextContent));
-        Open(cut);
+        await OpenAsync(cut);
 
-        Delete(cut);
+        await DeleteAsync(cut);
 
         Assert.Equal("Migrated alert deleted.", Message);
         _clock.Advance(StatusMessagesSetup.UndoTime);
@@ -522,9 +532,9 @@ public sealed class AlertsPageTests
         var snapshots = new SnapshotStore { Snapshot = Snapshot("Cached alert") };
         await using var context = CreateContext(handler, snapshots);
         var cut = Loaded(context);
-        Open(cut);
+        await OpenAsync(cut);
 
-        Delete(cut);
+        await DeleteAsync(cut);
 
         cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
         Assert.Equal("Fresh alert deleted.", Message);
@@ -544,8 +554,8 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler();
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
-        Open(cut);
-        Delete(cut);
+        await OpenAsync(cut);
+        await DeleteAsync(cut);
         cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
 
         await cut.InvokeAsync(_messages.PressAsync);
@@ -565,8 +575,8 @@ public sealed class AlertsPageTests
         var handler = new AlertsHandler { ChangeStatus = status, DeletesAnyway = isGone };
         await using var context = CreateContext(handler, new SnapshotStore());
         var cut = Loaded(context);
-        Open(cut);
-        Delete(cut);
+        await OpenAsync(cut);
+        await DeleteAsync(cut);
 
         _clock.Advance(StatusMessagesSetup.UndoTime);
 
@@ -583,10 +593,11 @@ public sealed class AlertsPageTests
         var snapshots = new SnapshotStore();
         await using var context = CreateContext(handler, snapshots);
         var cut = Loaded(context);
-        Open(cut);
-        Delete(cut);
+        await OpenAsync(cut);
+        await DeleteAsync(cut);
 
-        await context.DisposeComponentsAsync();
+        // Called off a busy dispatcher, bUnit forgets the components before it detaches them, so nothing is disposed.
+        await context.Renderer.Dispatcher.InvokeAsync(context.DisposeComponentsAsync);
         _clock.Advance(StatusMessagesSetup.UndoTime);
 
         SpinWait.SpinUntil(() => snapshots.RemoveCount > 0, TimeSpan.FromSeconds(5));
@@ -605,7 +616,7 @@ public sealed class AlertsPageTests
 
         handler.AlertTitle = "Updated alert";
         cut.WaitForAssertion(() => Assert.Null(cut.Find(".fm-alert-check").GetAttribute("aria-busy")));
-        cut.Find(".fm-alert-check").Click();
+        await ClickAsync(cut, ".fm-alert-check");
 
         cut.WaitForAssertion(() => Assert.Contains("Alerts checked.", Message));
         Assert.Equal("Updated alert", snapshots.Snapshot!.Alerts[0].Title);
@@ -622,8 +633,8 @@ public sealed class AlertsPageTests
         var cut = context.Render<AlertsPage>();
         cut.WaitForAssertion(() => Assert.Equal(1, handler.EvaluateCount));
 
-        Open(cut);
-        Delete(cut);
+        await OpenAsync(cut);
+        await DeleteAsync(cut);
         _clock.Advance(StatusMessagesSetup.UndoTime);
         cut.WaitForAssertion(() => Assert.Contains("No alerts yet", cut.Markup));
         handler.CompleteEvaluation(HttpStatusCode.OK);
@@ -641,28 +652,33 @@ public sealed class AlertsPageTests
         return cut;
     }
 
-    private static void Open(IRenderedComponent<AlertsPage> cut) => cut.Find(".fm-alert-open").Click();
+    private static Task OpenAsync(IRenderedComponent<AlertsPage> cut) => ClickAsync(cut, ".fm-alert-open");
 
-    private static void OpenNew(IRenderedComponent<AlertsPage> cut) => cut.Find(".fm-alert-new").Click();
+    private static Task OpenNewAsync(IRenderedComponent<AlertsPage> cut) => ClickAsync(cut, ".fm-alert-new");
 
-    private static void FillNew(IRenderedComponent<AlertsPage> cut)
+    private static async Task FillNewAsync(IRenderedComponent<AlertsPage> cut)
     {
-        OpenNew(cut);
-        Field(cut, "title").Input("Fuel");
-        Field(cut, "limit").Input("100");
+        await OpenNewAsync(cut);
+        await Field(cut, "title").InputAsync("Fuel");
+        await Field(cut, "limit").InputAsync("100");
     }
 
     private static async Task LeaveAsync(BunitContext context)
     {
-        await context.DisposeComponentsAsync();
+        // Called off a busy dispatcher, bUnit forgets the components before it detaches them, so nothing is disposed.
+        await context.Renderer.Dispatcher.InvokeAsync(context.DisposeComponentsAsync);
         context.Services.GetRequiredService<NavigationManager>().NavigateTo("Transactions");
     }
 
-    private static void Edit(IRenderedComponent<AlertsPage> cut) => Field(cut, "edit").Click();
+    private static Task EditAsync(IRenderedComponent<AlertsPage> cut) => cut.InvokeAsync(() => Field(cut, "edit").ClickAsync(new()));
 
-    private static void Save(IRenderedComponent<AlertsPage> cut) => cut.Find("form").Submit();
+    private static Task SaveAsync(IRenderedComponent<AlertsPage> cut) => cut.InvokeAsync(() => cut.Find("form").SubmitAsync());
 
-    private static void Delete(IRenderedComponent<AlertsPage> cut) => Field(cut, "delete").Click();
+    // Find and click in one dispatcher turn, so a render in between cannot replace the element.
+    private static Task ClickAsync(IRenderedComponent<AlertsPage> cut, string selector) =>
+        cut.InvokeAsync(() => cut.Find(selector).ClickAsync(new()));
+
+    private static Task DeleteAsync(IRenderedComponent<AlertsPage> cut) => cut.InvokeAsync(() => Field(cut, "delete").ClickAsync(new()));
 
     private static IElement Field(IRenderedComponent<AlertsPage> cut, string spot) => cut.Find($"#fm-alerts-card [data-spot={spot}]");
 
