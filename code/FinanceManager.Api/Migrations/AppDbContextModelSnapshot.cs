@@ -584,6 +584,27 @@ namespace FinanceManager.Api.Migrations
                     b.ToTable("ExchangeRates");
                 });
 
+            modelBuilder.Entity("FinanceManager.Domain.Currencies.Entities.ExchangeRateMiss", b =>
+                {
+                    b.Property<string>("FromCurrency")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<string>("ToCurrency")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ConfirmedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("FromCurrency", "ToCurrency", "Date");
+
+                    b.ToTable("ExchangeRateMisses");
+                });
+
             modelBuilder.Entity("FinanceManager.Domain.Identity.Dtos.UserDto", b =>
                 {
                     b.Property<int>("Id")

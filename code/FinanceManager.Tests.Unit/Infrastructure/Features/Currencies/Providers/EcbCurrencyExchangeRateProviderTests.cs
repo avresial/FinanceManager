@@ -5,6 +5,7 @@ using FinanceManager.Infrastructure.Features.Currencies.Providers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using System.Net;
+using System.Text;
 
 namespace FinanceManager.Tests.Unit.Infrastructure.Features.Currencies.Providers;
 
@@ -82,7 +83,7 @@ public class EcbCurrencyExchangeRateProviderTests
     {
         var provider = CreateProvider(new MockHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)
         {
-            Content = new StringContent("No results found.")
+            Content = new StringContent("""{"detail":"No Series was returned for the query"}""", Encoding.UTF8, "application/problem+json")
         }));
 
         var result = await provider.GetExchangeRateAsync(_eur, _usd, _date);
@@ -182,8 +183,40 @@ public class EcbCurrencyExchangeRateProviderTests
             new CancellationToken(canceled: true)));
     }
 
-    private static HttpResponseMessage Ok(string body) =>
-        new(HttpStatusCode.OK) { Content = new StringContent(body) };
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "text/csv", "")]
+    [InlineData(HttpStatusCode.OK, "text/csv", "KEY,TIME_PERIOD,OBS_VALUE,OBS_STATUS")]
+    [InlineData(HttpStatusCode.OK, "text/csv", "KEY,TIME_PERIOD,OBS_VALUE,OBS_STATUS\r\nEXR,2024-01-02,,H\r\n")]
+    public async Task AnswerWithoutObservation_ReturnsNotFound(HttpStatusCode status, string mediaType, string body)
+    {
+        var provider = CreateProvider(new MockHttpMessageHandler(_ => Answer(status, body, mediaType)));
+
+        var results = await provider.GetExchangeRateAsync(_eur, _usd, _date, _date.AddDays(1));
+
+        Assert.All(results, r => Assert.Equal(CurrencyExchangeRateProviderStatus.NotFound, r.Result.Status));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "text/html", "<html>\n<body>Maintenance</body>\n</html>")]
+    [InlineData(HttpStatusCode.OK, "text/html", "")]
+    [InlineData(HttpStatusCode.OK, "text/csv", "<html>Maintenance</html>")]
+    [InlineData(HttpStatusCode.OK, "text/csv", "KEY,PERIOD,VALUE\nEXR,2024-01-02,1.1")]
+    [InlineData(HttpStatusCode.OK, "text/csv", "KEY,TIME_PERIOD,OBS_VALUE\nEXR,2024-01-02,abc")]
+    [InlineData(HttpStatusCode.OK, "text/csv", "KEY,TIME_PERIOD,OBS_VALUE\nEXR,2024-01")]
+    [InlineData(HttpStatusCode.NotFound, "text/html", "<html>Not found</html>")]
+    public async Task UnrecognisedAnswer_ReturnsFailed(HttpStatusCode status, string mediaType, string body)
+    {
+        var provider = CreateProvider(new MockHttpMessageHandler(_ => Answer(status, body, mediaType)));
+
+        var results = await provider.GetExchangeRateAsync(_eur, _usd, _date, _date.AddDays(1));
+
+        Assert.All(results, r => Assert.Equal(CurrencyExchangeRateProviderStatus.Failed, r.Result.Status));
+    }
+
+    private static HttpResponseMessage Ok(string body) => Answer(HttpStatusCode.OK, body, "text/csv");
+
+    private static HttpResponseMessage Answer(HttpStatusCode status, string body, string mediaType) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, mediaType) };
 
     private sealed class MockHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {

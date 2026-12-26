@@ -30,6 +30,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<RefreshToken> RefreshTokens { get; set; } = default!;
     public DbSet<PasswordResetToken> PasswordResetTokens { get; set; } = default!;
     public DbSet<Currency> Currencies { get; set; } = default!;
+    public DbSet<ExchangeRateMiss> ExchangeRateMisses { get; set; } = default!;
     public DbSet<ExchangeRate> ExchangeRates { get; set; } = default!;
     public DbSet<CashEntry> CurrencyEntries { get; set; } = default!;
     public DbSet<BondEntry> BondEntries { get; set; } = default!;
@@ -62,6 +63,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.ApplyConfiguration(new CashEntryConfiguration());
         modelBuilder.ApplyConfiguration(new CurrencyConfiguration());
         modelBuilder.ApplyConfiguration(new ExchangeRateConfiguration());
+        modelBuilder.Entity<ExchangeRateMiss>(builder =>
+        {
+            builder.HasKey(x => new { x.FromCurrency, x.ToCurrency, x.Date });
+            builder.Property(x => x.FromCurrency).HasMaxLength(8);
+            builder.Property(x => x.ToCurrency).HasMaxLength(8);
+        });
         modelBuilder.ApplyConfiguration(new BondEntryConfiguration());
         modelBuilder.ApplyConfiguration(new NewVisitsConfiguration());
         modelBuilder.ApplyConfiguration(new FinancialInsightConfiguration());
