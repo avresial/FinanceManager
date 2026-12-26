@@ -38,13 +38,13 @@ public static class EndpointValidator
         return results.All(result => result.Error is null);
     }
 
-    private static IEnumerable<Type> DiscoverBenchmarkTypes() =>
+    internal static IEnumerable<Type> DiscoverBenchmarkTypes() =>
         typeof(EndpointValidator).Assembly
             .GetTypes()
             .Where(type => !type.IsAbstract && typeof(ApiBenchmark).IsAssignableFrom(type))
             .OrderBy(type => type.Name, StringComparer.Ordinal);
 
-    private static IEnumerable<MethodInfo> BenchmarkMethods(Type type) =>
+    internal static IEnumerable<MethodInfo> BenchmarkMethods(Type type) =>
         type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .Where(method => method.GetCustomAttribute<BenchmarkAttribute>() is not null);
 
@@ -69,7 +69,7 @@ public static class EndpointValidator
         }
     }
 
-    private static void RunIterationCleanup(ApiBenchmark instance, Type type)
+    internal static void RunIterationCleanup(ApiBenchmark instance, Type type)
     {
         foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .Where(method => method.GetCustomAttribute<IterationCleanupAttribute>() is not null))
