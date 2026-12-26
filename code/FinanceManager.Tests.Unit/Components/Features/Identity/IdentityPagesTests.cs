@@ -68,6 +68,20 @@ public sealed class IdentityPagesTests : BunitContext
     }
 
     [Fact]
+    public async Task SignInForm_RefusedDemo_SaysSoInsteadOfBlamingThePassword()
+    {
+        _login.Setup(service => service.Login("guest", _password))
+            .ReturnsAsync(LoginResult.DemoUnavailable(TimeSpan.FromMinutes(7)));
+        SetUpForm(new() { ["username"] = "guest", ["password"] = _password });
+        var page = Render<LoginComponent>();
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal("The demo is busy right now. Please try again in about 7 minutes.",
+            page.Find("#login-error").TextContent.Trim());
+    }
+
+    [Fact]
     public async Task AppSignIn_ShowsReadAccessAndContinuesViaTheExistingBridge()
     {
         const string returnUrl = "https://example.invalid/connect/authorize";

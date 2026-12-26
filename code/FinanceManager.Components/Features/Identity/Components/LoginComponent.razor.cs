@@ -121,6 +121,7 @@ public partial class LoginComponent
         LoginResultStatus.LockedOut => string.IsNullOrWhiteSpace(result.Message)
             ? "This account is temporarily locked due to repeated failed login attempts. Please try again later."
             : result.Message,
+        LoginResultStatus.DemoUnavailable => LoginFailureMessages.Demo(result),
         LoginResultStatus.Error => "Something went wrong while signing in. Please try again.",
         _ => "Incorrect username or password.",
     };
