@@ -15,5 +15,7 @@ public interface IPasswordResetTokenRepository
     /// links of the account. Returns <c>false</c> when <paramref name="currentPassword"/> is given and no longer matches.
     /// </summary>
     Task<bool> TryChangePassword(int userId, string? currentPassword, string newPassword, CancellationToken cancellationToken);
-    Task<bool> WasResetSince(int userId, DateTime since, CancellationToken cancellationToken);
+
+    /// <summary>Whether the password was reset or changed at or after <paramref name="since"/>, read from the database.</summary>
+    Task<bool> WasPasswordChangedSince(int userId, DateTime since, CancellationToken cancellationToken);
 }

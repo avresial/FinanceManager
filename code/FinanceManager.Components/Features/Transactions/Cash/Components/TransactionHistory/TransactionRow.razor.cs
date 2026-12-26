@@ -71,10 +71,10 @@ public partial class TransactionRow
         MoneyFormatter.FormatSigned(Entry.ValueChange, Currency) +
         (BalanceAfter is decimal balance ? $", balance after {MoneyFormatter.Format(balance, Currency)}" : "");
 
-    private (int Count, decimal Net, string Noun) LabelTotal()
+    private (int Count, decimal Net, string Noun) LabelTotal(IReadOnlyList<TransactionHistoryItem>? items)
     {
-        if (LoadedItems is null || string.IsNullOrWhiteSpace(FirstLabel)) return (0, 0, "");
-        var amounts = LoadedItems.OfType<CurrencyTransactionHistoryItem>()
+        if (items is null || string.IsNullOrWhiteSpace(FirstLabel)) return (0, 0, "");
+        var amounts = items.OfType<CurrencyTransactionHistoryItem>()
             .Where(item => string.Equals(item.Currency, Currency, StringComparison.OrdinalIgnoreCase) &&
                 (item.Entry.Labels?.Any(label => string.Equals(label.Name, FirstLabel, StringComparison.OrdinalIgnoreCase)) ?? false))
             .Select(item => item.Entry.ValueChange).ToArray();

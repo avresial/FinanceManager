@@ -102,11 +102,11 @@
             else
             {
                 <div class="@(_isStale ? "fm-stale" : null)" aria-busy="@(_isStale ? "true" : null)" inert="@_isStale" data-testid="transactions-list">
-                    <TransactionTrendScope>
+                    <TransactionTrendScope LoadedItems="_entries">
                         @foreach (var group in _dayGroups)
                         {
                             <TransactionHistoryDayGroupCard @key="group.Day" Day="group.Day" Items="group.Items" IsMobile="@_isMobile" CompactNet="@_isCompact"
-                                                            IsPartial="@group.IsPartial" LoadedItems="_entries" UserId="_userId"
+                                                            IsPartial="@group.IsPartial" UserId="_userId"
                                                             BondDetails="_enrichment.BondDetails" Valuations="_enrichment.Valuations"
                                                             OnEditInvestment="ShowInvestmentEdit" OnDeleteInvestment="DeleteInvestment"
                                                             OnEditDividend="ShowDividendEdit" OnDeleteDividend="DeleteDividend" />

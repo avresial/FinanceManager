@@ -29,7 +29,7 @@ public class RecurringTransactionDetectorService(
         var asOfDate = dateTimeProvider.TodayUtc;
         var candidates = await LoadCandidates(userId, asOfDate, cancellationToken);
         var expenses = await GetSubscriptions(userId, asOfDate, candidates, cancellationToken);
-        var incomes = DetectPerCurrency(asOfDate, candidates, isIncome: true);
+        var incomes = DetectPerCurrency(asOfDate, candidates, isIncome: true, cancellationToken);
 
         return expenses
             .Concat(incomes)
@@ -105,14 +105,14 @@ public class RecurringTransactionDetectorService(
         CancellationToken cancellationToken)
     {
         // Longest-running first: that series keeps a subscription saved before currencies were told apart.
-        var detected = DetectPerCurrency(asOfDate, candidates, isIncome: false)
+        var detected = DetectPerCurrency(asOfDate, candidates, isIncome: false, cancellationToken)
             .Where(x => x.HasEnoughEvidence)
             .OrderBy(x => x.Result.Charges[0].Date)
             .ToList();
 
         var saved = (await subscriptionRepository.GetAll(userId, cancellationToken)).Select(SavedSubscription.From).ToList();
         // Subscriptions saved without an amount were saved when every currency was analysed together.
-        var allSeries = new Lazy<IReadOnlyList<RecurringPattern>>(() => Detect(asOfDate, candidates, isIncome: false));
+        var allSeries = new Lazy<IReadOnlyList<RecurringPattern>>(() => Detect(asOfDate, candidates, isIncome: false, cancellationToken));
         var usedIds = saved.Select(x => x.Row.Id).ToHashSet();
         var matched = new HashSet<(Guid Id, string Currency)>();
         var kept = new HashSet<Guid>();
@@ -166,7 +166,7 @@ public class RecurringTransactionDetectorService(
             .Select(x => x.Pattern.Result)
             .OrderByDescending(x => x.IsFlaggedForReview)
             .ThenBy(x => x.IsMuted || x.IsCancelled);
-        var incomes = DetectPerCurrency(asOfDate, candidates, isIncome: true);
+        var incomes = DetectPerCurrency(asOfDate, candidates, isIncome: true, cancellationToken);
 
         return expenses
             .Select(expense => new RecurringCashFlow
@@ -209,14 +209,23 @@ public class RecurringTransactionDetectorService(
         cashTransactionReader.GetRecurringCandidates(userId, RecurringYearlyHistory.LoadFrom(today), today.AddDays(1), cancellationToken);
 
     // Payments in different currencies are never one series, however similar their merchants and amounts are.
-    private static List<RecurringPattern> DetectPerCurrency(DateTime today, IReadOnlyList<RecurringCashCandidate> candidates, bool isIncome) =>
+    private static List<RecurringPattern> DetectPerCurrency(
+        DateTime today,
+        IReadOnlyList<RecurringCashCandidate> candidates,
+        bool isIncome,
+        CancellationToken cancellationToken) =>
         candidates
             .GroupBy(x => x.Currency?.Trim().ToUpperInvariant() ?? string.Empty)
             .OrderBy(group => group.Key, StringComparer.Ordinal)
-            .SelectMany(group => Detect(today, group, isIncome, group.Key))
+            .SelectMany(group => Detect(today, group, isIncome, cancellationToken, group.Key))
             .ToList();
 
-    private static List<RecurringPattern> Detect(DateTime today, IEnumerable<RecurringCashCandidate> candidates, bool isIncome, string currency = "")
+    private static List<RecurringPattern> Detect(
+        DateTime today,
+        IEnumerable<RecurringCashCandidate> candidates,
+        bool isIncome,
+        CancellationToken cancellationToken,
+        string currency = "")
     {
         var rawEntries = new List<RecurringEntry>();
         foreach (var candidate in candidates)
@@ -239,7 +248,7 @@ public class RecurringTransactionDetectorService(
             });
         }
 
-        return RecurringYearlyHistory.DetectCandidates(rawEntries, today, isIncome, currency);
+        return RecurringYearlyHistory.DetectCandidates(rawEntries, today, isIncome, currency, cancellationToken);
     }
 
     // Merchant, amount and currency are unique per user. When a series reaches the amount of a row that is not its own, that row

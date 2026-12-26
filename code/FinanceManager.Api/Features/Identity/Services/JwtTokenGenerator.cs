@@ -15,12 +15,14 @@ public partial class JwtTokenGenerator(IOptions<JwtAuthOptions> jwtOptions)
     {
         ArgumentNullException.ThrowIfNull(userName);
 
+        var issued = issuedAt ?? DateTime.UtcNow;
         var tokenExpiryTimeStamp = DateTime.UtcNow.AddMinutes(jwtOptions.Value.TokenValidityMins);
 
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Name, userName),
             new(ClaimTypes.NameIdentifier, userId.ToString()),
+            SessionIssuedAt.ToClaim(issued),
         };
         claims.AddRange(userRole.GetAssignedRoles().Select(role => new Claim(ClaimTypes.Role, role)));
         if (isGuest)
@@ -29,7 +31,7 @@ public partial class JwtTokenGenerator(IOptions<JwtAuthOptions> jwtOptions)
         var tokenDescriptor = new SecurityTokenDescriptor()
         {
             Subject = new(claims),
-            IssuedAt = issuedAt,
+            IssuedAt = issued,
             Expires = tokenExpiryTimeStamp,
             Issuer = jwtOptions.Value.Issuer,
             Audience = jwtOptions.Value.Audience,
