@@ -147,6 +147,9 @@ Existing SHA-256 hex hashes keep their original ASCII verification until success
 hash from the typed password and replaces the old value only if it still matches under the user-row lock. A lost
 race or a failed upgrade leaves sign-in intact. Upgrading a hash preserves refresh sessions and MCP grants.
 
+Sign-in returns an access token only after its refresh session is stored. That write checks, under the same lock, that
+the verified password is still current, so a database error during a password change fails the sign-in.
+
 ### Password reset
 
 The [password reset controller](../../code/FinanceManager.Api/Features/Identity/Controllers/PasswordResetController.cs)

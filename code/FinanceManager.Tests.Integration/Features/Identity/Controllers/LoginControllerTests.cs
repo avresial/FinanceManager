@@ -182,6 +182,33 @@ public class LoginControllerTests(OptionsProvider optionsProvider) : ControllerT
     }
 
     [Fact]
+    public async Task LoginReturnsNoTokenWhenTheSessionCannotBeStored()
+    {
+        var user = new User { UserId = 99, Login = _testUserName, CreationDate = DateTime.UtcNow };
+        var users = new Mock<IUserRepository>();
+        users.Setup(x => x.GetCredentials(_testUserName, It.IsAny<CancellationToken>())).ReturnsAsync((user, _testPasswordHash));
+
+        var refresh = new Mock<IRefreshTokenService>();
+        refresh.Setup(x => x.IssueForPassword(user.UserId, _testPasswordHash, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Database unavailable."));
+
+        using var app = new FinanceManagerApiTestApp(services =>
+        {
+            ConfigureServices(services);
+            services.AddSingleton(users.Object);
+            services.AddSingleton(refresh.Object);
+        });
+
+        using var response = await app.Client.PostAsJsonAsync("api/Login", new LoginRequestModel(_testUserName, _testPassword),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.DoesNotContain("accessToken", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task LoginFailsWhenAChangedHashCannotBeReadAgain()
     {
         var user = new User { UserId = 99, Login = _testUserName, CreationDate = DateTime.UtcNow };

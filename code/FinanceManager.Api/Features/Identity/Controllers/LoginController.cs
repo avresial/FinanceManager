@@ -63,7 +63,28 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
         var user = verified.User;
         await accountLockoutService.Reset(userName, cancellationToken);
 
+        // Storing the session also confirms, under the user-row lock, that the password is still the one checked above.
+        // Without that no token may leave here, so an error in this step fails the sign-in. It runs before the
+        // best-effort steps below, whose failed writes could otherwise block it.
+        // Guests are excluded: their sandboxes are throwaway and stay on a single short-lived token.
+        var refreshToken = await refreshTokenService.IssueForPassword(user.UserId, verified.PasswordHash, cancellationToken);
+        if (refreshToken is null)
+        {
+            // A concurrent sign-in may have upgraded the hash after we verified it, or the password was replaced.
+            var latest = await userRepository.GetCredentials(userName, cancellationToken);
+            if (latest is not { } current || current.User.UserId != user.UserId ||
+                current.PasswordHash == verified.PasswordHash ||
+                !PasswordHash.Verify(requestModel.Password, current.PasswordHash))
+                return Forbid();
+
+            refreshToken = await refreshTokenService.IssueForPassword(user.UserId, current.PasswordHash, cancellationToken);
+            if (refreshToken is null) return Forbid();
+            needsUpgrade = false;
+        }
+
         var token = jwtTokenGenerator.GenerateToken(userName, user.UserId, user.UserRole, issuedAt: issuedAt);
+        RefreshTokenCookie.Append(Response, Request.IsHttps, refreshOptions.Value.CookieName, refreshToken,
+            DateTimeOffset.UtcNow.AddDays(refreshOptions.Value.SlidingValidityDays));
 
         try
         {
@@ -89,40 +110,6 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
         catch (Exception ex)
         {
             logger.LogError(ex, "Error occurred while queueing user {UserId} for insights generation", token.UserId);
-        }
-
-        // Persist the session beyond the short-lived access token by issuing a rotating refresh token. Guests are
-        // deliberately excluded below — their sandboxes are throwaway and stay on a single short-lived token.
-        var storedHashChanged = false;
-        try
-        {
-            var refreshToken = await refreshTokenService.IssueForPassword(user.UserId, verified.PasswordHash, cancellationToken);
-            if (refreshToken is null)
-            {
-                // A concurrent sign-in may have upgraded the hash after we verified it, or the password was replaced.
-                // Until the typed password is checked again, an error below must fail the sign-in.
-                storedHashChanged = true;
-                var latest = await userRepository.GetCredentials(userName, cancellationToken);
-                if (latest is not { } current || current.User.UserId != user.UserId ||
-                    current.PasswordHash == verified.PasswordHash ||
-                    !PasswordHash.Verify(requestModel.Password, current.PasswordHash))
-                    return Forbid();
-
-                storedHashChanged = false;
-                refreshToken = await refreshTokenService.IssueForPassword(user.UserId, current.PasswordHash, cancellationToken);
-                if (refreshToken is null) return Forbid();
-                needsUpgrade = false;
-            }
-            RefreshTokenCookie.Append(Response, Request.IsHttps, refreshOptions.Value.CookieName, refreshToken,
-                DateTimeOffset.UtcNow.AddDays(refreshOptions.Value.SlidingValidityDays));
-        }
-        catch (OperationCanceledException ex) when (!storedHashChanged)
-        {
-            logger.LogDebug(ex, "Refresh-token issuance cancelled for user {UserId}.", user.UserId);
-        }
-        catch (Exception ex) when (!storedHashChanged)
-        {
-            logger.LogError(ex, "Error occurred while issuing a refresh token for user {UserId}", user.UserId);
         }
 
         if (needsUpgrade)
