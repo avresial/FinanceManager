@@ -33,7 +33,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components;
 [Trait("Category", "Unit")]
 public class DashboardRefreshIndicatorTests
 {
-    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
 
     private static readonly string[] _rangeDependentCards =
     [

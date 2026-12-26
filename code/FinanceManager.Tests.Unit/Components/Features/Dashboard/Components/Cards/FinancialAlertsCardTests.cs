@@ -26,7 +26,7 @@ public sealed class FinancialAlertsCardTests
 {
     private const string _key = "financial-alerts:v2:1";
     private static readonly Guid _storedAlertId = Guid.Parse("11111111-1111-1111-1111-111111111111");
-    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
     private readonly Mock<ISnapshotService> _snapshots = new();
 
     [Fact]

@@ -330,7 +330,7 @@ public class AddTransactionDialogTests
             .Add(x => x.VisibleChanged, value => visible = value));
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<AddCurrencyEntry>()));
 
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Cancel").Click();
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Cancel").Click());
 
         Assert.False(visible);
     }
