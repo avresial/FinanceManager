@@ -178,8 +178,9 @@ internal sealed class AlphaVantageClient(
             .Replace(apiKey, "***", StringComparison.OrdinalIgnoreCase).Replace('\r', ' ').Replace('\n', ' ');
         logger.LogWarning("Stock API returned no daily prices for {Ticker} ({Reason}).", ticker, reason);
 
-        if (Mentions("1 request per second")) return StockPriceSeries.RateLimited(TimeSpan.FromSeconds(2));
+        if (Mentions("1 request per second")) return StockPriceSeries.RateLimited(TimeSpan.FromSeconds(2), keepPace: true);
         if (Mentions("rate limit") || Mentions("per day") || Mentions("per minute")) return StockPriceSeries.RateLimited(null);
+        if (Mentions("apikey") && Mentions("invalid")) return StockPriceSeries.Unavailable;
         return answer?.ErrorMessage is null && answer?.Information is null ? StockPriceSeries.Ok([]) : StockPriceSeries.Rejected;
 
         bool Mentions(string text) => reason.Contains(text, StringComparison.OrdinalIgnoreCase);

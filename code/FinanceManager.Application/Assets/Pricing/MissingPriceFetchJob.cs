@@ -21,8 +21,8 @@ public sealed class MissingPriceFetchJob(
     // One symbol can fail by itself; this many different ones in a row mean that the source does not work.
     private const int _maxFailuresInRow = 5;
 
-    // A limit per second needs a pause before every request, or each second request would be refused and still be counted.
-    private static readonly TimeSpan _shortestLimitWaitedOnce = TimeSpan.FromSeconds(10);
+    // The group can hold some symbols the source does not serve; this many in a row mean that it refuses everything.
+    private const int _maxRefusalsInRow = 20;
 
     private readonly Lock _lock = new();
     private readonly Channel<MissingPriceFetchRun> _queue = Channel.CreateUnbounded<MissingPriceFetchRun>();
@@ -108,17 +108,22 @@ public sealed class MissingPriceFetchJob(
     private async Task<string?> FetchAsync(MissingPriceFetchRun run, CancellationToken ct)
     {
         var failuresInRow = 0;
-        var pause = TimeSpan.Zero;
+        var refusalsInRow = 0;
+        var pace = TimeSpan.Zero;
+        var asked = false;
         foreach (var (listingId, days) in run.Plan)
         {
             if (failuresInRow == _maxFailuresInRow) return $"{run.Provider} failed {_maxFailuresInRow} times in a row.";
-            if (pause > TimeSpan.Zero) await Task.Delay(pause, clock, ct);
+            if (refusalsInRow == _maxRefusalsInRow) return $"{run.Provider} refused {_maxRefusalsInRow} symbols in a row.";
+
+            // Without this pause every second request would be refused and still count towards the daily limit.
+            if (asked && pace > TimeSpan.Zero) await Task.Delay(pace, clock, ct);
 
             var answer = await AskAsync(run, listingId, days, ct);
             for (var waits = 0; answer is { Outcome: MissingDaysOutcome.LimitReached, RetryAfter: TimeSpan wait }; waits++)
             {
                 if (waits == _maxWaitsPerListing) break;
-                if (wait < _shortestLimitWaitedOnce) pause = wait;
+                if (answer.KeepPace) pace = wait;
                 run.Wait($"The request limit of {run.Provider} is reached.", clock.GetUtcNow() + wait);
                 await Task.Delay(wait, clock, ct);
                 run.Resume();
@@ -128,13 +133,11 @@ public sealed class MissingPriceFetchJob(
             if (answer.Outcome == MissingDaysOutcome.LimitReached) return $"The request limit of {run.Provider} is used up. Try again later.";
             if (answer.Outcome == MissingDaysOutcome.SourceUnavailable) return $"{run.Provider} is switched off or has no key.";
 
+            asked = answer.Asked;
             run.Add(days.Length, answer.Filled, Explain(answer.Outcome));
-            failuresInRow = answer.Outcome switch
-            {
-                MissingDaysOutcome.SourceFailed => failuresInRow + 1,
-                MissingDaysOutcome.Answered or MissingDaysOutcome.SymbolRejected => 0,
-                _ => failuresInRow
-            };
+            if (!answer.Asked) continue;
+            failuresInRow = answer.Outcome == MissingDaysOutcome.SourceFailed ? failuresInRow + 1 : 0;
+            refusalsInRow = answer.Outcome == MissingDaysOutcome.SymbolRejected ? refusalsInRow + 1 : 0;
         }
 
         return null;

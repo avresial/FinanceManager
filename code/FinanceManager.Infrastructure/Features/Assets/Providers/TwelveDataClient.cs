@@ -55,6 +55,7 @@ internal sealed class TwelveDataClient(
         {
             case RequestStatus.RateLimited: return StockPriceSeries.RateLimited(response.RetryAfter);
             case RequestStatus.Unavailable: return StockPriceSeries.Unavailable;
+            case RequestStatus.NoData: return StockPriceSeries.Ok([]);
             case RequestStatus.Rejected: return StockPriceSeries.Rejected;
             case RequestStatus.Error: return StockPriceSeries.Failed;
         }
@@ -195,7 +196,9 @@ internal sealed class TwelveDataClient(
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("Twelve Data request failed with status {StatusCode}.", response.StatusCode);
-                return new(IsRejection((int)response.StatusCode) ? RequestStatus.Rejected : RequestStatus.Error, content);
+                return new(
+                    content.Contains("no data is available", StringComparison.OrdinalIgnoreCase) ? RequestStatus.NoData
+                    : IsRejection((int)response.StatusCode) ? RequestStatus.Rejected : RequestStatus.Error, content);
             }
 
             var error = JsonSerializer.Deserialize<TwelveDataErrorResponse>(content, _jsonOptions);
@@ -206,6 +209,7 @@ internal sealed class TwelveDataClient(
                     || errorMessage?.Contains("rate limit", StringComparison.OrdinalIgnoreCase) == true
                     || errorMessage?.Contains("credits", StringComparison.OrdinalIgnoreCase) == true
                     ? RequestStatus.RateLimited
+                    : errorMessage?.Contains("no data is available", StringComparison.OrdinalIgnoreCase) == true ? RequestStatus.NoData
                     : IsRejection(error?.Code) ? RequestStatus.Rejected : RequestStatus.Error;
                 logger.LogWarning("Twelve Data rejected a request: {Message}", Sanitize(errorMessage ?? "unknown error"));
                 return new(status, content, status == RequestStatus.RateLimited ? RetryAfter(content) : null);
@@ -270,7 +274,7 @@ internal sealed class TwelveDataClient(
 
     private static string Sanitize(string value) => value.Replace("\r", string.Empty).Replace("\n", string.Empty);
 
-    private enum RequestStatus { Ok, RateLimited, Rejected, Unavailable, Error }
+    private enum RequestStatus { Ok, RateLimited, NoData, Rejected, Unavailable, Error }
     private readonly record struct HttpResult(RequestStatus Status, string Content, TimeSpan? RetryAfter = null);
     private readonly record struct TimeSeriesResult(RequestStatus Status, TwelveDataTimeSeriesResponse? Body, TimeSpan? RetryAfter = null);
 

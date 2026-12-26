@@ -127,7 +127,9 @@ public class PriceQuoteIngestionService(
                 .FirstOrDefault();
             if (symbol is null) return new(MissingDaysOutcome.NoSymbol, filled);
             if (!(await configService.GetServiceAsync(provider.ToString(), ct)).IsEnabled) return new(MissingDaysOutcome.SourceUnavailable, filled);
-            if (PriceQuoteCoverage.FailedRecently(symbol)) return new(MissingDaysOutcome.FailedRecently, filled);
+            // A regular update that met the limit pauses the symbol, but says nothing about the symbol itself.
+            if (PriceQuoteCoverage.FailedRecently(symbol) && symbol.LastError != PriceQuoteCoverage.LimitReachedError)
+                return new(MissingDaysOutcome.FailedRecently, filled);
 
             var rawCurrencyName = string.IsNullOrWhiteSpace(symbol.Currency) ? listing.TradingCurrency : symbol.Currency;
             if (string.IsNullOrWhiteSpace(rawCurrencyName)) return new(MissingDaysOutcome.NoCurrency, filled);
@@ -142,20 +144,20 @@ public class PriceQuoteIngestionService(
 
             switch (series.Status)
             {
-                case StockPriceSeriesStatus.RateLimited: return new(MissingDaysOutcome.LimitReached, filled, series.RetryAfter);
+                case StockPriceSeriesStatus.RateLimited: return new(MissingDaysOutcome.LimitReached, filled, true, series.RetryAfter, series.KeepPace);
                 case StockPriceSeriesStatus.Unavailable: return new(MissingDaysOutcome.SourceUnavailable, filled);
                 case StockPriceSeriesStatus.Rejected:
                     await symbolRepository.RecordFetchResult(symbol.Id, null, "The source does not serve this symbol", ct);
-                    return new(MissingDaysOutcome.SymbolRejected, filled);
+                    return new(MissingDaysOutcome.SymbolRejected, filled, true);
                 case StockPriceSeriesStatus.Failed:
                     await symbolRepository.RecordFetchResult(symbol.Id, null, "The price request failed", ct);
-                    return new(MissingDaysOutcome.SourceFailed, filled);
+                    return new(MissingDaysOutcome.SourceFailed, filled, true);
             }
 
             if (series.Prices.Count == 0)
             {
                 await symbolRepository.RecordFetchResult(symbol.Id, null, "No price data returned", ct);
-                return new(MissingDaysOutcome.Answered, filled);
+                return new(MissingDaysOutcome.Answered, filled, true);
             }
 
             var quotes = PriceQuoteNormalizer.Normalize(listing, symbol, rawCurrencyName, series.Prices)
@@ -165,21 +167,25 @@ public class PriceQuoteIngestionService(
                 try
                 {
                     if ((await priceQuoteRepository.UpsertFetched(symbol, quotes, ct)).Count == 0)
-                        return new(MissingDaysOutcome.Changed, filled);
+                        return new(MissingDaysOutcome.Changed, filled, true);
                 }
                 catch (AssetChangeRefusedException exception)
                 {
                     logger.LogInformation(exception, "Price save for listing {ListingId} collided with a catalog change or another save.", listing.Id);
-                    return new(MissingDaysOutcome.Changed, filled);
+                    return new(MissingDaysOutcome.Changed, filled, true);
                 }
 
                 ListingPriceVersion.Renew(cache, listing.Id);
             }
 
+            // A source with a short history leaves out the first days. That says nothing about them, so they do not count as asked.
+            var answeredFrom = series.Prices.Min(price => price.Date.Date);
+            if (answeredFrom <= start.AddDays(PriceQuoteCoverage.FetchLookbackDays)) answeredFrom = start;
+
             // The prices are saved, so a stop from here on must not leave them uncounted.
             await symbolRepository.RecordFetchResult(symbol.Id, DateTimeOffset.UtcNow, null, CancellationToken.None);
-            await symbolRepository.RecordPricesAsked(symbol.Id, DateOnly.FromDateTime(start), DateTimeOffset.UtcNow, CancellationToken.None);
-            return new(MissingDaysOutcome.Answered, filled + quotes.Count);
+            await symbolRepository.RecordPricesAsked(symbol.Id, DateOnly.FromDateTime(answeredFrom), DateTimeOffset.UtcNow, CancellationToken.None);
+            return new(MissingDaysOutcome.Answered, filled + quotes.Count, true);
         }
         finally
         {
@@ -223,12 +229,12 @@ public class PriceQuoteIngestionService(
 
         var rawCurrency = await currencyRepository.GetOrAdd(rawCurrencyName, rawCurrencyName, ct);
 
-        IReadOnlyList<StockPrice> prices;
+        StockPriceSeries series;
         try
         {
-            prices = priceSource.SupportsProviderSelection
-                ? await priceSource.GetDailySeries(symbol.Provider, symbol.Symbol, string.Empty, start, end, rawCurrency, ct)
-                : await priceSource.GetDailySeries(symbol.Symbol, string.Empty, start, end, rawCurrency, ct);
+            series = priceSource.SupportsProviderSelection
+                ? await priceSource.ReadDailySeries(symbol.Provider, symbol.Symbol, string.Empty, start, end, rawCurrency, ct)
+                : StockPriceSeries.Ok(await priceSource.GetDailySeries(symbol.Symbol, string.Empty, start, end, rawCurrency, ct));
         }
         catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
@@ -251,13 +257,14 @@ public class PriceQuoteIngestionService(
             return false;
         }
 
-        if (prices.Count == 0)
+        if (series.Prices.Count == 0)
         {
-            await symbolRepository.RecordFetchResult(symbol.Id, null, "No price data returned", ct);
+            var error = series.Status == StockPriceSeriesStatus.RateLimited ? PriceQuoteCoverage.LimitReachedError : "No price data returned";
+            await symbolRepository.RecordFetchResult(symbol.Id, null, error, ct);
             return false;
         }
 
-        var quotes = PriceQuoteNormalizer.Normalize(listing, symbol, rawCurrencyName, prices);
+        var quotes = PriceQuoteNormalizer.Normalize(listing, symbol, rawCurrencyName, series.Prices);
 
         if (quotes.Count == 0)
             return false;

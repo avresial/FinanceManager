@@ -24,7 +24,7 @@ public class InvestmentPriceProviderTests
     private readonly Mock<IAssetListingRepository> _listingRepository = new();
     private readonly Mock<IMarketDataSymbolRepository> _symbolRepository = new();
     private readonly InMemoryPriceQuoteRepository _priceQuoteRepository = new();
-    private readonly Mock<IStockPriceSource> _priceSource = new();
+    private readonly Mock<IStockPriceSource> _priceSource = new() { CallBase = true };
     private readonly Mock<ICurrencyRepository> _currencyRepository = new();
     private readonly Mock<ICurrencyExchangeService> _currencyExchangeService = new();
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());

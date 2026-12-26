@@ -33,6 +33,7 @@ public sealed class MissingPriceFetchJobTests : IAsyncDisposable
     private readonly CancellationTokenSource _server = new();
     private readonly List<Task> _workers = [];
     private bool _sourceEnabled = true;
+    private Func<Task> _beforeConfig = () => Task.CompletedTask;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -44,7 +45,11 @@ public sealed class MissingPriceFetchJobTests : IAsyncDisposable
         currencies.Setup(x => x.GetOrAdd(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Currency(1, "USD", "$"));
         var config = new Mock<IExternalServiceConfigService>();
         config.Setup(x => x.GetServiceAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new ExternalServiceConfiguration { IsEnabled = _sourceEnabled, ApiKey = "invented-key" });
+            .Returns(async () =>
+            {
+                await _beforeConfig();
+                return new ExternalServiceConfiguration { IsEnabled = _sourceEnabled, ApiKey = "invented-key" };
+            });
         _services = new ServiceCollection()
             .AddLogging()
             .AddMemoryCache()
@@ -182,6 +187,71 @@ public sealed class MissingPriceFetchJobTests : IAsyncDisposable
         Assert.Equal(3, _source.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlyALimitPerRequest_SlowsDownTheRestOfTheRun(bool keepPace)
+    {
+        var ids = await Seed(5);
+        await Change(db => db.MarketDataSymbols.RemoveRange(db.MarketDataSymbols.Where(symbol => symbol.AssetListingId == ids[3])));
+        var wait = TimeSpan.FromSeconds(1);
+        _source.Refuse = call => call == 1 ? StockPriceSeries.RateLimited(wait, keepPace) : null;
+        var job = StartServer();
+
+        var status = await Finish(job, await Start(job, ids));
+
+        Assert.Equal((16, 4), (status.FilledDays, status.FailedDays));
+        var seconds = (status.FinishedAt!.Value - status.StartedAt).TotalSeconds;
+        // One wait for the limit, then a pause after each listing that sent a request.
+        if (keepPace) Assert.InRange(seconds, 3.9, 4.9);
+        else Assert.InRange(seconds, 0.9, 3.5);
+    }
+
+    [Fact]
+    public async Task LimitMetByARegularUpdate_DoesNotMakeTheRunSkipTheSymbol()
+    {
+        var ids = await Seed(1);
+        _source.Refuse = _ => StockPriceSeries.RateLimited(TimeSpan.FromMinutes(1));
+        await using (var scope = _services.CreateAsyncScope())
+        {
+            var listing = await scope.ServiceProvider.GetRequiredService<IAssetListingRepository>().Get(ids[0], Ct);
+            var ingestion = scope.ServiceProvider.GetRequiredService<IPriceQuoteIngestionService>();
+            await ingestion.FetchAndStoreAsync(listing!, At(_days[0]).UtcDateTime, At(_days[3]).UtcDateTime, Ct);
+        }
+
+        Assert.Single(_source.Requests);
+        _source.Refuse = _ => null;
+        var job = StartServer();
+        Assert.Equal(4, (await Finish(job, await Start(job, ids))).FilledDays);
+    }
+
+    [Fact]
+    public async Task DaysBeforeTheHistoryOfTheSource_AreNotRememberedAsAnswered()
+    {
+        var ids = await Seed(1);
+        var historyStart = _days[0].AddDays(10);
+        _source.Answer = (_, day) => day >= historyStart;
+        var job = StartServer();
+
+        Assert.Equal(4, (await Finish(job, await Start(job, ids))).StillMissingDays);
+
+        await using var scope = _services.CreateAsyncScope();
+        Assert.Equal(historyStart, (await scope.ServiceProvider.GetRequiredService<AppDbContext>().MarketDataSymbols.SingleAsync(Ct)).PricesAskedFrom);
+    }
+
+    [Fact]
+    public async Task SourceThatRefusesEverySymbol_EndsTheRun()
+    {
+        var ids = await Seed(25);
+        _source.Refuse = _ => StockPriceSeries.Rejected;
+        var job = StartServer();
+
+        var status = await Finish(job, await Start(job, ids));
+
+        Assert.Equal((MissingPriceFetchState.EndedEarly, 20), (status.State, status.DoneListings));
+        Assert.Contains("refused 20 symbols", status.Message);
+    }
+
     [Fact]
     public async Task ShortLimitThatNeverEnds_EndsTheRun()
     {
@@ -238,7 +308,14 @@ public sealed class MissingPriceFetchJobTests : IAsyncDisposable
         _source.BeforeAnswer = ct => Task.Delay(Timeout.Infinite, ct);
         var job = StartServer();
 
-        // Both pass the first check, and only one may start.
+        // Both are held after the first check for an active run, and only one may start.
+        TaskCompletionSource bothChecked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = 0;
+        _beforeConfig = () =>
+        {
+            if (Interlocked.Increment(ref waiting) == 2) bothChecked.SetResult();
+            return bothChecked.Task;
+        };
         var starts = await Task.WhenAll(job.StartAsync(Request(ids), Ct), job.StartAsync(Request(ids), Ct));
         var refused = Assert.Single(starts, start => start.IsBusy);
         Assert.Contains("already being fetched", refused.Refusal);
@@ -483,6 +560,7 @@ public sealed class MissingPriceFetchJobTests : IAsyncDisposable
     private sealed class FakeSource : IStockPriceSource
     {
         public string Name => "Fake";
+        public bool SupportsProviderSelection => true;
         public List<(MarketDataProvider Provider, string Symbol, DateOnly From)> Requests { get; } = [];
         public Func<string, DateOnly, bool> Answer { get; set; } = (_, _) => true;
         public Func<int, StockPriceSeries?> Refuse { get; set; } = _ => null;
