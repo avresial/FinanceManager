@@ -25,6 +25,11 @@ public class LoginService : ILoginService
     // Marks that this browser has already made the one-time attempt to restore a pre-presence-cookie session.
     // Deliberately survives logout: it records a migration step, not session state.
     private const string _legacySessionProbedKey = "legacySessionProbed";
+
+    // The server closes a hub when its token expires. Renewing a little earlier keeps the next connection from getting
+    // a token that is about to end as well.
+    private static readonly TimeSpan _accessTokenMargin = TimeSpan.FromMinutes(1);
+    private DateTimeOffset _accessTokenExpiresAt;
     private UserSession? _loggedUser = null;
     private readonly ISessionStorageService _sessionStorageService;
     private readonly ILocalStorageService _localStorageService;
@@ -79,6 +84,15 @@ public class LoginService : ILoginService
         }
 
         return _loggedUser;
+    }
+
+    public async Task<string?> GetAccessToken()
+    {
+        var user = await GetLoggedUser();
+        if (user is null) return null;
+        if (DateTimeOffset.UtcNow + _accessTokenMargin < _accessTokenExpiresAt) return user.Token;
+
+        return await TryRefresh() ? _loggedUser?.Token : null;
     }
 
     private async Task InitialRefresh()
@@ -370,6 +384,9 @@ public class LoginService : ILoginService
         session.UserName = result.UserName;
         session.UserRole = result.UserRole;
         session.Token = result.AccessToken;
+
+        // Counted from the server's lifetime rather than its expiry time, so a wrong browser clock does not matter.
+        _accessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(result.ExpiresIn);
 
         _httpClient.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", result.AccessToken);
         _loggedUser = session;

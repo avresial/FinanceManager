@@ -28,7 +28,7 @@ public sealed record NavArea(NavDestination Dashboard, IReadOnlyList<(string Tit
             ("People", [_adminUsers, new("Gift codes", Icons.Material.Filled.CardGiftcard, "Admin/GiftCodes", "nav-admin-gift-codes")]),
             ("Catalog",
             [
-                new("Labels", Icons.Material.Filled.Label, "Admin/Labels", "nav-admin-labels", "Admin/AddLabel", "Admin/EditLabel"),
+                new("Labels", Icons.Material.Filled.Label, "Admin/Labels", "nav-admin-labels"),
                 new("Bonds", Icons.Material.Filled.AccountBalance, "Admin/Bonds", "nav-admin-bonds"),
                 _adminAssets,
                 new("Prices", Icons.Material.Filled.PriceCheck, "Admin/Prices", "nav-admin-prices"),

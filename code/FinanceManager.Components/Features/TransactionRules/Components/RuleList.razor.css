@@ -1,0 +1,225 @@
+/* The colours are those of the theme, because the copy of a dragged row is outside this page. */
+.rule-list {
+    position: relative;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--mud-palette-lines-default);
+    list-style: none;
+}
+
+.rule-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) auto auto;
+    align-items: center;
+    min-height: 64px;
+    padding-right: 12px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+    background: var(--mud-palette-background);
+    color: var(--mud-palette-text-primary);
+    font-size: 14px;
+    line-height: 1.45;
+    list-style: none;
+}
+
+.rule-row button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+}
+
+/* The whole row opens the rule, except its number, its arrows and its switch. */
+.rule-open {
+    display: block;
+    min-width: 0;
+    text-align: left;
+    /* Reached with the arrow keys, a row stops clear of the bars. */
+    scroll-margin: calc(var(--fm-appbar-space) + 60px) 0 calc(16px + var(--fm-bottom-bar-space));
+}
+
+.rule-open::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+.rule-open:focus-visible {
+    outline: none;
+}
+
+.rule-open:focus-visible::after {
+    border-radius: 8px;
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}
+
+.rule-open b,
+.rule-sentence {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.rule-open b {
+    padding-top: 9px;
+    font-weight: 500;
+}
+
+.rule-sentence {
+    padding-bottom: 9px;
+    color: var(--mud-palette-text-secondary);
+    font-size: 13px;
+}
+
+.rule-value {
+    color: var(--mud-palette-text-primary);
+}
+
+/* The icon stays with its name at the end of a line. */
+.rule-value ::deep .rule-label {
+    vertical-align: bottom;
+}
+
+.rule-value ::deep .mud-icon-root {
+    color: inherit;
+}
+
+.rule-arrow {
+    margin: 0 6px 0 3px;
+}
+
+.rule-row--off :is(.rule-open, .rule-value) {
+    color: var(--mud-palette-text-secondary);
+}
+
+.rule-grip {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    align-self: stretch;
+    place-items: center;
+    color: var(--mud-palette-text-secondary);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.rule-grip ::deep > * {
+    grid-area: 1 / 1;
+}
+
+.rule-grip ::deep .mud-icon-root {
+    font-size: 20px;
+    opacity: 0;
+}
+
+.rule-moves,
+.rule-row > ::deep .rule-switch {
+    position: relative;
+    z-index: 1;
+}
+
+.rule-moves {
+    display: flex;
+    margin: 0 12px;
+}
+
+.rule-moves button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 44px;
+    border-radius: 8px;
+    color: var(--mud-palette-text-secondary);
+}
+
+.rule-moves button:disabled {
+    opacity: .3;
+}
+
+.rule-moves button:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -4px;
+}
+
+.rule-moves ::deep .mud-icon-root {
+    font-size: 20px;
+}
+
+.rule-row--open {
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 11%, var(--mud-palette-background));
+}
+
+@media (hover: hover) {
+    .rule-row:not(.rule-row--open, .arrange-ghost):hover {
+        background: color-mix(in srgb, var(--mud-palette-text-primary) 6%, var(--mud-palette-background));
+    }
+
+    .rule-moves button:enabled:hover {
+        color: var(--mud-palette-text-primary);
+    }
+
+    .rule-row:hover .rule-grip > span {
+        opacity: 0;
+    }
+
+    .rule-row:hover .rule-grip ::deep .mud-icon-root {
+        opacity: 1;
+    }
+}
+
+/* Where the dragged row will land, and the copy that follows the pointer. It shows the number it would get. */
+.rule-row.arrange-lifted {
+    visibility: hidden;
+}
+
+.rule-row.arrange-ghost {
+    border-color: transparent;
+    border-radius: 8px;
+    background: var(--mud-palette-surface);
+    box-shadow: 0 0 0 1px var(--mud-palette-lines-default), 0 8px 22px 4px rgba(0, 0, 0, .35);
+    user-select: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .rule-row {
+        transition: background var(--fm-motion-appear) var(--fm-ease);
+    }
+}
+
+@media (max-width: 599.98px) {
+    .rule-row {
+        grid-template-columns: 32px minmax(0, 1fr) auto;
+        padding: 2px 0;
+    }
+
+    .rule-grip {
+        grid-area: 1 / 1 / 3 / 2;
+        justify-items: start;
+        /* Wide enough for a finger; the rest is in the margin of the page. */
+        width: 44px;
+        margin-left: -12px;
+        padding-left: 16px;
+    }
+
+    .rule-open {
+        grid-area: 1 / 2 / 3 / 3;
+    }
+
+    .rule-row > ::deep .rule-switch {
+        grid-area: 1 / 3;
+        justify-self: end;
+    }
+
+    .rule-moves {
+        grid-area: 2 / 3;
+        margin: 0 -10px 0 4px;
+    }
+
+    .rule-moves button {
+        width: 44px;
+    }
+}

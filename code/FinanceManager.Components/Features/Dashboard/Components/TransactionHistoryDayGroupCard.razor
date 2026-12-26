@@ -34,7 +34,7 @@
     </header>
     @foreach (var item in Items)
     {
-        <TransactionHistoryRow @key="item.Key" Item="item" IsMobile="@IsMobile" LoadedItems="LoadedItems" UserId="UserId" ReadOnly="@ReadOnly"
+        <TransactionHistoryRow @key="item.Key" Item="item" IsMobile="@IsMobile" UserId="UserId" ReadOnly="@ReadOnly"
                                BondDetails="@GetBondDetails(item)" Valuation="@GetValuation(item)"
                                OnEditInvestment="OnEditInvestment" OnDeleteInvestment="OnDeleteInvestment"
                                OnEditDividend="OnEditDividend" OnDeleteDividend="OnDeleteDividend" />
@@ -74,10 +74,30 @@
     [Parameter] public EventCallback<DividendPaymentDto> OnEditDividend { get; set; }
     [Parameter] public EventCallback<DividendPaymentDto> OnDeleteDividend { get; set; }
 
-    [Parameter] public IReadOnlyList<TransactionHistoryItem>? LoadedItems { get; set; }
     [Parameter] public int? UserId { get; set; }
 
-    protected override void OnParametersSet() => _net = TransactionDayNet.Calculate(Items);
+    private TransactionRowSnapshot[] _rows = [];
+    private (DateTime Day, bool Partial, bool Compact, bool Fits, int Year, TransactionRowSettings Rows) _settings;
+    private bool _changed;
+
+    protected override void OnParametersSet()
+    {
+        var settings = (Day, IsPartial, CompactNet, FitsContainer, DateTime.Today.Year,
+            new TransactionRowSettings(UserId, IsMobile, ReadOnly, OnEditInvestment, OnDeleteInvestment, OnEditDividend, OnDeleteDividend));
+        _changed = !_settings.Equals(settings) || _rows.Length != Items.Count;
+        for (var i = 0; !_changed && i < Items.Count; i++)
+        {
+            var item = Items[i];
+            _changed = !_rows[i].Matches(item, GetBondDetails(item), GetValuation(item));
+        }
+        if (!_changed) return;
+
+        _settings = settings;
+        _rows = [.. Items.Select(item => new TransactionRowSnapshot(item, GetBondDetails(item), GetValuation(item)))];
+        _net = TransactionDayNet.Calculate(Items);
+    }
+
+    protected override bool ShouldRender() => _changed;
 
     private string DayText => Day.Year == DateTime.Today.Year ? DateFormatter.FormatDayMonth(Day) : DateFormatter.Format(Day);
 

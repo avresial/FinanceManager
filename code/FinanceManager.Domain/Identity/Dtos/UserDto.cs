@@ -20,6 +20,9 @@ public class UserDto
     /// <summary>When set and still in the future, logins for this account are refused until this UTC instant.</summary>
     public DateTime? LockoutEndUtc { get; set; }
 
+    /// <summary>When the password was last reset or changed; null means not since this has been recorded.</summary>
+    public DateTime? PasswordChangedAt { get; set; }
+
     /// <summary>Currency all asset values are presented in for this user. Defaults to PLN.</summary>
     public int PreferredCurrencyId { get; set; } = DefaultCurrency.PLN.Id;
 

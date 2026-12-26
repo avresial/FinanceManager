@@ -9,6 +9,7 @@ namespace FinanceManager.Infrastructure.Features.MoneyFlow.Providers;
 
 public class EurostatInflationIndexProvider(
     HttpClient httpClient,
+    EurostatInflationIndexCache cache,
     ILogger<EurostatInflationIndexProvider> logger) : IInflationIndexProvider
 {
     // A year of levels before the last published month, which can lie up to three months before the range:
@@ -27,12 +28,20 @@ public class EurostatInflationIndexProvider(
         // caller, so the wider period must stay inside the calendar.
         var since = start < DateTime.MinValue.AddMonths(_historyMonths) ? DateTime.MinValue : start.AddMonths(-_historyMonths);
         var until = end > DateTime.MaxValue.AddMonths(-1) ? DateTime.MaxValue : end.AddMonths(1);
-        var path = "prc_hicp_minr?freq=M&unit=I25&coicop18=TOTAL&geo=PL"
-            + $"&sinceTimePeriod={since:yyyy-MM}&untilTimePeriod={until:yyyy-MM}";
+        var firstMonth = new DateTime(since.Year, since.Month, 1);
+
+        var published = await cache.GetAsync(DownloadSeriesAsync, cancellationToken);
+        return published.Where(x => x.Key >= firstMonth && x.Key <= until).ToDictionary();
+    }
+
+    // The whole series is small (one figure a month), so one download serves every range.
+    private async Task<IReadOnlyDictionary<DateTime, decimal>> DownloadSeriesAsync()
+    {
+        const string path = "prc_hicp_minr?freq=M&unit=I25&coicop18=TOTAL&geo=PL";
 
         try
         {
-            var response = await httpClient.GetFromJsonAsync<EurostatResponse>(path, cancellationToken);
+            var response = await httpClient.GetFromJsonAsync<EurostatResponse>(path);
             if (response?.Value is null || response.Dimension?.Time?.Category?.Index is null)
                 return new Dictionary<DateTime, decimal>();
 
@@ -49,19 +58,14 @@ public class EurostatInflationIndexProvider(
 
             return result;
         }
-        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
-        {
-            logger.LogDebug(ex, "Eurostat inflation-index request cancelled.");
-            throw;
-        }
         catch (OperationCanceledException ex)
         {
-            logger.LogDebug(ex, "Eurostat inflation-index request cancelled or timed out.");
+            logger.LogWarning(ex, "Eurostat did not answer in time with the Polish inflation index");
             return new Dictionary<DateTime, decimal>();
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException)
         {
-            logger.LogWarning(ex, "Eurostat did not return the Polish inflation index for {Start:d}–{End:d}", start, end);
+            logger.LogWarning(ex, "Eurostat did not return the Polish inflation index");
             return new Dictionary<DateTime, decimal>();
         }
     }

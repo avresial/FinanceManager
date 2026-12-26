@@ -12,6 +12,12 @@ internal sealed class CurrencyExchangeRateProviderSource(
     private const int _maxDatesPerWindow = 60;
     private const int _maxProviderRangeDays = 180;
 
+    /// <summary>
+    /// How long a provider may give no answer, retries included, in a lookup without a time limit. It restarts with every answer,
+    /// so a long history that keeps arriving is never cut.
+    /// </summary>
+    public TimeSpan SilenceLimit { get; init; } = TimeSpan.FromSeconds(5);
+
     public async Task<IReadOnlyDictionary<DateTime, CurrencyExchangeRateResolution>> ResolveAsync(
         Currency fromCurrency,
         Currency toCurrency,
@@ -55,9 +61,9 @@ internal sealed class CurrencyExchangeRateProviderSource(
             if (provider.NeverPublishesOn(date) || context.GetOutOfRangeProviders(date).Contains(provider))
                 continue;
 
-            var result = ct.CanBeCanceled
-                ? await provider.GetExchangeRateAsync(fromCurrency, toCurrency, date, ct)
-                : await provider.GetExchangeRateAsync(fromCurrency, toCurrency, date);
+            var result = recentFailures.IsOut(provider, fromCurrency, toCurrency)
+                ? new(CurrencyExchangeRateProviderStatus.Failed)
+                : await AskPointAsync(provider, fromCurrency, toCurrency, date, ct);
             if (result.Status == CurrencyExchangeRateProviderStatus.OutOfRange)
             {
                 context.GetOutOfRangeProviders(date).Add(provider);
@@ -104,7 +110,7 @@ internal sealed class CurrencyExchangeRateProviderSource(
                 await AskWithinLimitAsync(provider, unresolvedDates, limit);
             else
                 foreach (var window in SplitIntoWindows(unresolvedDates))
-                    await AskAsync(provider, window, ct);
+                    await AskUnlessSilentAsync(provider, window);
         }
 
         foreach (var date in dates)
@@ -115,26 +121,60 @@ internal sealed class CurrencyExchangeRateProviderSource(
 
         return results;
 
-        // Returns whether the provider answered for the window, and whether any day in it failed.
-        async Task<(bool Answered, bool Failed)> AskAsync(ICurrencyExchangeRateProvider provider, List<DateTime> window, CancellationToken token)
+        // A provider that stays silent, or fails every day asked, is left out until RecentProviderFailures forgets it.
+        async Task AskUnlessSilentAsync(ICurrencyExchangeRateProvider provider, List<DateTime> window)
+        {
+            if (recentFailures.IsOut(provider, fromCurrency, toCurrency))
+            {
+                MarkFailed(window);
+                return;
+            }
+
+            using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            silence.CancelAfter(SilenceLimit);
+            var (reached, failedDays) = (false, 0);
+            try
+            {
+                (_, failedDays, reached) = await AskAsync(provider, window, silence.Token, silence);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && silence.IsCancellationRequested)
+            {
+                MarkFailed(window);
+            }
+
+            // The caller leaving cancels the silence source too and says nothing about the provider.
+            ct.ThrowIfCancellationRequested();
+            if (reached) return;
+
+            if (silence.IsCancellationRequested)
+                recentFailures.AddOutage(provider);
+            // One failing day says little about the provider.
+            else if (failedDays > 1)
+                recentFailures.AddOutage(provider, fromCurrency, toCurrency);
+        }
+
+        // Returns whether the provider answered for the window, how many days in it failed, and whether any answer
+        // shows that it was reached: OutOfRange is decided without asking it.
+        async Task<(bool Answered, int FailedDays, bool Reached)> AskAsync(
+            ICurrencyExchangeRateProvider provider, List<DateTime> window, CancellationToken token, CancellationTokenSource? silence = null)
         {
             token.ThrowIfCancellationRequested();
             var providerResults = provider.RequestsEachDaySeparately
-                ? await ResolveDaysAsync(provider, fromCurrency, toCurrency, window, token)
-                : token.CanBeCanceled
-                ? await provider.GetExchangeRateAsync(fromCurrency, toCurrency, window[0], window[^1], token)
-                : await provider.GetExchangeRateAsync(fromCurrency, toCurrency, window[0], window[^1]);
+                ? await ResolveDaysAsync(provider, fromCurrency, toCurrency, window, token, silence, SilenceLimit, ct)
+                : await provider.GetExchangeRateAsync(fromCurrency, toCurrency, window[0], window[^1], token);
             var resultByDate = providerResults
                 .GroupBy(result => NormalizeDate(result.Date))
                 .ToDictionary(group => group.Key, group => group.Last().Result);
-            var (answered, failed) = (false, false);
+            var (answered, failedDays, reached) = (false, 0, false);
 
             foreach (var date in window)
             {
                 if (!resultByDate.TryGetValue(date, out var providerResult)) continue;
 
-                if (providerResult.Status == CurrencyExchangeRateProviderStatus.Failed) failed = true;
+                if (providerResult.Status == CurrencyExchangeRateProviderStatus.Failed) failedDays++;
                 else answered = true;
+
+                reached |= providerResult.Status is not (CurrencyExchangeRateProviderStatus.Failed or CurrencyExchangeRateProviderStatus.OutOfRange);
 
                 if (providerResult.Status == CurrencyExchangeRateProviderStatus.OutOfRange)
                     context.GetOutOfRangeProviders(date).Add(provider);
@@ -144,7 +184,7 @@ internal sealed class CurrencyExchangeRateProviderSource(
                     states[date].Observe(providerResult, date);
             }
 
-            return (answered, failed);
+            return (answered, failedDays, reached);
         }
 
         // Half of what is left goes to each provider, so one that does not answer leaves time for the next.
@@ -170,10 +210,10 @@ internal sealed class CurrencyExchangeRateProviderSource(
             {
                 while (windows.Count > 0)
                 {
-                    var (answered, failed) = await AskAsync(provider, windows[0], cancellation.Token);
+                    var (answered, failedDays, _) = await AskAsync(provider, windows[0], cancellation.Token);
                     windows.RemoveAt(0);
                     anyAnswer |= answered;
-                    anyFailure |= failed;
+                    anyFailure |= failedDays > 0;
                 }
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested && cancellation.IsCancellationRequested)
@@ -208,9 +248,45 @@ internal sealed class CurrencyExchangeRateProviderSource(
         return windows;
     }
 
+    private async Task<CurrencyExchangeRateProviderResult> AskPointAsync(
+        ICurrencyExchangeRateProvider provider, Currency fromCurrency, Currency toCurrency, DateTime date, CancellationToken ct)
+    {
+        using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        silence.CancelAfter(SilenceLimit);
+        try
+        {
+            var result = await provider.GetExchangeRateAsync(fromCurrency, toCurrency, date, silence.Token);
+            ct.ThrowIfCancellationRequested();
+            if (result.Status == CurrencyExchangeRateProviderStatus.Failed && silence.IsCancellationRequested)
+                recentFailures.AddOutage(provider);
+            return result;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && silence.IsCancellationRequested)
+        {
+            recentFailures.AddOutage(provider);
+            return new(CurrencyExchangeRateProviderStatus.Failed);
+        }
+    }
+
+    // With a silence source, every answer restarts its clock and a day still unanswered when it runs out fails alone,
+    // so the days already answered are kept.
     private static async Task<List<(DateTime Date, CurrencyExchangeRateProviderResult Result)>> ResolveDaysAsync(
-        ICurrencyExchangeRateProvider provider, Currency fromCurrency, Currency toCurrency, List<DateTime> days, CancellationToken ct) =>
-        [.. await Task.WhenAll(days.Select(async day => (day, await provider.GetExchangeRateAsync(fromCurrency, toCurrency, day, ct))))];
+        ICurrencyExchangeRateProvider provider, Currency fromCurrency, Currency toCurrency, List<DateTime> days, CancellationToken token,
+        CancellationTokenSource? silence, TimeSpan silenceLimit, CancellationToken requestToken) =>
+        [.. await Task.WhenAll(days.Select(async day =>
+        {
+            try
+            {
+                var result = await provider.GetExchangeRateAsync(fromCurrency, toCurrency, day, token);
+                if (result.Status is not (CurrencyExchangeRateProviderStatus.Failed or CurrencyExchangeRateProviderStatus.OutOfRange))
+                    silence?.CancelAfter(silenceLimit);
+                return (day, result);
+            }
+            catch (OperationCanceledException) when (silence is { IsCancellationRequested: true } && !requestToken.IsCancellationRequested)
+            {
+                return (day, new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.Failed));
+            }
+        }))];
 
     private static DateTime NormalizeDate(DateTime date) =>
         DateTime.SpecifyKind(date.Date, DateTimeKind.Utc);

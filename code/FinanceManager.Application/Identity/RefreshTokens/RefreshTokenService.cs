@@ -16,9 +16,21 @@ public class RefreshTokenService(IRefreshTokenRepository repository, IOptions<Re
     public async Task<string> Issue(int userId, CancellationToken cancellationToken = default)
     {
         var rawToken = GenerateRawToken();
-        var now = dateTimeProvider.UtcNow;
+        await repository.Add(CreateSession(userId, rawToken));
+        return rawToken;
+    }
 
-        await repository.Add(new RefreshToken
+    public async Task<string?> IssueForPassword(int userId, string password, CancellationToken cancellationToken)
+    {
+        var rawToken = GenerateRawToken();
+        return await repository.TryAddForPassword(CreateSession(userId, rawToken), password, cancellationToken)
+            ? rawToken : null;
+    }
+
+    private RefreshToken CreateSession(int userId, string rawToken)
+    {
+        var now = dateTimeProvider.UtcNow;
+        return new RefreshToken
         {
             UserId = userId,
             TokenHash = Hash(rawToken),
@@ -26,9 +38,7 @@ public class RefreshTokenService(IRefreshTokenRepository repository, IOptions<Re
             CreatedAt = now,
             ExpiresAt = now.AddDays(_options.SlidingValidityDays),
             AbsoluteExpiresAt = now.AddDays(_options.AbsoluteValidityDays),
-        });
-
-        return rawToken;
+        };
     }
 
     public async Task<RefreshTokenRotationResult> ValidateAndRotate(string rawToken, CancellationToken cancellationToken = default)
@@ -46,7 +56,7 @@ public class RefreshTokenService(IRefreshTokenRepository repository, IOptions<Re
         // someone is replaying a stolen, already-used token — revoke the whole family and force a fresh login.
         if (existing.RevokedAt is not null)
         {
-            await repository.RevokeFamily(existing.FamilyId, now);
+            await repository.RevokeFamily(existing.UserId, existing.FamilyId, now);
             return new RefreshTokenRotationResult.Revoked();
         }
 
@@ -68,7 +78,11 @@ public class RefreshTokenService(IRefreshTokenRepository repository, IOptions<Re
         existing.ReplacedByTokenHash = replacement.TokenHash;
 
         // Revoke-and-replace in one commit so a failure can't strand the old token revoked without a successor.
-        await repository.Rotate(existing, replacement);
+        if (!await repository.Rotate(existing, replacement))
+        {
+            await repository.RevokeFamily(existing.UserId, existing.FamilyId, now);
+            return new RefreshTokenRotationResult.Revoked();
+        }
 
         return new RefreshTokenRotationResult.Rotated(existing.UserId, newRawToken);
     }
@@ -78,10 +92,10 @@ public class RefreshTokenService(IRefreshTokenRepository repository, IOptions<Re
         if (string.IsNullOrWhiteSpace(rawToken)) return;
 
         var existing = await repository.GetByHash(Hash(rawToken));
-        if (existing is null || existing.RevokedAt is not null) return;
+        if (existing is null) return;
 
-        existing.RevokedAt = dateTimeProvider.UtcNow;
-        await repository.Update(existing);
+        // The whole family, also for a token that was already rotated: another tab may have refreshed just before.
+        await repository.RevokeFamily(existing.UserId, existing.FamilyId, dateTimeProvider.UtcNow);
     }
 
     private static string GenerateRawToken()

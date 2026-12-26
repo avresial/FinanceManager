@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FinanceManager.Components.Features.Dashboard.Components.Cards;
 
-public partial class CashFlowForecastCard : ComponentBase
+public partial class CashFlowForecastCard : ComponentBase, IDisposable
 {
     private static readonly int[] _horizons =
     [
@@ -28,6 +28,7 @@ public partial class CashFlowForecastCard : ComponentBase
     private bool _isLoading;
     private bool _hasError;
     private readonly RefreshVersionGate _gate = new();
+    private readonly CancellationTokenSource _disposed = new();
 
     [Parameter] public string Height { get; set; } = "300px";
 
@@ -51,6 +52,7 @@ public partial class CashFlowForecastCard : ComponentBase
     private async Task LoadData()
     {
         var requestVersion = _gate.Claim();
+        var cancellationToken = _disposed.Token;
         _hasError = false;
         try
         {
@@ -79,7 +81,7 @@ public partial class CashFlowForecastCard : ComponentBase
                     : null,
                 FetchAsync = async () =>
                 {
-                    var forecast = await CashFlowForecastHttpClient.GetAsync(user.UserId, currency.Id, horizonDays);
+                    var forecast = await CashFlowForecastHttpClient.GetAsync(user.UserId, currency.Id, horizonDays, cancellationToken);
                     return forecast is null ? null : CashFlowForecastCardModel.FromForecast(forecast, currency.ShortName);
                 },
                 ToSnapshot = model => new CashFlowForecastCardSnapshot
@@ -122,6 +124,14 @@ public partial class CashFlowForecastCard : ComponentBase
             Logger.LogError(ex, "Unable to load cash flow forecast.");
             StateHasChanged();
         }
+    }
+
+    // The server stops working on a forecast nobody waits for.
+    public void Dispose()
+    {
+        _gate.Claim();
+        _disposed.Cancel();
+        _disposed.Dispose();
     }
 
     private Task ShowData(CashFlowForecastCardModel model)

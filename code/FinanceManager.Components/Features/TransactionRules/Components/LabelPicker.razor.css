@@ -1,0 +1,129 @@
+.label-picker {
+    position: relative;
+    min-width: 0;
+}
+
+.label-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    min-height: 40px;
+    padding: 5px 8px;
+    border: 1px solid var(--field-line);
+    border-radius: 9px;
+}
+
+.label-box:hover {
+    border-color: var(--dim);
+}
+
+.label-box:has(input:focus) {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -1px;
+}
+
+.label-box[aria-invalid="true"] {
+    border-color: var(--bad);
+}
+
+.label-box input {
+    flex: 1 1 60px;
+    width: 60px;
+    min-width: 0;
+    height: 28px;
+    padding: 0 4px;
+    border: 0;
+    outline: 0;
+    background: none;
+}
+
+.label-box input::placeholder {
+    color: var(--dim);
+    opacity: 1;
+}
+
+.label-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-height: 28px;
+    padding: 0 7px 0 10px;
+    border-radius: 14px;
+    background: var(--tint);
+    color: var(--accent);
+    font-size: 13px;
+    text-align: left;
+}
+
+.label-chip > ::deep .mud-icon-root {
+    flex: none;
+    font-size: 15px;
+}
+
+.label-options {
+    position: absolute;
+    z-index: 2;
+    inset: calc(100% + 4px) 0 auto;
+    max-height: 208px;
+    padding: 4px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    border-radius: 9px;
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--line), 0 6px 22px rgba(0, 0, 0, .3);
+}
+
+.label-options > div {
+    display: flex;
+    align-items: center;
+    min-height: 38px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.label-options > .active {
+    background: var(--fill-strong);
+}
+
+@media (hover: hover) {
+    .label-options > div:not(.active):hover {
+        background: var(--fill);
+    }
+
+    .label-chip:hover {
+        color: var(--strong);
+    }
+}
+
+@media (max-width: 1279.98px) {
+    .label-box {
+        gap: 12px 6px;
+        padding: 0 8px;
+    }
+
+    .label-box input {
+        height: 44px;
+        font-size: 16px;
+    }
+
+    .label-options > div {
+        min-height: 44px;
+    }
+
+    /* As tall as a finger needs, without looking like it. */
+    .label-chip {
+        position: relative;
+        min-height: 32px;
+        border-radius: 16px;
+    }
+
+    .label-chip::before {
+        content: "";
+        position: absolute;
+        inset: -6px 0;
+    }
+}

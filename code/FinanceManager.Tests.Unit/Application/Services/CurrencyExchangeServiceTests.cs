@@ -364,7 +364,7 @@ public class CurrencyExchangeServiceTests : IDisposable
         var date = new DateTime(2024, 3, 1);
         var laterProvider = new Mock<ICurrencyExchangeRateProvider>();
         laterProvider
-            .Setup(x => x.GetExchangeRateAsync(fromCurrency, toCurrency, date))
+            .Setup(x => x.GetExchangeRateAsync(fromCurrency, toCurrency, date, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.Success, 0.92m));
 
         var service = CreateService([CreateProvider(), laterProvider.Object]);
@@ -372,7 +372,7 @@ public class CurrencyExchangeServiceTests : IDisposable
         var result = await service.GetExchangeRateAsync(fromCurrency, toCurrency, date);
 
         Assert.Equal(0.92m, result);
-        laterProvider.Verify(x => x.GetExchangeRateAsync(fromCurrency, toCurrency, date), Times.Once);
+        laterProvider.Verify(x => x.GetExchangeRateAsync(fromCurrency, toCurrency, date, It.IsAny<CancellationToken>()), Times.Once);
         _exchangeRateRepositoryMock.Verify(
             x => x.Add("USD", "EUR", date, 0.92m, It.IsAny<CancellationToken>()),
             Times.Once);
@@ -391,7 +391,7 @@ public class CurrencyExchangeServiceTests : IDisposable
             .Setup(x => x.GetExchangeRateAsync(
                 It.IsAny<Currency>(),
                 It.IsAny<Currency>(),
-                It.IsAny<DateTime>()))
+                It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.OutOfRange));
         var service = CreateService([provider.Object]);
 
@@ -402,7 +402,7 @@ public class CurrencyExchangeServiceTests : IDisposable
 
         Assert.Null(result);
         provider.Verify(
-            x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>()),
+            x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -412,7 +412,7 @@ public class CurrencyExchangeServiceTests : IDisposable
         var todayUtc = _dateTimeProvider.UtcNow.Date;
         var provider = new Mock<ICurrencyExchangeRateProvider>();
         provider
-            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), todayUtc))
+            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), todayUtc, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CurrencyExchangeRateProviderResult(
                 CurrencyExchangeRateProviderStatus.NotYetPublished,
                 RetryAtUtc: todayUtc.AddDays(1)));
@@ -429,7 +429,7 @@ public class CurrencyExchangeServiceTests : IDisposable
             "The exchange rate for 2024-04-01 UTC has not been published yet. It is safe to retry after 2024-04-02T00:00:00Z.",
             pending.Message);
         provider.Verify(
-            x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>()),
+            x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -819,8 +819,8 @@ public class CurrencyExchangeServiceTests : IDisposable
             .Setup(x => x.GetRange("USD", "EUR", It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(storedRates);
         var provider = new Mock<ICurrencyExchangeRateProvider>();
-        provider.Setup(x => x.GetExchangeRateAsync(fromCurrency, toCurrency, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-            .ReturnsAsync((Currency from, Currency to, DateTime start, DateTime end) =>
+        provider.Setup(x => x.GetExchangeRateAsync(fromCurrency, toCurrency, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Currency from, Currency to, DateTime start, DateTime end, CancellationToken _) =>
                 Enumerable.Range(0, (end - start).Days + 1)
                     .Select(i => (start.AddDays(i),
                         new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.Success, 0.915m)))
@@ -858,8 +858,8 @@ public class CurrencyExchangeServiceTests : IDisposable
             .ReturnsAsync(storedRates);
         var provider = new Mock<ICurrencyExchangeRateProvider>();
         provider.Setup(x => x.GetExchangeRateAsync(
-            It.IsAny<Currency>(), It.IsAny<Currency>(), date, date))
-            .ReturnsAsync((Currency from, Currency to, DateTime start, DateTime end) =>
+            It.IsAny<Currency>(), It.IsAny<Currency>(), date, date, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Currency from, Currency to, DateTime start, DateTime end, CancellationToken _) =>
                 [(date, from.ShortName == "GBP" && to.ShortName == "USD"
                     ? new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.Success, 1.25m)
                     : from.ShortName == "USD" && to.ShortName == "PLN"

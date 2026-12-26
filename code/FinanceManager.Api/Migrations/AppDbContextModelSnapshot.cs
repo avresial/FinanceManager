@@ -195,6 +195,21 @@ namespace FinanceManager.Api.Migrations
                     b.ToTable("FinancialAlerts");
                 });
 
+            modelBuilder.Entity("FinanceManager.Domain.Assets.Entities.AcceptedPriceDay", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<long>("ListingId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Day", "ListingId");
+
+                    b.HasIndex("ListingId");
+
+                    b.ToTable("AcceptedPriceDays");
+                });
+
             modelBuilder.Entity("FinanceManager.Domain.Assets.Entities.Asset", b =>
                 {
                     b.Property<long>("Id")
@@ -392,6 +407,20 @@ namespace FinanceManager.Api.Migrations
                     b.ToTable("AssetListings");
                 });
 
+            modelBuilder.Entity("FinanceManager.Domain.Assets.Entities.ExchangePriceClosure", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ExchangeMic")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Day", "ExchangeMic");
+
+                    b.ToTable("ExchangePriceClosures");
+                });
+
             modelBuilder.Entity("FinanceManager.Domain.Assets.Entities.MarketDataSymbol", b =>
                 {
                     b.Property<long>("Id")
@@ -512,12 +541,20 @@ namespace FinanceManager.Api.Migrations
 
                     b.HasIndex("MarketDataSymbolId");
 
+                    b.HasIndex("PriceTime");
+
                     b.HasIndex("Provider");
 
                     b.HasIndex("AssetListingId", "PriceTime");
 
                     b.HasIndex("AssetListingId", "Provider", "PriceTime", "QuoteType")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"MarketDataSymbolId\" IS NULL");
+
+                    b.HasIndex("AssetListingId", "Provider", "PriceTime", "QuoteType", "MarketDataSymbolId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_PriceQuotes_BySource")
+                        .HasFilter("\"MarketDataSymbolId\" IS NOT NULL");
 
                     b.ToTable("PriceQuotes");
                 });
@@ -608,6 +645,9 @@ namespace FinanceManager.Api.Migrations
                     b.Property<string>("Password")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("PasswordChangedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<long?>("PreferredBenchmarkListingId")
                         .HasColumnType("bigint");
@@ -1617,6 +1657,15 @@ namespace FinanceManager.Api.Migrations
                     b.HasOne("FinanceManager.Domain.Identity.Dtos.UserDto", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FinanceManager.Domain.Assets.Entities.AcceptedPriceDay", b =>
+                {
+                    b.HasOne("FinanceManager.Domain.Assets.Entities.AssetListing", null)
+                        .WithMany()
+                        .HasForeignKey("ListingId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

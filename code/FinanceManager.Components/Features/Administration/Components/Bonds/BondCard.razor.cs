@@ -3,6 +3,7 @@ using FinanceManager.Components.Features.Administration.Services;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.Models;
+using FinanceManager.Components.Shared.Components;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;

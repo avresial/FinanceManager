@@ -1,478 +1,620 @@
 using FinanceManager.Application.TransactionRules.Services;
+using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.TransactionRules.HttpClients;
 using FinanceManager.Components.Features.TransactionRules.Models;
-using FinanceManager.Components.Features.TransactionRules.Services;
+using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.TransactionRules;
 using FinanceManager.Domain.TransactionRules.Commands;
 using FinanceManager.Domain.TransactionRules.Dtos;
-using FinanceManager.Domain.TransactionRules.Models;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Routing;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
-using MudBlazor;
-using MudBlazor.Utilities;
+using System.Globalization;
+using System.Text.Json;
 
 namespace FinanceManager.Components.Features.TransactionRules.Components;
 
+/// <summary>
+/// The rules in the order they run and, beside or above them, one card: a rule, a new rule, an example transaction or the run
+/// on saved transactions. The address says what is open (<c>?rule=</c> an id, <c>new</c>, <c>try</c> or <c>run</c>), so Back
+/// closes the card. Nothing in the list may move for that.
+/// </summary>
 public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
 {
-    private List<TransactionRuleDto> _rules = [];
-    private readonly TransactionRuleDraft _draft = new();
-    private Guid? _expandedId;
-    private Guid? _confirmEnableId;
-    private int _switchVersion;
-    private bool _isCreating;
-    private bool _isReordering;
-    private bool _isToggling;
-    private bool _testEnabled;
-    private int _previewVersion;
+    private const string _route = "TransactionRules";
+    private const string _new = "new";
+    private const string _try = "try";
+    private const string _run = "run";
+    // Kept with the history entry of a card that was opened from the list: Back leads to the list.
+    private const string _openedFromList = "opened-from-list";
+    private static readonly TimeSpan _patience = TimeSpan.FromSeconds(30);
 
-    private bool IsBusy => _isSaving || _isTesting || _isReordering || _isToggling || _isApplying || _isPreviewing;
-    private List<TransactionRuleDto> Rules => [.. _rules.Where(rule => !Messages.IsDeleted(KeyOf(rule)))];
-    private TransactionRuleDto? ExpandedRule => _rules.FirstOrDefault(rule => rule.Id == _expandedId);
-    private bool _isLoading = true;
-    private bool _isSaving;
-    private bool _isTesting;
-    private bool _isApplying;
-    private bool _isPreviewing;
-    private bool _confirmApply;
-    private bool _hasLoadError;
-    private TransactionRuleApplyResultDto? _applyResult;
-    private TransactionRuleEngineResult? _preview;
-    private List<TransactionRuleTestResultDto>? _testResults;
-    private int _editorVersion;
-    private MudForm? _ruleForm;
-    private IJSObjectReference? _focusModule;
+    private ElementReference _root;
+    private DotNetObjectReference<TransactionRulesPage>? _self;
+    private IJSObjectReference? _script;
+    private bool _isAttaching;
     private bool _isDisposed;
-    private MudButton? _confirmEnableButton;
-    private bool _focusConfirmEnable;
-    private bool _focusEnableSwitch;
-    private string _previewContractor = string.Empty;
-    private string _previewDescription = string.Empty;
-    private decimal _previewAmount = 100m;
-    private TransactionDirection _previewDirection = TransactionDirection.Expense;
+    private int _signedIn;
+
+    // As the page shows them, also while a change is on its way. Deleted rules keep their place, so Undo brings them back there.
+    private List<TransactionRuleDto>? _rules;
+    private List<Guid> _savedOrder = [];
+    private int _orderVersion;
+    // An order that got no answer may have been saved all the same.
+    private bool _isSavedOrderUnsure;
+    // Counts the changes of the rules, those that are still on their way too.
+    private int _rulesVersion;
+    private int _deletedCount;
+    private bool _isLoading;
+    private bool _hasLoadError;
+    private bool _isRunning;
+    private string? _runResult;
+    // The message with the Undo of the rule deleted last.
+    private StatusMessage? _lastDelete;
+    private readonly HashSet<Guid> _busy = [];
+    // Changes reach the server one after another, in the order they were made.
+    private Task _changes = Task.CompletedTask;
+    private List<string>? _labels;
+    private readonly ExampleTransaction _example = new();
+
+    // What the address says is open, and what the card shows until it has slid out.
+    private string? _openKey;
+    private Guid? _openId;
+    private string? _shownKey;
+    private TransactionRuleDto? _shown;
+    private RuleCard? _card;
+    // Every opening gets a card of its own.
+    private int _session;
+    private bool _isClosing;
+    private string? _focusAfterClosing;
+
+    // What the script does once the page shows the change.
+    private readonly Queue<(string Function, object?[] Args)> _afterRender = [];
+
+    [SupplyParameterFromQuery(Name = "rule")] public string? Rule { get; set; }
 
     [Inject] public required TransactionRuleHttpClient HttpClient { get; set; }
+    [Inject] public required FinancialLabelHttpClient LabelClient { get; set; }
+    [Inject] public required NavigationManager Navigation { get; set; }
     [Inject] public required StatusMessages Messages { get; set; }
-    [Inject] public required IJSRuntime JsRuntime { get; set; }
+    [Inject] public required IJSRuntime JS { get; set; }
+    [Inject] public required ILogger<TransactionRulesPage> Logger { get; set; }
+
+    private List<TransactionRuleDto> Rules => [.. (_rules ?? []).Where(rule => !IsDeleted(rule.Id))];
+
+    // The page is gone, or belongs to somebody who is not signed in any more.
+    private bool IsLeft => _isDisposed || _signedIn != Messages.Session;
+
+    private bool HasTools => Rules.Count > 0 || _rules is null && !_hasLoadError;
+
+    private string Heading => _shownKey switch
+    {
+        _new => "New rule",
+        _try => "Try a transaction",
+        _run => "Run on saved transactions",
+        // A deleted rule stays in the card while it slides out.
+        _ => Rules.FindIndex(rule => rule.Id == _shown?.Id) is >= 0 and int place ? $"Rule {place + 1}" : "Rule",
+    };
 
     protected override Task OnInitializedAsync()
     {
-        Messages.Changed += Refresh;
+        _signedIn = Messages.Session;
+        Messages.Changed += OnMessagesChanged;
         return LoadAsync();
     }
 
-    // A rule disappears when it is deleted and comes back after Undo.
-    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    // A rule disappears when it is deleted and comes back after Undo, or when the server refuses it.
+    private void OnMessagesChanged()
+    {
+        if (_isDisposed) return;
+        _ = InvokeAsync(() =>
+        {
+            var deleted = _rules?.Count(rule => IsDeleted(rule.Id)) ?? 0;
+            if (deleted != _deletedCount) _rulesVersion++;
+            _deletedCount = deleted;
+            TellRunResult();
+            StateHasChanged();
+        });
+    }
 
-    private static object KeyOf(TransactionRuleDto rule) => ("rule", rule.Id);
-
-    // The enable switch is re-keyed to snap back off, which destroys the focused element; put focus where the user can continue.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_focusConfirmEnable && _confirmEnableButton is not null)
+        if (_isAttaching && _script is null) return;
+        if (!_isAttaching)
         {
-            _focusConfirmEnable = false;
-            await _confirmEnableButton.FocusAsync();
+            _isAttaching = true;
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import",
+                "./_content/FinanceManager.Components/Features/TransactionRules/Components/TransactionRulesPage.razor.js");
+            if (module is null || _isDisposed) return;
+            _self = DotNetObjectReference.Create(this);
+            _script = await module.InvokeAsync<IJSObjectReference>("attach", _root, _self);
+            // The page was left while the script attached itself.
+            if (_isDisposed) await DetachAsync();
         }
-        else if (_focusEnableSwitch && _confirmEnableId is null && _expandedId is Guid expandedId)
-        {
-            _focusEnableSwitch = false;
-            try
-            {
-                _focusModule ??= await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./_content/FinanceManager.Components/Features/TransactionRules/Components/TransactionRulesPage.razor.js");
-                await _focusModule.InvokeVoidAsync("focusInside", EnableSwitchId(expandedId));
-            }
-            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
-            {
-                // Focus is a convenience; never fail the page over it.
-            }
-        }
+
+        while (!_isDisposed && _script is not null && _afterRender.TryDequeue(out var call)) await _script.InvokeVoidAsync(call.Function, call.Args);
     }
 
-    private static string EnableSwitchId(Guid ruleId) => $"rule-enabled-{ruleId:N}";
-
-    public async ValueTask DisposeAsync()
+    private void AfterRender(string function, params object?[] args)
     {
-        _isDisposed = true;
-        Messages.Changed -= Refresh;
-        if (_focusModule is null) return;
-
-        try
-        {
-            await _focusModule.DisposeAsync();
-        }
-        catch (Exception ex) when (ex is JSDisconnectedException or JSException)
-        {
-            // The circuit or page is already gone.
-        }
+        if (_isDisposed) return;
+        _afterRender.Enqueue((function, args));
+        StateHasChanged();
     }
 
-    private async Task LoadAsync()
+    // ---- Reading
+
+    private Task LoadAsync() => LoadAsync(isQuiet: false);
+
+    // Quietly after a change that failed: the user has been told already.
+    private async Task LoadAsync(bool isQuiet)
     {
+        if (_isLoading || _isDisposed) return;
         _isLoading = true;
         _hasLoadError = false;
-        try
+        List<TransactionRuleDto>? rules;
+        int version;
+        do
         {
-            _rules = (await HttpClient.GetAsync()).OrderBy(rule => rule.Order).ToList();
-        }
-        catch (Exception)
-        {
-            if (_isDisposed) return;
-            _hasLoadError = true;
-            Messages.ShowError("Unable to load the rules.", TryLoadAgainAsync);
-        }
-        _isLoading = false;
-    }
+            await WaitForChangesAsync();
+            if (IsLeft) return;
+            version = _rulesVersion;
+            rules = null;
+            try
+            {
+                using CancellationTokenSource patience = new(_patience);
+                rules = [.. (await HttpClient.GetAsync(patience.Token)).OrderBy(rule => rule.Order)];
+            }
+            catch (Exception ex) when (IsLostAnswer(ex))
+            {
+                Logger.LogWarning(ex, "Failed to load the transaction rules");
+            }
 
-    private async Task TryLoadAgainAsync()
-    {
-        await LoadAsync();
-        StateHasChanged();
+            if (IsLeft) return;
+        }
+        // What was changed in the meantime is newer than this answer, so it is asked for again.
+        while (rules is not null && version != _rulesVersion);
+
+        _isLoading = false;
+        if (rules is null)
+        {
+            if (_rules is null) _hasLoadError = true;
+            else if (!isQuiet) Messages.ShowError("Couldn’t refresh the rules.", () => InvokeAsync(RefreshAsync), _route);
+            return;
+        }
+
+        Messages.Settle(_route);
+        Keep(rules);
     }
 
     private async Task RefreshAsync()
     {
-        if (IsBusy) return;
-
-        await ResetForm();
-        _expandedId = null;
-        _confirmEnableId = null;
-        InvalidatePreview();
         await LoadAsync();
+        if (!_isDisposed) StateHasChanged();
     }
 
-    private async Task BeginCreate()
+    private void Keep(List<TransactionRuleDto> rules)
     {
-        if (IsBusy) return;
+        var before = _rules?.Find(rule => rule.Id == _openId);
+        // A row that is being dragged keeps its place.
+        List<Guid>? dragged = _rules is null || IsOrderSaved() ? null : [.. _rules.Select(rule => rule.Id)];
+        _rules = dragged is null ? rules : InOrderOf(dragged, rules);
+        _savedOrder = [.. rules.Select(rule => rule.Id)];
+        _isSavedOrderUnsure = false;
+        _rulesVersion++;
+        ShowAddress();
 
-        await ResetForm();
-        _expandedId = null;
-        _isCreating = true;
+        // The open rule was changed or deleted elsewhere. What is typed stays, also when saving it will be refused.
+        if (before is null || _openId != before.Id || _card is { IsDirty: true } or { IsBusy: true }) return;
+        var now = Rules.Find(rule => rule.Id == before.Id);
+        if (now is null) Navigation.NavigateTo(_route, replace: true);
+        else if (Content(now) != Content(before)) StartCard(now);
+
+        // Only what the card shows.
+        static string Content(TransactionRuleDto rule) => JsonSerializer.Serialize(rule with { IsEnabled = true, Order = 0, UpdatedAt = null });
     }
 
-    private async Task ExpandRuleAsync(TransactionRuleDto rule)
+    private async Task LoadLabelsAsync()
     {
-        var wasExpanded = _expandedId == rule.Id;
-        await ResetForm();
-        _confirmEnableId = null;
-        _expandedId = wasExpanded ? null : rule.Id;
-    }
-
-    private static string DetailId(TransactionRuleDto rule) => $"rule-detail-{rule.Id:N}";
-
-    private async Task SaveAsync()
-    {
-        if (IsBusy) return;
-
-        if (!_draft.HasName)
+        try
         {
-            Messages.ShowError("Rule name is required.");
+            var count = await LabelClient.GetCount();
+            _labels = count == 0 ? [] : [.. (await LabelClient.Get(0, count)).Select(label => label.Name).Order(StringComparer.OrdinalIgnoreCase)];
+        }
+        catch (Exception ex) when (IsLostAnswer(ex))
+        {
+            // Names can still be typed, and the server checks them.
+            Logger.LogWarning(ex, "Failed to load the labels");
+        }
+
+        if (!_isDisposed) StateHasChanged();
+    }
+
+    private static bool IsLostAnswer(Exception ex) => ex is HttpRequestException or OperationCanceledException or JsonException;
+
+    // ---- Changing
+
+    private TransactionRuleDto? Find(Guid id) => _rules?.Find(rule => rule.Id == id);
+
+    private bool IsDeleted(Guid id) => Messages.IsDeleted(KeyOf(id));
+
+    private static object KeyOf(Guid id) => ("rule", id);
+
+    private void Replace(TransactionRuleDto rule)
+    {
+        if (_rules?.FindIndex(x => x.Id == rule.Id) is >= 0 and int place) _rules[place] = rule;
+        _rulesVersion++;
+    }
+
+    // Another change can be made during the wait.
+    private async Task WaitForChangesAsync()
+    {
+        while (!_changes.IsCompleted) await _changes;
+    }
+
+    // The change must not throw: the next ones wait for it.
+    private Task InOrderAsync(Func<CancellationToken, Task> change)
+    {
+        _rulesVersion++;
+        return _changes = SendAsync(_changes);
+
+        async Task SendAsync(Task previous)
+        {
+            await previous;
+            // It would be sent with the sign-in of whoever is there now.
+            if (_signedIn != Messages.Session) return;
+            using CancellationTokenSource patience = new(_patience);
+            await change(patience.Token);
+        }
+    }
+
+    private async Task<bool> TrySendAsync(Func<Task<bool>> send)
+    {
+        try
+        {
+            return await send();
+        }
+        catch (Exception ex) when (IsLostAnswer(ex))
+        {
+            Logger.LogWarning(ex, "Failed to change the transaction rules");
+            return false;
+        }
+    }
+
+    private Task ToggleAsync(TransactionRuleDto rule) => SetEnabledAsync(rule.Id, !rule.IsEnabled);
+
+    private async Task SetEnabledAsync(Guid id, bool isOn, bool isUndo = false)
+    {
+        if (Find(id) is not TransactionRuleDto rule || rule.IsEnabled == isOn || !_busy.Add(id)) return;
+        Replace(rule with { IsEnabled = isOn });
+        var isDone = false;
+        var lastDelete = _lastDelete;
+        await InOrderAsync(async token =>
+        {
+            isDone = await TrySendAsync(() => HttpClient.SetEnabledAsync(id, isOn, token));
+            if (!isDone && Find(id) is TransactionRuleDto now) Replace(now with { IsEnabled = !isOn });
+            _busy.Remove(id);
+        });
+
+        if (IsLeft) return;
+        var about = ("rule-switch", id);
+        if (isDone)
+        {
+            Messages.Settle(about);
+            // The Undo of a rule deleted since then is worth more than this news.
+            if (_lastDelete != lastDelete && Messages.Current == _lastDelete) return;
+            var text = isOn && rule.Conditions.Count == 0 ? ChangesEverything(rule) : $"{rule.Name} turned {(isOn ? "on" : "off")}.";
+            Messages.Show(text, isUndo ? null : () => InvokeAsync(() => SetEnabledAsync(id, !isOn, isUndo: true)));
             return;
         }
 
-        if (!await IsEditorValidAsync()) return;
-
-        _isSaving = true;
-        try
-        {
-            TransactionRuleDto? saved;
-            if (_draft.EditingId is Guid id)
-            {
-                saved = await HttpClient.UpdateAsync(id, _draft.ToUpdateCommand());
-                if (saved is null) throw new InvalidOperationException();
-                Messages.Show("Rule updated.");
-            }
-            else
-            {
-                saved = await HttpClient.CreateAsync(_draft.ToCreateCommand());
-                if (saved is null) throw new InvalidOperationException();
-                Messages.Show("Rule created.");
-            }
-
-            _expandedId = saved.Id;
-            await ResetForm();
-            InvalidatePreview();
-            await LoadAsync();
-        }
-        catch (Exception ex) when (ex is FormatException or TransactionRuleRefusedException)
-        {
-            Messages.ShowError(ex.Message);
-        }
-        catch (Exception)
-        {
-            Messages.ShowError("Unable to save this rule. Check the condition and action values.");
-        }
-        finally
-        {
-            _isSaving = false;
-        }
+        if (!IsDeleted(id)) Messages.ShowError($"Couldn’t turn {rule.Name} {(isOn ? "on" : "off")}.", () => InvokeAsync(() => SetEnabledAsync(id, isOn, isUndo)), about);
+        await LoadAsync(isQuiet: true);
     }
 
-    // Required fields (e.g. a condition's text) are flagged inline; the message only points at them.
-    private async Task<bool> IsEditorValidAsync()
+    // Without conditions, which is easy to overlook.
+    private static string ChangesEverything(TransactionRuleDto rule) => $"{rule.Name} now changes every new transaction.";
+
+    // While a row is dragged this only changes what is shown.
+    private void Place((Guid Id, Guid TargetId) move)
     {
-        if (_ruleForm is null) return true;
-
-        await _ruleForm.ValidateAsync();
-        if (_ruleForm.IsValid) return true;
-
-        Messages.ShowError("Fill in the highlighted fields.");
-        return false;
+        if (_rules is null || Find(move.Id) is not TransactionRuleDto rule || _rules.FindIndex(x => x.Id == move.TargetId) is not (>= 0 and int target)) return;
+        _rules.Remove(rule);
+        _rules.Insert(target, rule);
     }
 
-    private Task TestSavedRuleAsync(TransactionRuleDto rule) => RunTestAsync(new CreateTransactionRule(
-        rule.Name, rule.Conditions, rule.Actions, rule.IsEnabled, rule.StopProcessing));
-
-    private async Task TestAsync()
+    private async Task SaveOrderAsync()
     {
-        if (IsBusy) return;
-
-        if (!_draft.HasName)
+        // While another order is on its way, the saved one is about to change.
+        if (IsOrderSaved() && _changes.IsCompleted) return;
+        var version = ++_orderVersion;
+        var isDone = true;
+        await InOrderAsync(async token =>
         {
-            Messages.ShowError("Rule name is required.");
-            return;
-        }
-
-        if (!await IsEditorValidAsync()) return;
-
-        await RunTestAsync(_draft.ToCreateCommand());
-    }
-
-    private async Task RunTestAsync(CreateTransactionRule command)
-    {
-        if (IsBusy) return;
-
-        _testResults = null;
-        _isTesting = true;
-        var editorVersion = _editorVersion;
-        try
-        {
-            var results = await HttpClient.TestAsync(command) ?? throw new InvalidOperationException();
-            if (editorVersion == _editorVersion)
-            {
-                _testEnabled = command.IsEnabled;
-                _testResults = results;
-            }
-        }
-        catch (Exception)
-        {
-            if (editorVersion == _editorVersion)
-                Messages.ShowError("Unable to test this rule. Check the condition and action values.");
-        }
-        finally
-        {
-            _isTesting = false;
-        }
-    }
-
-    private async Task ToggleAsync(TransactionRuleDto rule, bool enabled)
-    {
-        if (IsBusy) return;
-
-        // A rule without conditions matches every cash transaction (a migrated rule loses its retired account filter),
-        // so enabling it needs an explicit confirmation first.
-        if (enabled && rule.Conditions.Count == 0 && _confirmEnableId != rule.Id)
-        {
-            _confirmEnableId = rule.Id;
-            _switchVersion++;
-            _focusConfirmEnable = true;
-            return;
-        }
-
-        await SetEnabledAsync(rule, enabled);
-    }
-
-    private Task ConfirmEnableAsync(TransactionRuleDto rule) => SetEnabledAsync(rule, true);
-
-    private void CancelEnable()
-    {
-        _confirmEnableId = null;
-        _switchVersion++;
-        _focusEnableSwitch = true;
-    }
-
-    private async Task SetEnabledAsync(TransactionRuleDto rule, bool enabled)
-    {
-        if (IsBusy) return;
-
-        _confirmEnableId = null;
-        _focusEnableSwitch = true;
-        _isToggling = true;
-        try
-        {
-            if (!await HttpClient.SetEnabledAsync(rule.Id, enabled))
-            {
-                Messages.ShowError("Unable to update this rule.");
-                return;
-            }
-
-            EditorChanged();
-            InvalidatePreview();
-            await LoadAsync();
-        }
-        catch (Exception)
-        {
-            Messages.ShowError("Unable to update this rule.");
-        }
-        finally
-        {
-            _isToggling = false;
-        }
-    }
-
-    private async Task DeleteAsync(TransactionRuleDto rule)
-    {
-        if (IsBusy) return;
-
-        await ResetForm();
-        _expandedId = null;
-        InvalidatePreview();
-        Messages.Delete(KeyOf(rule), rule.Name, async () => await HttpClient.DeleteAsync(rule.Id) ? null : "The server refused it.");
-    }
-
-    private async Task MoveAsync(TransactionRuleDto rule, int offset)
-    {
-        if (IsBusy) return;
-
-        var shown = Rules;
-        var target = shown.FindIndex(x => x.Id == rule.Id) + offset;
-        if (target < 0 || target >= shown.Count) return;
-        _isReordering = true;
-        try
-        {
+            // After several quick moves only the last order is sent.
+            if (version != _orderVersion) return;
             // The server wants every rule it has, so a deleted one is settled first; it may also turn out to stay.
-            await Messages.SendDeletesAsync();
-            var current = Rules;
-            var index = current.FindIndex(x => x.Id == rule.Id);
-            var other = current.FindIndex(x => x.Id == shown[target].Id);
-            (current[index], current[other]) = (current[other], current[index]);
-            var reordered = await HttpClient.ReorderAsync(current.Select(x => x.Id).ToList());
-            if (reordered is null)
+            // Another one can be deleted meanwhile.
+            List<Guid> order;
+            do
             {
-                Messages.ShowError("Unable to reorder rules.");
-                return;
+                order = [.. Rules.Select(rule => rule.Id)];
+                await Messages.SendDeletesAsync();
+                if (_signedIn != Messages.Session || version != _orderVersion) return;
             }
+            while (!order.SequenceEqual(Rules.Select(rule => rule.Id)));
 
-            _rules = reordered.OrderBy(rule => rule.Order).ToList();
-            InvalidatePreview();
-        }
-        catch (Exception)
+            if (IsOrderSaved() && !_isSavedOrderUnsure) return;
+            isDone = await TrySendAsync(async () => await HttpClient.ReorderAsync(order, token) is not null);
+            _isSavedOrderUnsure = !isDone;
+            if (isDone) _savedOrder = order;
+            else if (version == _orderVersion)
+            {
+                _rules = InOrderOf(_savedOrder, _rules!);
+                _rulesVersion++;
+            }
+        });
+
+        if (isDone || IsLeft || version != _orderVersion) return;
+        Messages.ShowError("Couldn’t save the order.");
+        await LoadAsync(isQuiet: true);
+    }
+
+    private static List<TransactionRuleDto> InOrderOf(List<Guid> order, List<TransactionRuleDto> rules) =>
+        [.. rules.OrderBy(rule => order.IndexOf(rule.Id) is >= 0 and int place ? place : int.MaxValue)];
+
+    private bool IsOrderSaved() => _savedOrder.Where(id => !IsDeleted(id)).SequenceEqual(Rules.Select(rule => rule.Id));
+
+    private async Task<string?> SaveAsync(TransactionRuleDto? rule, TransactionRuleDraft draft)
+    {
+        string? problem = null;
+        var isLost = false;
+        TransactionRuleDto? created = null;
+        await InOrderAsync(async token =>
         {
-            Messages.ShowError("Unable to reorder rules.");
-        }
-        finally
+            try
+            {
+                // Whether it is on is not part of the form, and can have changed since that was opened.
+                var saved = rule is null
+                    ? await HttpClient.CreateAsync(draft.ToCreateCommand(), token)
+                    : await HttpClient.UpdateAsync(rule.Id, draft.ToUpdateCommand((Find(rule.Id) ?? rule).IsEnabled), token);
+                if (saved is null) problem = "Couldn’t save the rule. Try again.";
+                else if (rule is null) AddCreated(created = saved);
+                else Replace(saved with { IsEnabled = (Find(rule.Id) ?? saved).IsEnabled });
+            }
+            catch (TransactionRuleRefusedException ex)
+            {
+                problem = ex.Message;
+            }
+            catch (Exception ex) when (IsLostAnswer(ex))
+            {
+                Logger.LogWarning(ex, "Failed to save a transaction rule");
+                problem = rule is null ? "No answer from the server. Look for the rule in the list before you try again." : "No answer from the server. Try again.";
+                isLost = true;
+            }
+        });
+
+        if (IsLeft) return problem;
+        if (isLost) _ = InvokeAsync(ReloadQuietlyAsync);
+        if (problem is null)
         {
-            _isReordering = false;
+            if (created is { Conditions.Count: 0 }) Messages.Show(ChangesEverything(created), () => InvokeAsync(() => SetEnabledAsync(created.Id, false, isUndo: true)));
+            else Messages.Show(rule is null ? "Rule created." : "Rule saved.");
         }
+
+        return problem;
     }
 
-    private void BeginEdit(TransactionRuleDto rule)
+    private async Task ReloadQuietlyAsync()
     {
-        if (IsBusy) return;
-
-        EditorChanged();
-        _expandedId = rule.Id;
-        _isCreating = false;
-        _draft.LoadFrom(rule);
+        await LoadAsync(isQuiet: true);
+        if (!_isDisposed) StateHasChanged();
     }
 
-    private async Task ResetForm()
+    // The server puts it last, too.
+    private void AddCreated(TransactionRuleDto rule)
     {
-        EditorChanged();
-        _isCreating = false;
-        _draft.Reset();
-        _testResults = null;
-        if (_ruleForm is not null)
-            await _ruleForm.ResetValidationAsync();
+        _rules?.Add(rule);
+        _savedOrder.Add(rule.Id);
+        _rulesVersion++;
+        _focusAfterClosing = $"rule-{rule.Id}";
     }
 
-    private void AddCondition()
+    private Task DeleteAsync()
     {
-        EditorChanged();
-        _draft.AddCondition();
+        if (_shown is not TransactionRuleDto rule || _card is not { IsBusy: false } card) return Task.CompletedTask;
+        card.Discard();
+        var place = Rules.FindIndex(x => x.Id == rule.Id);
+        var client = HttpClient;
+        Messages.Delete(KeyOf(rule.Id), (Find(rule.Id) ?? rule).Name, async () =>
+        {
+            using CancellationTokenSource patience = new(_patience);
+            return await client.DeleteAsync(rule.Id, patience.Token) ? null : "The server refused it.";
+        });
+        _lastDelete = Messages.Current;
+        if (Rules.Count > 0) _focusAfterClosing = $"rule-{Rules[Math.Clamp(place, 0, Rules.Count - 1)].Id}";
+        return CloseAsync();
     }
 
-    private void RemoveCondition(ConditionEditorModel condition)
-    {
-        if (_draft.RemoveCondition(condition))
-            EditorChanged();
-    }
+    // ---- Trying and running
 
-    private void AddAction()
+    private async Task<TransactionRuleEngineResult?> AskAsync(TransactionRulePreviewFacts facts, CancellationToken cancellationToken)
     {
-        EditorChanged();
-        _draft.AddAction();
-    }
-
-    private void RemoveAction(ActionEditorModel action)
-    {
-        if (_draft.RemoveAction(action))
-            EditorChanged();
-    }
-
-    private async Task ApplyAsync()
-    {
-        if (IsBusy) return;
-
-        _isApplying = true;
-        _applyResult = null;
+        // The answer has to be about the rules as the page shows them.
+        await WaitForChangesAsync();
+        // Nobody wants this answer any more, so no Undo has to end for it.
+        cancellationToken.ThrowIfCancellationRequested();
+        if (IsLeft) return null;
+        await Messages.SendDeletesAsync();
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        patience.CancelAfter(_patience);
         try
         {
-            // A rule the user has deleted must not run.
-            if (!await Messages.SendDeletesAsync()) return;
-            _applyResult = await HttpClient.ApplyAsync(new ApplyTransactionRules(true));
-            if (_applyResult is null) throw new InvalidOperationException();
-            Messages.Show("Rules applied to existing transactions.");
+            return await HttpClient.PreviewAsync(facts, patience.Token);
         }
-        catch (Exception)
+        catch (Exception ex) when (IsLostAnswer(ex) && !cancellationToken.IsCancellationRequested)
         {
-            Messages.ShowError("Unable to apply rules to existing transactions.");
-        }
-        finally
-        {
-            _isApplying = false;
+            Logger.LogWarning(ex, "Failed to try the transaction rules");
+            return null;
         }
     }
 
-    private async Task PreviewAsync()
+    private async Task RunAsync()
     {
-        if (IsBusy) return;
-
-        _isPreviewing = true;
-        _preview = null;
-        var previewVersion = _previewVersion;
+        if (_isRunning) return;
+        _isRunning = true;
+        TransactionRuleApplyResultDto? result = null;
+        var problem = "Couldn’t run the rules.";
+        var confirmed = RulesInUse();
         try
         {
-            await Messages.SendDeletesAsync();
-            var preview = await HttpClient.PreviewAsync(new TransactionRulePreviewFacts(
-                _previewContractor, _previewDescription, _previewAmount, _previewDirection, []));
-            if (preview is null) throw new InvalidOperationException();
-            if (previewVersion == _previewVersion)
-                _preview = preview;
+            await WaitForChangesAsync();
+            // A rule the user has deleted must not run, and nothing on the transactions of somebody else.
+            if (!await Messages.SendDeletesAsync() || _signedIn != Messages.Session) problem = null;
+            // A change that was still on its way has failed, so other rules would run than those the user agreed to.
+            else if (!confirmed.SequenceEqual(RulesInUse())) problem = "The rules didn’t run, because they have changed. Look at them and run them again.";
+            else result = await HttpClient.ApplyAsync(new ApplyTransactionRules(true));
         }
-        catch (Exception)
+        catch (Exception ex) when (IsLostAnswer(ex))
         {
-            if (previewVersion == _previewVersion)
-                Messages.ShowError("Unable to preview the current rules.");
+            Logger.LogWarning(ex, "Failed to run the transaction rules");
+            problem = "No answer from the server. The rules may have run on some transactions.";
         }
-        finally
+
+        if (IsLeft) return;
+        _isRunning = false;
+        if (result is not null)
         {
-            _isPreviewing = false;
+            Messages.Settle(_run);
+            _runResult = $"{Count(result.Examined)} checked, {result.Updated.ToString("N0", CultureInfo.InvariantCulture)} changed.";
+            TellRunResult();
+            if (_openKey == _run) await CloseAsync();
+        }
+        else if (problem is not null) Messages.ShowError(problem, () => InvokeAsync(RunAsync), _run);
+
+        List<Guid> RulesInUse() => [.. Rules.Where(rule => rule.IsEnabled).Select(rule => rule.Id)];
+
+        static string Count(int count) => count == 1 ? "1 transaction" : $"{count.ToString("N0", CultureInfo.InvariantCulture)} transactions";
+    }
+
+    // A rule deleted while they ran keeps its Undo; the result is told after that.
+    private void TellRunResult()
+    {
+        if (_runResult is not string text || Messages.Current is StatusMessage current && current == _lastDelete) return;
+        _runResult = null;
+        Messages.Show(text);
+    }
+
+    // ---- Opening and closing
+
+    private static string ToKey(Guid id) => id.ToString();
+
+    protected override void OnParametersSet()
+    {
+        _isClosing = false;
+        ShowAddress();
+    }
+
+    private void ShowAddress()
+    {
+        if (Rule == _openKey || Rule is not null && _rules is null) return;
+
+        var rule = Guid.TryParse(Rule, out var id) ? Rules.Find(x => x.Id == id) : null;
+        if (Rule is not null && Rule != _new && rule is null && !(Rule is _try or _run && Rules.Count > 0))
+        {
+            // A link to a rule that is gone, or to nothing that can be open, leads to the list.
+            Navigation.NavigateTo(_route, replace: true);
+            return;
+        }
+
+        var previous = _openId is Guid previousId ? $"rule-{previousId}" : _openKey;
+        _openKey = Rule;
+        _openId = rule?.Id;
+        if (Rule is not null) StartCard(rule);
+        else
+        {
+            AfterRender("placed", false, _focusAfterClosing ?? previous, _focusAfterClosing is not null);
+            _focusAfterClosing = null;
         }
     }
 
-    private void InvalidatePreview()
+    private void StartCard(TransactionRuleDto? rule)
     {
-        _previewVersion++;
-        _preview = null;
+        _shown = rule;
+        _shownKey = _openKey;
+        _card = null;
+        _session++;
+        AfterRender("placed", true, _openKey == _new ? "name" : "title");
+        if (_labels is null && (rule is not null || _openKey == _new)) _ = LoadLabelsAsync();
     }
 
-    private void OnEditorChanged(FormFieldChangedEventArgs _) => EditorChanged();
-
-    private void EditorChanged()
+    private async Task OpenAsync(string key)
     {
-        _editorVersion++;
-        _testResults = null;
+        // The open rule again closes it.
+        if (key == _openKey)
+        {
+            await CloseAsync();
+            return;
+        }
+
+        // One step in the history for the card, however many rules are looked at.
+        Navigation.NavigateTo($"{_route}?rule={key}", new NavigationOptions
+        {
+            ReplaceHistoryEntry = _openKey is not null,
+            HistoryEntryState = _openKey is null ? _openedFromList : Navigation.HistoryEntryState,
+        });
+    }
+
+    private async Task CloseAsync()
+    {
+        // Going back takes a moment, and a second step back would leave the page.
+        if (_openKey is null || _isClosing || IsLeft || _card is { IsBusy: true }) return;
+        _isClosing = true;
+        if (Navigation.HistoryEntryState == _openedFromList) await JS.InvokeVoidAsync("history.back");
+        else Navigation.NavigateTo(_route, replace: true);
+    }
+
+    // Every way out of the card passes here: its own buttons, the list, the menu and Back.
+    private async Task OnLeavingAsync(LocationChangingContext context)
+    {
+        if (_openKey is null || _card is null) return;
+        if (!_card.IsBusy && await _card.MayDiscardAsync())
+        {
+            // Another step back while the question was open replaced this one, so the card stays, with what is typed.
+            if (context.CancellationToken.IsCancellationRequested) _card.KeepInput();
+            return;
+        }
+
+        context.PreventNavigation();
+        _isClosing = false;
+    }
+
+    [JSInvokable]
+    public Task OnEscapeAsync() => CloseAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        _isDisposed = true;
+        Messages.Changed -= OnMessagesChanged;
+        await DetachAsync();
+        _self?.Dispose();
+    }
+
+    private async Task DetachAsync()
+    {
+        try
+        {
+            if (_script is not null)
+            {
+                await _script.InvokeVoidAsync("detach");
+                await _script.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The browser is gone, and its listeners with it.
+        }
     }
 }

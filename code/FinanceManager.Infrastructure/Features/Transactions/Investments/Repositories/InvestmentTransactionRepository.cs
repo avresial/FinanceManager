@@ -160,8 +160,12 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
     {
         var trades = OwnedTrades(userId, query.Start, query.End);
         if (query.Boundary is OwnerHistoryBoundary cursor)
+        {
+            // Redundant next to the OR below, but lets the index start at the cursor instead of filtering every newer row.
+            trades = trades.Where(x => x.PostingDate <= cursor.Date);
             trades = trades.Where(x => x.PostingDate < cursor.Date || x.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? x.EntryId <= cursor.EntryId : x.EntryId < cursor.EntryId));
+        }
         // A trade's direction is its cash effect: a sale brings cash in, a purchase takes it out.
         if (query.Direction == TransactionFlow.In) trades = trades.Where(x => x.Type == InvestmentTransactionType.Sell);
         else if (query.Direction == TransactionFlow.Out) trades = trades.Where(x => x.Type == InvestmentTransactionType.Buy);
@@ -441,6 +445,8 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
         {
             var cd = cursorTradeDate.Value;
             var cid = cursorId.Value;
+            // Redundant next to the OR below, but lets the index start at the cursor instead of filtering every newer row.
+            query = query.Where(x => x.PostingDate <= cd.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
             query = query.Where(x => x.PostingDate < cd.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) || (x.PostingDate == cd.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) && x.EntryId < cid));
         }
 

@@ -1,5 +1,6 @@
 using BenchmarkDotNet.Running;
 using FinanceManager.Benchmarks.Configuration;
+using FinanceManager.Benchmarks.Latency;
 using FinanceManager.Benchmarks.Postgres;
 using FinanceManager.Benchmarks.RecurringDetection;
 using FinanceManager.Benchmarks.Validation;
@@ -35,6 +36,12 @@ internal static class Program
 
             if (args.Contains("--validate", StringComparer.OrdinalIgnoreCase))
                 return await EndpointValidator.Run() ? 0 : 1;
+
+            if (args.Contains("--latency", StringComparer.OrdinalIgnoreCase))
+            {
+                await LatencyProbe.Run([.. args.Where(arg => !arg.StartsWith('-'))]);
+                return 0;
+            }
 
             BenchmarkSwitcher
                 .FromAssembly(typeof(Program).Assembly)

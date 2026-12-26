@@ -21,11 +21,13 @@
             <strong>@MoneyFormatter.Format(Transaction.UnitPrice, Transaction.Currency)</strong>
             <small>@Transaction.ExchangeName</small>
         </div>
-        @if (PriceTrend() is TransactionTrendPlot plot)
-        {
-            <TransactionTrend Plot="plot" Title="@($"Your {Transaction.Ticker} price trend")"
-                              Description="@($"Loaded trade prices in {Transaction.Currency}, in trade order. The dot marks {DateFormatter.Format(Transaction.TradeDate)}.")" />
-        }
+        <TransactionListFigures Context="items">
+            @if (PriceTrend(items ?? LoadedItems) is TransactionTrendPlot plot)
+            {
+                <TransactionTrend Plot="plot" Title="@($"Your {Transaction.Ticker} price trend")"
+                                  Description="@($"Loaded trade prices in {Transaction.Currency}, in trade order. The dot marks {DateFormatter.Format(Transaction.TradeDate)}.")" />
+            }
+        </TransactionListFigures>
         @if (ShowGainLoss)
         {
             <div>

@@ -70,6 +70,8 @@ public class CashTransactionsHttpClient(HttpClient httpClient)
     public async Task<CurrencyImportJobStatusDto?> GetCurrencyImportStatusAsync(Guid jobId)
     {
         using var response = await httpClient.GetAsync($"{Endpoint}/import/jobs/{jobId}");
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
         if (!response.IsSuccessStatusCode) throw new Exception(await response.Content.ReadAsStringAsync());
         return await response.Content.ReadFromJsonAsync<CurrencyImportJobStatusDto?>();
     }

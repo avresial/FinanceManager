@@ -1,3 +1,4 @@
+using FinanceManager.Api.Features.Identity.Services;
 using FinanceManager.Api.Features.Mcp.OAuth;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
@@ -19,12 +20,13 @@ public sealed class McpOAuthBridgeController(
     IOptions<McpOAuthOptions> options,
     McpOAuthBridgeTokenValidator tokenValidator,
     IUserRepository users,
+    IPasswordResetTokenRepository passwords,
     IAntiforgery antiforgery,
     ILogger<McpOAuthBridgeController> logger) : ControllerBase
 {
     [HttpPost]
     [Consumes("application/x-www-form-urlencoded")]
-    public async Task<IActionResult> Bridge([FromForm] McpOAuthBridgeRequest request)
+    public async Task<IActionResult> Bridge([FromForm] McpOAuthBridgeRequest request, CancellationToken cancellationToken)
     {
         if (!options.Value.Enabled)
             return NotFound();
@@ -39,7 +41,9 @@ public sealed class McpOAuthBridgeController(
         if (string.Equals(principal.FindFirstValue(GuestClaims.IsGuest), "true", StringComparison.OrdinalIgnoreCase))
             return StatusCode(StatusCodes.Status403Forbidden);
         if (!int.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ||
-            await users.GetUser(userId) is null)
+            await users.GetUser(userId) is null ||
+            SessionIssuedAt.Read(principal) is not DateTime issuedAt ||
+            await passwords.WasPasswordChangedSince(userId, issuedAt, cancellationToken))
         {
             return Unauthorized();
         }
@@ -47,6 +51,7 @@ public sealed class McpOAuthBridgeController(
         var sessionIdentity = new ClaimsIdentity(McpOAuthAuthentication.SessionScheme);
         sessionIdentity.AddClaim(new Claim(ClaimTypes.NameIdentifier, userId.ToString()));
         sessionIdentity.AddClaim(new Claim(McpOAuthAuthentication.SessionIdClaim, Guid.NewGuid().ToString("N")));
+        sessionIdentity.AddClaim(SessionIssuedAt.ToClaim(issuedAt));
         await HttpContext.SignInAsync(
             McpOAuthAuthentication.SessionScheme,
             new ClaimsPrincipal(sessionIdentity),

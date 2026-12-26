@@ -240,7 +240,7 @@ public partial class AdminLogsPage : ComponentBase, IAsyncDisposable
             _hubConnection = new HubConnectionBuilder()
                 .WithUrl(NavigationManager.ToAbsoluteUri("hubs/admin-logs"), options =>
                 {
-                    options.AccessTokenProvider = async () => (await LoginService.GetLoggedUser())?.Token;
+                    options.AccessTokenProvider = LoginService.GetAccessToken;
                 })
                 .WithAutomaticReconnect()
                 .Build();

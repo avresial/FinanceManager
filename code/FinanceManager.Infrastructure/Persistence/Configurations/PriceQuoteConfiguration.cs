@@ -17,10 +17,18 @@ public class PriceQuoteConfiguration : IEntityTypeConfiguration<PriceQuote>
         builder.Property(x => x.RawCurrency).HasMaxLength(3);
 
         builder.HasIndex(x => new { x.AssetListingId, x.PriceTime });
+        // Monthly coverage at an exchange can span many listings. Bound the probe by price date first.
+        builder.HasIndex(x => x.PriceTime);
         builder.HasIndex(x => x.MarketDataSymbolId);
         builder.HasIndex(x => x.Provider);
-        // Only one quote per listing/provider/time/type.
-        builder.HasIndex(x => new { x.AssetListingId, x.Provider, x.PriceTime, x.QuoteType }).IsUnique();
+        // Preserve the key for unlinked quotes, including manual prices, on both providers.
+        builder.HasIndex(x => new { x.AssetListingId, x.Provider, x.PriceTime, x.QuoteType })
+            .IsUnique()
+            .HasFilter("\"MarketDataSymbolId\" IS NULL");
+        builder.HasIndex(x => new { x.AssetListingId, x.Provider, x.PriceTime, x.QuoteType, x.MarketDataSymbolId })
+            .HasDatabaseName("IX_PriceQuotes_BySource")
+            .IsUnique()
+            .HasFilter("\"MarketDataSymbolId\" IS NOT NULL");
 
         builder.HasOne(x => x.AssetListing)
             .WithMany()

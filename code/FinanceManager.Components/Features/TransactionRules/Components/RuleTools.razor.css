@@ -1,0 +1,128 @@
+.rule-tools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 16px;
+}
+
+.rule-tools--bar {
+    display: none;
+    gap: 8px;
+    margin: 0;
+}
+
+.rule-tool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 12px 0 10px;
+    border: 0;
+    border-radius: 9px;
+    background: none;
+    color: var(--mud-palette-text-primary);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.45;
+    white-space: nowrap;
+}
+
+.rule-tool ::deep .mud-icon-root {
+    color: var(--mud-palette-text-secondary);
+    font-size: 20px;
+}
+
+.rule-tool:disabled {
+    opacity: .45;
+}
+
+.rule-tool:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+.rule-tool--refresh {
+    width: 40px;
+    margin-left: auto;
+    padding: 0;
+    border-radius: 50%;
+}
+
+.rule-tool--refresh > span {
+    display: none;
+}
+
+.rule-tool--new {
+    padding: 0 16px 0 12px;
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+    font-weight: 600;
+}
+
+.rule-tool--new ::deep .mud-icon-root {
+    color: inherit;
+}
+
+@media (hover: hover) {
+    .rule-tool:enabled:hover {
+        background: var(--mud-palette-action-default-hover);
+    }
+
+    .rule-tool--new:enabled:hover {
+        background: color-mix(in srgb, var(--mud-palette-primary) 86%, #fff);
+    }
+}
+
+@media (max-width: 959.98px) {
+    .rule-tools {
+        flex-direction: column;
+        align-items: flex-start;
+        margin: 12px 0 0;
+    }
+
+    .rule-tools--bar {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        margin: 0;
+    }
+
+    .rule-tool {
+        min-height: 44px;
+        padding-left: 0;
+    }
+
+    .rule-tool--new {
+        padding-left: 12px;
+    }
+
+    .rule-tool--refresh {
+        width: auto;
+        margin: 0;
+        padding-right: 12px;
+    }
+
+    .rule-tool--refresh > span {
+        display: inline;
+    }
+
+    .rule-tools:not(.rule-tools--bar) .rule-tool--new {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .rule-tool {
+        transition: background var(--fm-motion-appear) var(--fm-ease);
+    }
+
+    .rule-tool--refresh[aria-busy="true"] ::deep .mud-icon-root {
+        animation: rule-turn 800ms linear infinite;
+    }
+
+    @keyframes rule-turn {
+        to { transform: rotate(360deg); }
+    }
+}
