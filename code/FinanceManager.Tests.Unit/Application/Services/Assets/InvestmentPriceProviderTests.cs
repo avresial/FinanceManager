@@ -90,6 +90,73 @@ public class InvestmentPriceProviderTests
         Assert.Equal(100m, await CreateSut().GetPricePerUnitAsync(10, _usd, asOf, TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task GetStoredPricesPerUnit_MatchesTheSinglePriceForEveryDay()
+    {
+        _listingRepository.Setup(x => x.Get(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(Listing());
+        // Two providers price 7 June, a manual price beats a market one, listing 11 stopped long before the range.
+        Seed(1, 10, new DateTime(2024, 6, 3), 100m, MarketDataProvider.AlphaVantage);
+        Seed(3, 10, new DateTime(2024, 6, 7), 130m, MarketDataProvider.AlphaVantage);
+        Seed(2, 10, new DateTime(2024, 6, 7), 120m, MarketDataProvider.Stooq);
+        Seed(4, 10, new DateTime(2024, 6, 12), 140m, MarketDataProvider.Manual);
+        Seed(5, 10, new DateTime(2024, 6, 12), 150m, MarketDataProvider.AlphaVantage);
+        Seed(6, 11, new DateTime(2023, 1, 2), 50m, MarketDataProvider.AlphaVantage);
+        (long, DateTime)[] requests =
+        [
+            .. new[] { 3, 5, 8, 9, 11, 12, 14 }.Select(day => (10L, new DateTime(2024, 6, day, 0, 0, 0, DateTimeKind.Utc))),
+            .. new[] { 3, 14 }.Select(day => (11L, new DateTime(2024, 6, day, 0, 0, 0, DateTimeKind.Utc))),
+        ];
+
+        var prices = await CreateSut().GetStoredPricesPerUnitAsync(requests, _usd, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, _priceQuoteRepository.BestFirstReads);
+        Assert.Equal(requests.Length, prices.Count);
+        // Two sources that are not enabled tie on 7 June: the one saved first counts.
+        Assert.Equal(120m, prices[(10, requests[2].Item2)]);
+        Assert.Equal(140m, prices[(10, requests[5].Item2)]);
+        foreach (var (listingId, date) in requests)
+        {
+            _cache.Remove($"INVEST_PRICE_USD_{date:yyyyMMdd}_{listingId}_0");
+            Assert.Equal(await CreateSut().GetPricePerUnitAsync(listingId, _usd, date, TestContext.Current.CancellationToken), prices[(listingId, date)]);
+        }
+
+        void Seed(long id, long listingId, DateTime day, decimal price, MarketDataProvider provider) => _priceQuoteRepository.Seed(new PriceQuote
+        {
+            Id = id,
+            AssetListingId = listingId,
+            Provider = provider,
+            Price = price,
+            Currency = "USD",
+            PriceTime = new DateTimeOffset(day, TimeSpan.Zero),
+            QuoteType = PriceQuoteType.EndOfDay
+        });
+    }
+
+    [Fact]
+    public async Task GetStoredPricesPerUnit_LeavesOutWhatOnlyTheSinglePriceMayResolve()
+    {
+        var day = new DateTime(2024, 6, 7, 0, 0, 0, DateTimeKind.Utc);
+        _priceQuoteRepository.Seed(new PriceQuote
+        {
+            AssetListingId = 10,
+            Price = 100m,
+            Currency = "EUR",
+            PriceTime = new DateTimeOffset(day),
+            QuoteType = PriceQuoteType.EndOfDay
+        });
+        _currencyExchangeService
+            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
+            .ReturnsAsync(new CurrencyExchangeRateResult.NotFound());
+
+        // No rate (the USD fallback) and no quote at all (a provider fetch).
+        var prices = await CreateSut().GetStoredPricesPerUnitAsync([(10, day), (11, day)], new Currency(0, "PLN", "zł"), TestContext.Current.CancellationToken);
+
+        Assert.Empty(prices);
+        _priceSource.Verify(
+            x => x.GetDailySeries(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Currency>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     private static AssetListing Listing(string tradingCurrency = "USD", decimal multiplier = 1m) => new()
     {
         Id = 10,
@@ -897,6 +964,17 @@ public class InvestmentPriceProviderTests
                 .Where(x => x.AssetListingId == assetListingId && x.PriceTime >= start && x.PriceTime <= end)
                 .OrderBy(x => x.PriceTime)
                 .ToList());
+
+        public int BestFirstReads { get; private set; }
+
+        public Task<IReadOnlyList<PriceQuote>> GetRangeBestFirst(IReadOnlyCollection<long> listingIds, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default)
+        {
+            BestFirstReads++;
+            return Task.FromResult<IReadOnlyList<PriceQuote>>(_quotes
+                .Where(x => listingIds.Contains(x.AssetListingId) && x.PriceTime >= start && x.PriceTime <= end)
+                .AsQueryable().BestFirst()
+                .ToList());
+        }
 
         public Task<PriceQuote> Add(PriceQuote quote, CancellationToken cancellationToken = default)
         {

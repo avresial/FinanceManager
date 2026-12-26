@@ -22,56 +22,74 @@ internal static class PortfolioFxEffectCalculator
         PortfolioPriceCache prices,
         CancellationToken cancellationToken)
     {
-        var targetCurrency = prices.TargetCurrency;
+        Dictionary<long, decimal> effects = [];
+        // Intervals arrive grouped by listing, in the order the holdings were given.
+        foreach (var listing in GetInvestmentIntervals(
+                quantityChanges, openingQuantities, listingCurrencies, prices.TargetCurrency, startDate, endDate)
+            .GroupBy(interval => interval.ListingId))
+        {
+            var effect = 0m;
+            foreach (var interval in listing)
+            {
+                if (interval.SourceCurrency is not string sourceCurrency)
+                    return (effects, false);
+
+                var result = await GetInvestmentIntervalAsync(
+                    interval.ListingId, interval.Quantity, sourceCurrency, interval.Start, interval.End, ratesByCurrency, prices, cancellationToken);
+                if (!result.Complete)
+                    return (effects, false);
+
+                effect += result.Effect;
+            }
+
+            if (effect != 0m) effects[listing.Key] = effect;
+        }
+
+        return (effects, true);
+    }
+
+    /// <summary>
+    /// The intervals between quantity changes of every holding in a currency other than the target. A listing whose
+    /// currency is unknown yields one entry without it.
+    /// </summary>
+    public static IEnumerable<(long ListingId, decimal Quantity, string? SourceCurrency, DateTime Start, DateTime End)> GetInvestmentIntervals(
+        IReadOnlyList<PortfolioQuantityChange> quantityChanges,
+        IReadOnlyDictionary<long, decimal> openingQuantities,
+        IReadOnlyDictionary<long, string> listingCurrencies,
+        Currency targetCurrency,
+        DateTime startDate,
+        DateTime endDate)
+    {
         var flowsByListing = quantityChanges
             .GroupBy(flow => flow.InstrumentId)
             .ToDictionary(group => group.Key, group => group.OrderBy(flow => flow.Date).ThenBy(flow => flow.SourceId).ToList());
 
-        Dictionary<long, decimal> effects = [];
         foreach (var listingId in openingQuantities.Keys.Concat(flowsByListing.Keys).Distinct())
         {
             if (!listingCurrencies.TryGetValue(listingId, out var sourceCurrency))
-                return (effects, false);
+            {
+                yield return (listingId, 0m, null, startDate, endDate);
+                continue;
+            }
+
             if (string.Equals(sourceCurrency, targetCurrency.ShortName, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            var effect = 0m;
             var quantity = openingQuantities.GetValueOrDefault(listingId);
             var currentDate = startDate;
-            if (flowsByListing.TryGetValue(listingId, out var flows))
+            foreach (var flow in flowsByListing.GetValueOrDefault(listingId) ?? [])
             {
-                foreach (var flow in flows)
-                {
-                    var flowDate = flow.Date;
-                    if (flowDate > currentDate && quantity != 0m)
-                    {
-                        var interval = await GetInvestmentIntervalAsync(
-                            listingId, quantity, sourceCurrency, currentDate, flowDate, ratesByCurrency, prices, cancellationToken);
-                        if (!interval.Complete)
-                            return (effects, false);
+                var flowDate = flow.Date;
+                if (flowDate > currentDate && quantity != 0m)
+                    yield return (listingId, quantity, sourceCurrency, currentDate, flowDate);
 
-                        effect += interval.Effect;
-                    }
-
-                    quantity += flow.Kind == PortfolioMovementKind.Purchase ? flow.Quantity : -flow.Quantity;
-                    currentDate = flowDate;
-                }
+                quantity += flow.Kind == PortfolioMovementKind.Purchase ? flow.Quantity : -flow.Quantity;
+                currentDate = flowDate;
             }
 
             if (endDate > currentDate && quantity != 0m)
-            {
-                var interval = await GetInvestmentIntervalAsync(
-                    listingId, quantity, sourceCurrency, currentDate, endDate, ratesByCurrency, prices, cancellationToken);
-                if (!interval.Complete)
-                    return (effects, false);
-
-                effect += interval.Effect;
-            }
-
-            if (effect != 0m) effects[listingId] = effect;
+                yield return (listingId, quantity, sourceCurrency, currentDate, endDate);
         }
-
-        return (effects, true);
     }
 
     /// <summary>
