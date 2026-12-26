@@ -59,7 +59,7 @@ public class InvestmentPriceProvider(
         var cacheScope = guestSessionAccessor?.IsGuest == true
             ? $"GUEST_{guestSessionAccessor.GuestUserId}_"
             : string.Empty;
-        var cacheKey = $"INVEST_PRICE_{cacheScope}{targetCurrency.ShortName}_{asOf:yyyyMMdd}_{assetListingId}";
+        var cacheKey = $"INVEST_PRICE_{cacheScope}{targetCurrency.ShortName}_{asOf:yyyyMMdd}_{assetListingId}_{ListingPriceVersion.Get(cache, assetListingId)}";
         if (cache.TryGetValue(cacheKey, out decimal cached)) return new InvestmentPriceResult.Success(cached);
 
         var listing = await listingRepository.Get(assetListingId, ct);
@@ -111,16 +111,14 @@ public class InvestmentPriceProvider(
             existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
         }
 
-        var latestByDate = existing
-            .GroupBy(x => x.PriceTime.Date)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.PriceTime).First());
+        var bestByDate = existing.BestPerDay();
 
         var latestKnown = await priceQuoteRepository.GetLatestOnOrBefore(assetListingId, DayStart(startDate), cancellationToken: ct);
 
         var series = new Dictionary<DateTime, PriceQuote>();
         for (var date = startDate; date <= endDate; date = date.AddDays(1))
         {
-            if (latestByDate.TryGetValue(date, out var todayQuote))
+            if (bestByDate.TryGetValue(date, out var todayQuote))
                 latestKnown = todayQuote;
             if (latestKnown is not null) series[date] = latestKnown;
         }
