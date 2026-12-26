@@ -594,6 +594,9 @@ namespace FinanceManager.Api.Migrations
                     b.Property<DateTime>("Date")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime>("ConfirmedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("FromCurrency", "ToCurrency", "Date");
 
                     b.ToTable("ExchangeRateMisses");

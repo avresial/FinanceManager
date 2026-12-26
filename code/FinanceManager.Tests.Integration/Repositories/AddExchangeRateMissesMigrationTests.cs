@@ -44,10 +44,17 @@ public sealed class AddExchangeRateMissesMigrationTests
             await Apply(true);
             var day = DateTime.UtcNow.Date.AddDays(-30);
             var repository = new ExchangeRateRepository(first);
+            await repository.AddConfirmedMisses("EUR", "PLN", [day.AddDays(1), day.AddDays(2)], ct);
+            await first.ExchangeRateMisses.ExecuteUpdateAsync(
+                setters => setters.SetProperty(x => x.ConfirmedAtUtc, day.AddDays(-121)), ct);
+            Assert.Empty(await repository.GetConfirmedMisses("EUR", "PLN", day, day.AddDays(4), ct));
+
             await Task.WhenAll(
-                repository.AddConfirmedMisses("EUR", "PLN", [day, day.AddDays(1)], ct),
-                new ExchangeRateRepository(second).AddConfirmedMisses("EUR", "PLN", [day.AddDays(1), day.AddDays(2)], ct));
-            Assert.Equal(3, await first.ExchangeRateMisses.CountAsync(ct));
+                repository.AddConfirmedMisses("EUR", "PLN", [day, day.AddDays(1), day.AddDays(3)], ct),
+                new ExchangeRateRepository(second).AddConfirmedMisses("EUR", "PLN", [day.AddDays(1), day.AddDays(3), day.AddDays(4)], ct));
+            Assert.Equal(5, await first.ExchangeRateMisses.CountAsync(ct));
+            var confirmed = await repository.GetConfirmedMisses("EUR", "PLN", day, day.AddDays(4), ct);
+            Assert.Equal([day, day.AddDays(1), day.AddDays(3), day.AddDays(4)], confirmed.Order());
 
             await Apply(false);
             await Apply(true);

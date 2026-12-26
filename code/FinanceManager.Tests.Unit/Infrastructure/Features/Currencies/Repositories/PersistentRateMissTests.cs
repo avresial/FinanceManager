@@ -40,6 +40,44 @@ public sealed class PersistentRateMissTests
     }
 
     [Fact]
+    public void DatesConfirmedTogetherExpireAcrossSixtyOneDays()
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var misses = Enumerable.Range(1, 61)
+            .Select(i => new ExchangeRateMiss("EUR", "PLN", now.AddDays(-365 - i), now)).ToList();
+
+        for (var age = 59; age <= 120; age++)
+            Assert.Equal(120 - age, misses.Count(miss => miss.IsValidAt(now.AddDays(age))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExpiredMissIsRenewedOrReplacedByAStoredRate(bool found)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var day = DateTime.UtcNow.Date.AddDays(-365);
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(ct);
+        var provider = new Mock<ICurrencyExchangeRateProvider>();
+        var status = found ? CurrencyExchangeRateProviderStatus.Success : CurrencyExchangeRateProviderStatus.NotFound;
+        provider.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, day, day, ct))
+            .ReturnsAsync([(day, new CurrencyExchangeRateProviderResult(status, found ? 4m : null))]);
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync(ct);
+        db.ExchangeRateMisses.Add(new ExchangeRateMiss("USD", "PLN", day, DateTime.UtcNow.AddDays(-121)));
+        await db.SaveChangesAsync(ct);
+
+        for (var restart = 0; restart < 2; restart++)
+        {
+            var result = await ReadRateAsync(connection, provider.Object, day, ct);
+            if (found) Assert.Equal(new CurrencyExchangeRateResult.Success(4m), result);
+            else Assert.IsType<CurrencyExchangeRateResult.NotFound>(result);
+        }
+        provider.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, day, day, ct), Times.Once);
+    }
+
+    [Fact]
     public async Task GuestDatabaseUsesOnlyMemoryCache()
     {
         await using var context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
@@ -64,29 +102,29 @@ public sealed class PersistentRateMissTests
         provider.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, day, day, ct))
             .ReturnsAsync([(day, new CurrencyExchangeRateProviderResult(status))]);
 
-        async Task<CurrencyExchangeRateResult> ReadAsync(bool addRate = false)
-        {
-            var services = new ServiceCollection();
-            services.AddMemoryCache();
-            services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));
-            services.AddScoped<IExchangeRateRepository, ExchangeRateRepository>();
-            services.AddCurrenciesApplication();
-            services.RemoveAll<ICurrencyExchangeRateProvider>();
-            services.AddSingleton(provider.Object);
-            await using var root = services.BuildServiceProvider();
-            await using var scope = root.CreateAsyncScope();
-            var sp = scope.ServiceProvider;
-            await sp.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync(ct);
-            if (addRate)
-                await sp.GetRequiredService<IExchangeRateRepository>().Add("USD", "PLN", day, 4m, ct);
-            var results = await sp.GetRequiredService<ICurrencyExchangeRateSource>()
-                .ResolveAsync(DefaultCurrency.USD, DefaultCurrency.PLN, [day], false, ct);
-            return results[day].Result;
-        }
-
-        await ReadAsync();
-        await ReadAsync();
-        Assert.Equal(new CurrencyExchangeRateResult.Success(4m), await ReadAsync(addRate: true));
+        await ReadRateAsync(connection, provider.Object, day, ct);
+        await ReadRateAsync(connection, provider.Object, day, ct);
+        Assert.Equal(new CurrencyExchangeRateResult.Success(4m), await ReadRateAsync(connection, provider.Object, day, ct, addRate: true));
         provider.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, day, day, ct), Times.Exactly(expectedCalls));
+    }
+
+    private static async Task<CurrencyExchangeRateResult> ReadRateAsync(SqliteConnection connection, ICurrencyExchangeRateProvider provider, DateTime day, CancellationToken ct, bool addRate = false)
+    {
+        var services = new ServiceCollection();
+        services.AddMemoryCache();
+        services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));
+        services.AddScoped<IExchangeRateRepository, ExchangeRateRepository>();
+        services.AddCurrenciesApplication();
+        services.RemoveAll<ICurrencyExchangeRateProvider>();
+        services.AddSingleton(provider);
+        await using var root = services.BuildServiceProvider();
+        await using var scope = root.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        await sp.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync(ct);
+        if (addRate)
+            await sp.GetRequiredService<IExchangeRateRepository>().Add("USD", "PLN", day, 4m, ct);
+        var results = await sp.GetRequiredService<ICurrencyExchangeRateSource>()
+            .ResolveAsync(DefaultCurrency.USD, DefaultCurrency.PLN, [day], false, ct);
+        return results[day].Result;
     }
 }

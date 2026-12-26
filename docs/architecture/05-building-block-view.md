@@ -273,6 +273,7 @@ erDiagram
         string FromCurrency PK
         string ToCurrency PK
         date Date PK
+        datetime ConfirmedAtUtc
     }
     ExchangeRates {
         string FromCurrency

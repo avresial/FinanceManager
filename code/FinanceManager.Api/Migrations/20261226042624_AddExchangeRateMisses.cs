@@ -24,7 +24,8 @@ namespace FinanceManager.Api.Migrations
                 {
                     FromCurrency = table.Column<string>(type: currencyType, maxLength: 8, nullable: false),
                     ToCurrency = table.Column<string>(type: currencyType, maxLength: 8, nullable: false),
-                    Date = table.Column<DateTime>(type: sqlServer ? "datetime2" : "timestamp with time zone", nullable: false)
+                    Date = table.Column<DateTime>(type: sqlServer ? "datetime2" : "timestamp with time zone", nullable: false),
+                    ConfirmedAtUtc = table.Column<DateTime>(type: sqlServer ? "datetime2" : "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>
                 {

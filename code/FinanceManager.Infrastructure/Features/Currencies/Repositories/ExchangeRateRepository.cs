@@ -20,7 +20,10 @@ public class ExchangeRateRepository(AppDbContext context) : IExchangeRateReposit
         await _contextLock.WaitAsync(ct);
         try
         {
-            return await ReadMisses(Normalize(fromCurrency), Normalize(toCurrency), NormalizeDate(start), NormalizeDate(end), ct);
+            var misses = await Misses(Normalize(fromCurrency), Normalize(toCurrency), NormalizeDate(start), NormalizeDate(end))
+                .AsNoTracking().ToListAsync(ct);
+            var now = DateTime.UtcNow;
+            return misses.Where(miss => miss.IsValidAt(now)).Select(miss => miss.Date).ToHashSet();
         }
         finally
         {
@@ -28,25 +31,37 @@ public class ExchangeRateRepository(AppDbContext context) : IExchangeRateReposit
         }
     }
 
-    private Task<HashSet<DateTime>> ReadMisses(string from, string to, DateTime start, DateTime end, CancellationToken ct) =>
+    private IQueryable<ExchangeRateMiss> Misses(string from, string to, DateTime start, DateTime end) =>
         context.ExchangeRateMisses
-            .Where(x => x.FromCurrency == from && x.ToCurrency == to && x.Date >= start && x.Date <= end)
-            .Select(x => x.Date)
-            .ToHashSetAsync(ct);
+            .Where(x => x.FromCurrency == from && x.ToCurrency == to && x.Date >= start && x.Date <= end);
 
     public async Task AddConfirmedMisses(string fromCurrency, string toCurrency, IReadOnlyCollection<DateTime> dates, CancellationToken ct)
     {
+        if (dates.Count == 0) return;
         var from = Normalize(fromCurrency);
         var to = Normalize(toCurrency);
-        var pending = dates.Select(NormalizeDate).Distinct().Order().Select(day => new ExchangeRateMiss(from, to, day)).ToList();
+        var confirmedAt = DateTime.UtcNow;
+        var pending = dates.Select(NormalizeDate).Distinct().Order().ToList();
 
         await _contextLock.WaitAsync(ct);
         try
         {
-            // The caller already excluded known misses. Only re-read if another request won the race.
+            var range = Misses(from, to, pending[0], pending[^1]);
             while (pending.Count > 0)
             {
-                context.ExchangeRateMisses.AddRange(pending);
+                // Include expired rows and never move a concurrent confirmation backwards.
+                var existing = await range.Select(x => x.Date).ToHashSetAsync(ct);
+                // Bound SQL Server parameter counts even for a long history.
+                foreach (var requested in pending.Where(existing.Contains).Chunk(1000))
+                {
+                    await range.Where(x => requested.Contains(x.Date) && x.ConfirmedAtUtc < confirmedAt)
+                        .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.ConfirmedAtUtc, confirmedAt), ct);
+                }
+                pending.RemoveAll(existing.Contains);
+                if (pending.Count == 0) return;
+
+                var inserts = pending.Select(day => new ExchangeRateMiss(from, to, day, confirmedAt)).ToList();
+                context.ExchangeRateMisses.AddRange(inserts);
                 try
                 {
                     await context.SaveChangesAsync(ct);
@@ -54,10 +69,14 @@ public class ExchangeRateRepository(AppDbContext context) : IExchangeRateReposit
                 }
                 catch (DbUpdateException)
                 {
-                    foreach (var miss in pending)
+                    // Retry only when an overlapping insert explains the conflict.
+                    var stored = await range.Select(x => x.Date).ToHashSetAsync(ct);
+                    if (!stored.Overlaps(pending)) throw;
+                }
+                finally
+                {
+                    foreach (var miss in inserts)
                         context.Entry(miss).State = EntityState.Detached;
-                    var stored = await ReadMisses(from, to, pending[0].Date, pending[^1].Date, ct);
-                    if (pending.RemoveAll(miss => stored.Contains(miss.Date)) == 0) throw;
                 }
             }
         }
