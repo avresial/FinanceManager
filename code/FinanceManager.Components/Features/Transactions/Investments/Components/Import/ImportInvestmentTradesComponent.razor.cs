@@ -2,6 +2,7 @@ using CsvHelper;
 using FinanceManager.Components.Features.Transactions.Import.Components;
 using FinanceManager.Components.Features.Transactions.Import.Readers;
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Transactions.Import.Dtos;
 using Microsoft.AspNetCore.Components;
@@ -17,9 +18,10 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
     private readonly CancellationTokenSource _lifetime = new();
     private Dictionary<string, string> _mapping = [];
     private List<InvestmentTradeImportRow> _mappedPreview = [];
-    private readonly HashSet<int> _selectedRows = [];
     private InvestmentImportJobStatus? _status;
-    private Guid? _selectionJobId;
+    private Guid? _jobId;
+    private IReadOnlyList<ImportConflictReview.Day> _reviewDays = [];
+    private readonly Dictionary<(DateOnly Date, int Partition), bool> _tradeChoices = [];
     private string? _operationError;
     private int _publishedCount;
     // The preview whose mapping the user edited; a suggestion that arrives late must not overwrite their choice.
@@ -32,7 +34,19 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
     protected override bool HasMappedPreview => _mappedPreview.Count != 0;
     protected override bool HasUnresolvedConflicts => _status?.Conflicts.Count > 0;
     protected override bool CanSubmitConflicts => HasUnresolvedConflicts && !_isImportingData;
-    protected override string ConflictActionLabel => "Finish review";
+    protected override string ConflictActionLabel => _operationError is null ? "Finish" : "Try again";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (ReviewSession.Investment is var (jobId, fileName))
+        {
+            _jobId = jobId;
+            _fileName = fileName;
+            _step1Complete = _step2Complete = true;
+            _stepIndex = 2;
+            await RefreshStatusAsync();
+        }
+    }
 
     protected override Task<(List<string> Headers, List<List<string>> Data)?> ReadCsvAsync(
         string content, string delimiter, CancellationToken cancellationToken) =>
@@ -88,21 +102,42 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
 
             var submittedMapping = _mapping.Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
                 .Select(pair => new HeaderMappingRequestItemDto(pair.Value, pair.Key)).ToList();
+            var session = ImportStatusMessages.Session;
             _status = await TradesClient.StartImportAsync(rows, ct);
+            if (session != ImportStatusMessages.Session)
+                return;
+            _jobId = _status.JobId;
+            ReviewSession.Investment = (_status.JobId, _fileName);
+            _canLeaveWhilePending = true;
             _pendingMappingSave = submittedMapping;
             await WaitForJobAsync(ct);
         });
     }
 
-    protected override Task SubmitConflictsAsync() => RunImportOperation(async ct =>
+    protected override Task SubmitConflictsAsync()
     {
-        _status = await TradesClient.ResolveImportAsync(_status!.JobId, _selectedRows, ct);
-        await WaitForJobAsync(ct);
-    });
+        if (!CanSubmitConflicts || _status is not { } review)
+            return Task.CompletedTask;
+
+        var rows = _tradeChoices.Where(pair => pair.Value).Select(pair => pair.Key.Partition).ToArray();
+        return RunImportOperation(async ct =>
+        {
+            _status = await TradesClient.ResolveImportAsync(review.JobId, rows, ct);
+            await WaitForJobAsync(ct);
+            if (_status.Failed == 0 && _status.Errors.Count == 0 && _status.Conflicts.Count == 0)
+                // A chosen trade is skipped when it was saved elsewhere since the preview.
+                ImportStatusMessages.Show((_status.Imported - review.Imported) switch
+                {
+                    <= 0 => "No trades added.",
+                    1 => "Added 1 trade.",
+                    var added => $"Added {added} trades."
+                });
+        });
+    }
 
     private Task RefreshStatusAsync() => RunImportOperation(async ct =>
     {
-        _status = await TradesClient.GetImportStatusAsync(_status!.JobId, ct);
+        _status = await TradesClient.GetImportStatusAsync(_jobId!.Value, ct);
         await WaitForJobAsync(ct);
     });
 
@@ -115,6 +150,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
         }
 
         _step3Complete = true;
+        if (_status.Conflicts.Count == 0) ReviewSession.Investment = null;
         if (_pendingMappingSave is { } mappingToSave)
         {
             _pendingMappingSave = null;
@@ -122,13 +158,11 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
                 "Failed to save investment mapping choices", investment: true, cancellationToken: ct);
         }
 
-        if (_status.Conflicts.Count > 0 && _selectionJobId != _status.JobId)
-        {
-            _selectionJobId = _status.JobId;
-            _selectedRows.Clear();
-            _selectedRows.UnionWith(_status.Conflicts.Where(conflict => conflict.ExistingOccurrences == 0)
-                .Select(conflict => conflict.Row.RowNumber));
-        }
+        _reviewDays = _status.Conflicts.OrderBy(conflict => conflict.Row.TradeDate).ThenBy(conflict => conflict.Row.RowNumber)
+            .Select(conflict => new ImportConflictReview.Day(conflict.Row.TradeDate, [FormatTrade(conflict.Row)],
+                [FormatSavedTrades(conflict)], Partition: conflict.Row.RowNumber)).ToArray();
+        foreach (var conflict in _status.Conflicts)
+            _tradeChoices.TryAdd((conflict.Row.TradeDate, conflict.Row.RowNumber), conflict.ExistingOccurrences == 0);
 
         // A failed trade counts too, because an unconfirmed save may have stored it.
         if (_status.Imported + _status.Failed > _publishedCount)
@@ -140,6 +174,9 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
 
     private async Task RunImportOperation(Func<CancellationToken, Task> operation)
     {
+        if (_isImportingData)
+            return;
+
         _isImportingData = true;
         _operationError = null;
         _erorrs.Clear();
@@ -177,17 +214,32 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
         OnMappingChanged();
     }
 
-    private void SelectAll() => _selectedRows.UnionWith(_status!.Conflicts.Select(conflict => conflict.Row.RowNumber));
-
-    private void SelectNone() => _selectedRows.Clear();
-
-    private void SetSelected(int row, bool selected)
+    private void SelectReviewChoice(bool useFile)
     {
-        if (selected)
-            _selectedRows.Add(row);
-        else
-            _selectedRows.Remove(row);
+        foreach (var day in _reviewDays) _tradeChoices[day.Key] = useFile;
     }
+
+    private void SelectTrade(((DateOnly Date, int Partition) Key, bool UseFile) choice) =>
+        _tradeChoices[choice.Key] = choice.UseFile;
+
+    private static ImportConflictReview.Row FormatTrade(InvestmentTradeImportRow row)
+    {
+        var detail = $"{row.Type} {FormatQuantity(row.Quantity)} at {MoneyFormatter.FormatPrecise(row.UnitPrice, row.Currency)}";
+        if (row.Fee is decimal fee)
+            detail += $" · Fee {MoneyFormatter.FormatPrecise(fee, row.Currency)}";
+        if (!string.IsNullOrWhiteSpace(row.Notes))
+            detail += $" · {row.Notes}";
+
+        return new($"Row {row.RowNumber} · {row.Instrument} {row.ExchangeMic}", detail);
+    }
+
+    private static ImportConflictReview.Row FormatSavedTrades(InvestmentImportConflict conflict) =>
+        new($"Row {conflict.Row.RowNumber} · {conflict.ExistingOccurrences switch
+        {
+            0 => "No identical trades",
+            1 => "1 identical trade already recorded",
+            var count => $"{count} identical trades already recorded"
+        }}");
 
     private void BackToMapping()
     {
@@ -211,9 +263,11 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
     {
         _mapping.Clear();
         _mappedPreview.Clear();
-        _selectedRows.Clear();
+        _reviewDays = [];
+        _tradeChoices.Clear();
         _status = null;
-        _selectionJobId = null;
+        _jobId = null;
+        ReviewSession.Investment = null;
         _operationError = null;
         _publishedCount = 0;
         _editedHeaders = null;

@@ -24,6 +24,8 @@ public sealed class CurrencyImportJobTracker(
     public CurrencyImportJobStatusDto? Status { get; private set; }
     public IReadOnlyList<ImportJobConflict> Conflicts { get; private set; } = [];
     public string? Error { get; private set; }
+    public bool StatusUnavailable { get; private set; }
+    public bool JobMissing { get; private set; }
 
     public async Task StartAsync(Guid jobId)
     {
@@ -32,11 +34,25 @@ public sealed class CurrencyImportJobTracker(
         Status = null;
         Conflicts = [];
         Error = null;
-        await EnsureHubAsync();
-        await _hub!.InvokeAsync("JoinJob", jobId.ToString());
+        StatusUnavailable = false;
+        JobMissing = false;
         var generation = _statusGeneration;
+        try
+        {
+            await EnsureHubAsync();
+            if (generation == _statusGeneration)
+                await _hub!.InvokeAsync("JoinJob", jobId.ToString());
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Unable to join the cash import job. Status polling will continue.");
+        }
+
+        if (generation != _statusGeneration)
+            return;
+
         await RefreshAsync();
-        if (generation == _statusGeneration)
+        if (generation == _statusGeneration && ShouldPoll)
             StartPolling();
     }
 
@@ -47,6 +63,8 @@ public sealed class CurrencyImportJobTracker(
         Status = null;
         Conflicts = [];
         Error = null;
+        StatusUnavailable = false;
+        JobMissing = false;
         Changed?.Invoke();
     }
 
@@ -84,6 +102,7 @@ public sealed class CurrencyImportJobTracker(
     internal bool ApplyServerResolution(CurrencyImportJobStatusDto status)
     {
         if (JobId != status.JobId) return false;
+        StatusUnavailable = false;
         Status = status;
         Conflicts = MergeConflicts(Conflicts, status.Conflicts, takeServerResolution: true);
         ApplyErrors(status);
@@ -98,6 +117,7 @@ public sealed class CurrencyImportJobTracker(
     internal bool ApplyStatus(CurrencyImportJobStatusDto status)
     {
         if (JobId != status.JobId || Status is not null && status.ProcessedEntries < Status.ProcessedEntries) return false;
+        StatusUnavailable = false;
         Status = status;
         Conflicts = MergeConflicts(Conflicts, status.Conflicts);
         ApplyErrors(status);
@@ -155,7 +175,7 @@ public sealed class CurrencyImportJobTracker(
         }
     }
 
-    private bool ShouldPoll => _serverResolutionPending || Status?.IsCompleted != true;
+    private bool ShouldPoll => !JobMissing && (_serverResolutionPending || StatusUnavailable || Status?.IsCompleted != true);
 
     private void StartPolling()
     {
@@ -179,14 +199,24 @@ public sealed class CurrencyImportJobTracker(
         catch (OperationCanceledException) { }
     }
 
-    private async Task RefreshAsync()
+    public async Task RefreshAsync()
     {
         if (JobId is not Guid jobId) return;
         var generation = _statusGeneration;
         try
         {
             var status = await importClient.GetCurrencyImportStatusAsync(jobId);
-            if (status is null || generation != _statusGeneration) return;
+            if (generation != _statusGeneration) return;
+            if (status is null)
+            {
+                JobMissing = true;
+                StatusUnavailable = false;
+                Status = null;
+                Conflicts = [];
+                Error = "This import job has expired or is no longer available.";
+                Changed?.Invoke();
+                return;
+            }
 
             if (_serverResolutionPending && ApplyServerResolution(status))
             {
@@ -198,7 +228,15 @@ public sealed class CurrencyImportJobTracker(
                 Receive(status);
             }
         }
-        catch (Exception ex) { logger.LogDebug(ex, "Unable to refresh import job status"); }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Unable to refresh import job status");
+            if (generation == _statusGeneration && !StatusUnavailable)
+            {
+                StatusUnavailable = true;
+                Changed?.Invoke();
+            }
+        }
     }
 
     private void StopPolling()

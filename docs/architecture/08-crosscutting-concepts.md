@@ -256,7 +256,7 @@ flowchart TB
     subgraph HttpLevel["HTTP level — per HttpClient"]
         direction LR
         TT["Total timeout<br/>90 s (≤ 300)"] --> RT["Retry ×3<br/>backoff + jitter<br/>safe methods only"] --> CB["Circuit breaker"] --> AT["Attempt timeout<br/>30 s (≤ 120)"]
-        OPT["Resilience handlers removed:<br/>AlphaVantageClient · AlphaVantageFxClient · TwelveDataClient ·<br/>Alpha Vantage / Twelve Data / EODHD symbol resolvers<br/>(local quota budgets: Alpha Vantage and Twelve Data only)"]
+        OPT["Resilience handlers removed:<br/>AlphaVantageClient · AlphaVantageFxClient · TwelveDataClient ·<br/>Alpha Vantage / Twelve Data / EODHD symbol resolvers ·<br/>EurostatInflationIndexProvider (5 s, one attempt, cached)<br/>(local quota budgets: Alpha Vantage and Twelve Data only)"]
     end
     CHAIN --> TT
     AT --> NET(("Provider"))
@@ -360,6 +360,7 @@ Every result, error and delete is told in one place: the bar over the middle of 
 - **Before an action that must not see the deleted record**, such as reusing its name, await `SendDeletesAsync()`. When it returns false, stop: the delete failed and the user is already told.
 - **A button that works on the page**, such as Undo from the server or Try again, leaves together with the page. A page that was disposed while it was loading must not tell its failure any more.
 - **Ask a question only** when nothing can be taken back and much would be lost: deleting the own account, removing a user, deleting an asset with listings and saved prices, removing a label (it is taken off all users' transactions), discarding edits. Once confirmed, send it at once and tell the result with `Show` or `ShowError`; no Undo on top of a question.
+- **An Undo sent to the server must not overwrite a newer change.** For labels it names the value it expects to replace (`expectedName`, `ExpectedValue`); when that is not stored any more the answer is `412`, the page shows what is stored and offers no Try again. [LabelChangeService](../../code/FinanceManager.Application/Labels/Changes/LabelChangeService.cs) takes a lock before it reads, so label renames, removals and spending types are checked and written one at a time on PostgreSQL and SQL Server; the last Salary label therefore survives overlapping requests.
 - **Content that could not be loaded** keeps its notice where the content would be.
 - **Not moved yet:** the admin Alerts page and the sign-in pages.
 

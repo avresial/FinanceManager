@@ -4,6 +4,10 @@ namespace FinanceManager.Domain.Labels.Repositories;
 
 public interface IFinancialLabelsRepository
 {
+    /// <summary>
+    /// Holds back every other caller of this until the surrounding transaction ends. Call it before the first read of that transaction.
+    /// </summary>
+    Task LockForChange(CancellationToken cancellationToken = default);
     Task<int> GetCount(CancellationToken cancellationToken = default);
     IAsyncEnumerable<FinancialLabel> GetLabels(CancellationToken cancellationToken = default);
     Task<FinancialLabel> GetLabelsById(int id, CancellationToken cancellationToken = default);

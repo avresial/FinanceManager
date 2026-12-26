@@ -1,24 +1,42 @@
-<MudDivider />
-@* Wraps on phones so the primary label ("Begin import") stays on one line. *@
-<MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="pa-4" Style="row-gap: 8px;">
-    <MudButton Variant="Variant.Text" Color="Color.Default"
-               StartIcon="@Icons.Material.Filled.Close"
-               Disabled="DisableClear"
-               OnClick="Clear">Clear</MudButton>
+@if (Status is not null || !DisableClear || ShowBackAction || ShowPrimaryAction)
+{
+    <MudDivider />
+    @* Wraps on phones so the primary label ("Begin import") stays on one line. *@
+    <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="py-4" Style="row-gap: 8px;">
+        @if (Status is not null)
+        {
+            <MudText Typo="Typo.body2" role="status">@Status</MudText>
+        }
+        else
+        {
+            @ClearButton
+        }
 
-    <MudStack Row="true" Spacing="2" Class="ml-auto">
-        @if (ShowBackAction)
-        {
-            <MudButton Variant="Variant.Outlined" Color="Color.Default"
-                       StartIcon="@Icons.Material.Filled.ArrowBack"
-                       OnClick="Back" Style="white-space: nowrap;">Back</MudButton>
-        }
-        @if (ShowPrimaryAction)
-        {
-            <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                       EndIcon="@Icons.Material.Filled.ArrowForward"
-                       Disabled="@(!CanContinue)"
-                       OnClick="PrimaryClick" Style="white-space: nowrap;">@PrimaryLabel</MudButton>
-        }
+        <MudStack Row="true" Spacing="2" Class="ml-auto">
+            @if (Status is not null && !DisableClear)
+            {
+                @ClearButton
+            }
+            @if (ShowBackAction)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Default"
+                           StartIcon="@Icons.Material.Filled.ArrowBack"
+                           OnClick="Back" Style="white-space: nowrap;">Back</MudButton>
+            }
+            @if (ShowPrimaryAction)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           EndIcon="@(Status is null ? Icons.Material.Filled.ArrowForward : null)"
+                           Disabled="@(!CanContinue)"
+                           OnClick="PrimaryClick" Style="white-space: nowrap;">@PrimaryLabel</MudButton>
+            }
+        </MudStack>
     </MudStack>
-</MudStack>
+}
+
+@code {
+    private RenderFragment ClearButton => @<MudButton Variant="Variant.Text" Color="Color.Default"
+                                                       StartIcon="@Icons.Material.Filled.Close"
+                                                       Disabled="DisableClear"
+                                                       OnClick="Clear">Clear</MudButton>;
+}

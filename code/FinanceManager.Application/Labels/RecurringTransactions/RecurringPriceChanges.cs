@@ -13,14 +13,15 @@ internal static class RecurringPriceChanges
     public static List<RecurringGroup> Join(
         IReadOnlyList<RecurringCluster> clusters,
         SimilarMerchants merchants,
-        Func<RecurringGroup, bool> isReported)
+        Func<RecurringGroup, bool> isReported,
+        CancellationToken cancellationToken)
     {
         var byMerchant = new SimilarMerchantLookup<RecurringCluster>(merchants);
         foreach (var cluster in clusters) byMerchant.Add(cluster.Merchant, cluster);
 
-        var joined = FindJoined(clusters, byMerchant, merchants, [], isReported);
+        var joined = FindJoined(clusters, byMerchant, merchants, [], isReported, cancellationToken);
         // A subscription can wait for a charge that an earlier one took before the two prices of the later one were joined.
-        if (joined.Count > 1) joined = FindJoined(clusters, byMerchant, merchants, joined, isReported);
+        if (joined.Count > 1) joined = FindJoined(clusters, byMerchant, merchants, joined, isReported, cancellationToken);
 
         var joinedAt = joined.ToDictionary(x => x.First);
         var used = joined.SelectMany(x => x.Clusters).ToHashSet();
@@ -37,7 +38,8 @@ internal static class RecurringPriceChanges
         SimilarMerchantLookup<RecurringCluster> byMerchant,
         SimilarMerchants merchants,
         IReadOnlyList<JoinedSubscription> expected,
-        Func<RecurringGroup, bool> isReported)
+        Func<RecurringGroup, bool> isReported,
+        CancellationToken cancellationToken)
     {
         var joined = new List<JoinedSubscription>();
         var used = new HashSet<RecurringCluster>();
@@ -45,6 +47,7 @@ internal static class RecurringPriceChanges
 
         foreach (var cluster in clusters.OrderBy(x => x.Occurrences[0].Date))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             visited.Add(cluster);
             if (used.Contains(cluster) || cluster.Occurrences.Count < 2) continue;
 

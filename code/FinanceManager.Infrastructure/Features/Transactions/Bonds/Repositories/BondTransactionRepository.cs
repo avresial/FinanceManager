@@ -87,8 +87,12 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         if (query.Start is DateTime start) entries = entries.Where(e => e.PostingDate >= start);
         if (query.End is DateTime end) entries = entries.Where(e => e.PostingDate <= end);
         if (query.Boundary is OwnerHistoryBoundary cursor)
+        {
+            // Redundant next to the OR below, but lets the index start at the cursor instead of filtering every newer row.
+            entries = entries.Where(e => e.PostingDate <= cursor.Date);
             entries = entries.Where(e => e.PostingDate < cursor.Date || e.PostingDate == cursor.Date &&
                 (cursor.IncludeEqualId ? e.EntryId <= cursor.EntryId : e.EntryId < cursor.EntryId));
+        }
         // The units change is the direction: units bought come in, units redeemed or sold go out.
         if (query.Direction == TransactionFlow.In) entries = entries.Where(e => e.ValueChange > 0);
         else if (query.Direction == TransactionFlow.Out) entries = entries.Where(e => e.ValueChange < 0);

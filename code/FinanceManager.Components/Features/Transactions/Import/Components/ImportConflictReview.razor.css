@@ -1,0 +1,45 @@
+.import-review {
+    min-width: 0;
+}
+
+.review-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .25rem .5rem;
+    margin-bottom: .5rem;
+}
+
+.review-heading h2 {
+    font-size: 1.125rem;
+    font-weight: 500;
+}
+
+.review-heading p,
+.review-column-headings {
+    color: var(--mud-palette-text-secondary);
+    font-size: .875rem;
+}
+
+.review-heading p {
+    margin: 0;
+}
+
+.review-bulk {
+    display: flex;
+    margin-inline: -.5rem;
+}
+
+.review-bulk ::deep button {
+    padding-inline: .5rem;
+    text-transform: none;
+}
+
+.review-column-headings {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(1rem, 3vw, 2rem);
+    padding-block: .375rem;
+    overflow-wrap: anywhere;
+}

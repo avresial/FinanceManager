@@ -213,6 +213,12 @@ public sealed class TransactionRuleService(
                     updated++;
             }
         }
+        else if (!application.HasEnabledRules)
+        {
+            // Nothing can change; the answer still reports how many entries the user has.
+            var counts = await entryRepository.GetEntriesCountPerUser([userId], cancellationToken);
+            examined = counts.GetValueOrDefault(userId);
+        }
         else
         {
             // Every owned cash entry, linked to an account or not, newest first in bounded keyset pages.

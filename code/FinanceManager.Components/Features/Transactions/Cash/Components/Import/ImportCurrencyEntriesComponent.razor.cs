@@ -25,7 +25,9 @@ public partial class ImportCurrencyEntriesComponent :
     private List<Currency> _currencies = [];
     private Currency? _currency;
     private (Guid JobId, string CurrencyCode) _startedImport;
+    private IReadOnlyDictionary<DateOnly, int> _fileRowsByDay = new Dictionary<DateOnly, int>();
     private bool _isStartingImport;
+    private bool _disposed;
     private Guid? _failedJobId;
 
     [Inject] public required CashTransactionsHttpClient CashTransactionsHttpClient { get; set; }
@@ -44,7 +46,16 @@ public partial class ImportCurrencyEntriesComponent :
     protected override int MinimumHeaderCount => 2;
     protected override bool HasMappedPreview => _mappedPreview.Any();
     protected override bool HasImportTarget => _currency is not null;
-    protected override bool CanSubmitConflicts => _resolverRef?.AllResolved == true;
+    protected override bool CanSubmitConflicts => IsReviewReady && !JobTracker.StatusUnavailable && _resolverRef?.AllResolved == true;
+    protected override string ConflictActionLabel => _failedJobId.HasValue ? "Try again" : "Finish";
+    private bool IsReviewReady => ActiveJobStatus?.Status == AsyncImportJobState.CompletedWithConflicts
+        || _failedJobId.HasValue && ActiveJobStatus is { Status: AsyncImportJobState.WaitingForResolution } status &&
+            status.ProcessedEntries >= status.TotalEntries;
+    private string? _reviewOutcome;
+    // The server can announce a finished review before the answer to the submitted choices arrives.
+    private string CompletionMessage => _reviewOutcome ?? (ActiveJobStatus?.ConflictCount > 0
+        ? "Your choices are saved."
+        : $"{ActiveJobStatus?.Imported ?? 0} rows saved. No differences to review.");
     protected override bool HasUnresolvedConflicts =>
         ActiveImportJobId.HasValue && LiveConflicts.Any(x => !x.IsResolved && !x.Conflict.IsExactMatch);
 
@@ -52,7 +63,8 @@ public partial class ImportCurrencyEntriesComponent :
     private double ImportProgressValue => ActiveJobStatus?.TotalEntries > 0
         ? (double)ActiveJobStatus.ProcessedEntries / ActiveJobStatus.TotalEntries * 100d
         : 0d;
-    private bool ShowImportProgress => ActiveJobStatus?.Status is AsyncImportJobState.Queued or AsyncImportJobState.Running;
+    private bool ShowImportProgress => ActiveJobStatus?.Status is AsyncImportJobState.Queued or AsyncImportJobState.Running
+        || ActiveJobStatus?.Status == AsyncImportJobState.WaitingForResolution && !IsReviewReady;
     // A failed job also reports IsCompleted, so it must not count as a successful import.
     private bool CanReturnToTransactions => ActiveImportJobId.HasValue &&
         (ActiveJobStatus?.IsCompleted ?? false) &&
@@ -62,9 +74,8 @@ public partial class ImportCurrencyEntriesComponent :
         LiveConflicts.All(x => x.IsResolved || x.Conflict.IsExactMatch);
     private bool ShowAsyncImportCompletedMessage => _stepIndex == 2 && CanReturnToTransactions;
     private bool ShowImportFailedActions => _stepIndex == 2 &&
-        ActiveImportJobId.HasValue &&
-        (ActiveJobStatus?.IsCompleted ?? false) &&
-        (ActiveJobStatus?.Status == AsyncImportJobState.Failed || !string.IsNullOrWhiteSpace(JobError));
+        (JobTracker.JobMissing || ActiveImportJobId.HasValue && ActiveJobStatus?.IsCompleted == true &&
+            (ActiveJobStatus.Status == AsyncImportJobState.Failed || !string.IsNullOrWhiteSpace(JobError)));
 
     protected override bool ShowImportCompletedMessage => ShowAsyncImportCompletedMessage;
 
@@ -72,6 +83,16 @@ public partial class ImportCurrencyEntriesComponent :
     {
         JobTracker.Changed += OnTrackingChanged;
         await LoadCurrenciesAsync();
+        // Leaving while the currencies load must not open a connection that nobody closes.
+        if (!_disposed && ReviewSession.Cash is var (jobId, currency, fileName, fileRowsByDay))
+        {
+            _startedImport = (jobId, currency);
+            _fileName = fileName;
+            _fileRowsByDay = fileRowsByDay;
+            _step1Complete = _step2Complete = _step3Complete = true;
+            _stepIndex = 2;
+            await JobTracker.StartAsync(jobId);
+        }
     }
 
     // An import goes into the pool of one currency, so the wizard asks for it, starting on the user's own.
@@ -109,6 +130,8 @@ public partial class ImportCurrencyEntriesComponent :
             _publishedJobId = status.JobId;
             await PublishCommittedImportAsync();
         }
+        if (CanReturnToTransactions || JobTracker.JobMissing)
+            ReviewSession.Cash = null;
         StateHasChanged();
     }
 
@@ -185,6 +208,8 @@ public partial class ImportCurrencyEntriesComponent :
         {
             _warnings.Clear();
             _failedJobId = null;
+            _reviewOutcome = null;
+            _resolverRef = null;
             await JobTracker.ResetAsync();
 
             if (string.IsNullOrEmpty(_uploadedContent))
@@ -213,7 +238,12 @@ public partial class ImportCurrencyEntriesComponent :
             if (_currency is not Currency currency)
                 throw new InvalidOperationException("Select a currency before importing.");
 
+            var session = ImportStatusMessages.Session;
             var startResponse = await CashTransactionsHttpClient.StartImportAsync(currency.Id, entries);
+            if (session != ImportStatusMessages.Session)
+                return;
+            _fileRowsByDay = entries.CountBy(entry => DateOnly.FromDateTime(entry.PostingDate)).ToDictionary();
+            ReviewSession.Cash = (startResponse.JobId, currency.ShortName, _fileName, _fileRowsByDay);
             _startedImport = (startResponse.JobId, currency.ShortName);
 
             await JobTracker.StartAsync(startResponse.JobId);
@@ -236,6 +266,8 @@ public partial class ImportCurrencyEntriesComponent :
     public override async Task Clear()
     {
         _failedJobId = null;
+        _reviewOutcome = null;
+        ReviewSession.Cash = null;
         await JobTracker.ResetAsync();
         await base.Clear();
     }
@@ -251,9 +283,8 @@ public partial class ImportCurrencyEntriesComponent :
 
     protected override async Task SubmitConflictsAsync()
     {
-        if (_resolverRef is not CurrencyEntryConflictResolver resolver) return;
+        if (!CanSubmitConflicts || _resolverRef is not CurrencyEntryConflictResolver resolver) return;
 
-        _failedJobId = null;
         await resolver.SubmitAsync();
     }
 
@@ -300,12 +331,16 @@ public partial class ImportCurrencyEntriesComponent :
 
     internal async Task OnConflictsResolved(IReadOnlyCollection<string> conflictIds)
     {
+        _failedJobId = null;
+        _reviewOutcome = _resolverRef?.Outcome;
         JobTracker.MarkResolved(conflictIds);
+        if (_reviewOutcome is string outcome) ImportStatusMessages.Show(outcome);
         await PublishCommittedImportAsync();
     }
 
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         try
         {
             JobTracker.Changed -= OnTrackingChanged;
