@@ -49,7 +49,11 @@ public class FinancialLabelHttpClient(HttpClient httpClient)
             var response = await httpClient.PostAsync($"{httpClient.BaseAddress}api/FinancialLabel/update-name?id={id}&name={encoded}", null, cancellationToken);
             await ThrowIfRefused(response, cancellationToken);
             response.EnsureSuccessStatusCode();
-            return true;
+            if (await response.Content.ReadFromJsonAsync<bool>(cancellationToken: cancellationToken)) return true;
+
+            // The server also answers false when nothing had to change, so only a label that is gone or named otherwise failed.
+            var stored = await Get(id, cancellationToken);
+            return stored is not null && stored.Name == name?.Trim();
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
