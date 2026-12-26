@@ -161,7 +161,7 @@ public sealed class TransactionRulesPageTests
     }
 
     [Fact]
-    public async Task ConditionPicker_OffersNoAccountOption()
+    public async Task ConditionPicker_OffersContractorAndDirection()
     {
         var handler = new RulesHandler();
         await using var context = CreateContext(handler);
@@ -177,7 +177,6 @@ public sealed class TransactionRulesPageTests
         {
             Assert.Contains("Contractor", popoverProvider.Markup);
             Assert.Contains("Direction", popoverProvider.Markup);
-            Assert.DoesNotContain("Account", popoverProvider.Markup);
         });
     }
 

@@ -36,38 +36,30 @@ public sealed class AssetCatalogDatabaseTests
     [InlineData("SqlServer")]
     public async Task CatalogChanges_HoldOnARealDatabase(string provider)
     {
-        Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(Ct), $"Docker is required for the {provider} asset test.");
-        var containerName = $"fm-asset-catalog-{Guid.NewGuid():N}";
-        try
-        {
-            _isPostgres = provider == "PostgreSql";
-            var builder = new DbContextOptionsBuilder<AppDbContext>();
-            if (_isPostgres) builder.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, Ct));
-            else builder.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, Ct));
-            _options = builder.Options;
-            await using (AppDbContext context = new(_options))
-                await context.Database.EnsureCreatedAsync(Ct);
+        Assert.SkipUnless(await SharedDatabaseServers.DockerAvailable(Ct), $"Docker is required for the {provider} asset test.");
+        _isPostgres = provider == "PostgreSql";
+        var builder = new DbContextOptionsBuilder<AppDbContext>();
+        if (_isPostgres) builder.UseNpgsql(await SharedDatabaseServers.NewPostgresDatabase(Ct));
+        else builder.UseSqlServer(await SharedDatabaseServers.NewSqlServerDatabase(Ct));
+        _options = builder.Options;
+        await using (AppDbContext context = new(_options))
+            await context.Database.EnsureCreatedAsync(Ct);
 
-            await LateReference_IsNamedByItsForeignKey(AssetReferenceConflictReason.Transactions, (asset, _) => Trade(asset.Listings[0].Id));
-            await LateReference_IsNamedByItsForeignKey(AssetReferenceConflictReason.Dividends, (asset, _) => Dividend(asset.Listings[0].Id));
-            await LateReference_IsNamedByItsForeignKey(AssetReferenceConflictReason.SavedPrices,
-                (asset, other) => Quote(other.Listings[0].Id, asset.Listings[0].MarketDataSymbols[0]));
-            await AssetWithItsOwnHistory_IsDeleted();
-            await ListingWithItsOwnHistory_IsDeleted();
-            await Replacement_IsCommittedAndKeepsOldQuotes();
-            await TwoListingDeletesAtOnce_LeaveOneListing();
-            await TwoReplacementsAtOnce_LeaveOnePrimary("A", "B");
-            await TwoReplacementsAtOnce_LeaveOnePrimary("SAME", "SAME");
-            await SourceSwitchedOffDuringThePriceCheck_IsSwitchedOnAgain();
-            await SymbolTakenDuringThePriceCheck_IsRefused();
-            await AssetDeleteThatMeetsAListingDelete_IsRefused();
-            await ManualPrices_WinOverMarketPrices_AndAreSavedInBulk();
-            await ManualPriceSavedByTwoAtOnce_IsRefusedForOne();
-        }
-        finally
-        {
-            await DisposableDatabaseServer.Remove(containerName);
-        }
+        await LateReference_IsNamedByItsForeignKey(AssetReferenceConflictReason.Transactions, (asset, _) => Trade(asset.Listings[0].Id));
+        await LateReference_IsNamedByItsForeignKey(AssetReferenceConflictReason.Dividends, (asset, _) => Dividend(asset.Listings[0].Id));
+        await LateReference_IsNamedByItsForeignKey(AssetReferenceConflictReason.SavedPrices,
+            (asset, other) => Quote(other.Listings[0].Id, asset.Listings[0].MarketDataSymbols[0]));
+        await AssetWithItsOwnHistory_IsDeleted();
+        await ListingWithItsOwnHistory_IsDeleted();
+        await Replacement_IsCommittedAndKeepsOldQuotes();
+        await TwoListingDeletesAtOnce_LeaveOneListing();
+        await TwoReplacementsAtOnce_LeaveOnePrimary("A", "B");
+        await TwoReplacementsAtOnce_LeaveOnePrimary("SAME", "SAME");
+        await SourceSwitchedOffDuringThePriceCheck_IsSwitchedOnAgain();
+        await SymbolTakenDuringThePriceCheck_IsRefused();
+        await AssetDeleteThatMeetsAListingDelete_IsRefused();
+        await ManualPrices_WinOverMarketPrices_AndAreSavedInBulk();
+        await ManualPriceSavedByTwoAtOnce_IsRefusedForOne();
     }
 
     // The reference is saved after the check for references and before the delete.

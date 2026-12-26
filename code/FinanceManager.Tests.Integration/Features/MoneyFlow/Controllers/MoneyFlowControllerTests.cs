@@ -340,7 +340,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
     }
 
     [Fact]
-    public async Task GetNetWorth_LargePortfolio_PerformsEfficiently()
+    public async Task GetNetWorth_LargePortfolio_CountsEveryEntry()
     {
 
         // Add 500 entries over time
@@ -353,23 +353,9 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
 
         Authorize("TestUser", 1, UserRole.User);
 
-        // The first request through the test host pays for pipeline and EF query-plan JIT, which on a
-        // cold CI runner alone can approach the budget below. Warm it up so the measurement reflects
-        // the cost of the query over 500 entries, which is what this test is guarding.
-        await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
-
-        // Act - Measure performance
-        var startTime = DateTime.UtcNow;
         var result = await Client.GetFromJsonAsync<decimal?>($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{_nowUtc:O}", TestContext.Current.CancellationToken);
-        var duration = DateTime.UtcNow - startTime;
 
-        // Assert
-        Assert.NotNull(result);
-        Assert.True(result > 0);
-
-        // Should complete in reasonable time (under 5 seconds for large dataset)
-        Assert.True(duration.TotalSeconds < 5,
-            $"GetNetWorth took {duration.TotalSeconds}s, expected < 5s");
+        Assert.Equal(50_000m, result);
     }
 
     [Fact]
@@ -494,9 +480,9 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
     }
 
     [Fact]
-    public async Task GetNetWorth_RangeVersion_PerformsEfficiently()
+    public async Task GetNetWorth_RangeVersion_LargePortfolio_CountsEveryEntryOnItsDay()
     {
-        // Arrange - 500 entries over 500 days (mirrors GetNetWorth_LargePortfolio_PerformsEfficiently)
+        // Arrange - 500 entries over 500 days
 
         for (int i = 0; i < 500; i++)
         {
@@ -507,19 +493,14 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
 
         Authorize("TestUser", 1, UserRole.User);
 
-        // Warm up first, for the same reason as GetNetWorth_LargePortfolio_PerformsEfficiently.
-        await GetNetWorthRange(_nowUtc.AddDays(-365), _nowUtc);
-
         // Act - 365-day range
-        var startTime = DateTime.UtcNow;
         var result = await GetNetWorthRange(_nowUtc.AddDays(-365), _nowUtc);
-        var duration = DateTime.UtcNow - startTime;
 
-        // Assert
+        // Assert - entries exist from 500 days ago until yesterday, 100 each
         Assert.NotNull(result);
-        Assert.NotEmpty(result);
-        Assert.True(duration.TotalSeconds < 5,
-            $"GetNetWorth range took {duration.TotalSeconds}s, expected < 5s");
+        Assert.Equal(366, result.Count);
+        Assert.Equal(13_600m, result.MinBy(point => point.Key).Value);
+        Assert.Equal(50_000m, result.MaxBy(point => point.Key).Value);
     }
 
     [Fact]

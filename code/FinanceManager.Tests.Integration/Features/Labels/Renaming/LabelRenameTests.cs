@@ -155,13 +155,12 @@ public sealed class LabelRenameTests
             }
             else
             {
-                Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(cancellationToken), $"Docker is required for the {provider} rename test.");
-                var containerName = $"fm-label-rename-{Guid.NewGuid():N}";
-                remove = async () => await DisposableDatabaseServer.Remove(containerName);
+                Assert.SkipUnless(await SharedDatabaseServers.DockerAvailable(cancellationToken), $"Docker is required for the {provider} rename test.");
+                remove = () => ValueTask.CompletedTask;
                 if (provider == "PostgreSql")
-                    builder.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, cancellationToken));
+                    builder.UseNpgsql(await SharedDatabaseServers.NewPostgresDatabase(cancellationToken));
                 else
-                    builder.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, cancellationToken));
+                    builder.UseSqlServer(await SharedDatabaseServers.NewSqlServerDatabase(cancellationToken));
             }
 
             var database = new Database(builder.Options, remove);

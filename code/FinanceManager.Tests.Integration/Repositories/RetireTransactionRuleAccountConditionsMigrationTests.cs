@@ -24,82 +24,73 @@ public sealed class RetireTransactionRuleAccountConditionsMigrationTests
     public async Task Up_RemovesAccountConditions_DisablesOnlyAffectedRules_AndIsIdempotent(string provider)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(cancellationToken), $"Docker is required for the {provider} migration test.");
-        var containerName = $"fm-rules-migration-{Guid.NewGuid():N}";
+        Assert.SkipUnless(await SharedDatabaseServers.DockerAvailable(cancellationToken), $"Docker is required for the {provider} migration test.");
+        var options = new DbContextOptionsBuilder<AppDbContext>();
+        if (provider == "PostgreSql")
+            options.UseNpgsql(await SharedDatabaseServers.NewPostgresDatabase(cancellationToken), b => b.MigrationsAssembly("FinanceManager.Api"));
+        else
+            options.UseSqlServer(await SharedDatabaseServers.NewSqlServerDatabase(cancellationToken), b => b.MigrationsAssembly("FinanceManager.Api"));
+        await using var context = new AppDbContext(options.Options);
+        var migrator = context.GetService<IMigrator>();
+        // The migration history starts with PostgreSQL-only DDL, so SQL Server cannot replay it: it gets the current model instead, and the
+        // migration's own SQL is executed directly.
+        if (provider == "PostgreSql") await migrator.MigrateAsync(_previous, cancellationToken);
+        else await context.Database.EnsureCreatedAsync(cancellationToken);
 
-        try
+        // The key is database generated on SQL Server.
+        var user = new UserDto { Login = "rules", Password = "x", CreationDate = DateTime.UtcNow };
+        context.Users.Add(user);
+        await context.SaveChangesAsync(cancellationToken);
+        var seeded = new Dictionary<string, TransactionRuleDefinition>
         {
-            var options = new DbContextOptionsBuilder<AppDbContext>();
-            if (provider == "PostgreSql")
-                options.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, cancellationToken), b => b.MigrationsAssembly("FinanceManager.Api"));
-            else
-                options.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, cancellationToken), b => b.MigrationsAssembly("FinanceManager.Api"));
-            await using var context = new AppDbContext(options.Options);
-            var migrator = context.GetService<IMigrator>();
-            // The migration history starts with PostgreSQL-only DDL, so SQL Server cannot replay it: it gets the current model instead, and the
-            // migration's own SQL is executed directly.
-            if (provider == "PostgreSql") await migrator.MigrateAsync(_previous, cancellationToken);
-            else await context.Database.EnsureCreatedAsync(cancellationToken);
-
-            // The key is database generated on SQL Server.
-            var user = new UserDto { Login = "rules", Password = "x", CreationDate = DateTime.UtcNow };
-            context.Users.Add(user);
-            await context.SaveChangesAsync(cancellationToken);
-            var seeded = new Dictionary<string, TransactionRuleDefinition>
-            {
-                ["only-account"] = Rule([Account(1)]),
-                ["many-accounts"] = Rule([Account(1), Account(2, 3)]),
-                ["mixed"] = Rule([Contractor("ACME"), Account(4), Amount(10m)]),
-                ["pascal-case"] = Rule(null, "[{\"Type\":\"Account\",\"AccountIds\":[7]},{\"Type\":\"Direction\",\"Direction\":1}]"),
-                ["padded"] = Rule(null, "[{\"type\":\"  ACCOUNT \",\"accountIds\":[7]},{\"type\":\"Contractor\",\"pattern\":\"x\"}]"),
-                ["untouched"] = Rule([Contractor("ACME"), Amount(10m)]),
-                ["untouched-disabled"] = Rule([Contractor("ACME")], enabled: false),
-                ["no-conditions"] = Rule([]),
-                // ConditionsJson is plain text: rows that are not valid JSON must never fail the deploy and are left untouched.
-                ["empty-text"] = Rule(null, ""),
-                ["not-json"] = Rule(null, "not-json"),
-                ["truncated"] = Rule(null, "[{\"type\":\"account\", broken"),
-                ["mentions-account-not-json"] = Rule(null, "account account {"),
-                ["object-not-array"] = Rule(null, "{\"type\":\"account\"}"),
-                ["scalar"] = Rule(null, "\"account\""),
-                ["null-element"] = Rule(null, "[null,{\"type\":\"Contractor\",\"pattern\":\"account\"}]"),
-            };
-            // PostgreSQL jsonb rejects the NUL escape; SQL Server keeps it as a valid JSON string.
-            if (provider == "PostgreSql")
-                seeded["nul-escape"] = Rule(null, "[{\"type\":\"account\\u0000\"}]");
-            // (UserId, Order) is unique.
-            foreach (var (rule, order) in seeded.Values.Select((rule, index) => (rule, index + 1)))
-            {
-                rule.UserId = user.Id;
-                rule.Order = order;
-            }
-            context.TransactionRules.AddRange(seeded.Values);
-            await context.SaveChangesAsync(cancellationToken);
-            var untouchedJson = seeded["untouched"].ConditionsJson;
-            var notJsonRows = seeded.Where(pair => pair.Key is "empty-text" or "not-json" or "truncated" or "mentions-account-not-json"
-                    or "object-not-array" or "scalar" or "null-element" or "nul-escape")
-                .ToDictionary(pair => pair.Value.Id, pair => pair.Value.ConditionsJson);
-
-            await ApplyMigration(provider, context, migrator, cancellationToken);
-            await AssertMigrated(context, seeded, untouchedJson, cancellationToken);
-            foreach (var (id, json) in notJsonRows)
-            {
-                var rule = await context.TransactionRules.AsNoTracking().SingleAsync(r => r.Id == id, cancellationToken);
-                Assert.Equal(json, rule.ConditionsJson);
-                Assert.True(rule.IsEnabled);
-                Assert.Null(rule.UpdatedAt);
-            }
-
-            // A second run (roll back the data-only step's history row, apply it again) must change nothing.
-            var afterFirstRun = await Snapshot(context, cancellationToken);
-            if (provider == "PostgreSql") await migrator.MigrateAsync(_previous, cancellationToken);
-            await ApplyMigration(provider, context, migrator, cancellationToken);
-            Assert.Equal(afterFirstRun, await Snapshot(context, cancellationToken));
-        }
-        finally
+            ["only-account"] = Rule([Account(1)]),
+            ["many-accounts"] = Rule([Account(1), Account(2, 3)]),
+            ["mixed"] = Rule([Contractor("ACME"), Account(4), Amount(10m)]),
+            ["pascal-case"] = Rule(null, "[{\"Type\":\"Account\",\"AccountIds\":[7]},{\"Type\":\"Direction\",\"Direction\":1}]"),
+            ["padded"] = Rule(null, "[{\"type\":\"  ACCOUNT \",\"accountIds\":[7]},{\"type\":\"Contractor\",\"pattern\":\"x\"}]"),
+            ["untouched"] = Rule([Contractor("ACME"), Amount(10m)]),
+            ["untouched-disabled"] = Rule([Contractor("ACME")], enabled: false),
+            ["no-conditions"] = Rule([]),
+            // ConditionsJson is plain text: rows that are not valid JSON must never fail the deploy and are left untouched.
+            ["empty-text"] = Rule(null, ""),
+            ["not-json"] = Rule(null, "not-json"),
+            ["truncated"] = Rule(null, "[{\"type\":\"account\", broken"),
+            ["mentions-account-not-json"] = Rule(null, "account account {"),
+            ["object-not-array"] = Rule(null, "{\"type\":\"account\"}"),
+            ["scalar"] = Rule(null, "\"account\""),
+            ["null-element"] = Rule(null, "[null,{\"type\":\"Contractor\",\"pattern\":\"account\"}]"),
+        };
+        // PostgreSQL jsonb rejects the NUL escape; SQL Server keeps it as a valid JSON string.
+        if (provider == "PostgreSql")
+            seeded["nul-escape"] = Rule(null, "[{\"type\":\"account\\u0000\"}]");
+        // (UserId, Order) is unique.
+        foreach (var (rule, order) in seeded.Values.Select((rule, index) => (rule, index + 1)))
         {
-            await DisposableDatabaseServer.Remove(containerName);
+            rule.UserId = user.Id;
+            rule.Order = order;
         }
+        context.TransactionRules.AddRange(seeded.Values);
+        await context.SaveChangesAsync(cancellationToken);
+        var untouchedJson = seeded["untouched"].ConditionsJson;
+        var notJsonRows = seeded.Where(pair => pair.Key is "empty-text" or "not-json" or "truncated" or "mentions-account-not-json"
+                or "object-not-array" or "scalar" or "null-element" or "nul-escape")
+            .ToDictionary(pair => pair.Value.Id, pair => pair.Value.ConditionsJson);
+
+        await ApplyMigration(provider, context, migrator, cancellationToken);
+        await AssertMigrated(context, seeded, untouchedJson, cancellationToken);
+        foreach (var (id, json) in notJsonRows)
+        {
+            var rule = await context.TransactionRules.AsNoTracking().SingleAsync(r => r.Id == id, cancellationToken);
+            Assert.Equal(json, rule.ConditionsJson);
+            Assert.True(rule.IsEnabled);
+            Assert.Null(rule.UpdatedAt);
+        }
+
+        // A second run (roll back the data-only step's history row, apply it again) must change nothing.
+        var afterFirstRun = await Snapshot(context, cancellationToken);
+        if (provider == "PostgreSql") await migrator.MigrateAsync(_previous, cancellationToken);
+        await ApplyMigration(provider, context, migrator, cancellationToken);
+        Assert.Equal(afterFirstRun, await Snapshot(context, cancellationToken));
     }
 
     private static async Task ApplyMigration(string provider, AppDbContext context, IMigrator migrator, CancellationToken cancellationToken)

@@ -23,6 +23,9 @@ env:
 permissions:
   contents: read
 
+# The checks do not wait for the build job: each one compiles what it needs, so waiting only made every run longer.
+# The NuGet caches have no restore-keys on purpose: starting from an older cache keeps every package version ever used,
+# and unpacking that took longer than downloading the few packages that changed.
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -41,9 +44,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
+          key: ${{ runner.os }}-nuget-v2-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }}
@@ -73,7 +74,6 @@ jobs:
 
   code-quality:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 20
 
@@ -90,9 +90,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
+          key: ${{ runner.os }}-nuget-v2-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }}
@@ -106,12 +104,8 @@ jobs:
       - name: Check code formatting
         run: dotnet format ./code --verify-no-changes --verbosity diagnostic
 
-      - name: Build with code analysis
-        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release /p:EnforceCodeStyleInBuild=true
-
   security-scan:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 25
     permissions:
@@ -131,9 +125,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
+          key: ${{ runner.os }}-nuget-v2-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }}
@@ -155,15 +147,16 @@ jobs:
         with:
           languages: csharp
 
+      # CodeQL slows the compiler down about threefold and the test projects are most of the code. The Api project
+      # references every project that ships, so building it alone still analyzes all of them.
       - name: Build for CodeQL
-        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release
+        run: dotnet build ${{ env.API_PROJECT_PATH }} --no-restore --configuration Release
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
 
   unit-tests:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 20
     permissions:
@@ -185,9 +178,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
+          key: ${{ runner.os }}-nuget-v2-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }}
@@ -210,7 +201,6 @@ jobs:
 
   integration-tests:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 25
     permissions:
@@ -224,6 +214,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
+      # The tests need both images. Fetching them while the solution builds keeps the download out of the test time.
+      - name: Start pulling database images
+        run: |
+          nohup docker pull --quiet postgres:17 > /dev/null 2>&1 &
+          nohup docker pull --quiet mcr.microsoft.com/mssql/server:2022-latest > /dev/null 2>&1 &
+
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v5
         with:
@@ -233,9 +229,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
+          key: ${{ runner.os }}-nuget-v2-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }}
@@ -258,7 +252,6 @@ jobs:
 
   architecture-tests:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 15
     permissions:
@@ -278,9 +271,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
+          key: ${{ runner.os }}-nuget-v2-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }}
@@ -342,9 +333,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
+          key: ${{ runner.os }}-nuget-v2-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.API_PROJECT_PATH }}
@@ -386,9 +375,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
+          key: ${{ runner.os }}-nuget-v2-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.API_PROJECT_PATH }}
@@ -443,9 +430,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
+          key: ${{ runner.os }}-nuget-v2-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.API_PROJECT_PATH }}

@@ -2,17 +2,47 @@ using Microsoft.Data.SqlClient;
 using Npgsql;
 using System.ComponentModel;
 using System.Diagnostics;
+using Xunit;
+
+[assembly: AssemblyFixture(typeof(FinanceManager.Tests.Integration.Repositories.SharedDatabaseServers))]
 
 namespace FinanceManager.Tests.Integration.Repositories;
 
-/// <summary>Starts a PostgreSQL or SQL Server container for one test and returns its connection string.</summary>
-internal static class DisposableDatabaseServer
+/// <summary>
+/// One PostgreSQL and one SQL Server container for the whole run. Each test gets the name of a database of its own that does not
+/// exist yet, so tests stay isolated without starting a server each.
+/// </summary>
+public sealed class SharedDatabaseServers : IAsyncDisposable
 {
     private const string _sqlServerPassword = "Fm-Rules-Migration-1!";
 
-    public static Task Remove(string containerName) => DockerExitCode(CancellationToken.None, "rm", "--force", containerName);
+    private static readonly string _postgresContainer = $"fm-tests-postgres-{Guid.NewGuid():N}";
+    private static readonly string _sqlServerContainer = $"fm-tests-sqlserver-{Guid.NewGuid():N}";
 
-    public static async Task<string> StartPostgres(string containerName, CancellationToken cancellationToken)
+    // Started by the first test that needs them and shared, so they must not end with that test's cancellation token.
+    private static readonly Lazy<Task<bool>> _dockerAvailable = new(() => ProbeDocker(CancellationToken.None));
+    private static readonly Lazy<Task<string>> _postgres = new(() => StartPostgres(_postgresContainer, CancellationToken.None));
+    private static readonly Lazy<Task<string>> _sqlServer = new(() => StartSqlServer(_sqlServerContainer, CancellationToken.None));
+
+    public static Task<bool> DockerAvailable(CancellationToken cancellationToken) => _dockerAvailable.Value.WaitAsync(cancellationToken);
+
+    /// <summary>Connection string of a new PostgreSQL database. The caller creates it with EnsureCreated or Migrate.</summary>
+    public static async Task<string> NewPostgresDatabase(CancellationToken cancellationToken) =>
+        new NpgsqlConnectionStringBuilder(await _postgres.Value.WaitAsync(cancellationToken)) { Database = NewName(), Timeout = 30 }.ConnectionString;
+
+    /// <summary>Connection string of a new SQL Server database. The caller creates it with EnsureCreated or Migrate.</summary>
+    public static async Task<string> NewSqlServerDatabase(CancellationToken cancellationToken) =>
+        new SqlConnectionStringBuilder(await _sqlServer.Value.WaitAsync(cancellationToken)) { InitialCatalog = NewName(), ConnectTimeout = 30 }.ConnectionString;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_postgres.IsValueCreated) await DockerExitCode(CancellationToken.None, "rm", "--force", _postgresContainer);
+        if (_sqlServer.IsValueCreated) await DockerExitCode(CancellationToken.None, "rm", "--force", _sqlServerContainer);
+    }
+
+    private static string NewName() => $"fm_{Guid.NewGuid():N}";
+
+    private static async Task<string> StartPostgres(string containerName, CancellationToken cancellationToken)
     {
         await Docker(cancellationToken, "run", "--detach", "--rm", "--name", containerName,
             "--env", "POSTGRES_HOST_AUTH_METHOD=trust", "--publish", "127.0.0.1::5432", "postgres:17");
@@ -45,7 +75,7 @@ internal static class DisposableDatabaseServer
         throw new InvalidOperationException("PostgreSQL container did not become ready.");
     }
 
-    public static async Task<string> StartSqlServer(string containerName, CancellationToken cancellationToken)
+    private static async Task<string> StartSqlServer(string containerName, CancellationToken cancellationToken)
     {
         await Docker(cancellationToken, "run", "--detach", "--rm", "--name", containerName,
             "--env", "ACCEPT_EULA=Y", "--env", $"MSSQL_SA_PASSWORD={_sqlServerPassword}", "--publish", "127.0.0.1::1433",
@@ -70,7 +100,7 @@ internal static class DisposableDatabaseServer
             {
                 await using var connection = new SqlConnection(connectionString);
                 await connection.OpenAsync(cancellationToken);
-                return new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "FmMigration" }.ConnectionString;
+                return connectionString;
             }
             catch (SqlException) when (attempt < 239)
             {
@@ -81,7 +111,7 @@ internal static class DisposableDatabaseServer
         throw new InvalidOperationException("SQL Server container did not become ready.");
     }
 
-    public static async Task<bool> DockerAvailable(CancellationToken cancellationToken)
+    private static async Task<bool> ProbeDocker(CancellationToken cancellationToken)
     {
         try
         {

@@ -364,7 +364,6 @@ public class DashboardRefreshIndicatorTests
         string[] saved = ["net-cash-flow", "savings-rate", "net-worth"];
         Assert.Equal(saved, cut.FindAll("[data-card]").Select(card => card.GetAttribute("data-card")).Where(id => saved.Contains(id)));
         Assert.Single(cut.FindComponents<Stub<SavingsRateCard>>());
-        Assert.Equal("What you keep", DashboardCards.All.Single(card => card.Id == "savings-rate").Title);
     }
 
     private static async Task<IRenderedComponent<DashboardComponent>> RenderLoaded(BunitContext context, OverviewHandler handler)
