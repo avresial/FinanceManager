@@ -41,7 +41,22 @@ public partial class LabelSetterProgressCard : ComponentBase, IAsyncDisposable
     private async Task RetryAsync()
     {
         _loadError = null;
-        await RefreshAsync();
+        if (_liveUpdatesError is null)
+        {
+            await RefreshAsync();
+            return;
+        }
+
+        // Automatic reconnect does not cover a connection that never started.
+        _liveUpdatesError = null;
+        if (_hubConnection is not null)
+        {
+            await _hubConnection.DisposeAsync();
+            _hubConnection = null;
+        }
+
+        if (!_disposed)
+            await Task.WhenAll(RefreshAsync(), ConnectHub());
     }
 
     protected override async Task OnInitializedAsync()

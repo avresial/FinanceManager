@@ -15,11 +15,11 @@
         {
             <span role="status">Unavailable</span>
             <MudButton Color="Color.Primary" Size="Size.Small" OnClick="RetryAsync"
-                       aria-label="@($"Try again loading {Label.ToLowerInvariant()}")">Try again</MudButton>
+                       aria-label="@($"Try again loading {Label}")">Try again</MudButton>
         }
         else
         {
-            <span role="status" aria-label="@($"Loading {Label.ToLowerInvariant()}")">
+            <span role="status" aria-label="@($"Loading {Label}")">
                 <StringSpinner CharactersCount="3" />
             </span>
         }
