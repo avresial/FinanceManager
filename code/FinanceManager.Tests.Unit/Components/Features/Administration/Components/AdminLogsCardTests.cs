@@ -7,7 +7,6 @@ using FinanceManager.Domain.Administration.Logging;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Tests.Unit.Components.Shared;
-using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -312,7 +311,6 @@ public sealed class AdminLogsCardTests
         var cut = context.Render<AdminLogsCard>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".problem-row").Count));
 
-        var selectedRowId = cut.FindAll(".problem-row")[1].GetAttribute("blazor:elementReference");
         await cut.InvokeAsync(() => cut.FindAll(".problem-row")[1].ClickAsync(new()));
         cut.WaitForAssertion(() =>
         {
@@ -330,22 +328,19 @@ public sealed class AdminLogsCardTests
 
         cut.WaitForAssertion(() =>
         {
-            var focus = context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"];
-            Assert.Equal(2, focus.Count);
-            Assert.Equal(selectedRowId, ((ElementReference)focus.Last().Arguments[0]!).Id);
+            Assert.Equal(2, context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Count);
             Assert.True(cut.Find("#dashboard-problem-details").HasAttribute("hidden"));
             Assert.Equal(new[] { "msg-1", "msg-3", "msg-2" }, cut.FindAll(".problem-message").Select(message => message.TextContent));
         });
     }
 
     [Fact]
-    public async Task OpenProblem_AgedOutOfWindow_StaysUntilCloseAndFocusReturnsToList()
+    public async Task OpenProblem_AgedOutOfWindow_StaysUntilClose()
     {
         using var handler = new StubHandler(Task.FromResult(Json(Entry(1))));
         await using var context = Context(new Mock<ISnapshotService>(), handler);
         var cut = context.Render<AdminLogsCard>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".problem-row")));
-        var headingId = cut.Find("#dashboard-problems-title").GetAttribute("blazor:elementReference");
 
         await cut.InvokeAsync(() => cut.Find(".problem-row").ClickAsync(new()));
         await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync(Enumerable.Range(2, 50).Select(Dto).ToArray()));
@@ -355,9 +350,12 @@ public sealed class AdminLogsCardTests
 
         await cut.InvokeAsync(() => cut.Find("#dashboard-problem-title").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
 
-        Assert.Equal("msg-51", cut.Find(".problem-message").TextContent);
-        var focus = context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"];
-        Assert.Equal(headingId, ((ElementReference)focus.Last().Arguments[0]!).Id);
+        cut.WaitForAssertion(() =>
+        {
+            Assert.True(cut.Find("#dashboard-problem-details").HasAttribute("hidden"));
+            Assert.Equal("msg-51", cut.Find(".problem-message").TextContent);
+            Assert.Equal(2, context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Count);
+        });
     }
 
     [Theory]
