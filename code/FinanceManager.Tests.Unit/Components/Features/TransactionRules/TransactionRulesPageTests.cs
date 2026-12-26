@@ -1143,6 +1143,7 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
     [InlineData("create")]
     [InlineData("apply")]
     [InlineData("list")]
+    [InlineData("preview")]
     public async Task ChangeThatStillWaits_IsNotSentForTheNextUser(string call)
     {
         var page = Render();
@@ -1164,12 +1165,17 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
             "reorder" => PressSpotAsync(page, $"down-{_api.Rules[0].Id}"),
             "create" => SubmitAsync(page),
             "apply" => PressAsync(page, "Run"),
+            "preview" => PressAsync(page, "Try a transaction"),
             _ => PressAsync(page, "Refresh"),
         };
+
+        if (call == "preview") page.WaitForAssertion(() => Assert.Equal("Try a transaction", Title(page)));
 
         await page.InvokeAsync(_messages.EndSession);
         await page.InvokeAsync(gate.SetResult);
         await Task.WhenAll(switching, waiting);
+        // The example asks on its own, so nothing above waits for it.
+        if (call == "preview") page.WaitForAssertion(() => Assert.Contains("Try again", page.Markup));
 
         Assert.Equal(before, _api.Count(call));
         Assert.Null(_messages.Current);

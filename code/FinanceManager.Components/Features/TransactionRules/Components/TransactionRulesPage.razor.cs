@@ -446,6 +446,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         await WaitForChangesAsync();
         // Nobody wants this answer any more, so no Undo has to end for it.
         cancellationToken.ThrowIfCancellationRequested();
+        if (IsLeft) return null;
         await Messages.SendDeletesAsync();
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         patience.CancelAfter(_patience);
