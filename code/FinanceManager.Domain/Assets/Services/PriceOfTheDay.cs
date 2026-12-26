@@ -13,6 +13,11 @@ public static class PriceOfTheDay
     private static readonly Expression<Func<PriceQuote, bool>> _isManual =
         quote => quote.QuoteType == PriceQuoteType.Manual || quote.Provider == MarketDataProvider.Manual;
 
+    private static readonly Expression<Func<PriceQuote, bool>> _isAutomatic =
+        quote => quote.QuoteType != PriceQuoteType.Manual && quote.Provider != MarketDataProvider.Manual;
+
+    public static IQueryable<PriceQuote> OnlyAutomatic(this IQueryable<PriceQuote> quotes) => quotes.Where(_isAutomatic);
+
     private static readonly Func<PriceQuote, bool> _isManualCompiled = _isManual.Compile();
 
     public static bool IsManual(this PriceQuote quote) => _isManualCompiled(quote);

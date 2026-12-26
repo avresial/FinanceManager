@@ -63,10 +63,12 @@ internal static class PriceGaps
     {
         if (AskedFrom(symbol) is not DateTime from || symbol.PricesAskedAt is not DateTimeOffset askedAt || day < from) return false;
 
-        var ageWhenAsked = (askedAt.UtcDateTime.Date - day).Days;
-        return ageWhenAsked >= _publishingDays
-            || (ageWhenAsked >= 0 && DateTimeOffset.UtcNow - askedAt < _askAgainForRecentDaysAfter);
+        return PublicationWindowElapsed(day, askedAt)
+            || (day.Date <= askedAt.UtcDateTime.Date && DateTimeOffset.UtcNow - askedAt < _askAgainForRecentDaysAfter);
     }
+
+    internal static bool PublicationWindowElapsed(DateTime day, DateTimeOffset answer) =>
+        (answer.UtcDateTime.Date - day.Date).Days >= _publishingDays;
 
     private static bool IsFrom(PriceQuote quote, MarketDataSymbol symbol) =>
         IsAutomatic(quote) && quote.Provider == symbol.Provider && quote.MarketDataSymbolId == symbol.Id;
