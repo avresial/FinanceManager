@@ -27,6 +27,9 @@ public sealed class StatusMessages(TimeProvider clock, ILogger<StatusMessages> l
     private long _startedAt;
     private TimeSpan _left;
 
+    /// <summary>Another number means that whoever was signed in is not any more, so nothing of theirs may be sent.</summary>
+    public int Session => _session;
+
     /// <summary>The message changed, or a deleted record disappeared or came back. Pages that hide records listen to this.</summary>
     public event Action? Changed;
 
