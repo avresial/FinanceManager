@@ -42,7 +42,7 @@ public abstract class ControllerTests : IClassFixture<OptionsProvider>, IDisposa
 
         if (!ReuseApplicationHost)
         {
-            _app = new FinanceManagerApiTestApp(ConfigureServices, environmentName);
+            _app = new FinanceManagerApiTestApp(ConfigureServices, environmentName, serveClientFiles: ServeClientFiles);
             Client = _app.CreateClient();
             Client.BaseAddress = new Uri("http://localhost/");
             return;
@@ -58,7 +58,7 @@ public abstract class ControllerTests : IClassFixture<OptionsProvider>, IDisposa
                 {
                     using (TestDatabase.UseDatabase(appKey))
                         ConfigureServices(services);
-                }, environmentName);
+                }, environmentName, serveClientFiles: ServeClientFiles);
 
                 _apps.Add(appKey, _app);
                 created = true;
@@ -93,6 +93,9 @@ public abstract class ControllerTests : IClassFixture<OptionsProvider>, IDisposa
     }
 
     protected virtual bool ReuseApplicationHost => true;
+
+    /// <summary>Whether the host serves the Blazor client's files. Off by default because it makes every host start slower.</summary>
+    protected virtual bool ServeClientFiles => false;
 
     public virtual void Dispose()
     {
