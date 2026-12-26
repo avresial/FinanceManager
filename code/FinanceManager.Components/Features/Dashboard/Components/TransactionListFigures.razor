@@ -1,0 +1,8 @@
+@using FinanceManager.Components.Features.Dashboard.Models
+@* Only mounted figures depend on later pages. A collapsed summary need not subscribe to the whole list. *@
+@ChildContent(Items)
+
+@code {
+    [CascadingParameter] public IReadOnlyList<TransactionHistoryItem>? Items { get; set; }
+    [Parameter, EditorRequired] public RenderFragment<IReadOnlyList<TransactionHistoryItem>?> ChildContent { get; set; } = default!;
+}

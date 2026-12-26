@@ -22,11 +22,11 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), default))
             .ReturnsAsync(new Dictionary<(string From, string To, DateTime Date), decimal>());
         _provider.Setup(x => x.GetExchangeRateAsync(
-            It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
+            It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.Success, 0.92m));
         _provider.Setup(x => x.GetExchangeRateAsync(
-            It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-            .ReturnsAsync((Currency from, Currency to, DateTime start, DateTime end) =>
+            It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Currency from, Currency to, DateTime start, DateTime end, CancellationToken _) =>
                 Enumerable.Range(0, (end - start).Days + 1)
                     .Select(i => (start.AddDays(i),
                         new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.Success, 0.94m)))
@@ -119,7 +119,7 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
         _repository.Verify(x => x.GetRange("USD", "EUR", start.AddDays(3), start.AddDays(4), default), Times.Once);
         _repository.Verify(x => x.AddRange("USD", "EUR",
             It.Is<IReadOnlyCollection<(DateTime Date, decimal Rate)>>(rates => rates.Count == 2), default), Times.Once);
-        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(3), start.AddDays(4)), Times.Once);
+        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(3), start.AddDays(4), It.IsAny<CancellationToken>()), Times.Once);
         VerifyPublishingCalendarReads();
         _repository.VerifyNoOtherCalls();
         _provider.VerifyNoOtherCalls();
@@ -147,8 +147,8 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
         Assert.Equal(125, range.Count);
         for (var i = 0; i < range.Count; i++)
             Assert.Equal(i % 2 == 0 ? 0.92m : 0.94m, range[i].Value);
-        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(1), start.AddDays(119)), Times.Once);
-        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(121), start.AddDays(123)), Times.Once);
+        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(1), start.AddDays(119), It.IsAny<CancellationToken>()), Times.Once);
+        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, start.AddDays(121), start.AddDays(123), It.IsAny<CancellationToken>()), Times.Once);
         VerifyPublishingCalendarReads();
         _provider.VerifyNoOtherCalls();
         _repository.Verify(x => x.GetRange("USD", "EUR", start.AddDays(1), start.AddDays(123), default), Times.Once);
@@ -169,7 +169,7 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
     {
         var date = new DateTime(2024, 1, 15);
         var gbp = new Currency(3, "GBP", "£");
-        _provider.Setup(x => x.GetExchangeRateAsync(gbp, _eur, date))
+        _provider.Setup(x => x.GetExchangeRateAsync(gbp, _eur, date, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.NotFound));
         var sut = CreateSut();
 
@@ -179,14 +179,14 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
         Assert.Equal(0.94m, Assert.Single(range).Value);
 
         Assert.Equal(0.94m, await sut.GetExchangeRateAsync(gbp, _eur, date));
-        _provider.Verify(x => x.GetExchangeRateAsync(gbp, _eur, date, date), Times.Once);
+        _provider.Verify(x => x.GetExchangeRateAsync(gbp, _eur, date, date, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task CachedMiss_DoesNotHideNewlyPublishedRangeRate()
     {
         var date = DateTime.UtcNow.Date;
-        _provider.Setup(x => x.GetExchangeRateAsync(_usd, _eur, date))
+        _provider.Setup(x => x.GetExchangeRateAsync(_usd, _eur, date, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CurrencyExchangeRateProviderResult(CurrencyExchangeRateProviderStatus.NotYetPublished));
         var sut = CreateSut();
         Assert.IsType<CurrencyExchangeRateResult.NotYetPublished>(await sut.GetExchangeRateResultAsync(_usd, _eur, date));
@@ -208,7 +208,7 @@ public class SharedCurrencyExchangeRateCacheTests : IDisposable
         var range = await sut.GetExchangeRateAsync(_usd, _eur, date, date);
 
         Assert.Equal(0.94m, Assert.Single(range).Value);
-        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, date, date), Times.Once);
+        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _eur, date, date, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

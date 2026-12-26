@@ -24,10 +24,10 @@ public sealed class ConfirmedMissCurrencyExchangeRateSourceTests : IDisposable
     public ConfirmedMissCurrencyExchangeRateSourceTests()
     {
         _cache = new(new MemoryCacheOptions { Clock = _clock });
-        _provider.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
+        _provider.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new(_status));
-        _provider.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-            .ReturnsAsync((Currency _, Currency _, DateTime start, DateTime end) =>
+        _provider.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Currency _, Currency _, DateTime start, DateTime end, CancellationToken _) =>
                 [.. Enumerable.Range(0, (end - start).Days + 1).Select(day => (start.AddDays(day), new CurrencyExchangeRateProviderResult(_status)))]);
         _repository.Setup(x => x.GetRange(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), default))
             .ReturnsAsync(new Dictionary<(string From, string To, DateTime Date), decimal>());
@@ -90,8 +90,8 @@ public sealed class ConfirmedMissCurrencyExchangeRateSourceTests : IDisposable
         await CreateSut().GetExchangeRateAsync(_usd, _pln, _past, _past.AddDays(1));
         await CreateSut().GetExchangeRateAsync(_pln, _usd, _past, _past);
 
-        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _pln, _past.AddDays(1), _past.AddDays(1)), Times.Once);
-        _provider.Verify(x => x.GetExchangeRateAsync(_pln, _usd, _past, _past), Times.Once);
+        _provider.Verify(x => x.GetExchangeRateAsync(_usd, _pln, _past.AddDays(1), _past.AddDays(1), It.IsAny<CancellationToken>()), Times.Once);
+        _provider.Verify(x => x.GetExchangeRateAsync(_pln, _usd, _past, _past, It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal(2, Requests);
     }
 

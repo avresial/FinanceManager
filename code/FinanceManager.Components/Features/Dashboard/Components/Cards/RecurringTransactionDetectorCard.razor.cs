@@ -20,6 +20,7 @@ public partial class RecurringTransactionDetectorCard : IDisposable
     private Currency _currency = DefaultCurrency.PLN;
     private List<RecurringTransactionResult> _subscriptions = [];
     private readonly RefreshVersionGate _refreshGate = new();
+    private readonly CancellationTokenSource _disposed = new();
 
     [Parameter] public string Height { get; set; } = "300px";
 
@@ -43,6 +44,7 @@ public partial class RecurringTransactionDetectorCard : IDisposable
     private async Task LoadData()
     {
         var version = _refreshGate.Claim();
+        var cancellationToken = _disposed.Token;
         _hasError = false;
         var user = await LoginService.GetLoggedUser();
         if (!_refreshGate.IsCurrent(version)) return;
@@ -62,7 +64,7 @@ public partial class RecurringTransactionDetectorCard : IDisposable
             _currency.ShortName,
             _refreshGate,
             version,
-            async () => ActiveSubscriptions(await RecurringTransactionDetectorHttpClient.GetRecurringTransactions(user.UserId, _currency.Id)),
+            async () => ActiveSubscriptions(await RecurringTransactionDetectorHttpClient.GetRecurringTransactions(user.UserId, _currency.Id, cancellationToken)),
             onSnapshotPainted: ShowData,
             onSnapshotMissing: ShowLoading,
             onRefreshed: ShowData);
@@ -109,6 +111,12 @@ public partial class RecurringTransactionDetectorCard : IDisposable
         return InvokeAsync(StateHasChanged);
     }
 
-    // Supersedes a request still in flight, so it neither renders nor overwrites the snapshot of a later visit.
-    public void Dispose() => _refreshGate.Claim();
+    // Supersedes a request still in flight, so it neither renders nor overwrites the snapshot of a later visit, and
+    // cancels it, so the server stops working on it.
+    public void Dispose()
+    {
+        _refreshGate.Claim();
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
 }

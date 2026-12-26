@@ -4,173 +4,67 @@
 
 @using ApexCharts
 @using FinanceManager.Domain.Shared.Charting
-@using FinanceManager.Domain.Identity.Entities
 @using Microsoft.AspNetCore.Authorization
 
-<PageTitle>Admin dashboard</PageTitle>
-<PageHeader Title="Admin dashboard" />
+<PageTitle>Dashboard</PageTitle>
+<PageHeader Title="Dashboard" />
 
-<MudGrid Spacing="3">
-    <MudItem xs="12" sm="6" md="4">
-        <MudCard Outlined Class="h-100">
-            <MudCardContent>
-                <MudPaper Class="d-flex justify-start gap-3 flex-grow-1 flex-column px-3 py-1" Elevation="0">
-                    <div class="fm-card-info-header">
-                        <CardInfoTooltip Text="All registered user accounts on the platform."
-                                         AriaLabel="About total users count card">
-                            <MudText>Total users count</MudText>
-                        </CardInfoTooltip>
-                    </div>
-                    <ComponentStateView ErrorMessage="@(_userCountLoadFailed && !_userCount.HasValue ? "Unable to load this metric. Reload the page to try again." : null)">
-                        <MudText Typo="Typo.h3" Color="MudBlazor.Color.Primary" Style="font-size: clamp(1.25rem, 5.5vw, 3rem);">
-                            <b>
-                                @if (_userCount.HasValue)
-                                {
-                                    @_userCount
-                                }
-                                else
-                                {
-                                    <StringSpinner CharactersCount="3" />
-                                }
-                            </b>
-                        </MudText>
-                    </ComponentStateView>
-                </MudPaper>
-            </MudCardContent>
-        </MudCard>
-    </MudItem>
+<div class="fm-admin-dashboard">
+    <AdminLogsCard>
+        <dl class="dashboard-totals" aria-label="Dashboard totals">
+            <AdminDashboardTotal Label="Users" Description="All registered user accounts on the platform."
+                                 Value="@_userCount?.ToString()" LoadFailed="_userCountLoadFailed"
+                                 OnRetry="() => LoadUserCountAsync(_adminUserId)" />
+            <AdminDashboardTotal Label="New visitors today" Description="New users who signed up today."
+                                 Value="@_newVisitorsToday?.ToString()" LoadFailed="_newVisitorsTodayLoadFailed"
+                                 OnRetry="() => LoadNewVisitorsTodayAsync(_adminUserId)" />
+            <AdminDashboardTotal Label="Tracked money" Description="Combined value of all tracked transactions across all users, converted to PLN."
+                                 Value="@(_totalTrackedMoney is decimal amount ? MoneyFormatter.Format(amount, "PLN") : null)"
+                                 LoadFailed="_totalTrackedMoneyLoadFailed" OnRetry="() => LoadTotalTrackedMoneyAsync(_adminUserId)" />
+            <LabelSetterProgressCard InTotals />
+        </dl>
+    </AdminLogsCard>
 
-    <MudItem xs="12" sm="6" md="4">
-        <MudCard Outlined Class="h-100">
-            <MudCardContent>
-                <MudPaper Class="d-flex justify-start gap-3 flex-grow-1 flex-column px-3 py-1" Elevation="0">
-                    <div class="fm-card-info-header">
-                        <CardInfoTooltip Text="Combined value of all tracked transactions across all users, converted to PLN."
-                                         AriaLabel="About total tracked money card">
-                            <MudText>Total tracked money</MudText>
-                        </CardInfoTooltip>
-                    </div>
-                    <ComponentStateView ErrorMessage="@(_totalTrackedMoneyLoadFailed && !_totalTrackedMoney.HasValue ? "Unable to load this metric. Reload the page to try again." : null)">
-                        <MudText Typo="Typo.h3" Color="MudBlazor.Color.Primary" Style="font-size: clamp(1.25rem, 5.5vw, 3rem); overflow-wrap: anywhere;">
-                            <b>
-                                @if (_totalTrackedMoney.HasValue)
-                                {
-                                    @MoneyFormatter.Format(_totalTrackedMoney.Value, "PLN")
-                                }
-                                else
-                                {
-                                    <StringSpinner CharactersCount="3" />
-                                }
-                            </b>
-                        </MudText>
-                    </ComponentStateView>
-                </MudPaper>
-            </MudCardContent>
-        </MudCard>
-    </MudItem>
-
-    <MudItem xs="12" sm="6" md="4">
-        <MudCard Outlined Class="h-100">
-            <MudCardContent>
-                <MudPaper Class="d-flex justify-start gap-3 flex-grow-1 flex-column px-3 py-1" Elevation="0">
-                    <div class="fm-card-info-header">
-                        <CardInfoTooltip Text="New users who signed up today."
-                                         AriaLabel="About today's new visitors card">
-                            <MudText>Today's new visitors</MudText>
-                        </CardInfoTooltip>
-                    </div>
-                    <ComponentStateView ErrorMessage="@(_newVisitorsTodayLoadFailed && !_newVisitorsToday.HasValue ? "Unable to load this metric. Reload the page to try again." : null)">
-                        <MudText Typo="Typo.h3" Color="MudBlazor.Color.Primary" Style="font-size: clamp(1.25rem, 5.5vw, 3rem);">
-                            <b>
-                                @if (_newVisitorsToday.HasValue)
-                                {
-                                    @_newVisitorsToday
-                                }
-                                else
-                                {
-                                    <StringSpinner CharactersCount="3" />
-                                }
-                            </b>
-                        </MudText>
-                    </ComponentStateView>
-                </MudPaper>
-            </MudCardContent>
-        </MudCard>
-    </MudItem>
-
-    <MudItem xs="12" md="6">
-        <MudCard Outlined>
-            <MudCardContent>
-                <div class="fm-card-info-header">
-                    <CardInfoTooltip Text="Users who signed in, counted once per day."
-                                     AriaLabel="About daily active users card">
-                        <MudText>Daily active users</MudText>
-                    </CardInfoTooltip>
+    <section class="dashboard-chart" aria-label="User trends">
+        <div class="chart-toolbar">
+            <div class="chart-switch" role="group" aria-label="Chart series">
+                <button @ref="_activeUsersSwitch" type="button" aria-pressed="@(!_showSignups ? "true" : "false")"
+                        @onclick="() => _showSignups = false">Active users</button>
+                <button @ref="_signupsSwitch" type="button" aria-pressed="@(_showSignups ? "true" : "false")"
+                        @onclick="() => _showSignups = true">New users</button>
+            </div>
+            <MudTooltip ShowOnClick="true" Text="@(_showSignups ? "New user signups per day." : "Users who signed in, counted once per day.")">
+                <button type="button" class="chart-info" aria-label="@(_showSignups ? "New user signups per day" : "Users who signed in, counted once per day")">
+                    <MudIcon Icon="@Icons.Material.Outlined.Info" Size="MudBlazor.Size.Small" aria-hidden="true" />
+                </button>
+            </MudTooltip>
+            @if (LatestEntry is ChartEntryModel latest)
+            {
+                <p class="chart-latest">@DateFormatter.FormatDayMonth(latest.Date) · <strong>@latest.Value</strong></p>
+            }
+        </div>
+        <div class="chart-body">
+            @if (SelectedSeries is List<ChartEntryModel> entries)
+            {
+                <ApexChart @key="(_showSignups, SelectedChartVersion)" TItem="ChartEntryModel" Options="SelectedChartOptions" Height="300">
+                    <ApexPointSeries TItem="ChartEntryModel" Items="entries" Name="@(_showSignups ? "New users" : "Active users")"
+                                     SeriesType="SeriesType.Bar" XValue="@(e => DateFormatter.FormatDayMonth(e.Date))"
+                                     YValue="@(e => (decimal)e.Value)"
+                                     PointColor="@(e => e == LatestEntry ? _barColor : _earlierBarColor)" />
+                </ApexChart>
+            }
+            else if (SelectedChartFailed)
+            {
+                <p role="status">@(_showSignups ? "Unable to load new users." : "Unable to load daily active users.")</p>
+                <MudButton Color="MudBlazor.Color.Primary" OnClick="RetryChartAsync">Try again</MudButton>
+            }
+            else
+            {
+                <div role="status">
+                    <span class="visually-hidden">Loading chart…</span>
+                    <ChartSpinner MaxHeight="300px" />
                 </div>
-                @if (_dailyActiveUsers is not null)
-                {
-                    <ApexChart @key="_dailyActiveUsersChartVersion" TItem="ChartEntryModel" Options="_chartOptions" Height="300">
-                        <ApexPointSeries TItem="ChartEntryModel"
-                                         Items="_dailyActiveUsers"
-                                         Name="Users count"
-                                         SeriesType="SeriesType.Bar"
-                                         XValue="@(e => DateFormatter.FormatDayMonth(e.Date))"
-                                         YValue="@(e => (decimal)e.Value)" />
-                    </ApexChart>
-                }
-                else if (_dailyActiveUsersLoadFailed)
-                {
-                    <MudAlert Severity="Severity.Error">Unable to load daily active users. Reload the page to try again.</MudAlert>
-                }
-                else
-                {
-                    <div style="height:300px">
-                        <ChartSpinner MaxHeight="400px" />
-                    </div>
-                }
-            </MudCardContent>
-        </MudCard>
-    </MudItem>
-
-    <MudItem xs="12" md="6">
-        <MudCard Outlined>
-            <MudCardContent>
-                <div class="fm-card-info-header">
-                    <CardInfoTooltip Text="New user signups per day."
-                                     AriaLabel="About new users card">
-                        <MudText>New users</MudText>
-                    </CardInfoTooltip>
-                </div>
-                @if (_newUsers is not null)
-                {
-                    <ApexChart @key="_newUsersChartVersion" TItem="ChartEntryModel" Options="_newUsersChartOptions" Height="300">
-                        <ApexPointSeries TItem="ChartEntryModel"
-                                         Items="_newUsers"
-                                         Name="Users count"
-                                         SeriesType="SeriesType.Bar"
-                                         XValue="@(e => DateFormatter.FormatDayMonth(e.Date))"
-                                         YValue="@(e => (decimal)e.Value)" />
-                    </ApexChart>
-                }
-                else if (_newUsersLoadFailed)
-                {
-                    <MudAlert Severity="Severity.Error">Unable to load new users. Reload the page to try again.</MudAlert>
-                }
-                else
-                {
-                    <div style="height:300px">
-                        <ChartSpinner MaxHeight="400px" />
-                    </div>
-                }
-            </MudCardContent>
-        </MudCard>
-    </MudItem>
-
-    <MudItem xs="12" md="6">
-        <LabelSetterProgressCard />
-    </MudItem>
-
-    <MudItem xs="12" md="6">
-        <AdminLogsCard />
-    </MudItem>
-</MudGrid>
+            }
+        </div>
+    </section>
+</div>
