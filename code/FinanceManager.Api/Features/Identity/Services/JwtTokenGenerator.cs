@@ -11,7 +11,7 @@ namespace FinanceManager.Api.Features.Identity.Services;
 
 public partial class JwtTokenGenerator(IOptions<JwtAuthOptions> jwtOptions)
 {
-    public LoginResponseModel GenerateToken(string userName, int userId, UserRole userRole, bool isGuest = false)
+    public LoginResponseModel GenerateToken(string userName, int userId, UserRole userRole, bool isGuest = false, DateTime? issuedAt = null)
     {
         ArgumentNullException.ThrowIfNull(userName);
 
@@ -29,6 +29,7 @@ public partial class JwtTokenGenerator(IOptions<JwtAuthOptions> jwtOptions)
         var tokenDescriptor = new SecurityTokenDescriptor()
         {
             Subject = new(claims),
+            IssuedAt = issuedAt,
             Expires = tokenExpiryTimeStamp,
             Issuer = jwtOptions.Value.Issuer,
             Audience = jwtOptions.Value.Audience,

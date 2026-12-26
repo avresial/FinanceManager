@@ -1,0 +1,61 @@
+.fm-labelling {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 36px;
+    padding-inline: 8px;
+    color: var(--mud-palette-text-secondary);
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+/* On a narrow screen the sentence gives way, not the numbers. */
+.fm-labelling span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fm-labelling span:not(:first-child) {
+    flex-shrink: 0;
+}
+
+.fm-labelling progress {
+    flex: 1;
+    min-width: 40px;
+    height: 4px;
+    overflow: hidden;
+    appearance: none;
+    border: 0;
+    border-radius: 2px;
+    background: var(--mud-palette-divider);
+}
+
+.fm-labelling progress::-webkit-progress-bar {
+    background: transparent;
+}
+
+.fm-labelling progress::-webkit-progress-value {
+    border-radius: 2px;
+    background: var(--mud-palette-primary);
+}
+
+.fm-labelling progress::-moz-progress-bar {
+    border-radius: 2px;
+    background: var(--mud-palette-primary);
+}
+
+.fm-labelling-stale {
+    margin-inline-start: auto;
+}
+
+@media (max-width: 599.98px) {
+    .fm-labelling {
+        padding-inline: 0;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-labelling progress::-webkit-progress-value {
+        transition: inline-size var(--fm-motion-glide) var(--fm-ease);
+    }
+}

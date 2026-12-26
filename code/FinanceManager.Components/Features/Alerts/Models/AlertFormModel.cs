@@ -2,8 +2,6 @@ using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Alerts.Commands;
 using FinanceManager.Domain.Alerts.Dtos;
 using FinanceManager.Domain.Alerts.Enums;
-using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace FinanceManager.Components.Features.Alerts.Models;
 
@@ -11,7 +9,7 @@ namespace FinanceManager.Components.Features.Alerts.Models;
 /// Editable alert form. Only the target field that belongs to the selected <see cref="AlertType"/>
 /// (currency, label or merchant) is sent; the others are kept in the form but dropped on save.
 /// </summary>
-public sealed partial class AlertFormModel
+public sealed class AlertFormModel
 {
     public const string TitleField = "title";
     public const string LimitField = "limit";
@@ -35,7 +33,7 @@ public sealed partial class AlertFormModel
     public int? TargetCurrencyId => RequiresCurrency ? CurrencyId : null;
 
     /// <summary>The limit as a number, or null when it is none.</summary>
-    public decimal? Threshold => ParseLimit(Limit);
+    public decimal? Threshold => AmountInput.Parse(Limit);
 
     public AlertFormErrors Validate() => new(
         string.IsNullOrWhiteSpace(Title) ? "Give the alert a name." : null,
@@ -86,26 +84,4 @@ public sealed partial class AlertFormModel
 
     private static string? NullIfWhiteSpace(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    // Reads 1,250.50 as the app writes it, and also 1 250,50 and 1.250,50. A comma before exactly three digits stands for
-    // thousands, because the app itself writes them that way. Anything that could mean something else is no number.
-    private static decimal? ParseLimit(string text)
-    {
-        var number = string.Concat(text.Where(character => !char.IsWhiteSpace(character)));
-        if (CommaThousands.IsMatch(number)) number = number.Replace(",", string.Empty);
-        else if (DotThousands.IsMatch(number)) number = number.Replace(".", string.Empty);
-        else if (!Ungrouped.IsMatch(number)) return null;
-
-        return decimal.TryParse(number.Replace(',', '.'), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-            CultureInfo.InvariantCulture, out var limit) ? limit : null;
-    }
-
-    [GeneratedRegex(@"^[+-]?[1-9][0-9]{0,2}(,[0-9]{3})+(\.[0-9]*)?$")]
-    private static partial Regex CommaThousands { get; }
-
-    [GeneratedRegex(@"^[+-]?[1-9][0-9]{0,2}((\.[0-9]{3})+,[0-9]*|(\.[0-9]{3}){2,})$")]
-    private static partial Regex DotThousands { get; }
-
-    [GeneratedRegex("^[+-]?([0-9]+([.,][0-9]*)?|[.,][0-9]+)$")]
-    private static partial Regex Ungrouped { get; }
 }

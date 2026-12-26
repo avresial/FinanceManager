@@ -45,7 +45,7 @@ public class AuthControllerTests(OptionsProvider optionsProvider) : ControllerTe
         services.AddSingleton(activeUsersMock.Object);
 
         var refreshTokenServiceMock = new Mock<IRefreshTokenService>();
-        refreshTokenServiceMock.Setup(x => x.Issue(_userId, It.IsAny<CancellationToken>()))
+        refreshTokenServiceMock.Setup(x => x.IssueForPassword(_userId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("refresh-token-1");
         refreshTokenServiceMock.Setup(x => x.ValidateAndRotate("refresh-token-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RefreshTokenRotationResult.Rotated(_userId, "refresh-token-2"));
@@ -90,6 +90,25 @@ public class AuthControllerTests(OptionsProvider optionsProvider) : ControllerTe
         // After logout there is no usable refresh cookie, so a further refresh is rejected.
         var afterLogout = await PostWithCsrf("api/Auth/refresh", csrfToken, ct);
         Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RefreshAndLogout_WorkWhetherOrNotTheCsrfTokenWasFetchedWithALiveAccessToken(bool fetchedSignedIn)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        (await Client.PostAsJsonAsync("api/Login", new LoginRequestModel(_userName, _password), ct)).EnsureSuccessStatusCode();
+        if (fetchedSignedIn) Authorize(_userName, _userId, UserRole.User);
+        var csrfToken = await BootstrapCsrfToken(ct);
+        if (fetchedSignedIn) ClearAuthorization();
+        else Authorize(_userName, _userId, UserRole.User);
+
+        Assert.Equal(HttpStatusCode.OK, (await PostWithCsrf("api/Auth/refresh", csrfToken, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostWithCsrf("api/Auth/logout", csrfToken, ct)).StatusCode);
+
+        ClearAuthorization();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostWithCsrf("api/Auth/refresh", csrfToken, ct)).StatusCode);
     }
 
     [Fact]
