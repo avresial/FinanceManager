@@ -11,7 +11,7 @@ The CI workflow ([ci.yml](../../../.github/workflows/ci.yml)) auto-deploys to tw
 | `main`    | `FinanceManagerApi`     | `production`       | `AZURE_WEBAPP_PUBLISH_PROFILE`      |
 | `develop` | `FinanceManagerApi-dev` | `development`      | `AZURE_WEBAPP_PUBLISH_PROFILE_DEV`  |
 
-A merge to `develop` starts build, unit tests, code-quality, security-scan, integration tests and architecture tests at the same time, then runs publish → deploy to the dev app after all of them succeed. The same chain runs for `main` and deploys to prod. Pull requests run build/tests only and never deploy.
+A merge to `develop` starts build, unit tests, code-quality, security-scan, integration tests, architecture tests and publish at the same time. Deploying to the dev app starts only after publish and all checks succeed. The same chain runs for `main` and deploys to prod. Pull requests run build/tests only and never deploy.
 
 ## One-time setup for the develop environment
 
