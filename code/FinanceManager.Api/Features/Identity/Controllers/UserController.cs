@@ -151,16 +151,18 @@ public class UserController(
         if (!await passwords.TryChangePassword(updatePassword.UserId, encryptedCurrentPassword, encryptedPassword, cancellationToken))
             return encryptedCurrentPassword is null ? BadRequest() : BadRequest("Current password is incorrect.");
 
-        await KeepOwnSession(updatePassword.UserId, encryptedPassword, cancellationToken);
+        if (ApiAuthenticationHelper.IsAuthenticatedUser(User, updatePassword.UserId))
+            await KeepOwnSession(encryptedPassword, cancellationToken);
+
         return Ok(true);
     }
 
     // A password change ends every session of the account. The browser that made the change gets a new one, so only the
     // others are signed out. The presence cookie only tells whether this browser had a session to keep.
-    private async Task KeepOwnSession(int userId, string encryptedPassword, CancellationToken cancellationToken)
+    private async Task KeepOwnSession(string encryptedPassword, CancellationToken cancellationToken)
     {
-        if (userId <= 0 || !ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ||
-            !Request.Cookies.ContainsKey(RefreshTokenCookie.PresenceCookieName))
+        var userId = ApiAuthenticationHelper.GetUserId(User);
+        if (userId <= 0 || !Request.Cookies.ContainsKey(RefreshTokenCookie.PresenceCookieName))
             return;
 
         try
