@@ -36,7 +36,7 @@ public sealed class ActionEditorModel(int key)
             _ => source.Labels.Count == 0 ? ActionKind.RemoveLabels : ActionKind.ReplaceLabels,
         };
         var action = new ActionEditorModel(key) { Kind = kind, Value = source.Value ?? string.Empty, Labels = [.. source.Labels] };
-        action._wasEmpty = action.HasText ? action.Value.Length == 0 : source.Labels.Count == 0;
+        action._wasEmpty = action.HasText ? string.IsNullOrWhiteSpace(action.Value) : source.Labels.Count == 0;
         return action;
     }
 
@@ -60,7 +60,7 @@ public sealed class ActionEditorModel(int key)
         _wasEmpty = false;
     }
 
-    /// <summary>Takes a label into the list. Returns false when it was there already.</summary>
+    /// <summary>Takes a label into the list, once.</summary>
     public void AddLabel(string label)
     {
         LabelText = string.Empty;

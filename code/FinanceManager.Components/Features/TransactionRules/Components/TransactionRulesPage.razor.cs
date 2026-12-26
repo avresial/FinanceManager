@@ -305,8 +305,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
             Messages.Settle(about);
             // The Undo of a rule deleted since then is worth more than this news.
             if (_lastDelete != lastDelete && Messages.Current == _lastDelete) return;
-            // Without conditions it changes every transaction, which is easy to overlook.
-            var text = isOn && rule.Conditions.Count == 0 ? $"{rule.Name} now changes every new transaction." : $"{rule.Name} turned {(isOn ? "on" : "off")}.";
+            var text = isOn && rule.Conditions.Count == 0 ? ChangesEverything(rule) : $"{rule.Name} turned {(isOn ? "on" : "off")}.";
             Messages.Show(text, isUndo ? null : () => InvokeAsync(() => SetEnabledAsync(id, !isOn, isUndo: true)));
             return;
         }
@@ -314,6 +313,9 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         if (!IsDeleted(id)) Messages.ShowError($"Couldn’t turn {rule.Name} {(isOn ? "on" : "off")}.", () => InvokeAsync(() => SetEnabledAsync(id, isOn, isUndo)), about);
         await LoadAsync(isQuiet: true);
     }
+
+    // Without conditions, which is easy to overlook.
+    private static string ChangesEverything(TransactionRuleDto rule) => $"{rule.Name} now changes every new transaction.";
 
     // While a row is dragged this only changes what is shown.
     private void Place((Guid Id, Guid TargetId) move)
@@ -369,6 +371,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     {
         string? problem = null;
         var isLost = false;
+        TransactionRuleDto? created = null;
         await InOrderAsync(async token =>
         {
             try
@@ -378,7 +381,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
                     ? await HttpClient.CreateAsync(draft.ToCreateCommand(), token)
                     : await HttpClient.UpdateAsync(rule.Id, draft.ToUpdateCommand((Find(rule.Id) ?? rule).IsEnabled), token);
                 if (saved is null) problem = "Couldn’t save the rule. Try again.";
-                else if (rule is null) AddCreated(saved);
+                else if (rule is null) AddCreated(created = saved);
                 else Replace(saved with { IsEnabled = (Find(rule.Id) ?? saved).IsEnabled });
             }
             catch (TransactionRuleRefusedException ex)
@@ -395,7 +398,12 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
 
         if (IsLeft) return problem;
         if (isLost) _ = InvokeAsync(ReloadQuietlyAsync);
-        if (problem is null) Messages.Show(rule is null ? "Rule created." : "Rule saved.");
+        if (problem is null)
+        {
+            if (created is { Conditions.Count: 0 }) Messages.Show(ChangesEverything(created), () => InvokeAsync(() => SetEnabledAsync(created.Id, false, isUndo: true)));
+            else Messages.Show(rule is null ? "Rule created." : "Rule saved.");
+        }
+
         return problem;
     }
 
@@ -436,6 +444,8 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     {
         // The answer has to be about the rules as the page shows them.
         await WaitForChangesAsync();
+        // Nobody wants this answer any more, so no Undo has to end for it.
+        cancellationToken.ThrowIfCancellationRequested();
         await Messages.SendDeletesAsync();
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         patience.CancelAfter(_patience);
@@ -456,11 +466,14 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         _isRunning = true;
         TransactionRuleApplyResultDto? result = null;
         var problem = "Couldn’t run the rules.";
+        var confirmed = RulesInUse();
         try
         {
             await WaitForChangesAsync();
             // A rule the user has deleted must not run, and nothing on the transactions of somebody else.
             if (!await Messages.SendDeletesAsync() || _signedIn != Messages.Session) problem = null;
+            // A change that was still on its way has failed, so other rules would run than those the user agreed to.
+            else if (!confirmed.SequenceEqual(RulesInUse())) problem = "The rules didn’t run, because they have changed. Look at them and run them again.";
             else result = await HttpClient.ApplyAsync(new ApplyTransactionRules(true));
         }
         catch (Exception ex) when (IsLostAnswer(ex))
@@ -479,6 +492,8 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
             if (_openKey == _run) await CloseAsync();
         }
         else if (problem is not null) Messages.ShowError(problem, () => InvokeAsync(RunAsync), _run);
+
+        List<Guid> RulesInUse() => [.. Rules.Where(rule => rule.IsEnabled).Select(rule => rule.Id)];
 
         static string Count(int count) => count == 1 ? "1 transaction" : $"{count.ToString("N0", CultureInfo.InvariantCulture)} transactions";
     }
@@ -519,7 +534,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         if (Rule is not null) StartCard(rule);
         else
         {
-            AfterRender("placed", false, _focusAfterClosing ?? previous);
+            AfterRender("placed", false, _focusAfterClosing ?? previous, _focusAfterClosing is not null);
             _focusAfterClosing = null;
         }
     }

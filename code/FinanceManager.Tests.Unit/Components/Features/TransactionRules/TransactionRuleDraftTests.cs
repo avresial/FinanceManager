@@ -57,7 +57,7 @@ public class TransactionRuleDraftTests
                 new() { Type = "Contractor", Pattern = "Reed", MatchOperator = TextMatchOperator.EndsWith, IgnoreCase = false },
                 new() { Type = "Description", Pattern = "^a+$", MatchOperator = TextMatchOperator.RegularExpression },
                 new() { Type = "Amount", MinAmount = 10, MaxAmount = 50.5m, Direction = TransactionDirection.Income },
-                new() { Type = "Amount", Threshold = 7, Comparison = AmountComparison.GreaterThan, Direction = TransactionDirection.Transfer },
+                new() { Type = "Amount", Threshold = 7.0000000000001m, Comparison = AmountComparison.GreaterThan, Direction = TransactionDirection.Transfer },
                 new() { Type = "Direction", Direction = TransactionDirection.Expense },
             ],
             Actions =
@@ -161,10 +161,12 @@ public class TransactionRuleDraftTests
         Assert.Equal(["food", "home"], Assert.Single(draft.ToCreateCommand().Actions).Labels);
     }
 
-    [Fact]
-    public void StoredEmptyText_MayStay_ButNobodyCanForgetToType()
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void StoredEmptyText_MayStay_ButNobodyCanForgetToType(string stored)
     {
-        var draft = new TransactionRuleDraft(Rule() with { Actions = [new() { Type = "NormalizeDescription", Value = "" }] });
+        var draft = new TransactionRuleDraft(Rule() with { Actions = [new() { Type = "NormalizeDescription", Value = stored }] });
         Assert.Empty(draft.Validate(_labels));
 
         draft.Actions[0].Change(ActionKind.SetContractor);

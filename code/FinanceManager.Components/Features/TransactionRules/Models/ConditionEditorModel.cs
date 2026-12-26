@@ -125,7 +125,8 @@ public sealed class ConditionEditorModel(int key)
         _ => AmountMatch.AtLeast,
     };
 
-    private static string ToInput(decimal? amount) => amount?.ToString("0.############", CultureInfo.InvariantCulture) ?? string.Empty;
+    // With every digit a decimal can have, so saving does not change it.
+    private static string ToInput(decimal? amount) => amount?.ToString("0.############################", CultureInfo.InvariantCulture) ?? string.Empty;
 
     private static bool IsPattern(string pattern)
     {

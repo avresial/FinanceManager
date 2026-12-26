@@ -434,7 +434,7 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
 
         // What the browser does then.
         await GoAsync(page, "TransactionRules");
-        Assert.Equal([false, $"rule-{_api.Rules[1].Id}"], _page.Invocations["placed"][^1].Arguments);
+        Assert.Equal([false, $"rule-{_api.Rules[1].Id}", false], _page.Invocations["placed"][^1].Arguments);
 
         await OpenAsync(page, 0);
         await page.InvokeAsync(page.Instance.OnEscapeAsync);
@@ -539,7 +539,24 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
         Assert.Equal("Rule created.", Message);
         Assert.Single(_context.JSInterop.Invocations["history.back"]);
         await GoAsync(page, "TransactionRules");
-        Assert.Equal([false, $"rule-{_api.Rules[^1].Id}"], _page.Invocations["placed"][^1].Arguments);
+        Assert.Equal([false, $"rule-{_api.Rules[^1].Id}", true], _page.Invocations["placed"][^1].Arguments);
+    }
+
+    [Fact]
+    public async Task NewRuleWithoutConditions_SaysWhatItMeans_AndUndoTurnsItOff()
+    {
+        var page = Render();
+        await OpenNewAsync(page);
+        await TypeAsync(page, "name", "Everything");
+        await PressAsync(page, "Remove condition");
+        await ChooseLabelAsync(page, "Travel");
+        await SubmitAsync(page);
+        Assert.Equal("Everything now changes every new transaction.", Message);
+
+        await page.InvokeAsync(() => _messages.PressAsync());
+
+        page.WaitForAssertion(() => Assert.Equal("Everything turned off.", Message));
+        Assert.False(_api.Rules[^1].IsEnabled);
     }
 
     [Fact]
@@ -796,7 +813,7 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
         Assert.Equal("Daily travel deleted.", Message);
         Assert.Single(_context.JSInterop.Invocations["history.back"]);
         await GoAsync(page, "TransactionRules");
-        Assert.Equal([false, $"rule-{_api.Rules[2].Id}"], _page.Invocations["placed"][^1].Arguments);
+        Assert.Equal([false, $"rule-{_api.Rules[2].Id}", true], _page.Invocations["placed"][^1].Arguments);
 
         await page.InvokeAsync(() => _messages.PressAsync());
         page.WaitForAssertion(() => Assert.Equal(["Tram names", "Daily travel", "Lunch"], Names(page)));
@@ -1009,6 +1026,43 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
 
         Assert.Equal(0, _api.Count("apply"));
         Assert.Equal("Tram names was not deleted. The server refused it.", Message);
+    }
+
+    [Fact]
+    public async Task Run_StopsWhenASwitchBeforeItFails()
+    {
+        _api.Failing.Add("enabled");
+        var page = Render();
+        await PressAsync(page, "Run on saved transactions");
+        var gate = _api.Hold("enabled");
+        var switching = ToggleAsync(page, 0);
+        page.WaitForAssertion(() => Assert.Equal(1, _api.Count("enabled")));
+        var running = PressAsync(page, "Run");
+
+        await page.InvokeAsync(gate.SetResult);
+        await Task.WhenAll(switching, running);
+
+        Assert.Equal(0, _api.Count("apply"));
+        Assert.True(IsOpen(page));
+        Assert.Equal("true", IsOn(Switch(page, 0)));
+        Assert.False(Button(page, "Run").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task Example_ClosedWhileItWaits_LeavesTheUndoOfADelete()
+    {
+        var page = Render();
+        var gate = _api.Hold("enabled");
+        var switching = ToggleAsync(page, 0);
+        await GoAsync(page, "TransactionRules?rule=try");
+        await OpenAsync(page, 1);
+        await PressSpotAsync(page, "delete", "Delete rule");
+
+        await page.InvokeAsync(gate.SetResult);
+        await switching;
+
+        Assert.Equal("Daily travel deleted.", Message);
+        Assert.Equal((0, 0), (_api.Count("delete"), _api.Count("preview")));
     }
 
     [Fact]

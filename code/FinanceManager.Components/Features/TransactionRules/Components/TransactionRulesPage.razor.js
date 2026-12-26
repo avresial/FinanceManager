@@ -69,13 +69,13 @@ export function attach(root, page) {
 
     return {
         // The card is open, or closed again. The named place gets the focus.
-        placed(isShown, name) {
+        placed(isShown, name, isElsewhere) {
             cover();
             typed = null;
             const target = spot(name) ?? spot("new") ?? list.querySelector("button");
             target?.focus({ preventScroll: true });
-            // A new rule can be at the end of a long list.
-            if (!isShown) target?.scrollIntoView({ block: "nearest", behavior: "instant" });
+            // A new rule can be at the end of a long list. Otherwise the list stays where it is.
+            if (isElsewhere) target?.scrollIntoView({ block: "nearest", behavior: "instant" });
         },
         focus,
         // The first of these that is in use: at the end of the list one of the arrows is not.
