@@ -1,16 +1,36 @@
 using FinanceManager.Api.Features.Identity.Guest;
 using FinanceManager.Api.Features.Identity.Services;
 using FinanceManager.Application.Identity.Seeders;
+using FinanceManager.Application.Insights.Seeders;
+using FinanceManager.Application.Labels.Seeders;
 using FinanceManager.Application.Shared.Options;
+using FinanceManager.Application.Transactions.Bonds.Seeders;
+using FinanceManager.Application.Transactions.Cash.Seeders;
+using FinanceManager.Application.Transactions.Investments.Seeders;
+using FinanceManager.Domain.Assets.Repositories;
+using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Insights.Repositories;
+using FinanceManager.Domain.Labels.Repositories;
+using FinanceManager.Domain.Shared.Services;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Repositories;
+using FinanceManager.Domain.Transactions.Cash.Entities;
+using FinanceManager.Domain.Transactions.Cash.Repositories;
+using FinanceManager.Domain.Transactions.Investments.Repositories;
+using FinanceManager.Domain.Transactions.Shared.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using System.Runtime.CompilerServices;
 
 namespace FinanceManager.Tests.Unit.Api.Features.Identity.Guest;
 
@@ -29,8 +49,8 @@ public sealed class GuestLoginServiceTests : IDisposable
     });
     private readonly GuestSessionStore _store;
     private readonly GuestPreparationGate _gate;
-    private Action<int> _seeding = _ => throw new InvalidOperationException("seeding failed");
     private int _seededGuestId;
+    private Func<GuestAccountSeeder>? _seeder;
 
     public GuestLoginServiceTests()
     {
@@ -55,10 +75,9 @@ public sealed class GuestLoginServiceTests : IDisposable
         });
         services.AddScoped<GuestAccountSeeder>(_ =>
         {
-            using var database = Database(_seededGuestId);
-            database.NewVisits.Add(new() { DateTime = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), VisitsCount = 1 });
-            database.SaveChanges();
-            _seeding(_seededGuestId);
+            if (_seeder is not null) return _seeder();
+
+            WritePartialData();
             throw new InvalidOperationException("seeding failed");
         });
 
@@ -68,6 +87,52 @@ public sealed class GuestLoginServiceTests : IDisposable
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new JwtTokenGenerator(Options.Create(new JwtAuthOptions { Key = new string('k', 64), TokenValidityMins = 15 })),
             TimeProvider.System, NullLogger<GuestLoginService>.Instance);
+    }
+
+    private void WritePartialData()
+    {
+        using var database = Database(_seededGuestId);
+        database.NewVisits.Add(new() { DateTime = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), VisitsCount = 1 });
+        database.SaveChanges();
+    }
+
+    // The real seeder over stubbed repositories: it writes a row, then the visitor leaves during its next awaited step,
+    // which notices only through the token the service handed to the seeding.
+    private GuestAccountSeeder SeederCancelledHalfway(CancellationTokenSource request)
+    {
+        var users = new Mock<IUserRepository>();
+        users.Setup(x => x.AddUserWithId(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PricingLevel>(),
+                It.IsAny<UserRole>(), It.IsAny<string>(), It.IsAny<string?>()))
+            .Callback(WritePartialData)
+            .ReturnsAsync(true);
+        var bonds = new Mock<IBondDetailsRepository>();
+        bonds.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>()))
+            .Returns((CancellationToken token) => CancelWhileReading(request, token));
+        var labels = Mock.Of<IFinancialLabelsRepository>();
+        var clock = Mock.Of<IDateTimeProvider>(x => x.UtcNow == new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc));
+
+        return new GuestAccountSeeder(users.Object,
+            new FinancialLabelSeeder(labels, NullLogger<FinancialLabelSeeder>.Instance),
+            new BondDetailsSeeder(bonds.Object, Mock.Of<ICurrencyRepository>(), NullLogger<BondDetailsSeeder>.Instance),
+            new CashEntrySeeder(Mock.Of<ICashTransactionReader>(), Mock.Of<ITransactionEntryRepository<CashEntry>>(), labels,
+                NullLogger<CashEntrySeeder>.Instance),
+            new InvestmentTransactionSeeder(Mock.Of<IAssetRepository>(), Mock.Of<IAssetListingRepository>(),
+                Mock.Of<IMarketDataSymbolRepository>(), Mock.Of<IPriceQuoteRepository>(), Mock.Of<IInvestmentTransactionRepository>(),
+                NullLogger<InvestmentTransactionSeeder>.Instance),
+            new BondEntrySeeder(Mock.Of<IBondTransactionReader>(), Mock.Of<ITransactionEntryRepository<BondEntry>>(), bonds.Object,
+                NullLogger<BondEntrySeeder>.Instance),
+            new FinancialInsightsSeeder(Mock.Of<IFinancialInsightsRepository>(), users.Object, Mock.Of<IConfiguration>(),
+                NullLogger<FinancialInsightsSeeder>.Instance),
+            clock, NullLogger<GuestAccountSeeder>.Instance);
+    }
+
+    private static async IAsyncEnumerable<BondDetails> CancelWhileReading(CancellationTokenSource request,
+        [EnumeratorCancellation] CancellationToken token)
+    {
+        await Task.Yield();
+        request.Cancel();
+        token.ThrowIfCancellationRequested();
+        yield break;
     }
 
     private async Task AssertNothingLeft()
@@ -91,13 +156,8 @@ public sealed class GuestLoginServiceTests : IDisposable
     public async Task CancelledSeeding_DropsTheHalfSeededDatabaseAndGivesThePlaceBack()
     {
         using var cancellation = new CancellationTokenSource();
-        _seeding = _ =>
-        {
-            cancellation.Cancel();
-            cancellation.Token.ThrowIfCancellationRequested();
-        };
+        _seeder = () => SeederCancelledHalfway(cancellation);
 
-        // The container wraps nothing, so the cancellation surfaces as it would from the seeder.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateService().LoginAsGuest(cancellation.Token));
 
         await AssertNothingLeft();

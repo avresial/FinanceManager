@@ -78,14 +78,14 @@ public class LandingPageTests
             .ReturnsAsync(LoginResult.DemoUnavailable(TimeSpan.FromMinutes(7)));
         context.Services.AddSingleton(login.Object);
         context.Services.AddSingleton(new NewVisitorsHttpClient(new HttpClient(), NullLogger<NewVisitorsHttpClient>.Instance));
-        var cut = context.Render<LandingPage>();
         var navigation = context.Services.GetRequiredService<NavigationManager>();
-        var before = navigation.Uri;
+        navigation.NavigateTo("landingpage");
+        var cut = context.Render<LandingPage>();
 
         await cut.Find("[data-testid=landing-demo]").ClickAsync();
 
         Assert.Equal("The demo is busy right now. Please try again in about 7 minutes.",
             cut.Find("[data-testid=landing-demo-error]").TextContent.Trim());
-        Assert.Equal(before, navigation.Uri);
+        Assert.Equal(navigation.BaseUri + "landingpage", navigation.Uri);
     }
 }
