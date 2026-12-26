@@ -46,7 +46,7 @@ Branch naming is **critical for the changelog to work**. Every changelog entry e
 
 When opening a pull request that resolves a GitHub issue, the PR body must include a GitHub auto-close keyword referencing the issue (e.g. `closes #123`) so that merging the PR automatically closes the linked issue.
 
-**Subscribe to the PR the instant it is created.** In the *same turn* as the `create_pull_request` call, immediately call `subscribe_pr_activity` for the new PR number — do not wait to be asked and do not defer it. The subscription only delivers events that occur *after* it is active, so subscribing late (e.g. after CI has already finished) silently misses the run. Subscribing as part of PR creation guarantees the subscription is live before CI starts. Note that wake events are delivered for CI **failures** and review/comment activity; a fully green run may not push an event, so do not treat silence as failure.
+**Watch the PR with notifications, not polling.** When the host provides `subscribe_pr_activity`, call it in the same turn as PR creation: it only delivers events from then on. In T3 Code, use `watch_pull_request` when asked to monitor a PR or when your work still waits on its checks or reviews; push everything first, then let the watch wake you. Do not use sleep loops or repeated `gh pr checks` calls. A fully green run may send no event, so silence proves neither success nor failure: check the current head and its results before reporting success. Without any notification tool, report which checks are still pending.
 
 ## T-Shirt Size Estimation
 
@@ -110,6 +110,16 @@ Every code change that has a user-visible effect must add a changelog fragment, 
 - **Render and screenshot any UI change on the guest account.** A green build is not proof the UI looks right. Whenever a change touches the Blazor UI (any `.razor`/`.razor.cs`/`.razor.css`, layouts, or styling), boot the app, log in via the built-in guest account, and screenshot the affected page on both a mobile and a desktop viewport before reporting the task complete. Follow [`.claude/skills/ui-testing/SKILL.md`](./.claude/skills/ui-testing/SKILL.md) for the exact steps and sandbox gotchas (blocked chart CDN, light-vs-dark theme, SPA navigation).
 - **Send the screenshot of the changed feature.** Before reporting a task complete, if the work changed the UI in the current thread, run the app and send me the screenshot(s) of the feature that changed (use `SendUserFile`) so I can see the change — capture the affected page/component on both a mobile and a desktop viewport per the rule above. If the thread made **no** UI change, do not run the app for a screenshot and do not send one.
 
+### Quick C# whitespace check while editing
+
+For fast feedback on one file, run this from the repository root, with a path relative to `code/`:
+
+```bash
+dotnet format whitespace ./code --folder --include FinanceManager.Tests.Unit/Components/CardInfoAffordanceCoverageTests.cs --verify-no-changes --verbosity diagnostic
+```
+
+`Formatted 0 of 1 files` means the file passed; `0 of 0` means the path matched nothing, even though the command succeeds. Folder mode skips analyzers, so still run the full solution format before final validation.
+
 ### Installing the .NET SDK (cloud sandbox)
 
 The Microsoft installer hosts (`dot.net`, `aka.ms`, `dotnetcli.azureedge.net`, `builds.dotnet.microsoft.com`) are **not** on the cloud sandbox's network allowlist, so `curl https://dot.net/v1/dotnet-install.sh | bash` fails with `Host not in allowlist`. Use a configured distribution feed that provides .NET 11 instead; do not assume the base Ubuntu feed already contains it:
@@ -137,6 +147,37 @@ dotnet test --project ./FinanceManager.Tests.Integration/FinanceManager.Tests.In
 
 If you see *"Testing with VSTest target is no longer supported by Microsoft.Testing.Platform on .NET 10 SDK"*, you're outside `code/` — `cd code` and retry.
 
+### Reusing builds and results
+
+A build or a passing check counts only for the code it ran on. Rebuild and rerun after you edit a file, switch branches, merge or change a build input, or when you are not sure the output is current. While nothing has changed, do not repeat it.
+
+For the final run, work from `code/`, stop at the first failure and run the tests against that one Debug build:
+
+```bash
+dotnet restore FinanceManager.slnx
+dotnet format FinanceManager.slnx --no-restore
+dotnet build FinanceManager.slnx --no-restore
+dotnet test --project ./FinanceManager.Tests.Unit/FinanceManager.Tests.Unit.csproj --no-build
+```
+
+To rerun one test class on a current build, call the xUnit runner directly. It takes `-class` (`dotnet test` takes `--filter-class`). Zero tests run means the name matched nothing. This does not replace the full unit suite.
+
+```bash
+dotnet FinanceManager.Tests.Unit/bin/Debug/net11.0/FinanceManager.Tests.Unit.dll -class FinanceManager.Tests.Unit.Domain.Entities.SavingsRateTests
+```
+
+### Sharing a machine
+
+- Add `-m:1` to the build when other builds are competing for the machine.
+- When handing off or stopping, note which checks passed, on which commit and local edits, and where the logs are. Before resuming, check that these still match and that no earlier command is still running.
+- Run integration tests from one worktree at a time, because they share one Docker daemon. On macOS, sibling T3 worktrees share this lock (run from `code/`, keep the lock file):
+
+  ```bash
+  UseInMemoryDatabase=true lockf -k ../../.integration-tests.lock dotnet test --project ./FinanceManager.Tests.Integration/FinanceManager.Tests.Integration.csproj --no-build
+  ```
+
+  `lockf` is not available on Windows. There, and in other worktree layouts, check that no other integration run is active first.
+
 ## Build and Validation
 
 ```bash
@@ -149,7 +190,7 @@ dotnet format ./code --verify-no-changes --verbosity diagnostic
 cd code
 
 # Run all tests
-dotnet test --project ./FinanceManager.slnx
+dotnet test --solution ./FinanceManager.slnx
 
 # Run only unit tests
 dotnet test --project ./FinanceManager.Tests.Unit/FinanceManager.Tests.Unit.csproj

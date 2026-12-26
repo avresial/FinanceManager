@@ -11,13 +11,15 @@ Follow the steps in order. Steps 1-2 start the app; skip them when the app is al
 
 ## 1. Build first
 
+A successful Debug solution build of unchanged code can be [reused](../../../CLAUDE.md#reusing-builds-and-results); otherwise build before starting the API.
+
 ```bash
 dotnet build ./code/FinanceManager.slnx
 ```
 
 The Blazor WASM client is emitted into the API project's `wwwroot` during build, so the server serves stale UI unless you build before booting. (SDK install: see `CLAUDE.md` → "Installing the .NET SDK".)
 
-**Rebuild after `dotnet test`.** Running tests rebuilds the assemblies under a running API, and the client then hangs on the "98%" loading screen. Stop the API, build, and start it again before screenshots.
+**Rebuild after a `dotnet test` that builds.** It replaces the assemblies under a running API, and the client then hangs on the "98%" loading screen. Stop the API, build, and start it again before screenshots. `dotnet test --no-build` avoids this.
 
 ## 2. Boot the API with the in-memory database
 
@@ -149,4 +151,4 @@ cd /tmp/pw-scratch && PORT=$PORT TARGET='Transactions' node ui-shot.mjs
 - **Playwright renders the light theme unless you set `colorScheme: 'dark'`.** Capture both. Use palette variables like `color: var(--mud-palette-text-primary);` so text contrasts in both themes, rather than relying on an inherited color that only happens to work in one.
 - **Simulate latency for loading states.** The local in-memory API answers too fast to show refresh indicators; add `page.route('**/api/**', r => setTimeout(() => r.continue(), 2500))` to capture in-flight states.
 - **`ignoreHTTPSErrors: true`** is required — the dev host emits a self-signed cert for some resources.
-- **Always rebuild before re-screenshotting**; `--no-build` serves the last build's `wwwroot`.
+- **Rebuild and restart after edits**; `--no-build` serves the last build's `wwwroot`. Changing only the viewport, theme or route can reuse the running API.
