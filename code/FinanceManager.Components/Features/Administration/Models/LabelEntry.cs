@@ -23,6 +23,6 @@ public sealed class LabelEntry(FinancialLabel label)
     public bool IsSavingSpending { get; set; }
     public bool IsRemoving { get; set; }
 
-    private static string? SpendingOf(FinancialLabel label) =>
+    public static string? SpendingOf(FinancialLabel label) =>
         label.Classifications.FirstOrDefault(item => item.Kind == FinancialLabelClassificationCatalog.SpendingNecessityKind)?.Value;
 }
