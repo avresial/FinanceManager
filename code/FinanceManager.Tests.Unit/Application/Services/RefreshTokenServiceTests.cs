@@ -143,7 +143,7 @@ public class RefreshTokenServiceTests
 
         Assert.IsType<RefreshTokenRotationResult.Expired>(result);
         _repository.Verify(r => r.Rotate(It.IsAny<RefreshToken>(), It.IsAny<RefreshToken>()), Times.Never);
-        _repository.Verify(r => r.RevokeFamily(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never);
+        _repository.Verify(r => r.RevokeFamily(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never);
     }
 
     [Fact]
@@ -165,12 +165,12 @@ public class RefreshTokenServiceTests
         var result = await _service.ValidateAndRotate("reused", TestContext.Current.CancellationToken);
 
         Assert.IsType<RefreshTokenRotationResult.Revoked>(result);
-        _repository.Verify(r => r.RevokeFamily(familyId, It.IsAny<DateTime>()), Times.Once);
+        _repository.Verify(r => r.RevokeFamily(7, familyId, It.IsAny<DateTime>()), Times.Once);
         _repository.Verify(r => r.Rotate(It.IsAny<RefreshToken>(), It.IsAny<RefreshToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Revoke_ActiveToken_MarksRevoked()
+    public async Task Revoke_ActiveToken_RevokesItsWholeFamily()
     {
         var token = new RefreshToken
         {
@@ -182,12 +182,10 @@ public class RefreshTokenServiceTests
             AbsoluteExpiresAt = DateTime.UtcNow.AddDays(20),
         };
         _repository.Setup(r => r.GetByHash(It.IsAny<string>())).ReturnsAsync(token);
-        _repository.Setup(r => r.Update(It.IsAny<RefreshToken>())).Returns(Task.CompletedTask);
 
         await _service.Revoke("live", TestContext.Current.CancellationToken);
 
-        Assert.NotNull(token.RevokedAt);
-        _repository.Verify(r => r.Update(token), Times.Once);
+        _repository.Verify(r => r.RevokeFamily(7, token.FamilyId, It.IsAny<DateTime>()), Times.Once);
     }
 
     [Fact]
@@ -197,6 +195,6 @@ public class RefreshTokenServiceTests
 
         await _service.Revoke("ghost", TestContext.Current.CancellationToken);
 
-        _repository.Verify(r => r.Update(It.IsAny<RefreshToken>()), Times.Never);
+        _repository.Verify(r => r.RevokeFamily(It.IsAny<int>(), It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never);
     }
 }

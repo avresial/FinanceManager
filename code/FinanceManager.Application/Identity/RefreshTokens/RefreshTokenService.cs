@@ -56,7 +56,7 @@ public class RefreshTokenService(IRefreshTokenRepository repository, IOptions<Re
         // someone is replaying a stolen, already-used token — revoke the whole family and force a fresh login.
         if (existing.RevokedAt is not null)
         {
-            await repository.RevokeFamily(existing.FamilyId, now);
+            await repository.RevokeFamily(existing.UserId, existing.FamilyId, now);
             return new RefreshTokenRotationResult.Revoked();
         }
 
@@ -80,7 +80,7 @@ public class RefreshTokenService(IRefreshTokenRepository repository, IOptions<Re
         // Revoke-and-replace in one commit so a failure can't strand the old token revoked without a successor.
         if (!await repository.Rotate(existing, replacement))
         {
-            await repository.RevokeFamily(existing.FamilyId, now);
+            await repository.RevokeFamily(existing.UserId, existing.FamilyId, now);
             return new RefreshTokenRotationResult.Revoked();
         }
 
@@ -94,8 +94,8 @@ public class RefreshTokenService(IRefreshTokenRepository repository, IOptions<Re
         var existing = await repository.GetByHash(Hash(rawToken));
         if (existing is null || existing.RevokedAt is not null) return;
 
-        existing.RevokedAt = dateTimeProvider.UtcNow;
-        await repository.Update(existing);
+        // The whole family: two tabs that refreshed at once hold a token each.
+        await repository.RevokeFamily(existing.UserId, existing.FamilyId, dateTimeProvider.UtcNow);
     }
 
     private static string GenerateRawToken()

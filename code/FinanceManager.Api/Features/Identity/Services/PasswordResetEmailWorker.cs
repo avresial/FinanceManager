@@ -15,22 +15,28 @@ public sealed class PasswordResetEmailWorker(
     ILogger<PasswordResetEmailWorker> logger) : BackgroundService
 {
     private const int _addressCapacity = 10_000;
+
+    // Failed deliveries are free up to this many per window. Without a limit, one address that always fails slowly could
+    // keep the single worker busy for everybody.
+    private const int _freeFailures = 10;
     private readonly Channel<string> _requests = Channel.CreateBounded<string>(new BoundedChannelOptions(256)
     {
         SingleReader = true,
         AllowSynchronousContinuations = false,
     });
-    private readonly Dictionary<string, Queue<DateTime>> _attempts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AddressHistory> _addresses = new(StringComparer.Ordinal);
 
-    // Set while requests are being dropped, so a flood leaves one warning instead of one per request.
-    private int _isDropping;
+    // A flood leaves one warning a minute instead of one per dropped request.
+    private long _lastDropWarning;
 
     /// <summary>Never waits or reports back: the caller answers the same whether or not the request was taken.</summary>
     public void Enqueue(string address)
     {
-        if (_requests.Writer.TryWrite(address))
-            Interlocked.Exchange(ref _isDropping, 0);
-        else if (Interlocked.Exchange(ref _isDropping, 1) == 0)
+        if (_requests.Writer.TryWrite(address)) return;
+
+        var now = clock.UtcNow.Ticks;
+        var last = Interlocked.Read(ref _lastDropWarning);
+        if (now - last >= TimeSpan.TicksPerMinute && Interlocked.CompareExchange(ref _lastDropWarning, now, last) == last)
             logger.LogWarning("The password reset queue is full; new requests are dropped until it has room.");
     }
 
@@ -61,7 +67,7 @@ public sealed class PasswordResetEmailWorker(
                 catch (Exception) when (!stoppingToken.IsCancellationRequested)
                 {
                     // A mail that never left must not use up the limits of the person asking for it.
-                    ReturnAttempt(login);
+                    ReturnAttempt(login, clock.UtcNow, settings);
                     await reset.DiscardReset(token, stoppingToken);
                     throw;
                 }
@@ -80,34 +86,51 @@ public sealed class PasswordResetEmailWorker(
 
     private bool AllowAddress(string login, DateTime now, PasswordResetOptions settings)
     {
-        var cutoff = now.AddMinutes(-settings.RequestWindowMinutes);
         var key = KeyOf(login);
-        if (!_attempts.TryGetValue(key, out var attempts))
+        if (!_addresses.TryGetValue(key, out var history))
         {
             // Forget the address that has been quiet the longest instead of refusing new ones, so asking for many
             // addresses cannot lock everybody else out. The account limit in the database still holds.
-            if (_attempts.Count == _addressCapacity)
-                _attempts.Remove(_attempts.MinBy(x => x.Value.LastOrDefault()).Key);
+            if (_addresses.Count == _addressCapacity)
+                _addresses.Remove(_addresses.MinBy(x => x.Value.LastRequest).Key);
 
-            attempts = new Queue<DateTime>();
-            _attempts.Add(key, attempts);
+            history = new AddressHistory();
+            _addresses.Add(key, history);
         }
 
-        while (attempts.TryPeek(out var oldest) && oldest <= cutoff)
-            attempts.Dequeue();
-
-        if (attempts.Count >= settings.AddressRequestLimit)
+        history.LastRequest = now;
+        if (CountRecent(history.Attempts, now, settings) >= settings.AddressRequestLimit)
             return false;
 
-        attempts.Enqueue(now);
+        history.Attempts.Enqueue(now);
         return true;
     }
 
-    private void ReturnAttempt(string login)
+    private void ReturnAttempt(string login, DateTime now, PasswordResetOptions settings)
     {
-        if (_attempts.TryGetValue(KeyOf(login), out var attempts))
-            attempts.TryDequeue(out _);
+        if (!_addresses.TryGetValue(KeyOf(login), out var history) ||
+            CountRecent(history.Failures, now, settings) >= _freeFailures)
+            return;
+
+        history.Failures.Enqueue(now);
+        history.Attempts.TryDequeue(out _);
+    }
+
+    private static int CountRecent(Queue<DateTime> times, DateTime now, PasswordResetOptions settings)
+    {
+        var cutoff = now.AddMinutes(-settings.RequestWindowMinutes);
+        while (times.TryPeek(out var oldest) && oldest <= cutoff)
+            times.Dequeue();
+
+        return times.Count;
     }
 
     private static string KeyOf(string login) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(login)));
+
+    private sealed class AddressHistory
+    {
+        public Queue<DateTime> Attempts { get; } = new();
+        public Queue<DateTime> Failures { get; } = new();
+        public DateTime LastRequest { get; set; }
+    }
 }

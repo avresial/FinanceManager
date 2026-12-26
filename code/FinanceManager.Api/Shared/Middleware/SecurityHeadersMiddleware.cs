@@ -36,13 +36,18 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 
     public Task InvokeAsync(HttpContext context)
     {
+        // Read now: serving the app shell rewrites the path to index.html before the response starts.
+        var referrerPolicy = context.Request.Path.StartsWithSegments("/reset-password")
+            ? "no-referrer"
+            : "strict-origin-when-cross-origin";
+
         // Set the headers in OnStarting rather than inline so they are applied right before the
         // response is sent. This survives UseExceptionHandler clearing the response (Response.Clear)
         // when GlobalExceptionHandler turns an unhandled exception into a ProblemDetails result, so
         // error responses carry the same hardening headers as successful ones.
         context.Response.OnStarting(static state =>
         {
-            var context = (HttpContext)state;
+            var (context, referrerPolicy) = ((HttpContext, string))state;
             var headers = context.Response.Headers;
 
             if (!headers.ContainsKey("X-Content-Type-Options"))
@@ -52,9 +57,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
                 headers["X-Frame-Options"] = "DENY";
 
             if (!headers.ContainsKey("Referrer-Policy"))
-                headers["Referrer-Policy"] = context.Request.Path.StartsWithSegments("/reset-password")
-                    ? "no-referrer"
-                    : "strict-origin-when-cross-origin";
+                headers["Referrer-Policy"] = referrerPolicy;
 
             if (!headers.ContainsKey("Permissions-Policy"))
                 headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
@@ -63,7 +66,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
                 headers["Content-Security-Policy"] = _contentSecurityPolicy;
 
             return Task.CompletedTask;
-        }, context);
+        }, (context, referrerPolicy));
 
         return next(context);
     }

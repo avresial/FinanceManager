@@ -137,10 +137,11 @@ reports SMTP availability to the sign-in page. It returns the same acceptance re
 and enqueues the request before account lookup. The bounded worker applies a per-instance rolling limit of five
 attempts per normalized address per hour. The token table enforces three issuances per account per hour across
 instances. Guest and development demo accounts are excluded. Pending email requests and address counters live in
-process memory. Restart discards pending requests. A full queue drops new requests with the same response and one
-warning, and takes requests again as soon as it has room. The address table is bounded and forgets the address that has
+process memory. Restart discards pending requests. A full queue drops new requests with the same response and at
+most one warning a minute, and takes requests again as soon as it has room. The address table is bounded and forgets the address that has
 been quiet the longest, so asking for many addresses does not block others. A failed delivery is recorded with
-the error type only. It removes the undelivered link and does not count towards either limit.
+the error type only. It removes the undelivered link and does not count towards either limit, up to ten failures per
+address and hour.
 
 The worker uses the configured public URL and sends a 256-bit random token in the URL fragment. The browser
 removes the fragment after reading it and sends the token in the reset POST body. The database stores its
@@ -150,7 +151,8 @@ OpenIddict authorizations and tokens for that account in one relational transact
 issuance, redemption, password changes, MCP grant creation and refresh writes on the user row on PostgreSQL and SQL Server.
 An earlier MCP bridge cookie or SPA access token cannot start a new MCP consent session after reset, and a grant
 approved while the reset runs is refused or revoked. Two refreshes of the same token that overlap both keep their
-session; replaying a token that was already rotated still ends its family.
+session; replaying a token that was already rotated still ends its family. A refresh that reaches the server just after
+another tab's refresh was saved, with the old cookie, counts as such a replay and signs the browser out.
 
 A password change in the settings or by an administrator also expires open reset links and ends the refresh sessions and
 MCP grants of the account. The browser that changed its own password receives a new session. A change that

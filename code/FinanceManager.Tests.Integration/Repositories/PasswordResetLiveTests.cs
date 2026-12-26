@@ -115,6 +115,16 @@ public sealed class PasswordResetLiveTests
         left = Assert.IsType<RefreshTokenRotationResult.Rotated>(await database.Rotate(left)).NewRefreshToken;
         right = Assert.IsType<RefreshTokenRotationResult.Rotated>(await database.Rotate(right)).NewRefreshToken;
 
+        var signedOut = await database.Tokens(tokens => tokens.Issue(userId));
+        await database.Race(userId, () => database.Rotate(signedOut),
+            () => database.Tokens<RefreshTokenRotationResult>(async tokens =>
+            {
+                // Signing out while another tab refreshes must end the token that refresh is adding too.
+                await tokens.Revoke(signedOut);
+                return new RefreshTokenRotationResult.Revoked();
+            }));
+        Assert.Equal(2, await database.Count(context => context.RefreshTokens.CountAsync(x => x.UserId == userId && x.RevokedAt == null)));
+
         await database.Issue(userId, "ends-sessions");
         // The last refresh read its token as active and waited behind both the other tab's refresh and the reset.
         await database.Race(userId, async () => { await database.Rotate(left); return true; },

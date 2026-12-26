@@ -108,6 +108,24 @@ public sealed class PasswordResetDeliveryTests
     }
 
     [Fact]
+    public async Task EndlesslyFailingAddress_IsStoppedAfterABoundedNumberOfMails_AndFreeAgainLater()
+    {
+        using var harness = new PasswordResetHarness();
+        await harness.SeedUserAsync(_login, 7308);
+        harness.Sender.FailWith = new IOException("relay refused the connection");
+
+        for (var attempt = 0; attempt < 30; attempt++)
+            (await harness.ForgotAsync(_login)).EnsureSuccessStatusCode();
+        await harness.DrainAsync();
+        Assert.Equal(15, harness.Sender.Sent.Count);
+
+        harness.Clock.Advance(TimeSpan.FromMinutes(61));
+        (await harness.ForgotAsync(_login)).EnsureSuccessStatusCode();
+        await harness.DrainAsync();
+        Assert.Equal(16, harness.Sender.Sent.Count);
+    }
+
+    [Fact]
     public async Task FullQueue_KeepsTheAnswer_WarnsOnceWithoutAddress_AndRecovers()
     {
         using var harness = new PasswordResetHarness();

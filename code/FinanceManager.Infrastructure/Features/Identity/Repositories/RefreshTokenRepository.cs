@@ -29,12 +29,6 @@ public class RefreshTokenRepository(AppDbContext context) : IRefreshTokenReposit
     public Task<RefreshToken?> GetByHash(string tokenHash) =>
         context.RefreshTokens.FirstOrDefaultAsync(x => x.TokenHash == tokenHash);
 
-    public async Task Update(RefreshToken token)
-    {
-        context.RefreshTokens.Update(token);
-        await context.SaveChangesAsync();
-    }
-
     public Task<bool> Rotate(RefreshToken revoked, RefreshToken replacement) =>
         UserWriteLock.Execute(context, revoked.UserId, async () =>
         {
@@ -61,18 +55,18 @@ public class RefreshTokenRepository(AppDbContext context) : IRefreshTokenReposit
             return true;
         });
 
-    public async Task RevokeFamily(Guid familyId, DateTime revokedAt)
-    {
-        var familyTokens = await context.RefreshTokens
-            .Where(x => x.FamilyId == familyId && x.RevokedAt == null)
-            .ToListAsync();
+    // Locked like a rotation, so a refresh that is running cannot add a token this would miss.
+    public Task RevokeFamily(int userId, Guid familyId, DateTime revokedAt) =>
+        UserWriteLock.Execute(context, userId, async () =>
+        {
+            var familyTokens = await context.RefreshTokens
+                .Where(x => x.FamilyId == familyId && x.RevokedAt == null)
+                .ToListAsync();
+            foreach (var token in familyTokens)
+                token.RevokedAt = revokedAt;
 
-        if (familyTokens.Count == 0) return;
-
-        foreach (var token in familyTokens)
-            token.RevokedAt = revokedAt;
-
-        await context.SaveChangesAsync();
-    }
+            await context.SaveChangesAsync();
+            return true;
+        });
 
 }
