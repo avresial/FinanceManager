@@ -222,8 +222,11 @@ public partial class AdminLogsCard : ComponentBase, IAsyncDisposable
 
     private void UpdateProblems()
     {
+        if (Entries is not List<AdminLogEntryView> entries)
+            return;
+
         // Entries are already newest first, so each group's first entry also determines its position.
-        var groups = Entries!
+        var groups = entries
             .GroupBy(entry => new ProblemKey(entry.Level, entry.Category, entry.Message))
             .Select(group => new Problem(group.Key, group.First(), group.Count()))
             .ToList();

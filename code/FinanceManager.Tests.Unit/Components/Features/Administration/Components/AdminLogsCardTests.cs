@@ -7,6 +7,7 @@ using FinanceManager.Domain.Administration.Logging;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Tests.Unit.Components.Shared;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -144,20 +145,23 @@ public sealed class AdminLogsCardTests
     }
 
     [Fact]
-    public async Task NullOrEmptyLiveBatch_IsIgnored()
+    public async Task LiveBatch_WithoutProblems_KeepsLoadingWhileTheFirstReadIsPending()
     {
-        var snapshots = SnapshotsWith(7, Entry(1));
+        var snapshots = new Mock<ISnapshotService>();
         var response = new TaskCompletionSource<HttpResponseMessage>();
         using var handler = new StubHandler(response.Task);
         await using var context = Context(snapshots, handler);
         var cut = context.Render<AdminLogsCard>();
-        cut.WaitForAssertion(() => Assert.Contains("msg-1", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Equal(1, handler.Requests));
 
         await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync(null!));
         await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync([]));
+        await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync([Dto(1) with { Level = LogSeverity.Information }]));
 
+        Assert.Contains("Loading recent problems", cut.Markup);
         snapshots.Verify(s => s.SetAsync(It.IsAny<string>(), It.IsAny<AdminLogsCardSnapshot>()), Times.Never);
-        response.SetResult(Json(Entry(1)));
+        response.SetResult(Json(Entry(2)));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".problem-row")));
     }
 
     [Fact]
@@ -308,6 +312,7 @@ public sealed class AdminLogsCardTests
         var cut = context.Render<AdminLogsCard>();
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".problem-row").Count));
 
+        var selectedRowId = cut.FindAll(".problem-row")[1].GetAttribute("blazor:elementReference");
         await cut.InvokeAsync(() => cut.FindAll(".problem-row")[1].ClickAsync(new()));
         cut.WaitForAssertion(() =>
         {
@@ -325,10 +330,34 @@ public sealed class AdminLogsCardTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Equal(2, context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Count);
+            var focus = context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"];
+            Assert.Equal(2, focus.Count);
+            Assert.Equal(selectedRowId, ((ElementReference)focus.Last().Arguments[0]!).Id);
             Assert.True(cut.Find("#dashboard-problem-details").HasAttribute("hidden"));
             Assert.Equal(new[] { "msg-1", "msg-3", "msg-2" }, cut.FindAll(".problem-message").Select(message => message.TextContent));
         });
+    }
+
+    [Fact]
+    public async Task OpenProblem_AgedOutOfWindow_StaysUntilCloseAndFocusReturnsToList()
+    {
+        using var handler = new StubHandler(Task.FromResult(Json(Entry(1))));
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+        var cut = context.Render<AdminLogsCard>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".problem-row")));
+        var headingId = cut.Find("#dashboard-problems-title").GetAttribute("blazor:elementReference");
+
+        await cut.InvokeAsync(() => cut.Find(".problem-row").ClickAsync(new()));
+        await cut.InvokeAsync(() => cut.Instance.ApplyLiveBatchAsync(Enumerable.Range(2, 50).Select(Dto).ToArray()));
+
+        Assert.Contains("msg-1", Assert.Single(cut.FindAll(".problem-row")).TextContent);
+        Assert.Contains("msg-1", cut.Find("#dashboard-problem-details").TextContent);
+
+        await cut.InvokeAsync(() => cut.Find("#dashboard-problem-title").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
+
+        Assert.Equal("msg-51", cut.Find(".problem-message").TextContent);
+        var focus = context.JSInterop.Invocations["Blazor._internal.domWrapper.focus"];
+        Assert.Equal(headingId, ((ElementReference)focus.Last().Arguments[0]!).Id);
     }
 
     [Theory]
