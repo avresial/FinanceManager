@@ -28,8 +28,8 @@ public interface IPriceQuoteRepository
 
     /// <summary>
     /// Insert or update the quotes fetched from <paramref name="source"/>, matched by listing, provider, time, type and source.
-    /// Returns an empty list and saves nothing when that source was switched off, replaced or given another symbol since it was
-    /// read. The check and the save are one step.
+    /// Returns an empty list and saves nothing when, at the time of the save, that source is switched off, replaced or has another
+    /// symbol. A source that was switched off and on again in the meantime is current. The check and the save are one step.
     /// </summary>
     /// <exception cref="Exceptions.AssetChangeRefusedException">Another change saved one of the quotes at the same moment. Nothing was saved.</exception>
     Task<IReadOnlyList<PriceQuote>> UpsertFetched(MarketDataSymbol source, IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default);
