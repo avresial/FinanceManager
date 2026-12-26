@@ -18,7 +18,7 @@ namespace FinanceManager.Api.Features.Identity.Controllers;
 [Route("api/[controller]")]
 [ApiController]
 [Tags("Authentication")]
-[EnableRateLimiting(RateLimitingServiceCollectionExtension.AuthPolicy)]
+[EnableRateLimiting(RateLimitingServiceCollectionExtension.AnonymousPasswordPolicy)]
 public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepository userRepository, IActiveUsersRepository activeUsersRepository,
     IGuestLoginService guestLoginService,
     IInsightsGenerationChannel insightsGenerationChannel,

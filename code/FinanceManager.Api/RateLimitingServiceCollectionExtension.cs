@@ -1,5 +1,4 @@
 using FinanceManager.Application.Shared.Options;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using System.Globalization;
@@ -19,6 +18,13 @@ public static class RateLimitingServiceCollectionExtension
     /// <summary>Policy guarding authentication endpoints against brute-force / credential stuffing.</summary>
     public const string AuthPolicy = "auth";
 
+    /// <summary>
+    /// Policy guarding sign-in, sign-up and password reset, which hash a password for anonymous callers. It uses the
+    /// <see cref="AuthPolicy"/> limit but always counts per address: anyone can get many guest tokens, and a token must
+    /// not buy a fresh budget. Refresh and logout stay on <see cref="AuthPolicy"/>, so this traffic cannot block them.
+    /// </summary>
+    public const string AnonymousPasswordPolicy = "anonymous-password";
+
     /// <summary>Policy guarding endpoints that fan out to paid/quota'd external providers.</summary>
     public const string ExternalProviderPolicy = "external-provider";
 
@@ -35,7 +41,8 @@ public static class RateLimitingServiceCollectionExtension
             limiterOptions.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
                 CreatePartition(httpContext, "global", o => o.Global));
 
-            limiterOptions.AddPolicy(AuthPolicy, httpContext => CreatePartition(httpContext, "auth", o => o.Auth, IsAnonymousEndpoint(httpContext)));
+            limiterOptions.AddPolicy(AuthPolicy, httpContext => CreatePartition(httpContext, "auth", o => o.Auth));
+            limiterOptions.AddPolicy(AnonymousPasswordPolicy, httpContext => CreatePartition(httpContext, "password", o => o.Auth, byAddress: true));
             limiterOptions.AddPolicy(ExternalProviderPolicy, httpContext => CreatePartition(httpContext, "ext", o => o.ExternalProvider));
 
             limiterOptions.OnRejected = async (context, token) =>
@@ -77,10 +84,6 @@ public static class RateLimitingServiceCollectionExtension
             AutoReplenishment = true,
         });
     }
-
-    // Anyone can get many guest identities, so a token must not buy a fresh budget for sign-in, sign-up or a reset.
-    private static bool IsAnonymousEndpoint(HttpContext httpContext) =>
-        httpContext.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null;
 
     private static string GetPartitionKey(HttpContext httpContext, bool byAddress)
     {

@@ -36,7 +36,7 @@ public class UserController(
     [AllowAnonymous]
     [HttpPost]
     [Route("Add")]
-    [EnableRateLimiting(RateLimitingServiceCollectionExtension.AuthPolicy)]
+    [EnableRateLimiting(RateLimitingServiceCollectionExtension.AnonymousPasswordPolicy)]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(bool))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

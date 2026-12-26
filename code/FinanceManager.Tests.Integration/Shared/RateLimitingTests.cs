@@ -96,6 +96,10 @@ public class RateLimitingTests(OptionsProvider optionsProvider) : ControllerTest
 
             Assert.Equal(attempt < _authPermitLimit ? HttpStatusCode.BadRequest : HttpStatusCode.TooManyRequests, response.StatusCode);
         }
+
+        // Refresh has its own budget, so password traffic from the same address cannot end other sessions.
+        using var refresh = await app.Client.PostAsync("api/Auth/refresh", content: null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, refresh.StatusCode);
     }
 
     [Fact]

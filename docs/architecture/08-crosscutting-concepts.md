@@ -138,8 +138,8 @@ version and iteration count. New passwords use UTF-8. PostgreSQL `text` and SQL 
 new value without a migration. The work factor follows the [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 
 Sign-in verifies stored hashes in constant time. Missing accounts and failed legacy verification also run a full
-password derivation. Sign-in, registration, password change and password reset use the auth rate limit. It counts
-per IP address on endpoints that allow anonymous calls, even when a token is sent, and per user on the others.
+password derivation. Sign-in, registration and password reset share one budget per IP address, even when a token is
+sent. Password change uses the auth budget of the signed-in user. Both budgets have the `RateLimiting:Auth` limit.
 Sign-in also uses per-account lockout. Guest sandboxes have no password
 credential, and use the existing guest sign-in path.
 
