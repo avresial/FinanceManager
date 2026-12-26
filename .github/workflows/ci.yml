@@ -123,12 +123,16 @@ jobs:
         with:
           languages: csharp
           build-mode: none
-          # Test code is about half of the sources and never ships.
+          # Test code is over a third of the sources and never ships. The telemetry queries only count which library
+          # calls CodeQL knows; they never report a problem.
           config: |
             paths-ignore:
               - code/FinanceManager.Tests.Unit
               - code/FinanceManager.Tests.Integration
               - code/FinanceManager.Tests.Architecture
+            query-filters:
+              - exclude:
+                  tags contain: telemetry
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
