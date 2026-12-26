@@ -122,7 +122,7 @@ public partial class CurrencyEntryConflictResolver
                 var file = day.Where(conflict => conflict.ImportEntry is not null).Select(conflict =>
                 {
                     var row = conflict.ImportEntry!;
-                    return FormatRow(row.PostingDate, row.ContractorDetails, row.Description, row.ValueChange);
+                    return FormatRow(row.PostingDate, row.ContractorDetails, row.Description, row.ValueChange) with { SameSaved = conflict.ExistingMatchCount };
                 }).ToArray();
                 return new ImportConflictReview.Day(date,
                     file,

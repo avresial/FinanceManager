@@ -113,7 +113,7 @@
             </MudStep>
 
             <MudStep Title="@StepTitles[2]" Completed="@ShowImportCompletedMessage" Disabled="@(!_step2Complete)">
-                <MudStack Spacing="3" Class="py-4" aria-live="polite">
+                <MudStack Spacing="3" Class="py-4" aria-live="@(HasUnresolvedConflicts ? "off" : "polite")">
                     @if (_isImportingData)
                     {
                         <MudProgressLinear Indeterminate="true" aria-label="Processing investment trades" />
@@ -122,7 +122,7 @@
 
                     @if (_operationError is not null)
                     {
-                        <MudAlert Severity="Severity.Error">@_operationError</MudAlert>
+                        <MudAlert Severity="Severity.Error" role="alert">@_operationError</MudAlert>
                         @if (_jobId.HasValue)
                         {
                             <MudButton OnClick="RefreshStatusAsync" Color="Color.Primary">Refresh status</MudButton>

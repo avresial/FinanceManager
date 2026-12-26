@@ -108,6 +108,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
                 return;
             _jobId = _status.JobId;
             ReviewSession.Investment = (_status.JobId, _fileName);
+            _canLeaveWhilePending = true;
             _pendingMappingSave = submittedMapping;
             await WaitForJobAsync(ct);
         });
@@ -124,7 +125,13 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
             _status = await TradesClient.ResolveImportAsync(review.JobId, rows, ct);
             await WaitForJobAsync(ct);
             if (_status.Failed == 0 && _status.Errors.Count == 0 && _status.Conflicts.Count == 0)
-                ImportStatusMessages.Show(rows.Length == 0 ? "No trades added." : rows.Length == 1 ? "Added 1 trade." : $"Added {rows.Length} trades.");
+                // A chosen trade is skipped when it was saved elsewhere since the preview.
+                ImportStatusMessages.Show((_status.Imported - review.Imported) switch
+                {
+                    <= 0 => "No trades added.",
+                    1 => "Added 1 trade.",
+                    var added => $"Added {added} trades."
+                });
         });
     }
 

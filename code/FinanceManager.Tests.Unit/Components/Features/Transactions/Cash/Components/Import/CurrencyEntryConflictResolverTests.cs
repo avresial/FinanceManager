@@ -77,9 +77,27 @@ public class CurrencyEntryConflictResolverTests
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.JobConflicts, [conflict]));
 
-        Assert.Contains("Only in the file", cut.Markup);
-        Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
-        Assert.DoesNotContain("already recorded", cut.Markup);
+        Assert.Equal("Only in the file", cut.Find(".review-effect").TextContent);
+    }
+
+    [Theory]
+    [InlineData(1, "same time and amount as a saved entry")]
+    [InlineData(2, "same time and amount as 2 saved entries")]
+    public async Task ARowThatWouldDoubleASavedEntry_SaysSo(int saved, string expected)
+    {
+        await using var context = CreateContext();
+        var conflict = new ImportJobConflict("c1", new ImportConflict(new CurrencyEntryImport(_day, 5m), null, "Surplus", ExistingMatchCount: saved));
+        var cut = context.Render<CurrencyEntryConflictResolver>(p => p.Add(x => x.JobConflicts, [conflict]));
+
+        Assert.Equal($"Extra row · {expected}", cut.Find(".review-effect").TextContent);
+
+        await ChooseAsync(cut, "Match file");
+        Assert.Equal($"Will be added · {expected}", cut.Find(".review-effect").TextContent);
+        Assert.Equal("Listed changes: adds 1", cut.Instance.Summary);
+
+        await ChooseAsync(cut, "Keep mine");
+        Assert.Equal("Left out", cut.Find(".review-effect").TextContent);
+        Assert.Equal("No listed changes", cut.Instance.Summary);
     }
 
     [Fact]
@@ -98,6 +116,7 @@ public class CurrencyEntryConflictResolverTests
 
         var label = cut.Find("[data-testid=existing-not-in-file]");
         Assert.Equal("Will be removed", label.TextContent.Trim());
+        Assert.Equal("Listed changes: adds 1, removes 1", cut.Instance.Summary);
         Assert.Contains("mud-error-text", label.ClassList);
         Assert.NotNull(label.Closest("li")!.QuerySelector("[data-crossed-out=true]"));
     }

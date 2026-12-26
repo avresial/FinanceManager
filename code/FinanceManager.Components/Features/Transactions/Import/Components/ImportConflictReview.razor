@@ -84,5 +84,5 @@
         public (DateOnly Date, int Partition) Key => (Date, Partition);
     }
 
-    public sealed record Row(string Title, string? Detail = null, string? Amount = null, bool Positive = false, bool CanRemove = false);
+    public sealed record Row(string Title, string? Detail = null, string? Amount = null, bool Positive = false, bool CanRemove = false, int SameSaved = 0);
 }

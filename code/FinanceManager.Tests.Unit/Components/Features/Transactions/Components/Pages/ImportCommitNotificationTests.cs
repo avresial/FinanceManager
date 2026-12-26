@@ -10,6 +10,7 @@ using FinanceManager.Components.Features.Transactions.Import.Components;
 using FinanceManager.Components.Features.Transactions.Import.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Layout;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
@@ -21,6 +22,7 @@ using FinanceManager.Domain.Transactions.Import;
 using FinanceManager.Domain.Transactions.Import.Dtos;
 using FinanceManager.Tests.Unit.Components.Shared;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -119,6 +121,75 @@ public class ImportCommitNotificationTests
         cut.Render(p => p.Add(x => x.Kind, "bond"));
         Assert.Empty(cut.FindComponents<BondEntryConflictResolver>());
         Assert.Contains("Drop CSV file here", cut.Markup);
+    }
+
+    [Fact]
+    public async Task ASavingBondReview_KeepsThePageOpen_ExceptForTheLogin()
+    {
+        var date = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+        var routes = BondRoutes(imported: 0, conflicts: [new BondImportConflict(new BondEntryImport(date, 100, 1), null, "File difference")]);
+        var saving = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var context = CreateContext(request => request.RequestUri!.AbsolutePath.EndsWith("/resolve", StringComparison.Ordinal)
+            ? saving.Task
+            : Task.FromResult(routes(request)));
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "bond"));
+        await BeginBondImport(cut);
+        await ClickButton(cut, "Match file for all");
+        var finish = ClickButton(cut, "Finish");
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        try
+        {
+            await cut.InvokeAsync(() => navigation.NavigateTo("/Transactions"));
+            Assert.False(navigation.Uri.EndsWith("/Transactions", StringComparison.Ordinal));
+            Assert.Contains("still being saved", context.Services.GetRequiredService<StatusMessages>().Current!.Text);
+
+            await cut.InvokeAsync(() => navigation.NavigateTo("Login"));
+            Assert.EndsWith("/Login", navigation.Uri);
+        }
+        finally
+        {
+            saving.SetResult(Json(new BondImportResult(1, 0, [], [])));
+            await finish;
+        }
+    }
+
+    [Fact]
+    public async Task ACashReview_CountsTheRowsInBoth_ReopensAndCanBeCleared()
+    {
+        var jobId = Guid.NewGuid();
+        var day = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+        var conflict = new ImportJobConflict("c1", new ImportConflict(new CurrencyEntryImport(day, 10m), null, "File difference"));
+        var status = Status(jobId, AsyncImportJobState.CompletedWithConflicts, processed: 3, imported: 0, completed: true, conflict);
+        var fallback = BondRoutes(imported: 0, conflicts: []);
+        await using var context = CreateContext(request => request.RequestUri!.AbsolutePath == $"/api/transactions/cash/import/jobs/{jobId}"
+            ? Json(status)
+            : fallback(request));
+        var session = context.Services.GetRequiredService<ImportReviewSession>();
+        session.Cash = (jobId, "PLN", "november.csv", new Dictionary<DateOnly, int> { [DateOnly.FromDateTime(day)] = 3 });
+
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "cash"));
+
+        cut.WaitForAssertion(() => Assert.Equal("1 day left to choose", cut.Find("p[role=status]").TextContent));
+        Assert.Equal("2 entries are in both and stay", cut.Find(".review-unchanged").TextContent);
+
+        await ClickButton(cut, "Clear");
+        cut.WaitForAssertion(() => Assert.Contains("Drop CSV file here", cut.Markup));
+        Assert.Null(session.Cash);
+    }
+
+    [Fact]
+    public void SigningOut_ForgetsTheStartedReviews()
+    {
+        var login = new Mock<ILoginService>();
+        using var session = new ImportReviewSession(login.Object) { Investment = (Guid.NewGuid(), "june.csv") };
+        session.Cash = (Guid.NewGuid(), "PLN", "november.csv", new Dictionary<DateOnly, int>());
+
+        login.Raise(service => service.LogginStateChanged += null, true);
+        Assert.NotNull(session.Cash);
+
+        login.Raise(service => service.LogginStateChanged += null, false);
+        Assert.Null(session.Cash);
+        Assert.Null(session.Investment);
     }
 
     [Fact]

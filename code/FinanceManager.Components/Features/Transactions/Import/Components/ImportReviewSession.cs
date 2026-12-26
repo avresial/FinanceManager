@@ -9,6 +9,7 @@ public sealed class ImportReviewSession : IDisposable
 {
     private readonly ILoginService _login;
 
+    // No primary constructor: the session has to listen for a sign-out from the start.
     public ImportReviewSession(ILoginService login)
     {
         _login = login;

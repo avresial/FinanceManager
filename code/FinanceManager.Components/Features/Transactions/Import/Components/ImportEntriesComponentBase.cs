@@ -26,9 +26,11 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
     protected int _totalRowCount;
     protected bool _isImportingData;
     protected bool PrimaryOperationPending { get; private set; }
+    /// <summary>True once the server holds the running import and the page can open it again, so leaving loses nothing.</summary>
+    protected bool _canLeaveWhilePending;
     protected int _stepIndex;
 
-    /// <summary>Titles of the three import steps, shared by the stepper and its phone caption.</summary>
+    /// <summary>Titles of the three import steps.</summary>
     protected static readonly IReadOnlyList<string> StepTitles = ["Select file", "Map columns", "Review"];
     protected bool _step1Complete;
     protected bool _step2Complete;
@@ -38,6 +40,7 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
     private string _delimiterBacking = ",";
 
     [Inject] protected ImportReviewSession ReviewSession { get; set; } = default!;
+    [Inject] protected NavigationManager Navigation { get; set; } = default!;
     [Inject] protected StatusMessages ImportStatusMessages { get; set; } = default!;
     [Inject] public required ILogger<TComponent> Logger { get; set; }
     [Inject] public required CsvHeaderMappingHttpClient MappingHttpClient { get; set; }
@@ -286,6 +289,7 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
         }
 
         PrimaryOperationPending = true;
+        _canLeaveWhilePending = false;
         try
         {
             if (_stepIndex == 1)
@@ -301,13 +305,19 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
         finally
         {
             PrimaryOperationPending = false;
+            ImportStatusMessages.Settle(this);
         }
     }
 
     protected void GuardImportNavigation(LocationChangingContext context)
     {
-        if (PrimaryOperationPending)
-            context.PreventNavigation();
+        // An expired session has to reach the login page.
+        var isLogin = Navigation.ToAbsoluteUri(context.TargetLocation).AbsolutePath.EndsWith("/login", StringComparison.OrdinalIgnoreCase);
+        if (!PrimaryOperationPending || _canLeaveWhilePending || isLogin)
+            return;
+
+        context.PreventNavigation();
+        ImportStatusMessages.ShowError("The import is still being saved. Leave the page when it is done.", about: this);
     }
 
     protected void GoToPreviousStep()

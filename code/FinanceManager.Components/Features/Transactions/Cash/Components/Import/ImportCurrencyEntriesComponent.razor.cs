@@ -27,6 +27,7 @@ public partial class ImportCurrencyEntriesComponent :
     private (Guid JobId, string CurrencyCode) _startedImport;
     private IReadOnlyDictionary<DateOnly, int> _fileRowsByDay = new Dictionary<DateOnly, int>();
     private bool _isStartingImport;
+    private bool _disposed;
     private Guid? _failedJobId;
 
     [Inject] public required CashTransactionsHttpClient CashTransactionsHttpClient { get; set; }
@@ -82,7 +83,8 @@ public partial class ImportCurrencyEntriesComponent :
     {
         JobTracker.Changed += OnTrackingChanged;
         await LoadCurrenciesAsync();
-        if (ReviewSession.Cash is var (jobId, currency, fileName, fileRowsByDay))
+        // Leaving while the currencies load must not open a connection that nobody closes.
+        if (!_disposed && ReviewSession.Cash is var (jobId, currency, fileName, fileRowsByDay))
         {
             _startedImport = (jobId, currency);
             _fileName = fileName;
@@ -206,6 +208,8 @@ public partial class ImportCurrencyEntriesComponent :
         {
             _warnings.Clear();
             _failedJobId = null;
+            _reviewOutcome = null;
+            _resolverRef = null;
             await JobTracker.ResetAsync();
 
             if (string.IsNullOrEmpty(_uploadedContent))
@@ -336,6 +340,7 @@ public partial class ImportCurrencyEntriesComponent :
 
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         try
         {
             JobTracker.Changed -= OnTrackingChanged;

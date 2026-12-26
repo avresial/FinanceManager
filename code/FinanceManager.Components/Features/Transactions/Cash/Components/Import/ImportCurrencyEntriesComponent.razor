@@ -240,7 +240,7 @@
             </ActionContent>
         </MudStepper>
 
-        <ImportStepperFooter DisableClear="@(PrimaryOperationPending || _step3Complete && !ShowImportFailedActions)"
+        <ImportStepperFooter DisableClear="@(PrimaryOperationPending || _step3Complete && !ShowImportFailedActions && !(HasUnresolvedConflicts && IsReviewReady))"
                              Status="@(HasUnresolvedConflicts ? _resolverRef?.Summary : null)"
                              ShowBackAction="ShowBackAction"
                              ShowPrimaryAction="ShowPrimaryAction"

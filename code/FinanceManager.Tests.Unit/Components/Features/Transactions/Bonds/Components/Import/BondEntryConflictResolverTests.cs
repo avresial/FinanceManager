@@ -112,11 +112,11 @@ public class BondEntryConflictResolverTests
 
         var cut = context.Render<BondEntryConflictResolver>(p => p
             .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 10m, 1, "third")])
-            .Add(x => x.Conflicts, [surplus]));
+            .Add(x => x.Conflicts, [surplus, surplus with { ExistingEntry = new BondEntry(4, _dayA, 10m, 1) }]));
 
-        Assert.DoesNotContain("Not in your transactions yet.", cut.Markup);
-        Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
         Assert.Contains("EDO0130", cut.Markup);
+        Assert.Equal("Extra row · same time and amount as 2 saved entries", cut.Find(".review-effect").TextContent);
+        Assert.Equal("1 entry is in both and stays", cut.Find(".review-unchanged").TextContent);
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public class BondEntryConflictResolverTests
             .Add(x => x.Conflicts, conflicts));
 
         Assert.Contains("1 day already has entries", cut.Markup);
-        Assert.DoesNotContain("3 matching entries", cut.Markup);
+        Assert.Equal("2 bond days left to choose", cut.Instance.Summary);
         Assert.Contains("EDO0130", cut.Markup);
         Assert.Contains("COI0129", cut.Markup);
     }
@@ -158,9 +158,7 @@ public class BondEntryConflictResolverTests
             .Add(x => x.ImportRows, [new BondEntryImportRecordDto(_dayA, 5m, 1, "new")])
             .Add(x => x.Conflicts, [unmatched]));
 
-        Assert.Contains("Only in the file", cut.Markup);
-        Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
-        Assert.DoesNotContain("already recorded", cut.Markup);
+        Assert.Equal("Only in the file", cut.Find(".review-effect").TextContent);
     }
 
     [Fact]

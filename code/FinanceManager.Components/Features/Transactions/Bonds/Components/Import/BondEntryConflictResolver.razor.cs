@@ -149,7 +149,7 @@ public partial class BondEntryConflictResolver
                 day.Where(conflict => !conflict.IsExactMatch && conflict.ImportEntry is not null).Select(conflict =>
                 {
                     var row = conflict.ImportEntry!;
-                    return FormatRow(row.PostingDate, row.Description, row.ValueChange);
+                    return FormatRow(row.PostingDate, row.Description, row.ValueChange) with { SameSaved = conflict.ExistingMatchCount };
                 }).ToArray(),
                 day.Where(conflict => !conflict.IsExactMatch && conflict.ExistingEntry is not null).Select(conflict =>
                 {

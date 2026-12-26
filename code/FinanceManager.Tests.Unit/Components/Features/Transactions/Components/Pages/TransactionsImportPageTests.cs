@@ -12,10 +12,12 @@ using FinanceManager.Components.Features.Transactions.Investments.Components.Imp
 using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Components;
+using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Tests.Unit.Components.Shared;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -113,6 +115,49 @@ public class TransactionsImportPageTests
 
         var submission = Assert.Single(handler.Requests, request => request.PathAndQuery == resolve);
         Assert.Equal(expectedRows, JsonSerializer.Deserialize<int[]>(submission.Body)!.Order());
+        Assert.Equal(expectedRows.Length switch { 0 => "No trades added.", 1 => "Added 1 trade.", var count => $"Added {count} trades." },
+            context.Services.GetRequiredService<StatusMessages>().Current!.Text);
+    }
+
+    [Fact]
+    public async Task ARunningInvestmentImport_LetsTheUserLeave_AndReopensItsReview()
+    {
+        var id = Guid.NewGuid();
+        var isComplete = false;
+        var trade = new InvestmentTradeImportRow(3, new DateOnly(2026, 3, 16), "CSPX", InvestmentTransactionTypeDto.Buy, 1m, 500m, "USD");
+        var review = new InvestmentImportJobStatus(id, true, 0, 0, 0, 0, [], [new(trade, 0)]);
+        const string import = "/api/transactions/investment/import";
+        using var handler = new RecordingHttpHandler(request => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = request.RequestUri!.AbsolutePath.StartsWith(import, StringComparison.Ordinal)
+                ? JsonContent.Create(Volatile.Read(ref isComplete) ? review : review with { IsComplete = false, Conflicts = [] })
+                : JsonContent.Create(Array.Empty<int>())
+        });
+        await using var context = CreateContext(handler);
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "investment"));
+        var file = new Mock<IBrowserFile>();
+        const string csv = "Date,Instrument,Side,Quantity,Unit price,Currency\n2026-03-16,CSPX,Buy,1,500,USD\n";
+        file.SetupGet(x => x.Name).Returns("statement.csv");
+        file.SetupGet(x => x.Size).Returns(csv.Length);
+        file.Setup(x => x.OpenReadStream(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns(() => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(csv)));
+        await cut.InvokeAsync(() => cut.FindComponent<ImportCsvFileStep>().Instance.OnFilesChanged.InvokeAsync(new InputFileChangeEventArgs([file.Object])));
+        Task ClickButton(string text) => cut.InvokeAsync(() =>
+            cut.FindAll("button").Single(button => button.TextContent.Trim() == text).ClickAsync(new()));
+        await ClickButton("Continue to mapping");
+        var importing = ClickButton("Begin import");
+        cut.WaitForAssertion(() => Assert.NotNull(context.Services.GetRequiredService<ImportReviewSession>().Investment));
+
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        await cut.InvokeAsync(() => navigation.NavigateTo("/Transactions"));
+        Assert.EndsWith("/Transactions", navigation.Uri);
+
+        cut.Render(p => p.Add(x => x.Kind, "unknown"));
+        await importing;
+        Volatile.Write(ref isComplete, true);
+        cut.Render(p => p.Add(x => x.Kind, "investment"));
+        cut.WaitForAssertion(() => Assert.Equal("Listed changes: adds 1", cut.Find("p[role=status]").TextContent));
+        Assert.Contains("statement.csv", cut.Markup);
     }
 
     [Fact]

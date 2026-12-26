@@ -17,12 +17,7 @@
         <ul aria-label="File differences">
             @foreach (var row in Day.File)
             {
-                @RenderRow(row, UseFile == false, UseFile switch
-                {
-                    true => "Will be added",
-                    false => "Left out",
-                    null => "Only in the file"
-                }, UseFile == true ? "mud-success-text" : null)
+                @RenderRow(row, UseFile == false, FileEffect(row), UseFile == true ? "mud-success-text" : null)
             }
         </ul>
         <ul aria-label="Saved entries">
@@ -63,6 +58,25 @@
     private Task Pick(bool useFile) => Choose.InvokeAsync((Day.Key, useFile));
 
     private string Pressed(bool useFile) => UseFile == useFile ? "true" : "false";
+
+    // The file can hold one more of an entry that is saved already; adding it would double that entry.
+    private string FileEffect(ImportConflictReview.Row row)
+    {
+        var same = row.SameSaved switch
+        {
+            0 => null,
+            1 => "same time and amount as a saved entry",
+            _ => $"same time and amount as {row.SameSaved} saved entries"
+        };
+        return (UseFile, same) switch
+        {
+            (null, null) => "Only in the file",
+            (null, _) => $"Extra row · {same}",
+            (true, null) => "Will be added",
+            (true, _) => $"Will be added · {same}",
+            _ => "Left out"
+        };
+    }
 
     private static RenderFragment RenderRow(ImportConflictReview.Row row, bool crossedOut, string? effect, string? effectClass) => @<li class="review-row">
         <div class="review-row-values" data-crossed-out="@(crossedOut ? "true" : "false")">
