@@ -1,46 +1,40 @@
 @* Add a cash, bond, investment or dividend entry: a transaction belongs to its owner, so there is no target to pick. *@
 @* Escape closes it, and focus moves into it on open. *@
-<MudOverlay Visible="@Visible" DarkBackground="true" ZIndex="1300">
-    <MudPaper Class="pa-4 pa-sm-6 fm-entry-dialog" role="dialog" aria-modal="true" aria-label="Add transaction">
-        <div data-testid="add-transaction-dialog" @onkeydown="OnKeyDown">
-            <MudFocusTrap Disabled="@(!Visible)" DefaultFocus="DefaultFocus.Element">
-                <MudText Typo="Typo.h6" Class="mb-3">Add transaction</MudText>
-                <div class="fm-view-toggle fm-view-toggle--block mb-4">
-                    <MudToggleGroup T="AddTransactionKind" Value="Kind" ValueChanged="OnKindChanged"
-                                    Disabled="_isSaving"
-                                    SelectionMode="SelectionMode.SingleSelection" Size="Size.Small" Color="Color.Default"
-                                    aria-label="Transaction kind" data-testid="add-transaction-kind">
-                        <MudToggleItem Value="AddTransactionKind.Cash" Text="Cash" />
-                        <MudToggleItem Value="AddTransactionKind.Bond" Text="Bond" />
-                        <MudToggleItem Value="AddTransactionKind.Investment" Text="Investment" />
-                        <MudToggleItem Value="AddTransactionKind.Dividend" Text="Dividend" />
-                    </MudToggleGroup>
-                </div>
-                @* A form mounts when its kind is first chosen and then stays, hidden, so switching back finds it as it was left. *@
-                @foreach (var kind in _openedKinds)
-                {
-                    <div @key="kind" hidden="@(kind != Kind)" data-testid="@FormTestId(kind)">
-                        @switch (kind)
-                        {
-                            case AddTransactionKind.Bond:
-                                <AddBondEntry Redemption="Redemption" ActionCompleted="CloseAsync" IsSavingChanged="OnSavingChanged" />
-                                break;
-                            case AddTransactionKind.Investment:
-                                <InvestmentTransactionFormBody Hidden="@(kind != Kind)" OnAdded="OnInvestmentAddedAsync" OnSaved="OnEntrySavedAsync"
-                                                               OnCancel="CloseAsync" IsSavingChanged="OnSavingChanged" />
-                                break;
-                            case AddTransactionKind.Dividend:
-                                <DividendPaymentFormBody DefaultCurrency="@DefaultCurrencyCode"
-                                                         OnSaved="OnEntrySavedAsync" OnCancel="CloseAsync"
-                                                         IsSavingChanged="OnSavingChanged" />
-                                break;
-                            default:
-                                <AddCurrencyEntry @key="_formVersion" Prefill="_cashPrefill" ActionCompleted="CloseAsync" IsSavingChanged="OnSavingChanged" />
-                                break;
-                        }
-                    </div>
-                }
-            </MudFocusTrap>
+<TransactionDialogFrame Visible="Visible" Title="Add transaction" Saving="_isSaving" Close="CloseAsync"
+                        TestId="add-transaction-dialog">
+    <div class="fm-view-toggle fm-view-toggle--block fm-dialog-kinds">
+        <MudToggleGroup T="AddTransactionKind" Value="Kind" ValueChanged="OnKindChanged"
+                        Disabled="_isSaving"
+                        SelectionMode="SelectionMode.SingleSelection" Size="Size.Small" Color="Color.Default"
+                        aria-label="Transaction kind" data-testid="add-transaction-kind">
+            <MudToggleItem Value="AddTransactionKind.Cash" Text="Cash" />
+            <MudToggleItem Value="AddTransactionKind.Bond" Text="Bond" />
+            <MudToggleItem Value="AddTransactionKind.Investment" Text="Investment" />
+            <MudToggleItem Value="AddTransactionKind.Dividend" Text="Dividend" />
+        </MudToggleGroup>
+    </div>
+    @* A form mounts when its kind is first chosen and then stays, hidden, so switching back finds it as it was left. *@
+    @foreach (var kind in _openedKinds)
+    {
+        <div @key="kind" hidden="@(kind != Kind)" data-testid="@FormTestId(kind)">
+            @switch (kind)
+            {
+                case AddTransactionKind.Bond:
+                    <AddBondEntry Redemption="Redemption" ActionCompleted="CloseAsync" IsSavingChanged="OnSavingChanged" />
+                    break;
+                case AddTransactionKind.Investment:
+                    <InvestmentTransactionFormBody Hidden="@(kind != Kind)" OnAdded="OnInvestmentAddedAsync" OnSaved="OnEntrySavedAsync"
+                                                   OnCancel="CloseAsync" IsSavingChanged="OnSavingChanged" />
+                    break;
+                case AddTransactionKind.Dividend:
+                    <DividendPaymentFormBody DefaultCurrency="@DefaultCurrencyCode"
+                                             OnSaved="OnEntrySavedAsync" OnCancel="CloseAsync"
+                                             IsSavingChanged="OnSavingChanged" />
+                    break;
+                default:
+                    <AddCurrencyEntry @key="_formVersion" Prefill="_cashPrefill" ActionCompleted="CloseAsync" IsSavingChanged="OnSavingChanged" />
+                    break;
+            }
         </div>
-    </MudPaper>
-</MudOverlay>
+    }
+</TransactionDialogFrame>

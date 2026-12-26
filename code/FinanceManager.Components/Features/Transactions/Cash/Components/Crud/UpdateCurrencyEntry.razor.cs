@@ -1,6 +1,7 @@
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Contracts.Transactions.Cash;
 using FinanceManager.Domain.Currencies.Entities;
@@ -20,7 +21,6 @@ public partial class UpdateCurrencyEntry
     private Currency _currency = DefaultCurrency.PLN;
     private bool _isResolvingCurrency = true;
     private bool _isUpdating;
-    private bool _success;
     private string[] _errors = [];
     private MudForm? _form;
 
@@ -29,12 +29,12 @@ public partial class UpdateCurrencyEntry
 
     private string? _description = string.Empty;
     private string? _contractorDetails;
-    private decimal? _balanceChange = 0;
+    private readonly SignedEntryAmount _amount = new() { Outgoing = true };
 
-    private string _labelValue = "Nothing selected";
     private IReadOnlyCollection<string> _selectedLabels = [];
     private List<FinancialLabel> _possibleLabels = [];
 
+    [Parameter] public EventCallback<bool> IsSavingChanged { get; set; }
     [Parameter] public EventCallback ActionCompleted { get; set; }
     [Parameter] public required CashEntry CashEntry { get; set; }
 
@@ -64,7 +64,7 @@ public partial class UpdateCurrencyEntry
         _time = new TimeSpan(posted.Hour, posted.Minute, posted.Second);
         _description = CashEntry.Description;
         _contractorDetails = CashEntry.ContractorDetails;
-        _balanceChange = CashEntry.ValueChange;
+        _amount.Value = CashEntry.ValueChange;
 
         _selectedLabels = CashEntry.Labels?.Select(x => x.Name.ToString()).ToList() ?? [];
 
@@ -91,10 +91,12 @@ public partial class UpdateCurrencyEntry
         _isUpdating = true;
         try
         {
+            await IsSavingChanged.InvokeAsync(true);
+            _errors = [];
             await _form.Validate();
 
             if (!_form.IsValid) return;
-            if (!_balanceChange.HasValue) return;
+            if (_amount.Value is not decimal change) return;
             if (!_postingDate.HasValue) return;
             if (!_time.HasValue) return;
 
@@ -106,7 +108,7 @@ public partial class UpdateCurrencyEntry
             {
                 var description = _description ?? string.Empty;
                 await CashTransactionsHttpClient.UpdateAsync(CashEntry.EntryId, new UpdateCashEntryRequest(
-                    date, _balanceChange.Value, description, _contractorDetails, [.. GetLabels().Select(x => x.Id)]));
+                    date, change, description, _contractorDetails, [.. GetLabels().Select(x => x.Id)]));
             }
             // The owner routes explain a rejection (plan quota, validation); show their message.
             catch (HttpRequestException ex) when (!string.IsNullOrWhiteSpace(ex.Message))
@@ -130,6 +132,7 @@ public partial class UpdateCurrencyEntry
         finally
         {
             _isUpdating = false;
+            await IsSavingChanged.InvokeAsync(false);
         }
     }
 

@@ -6,7 +6,6 @@ using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
 
 namespace FinanceManager.Components.Features.Transactions.Components;
@@ -56,8 +55,6 @@ public partial class AddTransactionDialog : ComponentBase, IDisposable
         }
         _wasVisible = Visible;
     }
-
-    private Task OnKeyDown(KeyboardEventArgs args) => args.Key == "Escape" && !_isSaving ? CloseAsync() : Task.CompletedTask;
 
     private void OnKindChanged(AddTransactionKind kind)
     {

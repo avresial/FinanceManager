@@ -109,3 +109,27 @@ window.financeManager.unobserveLazyMount = function (element) {
 
     window.financeManager.isReady = () => document.documentElement.dataset.fmReady === 'true';
 })();
+
+// iOS resizes and pans the visual viewport for its keyboard without resizing fixed overlays.
+if (window.visualViewport) {
+    const viewport = window.visualViewport;
+    const updateTransactionViewport = () => {
+        if (viewport.scale !== 1) return;
+        const root = document.documentElement;
+        root.style.setProperty('--fm-visual-height', viewport.height + 'px');
+        root.style.setProperty('--fm-visual-top', viewport.offsetTop + 'px');
+        const field = document.activeElement;
+        const dialog = field?.closest('.fm-transaction-dialog');
+        if (dialog && field.matches('input, textarea')) {
+            const bounds = dialog.getBoundingClientRect();
+            const footer = dialog.querySelector('.form-actions');
+            const bottom = Math.min(bounds.bottom, footer?.getBoundingClientRect().top ?? bounds.bottom);
+            const fieldBounds = field.getBoundingClientRect();
+            if (fieldBounds.bottom > bottom || fieldBounds.top < bounds.top)
+                field.scrollIntoView({ block: 'center', inline: 'nearest' });
+        }
+    };
+    viewport.addEventListener('resize', updateTransactionViewport);
+    viewport.addEventListener('scroll', updateTransactionViewport);
+    updateTransactionViewport();
+}

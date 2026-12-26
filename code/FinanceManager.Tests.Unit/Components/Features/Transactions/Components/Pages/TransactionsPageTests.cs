@@ -7,6 +7,7 @@ using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Portfolio.Components;
 using FinanceManager.Components.Features.Portfolio.HttpClients;
+using FinanceManager.Components.Features.Transactions.Bonds.Components.Crud;
 using FinanceManager.Components.Features.Transactions.Bonds.Components.TransactionHistory;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.Components.TransactionHistory;
@@ -2078,13 +2079,14 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Contains("EDO0525", cut.Find("[data-testid='matured-bond']").TextContent));
         Assert.Contains("2.75 units", cut.Find("[data-testid='matured-bond']").TextContent);
         Assert.Equal("/api/transactions/bonds/matured-holdings", Assert.Single(ledger.Requests).PathAndQuery);
-        cut.Find("[data-testid='record-redemption']").Click();
+        await cut.InvokeAsync(() => cut.Find("[data-testid='record-redemption']").ClickAsync());
 
         var dialog = cut.FindComponent<AddTransactionDialog>();
         Assert.True(dialog.Instance.Visible);
         Assert.Equal(AddTransactionKind.Bond, dialog.Instance.InitialKind);
         cut.WaitForAssertion(() => Assert.Equal(bond.Id, cut.FindComponent<MudSelect<BondDetails>>().Instance.GetState(x => x.Value)?.Id));
-        Assert.Equal(-holding.Units, cut.FindComponent<MudNumericField<decimal?>>().Instance.GetState(x => x.Value));
+        Assert.Equal(-holding.Units, cut.FindComponent<AddBondEntry>().Instance.ValueChange);
+        Assert.Equal("true", cut.FindAll("button").Single(button => button.TextContent.Trim() == "Redeemed").GetAttribute("aria-checked"));
         Assert.Equal(holding.MaturityDate.ToDateTime(TimeOnly.MinValue), cut.FindComponent<MudDatePicker>().Instance.Date);
         await cut.InvokeAsync(() => dialog.Instance.VisibleChanged.InvokeAsync(false));
         Assert.False(dialog.Instance.Visible);
@@ -2092,8 +2094,8 @@ public sealed class TransactionsPageTests
 
         var toolbar = cut.FindComponent<TransactionLogToolbar>();
         await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(new([TransactionKind.Bond], [])));
-        header.Find("[data-testid='transactions-add']").Click();
-        Assert.Null(cut.FindComponent<MudNumericField<decimal?>>().Instance.GetState(x => x.Value));
+        await header.InvokeAsync(() => header.Find("[data-testid='transactions-add']").ClickAsync());
+        Assert.Null(cut.FindComponent<AddBondEntry>().Instance.ValueChange);
         Assert.Null(cut.FindComponent<MudSelect<BondDetails>>().Instance.GetState(x => x.Value));
         Assert.All(ledger.Requests.Concat(forms.Requests), request => Assert.Equal(HttpMethod.Get, request.Method));
     }

@@ -1,0 +1,26 @@
+<MudOverlay Visible="Visible" DarkBackground="true" ZIndex="1300" Class="fm-transaction-overlay">
+    <MudPaper Class="fm-entry-dialog fm-transaction-dialog" role="dialog" aria-modal="true" aria-label="@Title">
+        <div class="fm-transaction-dialog-inner" data-testid="@TestId" @onkeydown="OnKeyDown">
+            <MudFocusTrap Disabled="@(!Visible)" DefaultFocus="DefaultFocus.Element">
+                <div class="fm-transaction-heading">
+                    <MudText Typo="Typo.h6">@Title</MudText>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" aria-label="Close dialog"
+                                   Disabled="Saving" OnClick="Close" />
+                </div>
+                @ChildContent
+            </MudFocusTrap>
+        </div>
+    </MudPaper>
+</MudOverlay>
+
+@code {
+    [Parameter] public bool Visible { get; set; } = true;
+    [Parameter] public bool Saving { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? TestId { get; set; }
+    [Parameter] public EventCallback Close { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private Task OnKeyDown(KeyboardEventArgs args) =>
+        args.Key == "Escape" && !Saving ? Close.InvokeAsync() : Task.CompletedTask;
+}

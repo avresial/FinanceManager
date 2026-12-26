@@ -1,0 +1,30 @@
+@using FinanceManager.Components.Features.Transactions.Shared.Models
+
+<div class="fm-dialog-amount">
+    <div class="fm-view-toggle fm-view-toggle--block">
+        <MudToggleGroup T="bool" Value="Draft.Outgoing" ValueChanged="SetDirection" Disabled="Disabled"
+                        SelectionMode="SelectionMode.SingleSelection" Color="Color.Default"
+                        aria-label="@DirectionLabel">
+            <MudToggleItem Value="true" Text="@OutgoingLabel" />
+            <MudToggleItem Value="false" Text="@IncomingLabel" />
+        </MudToggleGroup>
+    </div>
+    <MudTextField T="string" InputMode="@(InputMode.@decimal)" Immediate="true"
+                  Value="@Draft.Text" ValueChanged="Draft.SetText" Label="@Label" Placeholder="@Placeholder"
+                  Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled"
+                  Validation="@((Func<string?, string?>)SignedEntryAmount.Validate)" data-testid="entry-amount" />
+    @Trailing
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SignedEntryAmount Draft { get; set; } = default!;
+    [Parameter] public string Label { get; set; } = "Amount";
+    [Parameter] public string Placeholder { get; set; } = "0.00";
+    [Parameter] public string DirectionLabel { get; set; } = "Cash direction";
+    [Parameter] public string OutgoingLabel { get; set; } = "Spent";
+    [Parameter] public string IncomingLabel { get; set; } = "Received";
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public RenderFragment? Trailing { get; set; }
+
+    private void SetDirection(bool outgoing) => Draft.Outgoing = outgoing;
+}

@@ -2,6 +2,7 @@ using FinanceManager.Application.Identity.Users;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.Models;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Contracts.Transactions.Cash;
 using FinanceManager.Domain.Currencies.Entities;
@@ -18,7 +19,6 @@ public partial class AddCurrencyEntry : ComponentBase
 {
     private Currency _currency = DefaultCurrency.PLN;
     private List<Currency> _currencies = [];
-    private bool _success;
     private bool _isAdding;
     private string[] _errors = [];
     private MudForm? _form;
@@ -28,9 +28,13 @@ public partial class AddCurrencyEntry : ComponentBase
 
     public string Description { get; set; } = string.Empty;
     public string? ContractorDetails { get; set; }
-    public decimal? BalanceChange { get; set; } = null;
+    private readonly SignedEntryAmount _amount = new() { Outgoing = true };
+    public decimal? BalanceChange
+    {
+        get => _amount.Value;
+        set => _amount.Value = value;
+    }
 
-    private string _labelValue = "Nothing selected";
     private IReadOnlyCollection<string> _selectedLabels = [];
     private List<FinancialLabel> _possibleLabels = [];
     [Parameter] public RenderFragment? CustomButton { get; set; }
@@ -95,11 +99,7 @@ public partial class AddCurrencyEntry : ComponentBase
 
             await _form.Validate();
 
-            if (!_form.IsValid)
-            {
-                _errors = ["Please correct the validation errors before submitting."];
-                return;
-            }
+            if (!_form.IsValid) return;
             if (!BalanceChange.HasValue)
             {
                 _errors = ["Balance change is required."];

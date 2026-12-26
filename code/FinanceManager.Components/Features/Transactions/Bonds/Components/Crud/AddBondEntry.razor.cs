@@ -1,6 +1,7 @@
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Domain.Currencies.Entities;
@@ -18,7 +19,6 @@ public partial class AddBondEntry : ComponentBase
 {
 
     private Currency _currency = DefaultCurrency.PLN;
-    private bool _success;
     private bool _isAdding;
     private string[] _errors = [];
     private MudForm? _form;
@@ -26,14 +26,18 @@ public partial class AddBondEntry : ComponentBase
     private DateTime? _postingDate;
     private TimeSpan? _time;
 
-    public decimal? ValueChange { get; set; } = null;
+    private readonly SignedEntryAmount _amount = new() { Outgoing = false };
+    public decimal? ValueChange
+    {
+        get => _amount.Value;
+        set => _amount.Value = value;
+    }
 
     private BondDetails? _selectedBond;
     private List<BondDetails> _possibleBonds = [];
 
     private string _description = string.Empty;
 
-    private string _labelValue = "Nothing selected";
     private IReadOnlyCollection<string> _selectedLabels = [];
     private List<FinancialLabel> _possibleLabels = [];
     [Parameter] public RenderFragment? CustomButton { get; set; }
@@ -89,11 +93,7 @@ public partial class AddBondEntry : ComponentBase
 
             await _form.Validate();
 
-            if (!_form.IsValid)
-            {
-                _errors = ["Please correct the validation errors before submitting."];
-                return;
-            }
+            if (!_form.IsValid) return;
             if (!ValueChange.HasValue)
             {
                 _errors = ["Value change is required."];

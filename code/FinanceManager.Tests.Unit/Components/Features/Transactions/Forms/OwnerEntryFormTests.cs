@@ -47,13 +47,13 @@ public class OwnerEntryFormTests
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("input")));
         await cut.InvokeAsync(() => cut.FindComponent<MudSelect<Currency>>().Instance.ValueChanged.InvokeAsync(DefaultCurrency.USD));
         await cut.InvokeAsync(() => cut.FindComponent<MudTimePicker>().Instance.TimeChanged.InvokeAsync(TimeSpan.Zero));
-        await cut.InvokeAsync(() => cut.FindComponent<MudSelect<string>>().Instance.SelectOption("Food"));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Food").ClickAsync());
         cut.Instance.BalanceChange = -12.5m;
         cut.Instance.Description = "Lunch";
         var completed = 0;
         cut.Render(p => p.Add(x => x.ActionCompleted, () => completed++));
 
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").Click());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").ClickAsync());
 
         cut.WaitForAssertion(() => Assert.Equal(1, completed));
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery == "/api/transactions/cash");
@@ -120,7 +120,7 @@ public class OwnerEntryFormTests
         cut.Instance.Description = "Coffee";
         cut.Render();
 
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").Click());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").ClickAsync());
 
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery == "/api/transactions/cash");
         // A timestamp without an offset is read in the API host's local time, which shifts it when the host is in another zone.
@@ -137,9 +137,9 @@ public class OwnerEntryFormTests
         var entry = new CashEntry(42, new DateTime(2026, 11, 23, 10, 15, 30, DateTimeKind.Utc).AddMilliseconds(500), -3m) { Description = "Old", CurrencyId = DefaultCurrency.USD.Id };
         var cut = context.Render<UpdateCurrencyEntry>(p => p.Add(x => x.CashEntry, entry));
         cut.WaitForAssertion(() => Assert.Contains("Edit cash entry", cut.Markup));
-        cut.WaitForAssertion(() => Assert.Contains(DefaultCurrency.USD.ShortName, cut.Find(".mud-typography-subtitle1").TextContent));
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("input[readonly]"), input => input.GetAttribute("value") == DefaultCurrency.USD.ShortName));
 
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Update").Click());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").ClickAsync());
 
         var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
         Assert.Matches(_postingDateWithOffset, request.Body);
@@ -157,7 +157,7 @@ public class OwnerEntryFormTests
         cut.WaitForAssertion(() => Assert.Contains("Edit bond entry", cut.Markup));
         cut.WaitForAssertion(() => Assert.Contains("EDO1234", cut.Markup));
 
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Update").Click());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").ClickAsync());
 
         var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
         Assert.Matches(_postingDateWithOffset, request.Body);
@@ -177,16 +177,40 @@ public class OwnerEntryFormTests
         };
         var cut = context.Render<UpdateCurrencyEntry>(p => p.Add(x => x.CashEntry, entry));
         cut.WaitForAssertion(() => Assert.Contains("Edit cash entry", cut.Markup));
-        cut.WaitForAssertion(() => Assert.Contains(DefaultCurrency.USD.ShortName, cut.Find(".mud-typography-subtitle1").TextContent));
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("input[readonly]"), input => input.GetAttribute("value") == DefaultCurrency.USD.ShortName));
         await cut.InvokeAsync(() => cut.FindComponents<MudTextField<string>>().Single(t => t.Instance.Label == "Description").Instance.ValueChanged.InvokeAsync("New"));
 
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Update").Click());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").ClickAsync());
 
         var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
         Assert.Equal("/api/transactions/cash/42", request.PathAndQuery);
         var body = JsonSerializer.Deserialize<UpdateCashEntryRequest>(request.Body, _web)!;
         Assert.Equal((-3m, "New"), (body.ValueChange, body.Description));
         Assert.Equal(entry.PostingDate, body.PostingDate.ToUniversalTime());
+    }
+
+    [Fact]
+    public async Task EditCash_CanChangeDirectionWithoutRetypingTheAmount()
+    {
+        var handler = RecordingHttpHandler.ForEntryForms([_food], saved: CashItem());
+        await using var context = CreateContext(handler);
+        var entry = new CashEntry(42, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), -12.50m)
+        {
+            CurrencyId = DefaultCurrency.PLN.Id,
+            Description = "Sample purchase",
+            Labels = [_food]
+        };
+        var cut = context.Render<UpdateCurrencyEntry>(p => p.Add(x => x.CashEntry, entry));
+
+        Assert.Equal("decimal", cut.Find("input[data-testid=entry-amount]").GetAttribute("inputmode"));
+        Assert.Equal("true", cut.FindAll("button").Single(button => button.TextContent.Trim() == "Spent").GetAttribute("aria-checked"));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Received").ClickAsync());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Save").ClickAsync());
+
+        var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
+        var body = JsonSerializer.Deserialize<UpdateCashEntryRequest>(request.Body, _web)!;
+        Assert.Equal(12.50m, body.ValueChange);
+        Assert.Equal([5], body.LabelIds);
     }
 
     [Fact]
@@ -211,11 +235,11 @@ public class OwnerEntryFormTests
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("input")));
         await cut.InvokeAsync(() => cut.FindComponent<MudSelect<BondDetails>>().Instance.ValueChanged.InvokeAsync(_bond));
         await cut.InvokeAsync(() => cut.FindComponent<MudTimePicker>().Instance.TimeChanged.InvokeAsync(TimeSpan.Zero));
-        await cut.InvokeAsync(() => cut.FindComponent<MudSelect<string>>().Instance.SelectOption("Food"));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Food").ClickAsync());
         cut.Instance.ValueChange = 4m;
         cut.Render();
 
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").Click());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add").ClickAsync());
 
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery == "/api/transactions/bonds");
         var body = JsonSerializer.Deserialize<SaveBondEntryRequest>(request.Body, _web)!;
@@ -233,7 +257,7 @@ public class OwnerEntryFormTests
         cut.WaitForAssertion(() => Assert.Contains("Edit bond entry", cut.Markup));
         cut.WaitForAssertion(() => Assert.Contains("EDO1234", cut.Markup));
 
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Update").Click());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").ClickAsync());
 
         var request = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Put);
         Assert.Equal("/api/transactions/bonds/9", request.PathAndQuery);
