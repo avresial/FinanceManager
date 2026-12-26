@@ -383,9 +383,39 @@ public class PortfolioReturnAttributionServiceTests
 
         // Names come in one query, and a price is asked for once per listing and day.
         fixture.Listings.Verify(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Once);
-        var priceRequests = fixture.PriceProvider.Invocations.Select(x => (x.Arguments[0], x.Arguments[2])).ToList();
+        var priceRequests = fixture.PriceProvider.Invocations
+            .Where(x => x.Method.Name == nameof(IInvestmentPriceProvider.GetPricePerUnitAsync))
+            .Select(x => (x.Arguments[0], x.Arguments[2])).ToList();
         Assert.Equal(priceRequests.Distinct(), priceRequests);
         Assert.Equal(7, priceRequests.Count);
+    }
+
+    [Fact]
+    public async Task GetAsync_PricesEveryDayOfTheForeignHoldingInOneRead()
+    {
+        var middle = _start.AddDays(100);
+        var fixture = CreateFixture(
+            [
+                Flow(1, _start.AddDays(-5), InvestmentTransactionType.Buy, 1m, 90m, currency: "EUR"),
+                Flow(2, middle, InvestmentTransactionType.Buy, 1m, 100m, currency: "EUR"),
+            ],
+            openingHoldings: Holdings(1m),
+            endingHoldings: Holdings(2m));
+        SetupRates(fixture, "EUR", (_start, 4m), (middle, 5m), (_end, 6m));
+        fixture.PriceProvider
+            .Setup(x => x.GetStoredPricesPerUnitAsync(It.IsAny<IReadOnlyCollection<(long, DateTime)>>(), DefaultCurrency.PLN, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<(long, DateTime)> requests, Currency _, CancellationToken _) =>
+                requests.Distinct().ToDictionary(request => request, _ => 600m));
+
+        var result = await fixture.Service.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PortfolioReturnAttributionStatus.Available, result.Status);
+        // 1 * 600 / 5 * (5 - 4) + 2 * 600 / 6 * (6 - 5).
+        Assert.Equal(320m, result.FxEffect);
+        fixture.PriceProvider.Verify(
+            x => x.GetStoredPricesPerUnitAsync(It.IsAny<IReadOnlyCollection<(long, DateTime)>>(), It.IsAny<Currency>(), It.IsAny<CancellationToken>()), Times.Once);
+        fixture.PriceProvider.Verify(
+            x => x.GetPricePerUnitAsync(It.IsAny<long>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -491,6 +521,9 @@ public class PortfolioReturnAttributionServiceTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
+        priceProvider
+            .Setup(x => x.GetStoredPricesPerUnitAsync(It.IsAny<IReadOnlyCollection<(long, DateTime)>>(), It.IsAny<Currency>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<(long, DateTime), decimal>());
         bondReader
             .Setup(x => x.GetValueRange(userId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(bondRange ?? OwnerLedgerRange.Empty);

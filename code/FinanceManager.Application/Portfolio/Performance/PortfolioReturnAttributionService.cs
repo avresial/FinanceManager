@@ -79,6 +79,15 @@ public class PortfolioReturnAttributionService(
             investmentTransactionRepository, userId, DateOnly.FromDateTime(endDate), cancellationToken);
 
         var prices = new PortfolioPriceCache(investmentPriceProvider, currency);
+        await prices.PreloadAsync(
+            [
+                .. openingHoldings.Where(holding => holding.Value != 0m).Select(holding => (holding.Key, startDate)),
+                .. endingHoldings.Where(holding => holding.Value != 0m).Select(holding => (holding.Key, endDate)),
+                .. PortfolioFxEffectCalculator
+                    .GetInvestmentIntervals(ledger.QuantityChanges, openingHoldings, listingCurrencies, currency, startDate, endDate)
+                    .Select(interval => (interval.ListingId, interval.End.Date)),
+            ],
+            cancellationToken);
         var (openingStockValues, openingStockComplete) = await prices.GetHoldingValuesAsync(openingHoldings, startDate, cancellationToken);
         var (endingStockValues, endingStockComplete) = await prices.GetHoldingValuesAsync(endingHoldings, endDate, cancellationToken);
         if (!openingStockComplete || !endingStockComplete)

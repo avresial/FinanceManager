@@ -55,12 +55,7 @@ public class InvestmentPriceProvider(
         if (assetListingId <= 0) return new InvestmentPriceResult.NotFound();
 
         // Cache-first: a hit must not depend on any repository I/O.
-        // Guest databases reuse listing ids but contain independently seeded quotes.
-        var cacheScope = guestSessionAccessor?.IsGuest == true
-            ? $"GUEST_{guestSessionAccessor.GuestUserId}_"
-            : string.Empty;
-        string CurrentCacheKey() => $"INVEST_PRICE_{cacheScope}{targetCurrency.ShortName}_{asOf:yyyyMMdd}_{assetListingId}_{ListingPriceVersion.Get(cache, assetListingId)}";
-        var cacheKey = CurrentCacheKey();
+        var cacheKey = CacheKey(assetListingId, targetCurrency, asOf);
         if (cache.TryGetValue(cacheKey, out decimal cached)) return new InvestmentPriceResult.Success(cached);
 
         var listing = await listingRepository.Get(assetListingId, ct);
@@ -74,13 +69,81 @@ public class InvestmentPriceProvider(
         if (quote is null)
         {
             await quoteIngestion.FetchAndStoreAsync(listing, priceDate.AddDays(-FetchLookbackDays), priceDate, ct);
-            cacheKey = CurrentCacheKey();
+            cacheKey = CacheKey(assetListingId, targetCurrency, asOf);
             quote = await priceQuoteRepository.GetLatestOnOrBefore(assetListingId, DayEnd(priceDate), cancellationToken: ct);
         }
 
         if (quote is null) return new InvestmentPriceResult.NotFound();
 
-        var (result, direct) = await ConvertAsync(quote.Price, quote.Currency, targetCurrency, asOf, ct, allowUsdFallback);
+        return await ConvertAndCacheAsync(quote, targetCurrency, asOf, cacheKey, ct, allowUsdFallback);
+    }
+
+    public async Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> GetStoredPricesPerUnitAsync(
+        IReadOnlyCollection<(long ListingId, DateTime Date)> requests,
+        Currency targetCurrency,
+        CancellationToken ct = default)
+    {
+        Dictionary<(long ListingId, DateTime Date), decimal> prices = [];
+        List<(long ListingId, DateTime AsOf, DateTime PriceDate, string CacheKey)> pending = [];
+        foreach (var (listingId, date) in requests.Where(request => request.ListingId > 0))
+        {
+            var asOf = DateTime.SpecifyKind(date.Date, DateTimeKind.Utc);
+            var cacheKey = CacheKey(listingId, targetCurrency, asOf);
+            if (cache.TryGetValue(cacheKey, out decimal cached))
+                prices[(listingId, asOf)] = cached;
+            else
+                pending.Add((listingId, asOf, MarketCalendar.LastMarketDay(asOf), cacheKey));
+        }
+
+        if (pending.Count == 0) return prices;
+
+        var start = DayStart(pending.Min(request => request.PriceDate).AddDays(-FetchLookbackDays));
+        var quotes = (await priceQuoteRepository.GetRangeBestFirst(
+                [.. pending.Select(request => request.ListingId).Distinct()],
+                start,
+                DayEnd(pending.Max(request => request.PriceDate)),
+                ct))
+            .ToLookup(quote => quote.AssetListingId);
+
+        Dictionary<long, PriceQuote?> olderQuotes = [];
+        Dictionary<string, Currency> currencies = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var (listingId, asOf, priceDate, cacheKey) in pending)
+        {
+            var quote = quotes[listingId].FirstOrDefault(quote => quote.PriceTime <= DayEnd(priceDate));
+            // Nothing in the loaded range means the latest quote is older than it, the same one for every such day.
+            if (quote is null && !olderQuotes.TryGetValue(listingId, out quote))
+                olderQuotes[listingId] = quote = await priceQuoteRepository.GetLatestOnOrBefore(listingId, start.AddTicks(-1), cancellationToken: ct);
+
+            if (quote is null) continue;
+
+            // A USD fallback is not a price in the target currency; the single-price path reports it.
+            if (await ConvertAndCacheAsync(quote, targetCurrency, asOf, cacheKey, ct, allowUsdFallback: false, currencies)
+                is InvestmentPriceResult.Success(var price))
+                prices[(listingId, asOf)] = price;
+        }
+
+        return prices;
+    }
+
+    // Guest databases reuse listing ids but contain independently seeded quotes.
+    private string CacheKey(long assetListingId, Currency targetCurrency, DateTime asOf)
+    {
+        var cacheScope = guestSessionAccessor?.IsGuest == true
+            ? $"GUEST_{guestSessionAccessor.GuestUserId}_"
+            : string.Empty;
+        return $"INVEST_PRICE_{cacheScope}{targetCurrency.ShortName}_{asOf:yyyyMMdd}_{assetListingId}_{ListingPriceVersion.Get(cache, assetListingId)}";
+    }
+
+    private async Task<InvestmentPriceResult> ConvertAndCacheAsync(
+        PriceQuote quote,
+        Currency targetCurrency,
+        DateTime asOf,
+        string cacheKey,
+        CancellationToken ct,
+        bool allowUsdFallback,
+        Dictionary<string, Currency>? currencies = null)
+    {
+        var (result, direct) = await ConvertAsync(quote.Price, quote.Currency, targetCurrency, asOf, ct, allowUsdFallback, currencies);
 
         // A USD-fallback value is not denominated in the target currency, so caching it under the
         // target-currency key would serve mislabelled amounts for the whole TTL. A pending current-
@@ -262,14 +325,20 @@ public class InvestmentPriceProvider(
         string sourceCurrencyName,
         Currency targetCurrency,
         DateTime date,
-        CancellationToken ct, bool allowUsdFallback = true)
+        CancellationToken ct, bool allowUsdFallback = true,
+        Dictionary<string, Currency>? currencies = null)
     {
         if (price <= 0) return (new InvestmentPriceResult.NotFound(), true);
         if (string.Equals(sourceCurrencyName, targetCurrency.ShortName, StringComparison.OrdinalIgnoreCase))
             return (new InvestmentPriceResult.Success(price), true);
 
         if (date > DateTime.UtcNow) date = DateTime.UtcNow;
-        var sourceCurrency = await currencyRepository.GetOrAdd(sourceCurrencyName, sourceCurrencyName, ct);
+        if (currencies?.GetValueOrDefault(sourceCurrencyName) is not Currency sourceCurrency)
+        {
+            sourceCurrency = await currencyRepository.GetOrAdd(sourceCurrencyName, sourceCurrencyName, ct);
+            currencies?.Add(sourceCurrencyName, sourceCurrency);
+        }
+
         var rateResult = await currencyExchangeService.GetExchangeRateResultAsync(sourceCurrency, targetCurrency, date.Date);
         if (rateResult is CurrencyExchangeRateResult.Success(var rate)) return (Priced(price * rate), true);
 
