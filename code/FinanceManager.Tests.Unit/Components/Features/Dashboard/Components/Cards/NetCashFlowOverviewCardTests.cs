@@ -41,6 +41,9 @@ public class NetCashFlowOverviewCardTests
         handler.Complete(0, Points(10));
         await Drain(first);
         first.WaitForAssertion(() => Assert.False(View(first).IsLoading), _timeout);
+        // A visit that starts while the first request is still running shares it, so wait for that request to end.
+        await ((TrackingCacheService)context.Services.GetRequiredService<DashboardOverviewCardsCacheService>()).LastRequest!
+            .WaitAsync(_timeout, Xunit.TestContext.Current.CancellationToken);
         first.Dispose();
         var second = Render(context);
         second.WaitForAssertion(() => Assert.Equal(2, handler.Count), _timeout);
@@ -311,7 +314,7 @@ public class NetCashFlowOverviewCardTests
         context.Services.AddSingleton(login.Object);
         context.Services.AddSingleton(settings.Object);
         context.Services.AddSingleton<ISnapshotRefreshCoordinator>(new SnapshotRefreshCoordinator(_snapshots.Object, NullLogger<SnapshotRefreshCoordinator>.Instance));
-        context.Services.AddSingleton(new DashboardOverviewCardsCacheService(
+        context.Services.AddSingleton<DashboardOverviewCardsCacheService>(new TrackingCacheService(
             new MoneyFlowHttpClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") })));
         return context;
     }
@@ -329,6 +332,18 @@ public class NetCashFlowOverviewCardTests
 
     private static Task Drain(IRenderedComponent<NetCashFlowOverviewCard> cut) => cut.InvokeAsync(async () => await Task.Delay(50));
     private static List<TimeSeriesModel> Points(decimal value) => [new(_start, value)];
+
+    private sealed class TrackingCacheService(MoneyFlowHttpClient client) : DashboardOverviewCardsCacheService(client)
+    {
+        public Task? LastRequest { get; private set; }
+
+        public override Task<DashboardOverviewCardsCacheSnapshot> GetFreshAsync(DashboardOverviewCardsRefreshContext context)
+        {
+            var request = base.GetFreshAsync(context);
+            LastRequest = request;
+            return request;
+        }
+    }
 
     // The aggregate fetch issues a net-cash-flow and a closing-balance request; only the
     // net-cash-flow one is controlled by the tests, the closing balance answers immediately.

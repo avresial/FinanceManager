@@ -105,7 +105,8 @@ public class RecurringTransactionDetectorCardTests
         var cut = context.Render<RecurringTransactionDetectorCard>();
         cut.WaitForAssertion(() => Assert.Equal(1, _handler.Requests));
 
-        await context.DisposeComponentsAsync();
+        // Called off a busy dispatcher, bUnit forgets the components before it detaches them, so nothing is disposed.
+        await context.Renderer.Dispatcher.InvokeAsync(context.DisposeComponentsAsync);
         _handler.Gate.SetResult();
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
 
@@ -153,7 +154,8 @@ public class RecurringTransactionDetectorCardTests
         cut.WaitForAssertion(() => Assert.Contains("Unable to load subscriptions.", cut.Markup));
 
         _handler.Fails = false;
-        await cut.FindAll("button").Single(x => x.TextContent.Trim() == "Retry").ClickAsync(new());
+        // Find and click in one dispatcher turn, so a render in between cannot replace the button.
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(x => x.TextContent.Trim() == "Retry").ClickAsync(new()));
 
         cut.WaitForAssertion(() => Assert.Equal(["Netflix"], Names(cut)));
         Assert.DoesNotContain("Unable to load subscriptions.", cut.Markup);

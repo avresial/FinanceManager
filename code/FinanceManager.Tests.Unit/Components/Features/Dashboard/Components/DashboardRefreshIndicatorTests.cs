@@ -292,9 +292,16 @@ public class DashboardRefreshIndicatorTests
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Count), _timeout);
         var fresh = Overview(start, end);
         fresh.AssetsPerType = [new("Stock", 420m)];
+        // The overview is saved after it is applied; no card renders it yet, so the write is the signal.
+        var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Mock.Get(context.Services.GetRequiredService<ISnapshotService>())
+            .Setup(x => x.SetAsync(It.IsAny<string>(), It.Is<DashboardOverviewSnapshot>(snapshot => snapshot.AssetsPerType.Single().Value == 420m)))
+            .Callback(() => saved.TrySetResult())
+            .Returns(Task.CompletedTask);
         handler.Complete(1, fresh);
-        cut.WaitForAssertion(() => Assert.Equal(start, cut.Instance.StartDate), _timeout);
-        await cut.InvokeAsync(async () => await Task.Delay(50));
+        await saved.Task.WaitAsync(_timeout, Xunit.TestContext.Current.CancellationToken);
+        await cut.InvokeAsync(() => { });
+        Assert.Equal(start, cut.Instance.StartDate);
         Assert.Empty(cut.FindComponents<Stub<AssetsDistributionOverviewCard>>());
 
         // Reveal the cards the way the browser observer would, through the reference each placeholder registered.

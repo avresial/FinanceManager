@@ -92,7 +92,7 @@ public sealed class TransactionHoldingsValueHeroTests
         Assert.Contains("+10.00 · +25.0%", cut.Find("[role=tab][aria-selected=true]").TextContent);
         Assert.Equal("EUR", cut.FindComponent<TransactionHoldingsValueChart>().Instance.Currency);
 
-        cut.FindAll("[role=tab]")[1].Click();
+        await cut.InvokeAsync(() => cut.FindAll("[role=tab]")[1].ClickAsync(new()));
 
         Assert.Contains("1,100.00 USD", cut.Find("[role=tab][aria-selected=true]").TextContent);
         Assert.Equal("USD", cut.FindComponent<TransactionHoldingsValueChart>().Instance.Currency);
@@ -110,7 +110,7 @@ public sealed class TransactionHoldingsValueHeroTests
         cut.WaitForAssertion(() => Assert.Contains("USD", cut.Find("[role=tab][aria-selected=true]").TextContent));
         Assert.Contains("Nothing held now", cut.Find("[role=tab][aria-selected=false]").TextContent);
 
-        cut.Find("[role=tab][aria-selected=false]").Click();
+        await cut.InvokeAsync(() => cut.Find("[role=tab][aria-selected=false]").ClickAsync(new()));
 
         Assert.Equal("EUR", cut.FindComponent<TransactionHoldingsValueChart>().Instance.Currency);
     }

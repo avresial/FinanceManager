@@ -38,6 +38,7 @@ public sealed class FinancialAlertsCardTests
 
         await using var context = CreateContext(outcomes: [triggered], alerts: [alert1, alert2]);
         var cut = context.Render<FinancialAlertsCard>();
+        cut.WaitForAssertion(() => Assert.Contains("triggered of", Subtitle(cut)), _timeout);
 
         var headerRow = cut.Find(".fm-card-header");
         Assert.NotNull(headerRow);
@@ -98,6 +99,7 @@ public sealed class FinancialAlertsCardTests
 
         await using var context = CreateContext(outcomes: [outcome], alerts: [alert]);
         var cut = context.Render<FinancialAlertsCard>();
+        cut.WaitForElement("[data-testid='alert-summary-row']", _timeout);
 
         var row = cut.Find("[data-testid='alert-summary-row']");
         Assert.Contains("Groceries overspend", row.TextContent);
@@ -124,6 +126,7 @@ public sealed class FinancialAlertsCardTests
 
         await using var context = CreateContext(outcomes: [older, newer], alerts: [alert]);
         var cut = context.Render<FinancialAlertsCard>();
+        cut.WaitForElement("[data-testid='alert-summary-row']", _timeout);
 
         var rows = cut.FindAll("[data-testid='alert-summary-row']");
         Assert.Single(rows);
@@ -139,6 +142,7 @@ public sealed class FinancialAlertsCardTests
 
         await using var context = CreateContext(outcomes: [outcome], alerts: [alert]);
         var cut = context.Render<FinancialAlertsCard>();
+        cut.WaitForElement("[data-testid='alert-summary-row']", _timeout);
 
         // Ensure WarningAmber icon is completely removed from the alert items
         Assert.DoesNotContain("WarningAmber", cut.Markup);
@@ -177,6 +181,7 @@ public sealed class FinancialAlertsCardTests
             alerts: [alert],
             detailedOutcomes: new Dictionary<Guid, AlertEvaluationOutcome> { [alertId] = detailedOutcome });
         var cut = context.Render<FinancialAlertsCard>();
+        cut.WaitForElement("[data-testid='alert-summary-row']", _timeout);
 
         await cut.Find("[data-testid='alert-summary-row']").ClickAsync();
 
@@ -224,6 +229,7 @@ public sealed class FinancialAlertsCardTests
             alerts: [alert],
             detailedOutcomes: new Dictionary<Guid, AlertEvaluationOutcome> { [alertId] = outcome });
         var cut = context.Render<FinancialAlertsCard>();
+        cut.WaitForElement("[data-testid='alert-summary-row']", _timeout);
 
         await cut.Find("[data-testid='alert-summary-row']").ClickAsync();
 
@@ -247,6 +253,7 @@ public sealed class FinancialAlertsCardTests
 
         await using var context = CreateContext(outcomes: [], alerts: [alert]);
         var cut = context.Render<FinancialAlertsCard>();
+        cut.WaitForAssertion(() => Assert.Contains("All configured alerts are healthy.", cut.Markup), _timeout);
 
         Assert.Contains("All configured alerts are healthy.", cut.Markup);
     }
@@ -256,6 +263,7 @@ public sealed class FinancialAlertsCardTests
     {
         await using var context = CreateContext(throwOnEvaluate: true);
         var cut = context.Render<FinancialAlertsCard>();
+        cut.WaitForAssertion(() => Assert.Contains("Unable to load alerts.", cut.Markup), _timeout);
 
         Assert.Contains("Unable to load alerts.", cut.Markup);
     }
@@ -283,6 +291,7 @@ public sealed class FinancialAlertsCardTests
             alerts: [alert],
             detailedOutcomes: new Dictionary<Guid, AlertEvaluationOutcome> { [alertId] = outcome });
         var cut = context.Render<FinancialAlertsCard>();
+        cut.WaitForElement("[data-testid='alert-summary-row']", _timeout);
 
         await cut.Find("[data-testid='alert-summary-row']").ClickAsync();
 
@@ -314,6 +323,7 @@ public sealed class FinancialAlertsCardTests
             alerts: [alert],
             detailedOutcomes: new Dictionary<Guid, AlertEvaluationOutcome> { [alertId] = outcome });
         var cut = context.Render<FinancialAlertsCard>();
+        cut.WaitForElement("[data-testid='alert-summary-row']", _timeout);
 
         await cut.Find("[data-testid='alert-summary-row']").ClickAsync();
 
@@ -552,7 +562,8 @@ public sealed class FinancialAlertsCardTests
         await using var context = NewContext(handler);
         var cut = context.Render<FinancialAlertsCard>();
         cut.WaitForAssertion(() => Assert.Equal(1, handler.EvaluationCount), _timeout);
-        await context.DisposeComponentsAsync();
+        // Called off a busy dispatcher, bUnit forgets the components before it detaches them, so nothing is disposed.
+        await context.Renderer.Dispatcher.InvokeAsync(context.DisposeComponentsAsync);
         handler.Complete(0, [StoredOutcome() with { CurrentValue = 999m }], StoredAlerts());
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<FinancialAlertsSnapshot>()), Times.Never);
