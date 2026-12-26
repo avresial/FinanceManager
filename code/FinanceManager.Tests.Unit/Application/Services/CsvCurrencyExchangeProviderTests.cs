@@ -28,6 +28,41 @@ public sealed class CsvCurrencyExchangeProviderTests : IDisposable
         _provider = new(configuration, NullLogger<CsvCurrencyExchangeProvider>.Instance);
     }
 
+    [Fact]
+    public async Task FingerprintTracksFileContentAcrossDeploymentsAndReloadsSameSizeEdits()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        CsvCurrencyExchangeProvider Provider(string? directory)
+        {
+            configuration["CurrencyExchangeRates:CsvDirectory"] = directory;
+            return new(configuration, NullLogger<CsvCurrencyExchangeProvider>.Instance);
+        }
+
+        var unset = Provider(null);
+        var broken = Provider(Path.Combine(_directory.FullName, "missing"));
+        Assert.False(unset.BlocksMissConfirmation(_usd, _pln));
+        Assert.True(broken.BlocksMissConfirmation(_usd, _pln));
+        Assert.NotEqual(unset.MissCacheSettings, broken.MissCacheSettings);
+        Assert.NotEqual(_provider.MissCacheSettings, broken.MissCacheSettings);
+        Assert.NotEqual(_provider.MissCacheSettings, unset.MissCacheSettings);
+
+        var copy = _directory.CreateSubdirectory("copy");
+        var path = Path.Combine(copy.FullName, "usdpln_d.csv");
+        File.Copy(Path.Combine(_directory.FullName, "usdpln_d.csv"), path);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+        var moved = Provider(copy.FullName);
+        Assert.Equal(_provider.MissCacheSettings, moved.MissCacheSettings);
+        var day = new DateTime(2025, 12, 23);
+        Assert.Equal(4m, (await moved.GetExchangeRateAsync(_usd, _pln, day)).Value);
+
+        var content = await File.ReadAllTextAsync(path, ct);
+        await File.WriteAllTextAsync(path, content.Replace("23,4", "23,7", StringComparison.Ordinal), ct);
+        var changed = Provider(copy.FullName);
+        Assert.NotEqual(moved.MissCacheSettings, changed.MissCacheSettings);
+        Assert.Equal(7m, (await changed.GetExchangeRateAsync(_usd, _pln, day)).Value);
+    }
+
     [Theory]
     [InlineData(2025, 12, 21, 5)] // Sunday
     [InlineData(2025, 12, 23, 4)] // Exact date

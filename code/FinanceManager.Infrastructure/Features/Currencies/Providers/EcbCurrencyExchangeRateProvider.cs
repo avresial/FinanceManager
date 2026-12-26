@@ -23,12 +23,12 @@ internal sealed class EcbCurrencyExchangeRateProvider(
 {
     private const string _eur = "EUR";
 
-    // ECB reference rates come out on working days only.
     public string MissCacheSettings { get; } = RateProviderAddress.CacheSettings(options.Value.Enabled, options.Value.BaseUrl);
 
     public bool BlocksMissConfirmation(Currency from, Currency to) =>
         MissCacheSettings.Length == 0;
 
+    // ECB reference rates come out on working days only.
     public bool NeverPublishesOn(DateTime date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
 
     public Task<CurrencyExchangeRateProviderResult> GetExchangeRateAsync(

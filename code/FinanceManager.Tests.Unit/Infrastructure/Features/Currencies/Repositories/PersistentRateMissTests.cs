@@ -28,6 +28,60 @@ public sealed class PersistentRateMissTests
     private static readonly DateTime _weekday = new(2025, 6, 17, 0, 0, 0, DateTimeKind.Utc);
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WithoutCsvFolderMissesSurviveRestartOnlyWhenEcbIsEnabled(bool enabled)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(ct);
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync(ct);
+        var nbp = new AnswerHandler(HttpStatusCode.NotFound, "text/plain", "404 NotFound - Not Found - Brak danych");
+        var ecb = new AnswerHandler(HttpStatusCode.NotFound, "text/plain", "No Series was returned");
+        var eur = new Currency(2, "EUR", "€");
+        var day = new DateTime(2023, 6, 20, 0, 0, 0, DateTimeKind.Utc);
+        for (var restart = 0; restart < 2; restart++)
+        {
+            var services = new ServiceCollection();
+            services.AddMemoryCache();
+            services.AddLogging();
+            services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+            services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));
+            services.AddScoped<IExchangeRateRepository, ExchangeRateRepository>();
+            services.AddSingleton<ICurrencyExchangeRateProvider>(Nbp(nbp, new()));
+            var options = new EcbOptions { Enabled = enabled };
+            services.AddScoped<ICurrencyExchangeRateProvider>(_ => new EcbCurrencyExchangeRateProvider(
+                new HttpClient(ecb), Options.Create(new EcbOptions { Enabled = options.Enabled }), NullLogger<EcbCurrencyExchangeRateProvider>.Instance));
+            services.AddSingleton<ICurrencyExchangeRateProvider>(new FawazAhmedCurrencyApiClient(
+                new HttpClient(nbp), NullLogger<FawazAhmedCurrencyApiClient>.Instance, Mock.Of<IDateTimeProvider>()));
+            services.AddCurrenciesApplication();
+            await using var root = services.BuildServiceProvider();
+
+            async Task Read()
+            {
+                await using var scope = root.CreateAsyncScope();
+                var results = await scope.ServiceProvider.GetRequiredService<ICurrencyExchangeRateSource>()
+                    .ResolveAsync(eur, DefaultCurrency.PLN, [day], false, ct);
+                Assert.IsType<CurrencyExchangeRateResult.NotFound>(results[day].Result);
+            }
+
+            await Read();
+            await Read();
+            Assert.Equal(enabled ? 1 : 0, await db.ExchangeRateMisses.CountAsync(ct));
+            Assert.Equal(enabled ? 1 : restart + 1, nbp.CallCount);
+            Assert.Equal(enabled ? 1 : 0, ecb.CallCount);
+            if (!enabled && restart == 1)
+            {
+                options.Enabled = true;
+                await Read();
+                Assert.Equal(1, ecb.CallCount);
+                Assert.Single(await db.ExchangeRateMisses.ToListAsync(ct));
+            }
+        }
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("relative/path")]
     [InlineData("https://user:password@example.org/api")]
@@ -109,7 +163,7 @@ public sealed class PersistentRateMissTests
             }
 
             const string key = "CurrencyExchangeRates:CsvDirectory";
-            foreach (var directory in new[] { null, Path.Combine(folder.FullName, "missing"), folder.FullName })
+            foreach (var directory in new[] { Path.Combine(folder.FullName, "missing"), folder.FullName })
             {
                 configuration[key] = directory;
                 Assert.IsType<CurrencyExchangeRateResult.NotFound>(await Read());

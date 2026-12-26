@@ -59,11 +59,10 @@ internal sealed class ConfirmedMissCurrencyExchangeRateSource(
         foreach (var (date, resolution) in await inner.ResolveAsync(fromCurrency, toCurrency, unknown, reuseCachedMisses, ct, context))
         {
             results[date] = resolution;
-            if (resolution.Result is CurrencyExchangeRateResult.NotFound && (date < today || reuseCachedMisses)
-                && settings.CanConfirm(fromCurrency, toCurrency, date))
+            if (resolution.Result is CurrencyExchangeRateResult.NotFound && (date < today || reuseCachedMisses))
             {
                 cache.Set(Key(date), true, date < today ? _lifetime : TimeSpan.FromMinutes(15));
-                if (persist && date < cutoff) confirmed.Add(date);
+                if (persist && date < cutoff && settings.CanConfirm(fromCurrency, toCurrency, date)) confirmed.Add(date);
             }
         }
         if (confirmed.Count > 0)

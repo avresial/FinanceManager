@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Security.Cryptography;
 
 namespace FinanceManager.Application.Currencies.ExchangeRates;
 
@@ -20,15 +21,15 @@ internal sealed class CsvCurrencyExchangeProvider(
 
     public bool BlocksMissConfirmation(Currency from, Currency to) => MissCacheSettings.Length == 0;
 
-    // CSV supports the pairs installed in the folder. Adding or removing a file changes that set.
+    // Unset means CSV does not participate. An empty catalog in a configured folder is inconclusive.
     private static (string? Directory, string Catalog) ReadSnapshot(string? directory)
     {
-        if (string.IsNullOrWhiteSpace(directory)) return (directory, string.Empty);
+        if (string.IsNullOrWhiteSpace(directory)) return (null, "unset");
         try
         {
             var files = new DirectoryInfo(directory).EnumerateFiles("*_d.csv")
                 .OrderBy(file => file.Name, StringComparer.Ordinal)
-                .Select(file => $"{file.FullName.Length}:{file.FullName}:{file.LastWriteTimeUtc.Ticks}");
+                .Select(file => $"{file.Name.Length}:{file.Name}:{ContentHash(file)}");
             return (directory, string.Join('|', files));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -37,10 +38,25 @@ internal sealed class CsvCurrencyExchangeProvider(
         }
     }
 
+    // Deployment paths and timestamps can change without changing rates. Use them only for local cache freshness.
+    private static readonly ConcurrentDictionary<string, (DateTime Modified, long Length, string Hash)> _hashes = new();
+
+    private static string ContentHash(FileInfo file)
+    {
+        if (_hashes.TryGetValue(file.FullName, out var cached)
+            && cached.Modified == file.LastWriteTimeUtc && cached.Length == file.Length)
+            return cached.Hash;
+
+        using var stream = file.OpenRead();
+        var hash = Convert.ToHexString(SHA256.HashData(stream));
+        _hashes[file.FullName] = (file.LastWriteTimeUtc, file.Length, hash);
+        return hash;
+    }
+
     // Covers weekends and a Christmas closure that runs into a weekend.
     private const int _maxCarryForwardDays = 5;
 
-    private static readonly ConcurrentDictionary<string, (DateTime Modified, List<(DateTime Date, decimal Close)> Rows)> _csvCache = new();
+    private static readonly ConcurrentDictionary<string, (string Hash, List<(DateTime Date, decimal Close)> Rows)> _csvCache = new();
 
     public Task<CurrencyExchangeRateProviderResult> GetExchangeRateAsync(
         Currency fromCurrency,
@@ -150,15 +166,16 @@ internal sealed class CsvCurrencyExchangeProvider(
         CancellationToken cancellationToken)
     {
         var filePath = Path.Combine(directory, $"{from.ToLowerInvariant()}{to.ToLowerInvariant()}_d.csv");
-        if (!File.Exists(filePath))
+        var file = new FileInfo(filePath);
+        if (!file.Exists)
             return null;
 
-        var modified = File.GetLastWriteTimeUtc(filePath);
-        if (_csvCache.TryGetValue(filePath, out var cached) && cached.Modified == modified)
+        var hash = ContentHash(file);
+        if (_csvCache.TryGetValue(filePath, out var cached) && cached.Hash == hash)
             return cached.Rows;
 
         var rows = await LoadCsvRowsAsync(filePath, cancellationToken);
-        _csvCache[filePath] = (modified, rows);
+        _csvCache[filePath] = (hash, rows);
         return rows;
     }
 
