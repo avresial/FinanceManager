@@ -32,6 +32,17 @@ public interface IInvestmentPriceProvider
     /// </summary>
     Task<decimal> GetPricePerUnitAsync(long assetListingId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
 
+    /// <summary>
+    /// <see cref="GetPricePerUnitAsync"/> for many listings and days, reading the stored quotes in one query. It never
+    /// fetches from a provider and leaves out every request it cannot price in the target currency from stored data, or
+    /// whose day has prices from several sources;
+    /// ask <see cref="GetPricePerUnitAsync"/> for those. Keys are the requested listing and calendar day.
+    /// </summary>
+    Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> GetStoredPricesPerUnitAsync(
+        IReadOnlyCollection<(long ListingId, DateTime Date)> requests,
+        Currency targetCurrency,
+        CancellationToken ct = default);
+
     /// <summary>Price in the requested currency only. Returns zero if the quote or its exchange rate is unavailable.</summary>
     Task<decimal> GetPriceInTargetCurrencyAsync(long assetListingId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
 

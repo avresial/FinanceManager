@@ -13,6 +13,12 @@ public interface IPriceQuoteRepository
     /// <summary>All quotes for a listing whose <see cref="PriceQuote.PriceTime"/> falls within [start, end].</summary>
     Task<IReadOnlyList<PriceQuote>> GetRange(long assetListingId, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The quotes of several listings within [start, end] in one query, the latest day first and the manual price first
+    /// within a day, as <see cref="GetLatestOnOrBefore"/> orders them.
+    /// </summary>
+    Task<IReadOnlyList<PriceQuote>> GetRangeBestFirst(IReadOnlyCollection<long> listingIds, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default);
+
     /// <summary>First usable quote date per listing, to distinguish unquoted holdings from unavailable FX.</summary>
     Task<IReadOnlyDictionary<long, DateTimeOffset>> GetFirstQuoteTimes(IReadOnlyCollection<long> listingIds, CancellationToken ct = default);
 

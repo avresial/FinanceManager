@@ -28,6 +28,13 @@ internal sealed class PortfolioPriceCache(IInvestmentPriceProvider investmentPri
         return price;
     }
 
+    /// <summary>Reads the stored prices of many days at once; the others are still priced one by one when asked for.</summary>
+    public async Task PreloadAsync(IReadOnlyCollection<(long ListingId, DateTime Date)> requests, CancellationToken cancellationToken)
+    {
+        foreach (var (key, price) in await investmentPriceProvider.GetStoredPricesPerUnitAsync(requests, TargetCurrency, cancellationToken))
+            _prices[key] = price;
+    }
+
     /// <summary>Total value of the holdings on <paramref name="date"/>; incomplete when any held listing has no positive price.</summary>
     public async Task<(decimal Value, bool Complete)> GetHoldingsValueAsync(
         IReadOnlyDictionary<long, decimal> holdings,

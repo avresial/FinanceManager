@@ -1053,4 +1053,43 @@ public class InvestmentModelRepositoryTests
         Assert.Equal(250m, sellFlow.Fee);
         Assert.Equal("GBX", sellFlow.Currency);
     }
+
+    [Fact]
+    public async Task GetRangeBestFirst_PerListing_PutsTheQuoteGetLatestOnOrBeforeReturnsFirst()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = CreateContext();
+        var quoteRepo = new PriceQuoteRepository(ctx);
+        var day = new DateTimeOffset(2026, 1, 9, 0, 0, 0, TimeSpan.Zero);
+
+        // Two days for listing 1; a manual and a market price on one day for listing 2.
+        foreach (var (listingId, provider, time, price) in new[]
+        {
+            (1L, MarketDataProvider.AlphaVantage, day.AddDays(-1), 1m),
+            (1L, MarketDataProvider.Stooq, day, 3m),
+            (2L, MarketDataProvider.Manual, day, 4m),
+            (2L, MarketDataProvider.Stooq, day, 5m),
+            (3L, MarketDataProvider.Stooq, day, 6m),
+        })
+        {
+            await quoteRepo.Add(new PriceQuote
+            {
+                AssetListingId = listingId,
+                Provider = provider,
+                Price = price,
+                Currency = "USD",
+                PriceTime = time,
+                QuoteType = PriceQuoteType.EndOfDay
+            }, ct);
+        }
+
+        var quotes = await quoteRepo.GetRangeBestFirst([1, 2], day.AddDays(-1), day, ct);
+
+        Assert.DoesNotContain(quotes, quote => quote.AssetListingId == 3);
+        foreach (var (listingId, expected) in new[] { (1L, 3m), (2L, 4m) })
+        {
+            Assert.Equal(expected, quotes.First(quote => quote.AssetListingId == listingId).Price);
+            Assert.Equal(expected, (await quoteRepo.GetLatestOnOrBefore(listingId, day, cancellationToken: ct))!.Price);
+        }
+    }
 }
