@@ -18,6 +18,8 @@ internal sealed class TransactionRulesApi : HttpMessageHandler
     public List<string> Labels { get; } = ["Dining", "Groceries", "Transport", "Travel"];
     /// <summary>The names of the calls, in the order they came.</summary>
     public List<string> Calls { get; } = [];
+    /// <summary>The calls that the page gave up while they were held.</summary>
+    public HashSet<string> GivenUp { get; } = [];
     /// <summary>The calls that answer with an error.</summary>
     public HashSet<string> Failing { get; } = [];
     /// <summary>The calls that never get an answer. They still do their work.</summary>
@@ -51,7 +53,19 @@ internal sealed class TransactionRulesApi : HttpMessageHandler
             (_, var last) => last,
         };
         Calls.Add(call);
-        if (_gates.TryGetValue(call, out var gate)) await gate.Task.WaitAsync(cancellationToken);
+        if (_gates.TryGetValue(call, out var gate))
+        {
+            try
+            {
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                GivenUp.Add(call);
+                throw;
+            }
+        }
+
         if (Failing.Contains(call)) return new(HttpStatusCode.ServiceUnavailable);
         if (Refusal is string refusal && call is "create" or "update") return new(HttpStatusCode.BadRequest) { Content = new StringContent(refusal) };
 
@@ -83,10 +97,11 @@ internal sealed class TransactionRulesApi : HttpMessageHandler
                     Actions = Updated.Actions,
                     IsEnabled = Updated.IsEnabled,
                     StopProcessing = Updated.StopProcessing,
+                    UpdatedAt = DateTime.UnixEpoch.AddMinutes(Calls.Count),
                 });
             case "enabled":
                 var isOn = await ReadAsync<bool>();
-                return Change(rule => rule with { IsEnabled = isOn });
+                return Change(rule => rule with { IsEnabled = isOn, UpdatedAt = DateTime.UnixEpoch.AddMinutes(Calls.Count) });
             case "delete":
                 Rules.RemoveAll(rule => request.RequestUri!.AbsolutePath.EndsWith(rule.Id.ToString(), StringComparison.Ordinal));
                 return null;

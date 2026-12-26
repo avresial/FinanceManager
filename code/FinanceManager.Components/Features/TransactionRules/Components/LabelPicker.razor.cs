@@ -47,8 +47,9 @@ public partial class LabelPicker : ComponentBase
 
     private void Open() => _isOpen = true;
 
-    private Task TypeAsync(string text)
+    private Task TypeAsync(string? value)
     {
+        var text = value ?? string.Empty;
         Action.LabelText = text;
         _isOpen = true;
         // A comma ends a label, as it did when they were typed as one text.
@@ -73,8 +74,7 @@ public partial class LabelPicker : ComponentBase
                 break;
             case "Enter" or "NumpadEnter":
                 if (HasOptions && _active >= 0) return ChooseAsync(Options[_active]);
-                Action.TakeTypedLabels(Labels);
-                return OnChanged.InvokeAsync();
+                return TakeTypedAsync();
             case "Backspace" when Action.LabelText.Length == 0 && Action.Labels.Count > 0:
                 Action.Labels.RemoveAt(Action.Labels.Count - 1);
                 return OnChanged.InvokeAsync();
@@ -104,9 +104,15 @@ public partial class LabelPicker : ComponentBase
     {
         _isOpen = false;
         _active = -1;
-        if (Action.LabelText.Length == 0) return Task.CompletedTask;
+        return TakeTypedAsync();
+    }
+
+    // When nothing comes of it, what was said about the field still holds.
+    private Task TakeTypedAsync()
+    {
+        var text = Action.LabelText;
         Action.TakeTypedLabels(Labels);
-        return OnChanged.InvokeAsync();
+        return Action.LabelText == text ? Task.CompletedTask : OnChanged.InvokeAsync();
     }
 
     private string OptionId(int index) => $"{_listId}-{index}";

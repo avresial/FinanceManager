@@ -2,6 +2,7 @@ using FinanceManager.Application.TransactionRules.Services;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.TransactionRules.HttpClients;
 using FinanceManager.Components.Features.TransactionRules.Models;
+using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.TransactionRules;
 using FinanceManager.Domain.TransactionRules.Commands;
@@ -46,6 +47,9 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     private bool _isLoading;
     private bool _hasLoadError;
     private bool _isRunning;
+    private string? _runResult;
+    // The message with the Undo of the rule deleted last.
+    private StatusMessage? _lastDelete;
     private readonly HashSet<Guid> _busy = [];
     // Changes reach the server one after another, in the order they were made.
     private Task _changes = Task.CompletedTask;
@@ -103,6 +107,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
             var deleted = _rules?.Count(rule => IsDeleted(rule.Id)) ?? 0;
             if (deleted != _deletedCount) _rulesVersion++;
             _deletedCount = deleted;
+            TellRunResult();
             StateHasChanged();
         });
     }
@@ -142,20 +147,28 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         if (_isLoading || _isDisposed) return;
         _isLoading = true;
         _hasLoadError = false;
-        await _changes;
-        var version = _rulesVersion;
-        List<TransactionRuleDto>? rules = null;
-        try
+        List<TransactionRuleDto>? rules;
+        int version;
+        do
         {
-            using CancellationTokenSource patience = new(_patience);
-            rules = [.. (await HttpClient.GetAsync(patience.Token)).OrderBy(rule => rule.Order)];
-        }
-        catch (Exception ex) when (IsLostAnswer(ex))
-        {
-            Logger.LogWarning(ex, "Failed to load the transaction rules");
-        }
+            await _changes;
+            version = _rulesVersion;
+            rules = null;
+            try
+            {
+                using CancellationTokenSource patience = new(_patience);
+                rules = [.. (await HttpClient.GetAsync(patience.Token)).OrderBy(rule => rule.Order)];
+            }
+            catch (Exception ex) when (IsLostAnswer(ex))
+            {
+                Logger.LogWarning(ex, "Failed to load the transaction rules");
+            }
 
-        if (_isDisposed) return;
+            if (_isDisposed) return;
+        }
+        // What was changed in the meantime is newer than this answer, so it is asked for again.
+        while (rules is not null && version != _rulesVersion);
+
         _isLoading = false;
         if (rules is null)
         {
@@ -165,8 +178,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         }
 
         Messages.Settle(_route);
-        // What was changed in the meantime is newer than this answer.
-        if (version == _rulesVersion) Keep(rules);
+        Keep(rules);
     }
 
     private async Task RefreshAsync()
@@ -187,7 +199,10 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         if (before is null || _openId != before.Id || _card is { IsDirty: true } or { IsBusy: true }) return;
         var now = Rules.Find(rule => rule.Id == before.Id);
         if (now is null) Navigation.NavigateTo(_route, replace: true);
-        else if (JsonSerializer.Serialize(now with { IsEnabled = true, Order = 0 }) != JsonSerializer.Serialize(before with { IsEnabled = true, Order = 0 })) StartCard(now);
+        else if (Content(now) != Content(before)) StartCard(now);
+
+        // Only what the card shows.
+        static string Content(TransactionRuleDto rule) => JsonSerializer.Serialize(rule with { IsEnabled = true, Order = 0, UpdatedAt = null });
     }
 
     private async Task LoadLabelsAsync()
@@ -255,6 +270,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         if (Find(id) is not TransactionRuleDto rule || rule.IsEnabled == isOn || !_busy.Add(id)) return;
         Replace(rule with { IsEnabled = isOn });
         var isDone = false;
+        var lastDelete = _lastDelete;
         await InOrderAsync(async token =>
         {
             isDone = await TrySendAsync(() => HttpClient.SetEnabledAsync(id, isOn, token));
@@ -267,6 +283,8 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         if (isDone)
         {
             Messages.Settle(about);
+            // The Undo of a rule deleted since then is worth more than this news.
+            if (_lastDelete != lastDelete && Messages.Current == _lastDelete) return;
             // Without conditions it changes every transaction, which is easy to overlook.
             var text = isOn && rule.Conditions.Count == 0 ? $"{rule.Name} now changes every new transaction." : $"{rule.Name} turned {(isOn ? "on" : "off")}.";
             Messages.Show(text, isUndo ? null : () => InvokeAsync(() => SetEnabledAsync(id, !isOn, isUndo: true)));
@@ -287,7 +305,8 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
 
     private async Task SaveOrderAsync()
     {
-        if (IsOrderSaved()) return;
+        // While another order is on its way, the saved one is about to change.
+        if (IsOrderSaved() && _changes.IsCompleted) return;
         var version = ++_orderVersion;
         _rulesVersion++;
         var isDone = true;
@@ -340,6 +359,8 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
                 Logger.LogWarning(ex, "Failed to save a transaction rule");
                 problem = rule is null ? "No answer from the server. Look for the rule in the list before you try again." : "No answer from the server. Try again.";
                 isLost = true;
+                // It may have worked, so a list that is being read now can be too old.
+                _rulesVersion++;
             }
         });
 
@@ -375,6 +396,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
             using CancellationTokenSource patience = new(_patience);
             return await client.DeleteAsync(rule.Id, patience.Token) ? null : "The server refused it.";
         });
+        _lastDelete = Messages.Current;
         if (Rules.Count > 0) _focusAfterClosing = $"rule-{Rules[Math.Clamp(place, 0, Rules.Count - 1)].Id}";
         return CloseAsync();
     }
@@ -423,12 +445,21 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
         if (result is not null)
         {
             Messages.Settle(_run);
-            Messages.Show($"{Count(result.Examined)} checked, {result.Updated.ToString("N0", CultureInfo.InvariantCulture)} changed.");
+            _runResult = $"{Count(result.Examined)} checked, {result.Updated.ToString("N0", CultureInfo.InvariantCulture)} changed.";
+            TellRunResult();
             if (_openKey == _run) await CloseAsync();
         }
         else if (problem is not null) Messages.ShowError(problem, () => InvokeAsync(RunAsync), _run);
 
         static string Count(int count) => count == 1 ? "1 transaction" : $"{count.ToString("N0", CultureInfo.InvariantCulture)} transactions";
+    }
+
+    // A rule deleted while they ran keeps its Undo; the result is told after that.
+    private void TellRunResult()
+    {
+        if (_runResult is not string text || Messages.Current is StatusMessage current && current == _lastDelete) return;
+        _runResult = null;
+        Messages.Show(text);
     }
 
     // ---- Opening and closing

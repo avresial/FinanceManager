@@ -153,7 +153,13 @@ public partial class RuleCard : ComponentBase, IDisposable
         IsBusy = true;
         _problem = await Save(_draft);
         IsBusy = false;
-        if (_problem is not null) return;
+        if (_problem is not null)
+        {
+            // The form was out of use meanwhile, which takes the focus away.
+            Script("restore", []);
+            return;
+        }
+
         Discard();
         await OnClose.InvokeAsync();
     }

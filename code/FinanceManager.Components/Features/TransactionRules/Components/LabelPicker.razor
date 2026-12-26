@@ -10,8 +10,8 @@
         <input @ref="_input" role="combobox" aria-label="Label" aria-autocomplete="list" aria-expanded="@(HasOptions ? "true" : "false")"
                aria-controls="@(HasOptions ? _listId : null)" aria-activedescendant="@(HasOptions && _active >= 0 ? OptionId(_active) : null)"
                aria-invalid="@(IsInvalid ? "true" : null)" aria-describedby="@DescribedBy" data-spot="@Action.ValueSpot" autocomplete="off"
-               placeholder="@(Action.Labels.Count == 0 ? "Label" : null)" value="@Action.LabelText"
-               @onclick="Open" @oninput="args => TypeAsync(args.Value?.ToString() ?? string.Empty)" @onkeydown="HandleKeyAsync" />
+               placeholder="@(Action.Labels.Count == 0 ? "Label" : null)" @bind:get="Action.LabelText" @bind:set="TypeAsync" @bind:event="oninput"
+               @onclick="Open" @onkeydown="HandleKeyAsync" />
     </div>
     @if (HasOptions)
     {

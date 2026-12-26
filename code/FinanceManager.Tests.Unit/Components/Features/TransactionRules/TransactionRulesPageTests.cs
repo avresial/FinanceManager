@@ -141,9 +141,10 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Refresh_AnsweredAfterAChange_DoesNotTakeThatBack()
+    public async Task Refresh_AnsweredAfterAChange_DoesNotTakeThatBack_AndReadsAgain()
     {
         var page = Render();
+        _api.Rules[1] = _api.Rules[1] with { Name = "Changed elsewhere" };
         var gate = _api.Hold("list");
         var refresh = PressAsync(page, "Refresh");
         await ToggleAsync(page, 0);
@@ -152,6 +153,8 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
         await refresh;
 
         Assert.Equal("false", IsOn(Switch(page, 0)));
+        Assert.Equal(3, _api.Count("list"));
+        Assert.Equal("Changed elsewhere", Names(page)[1]);
     }
 
     // ---- On and off
@@ -282,6 +285,23 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task MoveAndBack_WhileTheFirstOrderIsOnItsWay_SendsTheOldOrderAgain()
+    {
+        var page = Render();
+        var gate = _api.Hold("reorder");
+        var id = _api.Rules[0].Id;
+
+        var down = PressSpotAsync(page, $"down-{id}");
+        page.WaitForAssertion(() => Assert.Equal(1, _api.Count("reorder")));
+        var up = PressSpotAsync(page, $"up-{id}");
+        await page.InvokeAsync(gate.SetResult);
+        await Task.WhenAll(down, up);
+
+        Assert.Equal(["Tram names", "Daily travel", "Lunch"], Names(page));
+        Assert.Equal(Names(page), _api.Order);
+    }
+
+    [Fact]
     public async Task OrderFails_GoesBackToTheSavedOne()
     {
         _api.Failing.Add("reorder");
@@ -405,6 +425,23 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
         Assert.Equal("Mine", Value(page, "name"));
     }
 
+    [Fact]
+    public async Task Refresh_AfterASwitch_LeavesTheOpenCardAlone()
+    {
+        var page = Render();
+        await OpenAsync(page, 0);
+        await ToggleAsync(page, 0);
+        await PressAsync(page, "Test");
+        page.WaitForAssertion(() => Assert.Contains("No matching transactions", page.Markup));
+
+        // What the page holds is older than the date the server has set by now.
+        _api.Rules[0] = _api.Rules[0] with { UpdatedAt = DateTime.UnixEpoch.AddDays(1) };
+        await PressAsync(page, "Refresh");
+
+        Assert.Equal(2, _api.Count("list"));
+        Assert.Contains("No matching transactions", page.Markup);
+    }
+
     // ---- Changing a rule
 
     [Fact]
@@ -522,6 +559,7 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
         Assert.False(Button(page, isNew ? "Create" : "Save").HasAttribute("disabled"));
         Assert.Null(_messages.Current);
         Assert.Equal(3, Names(page).Length);
+        Assert.Single(_page.Invocations["restore"]);
     }
 
     [Fact]
@@ -593,6 +631,8 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
         page.WaitForAssertion(() => Assert.True(_api.Count("labels") == 2));
         await InputAsync(page, "Label", "Zoo");
         await SubmitAsync(page);
+        Assert.Contains("There is no label “Zoo”.", page.Find("form").TextContent);
+        await page.InvokeAsync(() => page.Find(".label-picker").FocusOutAsync(new()));
         Assert.Contains("There is no label “Zoo”.", page.Find("form").TextContent);
 
         _api.Failing.Add("labels");
@@ -690,6 +730,43 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
         await PressSpotAsync(page, "delete", "Delete rule");
         await page.InvokeAsync(() => _clock.Advance(StatusMessagesSetup.UndoTime));
         page.WaitForAssertion(() => Assert.Equal(["Tram names", "Lunch"], _api.Order));
+    }
+
+    [Fact]
+    public async Task LateSwitch_DoesNotTakeTheUndoOfADeleteAway()
+    {
+        var page = Render();
+        var gate = _api.Hold("enabled");
+        var toggling = ToggleAsync(page, 0);
+        await OpenAsync(page, 1);
+        await PressSpotAsync(page, "delete", "Delete rule");
+
+        await page.InvokeAsync(gate.SetResult);
+        await toggling;
+
+        Assert.False(_api.Rules[0].IsEnabled);
+        Assert.Equal("Daily travel deleted.", Message);
+        Assert.Equal(0, _api.Count("delete"));
+    }
+
+    [Fact]
+    public async Task LateRun_IsToldAfterTheUndoOfADelete()
+    {
+        var page = Render();
+        await PressAsync(page, "Run on saved transactions");
+        var gate = _api.Hold("apply");
+        var running = PressAsync(page, "Run");
+        page.WaitForAssertion(() => Assert.Equal(1, _api.Count("apply")));
+        await OpenAsync(page, 1);
+        await PressSpotAsync(page, "delete", "Delete rule");
+
+        await page.InvokeAsync(gate.SetResult);
+        await running;
+        Assert.Equal("Daily travel deleted.", Message);
+
+        await page.InvokeAsync(() => _clock.Advance(StatusMessagesSetup.UndoTime));
+        page.WaitForAssertion(() => Assert.Equal("1,240 transactions checked, 3 changed.", Message));
+        Assert.Equal(1, _api.Count("delete"));
     }
 
     [Fact]
@@ -910,11 +987,15 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
                 "test" => PressAsync(page, "Test"),
                 _ => PressAsync(page, "Try a transaction"),
             };
-            SpinWait.SpinUntil(() => _api.Count(call) == 1, TimeSpan.FromSeconds(5));
+            Assert.True(SpinWait.SpinUntil(() => _api.Count(call) == 1, TimeSpan.FromSeconds(5)));
+            _api.GivenUp.Clear();
             var steps = _context.JSInterop.Invocations["history.back"].Count;
 
             await _context.Renderer.Dispatcher.InvokeAsync(_context.DisposeComponentsAsync);
             Navigation.NavigateTo("Transactions");
+            // Nobody waits for these answers any more; a change still has to arrive.
+            if (call is "test" or "preview") Assert.True(SpinWait.SpinUntil(() => _api.GivenUp.Contains(call), TimeSpan.FromSeconds(5)));
+            else Assert.Empty(_api.GivenUp);
             if (isFailure) _api.Failing.Add(call);
             gate.SetResult();
             await pending;
