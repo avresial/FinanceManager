@@ -154,7 +154,7 @@ public sealed class ExchangeRateLookupLimitTests : IDisposable
             fillBeforeFirstRate: false, limit ?? new(TimeSpan.FromSeconds(1)));
 
     private CurrencyExchangeService CreateService() => new(new CachedCurrencyExchangeRateSource(new StoredCurrencyExchangeRateSource(_repository,
-        new ConfirmedMissCurrencyExchangeRateSource(new CurrencyExchangeRateProviderSource([_first, _second], new(_cache)), _cache)), _cache));
+        new ConfirmedMissCurrencyExchangeRateSource(new CurrencyExchangeRateProviderSource([_first, _second], new(_cache)), _cache, _repository)), _cache));
 
     private static CurrencyExchangeRateProviderResult Rate(decimal value) => new(CurrencyExchangeRateProviderStatus.Success, value);
 

@@ -66,6 +66,41 @@ public class NbpCurrencyExchangeRateProviderTests
     }
 
     [Fact]
+    public async Task OldRangeWithoutData_ReturnsNotFound()
+    {
+        var provider = CreateProvider(new MockHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        {
+            Content = new StringContent("404 NotFound - Bark danych / No data available")
+        }));
+
+        var results = await provider.GetExchangeRateAsync(_usd, _pln, _date, _date.AddDays(1));
+
+        Assert.All(results, r => Assert.Equal(CurrencyExchangeRateProviderStatus.NotFound, r.Result.Status));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "{}")]
+    [InlineData(HttpStatusCode.OK, "null")]
+    [InlineData(HttpStatusCode.OK, """{"rates":[]}""")]
+    [InlineData(HttpStatusCode.OK, """{"rates":[null]}""")]
+    [InlineData(HttpStatusCode.OK, """{"rates":[{"effectiveDate":"2024-01-02"}]}""")]
+    [InlineData(HttpStatusCode.OK, """{"rates":[{"mid":4.0}]}""")]
+    [InlineData(HttpStatusCode.OK, "<html>Maintenance</html>")]
+    [InlineData(HttpStatusCode.NotFound, "<html>Not found</html>")]
+    [InlineData(HttpStatusCode.NotFound, "")]
+    public async Task UnrecognisedAnswer_ReturnsFailed(HttpStatusCode status, string body)
+    {
+        var provider = CreateProvider(new MockHttpMessageHandler(_ => new HttpResponseMessage(status)
+        {
+            Content = new StringContent(body)
+        }));
+
+        var results = await provider.GetExchangeRateAsync(_usd, _pln, _date, _date.AddDays(1));
+
+        Assert.All(results, r => Assert.Equal(CurrencyExchangeRateProviderStatus.Failed, r.Result.Status));
+    }
+
+    [Fact]
     public async Task PairWithoutPlnLeg_ReturnsNotFound_WithoutCallingApi()
     {
         var handler = new MockHttpMessageHandler(_ => Ok(_usdMidResponse));

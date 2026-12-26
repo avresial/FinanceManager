@@ -16,6 +16,9 @@ public sealed class SharedDatabaseServers : IAsyncDisposable
 {
     private const string _sqlServerPassword = "Fm-Rules-Migration-1!";
 
+    // Many tests connect at once when the run starts, and on a busy machine Docker can take over half a minute to answer.
+    private const int _connectSeconds = 120;
+
     private static readonly string _postgresContainer = $"fm-tests-postgres-{Guid.NewGuid():N}";
     private static readonly string _sqlServerContainer = $"fm-tests-sqlserver-{Guid.NewGuid():N}";
 
@@ -28,11 +31,11 @@ public sealed class SharedDatabaseServers : IAsyncDisposable
 
     /// <summary>Connection string of a new PostgreSQL database. The caller creates it with EnsureCreated or Migrate.</summary>
     public static async Task<string> NewPostgresDatabase(CancellationToken cancellationToken) =>
-        new NpgsqlConnectionStringBuilder(await _postgres.Value.WaitAsync(cancellationToken)) { Database = NewName(), Timeout = 30 }.ConnectionString;
+        new NpgsqlConnectionStringBuilder(await _postgres.Value.WaitAsync(cancellationToken)) { Database = NewName(), Timeout = _connectSeconds }.ConnectionString;
 
     /// <summary>Connection string of a new SQL Server database. The caller creates it with EnsureCreated or Migrate.</summary>
     public static async Task<string> NewSqlServerDatabase(CancellationToken cancellationToken) =>
-        new SqlConnectionStringBuilder(await _sqlServer.Value.WaitAsync(cancellationToken)) { InitialCatalog = NewName(), ConnectTimeout = 30 }.ConnectionString;
+        new SqlConnectionStringBuilder(await _sqlServer.Value.WaitAsync(cancellationToken)) { InitialCatalog = NewName(), ConnectTimeout = _connectSeconds }.ConnectionString;
 
     public async ValueTask DisposeAsync()
     {

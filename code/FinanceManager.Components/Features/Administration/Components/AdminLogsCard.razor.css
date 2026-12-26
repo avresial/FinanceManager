@@ -89,12 +89,14 @@
 }
 
 .problem-category,
-.problem-row time {
+.problem-meta {
     font-size: .75rem;
     color: var(--mud-palette-text-secondary);
 }
 
-.problem-row time {
+.problem-meta {
+    display: flex;
+    gap: 6px;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
 }

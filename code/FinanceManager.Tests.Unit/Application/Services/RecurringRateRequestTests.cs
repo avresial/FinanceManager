@@ -117,7 +117,7 @@ public sealed class RecurringRateRequestTests : IDisposable
             NullLogger<NbpCurrencyExchangeRateProvider>.Instance);
         // The same chain as the application registers.
         var exchange = new CurrencyExchangeService(new CachedCurrencyExchangeRateSource(new StoredCurrencyExchangeRateSource(repository,
-            new ConfirmedMissCurrencyExchangeRateSource(new CurrencyExchangeRateProviderSource([provider], new(_cache)), _cache)), _cache));
+            new ConfirmedMissCurrencyExchangeRateSource(new CurrencyExchangeRateProviderSource([provider], new(_cache)), _cache, repository)), _cache));
 
         return new RecurringTransactionDetectorService(_ledger, subscriptions.Object, exchange, repository, new FakeDateTimeProvider(_today))
             .GetRecurringTransactions(_userId, DefaultCurrency.PLN, includeIncome: false, TestContext.Current.CancellationToken);
