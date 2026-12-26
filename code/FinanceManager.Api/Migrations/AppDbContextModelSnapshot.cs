@@ -615,6 +615,9 @@ namespace FinanceManager.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("PasswordChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<long?>("PreferredBenchmarkListingId")
                         .HasColumnType("bigint");
 

@@ -1,4 +1,3 @@
-using FinanceManager.Domain.Identity.Dtos;
 using FinanceManager.Domain.TransactionRules.Entities;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -41,10 +40,7 @@ public sealed class RetireTransactionRuleAccountConditionsMigrationTests
             if (provider == "PostgreSql") await migrator.MigrateAsync(_previous, cancellationToken);
             else await context.Database.EnsureCreatedAsync(cancellationToken);
 
-            // The key is database generated on SQL Server.
-            var user = new UserDto { Login = "rules", Password = "x", CreationDate = DateTime.UtcNow };
-            context.Users.Add(user);
-            await context.SaveChangesAsync(cancellationToken);
+            var userId = await OldSchemaUser.Add(context, "rules", cancellationToken);
             var seeded = new Dictionary<string, TransactionRuleDefinition>
             {
                 ["only-account"] = Rule([Account(1)]),
@@ -70,7 +66,7 @@ public sealed class RetireTransactionRuleAccountConditionsMigrationTests
             // (UserId, Order) is unique.
             foreach (var (rule, order) in seeded.Values.Select((rule, index) => (rule, index + 1)))
             {
-                rule.UserId = user.Id;
+                rule.UserId = userId;
                 rule.Order = order;
             }
             context.TransactionRules.AddRange(seeded.Values);
