@@ -52,15 +52,15 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
         }
 
         var issuedAt = DateTime.UtcNow;
-        var encryptedPassword = PasswordEncryptionProvider.EncryptPassword(requestModel.Password);
-        var user = await userRepository.GetUser(userName, encryptedPassword);
-
-        if (user is null)
+        var credentials = await userRepository.GetCredentials(userName, cancellationToken);
+        if (!PasswordHash.Verify(requestModel.Password, credentials?.PasswordHash, out var needsUpgrade) ||
+            credentials is not { } verified)
         {
             await accountLockoutService.RegisterFailedAttempt(userName, cancellationToken);
             return Forbid();
         }
 
+        var user = verified.User;
         await accountLockoutService.Reset(userName, cancellationToken);
 
         var token = jwtTokenGenerator.GenerateToken(userName, user.UserId, user.UserRole, issuedAt: issuedAt);
@@ -95,8 +95,20 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
         // deliberately excluded below — their sandboxes are throwaway and stay on a single short-lived token.
         try
         {
-            var refreshToken = await refreshTokenService.IssueForPassword(user.UserId, encryptedPassword, cancellationToken);
-            if (refreshToken is null) return Forbid();
+            var refreshToken = await refreshTokenService.IssueForPassword(user.UserId, verified.PasswordHash, cancellationToken);
+            if (refreshToken is null)
+            {
+                // A concurrent sign-in may have upgraded the hash after we verified it.
+                var latest = await userRepository.GetCredentials(userName, cancellationToken);
+                if (latest is not { } current || current.User.UserId != user.UserId ||
+                    current.PasswordHash == verified.PasswordHash ||
+                    !PasswordHash.Verify(requestModel.Password, current.PasswordHash))
+                    return Forbid();
+
+                refreshToken = await refreshTokenService.IssueForPassword(user.UserId, current.PasswordHash, cancellationToken);
+                if (refreshToken is null) return Forbid();
+                needsUpgrade = false;
+            }
             RefreshTokenCookie.Append(Response, Request.IsHttps, refreshOptions.Value.CookieName, refreshToken,
                 DateTimeOffset.UtcNow.AddDays(refreshOptions.Value.SlidingValidityDays));
         }
@@ -107,6 +119,19 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
         catch (Exception ex)
         {
             logger.LogError(ex, "Error occurred while issuing a refresh token for user {UserId}", user.UserId);
+        }
+
+        if (needsUpgrade)
+        {
+            try
+            {
+                await userRepository.TryUpgradePasswordHash(user.UserId, verified.PasswordHash,
+                    PasswordHash.Create(requestModel.Password), cancellationToken);
+            }
+            catch (Exception)
+            {
+                logger.LogWarning("Could not upgrade the password hash for user {UserId}.", user.UserId);
+            }
         }
 
         return Ok(token);

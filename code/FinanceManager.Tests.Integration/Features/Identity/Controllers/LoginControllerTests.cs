@@ -12,6 +12,8 @@ using Moq;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using Xunit;
 
 namespace FinanceManager.Tests.Integration.Features.Identity.Controllers;
@@ -23,6 +25,7 @@ public class LoginControllerTests(OptionsProvider optionsProvider) : ControllerT
     // Stored login is lowercased (logins are normalized at the API boundary); see the mixed-case test below.
     private static readonly string _testUserName = "testuser@example.com";
     private static readonly string _testPassword = "password";
+    private static readonly string _testPasswordHash = PasswordHash.Create(_testPassword);
     private TestDatabase? _testDatabase;
 
     protected override void ConfigureServices(IServiceCollection services)
@@ -35,14 +38,14 @@ public class LoginControllerTests(OptionsProvider optionsProvider) : ControllerT
         services.AddSingleton(_testDatabase.Context);
 
         var userRepoMock = new Mock<IUserRepository>();
-        userRepoMock.Setup(x => x.GetUser(_testUserName, PasswordEncryptionProvider.EncryptPassword(_testPassword)))
-            .ReturnsAsync(new User
+        userRepoMock.Setup(x => x.GetCredentials(_testUserName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new User
             {
                 UserId = 99,
                 Login = _testUserName,
                 UserRole = UserRole.User,
                 CreationDate = DateTime.UtcNow
-            });
+            }, _testPasswordHash));
 
         services.AddSingleton(userRepoMock.Object);
         var refresh = new Mock<IRefreshTokenService>();
@@ -59,7 +62,7 @@ public class LoginControllerTests(OptionsProvider optionsProvider) : ControllerT
     public async Task Login_ReturnsToken_ForValidCredentials()
     {
         // arrange
-        // The client sends the plaintext password; the API hashes it exactly once before looking the user up.
+        // The API loads the stored hash before verifying the password.
         LoginRequestModel request = new(_testUserName, _testPassword);
 
         // act
@@ -106,8 +109,8 @@ public class LoginControllerTests(OptionsProvider optionsProvider) : ControllerT
         {
             ConfigureServices(services);
             var users = new Mock<IUserRepository>();
-            users.Setup(x => x.GetUser(_testUserName, PasswordEncryptionProvider.EncryptPassword(password)))
-                .ReturnsAsync(new User { UserId = 99, Login = _testUserName, UserRole = UserRole.User, CreationDate = DateTime.UtcNow });
+            users.Setup(x => x.GetCredentials(_testUserName, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((new User { UserId = 99, Login = _testUserName, UserRole = UserRole.User, CreationDate = DateTime.UtcNow }, PasswordHash.Create(password)));
             services.AddSingleton(users.Object);
         });
 
@@ -115,6 +118,29 @@ public class LoginControllerTests(OptionsProvider optionsProvider) : ControllerT
             TestContext.Current.CancellationToken);
 
         response.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task LoginSucceedsWhenLegacyHashUpgradeCannotBeSaved()
+    {
+        var legacyHash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(_testPassword)));
+        var users = new Mock<IUserRepository>();
+        users.Setup(x => x.GetCredentials(_testUserName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new User { UserId = 99, Login = _testUserName, CreationDate = DateTime.UtcNow }, legacyHash));
+        users.Setup(x => x.TryUpgradePasswordHash(99, legacyHash, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Simulated write failure"));
+
+        using var app = new FinanceManagerApiTestApp(services =>
+        {
+            ConfigureServices(services);
+            services.AddSingleton(users.Object);
+        });
+
+        using var response = await app.Client.PostAsJsonAsync("api/Login", new LoginRequestModel(_testUserName, _testPassword),
+            TestContext.Current.CancellationToken);
+
+        response.EnsureSuccessStatusCode();
+        users.Verify(x => x.TryUpgradePasswordHash(99, legacyHash, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]

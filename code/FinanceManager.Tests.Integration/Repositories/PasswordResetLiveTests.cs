@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using FinanceManager.Application.Identity;
 using FinanceManager.Application.Identity.RefreshTokens;
 using FinanceManager.Application.Shared.Options;
 using FinanceManager.Domain.Identity.Dtos;
@@ -102,6 +105,35 @@ public sealed class PasswordResetLiveTests
     }
 
     [Theory, InlineData(false), InlineData(true)]
+    public async Task HashUpgradeCannotOverwriteConcurrentPasswordChangeOrReset(bool sqlServer)
+    {
+        await using var database = await LiveDatabase.Create(sqlServer);
+        const string original = "invented-original-password";
+        var legacyHash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(original)));
+        for (var round = 0; round < _rounds; round++)
+        {
+            var userId = await database.AddUser(legacyHash);
+            var upgrade = PasswordHash.Create(original);
+            var replacement = PasswordHash.Create("different-password");
+            Func<Task<bool>> rehash = () => database.UpgradePassword(userId, legacyHash, upgrade);
+
+            var link = $"upgrade-{round}";
+            await database.Issue(userId, link);
+            bool VerifyOriginal(string hash) => PasswordHash.Verify(original, hash);
+            Func<Task<bool>> replace = round % 2 == 0
+                ? () => database.ChangePassword(userId, VerifyOriginal, replacement)
+                : () => database.Reset(link, replacement);
+
+            var results = round % 4 < 2
+                ? await database.Race(userId, rehash, replace)
+                : await database.Race(userId, replace, rehash);
+
+            Assert.True(results[round % 4 < 2 ? 1 : 0]);
+            Assert.True(replacement == await database.Password(userId));
+        }
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
     public async Task OverlappingRefreshes_KeepBothTabsSignedIn_UntilTheReset(bool sqlServer)
     {
         await using var database = await LiveDatabase.Create(sqlServer);
@@ -177,6 +209,7 @@ public sealed class PasswordResetLiveTests
             services.AddDatabase(configuration);
             services.AddSingleton<IDateTimeProvider, SystemClock>();
             services.AddSingleton(Options.Create(new RefreshTokenOptions()));
+            services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
             services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
             services.AddScoped<RefreshTokenService>();
@@ -194,9 +227,9 @@ public sealed class PasswordResetLiveTests
             return database;
         }
 
-        public async Task<int> AddUser() => await Use<AppDbContext, int>(async context =>
+        public async Task<int> AddUser(string hash = "original") => await Use<AppDbContext, int>(async context =>
         {
-            var user = new UserDto { Login = $"live-{++_users}@example.test", Password = "original", CreationDate = DateTime.UtcNow };
+            var user = new UserDto { Login = $"live-{++_users}@example.test", Password = hash, CreationDate = DateTime.UtcNow };
             context.Users.Add(user);
             await context.SaveChangesAsync();
             return user.Id;
@@ -212,8 +245,16 @@ public sealed class PasswordResetLiveTests
         public Task<bool> Reset(string hash, string password) => Use<IPasswordResetTokenRepository, bool>(tokens =>
             tokens.TryReset(hash, password, DateTime.UtcNow, CancellationToken.None));
 
-        public Task<bool> ChangePassword(int userId, string current, string password) => Use<IPasswordResetTokenRepository, bool>(tokens =>
-            tokens.TryChangePassword(userId, current, password, CancellationToken.None));
+        public Task<bool> ChangePassword(int userId, string current, string password) =>
+            ChangePassword(userId, hash => hash == current, password);
+
+        public Task<bool> ChangePassword(int userId, Func<string, bool> verifyCurrent, string password) =>
+            Use<IPasswordResetTokenRepository, bool>(tokens =>
+                tokens.TryChangePassword(userId, verifyCurrent, password, CancellationToken.None));
+
+        public Task<bool> UpgradePassword(int userId, string expected, string replacement) =>
+            Use<IUserRepository, bool>(users =>
+                users.TryUpgradePasswordHash(userId, expected, replacement, CancellationToken.None));
 
         public Task<bool> Approve(int userId, DateTime signedInAt) => Use<McpOAuthGrantIssuer, bool>(async grants =>
             await grants.TryCreateAsync(new ClaimsIdentity(), userId, "live-client", ["mcp"], signedInAt, CancellationToken.None) is not null);

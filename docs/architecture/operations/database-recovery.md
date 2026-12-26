@@ -289,3 +289,11 @@ This runbook was verified against:
 - Supabase Backup and Restore using the CLI docs: https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore
 - EF Core migration application docs: https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying
 - EF Core CLI docs: https://learn.microsoft.com/en-us/ef/core/cli/dotnet
+
+
+### Password hash compatibility
+
+After deploying #1462, a build that only understands legacy SHA-256 cannot verify passwords that were created,
+changed, reset or upgraded on sign-in by the newer build. Keep password verification compatible with both formats
+when rolling back other changes. Rolling back to a legacy-only build while keeping current data requires password
+resets for affected accounts. Existing accounts still holding legacy hashes remain compatible.
