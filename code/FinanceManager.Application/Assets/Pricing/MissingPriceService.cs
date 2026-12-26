@@ -21,6 +21,8 @@ public sealed class MissingPriceService(IMissingPriceRepository repository)
         List<AssetListing> listings = listingIds.Length == 0 ? [] : await repository.ReadListings(listingIds, ct);
         var prior = (ids.Length == 0 ? [] : await repository.ReadPriorQuotes(ids, start, ct)).ToDictionary(quote => quote.AssetListingId);
         var quotes = (ids.Length == 0 ? [] : await repository.ReadQuotes(ids, start, end, ct)).ToLookup(quote => quote.AssetListingId);
+        var boundaries = (ids.Length == 0 ? [] : await repository.ReadBoundaryMarketQuotes(ids, start, end, ct))
+            .ToLookup(quote => quote.AssetListingId);
         var closedDays = closures.ToHashSet();
         var keptDays = accepted.ToHashSet();
         List<Candidate> candidates = [];
@@ -31,8 +33,8 @@ public sealed class MissingPriceService(IMissingPriceRepository repository)
             var daily = listingQuotes.BestPerDay();
             var previous = prior.GetValueOrDefault(listing.Id);
             var symbols = listing.MarketDataSymbols.Where(symbol => symbol.IsEnabled).ToArray();
-            var automatic = listingQuotes.Where(quote => !quote.IsManual()).OrderBy(quote => quote.PriceTime).ToList();
-            if (previous is not null && !previous.IsManual()) automatic.Insert(0, previous);
+            var automatic = listingQuotes.Where(quote => !quote.IsManual()).Concat(boundaries[listing.Id])
+                .OrderBy(quote => quote.PriceTime).ToList();
 
             for (var day = month; day < elapsed; day = day.AddDays(1))
             {
@@ -91,7 +93,7 @@ public sealed class MissingPriceService(IMissingPriceRepository repository)
         var after = automatic.Find(quote => quote.PriceTime.UtcDateTime.Date > day)?.PriceTime.UtcDateTime.Date;
         return [.. symbols.Where(symbol =>
                 symbol.PricesAskedFrom is DateOnly from && AtMidnight(from) <= day
-                && symbol.PricesAskedAt is DateTimeOffset answered && answered.UtcDateTime.Date > day
+                && symbol.PricesAskedAt is DateTimeOffset answered && PriceGaps.PublicationWindowElapsed(day, answered)
                 && automatic.Any(quote => quote.MarketDataSymbolId == symbol.Id && quote.Provider == symbol.Provider
                     && (quote.PriceTime.UtcDateTime.Date == before || quote.PriceTime.UtcDateTime.Date == after)))
             .Select(symbol => symbol.Provider).Distinct().Order()];
@@ -118,7 +120,7 @@ public sealed class MissingPriceService(IMissingPriceRepository repository)
         var end = month.AddMonths(1);
         if (request.Closures.Any(row => row is null || !ValidExchange(row.ExchangeMic) || !ValidDay(row.Day))
             || request.AcceptedDays.Any(row => row is null || row.ListingId <= 0 || !ValidDay(row.Day)))
-            return Task.FromResult<string?>("Use an uppercase exchange code or positive listing id and a past weekday in the requested month.");
+            return Task.FromResult<string?>("Use a catalog exchange code or positive listing id and a past weekday in the requested month.");
 
         return repository.SaveDecisions(month, end, request, ct);
 
@@ -126,7 +128,7 @@ public sealed class MissingPriceService(IMissingPriceRepository repository)
     }
 
     private static bool ValidExchange(string value) =>
-        value is { Length: > 0 and <= 16 } && value.All(character => char.IsAsciiLetterUpper(character) || char.IsAsciiDigit(character));
+        value is { Length: > 0 and <= 16 } && !string.IsNullOrWhiteSpace(value);
 
     private static DateTime AtMidnight(DateOnly day) => day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
 

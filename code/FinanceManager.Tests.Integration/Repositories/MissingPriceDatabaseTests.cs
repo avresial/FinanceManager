@@ -65,6 +65,45 @@ public sealed class MissingPriceDatabaseTests
         await CheckRules(db);
     }
 
+    [Theory]
+    [InlineData(false, 1, MissingPriceCause.Unknown)]
+    [InlineData(false, 3, MissingPriceCause.SourceGaveNoPrice)]
+    [InlineData(true, 3, MissingPriceCause.Unknown)]
+    public async Task CauseAtMonthStart_UsesAllBoundarySourcesAndThePublishingWindow(
+        bool secondProvider, int daysUntilAnswer, MissingPriceCause expected)
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using AppDbContext db = new(options);
+        var listing = Listing("BOUNDARY", "EUR", MarketDataProvider.AlphaVantage);
+        var source = listing.MarketDataSymbols.Single();
+        source.PricesAskedAt = Day(1).AddDays(daysUntilAnswer).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var previous = Day(1).AddDays(-1);
+        db.Assets.Add(new() { Name = "Invented boundary fund", Type = AssetType.ETF, Listings = [listing] });
+        db.InvestmentTransactions.AddRange(
+            Trade(listing, 1, previous, InvestmentTransactionType.Buy),
+            Trade(listing, 1, Day(2), InvestmentTransactionType.Sell));
+        db.PriceQuotes.AddRange(Quote(listing, source, previous, 5m), Quote(listing, null, previous, 7m));
+        if (secondProvider)
+        {
+            var other = new MarketDataSymbol
+            {
+                Symbol = "BOUNDARY-OTHER",
+                Provider = MarketDataProvider.Eodhd,
+                AssetListing = listing,
+                PricesAskedFrom = _month,
+                PricesAskedAt = source.PricesAskedAt
+            };
+            db.PriceQuotes.Add(Quote(listing, other, previous, 6m));
+        }
+
+        await db.SaveChangesAsync(Ct);
+        db.ChangeTracker.Clear();
+        var report = await new MissingPriceService(new MissingPriceRepository(db)).ReadMonth(_month, _today, Ct);
+        var group = Assert.Single(report.Groups);
+        Assert.Equal(expected, group.Cause);
+        Assert.Equal(new PriorListingPrice(previous, 7m, "EUR"), Assert.Single(group.Days).LastPrice);
+    }
+
     private static async Task CheckRules(AppDbContext db)
     {
         var first = Listing("FIRST", "EUR", MarketDataProvider.AlphaVantage);
@@ -103,13 +142,13 @@ public sealed class MissingPriceDatabaseTests
         Assert.Equal(new PriorListingPrice(earlier, 5m, "EUR"), Assert.Single(alpha.Days, day => day.Day == Day(1)).LastPrice);
         Assert.Equal(new PriorListingPrice(Day(2), 9m, "EUR"), Assert.Single(alpha.Days, day => day.Day == Day(3)).LastPrice);
         var exchange = Assert.Single(result.Groups, group => group.Cause == MissingPriceCause.ExchangeWithoutPrices);
-        Assert.Equal("XNAS", exchange.ExchangeMic);
+        Assert.Equal("xnas alt", exchange.ExchangeMic);
         Assert.Equal(2, exchange.Days.Count);
         Assert.All(exchange.Days, day => Assert.Equal(Day(4), day.Day));
         var unknown = Assert.Single(result.Groups, group => group.Cause == MissingPriceCause.Unknown);
         Assert.Contains(unknown.Days, day => day.Day == Day(9));
 
-        var decisions = new MissingPriceDecisions(true, [new("XNAS", Day(4))], [new(first.Id, Day(3))]);
+        var decisions = new MissingPriceDecisions(true, [new("xnas alt", Day(4))], [new(first.Id, Day(3))]);
         Assert.Null(await service.SaveDecisions(_month, _today, decisions, Ct));
         Assert.Null(await service.SaveDecisions(_month, _today, decisions, Ct));
         result = await service.ReadMonth(_month, _today, Ct);
@@ -137,7 +176,7 @@ public sealed class MissingPriceDatabaseTests
     {
         Ticker = ticker,
         TradingCurrency = currency,
-        ExchangeMic = "XNAS",
+        ExchangeMic = "xnas alt",
         MarketDataSymbols = [new()
         {
             Provider = provider,

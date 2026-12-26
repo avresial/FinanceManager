@@ -77,6 +77,25 @@ public sealed class MissingPriceRepository(AppDbContext context) : IMissingPrice
                 select quote).ToListAsync(ct);
     }
 
+    public Task<List<PriceQuote>> ReadBoundaryMarketQuotes(long[] ids, DateTime start, DateTime end, CancellationToken ct)
+    {
+        var listings = context.AssetListings.Where(listing => ids.Contains(listing.Id));
+        var market = context.PriceQuotes.AsNoTracking().OnlyAutomatic().Where(quote => quote.Price > 0);
+        var before = from listing in listings
+                     let time = market.Where(quote => quote.AssetListingId == listing.Id && quote.PriceTime < start)
+                         .OrderByDescending(quote => quote.PriceTime).Select(quote => (DateTimeOffset?)quote.PriceTime).FirstOrDefault()
+                     join quote in market on new { ListingId = listing.Id, Time = time }
+                         equals new { ListingId = quote.AssetListingId, Time = (DateTimeOffset?)quote.PriceTime }
+                     select quote;
+        var after = from listing in listings
+                    let time = market.Where(quote => quote.AssetListingId == listing.Id && quote.PriceTime >= end)
+                        .OrderBy(quote => quote.PriceTime).Select(quote => (DateTimeOffset?)quote.PriceTime).FirstOrDefault()
+                    join quote in market on new { ListingId = listing.Id, Time = time }
+                        equals new { ListingId = quote.AssetListingId, Time = (DateTimeOffset?)quote.PriceTime }
+                    select quote;
+        return before.Concat(after).ToListAsync(ct);
+    }
+
     public async Task<HashSet<ExchangePriceClosure>> ReadExchangeMarketDays(string[] exchanges, DateTime start, DateTime end, CancellationToken ct)
     {
         var days = await context.PriceQuotes.AsNoTracking().OnlyAutomatic()
@@ -130,7 +149,7 @@ public sealed class MissingPriceRepository(AppDbContext context) : IMissingPrice
         {
             var exchanges = decisions.Closures.Select(row => row.ExchangeMic).Distinct().ToArray();
             var known = await context.AssetListings.Where(row => row.ExchangeMic != null && exchanges.Contains(row.ExchangeMic))
-                .Select(row => row.ExchangeMic!).Distinct().ToListAsync(ct);
+                .Select(row => row.ExchangeMic!).ToListAsync(ct);
             if (exchanges.Except(known).FirstOrDefault() is string unknown)
                 return $"Unknown exchange {unknown}.";
         }
