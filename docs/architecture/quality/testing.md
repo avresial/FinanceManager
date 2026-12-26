@@ -10,11 +10,13 @@ Run from **inside `code/`**, because [global.json](../../../code/global.json) se
 
 ```bash
 cd code
-dotnet test --project ./FinanceManager.slnx
-dotnet test --project ./FinanceManager.Tests.Unit/FinanceManager.Tests.Unit.csproj
-dotnet test --project ./FinanceManager.Tests.Integration/FinanceManager.Tests.Integration.csproj
-dotnet test --project ./FinanceManager.Tests.Architecture/FinanceManager.Tests.Architecture.csproj
+dotnet build FinanceManager.slnx
+dotnet test --project ./FinanceManager.Tests.Unit/FinanceManager.Tests.Unit.csproj --no-build
+dotnet test --project ./FinanceManager.Tests.Integration/FinanceManager.Tests.Integration.csproj --no-build
+dotnet test --project ./FinanceManager.Tests.Architecture/FinanceManager.Tests.Architecture.csproj --no-build
 ```
+
+The commands above reuse one Debug build. To run all suites together, replace the three test commands with `dotnet test --solution FinanceManager.slnx --no-build`. After a change, rebuild or omit `--no-build` for a standalone test run. See [agent validation](../../../AGENTS.md#validation-on-a-shared-machine) for formatting and coordinating shared machines.
 
 CI runs integration tests with `UseInMemoryDatabase=true`. For local POSIX shells, prefix the integration command with that assignment; in PowerShell set `$env:UseInMemoryDatabase = 'true'` first. Locale-sensitive checks can use `LANG=en_US.UTF-8` and `LC_ALL=en_US.UTF-8` on POSIX systems. No consolidated current coverage report or enforced minimum percentage is documented; do not interpret installed coverlet packages as a measured coverage result. Runner-specific coverage switches must be verified against the selected Microsoft.Testing.Platform version rather than copying legacy VSTest `--collect` commands.
 

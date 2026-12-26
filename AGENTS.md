@@ -17,6 +17,17 @@ Instructions for AI agents working on FinanceManager.
 - **Reaching and screenshotting a feature**: run `dotnet run scripts/Screenshot.cs -- <feature-id|route>... --base-url <app>`
   against a running API (`--list` prints the feature catalog, `docs/agents/features.json`); boot steps and gotchas are in [`.claude/skills/ui-testing/SKILL.md`](./.claude/skills/ui-testing/SKILL.md).
 
+## Validation on a shared machine
+
+- Coordinate one final run of each required check per unchanged worktree. Keep independent reviews separate, and share test summaries and log paths. After a quota pause, verify the revision, local edits, running commands and completed checks before restarting work.
+- From `code/`, run `dotnet restore FinanceManager.slnx`, then `dotnet format FinanceManager.slnx --no-restore` before the final `dotnet build FinanceManager.slnx --no-restore`. Add `-m:1` to the build under contention. Stop if a step fails.
+- Run the [test suites](docs/architecture/quality/testing.md#stack-and-commands) against that build. Use `--no-build` only for unchanged inputs and the same configuration. Rebuild after edits, branch switches or merges.
+- Queue Docker integration runs across worktrees using the same daemon. For sibling T3 worktrees on macOS, run the following from `code/` so cooperating agents share one lock. Keep the lock file in place between runs.
+
+```bash
+UseInMemoryDatabase=true lockf -k ../../.integration-tests.lock dotnet test --project ./FinanceManager.Tests.Integration/FinanceManager.Tests.Integration.csproj --no-build
+```
+
 ## Issue lifecycle after opening a PR
 
 After creating or updating a pull request, revisit every linked issue and update its lifecycle label to match the current state. Keep `in progress` while an agent is actively implementing, validating, or remediating the change. Once the implementation is complete, validated, pushed, and no agent is actively working, replace `in progress` with `ready for merge`. After the PR is merged, close the issue when the merged change fully satisfies it.

@@ -150,18 +150,14 @@ Then open the application URL printed by `dotnet run` (the HTTPS launch profile 
 For production backup, restore, and rollback steps on Supabase, see [database recovery runbook](docs/architecture/operations/database-recovery.md).
 
 ### Run tests
-Run from inside the `code/` directory so the test runner can locate `global.json`, and use `--project` as required by the Microsoft Testing Platform.
+Run from `code/` so `global.json` selects Microsoft.Testing.Platform. Build once for all three suites. For a standalone test run or after edits, omit `--no-build` to build the current sources.
+
 ```bash
 cd code
-
-# All tests
-dotnet test --project ./FinanceManager.slnx
-
-# Unit tests only
-dotnet test --project ./FinanceManager.Tests.Unit/FinanceManager.Tests.Unit.csproj
-
-# Integration tests (uses an in-memory database in the test host)
-UseInMemoryDatabase=true dotnet test --project ./FinanceManager.Tests.Integration/FinanceManager.Tests.Integration.csproj
+dotnet build FinanceManager.slnx
+dotnet test --project ./FinanceManager.Tests.Unit/FinanceManager.Tests.Unit.csproj --no-build
+UseInMemoryDatabase=true dotnet test --project ./FinanceManager.Tests.Integration/FinanceManager.Tests.Integration.csproj --no-build
+dotnet test --project ./FinanceManager.Tests.Architecture/FinanceManager.Tests.Architecture.csproj --no-build
 ```
 
 ### External API keys (optional)
