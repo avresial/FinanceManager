@@ -1,57 +1,65 @@
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Repositories;
+using FinanceManager.Domain.Shared.Services;
+using FinanceManager.Infrastructure.Features.Mcp.OAuth;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
 
 namespace FinanceManager.Infrastructure.Features.Identity.Repositories;
 
-public class PasswordResetTokenRepository(AppDbContext context) : IPasswordResetTokenRepository
+public class PasswordResetTokenRepository(AppDbContext context, McpOAuthGrantRevoker mcpGrants, IDateTimeProvider clock) : IPasswordResetTokenRepository
 {
-    public async Task Add(PasswordResetToken token)
-    {
-        await context.PasswordResetTokens.AddAsync(token);
-        await context.SaveChangesAsync();
-    }
-
-    public Task<PasswordResetToken?> GetByHash(string tokenHash) =>
-        context.PasswordResetTokens.FirstOrDefaultAsync(x => x.TokenHash == tokenHash);
-
-    public async Task<bool> TryConsume(string tokenHash, DateTime usedAt)
-    {
-        // A single conditional UPDATE is atomic on relational providers, so concurrent redemptions race on the
-        // database and only one flips UsedAt from null — the losers affect zero rows and forfeit the claim. This
-        // is what makes the token genuinely single-use even when the same link is submitted twice at once.
-        if (context.Database.IsRelational())
+    public Task<bool> TryIssue(PasswordResetToken token, DateTime windowStart, int accountLimit, CancellationToken cancellationToken) =>
+        UserWriteLock.Execute(context, token.UserId, async () =>
         {
-            var affected = await context.PasswordResetTokens
-                .Where(x => x.TokenHash == tokenHash && x.UsedAt == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, usedAt));
-            return affected > 0;
-        }
+            var tokens = context.PasswordResetTokens.Where(x => x.UserId == token.UserId);
+            if (await tokens.CountAsync(x => x.CreatedAt > windowStart, cancellationToken) >= accountLimit)
+                return false;
 
-        // The in-memory provider used by tests doesn't support ExecuteUpdate and only ever runs single-threaded,
-        // so the lost-update race the atomic path guards against can't occur here.
-        var token = await context.PasswordResetTokens
-            .FirstOrDefaultAsync(x => x.TokenHash == tokenHash && x.UsedAt == null);
-        if (token is null) return false;
+            // Expiring a superseded link keeps the issuance history intact and reserves UsedAt for actual resets.
+            var active = await tokens.Where(x => x.UsedAt == null && x.ExpiresAt > token.CreatedAt)
+                .ToListAsync(cancellationToken);
+            foreach (var previous in active)
+                previous.ExpiresAt = previous.CreatedAt;
 
-        token.UsedAt = usedAt;
-        await context.SaveChangesAsync();
-        return true;
-    }
+            context.PasswordResetTokens.Add(token);
+            await context.SaveChangesAsync(cancellationToken);
+            return true;
+        }, cancellationToken);
 
-    public async Task InvalidateActiveTokensForUser(int userId, DateTime usedAt)
+    public async Task<bool> TryReset(string tokenHash, string password, DateTime now, CancellationToken cancellationToken)
     {
-        var activeTokens = await context.PasswordResetTokens
-            .Where(x => x.UserId == userId && x.UsedAt == null)
-            .ToListAsync();
+        var userId = await context.PasswordResetTokens.AsNoTracking().Where(x => x.TokenHash == tokenHash)
+            .Select(x => (int?)x.UserId).SingleOrDefaultAsync(cancellationToken);
+        if (userId is not > 0) return false;
 
-        if (activeTokens.Count == 0) return;
+        return await UserWriteLock.Execute(context, userId.Value, async () =>
+        {
+            var resetAt = clock.UtcNow > now ? clock.UtcNow : now;
+            var token = await context.PasswordResetTokens.SingleOrDefaultAsync(
+                x => x.TokenHash == tokenHash && x.UsedAt == null && x.ExpiresAt > resetAt, cancellationToken);
+            if (token is null) return false;
 
-        foreach (var token in activeTokens)
-            token.UsedAt = usedAt;
+            var user = await context.Users.SingleOrDefaultAsync(x => x.Id == userId, cancellationToken);
+            if (user is null || user.Login is "guest" or "demo" or "testuser") return false;
 
-        await context.SaveChangesAsync();
+            await mcpGrants.RevokeSubjectAsync(user.Id.ToString(CultureInfo.InvariantCulture), cancellationToken);
+            var sessions = await context.RefreshTokens.Where(x => x.UserId == user.Id && x.RevokedAt == null)
+                .ToListAsync(cancellationToken);
+
+            token.UsedAt = resetAt;
+            user.Password = password;
+            user.FailedLoginAttempts = 0;
+            user.LockoutEndUtc = null;
+            foreach (var session in sessions)
+                session.RevokedAt = resetAt;
+
+            await context.SaveChangesAsync(cancellationToken);
+            return true;
+        }, cancellationToken);
     }
 
+    public Task<bool> WasResetSince(int userId, DateTime since, CancellationToken cancellationToken) =>
+        context.PasswordResetTokens.AnyAsync(x => x.UserId == userId && x.UsedAt >= since, cancellationToken);
 }

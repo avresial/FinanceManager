@@ -28,6 +28,7 @@ namespace FinanceManager.Api.Features.Mcp.Controllers;
 public sealed class McpOAuthController(
     IOptions<McpOAuthOptions> options,
     IUserRepository users,
+    IPasswordResetTokenRepository passwordResets,
     IOpenIddictApplicationManager applications,
     IAntiforgery antiforgery,
     IOptions<AntiforgeryOptions> antiforgeryOptions,
@@ -99,7 +100,8 @@ public sealed class McpOAuthController(
             return isDecision ? InvalidDecision() : RedirectToLogin(oauthParameters);
 
         var user = await users.GetUser(userId);
-        if (user is null)
+        if (user is null || session.Properties?.IssuedUtc is not DateTimeOffset issuedAt ||
+            await passwordResets.WasResetSince(userId, issuedAt.UtcDateTime, cancellationToken))
         {
             await HttpContext.SignOutAsync(McpOAuthAuthentication.SessionScheme);
             return isDecision ? InvalidDecision() : RedirectToLogin(oauthParameters);

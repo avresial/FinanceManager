@@ -42,7 +42,8 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         // error responses carry the same hardening headers as successful ones.
         context.Response.OnStarting(static state =>
         {
-            var headers = ((HttpContext)state).Response.Headers;
+            var context = (HttpContext)state;
+            var headers = context.Response.Headers;
 
             if (!headers.ContainsKey("X-Content-Type-Options"))
                 headers["X-Content-Type-Options"] = "nosniff";
@@ -51,7 +52,9 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
                 headers["X-Frame-Options"] = "DENY";
 
             if (!headers.ContainsKey("Referrer-Policy"))
-                headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+                headers["Referrer-Policy"] = context.Request.Path.StartsWithSegments("/reset-password")
+                    ? "no-referrer"
+                    : "strict-origin-when-cross-origin";
 
             if (!headers.ContainsKey("Permissions-Policy"))
                 headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";

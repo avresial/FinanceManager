@@ -45,7 +45,7 @@ public class AuthControllerTests(OptionsProvider optionsProvider) : ControllerTe
         services.AddSingleton(activeUsersMock.Object);
 
         var refreshTokenServiceMock = new Mock<IRefreshTokenService>();
-        refreshTokenServiceMock.Setup(x => x.Issue(_userId, It.IsAny<CancellationToken>()))
+        refreshTokenServiceMock.Setup(x => x.IssueForPassword(_userId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("refresh-token-1");
         refreshTokenServiceMock.Setup(x => x.ValidateAndRotate("refresh-token-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RefreshTokenRotationResult.Rotated(_userId, "refresh-token-2"));

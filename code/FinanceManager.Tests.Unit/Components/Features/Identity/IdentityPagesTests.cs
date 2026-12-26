@@ -22,6 +22,9 @@ public sealed class IdentityPagesTests : BunitContext
     private const string _password = "example-password";
     private readonly Mock<ILoginService> _login = new();
     private readonly Mock<IUserService> _users = new();
+    private const string _resetLinkModulePath =
+        "./_content/FinanceManager.Components/Features/Identity/Components/ResetPasswordComponent.razor.js";
+    private StubHandler? _lastHandler;
 
     public IdentityPagesTests()
     {
@@ -34,6 +37,8 @@ public sealed class IdentityPagesTests : BunitContext
         storage.Setup(service => service.ContainKeyAsync("isThisFirstVisit", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         Services.AddSingleton(storage.Object);
+        // Sign-in asks for availability on every render; the default answer keeps the forgot link hidden.
+        AddPasswordReset(HttpStatusCode.NotFound, "{}");
     }
 
     [Theory]
@@ -177,7 +182,9 @@ public sealed class IdentityPagesTests : BunitContext
         var password = new string('p', length);
         AddPasswordReset(HttpStatusCode.OK, "{}");
         SetUpForm(new() { ["password"] = password, ["confirmation"] = password });
-        var page = Render<ResetPasswordComponent>(parameters => parameters.Add(component => component.Token, "example-token"));
+        SetUpResetLink("example-token");
+        var page = Render<ResetPasswordComponent>();
+        page.WaitForElement("form");
         Assert.Equal("At least 12 characters", page.Find("#reset-password-note").TextContent.Trim());
 
         await page.Find("form").SubmitAsync();
@@ -248,7 +255,9 @@ public sealed class IdentityPagesTests : BunitContext
     {
         AddPasswordReset(HttpStatusCode.OK, "{}");
         SetUpForm(new() { ["password"] = _password, ["confirmation"] = _password });
-        var page = Render<ResetPasswordComponent>(parameters => parameters.Add(component => component.Token, "example-token"));
+        SetUpResetLink("example-token");
+        var page = Render<ResetPasswordComponent>();
+        page.WaitForElement("form");
 
         await page.Find("form").SubmitAsync();
 
@@ -269,17 +278,83 @@ public sealed class IdentityPagesTests : BunitContext
         JSInterop.VerifyFocusAsyncInvoke();
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "true", true)]
+    [InlineData(HttpStatusCode.OK, "false", false)]
+    [InlineData(HttpStatusCode.OK, "\"true\"", false)]
+    [InlineData(HttpStatusCode.NotFound, "{}", false)]
+    [InlineData(HttpStatusCode.InternalServerError, "true", false)]
+    public void SignIn_OffersForgotPasswordOnlyWhenTheServerSaysItIsAvailable(HttpStatusCode status, string json, bool offered)
+    {
+        AddPasswordReset(status, json);
+        SetUpForm([]);
+        var page = Render<LoginComponent>();
+
+        if (offered) page.WaitForElement("[data-testid=login-forgot-password]");
+
+        Assert.Equal(offered ? 1 : 0, page.FindAll("[data-testid=login-forgot-password]").Count);
+    }
+
     [Fact]
-    public async Task ResetPassword_WhenTheLinkIsRejected_ShowsTheExistingError()
+    public async Task ResetPassword_SendsTheFragmentTokenInTheBodyAndReadsItOnce()
+    {
+        AddPasswordReset(HttpStatusCode.OK, "{}");
+        SetUpForm(new() { ["password"] = _password, ["confirmation"] = _password });
+        var link = SetUpResetLink("example-token");
+        var page = Render<ResetPasswordComponent>();
+        page.WaitForElement("form");
+
+        await page.Find("form").SubmitAsync();
+
+        var request = _lastHandler!.Requests.Single();
+        Assert.Contains("example-token", request.Body);
+        Assert.DoesNotContain("example-token", request.Uri!.ToString());
+        Assert.Single(link.Invocations["takeTokenFromFragment"]);
+    }
+
+    [Fact]
+    public void ResetPassword_WithoutATokenInTheLink_OffersANewLinkAndNoForm()
+    {
+        SetUpResetLink(null);
+        var page = Render<ResetPasswordComponent>();
+
+        page.WaitForElement("[data-testid=reset-missing-token]");
+
+        Assert.Empty(page.FindAll("form"));
+        Assert.Equal("forgot-password", page.Find("[data-testid=reset-request-new]").GetAttribute("href"));
+    }
+
+    [Fact]
+    public async Task ResetPassword_WhenTheLinkIsExpiredOrUsed_ShowsARequestForANewLink()
     {
         AddPasswordReset(HttpStatusCode.BadRequest, "{}");
         SetUpForm(new() { ["password"] = _password, ["confirmation"] = _password });
-        var page = Render<ResetPasswordComponent>(parameters => parameters.Add(component => component.Token, "example-token"));
+        SetUpResetLink("example-token");
+        var page = Render<ResetPasswordComponent>();
+        page.WaitForElement("form");
 
         await page.Find("form").SubmitAsync();
 
         Assert.Equal("This password reset link is invalid or has expired. Please request a new one.",
-            page.Find("#reset-error").TextContent.Trim());
+            page.Find("[data-testid=reset-expired]").TextContent.Trim());
+        Assert.Empty(page.FindAll("form"));
+        Assert.Equal("forgot-password", page.Find("[data-testid=reset-request-new]").GetAttribute("href"));
+    }
+
+    [Fact]
+    public async Task ResetPassword_WhenTheServerFails_KeepsTheFormWithAGenericError()
+    {
+        AddPasswordReset(HttpStatusCode.InternalServerError, "{}");
+        SetUpForm(new() { ["password"] = _password, ["confirmation"] = _password });
+        SetUpResetLink("example-token");
+        var page = Render<ResetPasswordComponent>();
+        page.WaitForElement("form");
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal("Something went wrong. Please try again.", page.Find("#reset-error").TextContent.Trim());
+        Assert.Single(page.FindAll("form"));
+        Assert.Empty(page.FindAll("[data-testid=reset-expired]"));
     }
 
     [Fact]
@@ -316,12 +391,22 @@ public sealed class IdentityPagesTests : BunitContext
     private static AuthField PasswordField(IRenderedComponent<RegisterComponent> page) =>
         page.FindComponents<AuthField>().Single(field => field.Instance.Id == "register-password").Instance;
 
-    private void AddPasswordReset(HttpStatusCode status, string json) => Services.AddSingleton(new PasswordResetHttpClient(
-        new HttpClient(new StubHandler(Task.FromResult(new HttpResponseMessage(status)
+    private void AddPasswordReset(HttpStatusCode status, string json)
+    {
+        _lastHandler = new StubHandler(Task.FromResult(new HttpResponseMessage(status)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json"),
-        })))
-        { BaseAddress = new Uri("https://example.invalid") }));
+        }));
+        Services.AddSingleton(new PasswordResetHttpClient(
+            new HttpClient(_lastHandler) { BaseAddress = new Uri("https://example.invalid") }));
+    }
+
+    private BunitJSModuleInterop SetUpResetLink(string? token)
+    {
+        var link = JSInterop.SetupModule(_resetLinkModulePath);
+        link.Setup<string?>("takeTokenFromFragment", _ => true).SetResult(token);
+        return link;
+    }
 
     private BunitJSModuleInterop SetUpForm(Dictionary<string, string> fields)
     {
@@ -342,6 +427,13 @@ public sealed class IdentityPagesTests : BunitContext
 
     private sealed class StubHandler(Task<HttpResponseMessage> response) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => response;
+        public List<(Uri? Uri, string Body)> Requests { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+            Requests.Add((request.RequestUri, body));
+            return await response;
+        }
     }
 }

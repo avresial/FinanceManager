@@ -169,7 +169,12 @@ public static class ServiceCollectionExtension
     {
         services.AddSingleton<PostgresConnectionOpenRetryInterceptor>();
         services.AddOpenIddict()
-            .AddCore(options => options.UseEntityFrameworkCore().UseDbContext<AppDbContext>());
+            .AddCore(options =>
+            {
+                var store = options.UseEntityFrameworkCore().UseDbContext<AppDbContext>();
+                if (configuration.GetValue("UseInMemoryDatabase", false))
+                    store.DisableBulkOperations();
+            });
         services.AddScoped<McpOAuthConfigurationReconciler>();
         services.AddScoped<McpOAuthGrantRevoker>();
 

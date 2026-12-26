@@ -71,6 +71,7 @@ public class AuthController(
         if (!Request.Cookies.TryGetValue(Options.CookieName, out var rawToken) || string.IsNullOrWhiteSpace(rawToken))
             return Unauthorized();
 
+        var issuedAt = DateTime.UtcNow;
         var rotation = await refreshTokenService.ValidateAndRotate(rawToken, cancellationToken);
         if (rotation is not RefreshTokenRotationResult.Rotated(var userId, var newRefreshToken))
         {
@@ -88,7 +89,7 @@ public class AuthController(
             return Unauthorized();
         }
 
-        var token = jwtTokenGenerator.GenerateToken(user.Login, user.UserId, user.UserRole);
+        var token = jwtTokenGenerator.GenerateToken(user.Login, user.UserId, user.UserRole, issuedAt: issuedAt);
         AppendCookie(newRefreshToken);
         return Ok(token);
     }

@@ -13,6 +13,19 @@ public class RefreshTokenRepository(AppDbContext context) : IRefreshTokenReposit
         await context.SaveChangesAsync();
     }
 
+    public Task<bool> TryAddForPassword(RefreshToken token, string password, CancellationToken cancellationToken) =>
+        UserWriteLock.Execute(context, token.UserId, async () =>
+        {
+            var currentPassword = await context.Users.Where(x => x.Id == token.UserId)
+                .Select(x => x.Password).SingleOrDefaultAsync(cancellationToken);
+            if (!string.Equals(currentPassword, password, StringComparison.Ordinal))
+                return false;
+
+            context.RefreshTokens.Add(token);
+            await context.SaveChangesAsync(cancellationToken);
+            return true;
+        }, cancellationToken);
+
     public Task<RefreshToken?> GetByHash(string tokenHash) =>
         context.RefreshTokens.FirstOrDefaultAsync(x => x.TokenHash == tokenHash);
 
@@ -22,13 +35,23 @@ public class RefreshTokenRepository(AppDbContext context) : IRefreshTokenReposit
         await context.SaveChangesAsync();
     }
 
-    public async Task Rotate(RefreshToken revoked, RefreshToken replacement)
-    {
-        context.RefreshTokens.Update(revoked);
-        await context.RefreshTokens.AddAsync(replacement);
-        // A single SaveChangesAsync commits both writes together (one transaction on a relational provider).
-        await context.SaveChangesAsync();
-    }
+    public Task<bool> Rotate(RefreshToken revoked, RefreshToken replacement) =>
+        UserWriteLock.Execute(context, revoked.UserId, async () =>
+        {
+            var stillActive = await context.RefreshTokens.AsNoTracking()
+                .AnyAsync(x => x.Id == revoked.Id && x.RevokedAt == null);
+            if (!stillActive)
+            {
+                // A failed rotation must not leave the attempted replacement on the tracked token.
+                context.Entry(revoked).State = EntityState.Detached;
+                return false;
+            }
+
+            context.RefreshTokens.Update(revoked);
+            context.RefreshTokens.Add(replacement);
+            await context.SaveChangesAsync();
+            return true;
+        });
 
     public async Task RevokeFamily(Guid familyId, DateTime revokedAt)
     {

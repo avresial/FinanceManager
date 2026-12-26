@@ -66,7 +66,7 @@ public class RefreshTokenServiceTests
         RefreshToken? added = null;
         _repository.Setup(r => r.Rotate(It.IsAny<RefreshToken>(), It.IsAny<RefreshToken>()))
             .Callback<RefreshToken, RefreshToken>((rev, rep) => { revoked = rev; added = rep; })
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(true);
 
         var result = await _service.ValidateAndRotate("anything", TestContext.Current.CancellationToken);
 
@@ -105,7 +105,7 @@ public class RefreshTokenServiceTests
         RefreshToken? added = null;
         _repository.Setup(r => r.Rotate(It.IsAny<RefreshToken>(), It.IsAny<RefreshToken>()))
             .Callback<RefreshToken, RefreshToken>((_, rep) => added = rep)
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(true);
 
         var result = await _service.ValidateAndRotate("x", TestContext.Current.CancellationToken);
 
