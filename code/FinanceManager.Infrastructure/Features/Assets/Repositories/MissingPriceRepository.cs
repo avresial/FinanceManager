@@ -96,14 +96,14 @@ public sealed class MissingPriceRepository(AppDbContext context) : IMissingPrice
         return before.Concat(after).ToListAsync(ct);
     }
 
-    public async Task<HashSet<ExchangePriceClosure>> ReadExchangeMarketDays(string[] exchanges, DateTime start, DateTime end, CancellationToken ct)
+    public async Task<List<ExchangePriceActivity>> ReadExchangeMarketDays(DateTime start, DateTime end, CancellationToken ct)
     {
         var days = await context.PriceQuotes.AsNoTracking().OnlyAutomatic()
-            .Where(quote => quote.AssetListing.ExchangeMic != null && exchanges.Contains(quote.AssetListing.ExchangeMic)
-                && quote.PriceTime >= start && quote.PriceTime < end && quote.Price > 0)
-            .Select(quote => new { Mic = quote.AssetListing.ExchangeMic!, Day = quote.PriceTime.Date })
+            .Where(quote => quote.AssetListing.ExchangeMic != null && quote.PriceTime >= start
+                && quote.PriceTime < end && quote.Price > 0)
+            .Select(quote => new { Mic = quote.AssetListing.ExchangeMic!, Day = quote.PriceTime.Date, quote.Provider })
             .Distinct().ToListAsync(ct);
-        return days.Select(day => new ExchangePriceClosure(day.Mic, DateOnly.FromDateTime(day.Day))).ToHashSet();
+        return days.Select(day => new ExchangePriceActivity(day.Mic, DateOnly.FromDateTime(day.Day), day.Provider)).ToList();
     }
 
     public Task<List<ExchangePriceClosure>> ReadClosures(DateOnly start, DateOnly end, CancellationToken ct) =>

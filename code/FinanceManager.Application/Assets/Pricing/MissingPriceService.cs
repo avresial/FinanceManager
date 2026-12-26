@@ -57,19 +57,8 @@ public sealed class MissingPriceService(IMissingPriceRepository repository)
             }
         }
 
-        // A venue-wide absence needs evidence from at least two listings and two independent providers.
-        // Quotes elsewhere in the catalog can disprove the absence even when the listing is unheld.
-        var possibleExchangeDays = candidates.Where(gap => gap.ExchangeMic is not null && gap.Sources.Length > 0)
-            .GroupBy(gap => new ExchangePriceClosure(gap.ExchangeMic!, gap.Day.Day))
-            .Where(day => day.Count() > 1 && day.SelectMany(gap => gap.Sources).Distinct().Skip(1).Any())
-            .Select(day => day.Key).ToHashSet();
-        if (possibleExchangeDays.Count > 0)
-        {
-            var exchanges = possibleExchangeDays.Select(day => day.ExchangeMic).Distinct().ToArray();
-            possibleExchangeDays.ExceptWith(await repository.ReadExchangeMarketDays(exchanges, start, end, ct));
-        }
-
-        var groups = candidates.GroupBy(gap => GroupKey(gap, possibleExchangeDays))
+        var exchangeDays = await ReadExchangeDaysWithoutPrices(candidates, start, end, ct);
+        var groups = candidates.GroupBy(gap => GroupKey(gap, exchangeDays))
             .OrderBy(group => group.Key.Cause).ThenBy(group => group.Key.Provider).ThenBy(group => group.Key.Mic, StringComparer.Ordinal)
             .Select(group => new MissingPriceGroup(group.Key.Cause, group.Key.Provider, group.Key.Mic,
                 [.. group.Select(gap => gap.Day).OrderBy(day => day.Day).ThenBy(day => day.ListingId)]))
@@ -82,6 +71,30 @@ public sealed class MissingPriceService(IMissingPriceRepository repository)
             .ToArray();
         return new(groups, metadata, [.. closures.OrderBy(row => row.Day).ThenBy(row => row.ExchangeMic, StringComparer.Ordinal)],
             [.. accepted.OrderBy(row => row.Day).ThenBy(row => row.ListingId)]);
+    }
+
+    /// <summary>
+    /// Days on which an exchange as a whole had no prices. At least two of its listings need evidence, and either two
+    /// providers agree or the only one gave a price elsewhere that day, which rules out an outage of that provider.
+    /// </summary>
+    private async Task<HashSet<ExchangePriceClosure>> ReadExchangeDaysWithoutPrices(
+        List<Candidate> candidates, DateTime start, DateTime end, CancellationToken ct)
+    {
+        var possible = candidates.Where(gap => gap.ExchangeMic is not null && gap.Sources.Length > 0)
+            .GroupBy(gap => new ExchangePriceClosure(gap.ExchangeMic!, gap.Day.Day))
+            .Where(day => day.Skip(1).Any())
+            .Select(day => (day.Key, Providers: day.SelectMany(gap => gap.Sources).Distinct().ToArray()))
+            .ToList();
+        if (possible.Count == 0) return [];
+
+        // Every listing in the catalog counts here, held or not: one price disproves the absence for its exchange.
+        var activity = await repository.ReadExchangeMarketDays(start, end, ct);
+        var pricedExchanges = activity.Select(row => new ExchangePriceClosure(row.ExchangeMic, row.Day)).ToHashSet();
+        var workingProviders = activity.Select(row => (row.Provider, row.Day)).ToHashSet();
+        return possible
+            .Where(day => !pricedExchanges.Contains(day.Key)
+                && (day.Providers.Length > 1 || workingProviders.Contains((day.Providers[0], day.Key.Day))))
+            .Select(day => day.Key).ToHashSet();
     }
 
     private static MarketDataProvider[] SourcesWithoutPrice(

@@ -104,6 +104,64 @@ public sealed class MissingPriceDatabaseTests
         Assert.Equal(new PriorListingPrice(previous, 7m, "EUR"), Assert.Single(group.Days).LastPrice);
     }
 
+    /// <summary>
+    /// Two held listings of one exchange miss Day(3) and share one provider. Each case differs in who gave a price that day.
+    /// </summary>
+    [Theory]
+    [InlineData("holiday", MissingPriceCause.ExchangeWithoutPrices)]
+    [InlineData("provider outage", MissingPriceCause.SourceGaveNoPrice)]
+    [InlineData("common holiday", MissingPriceCause.SourceGaveNoPrice)]
+    [InlineData("one listing only", MissingPriceCause.SourceGaveNoPrice)]
+    [InlineData("elsewhere by another provider", MissingPriceCause.SourceGaveNoPrice)]
+    [InlineData("elsewhere by hand", MissingPriceCause.SourceGaveNoPrice)]
+    [InlineData("same exchange priced", MissingPriceCause.SourceGaveNoPrice)]
+    public async Task ExchangeServedByOneProvider_NeedsThatProviderWorkingElsewhere(string scenario, MissingPriceCause expected)
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using AppDbContext db = new(options);
+        var first = Listing("ONE", "EUR", MarketDataProvider.AlphaVantage, "XONE");
+        var second = Listing("TWO", "EUR", MarketDataProvider.AlphaVantage, "XONE");
+        var elsewhere = Listing("ELSEWHERE", "USD", MarketDataProvider.AlphaVantage, "XTWO");
+        var otherProvider = Listing("OTHER", "USD", MarketDataProvider.Eodhd, "XTWO");
+        var unheld = Listing("UNHELD", "EUR", MarketDataProvider.AlphaVantage, "XONE");
+        AssetListing[] all = [first, second, elsewhere, otherProvider, unheld];
+        db.Assets.Add(new() { Name = "Invented exchange fund", Type = AssetType.ETF, Listings = [.. all] });
+
+        List<AssetListing> held = scenario == "one listing only" ? [first] : [first, second];
+        if (scenario == "common holiday") held.Add(elsewhere);
+        db.InvestmentTransactions.AddRange(held.SelectMany(listing => new[]
+        {
+            Trade(listing, 1, Day(2), InvestmentTransactionType.Buy),
+            Trade(listing, 1, Day(4), InvestmentTransactionType.Sell)
+        }));
+        db.PriceQuotes.AddRange(all.SelectMany(listing => new[]
+        {
+            Quote(listing, listing.MarketDataSymbols.Single(), Day(2), 5m),
+            Quote(listing, listing.MarketDataSymbols.Single(), Day(4), 6m)
+        }));
+        if (scenario is "holiday" or "one listing only" or "same exchange priced")
+            db.PriceQuotes.Add(Quote(elsewhere, elsewhere.MarketDataSymbols.Single(), Day(3), 7m));
+        if (scenario == "elsewhere by another provider")
+            db.PriceQuotes.Add(Quote(otherProvider, otherProvider.MarketDataSymbols.Single(), Day(3), 7m));
+        if (scenario == "elsewhere by hand")
+            db.PriceQuotes.Add(Quote(elsewhere, null, Day(3), 7m));
+        if (scenario == "same exchange priced")
+            db.PriceQuotes.Add(Quote(unheld, unheld.MarketDataSymbols.Single(), Day(3), 7m));
+        await db.SaveChangesAsync(Ct);
+        db.ChangeTracker.Clear();
+
+        var report = await new MissingPriceService(new MissingPriceRepository(db)).ReadMonth(_month, _today, Ct);
+        var group = Assert.Single(report.Groups);
+        Assert.Equal(expected, group.Cause);
+        Assert.Equal(expected == MissingPriceCause.ExchangeWithoutPrices ? "XONE" : null, group.ExchangeMic);
+        Assert.All(group.Days, day => Assert.Equal(Day(3), day.Day));
+
+        // The page offers "closed that day" per exchange, so every gap must lead to its exchange, also in a source group.
+        var exchanges = report.Listings.ToDictionary(listing => listing.ListingId, listing => listing.ExchangeMic);
+        Assert.Equal(held.ToDictionary(listing => listing.Id, listing => listing.ExchangeMic),
+            group.Days.ToDictionary(day => day.ListingId, day => exchanges[day.ListingId]));
+    }
+
     private static async Task CheckRules(AppDbContext db)
     {
         var first = Listing("FIRST", "EUR", MarketDataProvider.AlphaVantage);
@@ -172,19 +230,20 @@ public sealed class MissingPriceDatabaseTests
 
     private static DateOnly Day(int day) => new(2026, 9, day);
 
-    private static AssetListing Listing(string ticker, string currency, MarketDataProvider provider) => new()
-    {
-        Ticker = ticker,
-        TradingCurrency = currency,
-        ExchangeMic = "xnas alt",
-        MarketDataSymbols = [new()
+    private static AssetListing Listing(string ticker, string currency, MarketDataProvider provider,
+        string exchange = "xnas alt") => new()
+        {
+            Ticker = ticker,
+            TradingCurrency = currency,
+            ExchangeMic = exchange,
+            MarketDataSymbols = [new()
         {
             Provider = provider,
             Symbol = ticker,
             PricesAskedFrom = _month,
             PricesAskedAt = Day(8).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
         }]
-    };
+        };
 
     private static PriceQuote Quote(AssetListing listing, MarketDataSymbol? source, DateOnly day, decimal price) => new()
     {

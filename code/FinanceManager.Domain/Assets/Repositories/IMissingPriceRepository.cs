@@ -10,7 +10,7 @@ public interface IMissingPriceRepository
     Task<List<PriceQuote>> ReadQuotes(long[] ids, DateTime start, DateTime end, CancellationToken ct);
     Task<List<PriceQuote>> ReadPriorQuotes(long[] ids, DateTime start, CancellationToken ct);
     Task<List<PriceQuote>> ReadBoundaryMarketQuotes(long[] ids, DateTime start, DateTime end, CancellationToken ct);
-    Task<HashSet<ExchangePriceClosure>> ReadExchangeMarketDays(string[] exchanges, DateTime start, DateTime end, CancellationToken ct);
+    Task<List<ExchangePriceActivity>> ReadExchangeMarketDays(DateTime start, DateTime end, CancellationToken ct);
     Task<List<ExchangePriceClosure>> ReadClosures(DateOnly start, DateOnly end, CancellationToken ct);
     Task<List<AcceptedPriceDay>> ReadAcceptedDays(DateOnly start, DateOnly end, CancellationToken ct);
 
