@@ -12,6 +12,7 @@ namespace FinanceManager.Tests.Integration.Repositories;
 
 /// <summary>Two administrators change the same bond at once: the database refuses one of them, and the API says so with a 409.</summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class ConcurrentBondChangeTests
 {
     private DbContextOptions<AppDbContext> _options = null!;

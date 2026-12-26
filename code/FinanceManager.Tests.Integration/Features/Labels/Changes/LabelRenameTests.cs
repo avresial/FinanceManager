@@ -17,6 +17,7 @@ namespace FinanceManager.Tests.Integration.Features.Labels.Changes;
 
 /// <summary>Renaming a label and the transaction rules that name it, on relational databases, where the transaction is real.</summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class LabelRenameTests
 {
     [Theory]
@@ -145,38 +146,57 @@ public sealed class LabelRenameTests
         public static async Task<Database> Create(string provider, CancellationToken cancellationToken)
         {
             var builder = new DbContextOptionsBuilder<AppDbContext>();
-            Func<ValueTask> remove;
-            if (provider == "Sqlite")
+            Func<ValueTask>? remove = null;
+            try
             {
-                var connection = new SqliteConnection("DataSource=:memory:");
-                await connection.OpenAsync(cancellationToken);
-                builder.UseSqlite(connection);
-                remove = connection.DisposeAsync;
-            }
-            else
-            {
-                Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(cancellationToken), $"Docker is required for the {provider} rename test.");
-                var containerName = $"fm-label-rename-{Guid.NewGuid():N}";
-                remove = async () => await DisposableDatabaseServer.Remove(containerName);
-                if (provider == "PostgreSql")
-                    builder.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, cancellationToken));
+                if (provider == "Sqlite")
+                {
+                    var connection = new SqliteConnection("DataSource=:memory:");
+                    remove = connection.DisposeAsync;
+                    await connection.OpenAsync(cancellationToken);
+                    builder.UseSqlite(connection);
+                }
                 else
-                    builder.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, cancellationToken));
-            }
+                {
+                    Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(cancellationToken), $"Docker is required for the {provider} rename test.");
+                    var containerName = $"fm-label-rename-{Guid.NewGuid():N}";
+                    remove = async () => await DisposableDatabaseServer.Remove(containerName);
+                    if (provider == "PostgreSql")
+                        builder.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, cancellationToken));
+                    else
+                        builder.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, cancellationToken));
+                }
 
-            var database = new Database(builder.Options, remove);
-            await using var context = database.NewContext();
-            await context.Database.EnsureCreatedAsync(cancellationToken);
-            UserDto[] users = [new() { Login = "first", Password = "unused", CreationDate = DateTime.UtcNow },
-                new() { Login = "second", Password = "unused", CreationDate = DateTime.UtcNow }];
-            foreach (var user in users)
+                var database = new Database(builder.Options, remove);
+                await using var context = database.NewContext();
+                await context.Database.EnsureCreatedAsync(cancellationToken);
+                UserDto[] users = [new() { Login = "first", Password = "unused", CreationDate = DateTime.UtcNow },
+                    new() { Login = "second", Password = "unused", CreationDate = DateTime.UtcNow }];
+                foreach (var user in users)
+                {
+                    context.Users.Add(user);
+                    await context.SaveChangesAsync(cancellationToken);
+                    database.UserIds.Add(user.Id);
+                }
+
+                return database;
+            }
+            catch
             {
-                context.Users.Add(user);
-                await context.SaveChangesAsync(cancellationToken);
-                database.UserIds.Add(user.Id);
-            }
+                if (remove is not null)
+                {
+                    try
+                    {
+                        await remove();
+                    }
+                    catch
+                    {
+                        // Preserve the setup failure if cleanup also fails.
+                    }
+                }
 
-            return database;
+                throw;
+            }
         }
 
         public List<int> UserIds { get; } = [];

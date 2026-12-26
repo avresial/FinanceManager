@@ -10,6 +10,7 @@ namespace FinanceManager.Tests.Integration.Repositories;
 
 /// <summary>Runs the migration on a disposable PostgreSQL and SQL Server that already hold a user, down and up again.</summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class AddUserPasswordChangedAtMigrationTests
 {
     [Theory]

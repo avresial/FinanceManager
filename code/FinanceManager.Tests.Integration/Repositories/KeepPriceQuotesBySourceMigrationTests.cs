@@ -9,6 +9,7 @@ using Xunit;
 namespace FinanceManager.Tests.Integration.Repositories;
 
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class KeepPriceQuotesBySourceMigrationTests
 {
     private static readonly DateTimeOffset _day = new(2026, 12, 21, 0, 0, 0, TimeSpan.Zero);

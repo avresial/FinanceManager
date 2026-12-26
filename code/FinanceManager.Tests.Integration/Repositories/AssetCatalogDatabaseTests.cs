@@ -30,6 +30,7 @@ namespace FinanceManager.Tests.Integration.Repositories;
 
 /// <summary>What only a real database can show about the asset catalog: its foreign keys, its delete order and its answer to two changes at once.</summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class AssetCatalogDatabaseTests
 {
     private static readonly DateTimeOffset _now = new(2026, 12, 18, 0, 0, 0, TimeSpan.Zero);

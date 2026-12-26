@@ -11,6 +11,7 @@ namespace FinanceManager.Tests.Integration.Repositories;
 
 /// <summary>Runs the real migration SQL on a disposable PostgreSQL and SQL Server against rule definitions serialised the way the application wrote them.</summary>
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class RetireTransactionRuleAccountConditionsMigrationTests
 {
     private const string _previous = "AddOwnerTransactionHistoryIndexes";
