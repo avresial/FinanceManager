@@ -334,6 +334,20 @@ public sealed class CashFlowForecastCardTests
         handler.Complete(Forecast(120m));
     }
 
+    [Fact]
+    public async Task ADisposedCard_CancelsItsRequest()
+    {
+        var handler = new DeferredForecastHandler();
+        await using var context = CreateContext(new Mock<ISnapshotService>(), handler);
+        context.Render<CashFlowForecastCard>();
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+
+        // Called off a busy dispatcher, bUnit forgets the components before it detaches them, so nothing is disposed.
+        await context.Renderer.Dispatcher.InvokeAsync(context.DisposeComponentsAsync);
+
+        Assert.True(handler.Token.IsCancellationRequested);
+    }
+
     private static BunitContext CreateContext(Mock<ISnapshotService> snapshots, HttpMessageHandler handler)
     {
         var context = new BunitContext();
@@ -396,6 +410,8 @@ public sealed class CashFlowForecastCardTests
 
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public CancellationToken Token { get; private set; }
+
         public void Complete(CashFlowForecast forecast) => _response.TrySetResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = JsonContent.Create(forecast)
@@ -405,6 +421,7 @@ public sealed class CashFlowForecastCardTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Token = cancellationToken;
             Started.TrySetResult();
             return _response.Task;
         }
