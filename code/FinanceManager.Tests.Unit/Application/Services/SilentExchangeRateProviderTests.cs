@@ -1,8 +1,10 @@
 using FinanceManager.Application.Currencies.ExchangeRates;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Internal;
+using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
 
@@ -74,6 +76,20 @@ public class SilentExchangeRateProviderTests
 
         await Resolve(_eur, days: 10);
         Assert.Equal(2, _first.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10)]
+    public async Task AProviderThatFailsOnlyAfterALongWait_IsNotAskedAgainForAnyPair(int days)
+    {
+        _first.Delay = TimeSpan.FromMilliseconds(250);
+        _first.Answer = _ => new(CurrencyExchangeRateProviderStatus.Failed);
+
+        await Resolve(_usd, days, reuseCachedMisses: days == 1, silenceLimit: TimeSpan.FromMilliseconds(400));
+        await Resolve(_eur, days, reuseCachedMisses: days == 1);
+
+        Assert.Single(_first.Requests);
     }
 
     [Theory]
@@ -168,6 +184,69 @@ public class SilentExchangeRateProviderTests
         await Resolve(_usd, days: 2);
 
         Assert.Equal(2, _first.Requests.Count);
+    }
+
+    [Fact]
+    public async Task AnAnswerReadLateByABusyServer_DoesNotLeaveTheProviderOut()
+    {
+        // The longest a healthy request took on a heavily loaded tenth of a core.
+        _first.Delay = TimeSpan.FromSeconds(6.3);
+        _first.Answer = _ => new(CurrencyExchangeRateProviderStatus.Success, 3m);
+        var source = new CurrencyExchangeRateProviderSource([_first, _second], _failures);
+
+        var results = await source.ResolveAsync(_usd, _pln, [_start, _start.AddDays(1)], reuseCachedMisses: false, TestContext.Current.CancellationToken);
+
+        Assert.All(results.Values, r => Assert.Equal(new CurrencyExchangeRateResult.Success(3m), r.Result));
+        Assert.Empty(_second.Requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASkippedProvider_NeverLeavesAStoredDayWithoutARate(bool eachDaySeparately)
+    {
+        _first.RequestsEachDaySeparately = eachDaySeparately;
+        _first.Hangs = _ => true;
+        _second.Answer = _ => new(CurrencyExchangeRateProviderStatus.NotFound);
+        var repository = new Mock<IExchangeRateRepository>();
+        repository.SetupGet(x => x.SupportsPersistentMisses).Returns(true);
+        repository.Setup(x => x.GetConfirmedMisses(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<DateTime>());
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var source = new ConfirmedMissCurrencyExchangeRateSource(
+            new CurrencyExchangeRateProviderSource([_first, _second], _failures) { SilenceLimit = TimeSpan.FromMilliseconds(200) },
+            cache, repository.Object);
+        DateTime[] days = [.. Enumerable.Range(0, 10).Select(day => _start.AddDays(day))];
+
+        // The first lookup cuts the silent provider, the second one skips it.
+        for (var lookup = 0; lookup < 2; lookup++)
+        {
+            var range = await source.ResolveAsync(_usd, _pln, days, reuseCachedMisses: false, TestContext.Current.CancellationToken);
+            Assert.All(range.Values, r => Assert.IsType<CurrencyExchangeRateResult.Failed>(r.Result));
+        }
+
+        var point = await source.ResolveAsync(_usd, _pln, [_start], reuseCachedMisses: true, TestContext.Current.CancellationToken);
+
+        Assert.IsType<CurrencyExchangeRateResult.Failed>(point[_start].Result);
+        repository.Verify(x => x.AddConfirmedMisses(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task OneOfTwoUsersCancelling_LeavesTheOtherWithTheRates()
+    {
+        using var cancellation = new CancellationTokenSource();
+        _first.Delay = TimeSpan.FromMilliseconds(100);
+        _first.Answer = _ => new(CurrencyExchangeRateProviderStatus.Success, 3m);
+        var source = new CurrencyExchangeRateProviderSource([_first, _second], _failures);
+        DateTime[] days = [_start, _start.AddDays(1)];
+
+        var leaving = source.ResolveAsync(_usd, _pln, days, reuseCachedMisses: false, cancellation.Token);
+        var staying = source.ResolveAsync(_usd, _pln, days, reuseCachedMisses: false, TestContext.Current.CancellationToken);
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leaving);
+        Assert.All((await staying).Values, r => Assert.Equal(new CurrencyExchangeRateResult.Success(3m), r.Result));
+        Assert.All((await Resolve(_usd, days: 1)).Values, r => Assert.Equal(new CurrencyExchangeRateResult.Success(3m), r.Result));
     }
 
     private Task<IReadOnlyDictionary<DateTime, CurrencyExchangeRateResolution>> Resolve(

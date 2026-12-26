@@ -14,9 +14,13 @@ internal sealed class CurrencyExchangeRateProviderSource(
 
     /// <summary>
     /// How long a provider may give no answer, retries included, in a lookup without a time limit. It restarts with every answer,
-    /// so a long history that keeps arriving is never cut.
+    /// so a long history that keeps arriving is never cut. It is measured on the clock, so it also has to cover the time a busy
+    /// server takes to read an answer that has already arrived.
     /// </summary>
-    public TimeSpan SilenceLimit { get; init; } = TimeSpan.FromSeconds(5);
+    public TimeSpan SilenceLimit { get; init; } = TimeSpan.FromSeconds(10);
+
+    // A provider that fails only after this long, mostly retries, is as costly as a silent one, so it is left out for every pair.
+    private bool FailedSlowly(long started) => Stopwatch.GetElapsedTime(started) >= SilenceLimit / 2;
 
     public async Task<IReadOnlyDictionary<DateTime, CurrencyExchangeRateResolution>> ResolveAsync(
         Currency fromCurrency,
@@ -133,6 +137,7 @@ internal sealed class CurrencyExchangeRateProviderSource(
             using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
             silence.CancelAfter(SilenceLimit);
             var (reached, failedDays) = (false, 0);
+            var started = Stopwatch.GetTimestamp();
             try
             {
                 (_, failedDays, reached) = await AskAsync(provider, window, silence.Token, silence);
@@ -146,7 +151,7 @@ internal sealed class CurrencyExchangeRateProviderSource(
             ct.ThrowIfCancellationRequested();
             if (reached) return;
 
-            if (silence.IsCancellationRequested)
+            if (silence.IsCancellationRequested || (failedDays > 0 && FailedSlowly(started)))
                 recentFailures.AddOutage(provider);
             // One failing day says little about the provider.
             else if (failedDays > 1)
@@ -253,11 +258,12 @@ internal sealed class CurrencyExchangeRateProviderSource(
     {
         using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
         silence.CancelAfter(SilenceLimit);
+        var started = Stopwatch.GetTimestamp();
         try
         {
             var result = await provider.GetExchangeRateAsync(fromCurrency, toCurrency, date, silence.Token);
             ct.ThrowIfCancellationRequested();
-            if (result.Status == CurrencyExchangeRateProviderStatus.Failed && silence.IsCancellationRequested)
+            if (result.Status == CurrencyExchangeRateProviderStatus.Failed && (silence.IsCancellationRequested || FailedSlowly(started)))
                 recentFailures.AddOutage(provider);
             return result;
         }
