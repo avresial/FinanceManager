@@ -1,6 +1,7 @@
 using FinanceManager.Components.Features.Identity.HttpClients;
 using FinanceManager.Components.Features.Identity.Models;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 
@@ -20,6 +21,7 @@ public partial class ResetPasswordComponent : IAsyncDisposable
     [Inject] public required ILogger<ResetPasswordComponent> Logger { get; set; }
     [Inject] public required PasswordResetHttpClient PasswordResetHttpClient { get; set; }
     [Inject] public required IJSRuntime JS { get; set; }
+    [Inject] public required NavigationManager Navigation { get; set; }
 
     private static Dictionary<string, string> Validate(IReadOnlyDictionary<string, string> fields) => AuthValidation.Collect(
         ("password", AuthValidation.NewPassword(fields["password"])),
@@ -31,9 +33,29 @@ public partial class ResetPasswordComponent : IAsyncDisposable
         if (!firstRender) return;
 
         _link = new ResetPasswordLinkInterop(JS);
+        Navigation.LocationChanged += OnLocationChanged;
+        await ReadLink(_link);
+    }
+
+    // A link pasted into the tab that already shows this page only changes the fragment, so the page is not loaded again.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        if (_link is not ResetPasswordLinkInterop link || !e.Location.Contains("#token=", StringComparison.Ordinal)) return;
+
+        _ = InvokeAsync(async () =>
+        {
+            _resetComplete = false;
+            _linkExpired = false;
+            _error = null;
+            await ReadLink(link);
+        });
+    }
+
+    private async Task ReadLink(ResetPasswordLinkInterop link)
+    {
         try
         {
-            _token = await _link.TakeTokenAsync();
+            _token = await link.TakeTokenAsync();
         }
         catch (JSException)
         {
@@ -66,7 +88,7 @@ public partial class ResetPasswordComponent : IAsyncDisposable
                     break;
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             // Logged by type only: the exception text or the request could carry the token or the new password.
             Logger.LogError("Error resetting password ({ExceptionType}).", ex.GetType().Name);
@@ -76,6 +98,7 @@ public partial class ResetPasswordComponent : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Navigation.LocationChanged -= OnLocationChanged;
         if (_link is not null)
             await _link.DisposeAsync();
     }

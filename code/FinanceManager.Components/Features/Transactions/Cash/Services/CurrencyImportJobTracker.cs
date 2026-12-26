@@ -134,7 +134,25 @@ public sealed class CurrencyImportJobTracker(
             Conflicts = [.. Conflicts, conflict];
             Changed?.Invoke();
         });
+        var hub = _hub;
+        hub.Reconnected += _ => RejoinAsync(hub);
         await _hub.StartAsync();
+    }
+
+    // The server closes the connection when its access token expires. The new connection is in no job group yet.
+    private async Task RejoinAsync(HubConnection hub)
+    {
+        if (JobId is not Guid jobId || hub != _hub) return;
+
+        try
+        {
+            await hub.InvokeAsync("JoinJob", jobId.ToString());
+        }
+        catch (Exception ex)
+        {
+            // Polling still brings the status.
+            logger.LogDebug(ex, "Unable to rejoin the import job after reconnecting");
+        }
     }
 
     private bool ShouldPoll => _serverResolutionPending || Status?.IsCompleted != true;

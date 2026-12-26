@@ -67,8 +67,9 @@ public sealed class PasswordResetEmailWorker(
                 catch (Exception) when (!stoppingToken.IsCancellationRequested)
                 {
                     // A mail that never left must not use up the limits of the person asking for it.
-                    ReturnAttempt(login, clock.UtcNow, settings);
-                    await reset.DiscardReset(token, stoppingToken);
+                    if (TryReturnAttempt(login, clock.UtcNow, settings))
+                        await reset.DiscardReset(token, stoppingToken);
+
                     throw;
                 }
             }
@@ -102,26 +103,28 @@ public sealed class PasswordResetEmailWorker(
         if (CountRecent(history.Attempts, now, settings) >= settings.AddressRequestLimit)
             return false;
 
-        history.Attempts.Enqueue(now);
+        history.Attempts.Add(now);
         return true;
     }
 
-    private void ReturnAttempt(string login, DateTime now, PasswordResetOptions settings)
+    private bool TryReturnAttempt(string login, DateTime now, PasswordResetOptions settings)
     {
         if (!_addresses.TryGetValue(KeyOf(login), out var history) ||
             CountRecent(history.Failures, now, settings) >= _freeFailures)
-            return;
+            return false;
 
-        history.Failures.Enqueue(now);
-        history.Attempts.TryDequeue(out _);
+        history.Failures.Add(now);
+        // The failed attempt is the newest one: requests are handled one at a time.
+        if (history.Attempts.Count > 0)
+            history.Attempts.RemoveAt(history.Attempts.Count - 1);
+
+        return true;
     }
 
-    private static int CountRecent(Queue<DateTime> times, DateTime now, PasswordResetOptions settings)
+    private static int CountRecent(List<DateTime> times, DateTime now, PasswordResetOptions settings)
     {
         var cutoff = now.AddMinutes(-settings.RequestWindowMinutes);
-        while (times.TryPeek(out var oldest) && oldest <= cutoff)
-            times.Dequeue();
-
+        times.RemoveAll(time => time <= cutoff);
         return times.Count;
     }
 
@@ -129,8 +132,8 @@ public sealed class PasswordResetEmailWorker(
 
     private sealed class AddressHistory
     {
-        public Queue<DateTime> Attempts { get; } = new();
-        public Queue<DateTime> Failures { get; } = new();
+        public List<DateTime> Attempts { get; } = [];
+        public List<DateTime> Failures { get; } = [];
         public DateTime LastRequest { get; set; }
     }
 }

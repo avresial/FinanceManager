@@ -238,11 +238,28 @@ public sealed class PasswordResetLiveTests
             foreach (var request in requests)
             {
                 running.Add(Task.Run(request));
-                await Task.Delay(150);
+                await WaitUntilBlocked(running.Count);
             }
 
             await transaction.CommitAsync();
             return await Task.WhenAll(running);
+        });
+
+        // Counts the database's own list of waiting requests, so a slow machine cannot let one arrive late. It needs its
+        // own connection: PostgreSQL shows an unchanging list for as long as a transaction lasts.
+        private Task<bool> WaitUntilBlocked(int requests) => Use<AppDbContext, bool>(async context =>
+        {
+            var waiting = context.Database.IsSqlServer()
+                ? "SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE blocking_session_id <> 0 AND database_id = DB_ID()"
+                : "SELECT COUNT(*)::int AS \"Value\" FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()";
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            while (await context.Database.SqlQueryRaw<int>(waiting).SingleAsync() < requests)
+            {
+                Assert.True(DateTime.UtcNow < deadline, $"Only some of {requests} requests reached the account lock.");
+                await Task.Delay(20);
+            }
+
+            return true;
         });
 
         private async Task<TResult> Use<TService, TResult>(Func<TService, Task<TResult>> use) where TService : notnull

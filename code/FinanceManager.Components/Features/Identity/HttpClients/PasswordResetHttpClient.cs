@@ -35,7 +35,9 @@ public class PasswordResetHttpClient(HttpClient httpClient)
             if (!response.IsSuccessStatusCode) return false;
             return await response.Content.ReadFromJsonAsync<bool>(cancellationToken);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException ||
+            // A timeout is a cancellation the caller did not ask for.
+            (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             return false;
         }

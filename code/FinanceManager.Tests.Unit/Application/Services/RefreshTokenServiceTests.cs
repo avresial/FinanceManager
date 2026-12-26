@@ -169,8 +169,10 @@ public class RefreshTokenServiceTests
         _repository.Verify(r => r.Rotate(It.IsAny<RefreshToken>(), It.IsAny<RefreshToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task Revoke_ActiveToken_RevokesItsWholeFamily()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Revoke_RevokesTheWholeFamily_AlsoWhenAnotherTabJustRotatedTheToken(bool rotated)
     {
         var token = new RefreshToken
         {
@@ -180,6 +182,7 @@ public class RefreshTokenServiceTests
             CreatedAt = DateTime.UtcNow,
             ExpiresAt = DateTime.UtcNow.AddDays(10),
             AbsoluteExpiresAt = DateTime.UtcNow.AddDays(20),
+            RevokedAt = rotated ? DateTime.UtcNow : null,
         };
         _repository.Setup(r => r.GetByHash(It.IsAny<string>())).ReturnsAsync(token);
 

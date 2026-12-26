@@ -358,6 +358,46 @@ public sealed class IdentityPagesTests : BunitContext
     }
 
     [Fact]
+    public async Task ResetPassword_WhenTheRequestTimesOut_KeepsTheFormWithAGenericError()
+    {
+        AddPasswordReset(Task.FromException<HttpResponseMessage>(new TaskCanceledException()));
+        SetUpForm(new() { ["password"] = _password, ["confirmation"] = _password });
+        SetUpResetLink("example-token");
+        var page = Render<ResetPasswordComponent>();
+        page.WaitForElement("form");
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal("Something went wrong. Please try again.", page.Find("#reset-error").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task AvailabilityCheck_ThatTimesOut_CountsAsUnavailable()
+    {
+        AddPasswordReset(Task.FromException<HttpResponseMessage>(new TaskCanceledException()));
+
+        Assert.False(await Services.GetRequiredService<PasswordResetHttpClient>()
+            .IsForgotPasswordAvailable(Xunit.TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void ResetPassword_ReadsALinkPastedIntoTheOpenPage()
+    {
+        SetUpForm([]);
+        var link = JSInterop.SetupModule(_resetLinkModulePath);
+        var take = link.Setup<string?>("takeTokenFromFragment", _ => true);
+        take.SetResult(null);
+        var page = Render<ResetPasswordComponent>();
+        page.WaitForElement("[data-testid=reset-missing-token]");
+
+        take.SetResult("example-token");
+        Services.GetRequiredService<NavigationManager>().NavigateTo("reset-password#token=example-token");
+
+        page.WaitForElement("form");
+        Assert.Empty(page.FindAll("[data-testid=reset-missing-token]"));
+    }
+
+    [Fact]
     public async Task RegistrationFailure_ReplacesBothPasswordFieldsAndKeepsTheGenericError()
     {
         _users.Setup(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", "")).ReturnsAsync(false);
@@ -391,12 +431,15 @@ public sealed class IdentityPagesTests : BunitContext
     private static AuthField PasswordField(IRenderedComponent<RegisterComponent> page) =>
         page.FindComponents<AuthField>().Single(field => field.Instance.Id == "register-password").Instance;
 
-    private void AddPasswordReset(HttpStatusCode status, string json)
-    {
-        _lastHandler = new StubHandler(Task.FromResult(new HttpResponseMessage(status)
+    private void AddPasswordReset(HttpStatusCode status, string json) =>
+        AddPasswordReset(Task.FromResult(new HttpResponseMessage(status)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json"),
         }));
+
+    private void AddPasswordReset(Task<HttpResponseMessage> response)
+    {
+        _lastHandler = new StubHandler(response);
         Services.AddSingleton(new PasswordResetHttpClient(
             new HttpClient(_lastHandler) { BaseAddress = new Uri("https://example.invalid") }));
     }

@@ -71,6 +71,31 @@ public sealed class PasswordResetLimitTests
     }
 
     [Fact]
+    public async Task FailedDelivery_DoesNotTakeASlotFromTheNextWindow()
+    {
+        using var harness = new PasswordResetHarness(options =>
+        {
+            options.AddressRequestLimit = 5;
+            options.AccountRequestLimit = 10;
+        });
+        await harness.SeedUserAsync(_login, 7207);
+        (await harness.ForgotAsync(_login)).EnsureSuccessStatusCode();
+        await harness.DrainAsync();
+        harness.Clock.Advance(TimeSpan.FromMinutes(59));
+        harness.Sender.FailWith = new IOException("relay refused the connection");
+        (await harness.ForgotAsync(_login)).EnsureSuccessStatusCode();
+        await harness.DrainAsync();
+        harness.Sender.FailWith = null;
+
+        harness.Clock.Advance(TimeSpan.FromMinutes(2));
+        for (var attempt = 0; attempt < 6; attempt++)
+            (await harness.ForgotAsync(_login)).EnsureSuccessStatusCode();
+
+        await harness.DrainAsync();
+        Assert.Equal(7, harness.Sender.Sent.Count);
+    }
+
+    [Fact]
     public async Task AskingForManyAddresses_DoesNotStopMailForOthers()
     {
         using var harness = new PasswordResetHarness();

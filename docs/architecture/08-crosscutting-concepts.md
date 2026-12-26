@@ -156,7 +156,8 @@ another tab's refresh was saved, with the old cookie, counts as such a replay an
 
 A password change in the settings or by an administrator also expires open reset links and ends the refresh sessions and
 MCP grants of the account. The browser that changed its own password receives a new session. A change that
-overlaps a reset checks the current password again under the same lock. Unlike a reset, a password change leaves
+overlaps a reset checks the current password again under the same lock. Signing out in another tab while the change
+is still running does not end that new session, because the change cannot see the refresh cookie. Unlike a reset, a password change leaves
 no record that the MCP bridge can compare with, so an access token or bridge cookie issued before it can still approve
 a new MCP connection until it expires.
 

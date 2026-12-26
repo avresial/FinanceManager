@@ -117,12 +117,13 @@ public sealed class PasswordResetDeliveryTests
         for (var attempt = 0; attempt < 30; attempt++)
             (await harness.ForgotAsync(_login)).EnsureSuccessStatusCode();
         await harness.DrainAsync();
-        Assert.Equal(15, harness.Sender.Sent.Count);
+        // Ten free failures, then the three the account limit allows.
+        Assert.Equal(13, harness.Sender.Sent.Count);
 
         harness.Clock.Advance(TimeSpan.FromMinutes(61));
         (await harness.ForgotAsync(_login)).EnsureSuccessStatusCode();
         await harness.DrainAsync();
-        Assert.Equal(16, harness.Sender.Sent.Count);
+        Assert.Equal(14, harness.Sender.Sent.Count);
     }
 
     [Fact]

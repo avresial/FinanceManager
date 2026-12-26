@@ -92,9 +92,9 @@ public class RefreshTokenService(IRefreshTokenRepository repository, IOptions<Re
         if (string.IsNullOrWhiteSpace(rawToken)) return;
 
         var existing = await repository.GetByHash(Hash(rawToken));
-        if (existing is null || existing.RevokedAt is not null) return;
+        if (existing is null) return;
 
-        // The whole family: two tabs that refreshed at once hold a token each.
+        // The whole family, also for a token that was already rotated: another tab may have refreshed just before.
         await repository.RevokeFamily(existing.UserId, existing.FamilyId, dateTimeProvider.UtcNow);
     }
 
