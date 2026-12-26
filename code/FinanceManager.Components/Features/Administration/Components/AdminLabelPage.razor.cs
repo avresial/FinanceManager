@@ -149,8 +149,14 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         Find();
     }
 
-    private void Find() =>
+    private void Find()
+    {
         _found = [.. _labels.Where(label => label.Name.Contains(_searchText.Trim(), StringComparison.OrdinalIgnoreCase))];
+        StayOnAPage();
+    }
+
+    // The last page may have become empty.
+    private void StayOnAPage() => _page = Math.Clamp(_page, 0, Math.Max(0, PageCount - 1));
 
     private void ClearSearch()
     {
@@ -248,6 +254,8 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         label.IsSavingSpending = true;
         var before = label.SavedSpending;
         LabelSaveResult result;
+        // One save until the last type is sent, so a sign-out between two of them is still noticed.
+        _pendingSaves++;
         do
         {
             type = label.Spending;
@@ -256,6 +264,8 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
             if (result.IsSaved) label.SavedSpending = type;
         }
         while (label.Spending != type && !_isSignedOut);
+        _pendingSaves--;
+        StopListening();
         label.IsSavingSpending = false;
 
         if (!result.IsSaved)
@@ -306,6 +316,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
 
         _isAdding = true;
         var focusMoves = _focusMoves;
+        var knownIds = _labels.Select(label => label.Id).ToHashSet();
         var result = await AddAsync(name);
         _isAdding = false;
         if (IsLeft) return;
@@ -317,7 +328,8 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         }
 
         (_newName, _newNameProblem) = (null, null);
-        _added = _labels.Find(label => FinancialLabelNames.Comparer.Equals(label.Name, name));
+        // A label renamed elsewhere may still be shown under the same name.
+        _added = _labels.Find(label => !knownIds.Contains(label.Id) && FinancialLabelNames.Comparer.Equals(label.Name, name));
         // The user may have gone on to a row meanwhile, so neither the page nor the focus moves.
         if (focusMoves != _focusMoves) return;
         _focusAfterRender = _addLabel;
@@ -396,13 +408,16 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
             return;
         }
 
+        // What failed on it before does not matter any more.
+        Messages.Settle(NameKey(label));
+        Messages.Settle(SpendingKey(label));
         Messages.Show($"{label.Name} removed.");
         if (IsLeft) return;
         var place = Shown.IndexOf(label);
         _removedIds.Add(label.Id);
         _labels.Remove(label);
         _found.Remove(label);
-        _page = Math.Clamp(_page, 0, Math.Max(0, PageCount - 1));
+        StayOnAPage();
         // The question gives the focus back to this row when it closes, which is no move of the user.
         if ((focusMoves != _focusMoves && _focused != label) || place < 0) return;
         var shown = Shown;

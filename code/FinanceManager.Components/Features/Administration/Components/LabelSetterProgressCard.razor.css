@@ -9,6 +9,16 @@
     white-space: nowrap;
 }
 
+/* On a narrow screen the sentence gives way, not the numbers. */
+.fm-labelling span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fm-labelling span:not(:first-child) {
+    flex-shrink: 0;
+}
+
 .fm-labelling progress {
     flex: 1;
     min-width: 40px;

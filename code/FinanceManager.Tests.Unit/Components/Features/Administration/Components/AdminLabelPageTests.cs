@@ -821,6 +821,79 @@ public sealed class AdminLabelPageTests
         Assert.Equal(expected, _messages.Current?.Text);
     }
 
+    [Fact]
+    public async Task Refresh_WhenTheLastPageIsNoLongerNeeded_ShowsTheOneBefore()
+    {
+        for (var number = 1; number <= 21; number++) _server.Add($"Label {number:00}");
+        _server.Suggestions = [new("Cycling", "Invented rationale", [])];
+        await using var context = Context();
+        var dialogs = context.Render<MudDialogProvider>();
+        var page = Loaded(context);
+        await page.InvokeAsync(() => page.Find("[type=search]").InputAsync(new ChangeEventArgs { Value = "Label" }));
+        await ClickTextAsync(page, "Next");
+        await RenameAsync(page, "Label 21", "Zoo");
+
+        await ClickAsync(page, "Suggest labels");
+        dialogs.WaitForAssertion(() => Assert.Contains("Cycling", dialogs.Markup));
+        await ClickAsync(dialogs, "Add Cycling");
+
+        Assert.Equal(20, Names(page).Count);
+    }
+
+    [Fact]
+    public async Task Remove_EndsTheFailedChangeOfThatLabel_ThatStillWaitsToBeTold()
+    {
+        _server.Add("Books", "Want").Add("Rent", "Want");
+        await using var context = Context();
+        var dialogs = context.Render<MudDialogProvider>();
+        var page = Loaded(context);
+        await SpendAsync(page, "Rent", "Essential");
+        _server.Statuses["add-classification"] = HttpStatusCode.InternalServerError;
+        // Waits, because the Undo for Rent is still there.
+        await SpendAsync(page, "Books", "Essential");
+        Assert.Equal("Rent is now Essential.", _messages.Current?.Text);
+
+        await RemoveAsync(page, dialogs, "Books");
+        Assert.Equal("Books removed.", _messages.Current?.Text);
+        await page.InvokeAsync(() => _messages.Close(_messages.Current!));
+
+        Assert.Null(_messages.Current);
+    }
+
+    [Fact]
+    public async Task Spending_StillQueuedAfterLeaving_IsSent_AndASignOutIsStillNoticed()
+    {
+        _server.Add("Books", "Essential");
+        await using var context = Context();
+        var page = Loaded(context);
+        _server.Hold();
+        var first = SpendAsync(page, "Books", "Want");
+        await SpendAsync(page, "Books", "Investment");
+        await LeaveAsync(context, signsOut: false);
+
+        // The second type is sent now and waits for its answer; the page must still hear about a sign-out.
+        await _server.HoldNext();
+        _login.VerifyRemove(login => login.LogginStateChanged -= It.IsAny<Action<bool>>(), Times.Never);
+        _server.Release();
+        await first;
+
+        Assert.Equal(["Want", "Investment"], _server.Sent("add-classification"));
+        _login.VerifyRemove(login => login.LogginStateChanged -= It.IsAny<Action<bool>>());
+    }
+
+    [Fact]
+    public async Task Add_LeadsToTheNewLabel_NotToAKnownOneOfThatName()
+    {
+        _server.Add("Books");
+        await using var context = Context();
+        var page = Loaded(context);
+        await ClickTextAsync(page, "Add label");
+
+        await AddAsync(page, "Books");
+
+        Assert.Equal("2", page.Find("form.fm-label--added").GetAttribute("data-label"));
+    }
+
     [Theory]
     [InlineData("Admin/AddLabel")]
     [InlineData("Admin/EditLabel/5")]
@@ -945,6 +1018,7 @@ public sealed class AdminLabelPageTests
         private readonly List<FinancialLabel> _labels = [];
         private readonly List<(string Address, string Value)> _sent = [];
         private TaskCompletionSource? _held;
+        private TaskCompletionSource? _arrived;
         private HttpStatusCode _heldStatus;
 
         public Dictionary<string, HttpStatusCode> Statuses { get; } = [];
@@ -971,6 +1045,16 @@ public sealed class AdminLabelPageTests
 
         public void Release() => _held!.SetResult();
 
+        /// <summary>Answers what waits, and ends when the change after it has arrived and waits too.</summary>
+        public async Task HoldNext()
+        {
+            var answered = _held!;
+            var arrived = _arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Hold();
+            answered.SetResult();
+            await arrived.Task;
+        }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var address = request.RequestUri!.Segments[^1];
@@ -996,6 +1080,7 @@ public sealed class AdminLabelPageTests
 
             if (_held is not null && request.Method != HttpMethod.Get)
             {
+                _arrived?.TrySetResult();
                 await _held.Task;
                 if (_heldStatus != HttpStatusCode.OK) (status, _heldStatus) = (_heldStatus, HttpStatusCode.OK);
             }
