@@ -1,7 +1,31 @@
-﻿@inject NavigationManager Navigation
-@inject ILoginService LoginService
+﻿@implements IAsyncDisposable
+
+<div role="status">
+    @if (_showStatus)
+    {
+        <div class="sign-in-status pa-6 text-center">
+            <MudText Typo="Typo.h6" HtmlTag="p">Signing you in…</MudText>
+            <div class="sign-in-detail mt-2">
+                @if (_showWakeUpMessage)
+                {
+                    <MudText Typo="Typo.body2">The server is waking up. This can take a little while.</MudText>
+                }
+            </div>
+        </div>
+    }
+</div>
 
 @code {
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+    [Inject] private ILoginService LoginService { get; set; } = default!;
+    [Inject] private TimeProvider Clock { get; set; } = default!;
+
+    private static readonly TimeSpan _statusDelay = TimeSpan.FromMilliseconds(750);
+    private static readonly TimeSpan _wakeUpDelay = TimeSpan.FromSeconds(3);
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _showStatus;
+    private bool _showWakeUpMessage;
+
     protected override async Task OnInitializedAsync()
     {
         // Before bouncing to the login page, try to silently restore the session from the refresh-token cookie.
@@ -10,9 +34,45 @@
         // flips to authenticated and the surrounding AuthorizeView re-renders the protected content in place.
         // Note we deliberately do NOT call Logout here — that would revoke the still-valid refresh token on the
         // server and defeat auto-login. If no session can be restored there is nothing to revoke anyway.
-        var loggedUser = await LoginService.GetLoggedUser();
-        if (loggedUser is not null) return;
+        var cancellation = _lifetime.Token;
+        var restore = LoginService.GetLoggedUser();
 
-        Navigation.NavigateTo("login");
+        if (await IsStillWaiting(restore, _statusDelay, cancellation))
+        {
+            _showStatus = true;
+            StateHasChanged();
+
+            if (await IsStillWaiting(restore, _wakeUpDelay - _statusDelay, cancellation))
+            {
+                _showWakeUpMessage = true;
+                StateHasChanged();
+            }
+        }
+
+        if (cancellation.IsCancellationRequested) return;
+
+        var loggedUser = await restore;
+        if (cancellation.IsCancellationRequested) return;
+
+        _showStatus = false;
+        if (loggedUser is null)
+            Navigation.NavigateTo("login");
+    }
+
+    private async Task<bool> IsStillWaiting(Task restore, TimeSpan delay, CancellationToken cancellation)
+    {
+        if (restore.IsCompleted || cancellation.IsCancellationRequested) return false;
+
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        await Task.WhenAny(restore, Task.Delay(delay, Clock, timer.Token));
+        timer.Cancel();
+        return !restore.IsCompleted && !cancellation.IsCancellationRequested;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+        return ValueTask.CompletedTask;
     }
 }
