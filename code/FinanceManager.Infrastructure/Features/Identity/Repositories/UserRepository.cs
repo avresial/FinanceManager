@@ -264,16 +264,6 @@ public class UserRepository(AppDbContext context) : IUserRepository
         return true;
     }
 
-    public async Task<bool> UpdatePassword(int userId, string password)
-    {
-        var user = await context.Users.FirstOrDefaultAsync(x => x.Id == userId);
-        if (user is null) return await Task.FromResult(false);
-
-        user.Password = password;
-        await context.SaveChangesAsync();
-
-        return await Task.FromResult(true);
-    }
     public async Task<bool> UpdatePreferredCurrency(int userId, int currencyId)
     {
         var user = await context.Users.FirstOrDefaultAsync(x => x.Id == userId);

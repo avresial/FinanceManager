@@ -3,6 +3,7 @@ using FinanceManager.Application.Identity;
 using FinanceManager.Domain.Administration.Monitoring;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Repositories;
+using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Tests.Integration.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +45,10 @@ public class LoginControllerTests(OptionsProvider optionsProvider) : ControllerT
             });
 
         services.AddSingleton(userRepoMock.Object);
+        var refresh = new Mock<IRefreshTokenService>();
+        refresh.Setup(x => x.IssueForPassword(99, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("invented-refresh-token");
+        services.AddSingleton(refresh.Object);
 
         Mock<IActiveUsersRepository> activeUsersMock = new();
         activeUsersMock.Setup(x => x.Add(It.IsAny<int>(), It.IsAny<DateOnly>())).Returns(Task.CompletedTask);
