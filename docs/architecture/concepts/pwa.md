@@ -81,6 +81,9 @@ A tab never changes version unless the user asks for it or closes every tab. An 
 1. **Background Installation**:
    - [app-update.js](../../../code/FinanceManager/wwwroot/js/app-update.js) registers the worker and checks for a new version at startup, every hour, and when the tab becomes visible again after more than an hour.
    - The browser detects changes in `service-worker.published.js` or `service-worker-assets.js` and installs the new worker in the background. The worker does not call `skipWaiting()` on install and never calls `clients.claim()`.
+   - Install copies a file from an existing `offline-cache-*` cache when the SHA-256 of the cached bytes equals the hash in the new manifest, and downloads the rest with the same integrity check (#1496). A missing, damaged or changed file is downloaded. First install has no older cache, so it downloads everything.
+   - HTML is always downloaded, because the page takes its security headers from the cached response. Other copied files keep the headers of their first download.
+   - If any download fails, the install fails and the old version stays in charge; the partial cache is removed.
 2. **Activation**:
    - While the new worker waits, [`AppUpdatePrompt`](../../../code/FinanceManager.Components/Shared/Components/AppUpdatePrompt.razor) shows "A new version is available." with a **Reload** button. Dismissing it keeps the old version; the prompt returns on the next load.
    - **Reload** sends `activate-update` to the waiting worker, which calls `skipWaiting()`; the tab reloads once the new worker is in control, or after five seconds at most.

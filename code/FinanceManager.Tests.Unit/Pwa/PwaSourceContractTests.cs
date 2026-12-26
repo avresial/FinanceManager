@@ -194,6 +194,21 @@ public class PwaSourceContractTests
     }
 
     [Fact]
+    public void Install_ReusesOnlyFilesWhoseHashStillMatches()
+    {
+        string prodSwContent = File.ReadAllText(Path.Combine(GetWwwRootDirectory(), "service-worker.published.js"));
+
+        // A cached file is copied only after its bytes are hashed; everything else is downloaded with integrity (#1496).
+        Assert.Contains("crypto.subtle.digest('SHA-256'", prodSwContent);
+        Assert.Contains("!== asset.hash) continue;", prodSwContent);
+        Assert.Contains("integrity: asset.hash, cache: 'no-cache'", prodSwContent);
+        // The document's security headers come with its response, so HTML is never copied.
+        Assert.Contains("if (asset.url.endsWith('.html')) return false;", prodSwContent);
+        // A failed install removes its own partial cache, but never one another worker may be serving.
+        Assert.Contains("if (!cacheExisted) await caches.delete(cacheName);", prodSwContent);
+    }
+
+    [Fact]
     public void NewVersion_TakesOverOnlyWhenThePageAsks()
     {
         string wwwroot = GetWwwRootDirectory();
