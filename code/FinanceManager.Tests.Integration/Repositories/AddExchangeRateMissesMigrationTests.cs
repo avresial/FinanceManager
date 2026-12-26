@@ -9,6 +9,7 @@ using Xunit;
 namespace FinanceManager.Tests.Integration.Repositories;
 
 [Trait("Category", "Integration")]
+[Collection(DisposableDatabaseServer.CollectionName)]
 public sealed class AddExchangeRateMissesMigrationTests
 {
     [Theory]
