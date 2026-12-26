@@ -17,7 +17,7 @@ public class AssetControllerReferenceConflictTests
     private readonly Mock<IMarketDataSymbolRepository> _symbols = new();
 
     private AssetController Controller() => new(
-        _assets.Object, _listings.Object, _symbols.Object, Mock.Of<IPriceQuoteRepository>(), Mock.Of<ICurrencyRepository>());
+        _assets.Object, _listings.Object, _symbols.Object, Mock.Of<ICurrencyRepository>());
 
     [Theory]
     [InlineData(AssetReferenceConflictReason.Transactions, "transactions")]

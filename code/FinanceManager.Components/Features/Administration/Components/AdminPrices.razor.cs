@@ -1,6 +1,7 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Assets.Dtos;
+using FinanceManager.Domain.Shared;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
@@ -11,7 +12,7 @@ public partial class AdminPrices : ComponentBase
     private readonly List<ListingOption> _listings = [];
     private MudForm? _form;
     private long? _listingId;
-    private DateTime? _date = DateTime.Today;
+    private DateTime? _date = MarketCalendar.LastMarketDay(DateTime.Today);
     private decimal? _price;
     private bool _isLoading = true;
     private bool _isSaving;
