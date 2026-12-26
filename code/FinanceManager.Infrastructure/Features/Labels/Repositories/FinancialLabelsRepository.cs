@@ -8,6 +8,21 @@ namespace FinanceManager.Infrastructure.Features.Labels.Repositories;
 
 internal class FinancialLabelsRepository(AppDbContext context) : IFinancialLabelsRepository
 {
+    // Only labels changes wait here: reading labels and putting them on transactions goes on. The in-memory database has no transactions.
+    public Task LockForChange(CancellationToken cancellationToken = default)
+    {
+        if (context.Database.IsNpgsql())
+            return context.Database.ExecuteSqlRawAsync("""LOCK TABLE "FinancialLabels" IN SHARE ROW EXCLUSIVE MODE""", cancellationToken);
+        if (context.Database.IsSqlServer())
+            return context.Database.ExecuteSqlRawAsync("""
+                DECLARE @result int;
+                EXEC @result = sp_getapplock @Resource = N'FinancialLabels', @LockMode = N'Exclusive', @LockOwner = N'Transaction';
+                IF @result < 0 THROW 50000, 'The labels could not be locked.', 1;
+                """, cancellationToken);
+
+        return Task.CompletedTask;
+    }
+
     public async Task<bool> Add(string name, CancellationToken cancellationToken = default)
     {
         context.FinancialLabels.Add(new FinancialLabel() { Name = name });

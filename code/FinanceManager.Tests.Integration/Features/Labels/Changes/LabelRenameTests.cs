@@ -1,4 +1,4 @@
-using FinanceManager.Application.Labels.Renaming;
+using FinanceManager.Application.Labels.Changes;
 using FinanceManager.Domain.Identity.Dtos;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.TransactionRules.Entities;
@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Moq;
 using Xunit;
 
-namespace FinanceManager.Tests.Integration.Features.Labels.Renaming;
+namespace FinanceManager.Tests.Integration.Features.Labels.Changes;
 
 /// <summary>Renaming a label and the transaction rules that name it, on relational databases, where the transaction is real.</summary>
 [Trait("Category", "Integration")]
@@ -39,7 +39,7 @@ public sealed class LabelRenameTests
         var unreadable = await database.AddRule(2, $"not json \"labels\":[\"{oldName}\"", ct);
 
         await using var context = database.NewContext();
-        Assert.True(await Service(context).Rename(labelId, newName, ct));
+        Assert.Equal(LabelChangeOutcome.Saved, (await Service(context).Rename(labelId, newName, cancellationToken: ct)).Outcome);
 
         Assert.Equal(newName, await database.LabelName(labelId, ct));
         // The stored order stays: the renamed label was first.
@@ -61,7 +61,7 @@ public sealed class LabelRenameTests
         var rule = await database.AddRule(1, Labels("Food"), ct);
 
         await using var context = database.NewContext();
-        Assert.True(await Service(context).Rename(duplicateId, "Snacks", ct));
+        Assert.Equal(LabelChangeOutcome.Saved, (await Service(context).Rename(duplicateId, "Snacks", cancellationToken: ct)).Outcome);
 
         Assert.Equal(["Food"], await database.LabelsOf(rule, ct));
     }
@@ -77,7 +77,7 @@ public sealed class LabelRenameTests
             "CREATE TRIGGER fail_rules BEFORE UPDATE ON TransactionRules BEGIN SELECT RAISE(ABORT, 'no'); END", ct);
 
         await using var context = database.NewContext();
-        await Assert.ThrowsAsync<DbUpdateException>(() => Service(context).Rename(labelId, "Groceries", ct));
+        await Assert.ThrowsAsync<DbUpdateException>(() => Service(context).Rename(labelId, "Groceries", cancellationToken: ct));
 
         Assert.Equal("Food", await database.LabelName(labelId, ct));
         Assert.Equal(["Food"], await database.LabelsOf(rule, ct));
@@ -106,7 +106,7 @@ public sealed class LabelRenameTests
         editedMeanwhile.Setup(x => x.SaveChanges(It.IsAny<CancellationToken>()))
             .Returns((CancellationToken token) => repository.SaveChanges(token));
 
-        await Assert.ThrowsAnyAsync<Exception>(() => Service(context, editedMeanwhile.Object).Rename(labelId, "Groceries", ct));
+        await Assert.ThrowsAnyAsync<Exception>(() => Service(context, editedMeanwhile.Object).Rename(labelId, "Groceries", cancellationToken: ct));
 
         Assert.Equal("Food", await database.LabelName(labelId, ct));
         Assert.Equal(["Food", "Rent"], await database.LabelsOf(rule, ct));
@@ -124,7 +124,7 @@ public sealed class LabelRenameTests
         var loaded = (await repository.GetById(1, rule.Id, ct))!;
 
         await using var renaming = database.NewContext();
-        Assert.True(await Service(renaming).Rename(labelId, "Groceries", ct));
+        Assert.Equal(LabelChangeOutcome.Saved, (await Service(renaming).Rename(labelId, "Groceries", cancellationToken: ct)).Outcome);
         loaded.IsEnabled = false;
         await repository.Update(loaded, ct);
 
@@ -132,13 +132,13 @@ public sealed class LabelRenameTests
         Assert.False((await database.Rule(rule, ct)).IsEnabled);
     }
 
-    private static LabelRenameService Service(AppDbContext context, ITransactionRuleRepository? rules = null) =>
+    private static LabelChangeService Service(AppDbContext context, ITransactionRuleRepository? rules = null) =>
         new(new FinancialLabelsRepository(context), rules ?? new TransactionRuleRepository(context), new EfAtomicOperation(context));
 
     private static string Labels(params string[] names) =>
         System.Text.Json.JsonSerializer.Serialize(new[] { new { type = "setLabels", labels = names } });
 
-    private sealed class Database(DbContextOptions<AppDbContext> options, Func<ValueTask> remove) : IAsyncDisposable
+    internal sealed class Database(DbContextOptions<AppDbContext> options, Func<ValueTask> remove) : IAsyncDisposable
     {
         private int _order;
 

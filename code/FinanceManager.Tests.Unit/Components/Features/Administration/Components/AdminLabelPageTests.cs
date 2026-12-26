@@ -753,6 +753,64 @@ public sealed class AdminLabelPageTests
         Assert.Equal(["Novels"], Names(page));
     }
 
+    [Theory]
+    [InlineData("Stories", "Novels was changed by someone else meanwhile. It is now Stories.")]
+    [InlineData(null, "Novels was removed by someone else meanwhile.")]
+    public async Task Rename_UndoAfterSomeoneElsesChange_ShowsWhatIsStored_WithoutTryAgain(string? stored, string message)
+    {
+        _server.Add("Art").Add("Books").Add("Rent");
+        await using var context = Context();
+        var page = Loaded(context);
+        await RenameAsync(page, "Books", "Novels");
+        if (stored is null) _server.Remove("Books");
+        else _server.Change("Books", stored);
+        _server.Statuses["update-name"] = HttpStatusCode.PreconditionFailed;
+
+        await page.InvokeAsync(_messages.PressAsync);
+
+        Assert.Equal(message, _messages.Current?.Text);
+        Assert.Null(_messages.Current?.Action);
+        // The row keeps its place.
+        Assert.Equal(stored is null ? ["Art", "Rent"] : ["Art", stored, "Rent"], Names(page));
+        Assert.Equal([null, "Novels"], _server.Expected);
+    }
+
+    [Fact]
+    public async Task Spending_UndoAfterSomeoneElsesChange_ShowsWhatIsStored_WithoutTryAgain()
+    {
+        _server.Add("Rent", "Essential");
+        await using var context = Context();
+        var page = Loaded(context);
+        await SpendAsync(page, "Rent", "Want");
+        _server.Change("Rent", "Rent", "Investment");
+        _server.Statuses["add-classification"] = HttpStatusCode.PreconditionFailed;
+
+        await page.InvokeAsync(_messages.PressAsync);
+
+        Assert.Equal("Rent was changed by someone else meanwhile. Spending is now Investment.", _messages.Current?.Text);
+        Assert.Null(_messages.Current?.Action);
+        Assert.Equal("Investment", Spending(page, "Rent"));
+        Assert.Equal([null, "Want"], _server.Expected);
+    }
+
+    [Fact]
+    public async Task Spending_PickedWhileARefusedUndoIsOnItsWay_IsSentAsAnOrdinaryChange()
+    {
+        _server.Add("Rent", "Essential");
+        await using var context = Context();
+        var page = Loaded(context);
+        await SpendAsync(page, "Rent", "Want");
+        _server.Hold(HttpStatusCode.PreconditionFailed);
+        var undo = page.InvokeAsync(_messages.PressAsync);
+
+        await SpendAsync(page, "Rent", "Investment");
+        _server.Release();
+        await undo;
+
+        Assert.Equal("Investment", Spending(page, "Rent"));
+        Assert.Equal([null, "Want", null], _server.Expected);
+    }
+
     [Fact]
     public async Task Add_AfterAFailedLoad_ShowsTheList()
     {
@@ -1034,6 +1092,19 @@ public sealed class AdminLabelPageTests
         public Dictionary<string, HttpStatusCode> Statuses { get; } = [];
         public List<LabelSuggestion> Suggestions { get; set; } = [];
         public bool RenameAnswer { get; set; } = true;
+        /// <summary>The value each change expected to replace.</summary>
+        public List<string?> Expected { get; } = [];
+
+        /// <summary>What another administrator does meanwhile.</summary>
+        public void Change(string name, string newName, string? spending = null)
+        {
+            var label = _labels.Single(item => item.Name == name);
+            label.Name = newName;
+            if (spending is not null)
+                label.Classifications = [new() { LabelId = label.Id, Kind = FinancialLabelClassificationCatalog.SpendingNecessityKind, Value = spending }];
+        }
+
+        public void Remove(string name) => _labels.RemoveAll(item => item.Name == name);
 
         public Server Add(string name, string? spending = null)
         {
@@ -1065,6 +1136,12 @@ public sealed class AdminLabelPageTests
             await arrived.Task;
         }
 
+        private Func<object> Expect(string? expected, Func<object> answer)
+        {
+            Expected.Add(expected);
+            return answer;
+        }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var address = request.RequestUri!.Segments[^1];
@@ -1077,16 +1154,22 @@ public sealed class AdminLabelPageTests
                 // Asked only after a rename that changed nothing: the label is gone.
                 "get-by-id" => () => null!,
                 "suggestions" => () => Suggestions,
-                "update-name" => Note(address, query["name"]!, () => RenameAnswer),
+                "update-name" => Expect(query["expectedName"], Note(address, query["name"]!, () => RenameAnswer)),
                 "delete" => Note(address, query["id"]!, () => true),
                 "add" => Note(address, (await request.Content!.ReadFromJsonAsync<AddFinancialLabel>(cancellationToken))!.Name, () =>
                 {
                     Add(_sent[^1].Value);
                     return true;
                 }),
-                "add-classification" => Note(address, (await request.Content!.ReadFromJsonAsync<AddFinancialLabelClassification>(cancellationToken))!.Value, () => true),
+                "add-classification" => await ClassifyAsync(),
                 _ => throw new InvalidOperationException(address),
             };
+
+            async Task<Func<object>> ClassifyAsync()
+            {
+                var sent = (await request.Content!.ReadFromJsonAsync<AddFinancialLabelClassification>(cancellationToken))!;
+                return Expect(sent.ExpectedValue, Note(address, sent.Value, () => true));
+            }
 
             if (_held is not null && request.Method != HttpMethod.Get)
             {
