@@ -281,7 +281,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
     private void OpenNewLabel()
     {
         // Its field makes room for the name, and a list narrowed by an unseen search would look incomplete.
-        Search(null);
+        if (_searchText.Length > 0) Search(null);
         _newName = string.Empty;
         _focusAfterRender = _newLabel;
     }
@@ -316,13 +316,15 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
             return;
         }
 
-        CloseNewLabel();
+        (_newName, _newNameProblem) = (null, null);
         _added = _labels.Find(label => FinancialLabelNames.Comparer.Equals(label.Name, name));
+        // The user may have gone on to a row meanwhile, which must stay in sight and keep the focus.
+        if (focusMoves != _focusMoves) return;
+        _focusAfterRender = _addLabel;
         if (_added is null) return;
-        Search(null);
-        _page = _labels.IndexOf(_added) / _pageSize;
+        _page = _found.IndexOf(_added) / _pageSize;
         // What the new label still needs.
-        if (focusMoves == _focusMoves) _focusAfterRender = (Control.Spending, _added.Id);
+        _focusAfterRender = (Control.Spending, _added.Id);
     }
 
     private async Task<LabelSaveResult> AddAsync(string name)

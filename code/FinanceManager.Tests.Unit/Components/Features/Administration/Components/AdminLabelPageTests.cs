@@ -656,6 +656,60 @@ public sealed class AdminLabelPageTests
         AssertFocused(context, page, "New name for Books");
     }
 
+    [Theory]
+    [InlineData("add")]
+    [InlineData("rename")]
+    [InlineData("remove")]
+    public async Task Focus_StaysWhereTheUserWentWhileAnAnswerWasOnItsWay(string change)
+    {
+        _server.Add("Books").Add("Rent");
+        await using var context = Context();
+        var dialogs = context.Render<MudDialogProvider>();
+        var page = Loaded(context);
+        if (change == "add") await ClickTextAsync(page, "Add label");
+        if (change == "rename") await OpenAsync(page, "Books", "Novels");
+        var question = change == "remove" ? await AskToRemoveAsync(page, dialogs, "Books") : null;
+        _server.Hold();
+        var save = change switch
+        {
+            "add" => AddAsync(page, "Pets"),
+            "rename" => page.InvokeAsync(() => page.Find("form.fm-label--edited").SubmitAsync()),
+            _ => DialogButtonAsync(dialogs, "Remove"),
+        };
+        page.WaitForAssertion(() => Assert.Matches("Adding…|Saving…|Removing…", page.Markup));
+        var before = FocusCalls(context);
+
+        await page.InvokeAsync(() => page.Find("[aria-label='Spending for Rent']").FocusInAsync(new FocusEventArgs()));
+        _server.Release();
+        await save;
+        if (question is not null) await question;
+
+        Assert.DoesNotMatch("Adding…|Saving…|Removing…", page.Markup);
+        Assert.Equal(before, FocusCalls(context));
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task Add_ShowsThePageOfTheNewLabel_UnlessTheUserWentOnInTheList(bool goesOn, int expected)
+    {
+        for (var number = 1; number <= 21; number++) _server.Add($"Label {number:00}");
+        await using var context = Context();
+        var page = Loaded(context);
+        await ClickTextAsync(page, "Next");
+        await ClickTextAsync(page, "Add label");
+        Assert.Contains("Page 2 of 2", page.Markup);
+        _server.Hold();
+        var save = AddAsync(page, "Art");
+        page.WaitForAssertion(() => Assert.Contains("Adding…", page.Markup));
+
+        if (goesOn) await page.InvokeAsync(() => page.Find("select").FocusInAsync(new FocusEventArgs()));
+        _server.Release();
+        await save;
+
+        Assert.Contains($"Page {expected} of 2", page.Markup);
+    }
+
     [Fact]
     public async Task Focus_AfterRemovingTheLastLabel_StaysInTheOpenAddField()
     {
@@ -791,6 +845,9 @@ public sealed class AdminLabelPageTests
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("form.fm-label")));
         return page;
     }
+
+    private static int FocusCalls(BunitContext context) =>
+        context.JSInterop.Invocations.Count(call => call.Identifier == "Blazor._internal.domWrapper.focus");
 
     // Compares with the page as it is now: focusing a control that is gone breaks the page in a browser.
     private void AssertFocused(BunitContext context, IRenderedComponent<AdminLabelPage> page, string name)
