@@ -2,6 +2,7 @@ using ApexCharts;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Administration.Models;
 using FinanceManager.Components.Features.Administration.Services;
+using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Shared.Charting;
 using Microsoft.AspNetCore.Components;
@@ -15,6 +16,9 @@ namespace FinanceManager.Components.Features.Administration.Components;
 
 public partial class AdminDashboard : ComponentBase
 {
+    private const string _barColor = "#ffab00";
+    // Earlier days are dimmer, so the newest one stands out in both themes.
+    private const string _earlierBarColor = "rgba(255,171,0,0.5)";
     private int _adminUserId;
     private string _chartUserId = "";
     private bool _showSignups;
@@ -22,6 +26,7 @@ public partial class AdminDashboard : ComponentBase
     private ElementReference _signupsSwitch;
 
     private List<ChartEntryModel>? SelectedSeries => _showSignups ? _newUsers : _dailyActiveUsers;
+    private ChartEntryModel? LatestEntry => SelectedSeries?.MaxBy(entry => entry.Date);
     private int SelectedChartVersion => _showSignups ? _newUsersChartVersion : _dailyActiveUsersChartVersion;
     private ApexChartOptions<ChartEntryModel> SelectedChartOptions => _showSignups ? _newUsersChartOptions : _chartOptions;
     private bool SelectedChartFailed => _showSignups ? _newUsersLoadFailed : _dailyActiveUsersLoadFailed;
@@ -65,7 +70,7 @@ public partial class AdminDashboard : ComponentBase
             Animations = new Animations { Enabled = false },
             FontFamily = "Roboto, sans-serif",
         },
-        Colors = ["#ffab00"],
+        Colors = [_barColor],
         DataLabels = new DataLabels { Enabled = false },
         Legend = new Legend { Show = false },
         PlotOptions = new PlotOptions
@@ -163,6 +168,10 @@ public partial class AdminDashboard : ComponentBase
         }
     }
 
+    // The totals' HTTP clients turn a failed request into "no value", which the coordinator reports as Empty.
+    private static bool HasNothingToShow<TModel>(SnapshotRefreshResult<TModel> result) where TModel : class =>
+        result.IsBlockingFailure || result.Outcome == SnapshotRefreshOutcome.Empty;
+
     private async Task LoadTotalTrackedMoneyAsync(int userId)
     {
         _totalTrackedMoneyLoadFailed = false;
@@ -170,7 +179,7 @@ public partial class AdminDashboard : ComponentBase
             () => AdministrationUsersHttpClient.GetTotalTrackedMoney(),
             onSnapshotPainted: ShowTotalTrackedMoney,
             onRefreshed: ShowTotalTrackedMoney);
-        _totalTrackedMoneyLoadFailed = result.IsBlockingFailure;
+        _totalTrackedMoneyLoadFailed = HasNothingToShow(result);
         StateHasChanged();
     }
 
@@ -191,7 +200,7 @@ public partial class AdminDashboard : ComponentBase
             () => AdministrationUsersHttpClient.GetUsersCount(),
             onSnapshotPainted: ShowUserCount,
             onRefreshed: ShowUserCount);
-        _userCountLoadFailed = result.IsBlockingFailure;
+        _userCountLoadFailed = HasNothingToShow(result);
         StateHasChanged();
     }
 
@@ -213,7 +222,7 @@ public partial class AdminDashboard : ComponentBase
             day => NewVisitorsHttpClient.GetVisit(day),
             onSnapshotPainted: ShowNewVisitorsToday,
             onRefreshed: ShowNewVisitorsToday);
-        _newVisitorsTodayLoadFailed = result.IsBlockingFailure;
+        _newVisitorsTodayLoadFailed = HasNothingToShow(result);
         StateHasChanged();
     }
 

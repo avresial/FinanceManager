@@ -18,12 +18,18 @@
 
 .dashboard-totals ::deep .dashboard-total {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
     align-items: center;
     gap: 8px;
     min-height: 56px;
     padding-block: 4px;
     font-size: .875rem;
+}
+
+.dashboard-totals ::deep .total-extra {
+    grid-column: 1 / -1;
+    margin-top: -8px;
 }
 
 .dashboard-totals ::deep .dashboard-total + .dashboard-total {

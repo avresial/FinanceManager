@@ -6,8 +6,8 @@
 @using FinanceManager.Domain.Shared.Charting
 @using Microsoft.AspNetCore.Authorization
 
-<PageTitle>Admin dashboard</PageTitle>
-<PageHeader Title="Admin dashboard" />
+<PageTitle>Dashboard</PageTitle>
+<PageHeader Title="Dashboard" />
 
 <div class="fm-admin-dashboard">
     <AdminLogsCard>
@@ -21,6 +21,7 @@
             <AdminDashboardTotal Label="Tracked money" Description="Combined value of all tracked transactions across all users, converted to PLN."
                                  Value="@(_totalTrackedMoney is decimal amount ? MoneyFormatter.Format(amount, "PLN") : null)"
                                  LoadFailed="_totalTrackedMoneyLoadFailed" OnRetry="() => LoadTotalTrackedMoneyAsync(_adminUserId)" />
+            <LabelSetterProgressCard InTotals />
         </dl>
     </AdminLogsCard>
 
@@ -37,7 +38,7 @@
                     <MudIcon Icon="@Icons.Material.Outlined.Info" Size="MudBlazor.Size.Small" aria-hidden="true" />
                 </button>
             </MudTooltip>
-            @if (SelectedSeries is { Count: > 0 } series && series.MaxBy(entry => entry.Date) is ChartEntryModel latest)
+            @if (LatestEntry is ChartEntryModel latest)
             {
                 <p class="chart-latest">@DateFormatter.FormatDayMonth(latest.Date) · <strong>@latest.Value</strong></p>
             }
@@ -48,7 +49,8 @@
                 <ApexChart @key="(_showSignups, SelectedChartVersion)" TItem="ChartEntryModel" Options="SelectedChartOptions" Height="300">
                     <ApexPointSeries TItem="ChartEntryModel" Items="entries" Name="@(_showSignups ? "New users" : "Active users")"
                                      SeriesType="SeriesType.Bar" XValue="@(e => DateFormatter.FormatDayMonth(e.Date))"
-                                     YValue="@(e => (decimal)e.Value)" />
+                                     YValue="@(e => (decimal)e.Value)"
+                                     PointColor="@(e => e == LatestEntry ? _barColor : _earlierBarColor)" />
                 </ApexChart>
             }
             else if (SelectedChartFailed)
@@ -65,6 +67,4 @@
             }
         </div>
     </section>
-
-    <LabelSetterProgressCard />
 </div>

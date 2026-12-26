@@ -24,6 +24,10 @@
             </span>
         }
     </dd>
+    @if (ChildContent is not null)
+    {
+        <dd class="total-extra">@ChildContent</dd>
+    }
 </div>
 
 @code {
@@ -32,6 +36,8 @@
     [Parameter] public string? Value { get; set; }
     [Parameter] public bool LoadFailed { get; set; }
     [Parameter] public EventCallback OnRetry { get; set; }
+    /// <summary>A second line across the row.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
 
     private ElementReference _label;
 

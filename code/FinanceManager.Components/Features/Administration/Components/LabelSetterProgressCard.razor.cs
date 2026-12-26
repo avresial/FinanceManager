@@ -21,8 +21,8 @@ public partial class LabelSetterProgressCard : ComponentBase, IAsyncDisposable
     private int? _userId;
     private bool _disposed;
 
-    /// <summary>One quiet line instead of a card, for a page that has the progress above its own content.</summary>
-    [Parameter] public bool AsLine { get; set; }
+    /// <summary>A row of the Dashboard totals instead of one quiet line above a page's own content.</summary>
+    [Parameter] public bool InTotals { get; set; }
 
     [Inject] public required LabelSetterProgressHttpClient ProgressHttpClient { get; set; }
     [Inject] public required NavigationManager NavigationManager { get; set; }
@@ -30,6 +30,19 @@ public partial class LabelSetterProgressCard : ComponentBase, IAsyncDisposable
     [Inject] public required ISnapshotRefreshCoordinator SnapshotRefreshCoordinator { get; set; }
     [Inject] public required ISnapshotService SnapshotService { get; set; }
     [Inject] public required ILogger<LabelSetterProgressCard> Logger { get; set; }
+
+    private string? TotalValue => _snapshot switch
+    {
+        null => null,
+        { CurrentJob: LabelSetterJobProgress job } => $"{job.ProcessedEntries} of {job.TotalEntries}",
+        _ => "Not running",
+    };
+
+    private async Task RetryAsync()
+    {
+        _loadError = null;
+        await RefreshAsync();
+    }
 
     protected override async Task OnInitializedAsync()
     {

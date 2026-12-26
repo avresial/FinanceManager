@@ -6,9 +6,11 @@ using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Labels.Dtos;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using MudBlazor;
 using MudBlazor.Services;
 using System.Net;
 using System.Net.Http.Json;
@@ -31,8 +33,8 @@ public sealed class LabelSetterProgressCardTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("3 / 10", cut.Markup);
-            Assert.Contains("2 queued", cut.Markup);
+            Assert.Contains("3 of 10", cut.Markup);
+            Assert.Contains("2 waiting", cut.Markup);
         }, _timeout);
         Assert.Equal(1, handler.Requests);
         response.SetResult(Json(Progress(processed: 3, queued: 2)));
@@ -47,12 +49,12 @@ public sealed class LabelSetterProgressCardTests
         using var handler = new StubHandler(response.Task);
         await using var context = Context(snapshots, handler, coordinator);
         var cut = context.Render<LabelSetterProgressCard>();
-        cut.WaitForAssertion(() => Assert.Contains("3 / 10", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("3 of 10", cut.Markup), _timeout);
 
         response.SetResult(Json(Progress(processed: 6)));
         await coordinator.NextCompletion();
 
-        cut.WaitForAssertion(() => Assert.Contains("6 / 10", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("6 of 10", cut.Markup), _timeout);
         snapshots.Verify(s => s.SetAsync("admin-label-setter-progress:v2:7", It.Is<LabelSetterProgressCardSnapshot>(
             snapshot => snapshot.UserId == 7 && snapshot.Progress!.CurrentJob!.ProcessedEntries == 6)), Times.Once);
     }
@@ -66,13 +68,13 @@ public sealed class LabelSetterProgressCardTests
         using var handler = new StubHandler(response.Task);
         await using var context = Context(snapshots, handler, coordinator);
         var cut = context.Render<LabelSetterProgressCard>();
-        cut.WaitForAssertion(() => Assert.Contains("3 / 10", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("3 of 10", cut.Markup), _timeout);
 
         response.SetResult(Json(Progress(processed: 3)));
         await coordinator.NextCompletion();
 
         snapshots.Verify(s => s.SetAsync(It.IsAny<string>(), It.IsAny<LabelSetterProgressCardSnapshot>()), Times.Never);
-        Assert.Contains("3 / 10", cut.Markup);
+        Assert.Contains("3 of 10", cut.Markup);
     }
 
     [Fact]
@@ -83,11 +85,11 @@ public sealed class LabelSetterProgressCardTests
         using var handler = new StubHandler(response.Task);
         await using var context = Context(snapshots, handler);
         var cut = context.Render<LabelSetterProgressCard>();
-        cut.WaitForAssertion(() => Assert.Contains("3 / 10", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("3 of 10", cut.Markup), _timeout);
 
         await cut.InvokeAsync(() => cut.Instance.ApplyLiveProgressAsync(Progress(processed: 8)));
 
-        cut.WaitForAssertion(() => Assert.Contains("8 / 10", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("8 of 10", cut.Markup), _timeout);
         snapshots.Verify(s => s.SetAsync("admin-label-setter-progress:v2:7", It.Is<LabelSetterProgressCardSnapshot>(
             snapshot => snapshot.Progress!.CurrentJob!.ProcessedEntries == 8)), Times.Once);
         response.SetResult(Json(Progress(processed: 3)));
@@ -102,14 +104,14 @@ public sealed class LabelSetterProgressCardTests
         using var handler = new StubHandler(response.Task);
         await using var context = Context(snapshots, handler, coordinator);
         var cut = context.Render<LabelSetterProgressCard>();
-        cut.WaitForAssertion(() => Assert.Contains("3 / 10", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("3 of 10", cut.Markup), _timeout);
 
         await cut.InvokeAsync(() => cut.Instance.ApplyLiveProgressAsync(Progress(processed: 8)));
         response.SetResult(Json(Progress(processed: 5)));
         await coordinator.NextCompletion();
 
-        Assert.Contains("8 / 10", cut.Markup);
-        Assert.DoesNotContain("5 / 10", cut.Markup);
+        Assert.Contains("8 of 10", cut.Markup);
+        Assert.DoesNotContain("5 of 10", cut.Markup);
         snapshots.Verify(s => s.SetAsync(It.IsAny<string>(), It.IsAny<LabelSetterProgressCardSnapshot>()), Times.Once);
         snapshots.Verify(s => s.SetAsync(It.IsAny<string>(), It.Is<LabelSetterProgressCardSnapshot>(
             snapshot => snapshot.Progress!.CurrentJob!.ProcessedEntries == 5)), Times.Never);
@@ -132,7 +134,7 @@ public sealed class LabelSetterProgressCardTests
         reconnect.SetResult(Json(Progress(processed: 4)));
         await refresh;
 
-        Assert.Contains("9 / 10", cut.Markup);
+        Assert.Contains("9 of 10", cut.Markup);
         snapshots.Verify(s => s.SetAsync(It.IsAny<string>(), It.Is<LabelSetterProgressCardSnapshot>(
             snapshot => snapshot.Progress!.CurrentJob!.ProcessedEntries == 4)), Times.Never);
     }
@@ -146,13 +148,13 @@ public sealed class LabelSetterProgressCardTests
         using var handler = new StubHandler(response.Task);
         await using var context = Context(snapshots, handler, coordinator);
         var cut = context.Render<LabelSetterProgressCard>();
-        cut.WaitForAssertion(() => Assert.Contains("3 / 10", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("3 of 10", cut.Markup), _timeout);
 
         response.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         await coordinator.NextCompletion();
 
-        Assert.Contains("3 / 10", cut.Markup);
-        Assert.DoesNotContain("Failed to load progress", cut.Markup);
+        Assert.Contains("3 of 10", cut.Markup);
+        Assert.DoesNotContain("Couldn’t load the AI progress", cut.Markup);
         snapshots.Verify(s => s.SetAsync(It.IsAny<string>(), It.IsAny<LabelSetterProgressCardSnapshot>()), Times.Never);
     }
 
@@ -165,7 +167,7 @@ public sealed class LabelSetterProgressCardTests
 
         var cut = context.Render<LabelSetterProgressCard>();
 
-        cut.WaitForAssertion(() => Assert.Contains("Failed to load progress", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("Couldn’t load the AI progress", cut.Markup), _timeout);
     }
 
     [Fact]
@@ -181,7 +183,7 @@ public sealed class LabelSetterProgressCardTests
         var cut = context.Render<LabelSetterProgressCard>();
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Requests), _timeout);
 
-        Assert.DoesNotContain("3 / 10", cut.Markup);
+        Assert.DoesNotContain("3 of 10", cut.Markup);
         snapshots.Verify(s => s.GetAsync<LabelSetterProgressCardSnapshot>("admin-label-setter-progress:v2:7"), Times.Once);
         snapshots.Verify(s => s.GetAsync<LabelSetterProgressCardSnapshot>("admin-label-setter-progress:v2:99"), Times.Never);
         response.SetResult(Json(Progress(processed: 1)));
@@ -197,11 +199,11 @@ public sealed class LabelSetterProgressCardTests
         using var handler = new StubHandler(response.Task);
         await using var context = Context(snapshots, handler);
         var cut = context.Render<LabelSetterProgressCard>();
-        cut.WaitForAssertion(() => Assert.Contains("3 / 10", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("3 of 10", cut.Markup), _timeout);
 
         await cut.InvokeAsync(() => cut.Instance.ApplyLiveProgressAsync(Progress(processed: 8)));
 
-        cut.WaitForAssertion(() => Assert.Contains("8 / 10", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("8 of 10", cut.Markup), _timeout);
         response.SetResult(Json(Progress(processed: 3)));
     }
 
@@ -219,11 +221,11 @@ public sealed class LabelSetterProgressCardTests
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Requests), _timeout);
 
         await cut.InvokeAsync(() => cut.Instance.ApplyLiveProgressAsync(Progress(processed: 8)));
-        cut.WaitForAssertion(() => Assert.Contains("8 / 10", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("8 of 10", cut.Markup), _timeout);
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync());
 
-        cut.WaitForAssertion(() => Assert.Contains("3 / 10", cut.Markup), _timeout);
-        Assert.DoesNotContain("8 / 10", cut.Markup);
+        cut.WaitForAssertion(() => Assert.Contains("3 of 10", cut.Markup), _timeout);
+        Assert.DoesNotContain("8 of 10", cut.Markup);
     }
 
     [Fact]
@@ -235,23 +237,23 @@ public sealed class LabelSetterProgressCardTests
             Task.FromResult(Json(new LabelSetterProgressSnapshot(null, 0))));
         await using var context = Context(snapshots, handler);
         var cut = context.Render<LabelSetterProgressCard>();
-        cut.WaitForAssertion(() => Assert.Contains("Failed to load progress", cut.Markup), _timeout);
+        cut.WaitForAssertion(() => Assert.Contains("Couldn’t load the AI progress", cut.Markup), _timeout);
 
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync());
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("No active labelling job.", cut.Markup);
-            Assert.DoesNotContain("Failed to load progress", cut.Markup);
+            Assert.Contains("AI labelling is not running", cut.Markup);
+            Assert.DoesNotContain("Couldn’t load the AI progress", cut.Markup);
         }, _timeout);
     }
 
     [Fact]
-    public async Task AsLine_ShowsTheRunningJob_ThenThatItIsOver()
+    public async Task Line_ShowsTheRunningJob_ThenThatItIsOver()
     {
         using var handler = new StubHandler(Task.FromResult(Json(Progress(processed: 3, queued: 2))));
         await using var context = Context(new Mock<ISnapshotService>(), handler);
-        var cut = context.Render<LabelSetterProgressCard>(parameters => parameters.Add(card => card.AsLine, true));
+        var cut = context.Render<LabelSetterProgressCard>();
 
         cut.WaitForAssertion(() => Assert.Contains("3 of 10, 2 waiting", cut.Markup), _timeout);
         Assert.Contains("AI is labelling for user 7", cut.Markup);
@@ -266,14 +268,58 @@ public sealed class LabelSetterProgressCardTests
     }
 
     [Fact]
-    public async Task AsLine_SaysWhenTheProgressCannotBeLoaded()
+    public async Task Line_SaysWhenTheProgressCannotBeLoaded()
     {
         using var handler = new StubHandler(Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)));
         await using var context = Context(new Mock<ISnapshotService>(), handler);
-        var cut = context.Render<LabelSetterProgressCard>(parameters => parameters.Add(card => card.AsLine, true));
+        var cut = context.Render<LabelSetterProgressCard>();
 
         cut.WaitForAssertion(() => Assert.Contains("Couldn’t load the AI progress", cut.Markup), _timeout);
     }
+
+    [Fact]
+    public async Task InTotals_ShowsTheRunningJobAndQueue_ThenThatItIsOver()
+    {
+        using var handler = new StubHandler(Task.FromResult(Json(Progress(processed: 3, queued: 2))));
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+        var cut = RenderInTotals(context);
+
+        cut.WaitForAssertion(() => Assert.Equal("3 of 10", cut.Find("dd").TextContent.Trim()), _timeout);
+        Assert.Equal("AI labels, user 7", cut.Find("dt").TextContent.Trim());
+        Assert.Contains("2 waiting", cut.Find(".total-extra").TextContent);
+        cut.WaitForAssertion(() => Assert.Contains("Not live", cut.Find(".total-extra").TextContent), _timeout);
+
+        await cut.InvokeAsync(() => cut.FindComponent<LabelSetterProgressCard>().Instance.ApplyLiveProgressAsync(new(null, 0)));
+
+        Assert.Equal("Not running", cut.Find("dd").TextContent.Trim());
+        Assert.Empty(cut.FindAll("progress"));
+        Assert.Empty(cut.Find(".total-extra").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task InTotals_TryAgainRecoversFromALoadError()
+    {
+        using var handler = new StubHandler(
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
+            Task.FromResult(Json(Progress(processed: 3))));
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+        var cut = RenderInTotals(context);
+        cut.WaitForAssertion(() => Assert.Contains("Unavailable", cut.Markup), _timeout);
+
+        await cut.InvokeAsync(() => cut.Find("dd button").ClickAsync(new()));
+
+        cut.WaitForAssertion(() => Assert.Equal("3 of 10", cut.Find("dd").TextContent.Trim()), _timeout);
+    }
+
+    // The label's tooltip needs MudBlazor's popover provider.
+    private static IRenderedComponent<IComponent> RenderInTotals(BunitContext context) => context.Render(builder =>
+    {
+        builder.OpenComponent<MudPopoverProvider>(0);
+        builder.CloseComponent();
+        builder.OpenComponent<LabelSetterProgressCard>(1);
+        builder.AddComponentParameter(2, nameof(LabelSetterProgressCard.InTotals), true);
+        builder.CloseComponent();
+    });
 
     [Fact]
     public async Task LiveEvent_ClearsLiveUpdatesWarning()
@@ -289,7 +335,7 @@ public sealed class LabelSetterProgressCardTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("8 / 10", cut.Markup);
+            Assert.Contains("8 of 10", cut.Markup);
             Assert.DoesNotContain("Live updates disabled", cut.Markup);
         }, _timeout);
     }

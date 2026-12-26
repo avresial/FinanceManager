@@ -204,6 +204,34 @@ public sealed class AdminDashboardSnapshotTests
     }
 
     [Fact]
+    public async Task Chart_HighlightsOnlyTheNewestDay()
+    {
+        List<ChartEntryModel> entries = [new(new DateTime(2026, 10, 1), 4), new(new DateTime(2026, 10, 2), 4), new(new DateTime(2026, 10, 3), 4)];
+        using var handler = new ChartHandler(Task.FromResult(Json(Entries(9))), dailyActive: Task.FromResult(Json(entries)));
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+        var cut = context.Render<AdminDashboard>();
+        cut.WaitForAssertion(() => Assert.Equal(3, DailyActiveSeries(cut).Count()), _dailyActiveTimeout);
+
+        var series = cut.FindComponent<ApexPointSeries<ChartEntryModel>>().Instance;
+        var colors = series.Items.Select(series.PointColor).ToList();
+
+        Assert.Equal(colors[0], colors[1]);
+        Assert.NotEqual(colors[1], colors[2]);
+    }
+
+    [Fact]
+    public async Task FailedTotalsWithoutSnapshots_OfferTryAgain()
+    {
+        var failure = Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        using var handler = new ChartHandler(Task.FromResult(Json(Entries(9))), metrics: failure, newVisitors: failure, totalMoney: failure);
+        await using var context = Context(new Mock<ISnapshotService>(), handler);
+
+        var cut = context.Render<AdminDashboard>();
+
+        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("button[aria-label^='Try again loading']").Count));
+    }
+
+    [Fact]
     public async Task InitialHttpFailure_IsReported()
     {
         using var handler = new ChartHandler(Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
