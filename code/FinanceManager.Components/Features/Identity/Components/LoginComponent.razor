@@ -12,6 +12,11 @@
         <AuthField Id="login-password" Name="password" Label="Password" Type="password" Autocomplete="current-password" />
     </AuthForm>
 
+    @if (_forgotPasswordAvailable)
+    {
+        <div class="auth-links auth-links-alone"><a href="forgot-password" data-testid="login-forgot-password">Forgot password?</a></div>
+    }
+
     <div class="auth-links">
         <a href="register" data-testid="login-register">Create account</a>
         @if (IsAppSignIn)

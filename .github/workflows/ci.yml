@@ -23,6 +23,8 @@ env:
 permissions:
   contents: read
 
+# NuGet packages are deliberately not cached: unpacking the ~2.8 GB cache took ~50 s per job,
+# while restoring from nuget.org takes 15-30 s. Measure again before adding actions/cache back.
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -37,19 +39,11 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }}
 
       - name: Build the solution
-        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release
+        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release /p:EnforceCodeStyleInBuild=true
 
   # Validates changelog/unreleased/ fragments (see changelog/README.md) and the compile script itself.
   changelog-check:
@@ -73,7 +67,6 @@ jobs:
 
   code-quality:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 20
 
@@ -86,32 +79,16 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }}
 
-      # Naming-rule violations (IDE1006) are a hard failure: the .editorconfig naming rules
-      # are set to error severity, but the C# compiler does not run the naming analyzer during
-      # `dotnet build`, so this `dotnet format` check is what actually enforces them in CI.
-      - name: Enforce naming conventions
-        run: dotnet format style ./code --verify-no-changes --diagnostics IDE1006 --severity error
-
-      - name: Check code formatting
-        run: dotnet format ./code --verify-no-changes --verbosity diagnostic
-
-      - name: Build with code analysis
-        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release /p:EnforceCodeStyleInBuild=true
+      # The full format check includes IDE1006 naming errors from code/.editorconfig.
+      # Keep it even with build-time code analysis, which does not enforce those rules.
+      - name: Check formatting and naming conventions
+        run: dotnet format ./code --no-restore --verify-no-changes --verbosity diagnostic
 
   security-scan:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 25
     permissions:
@@ -126,14 +103,6 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }}
@@ -163,7 +132,6 @@ jobs:
 
   unit-tests:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 20
     permissions:
@@ -181,16 +149,8 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
       - name: Restore dependencies
-        run: dotnet restore ${{ env.SOLUTION_PATH }}
+        run: dotnet restore ./code/FinanceManager.Tests.Unit/FinanceManager.Tests.Unit.csproj
 
       - name: Build unit tests
         run: dotnet build ./code/FinanceManager.Tests.Unit/FinanceManager.Tests.Unit.csproj --no-restore --configuration Release
@@ -210,7 +170,6 @@ jobs:
 
   integration-tests:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 25
     permissions:
@@ -229,16 +188,8 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
       - name: Restore dependencies
-        run: dotnet restore ${{ env.SOLUTION_PATH }}
+        run: dotnet restore ./code/FinanceManager.Tests.Integration/FinanceManager.Tests.Integration.csproj
 
       - name: Build integration tests
         run: dotnet build ./code/FinanceManager.Tests.Integration/FinanceManager.Tests.Integration.csproj --no-restore --configuration Release
@@ -258,7 +209,6 @@ jobs:
 
   architecture-tests:
     runs-on: ubuntu-latest
-    needs: build
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 15
     permissions:
@@ -274,22 +224,14 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
       - name: Restore dependencies
-        run: dotnet restore ${{ env.SOLUTION_PATH }}
+        run: dotnet restore ./code/FinanceManager.Tests.Architecture/FinanceManager.Tests.Architecture.csproj
 
       # ArchUnitNET analyzes compiled IL; Release optimizations (elided casts/locals,
       # inlined typeof) can distort the dependency graph, so the maintainers recommend
       # running architecture tests against a Debug build.
       - name: Build architecture tests (Debug)
-        run: dotnet build ./code/FinanceManager.Tests.Architecture/FinanceManager.Tests.Architecture.csproj --configuration Debug
+        run: dotnet build ./code/FinanceManager.Tests.Architecture/FinanceManager.Tests.Architecture.csproj --no-restore --configuration Debug
 
       - name: Run architecture tests
         run: |
@@ -330,14 +272,6 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
       - name: Restore dependencies
         run: dotnet restore ${{ env.API_PROJECT_PATH }}
 
@@ -369,14 +303,6 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.API_PROJECT_PATH }}
@@ -422,14 +348,6 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('code/Directory.Packages.props', 'code/**/*.csproj', 'code/global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.API_PROJECT_PATH }}

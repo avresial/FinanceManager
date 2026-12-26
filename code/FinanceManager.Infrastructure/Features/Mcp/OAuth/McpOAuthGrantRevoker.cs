@@ -7,6 +7,12 @@ public sealed class McpOAuthGrantRevoker(
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens)
 {
+    public async Task RevokeSubjectAsync(string subject, CancellationToken cancellationToken)
+    {
+        await authorizations.RevokeBySubjectAsync(subject, cancellationToken);
+        await tokens.RevokeBySubjectAsync(subject, cancellationToken);
+    }
+
     public async Task<McpOAuthRevocationResult?> RevokeClientAsync(
         string clientId,
         CancellationToken cancellationToken = default)

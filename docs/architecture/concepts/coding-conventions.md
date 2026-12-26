@@ -18,10 +18,10 @@ Run from the repository root:
 
 ```bash
 dotnet build ./code/FinanceManager.slnx
-dotnet format ./code/FinanceManager.slnx --verify-no-changes
+dotnet format ./code/FinanceManager.slnx --no-restore --verify-no-changes
 ```
 
-The [CI workflow](../../../.github/workflows/ci.yml) separately checks naming diagnostics (`IDE1006`) and formatting. Repository contribution/branch/changelog rules remain in [CLAUDE.md](../../../CLAUDE.md).
+The [CI workflow](../../../.github/workflows/ci.yml) checks formatting and naming diagnostics (`IDE1006`) in one `dotnet format --verify-no-changes` pass. Repository contribution/branch/changelog rules remain in [CLAUDE.md](../../../CLAUDE.md).
 
 ## Errors, logging and sensitive data
 

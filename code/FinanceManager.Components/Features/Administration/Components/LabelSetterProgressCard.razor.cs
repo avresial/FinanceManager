@@ -144,7 +144,7 @@ public partial class LabelSetterProgressCard : ComponentBase, IAsyncDisposable
             _hubConnection = new HubConnectionBuilder()
                 .WithUrl(NavigationManager.ToAbsoluteUri("hubs/label-setter-progress"), options =>
                 {
-                    options.AccessTokenProvider = async () => (await LoginService.GetLoggedUser())?.Token;
+                    options.AccessTokenProvider = LoginService.GetAccessToken;
                 })
                 .WithAutomaticReconnect()
                 .Build();
