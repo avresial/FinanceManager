@@ -299,7 +299,8 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
         await handler.WaitForPendingAsync(12);
         Assert.Equal(12, handler.PendingCount);
 
-        await context.DisposeComponentsAsync();
+        // Called off a busy dispatcher, bUnit forgets the components before it detaches them, so nothing is disposed.
+        await context.Renderer.Dispatcher.InvokeAsync(context.DisposeComponentsAsync);
         handler.CompleteAll();
         await refresh;
 

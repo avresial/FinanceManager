@@ -1,38 +1,344 @@
-/* Sit below the app bar so the first item is never hidden behind it while the page scrolls. */
-.settings-nav {
-    position: sticky;
-    top: calc(var(--mud-appbar-height) + var(--fm-safe-top));
+.settings {
+    --fm-content-width: 800px;
+    padding-block: 8px 24px;
+    font-size: 0.9375rem;
 }
 
-/* MudBlazor tints a focused item that is not selected. Scroll-spy moves the selection while the
-   clicked item keeps focus, so two items looked selected at once. Keep the tint for keyboard focus
-   only, and make the selected item clearly stronger than the hover tint (MudBlazor sets the selected
-   tint with !important, so the override must too). #922 */
-.settings-nav ::deep .mud-list-item-clickable:focus:not(:focus-visible):not(.mud-selected-item) {
-    background-color: transparent;
+.settings section {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
+    padding-block: 18px;
+    border-bottom: 1px solid var(--mud-palette-divider);
 }
 
-.settings-nav ::deep .mud-list-item.mud-selected-item {
-    background-color: rgba(var(--mud-palette-primary-rgb), 0.16) !important;
+.settings h2 {
+    margin: 0;
+    font-size: inherit;
+    font-weight: 500;
+    line-height: 48px;
+}
+
+.setting-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    align-items: center;
+    min-height: 48px;
+}
+
+.setting-row > :first-child {
+    color: var(--mud-palette-text-secondary);
+}
+
+.setting-row > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.setting-value {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.setting-value > .setting-action {
+    margin-inline: auto 0;
+}
+
+.dots {
+    font-size: 20px;
+    letter-spacing: 1px;
+    line-height: 1;
+}
+
+.setting-action {
+    display: inline-flex;
+    justify-self: start;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    margin-inline-start: -10px;
+    padding-inline: 10px;
+    border-radius: 8px;
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.setting-action:hover,
+.setting-icon:hover {
+    background-color: var(--mud-palette-action-default-hover);
+}
+
+.setting-action ::deep .mud-icon-root,
+.setting-icon {
+    color: var(--mud-palette-text-secondary);
+}
+
+.setting-action:focus-visible,
+.setting-icon:focus-visible,
+.setting-submit:focus-visible {
+    outline: 2px solid var(--fm-primary-text);
+    outline-offset: 2px;
+}
+
+.setting-action:disabled,
+.setting-icon:disabled {
+    color: var(--mud-palette-action-disabled);
+    cursor: default;
+}
+
+.setting-action.muted {
     font-weight: 500;
 }
 
-/* The theme darkens primary text in light mode for contrast, so a primary label changed colour
-   between themes. The normal text colour reads the same way in both; the tint marks selection. */
-.settings-nav ::deep .mud-list-item.mud-selected-item,
-.settings-nav ::deep .mud-list-item.mud-selected-item .mud-typography {
-    color: var(--mud-palette-text-primary) !important;
+.setting-action.muted:not(:disabled) {
+    color: var(--mud-palette-text-secondary);
 }
 
-/* With no benchmark chosen the placeholder is the active default (Polish inflation), so draw it
-   as a value rather than in the faded placeholder grey. */
-.settings-section ::deep .fm-benchmark-field input::placeholder {
+.setting-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.setting-submit {
+    flex: none;
+    min-width: 88px;
+    height: 44px;
+    padding-inline: 14px;
+    border-radius: 9px;
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+    font: inherit;
+    font-weight: 500;
+    text-align: center;
+    cursor: pointer;
+}
+
+.setting-submit:disabled {
+    background: var(--mud-palette-action-disabled-background);
+    color: var(--mud-palette-action-disabled);
+    cursor: default;
+}
+
+.setting-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    /* The typed text starts where the values start: 12px padding and 1px border. */
+    margin-inline-start: -13px;
+}
+
+.setting-form.gift-code {
+    max-width: 380px;
+}
+
+.setting-form > input,
+.with-eye {
+    flex: 1;
+    min-width: 0;
+}
+
+.with-eye {
+    position: relative;
+}
+
+.with-eye .setting-icon {
+    position: absolute;
+    inset: 2px 2px auto auto;
+}
+
+.setting-form input {
+    width: 100%;
+    height: 44px;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    border-radius: 9px;
+    padding-inline: 12px;
     color: var(--mud-palette-text-primary);
-    opacity: 1;
+    background: var(--mud-palette-background);
+    font: inherit;
 }
 
-/* Keep helper text flush with the field edge instead of MudBlazor's 14px outlined indent. */
-.settings-section ::deep .mud-input-helper-text-contained {
-    margin-left: 0;
-    margin-right: 0;
+.with-eye input {
+    padding-inline-end: 44px;
+}
+
+.setting-form input[aria-invalid=true] {
+    border-color: var(--mud-palette-error);
+}
+
+.setting-form input:focus {
+    outline: 2px solid var(--fm-primary-text);
+    outline-offset: -1px;
+}
+
+/* Below its line, in the space the group has anyway, so nothing moves. */
+.setting-form small {
+    position: absolute;
+    top: 48px;
+    left: 200px;
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.78125rem;
+    line-height: 16px;
+}
+
+.setting-form small.refused {
+    color: var(--mud-palette-error);
+}
+
+.record-usage {
+    display: grid;
+    width: min(100%, 280px);
+    gap: 7px;
+}
+
+.settings .delete-account {
+    margin: 14px 0 0 140px;
+}
+
+.settings .delete-account:not(:disabled) {
+    color: var(--mud-palette-error);
+}
+
+@media (min-width: 700px) and (max-width: 1010px) {
+    .settings section {
+        grid-template-columns: 110px minmax(0, 1fr);
+    }
+
+    .setting-row {
+        grid-template-columns: 180px minmax(0, 1fr);
+    }
+
+    .setting-form small {
+        left: 180px;
+    }
+
+    .settings .delete-account {
+        margin-inline-start: 100px;
+    }
+}
+
+@media (max-width: 699.98px) {
+    .settings {
+        padding-inline: 16px;
+    }
+
+    .settings section {
+        display: block;
+        padding-block: 10px;
+    }
+
+    .settings h2 {
+        line-height: 32px;
+    }
+
+    .setting-row {
+        grid-template-columns: 132px minmax(0, 1fr);
+        line-height: 1.3;
+    }
+
+    .setting-action {
+        min-height: 44px;
+    }
+
+    .setting-icon {
+        width: 44px;
+        height: 44px;
+    }
+
+    .with-eye .setting-icon {
+        inset: 0 0 auto auto;
+    }
+
+    .settings .delete-account {
+        margin: 10px 0 0 -10px;
+    }
+
+    .ai-address {
+        flex-wrap: wrap;
+        gap: 0 4px;
+    }
+
+    /* The copy button stays beside the address, the guide goes below it. */
+    .ai-address > span {
+        max-width: calc(100% - 48px);
+    }
+
+    .ai-address > .setting-action {
+        margin-inline: -10px 0;
+    }
+
+    .setting-row:has(.ai-address) {
+        align-items: start;
+    }
+
+    .setting-row:has(.ai-address) > :first-child {
+        line-height: 44px;
+    }
+
+    .setting-row.opens-below {
+        display: block;
+        padding-bottom: 10px;
+    }
+
+    .opens-below > :first-child {
+        display: block;
+        line-height: 40px;
+    }
+
+    .setting-form {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        margin: 0;
+    }
+
+    .setting-form.gift-code {
+        max-width: none;
+    }
+
+    .setting-form:not(.gift-code) > input,
+    .with-eye {
+        flex-basis: 100%;
+    }
+
+    /* Smaller text makes iPhones zoom in. */
+    .setting-form input {
+        font-size: 16px;
+    }
+
+    .setting-form small {
+        position: static;
+        flex: 1 1 100%;
+    }
+
+    /* Stays for screen readers, which miss a text whose place appears together with it. */
+    .setting-form small:empty {
+        position: absolute;
+    }
+
+    /* The buttons come after the text below the fields. */
+    .setting-form:not(.gift-code) > button {
+        order: 1;
+    }
+
+    .gift-code small {
+        order: 1;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .setting-action,
+    .setting-icon {
+        transition: background-color 120ms ease;
+    }
+
+    .setting-form {
+        animation: fm-appear var(--fm-motion-appear) var(--fm-ease);
+    }
 }

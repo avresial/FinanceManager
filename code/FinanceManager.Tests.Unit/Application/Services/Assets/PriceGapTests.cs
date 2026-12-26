@@ -84,7 +84,7 @@ public class PriceGapTests
     }
 
     [Fact]
-    public async Task ManualPriceBesideAGap_IsKept_AndTheNearestAutomaticPriceDecidesTheSource()
+    public async Task ManualPriceBesideAGap_StillCounts_AndItsMarketPriceIsSavedBesideIt()
     {
         AddSource(_first);
         var source = AddSource(_second);
@@ -96,7 +96,27 @@ public class PriceGapTests
 
         Assert.Equal([_second], _requests);
         Assert.Equal((_second, _fetched), PriceOn(_gapDay));
-        Assert.All(manualDays, d => Assert.Equal((MarketDataProvider.Manual, _stored), PriceOn(d)));
+        foreach (var day in manualDays)
+        {
+            Assert.Equal((MarketDataProvider.Manual, _stored), await PriceThatCountsOn(day));
+            await _quotes.DeleteManual(_listing.Id, DateOnly.FromDateTime(day), Ct);
+            Assert.Equal((_second, _fetched), await PriceThatCountsOn(day));
+        }
+    }
+
+    [Fact]
+    public async Task GapRequestThatRepeatsAManualDay_UpdatesOnlyTheMarketPrice()
+    {
+        var source = AddSource(_first);
+        var manualDay = MarketCalendar.LastMarketDay(_gapDay.AddDays(-1));
+        Seed(source, TradingDays(_start, _today).Where(d => d != _gapDay));
+        _quotes.Seed(Quote(manualDay, MarketDataProvider.Manual, null, PriceQuoteType.Manual));
+
+        await LoadChart();
+
+        Assert.Equal((_first, _fetched), PriceOn(_gapDay));
+        Assert.Equal((MarketDataProvider.Manual, _stored), await PriceThatCountsOn(manualDay));
+        Assert.Equal(_fetched, Assert.Single(_quotes.All, q => q.PriceTime.Date == manualDay && q.Provider == _first).Price);
     }
 
     [Fact]
@@ -262,6 +282,12 @@ public class PriceGapTests
     private (MarketDataProvider, decimal) PriceOn(DateTime day)
     {
         var quote = Assert.Single(_quotes.All, q => q.PriceTime.Date == day);
+        return (quote.Provider, quote.Price);
+    }
+
+    private async Task<(MarketDataProvider, decimal)> PriceThatCountsOn(DateTime day)
+    {
+        var quote = (await CreateSut().GetNativePriceSeriesAsync(_listing.Id, day, day, Ct))[day];
         return (quote.Provider, quote.Price);
     }
 

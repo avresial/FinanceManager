@@ -1,0 +1,40 @@
+<MudDialog DefaultFocus="DefaultFocus.FirstChild">
+    <TitleContent>Delete account?</TitleContent>
+    <DialogContent>
+        <p>Permanently delete this account and all associated financial data. This cannot be undone.</p>
+        <p id="delete-phrase">Type “@_phrase” to confirm.</p>
+        <MudTextField @bind-Value="_typed" Immediate="true" Variant="Variant.Outlined"
+                      aria-label="Confirmation" aria-describedby="delete-phrase" Disabled="@_isDeleting" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton Style="min-height: 44px" Disabled="@_isDeleting" OnClick="() => Dialog?.Cancel()">Cancel</MudButton>
+        <MudButton Style="min-height: 44px" Color="Color.Error" Disabled="@(_isDeleting || _typed != _phrase)"
+                   OnClick="DeleteAsync">@(_isDeleting ? "Deleting…" : "Delete account")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const string _phrase = "delete my account";
+    private string _typed = string.Empty;
+    private bool _isDeleting;
+
+    /// <summary>Sends the delete and tells the user how it went.</summary>
+    [Parameter, EditorRequired] public required Func<Task> Delete { get; set; }
+    [CascadingParameter] private IMudDialogInstance? Dialog { get; set; }
+
+    private async Task DeleteAsync()
+    {
+        if (Dialog is null || _isDeleting || _typed != _phrase) return;
+        _isDeleting = true;
+        // The question stays until the answer is there.
+        await Dialog.SetOptionsAsync(Dialog.Options with { CloseOnEscapeKey = false });
+        try
+        {
+            await Delete();
+        }
+        finally
+        {
+            Dialog.Close();
+        }
+    }
+}

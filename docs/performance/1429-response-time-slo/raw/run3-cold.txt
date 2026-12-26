@@ -1,0 +1,39 @@
+start 2026-12-26 01:00:48 load: 4.12 5.66 7.06
+warn: Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware[3]
+      Failed to determine the https port for redirect.
+
+Cache: cold, 50 unmeasured requests per case, times in ms.
+
+| Group | Call | Requests | Median | P95 | Max |
+|---|---|---:|---:|---:|---:|
+| Analysis | GET api/ExpenseDistribution/GetExpenseDistribution | 100 | 8.08 | 9.38 | 9.92 |
+| Analysis | GET api/EssentialSpending/GetEssentialSpending | 100 | 6.82 | 7.80 | 8.37 |
+| Analysis | GET api/Diversification (score) | 100 | 5.25 | 6.05 | 7.01 |
+| Analysis | GET api/Diversification (breakdown) | 100 | 7.85 | 8.66 | 9.41 |
+| Analysis | GET api/Liabilities/HasLiabilities | 100 | 1.80 | 2.18 | 3.98 |
+| Analysis | GET api/Liabilities/GetEndLiabilitiesPerPosition | 100 | 3.14 | 3.71 | 4.75 |
+| Analysis | GET api/Liabilities/GetEndLiabilitiesPerType | 100 | 3.09 | 3.61 | 3.99 |
+| Analysis | GET api/Liabilities/GetLiabilitiesTimeSeries | 100 | 3.06 | 3.56 | 3.98 |
+| Assets | GET api/Assets/HasAssets | 100 | 1.67 | 2.09 | 4.13 |
+| Assets | GET api/Assets/GetEndAssetsPerPosition | 100 | 8.78 | 10.99 | 12.93 |
+| Assets | GET api/Assets/GetEndAssetsPerType | 100 | 8.16 | 9.31 | 10.07 |
+| Assets | GET api/Assets/GetAssetsTimeSeries | 100 | 13.73 | 15.27 | 16.31 |
+| Assets | GET api/Assets/GetInvestmentPaycheckEstimate | 100 | 7.81 | 9.06 | 13.91 |
+| Assets | GET api/Assets/GetUnrealizedGainLossPerGroup | 100 | 5.93 | 6.99 | 7.67 |
+| Assets | GET api/Assets/GetUnrealizedGainLossPerInstrument | 100 | 5.79 | 7.04 | 8.35 |
+| Dashboard | GET api/Dashboard/overview (6 months) | 100 | 36.76 | 40.44 | 48.44 |
+| Dashboard | GET api/Dashboard/overview (1 month) | 100 | 37.23 | 39.99 | 41.38 |
+| MoneyFlow | GET api/MoneyFlow/GetNetWorth (single date) | 100 | 9.38 | 10.85 | 12.21 |
+| MoneyFlow | GET api/MoneyFlow/GetNetWorth (series) | 100 | 10.72 | 11.99 | 12.24 |
+| MoneyFlow | GET api/MoneyFlow/GetInflow | 100 | 6.03 | 7.36 | 8.06 |
+| MoneyFlow | GET api/MoneyFlow/GetOutflow | 100 | 5.94 | 7.25 | 10.15 |
+| MoneyFlow | GET api/MoneyFlow/GetNetCashFlow | 100 | 6.66 | 8.33 | 9.12 |
+| MoneyFlow | GET api/MoneyFlow/GetClosingBalance | 100 | 10.66 | 11.66 | 13.09 |
+| MoneyFlow | GET api/MoneyFlow/GetLabelsValue | 100 | 1.74 | 2.12 | 2.40 |
+| MoneyFlow | GET api/MoneyFlow/GetInvestmentRate | 100 | 8.60 | 9.93 | 10.49 |
+| Supporting | GET api/User/Get/{userId} | 100 | 0.79 | 0.86 | 1.06 |
+| Supporting | GET api/Currency/GetAll | 100 | 1.53 | 1.80 | 2.45 |
+| Supporting | GET api/FinancialLabel/get-count | 100 | 0.82 | 0.97 | 2.82 |
+| Supporting | GET api/FinancialLabel/get-by-index-and-count | 100 | 0.89 | 1.02 | 1.78 |
+| Supporting | GET api/TransactionLog/ItemsPage/{userId} (latest) | 100 | 8.10 | 9.39 | 10.59 |
+end 2026-12-26 01:01:28 load: 9.23 6.77 7.40 rc=0

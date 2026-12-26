@@ -56,7 +56,7 @@ public class DistributionViewToggleTests
             .Add(x => x.Value, DistributionViewToggle.TypeView)
             .Add(x => x.ValueChanged, v => changedTo = v));
 
-        cut.FindAll(".mud-toggle-item")[1].Click();
+        await cut.FindAll(".mud-toggle-item")[1].ClickAsync(new());
 
         Assert.Equal(DistributionViewToggle.DetailView, changedTo);
     }

@@ -1,0 +1,24 @@
+start 2026-12-26 01:05:38 load: 3.92 5.58 6.73
+warn: Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware[3]
+      Failed to determine the https port for redirect.
+
+Cache: cold, 50 unmeasured requests per case, times in ms.
+
+| Group | Call | Requests | Median | P95 | Max |
+|---|---|---:|---:|---:|---:|
+| Analysis | GET api/ExpenseDistribution/GetExpenseDistribution | 100 | 9.17 | 10.80 | 13.33 |
+| Analysis | GET api/EssentialSpending/GetEssentialSpending | 100 | 8.07 | 10.02 | 12.72 |
+| Analysis | GET api/Diversification (score) | 100 | 7.28 | 8.82 | 9.30 |
+| Analysis | GET api/Diversification (breakdown) | 100 | 11.36 | 12.86 | 14.11 |
+| Analysis | GET api/Liabilities/HasLiabilities | 100 | 2.76 | 3.21 | 3.70 |
+| Analysis | GET api/Liabilities/GetEndLiabilitiesPerPosition | 100 | 5.92 | 14.87 | 25.67 |
+| Analysis | GET api/Liabilities/GetEndLiabilitiesPerType | 100 | 4.16 | 10.71 | 20.25 |
+| Analysis | GET api/Liabilities/GetLiabilitiesTimeSeries | 100 | 3.50 | 4.07 | 5.06 |
+| Assets | GET api/Assets/HasAssets | 100 | 1.89 | 2.44 | 4.52 |
+| Assets | GET api/Assets/GetEndAssetsPerPosition | 100 | 11.45 | 12.75 | 13.45 |
+| Assets | GET api/Assets/GetEndAssetsPerType | 100 | 10.70 | 11.98 | 14.01 |
+| Assets | GET api/Assets/GetAssetsTimeSeries | 100 | 12.62 | 14.80 | 15.45 |
+| Assets | GET api/Assets/GetInvestmentPaycheckEstimate | 100 | 9.16 | 10.54 | 11.10 |
+| Assets | GET api/Assets/GetUnrealizedGainLossPerGroup | 100 | 7.36 | 9.07 | 9.38 |
+| Assets | GET api/Assets/GetUnrealizedGainLossPerInstrument | 100 | 7.32 | 8.53 | 9.77 |
+end 2026-12-26 01:05:58 load: 4.18 5.50 6.67 rc=0

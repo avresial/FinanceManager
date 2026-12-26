@@ -46,12 +46,17 @@ public class HomeTests
     {
         var backend = new TransactionPresenceTestBackend(transactionCount: 0);
         CacheSnapshot(backend, new TransactionPresenceSnapshot { UserId = 3, FetchedAtUtc = DateTime.UtcNow, HasTransactions = true });
+        // The background refresh renders nothing, so WaitForAssertion would never check again; the write itself is awaited.
+        var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        backend.Storage.Setup(x => x.SetItemAsync("nav-menu-cache-v2:3", It.IsAny<TransactionPresenceSnapshot>(), It.IsAny<CancellationToken>()))
+            .Callback(() => written.TrySetResult());
         await using var context = CreateContext(backend, userId: 3);
 
         var cut = context.Render<Home>();
 
-        cut.WaitForAssertion(() => backend.Storage.Verify(x => x.SetItemAsync("nav-menu-cache-v2:3",
-            It.Is<TransactionPresenceSnapshot>(snapshot => !snapshot.HasTransactions), It.IsAny<CancellationToken>()), Times.Once));
+        await written.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        backend.Storage.Verify(x => x.SetItemAsync("nav-menu-cache-v2:3",
+            It.Is<TransactionPresenceSnapshot>(snapshot => !snapshot.HasTransactions), It.IsAny<CancellationToken>()), Times.Once);
         Assert.Single(cut.FindComponents<Stub<DashboardComponent>>());
         Assert.Empty(cut.FindComponents<Stub<WelcomePage>>());
 
@@ -69,7 +74,9 @@ public class HomeTests
         for (var visit = 1; visit <= 2; visit++)
         {
             var cut = context.Render<Home>();
-            cut.WaitForAssertion(() => Assert.Equal(visit, backend.TransactionRequests));
+            // A request renders nothing, so WaitForAssertion would never check again.
+            SpinWait.SpinUntil(() => backend.TransactionRequests == visit, TimeSpan.FromSeconds(5));
+            Assert.Equal(visit, backend.TransactionRequests);
             Assert.Single(cut.FindComponents<Stub<DashboardComponent>>());
             Assert.DoesNotContain("Could not load your data", cut.Markup);
         }

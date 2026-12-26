@@ -29,8 +29,10 @@ public class UserHttpClient(HttpClient httpClient)
 
     public async Task<bool> UpdatePassword(UpdatePassword updatePassword)
     {
-        var response = await httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/User/UpdatePassword/", updatePassword);
-        return response.IsSuccessStatusCode;
+        using var response = await httpClient.PutAsJsonAsync($"{httpClient.BaseAddress}api/User/UpdatePassword/", updatePassword);
+        if (response.StatusCode == HttpStatusCode.BadRequest) return false;
+        response.EnsureSuccessStatusCode();
+        return true;
     }
 
     public async Task<bool> UpdatePreferredCurrency(UpdatePreferredCurrency updatePreferredCurrency)

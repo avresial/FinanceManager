@@ -50,7 +50,7 @@ The [repository README](../../README.md) is the product entry point. This archit
 
 ## 1.2 Quality goals
 
-These priorities are proposed architecture goals derived from the application's handling of financial and identity data. They are not approved service-level objectives or measured production guarantees. Chapter [10](10-quality-requirements.md) gives concrete scenarios and evidence boundaries.
+These priorities are proposed architecture goals derived from the application's handling of financial and identity data. They are not approved service-level objectives or measured production guarantees; the one recorded objective is a [server-time objective on a reference computer](10-quality-requirements.md#105-response-time-objective). Chapter [10](10-quality-requirements.md) gives concrete scenarios and evidence boundaries.
 
 ```mermaid
 flowchart LR
