@@ -39,6 +39,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<AssetIdentifier> AssetIdentifiers { get; set; } = default!;
     public DbSet<DividendPayment> DividendPayments { get; set; } = default!;
     public DbSet<InvestmentTransaction> InvestmentTransactions { get; set; } = default!;
+    public DbSet<ExchangePriceClosure> ExchangePriceClosures => Set<ExchangePriceClosure>();
+    public DbSet<AcceptedPriceDay> AcceptedPriceDays => Set<AcceptedPriceDay>();
     public DbSet<PriceQuote> PriceQuotes { get; set; } = default!;
     public DbSet<NewVisits> NewVisits { get; set; } = default!;
     public DbSet<FinancialInsight> FinancialInsights { get; set; } = default!;
@@ -72,6 +74,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.ApplyConfiguration(new InvestmentTransactionConfiguration());
         modelBuilder.ApplyConfiguration(new DividendPaymentConfiguration());
         modelBuilder.ApplyConfiguration(new PriceQuoteConfiguration());
+        modelBuilder.Entity<ExchangePriceClosure>(builder =>
+        {
+            builder.HasKey(row => new { row.Day, row.ExchangeMic });
+            builder.Property(row => row.ExchangeMic).HasMaxLength(16);
+        });
+        modelBuilder.Entity<AcceptedPriceDay>(builder =>
+        {
+            builder.HasKey(row => new { row.Day, row.ListingId });
+            builder.HasOne<AssetListing>().WithMany().HasForeignKey(row => row.ListingId);
+        });
         modelBuilder.ApplyConfiguration(new UserDtoConfiguration());
         modelBuilder.ApplyConfiguration(new GiftCodeConfiguration());
         modelBuilder.ApplyConfiguration(new RefreshTokenConfiguration());

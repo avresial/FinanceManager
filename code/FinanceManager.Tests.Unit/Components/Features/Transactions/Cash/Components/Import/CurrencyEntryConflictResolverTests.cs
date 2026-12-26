@@ -1,6 +1,7 @@
 using Bunit;
 using FinanceManager.Components.Features.Transactions.Cash.Components.Import;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
+using FinanceManager.Components.Features.Transactions.Import.Components;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Imports;
@@ -17,94 +18,52 @@ public class CurrencyEntryConflictResolverTests
 {
     private static readonly DateTime _day = new(2025, 3, 4, 10, 0, 0, DateTimeKind.Utc);
 
-    [Fact]
-    public async Task SurplusConflict_RendersExistingMatchCountAndRowMultiplier_InsteadOfEmptyMessage()
+    [Theory]
+    [InlineData(1, null)]
+    [InlineData(2, "1 entry is in both and stays")]
+    [InlineData(3, "2 entries are in both and stay")]
+    public async Task RowsOfTheDayThatAreNoDifference_AreCountedAsInBoth(int fileRows, string? expected)
     {
         await using var context = CreateContext();
-        var conflict = new ImportJobConflict(
-            "c1",
-            new ImportConflict(
-                new CurrencyEntryImport(_day, -42.50m, "Corner Cafe", "Morning coffee"),
-                ExistingEntry: null,
-                Reason: "Import not found in existing",
-                ExistingMatchCount: 2));
+        var conflict = new ImportJobConflict("c1", new ImportConflict(
+            new CurrencyEntryImport(_day, -42.50m, "Corner Cafe", "Morning coffee"), ExistingEntry: null, Reason: "Import not found in existing"));
 
         var cut = context.Render<CurrencyEntryConflictResolver>(p => p
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.CurrencyCode, "USD")
+            .Add(x => x.FileRowsByDay, new Dictionary<DateOnly, int> { [DateOnly.FromDateTime(_day)] = fileRows })
             .Add(x => x.JobConflicts, [conflict]));
 
-        Assert.Contains("<b>2 identical entries</b> already recorded", cut.Markup);
-        Assert.Contains("<b>×2</b>", cut.Markup);
-        Assert.DoesNotContain("Not in your transactions yet.", cut.Markup);
-        Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
+        if (expected is null)
+            Assert.DoesNotContain("in both", cut.Markup);
+        else
+            Assert.Contains(expected, cut.Markup);
         Assert.Contains("4 Mar 2025", cut.Markup);
-        Assert.Contains("-42.50", cut.Markup);
-        Assert.Equal(["USD", "USD"], cut.FindAll("td .mud-typography-caption").Select(x => x.TextContent.Trim()));
+        Assert.Equal("-42.50 USD", cut.Find(".review-amount").TextContent.Replace('\u00a0', ' '));
     }
 
     [Fact]
-    public async Task SurplusConflict_SingleMatch_UsesSingularTextAndRowMultiplier()
-    {
-        await using var context = CreateContext();
-        var conflict = new ImportJobConflict(
-            "c1",
-            new ImportConflict(
-                new CurrencyEntryImport(_day, 10m),
-                ExistingEntry: null,
-                Reason: "Import not found in existing",
-                ExistingMatchCount: 1));
-
-        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
-            .Add(x => x.JobId, Guid.NewGuid())
-            .Add(x => x.JobConflicts, [conflict]));
-
-        Assert.Contains("<b>1 identical entry</b> already recorded", cut.Markup);
-        Assert.Contains("<b>×1</b>", cut.Markup);
-        Assert.DoesNotContain("Not in your transactions yet.", cut.Markup);
-    }
-
-    [Fact]
-    public async Task MultipleSurplusConflictsForSameKey_DeduplicatesExistingMatchSummary()
+    public async Task AChoice_RendersOnlyItsOwnDay()
     {
         await using var context = CreateContext();
         ImportJobConflict[] conflicts =
         [
-            new("c1", new ImportConflict(new CurrencyEntryImport(_day, 10m, Description: "third"), null, "Import not found in existing", ExistingMatchCount: 2)),
-            new("c2", new ImportConflict(new CurrencyEntryImport(_day, 10m, Description: "fourth"), null, "Import not found in existing", ExistingMatchCount: 2)),
+            new("c1", new ImportConflict(new CurrencyEntryImport(_day, 1m), null, "File only")),
+            new("c2", new ImportConflict(new CurrencyEntryImport(_day.AddDays(1), 2m), null, "File only")),
         ];
+        var cut = context.Render<CurrencyEntryConflictResolver>(p => p.Add(x => x.JobConflicts, conflicts));
+        var days = cut.FindComponents<ImportConflictDay>();
+        var renders = days.Select(day => day.RenderCount).ToArray();
 
-        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
-            .Add(x => x.JobId, Guid.NewGuid())
-            .Add(x => x.JobConflicts, conflicts));
+        await cut.InvokeAsync(() => cut.FindAll("button").First(button => button.TextContent == "Match file").ClickAsync(new()));
 
-        Assert.Contains("<b>2 identical entries</b> already recorded", cut.Markup);
-        Assert.DoesNotContain("4 identical entries", cut.Markup);
-        Assert.Single(cut.FindAll("b"), e => e.TextContent == "×2");
+        Assert.Equal("1 day left to choose", cut.Instance.Summary);
+        Assert.Equal(renders[0] + 1, days[0].RenderCount);
+        Assert.Equal(renders[1], days[1].RenderCount);
     }
 
     [Fact]
-    public async Task MultipleDistinctSurplusKeys_UsesMatchingWordAndShowsPerRowMultipliers()
-    {
-        await using var context = CreateContext();
-        ImportJobConflict[] conflicts =
-        [
-            new("c1", new ImportConflict(new CurrencyEntryImport(_day, -42.50m), null, "Import not found in existing", ExistingMatchCount: 2)),
-            new("c2", new ImportConflict(new CurrencyEntryImport(_day.AddHours(2), -15m), null, "Import not found in existing", ExistingMatchCount: 1)),
-        ];
-
-        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
-            .Add(x => x.JobId, Guid.NewGuid())
-            .Add(x => x.JobConflicts, conflicts));
-
-        Assert.Contains("<b>3 matching entries</b> already recorded", cut.Markup);
-        Assert.DoesNotContain("identical", cut.Markup);
-        Assert.Contains("<b>×2</b>", cut.Markup);
-        Assert.Contains("<b>×1</b>", cut.Markup);
-    }
-
-    [Fact]
-    public async Task UnmatchedImportOnlyConflict_RendersNotInYourTransactionsYet()
+    public async Task UnmatchedImportOnlyConflict_RendersOnlyInTheFile()
     {
         await using var context = CreateContext();
         var conflict = new ImportJobConflict(
@@ -118,9 +77,27 @@ public class CurrencyEntryConflictResolverTests
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.JobConflicts, [conflict]));
 
-        Assert.Contains("Not in your transactions yet.", cut.Markup);
-        Assert.DoesNotContain("No existing entries for this day.", cut.Markup);
-        Assert.DoesNotContain("already recorded", cut.Markup);
+        Assert.Equal("Only in the file", cut.Find(".review-effect").TextContent);
+    }
+
+    [Theory]
+    [InlineData(1, "same time and amount as a saved entry")]
+    [InlineData(2, "same time and amount as 2 saved entries")]
+    public async Task ARowThatWouldDoubleASavedEntry_SaysSo(int saved, string expected)
+    {
+        await using var context = CreateContext();
+        var conflict = new ImportJobConflict("c1", new ImportConflict(new CurrencyEntryImport(_day, 5m), null, "Surplus", ExistingMatchCount: saved));
+        var cut = context.Render<CurrencyEntryConflictResolver>(p => p.Add(x => x.JobConflicts, [conflict]));
+
+        Assert.Equal($"Extra row · {expected}", cut.Find(".review-effect").TextContent);
+
+        await ChooseAsync(cut, "Match file");
+        Assert.Equal($"Will be added · {expected}", cut.Find(".review-effect").TextContent);
+        Assert.Equal("Listed changes: adds 1", cut.Instance.Summary);
+
+        await ChooseAsync(cut, "Keep mine");
+        Assert.Equal("Left out", cut.Find(".review-effect").TextContent);
+        Assert.Equal("No listed changes", cut.Instance.Summary);
     }
 
     [Fact]
@@ -133,39 +110,74 @@ public class CurrencyEntryConflictResolverTests
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.JobConflicts, conflicts));
 
-        Assert.Equal("Not in file", cut.Find("[data-testid=existing-not-in-file]").TextContent.Trim());
-        Assert.Contains("imported makes that day's transactions in this currency match the file", cut.Markup);
+        Assert.Equal("Only in your list", cut.Find("[data-testid=existing-not-in-file]").TextContent.Trim());
 
-        await cut.InvokeAsync(() => cut.Instance.PickDay(_day.Date, CurrencyEntryConflictResolver.ResolveChoice.Imported));
+        await ChooseAsync(cut, "Match file for all");
 
         var label = cut.Find("[data-testid=existing-not-in-file]");
         Assert.Equal("Will be removed", label.TextContent.Trim());
+        Assert.Equal("Listed changes: adds 1, removes 1", cut.Instance.Summary);
         Assert.Contains("mud-error-text", label.ClassList);
-        // The row being removed and its card stay at full contrast; only the rows that stay are dimmed.
-        var existingCard = cut.FindAll(".mud-paper.cursor-pointer")[1];
-        Assert.DoesNotContain("opacity", existingCard.GetAttribute("style") ?? string.Empty);
-        Assert.DoesNotContain("opacity", label.Closest("tr")!.GetAttribute("style") ?? string.Empty);
-        Assert.Contains(existingCard.QuerySelectorAll("tbody tr"), row => (row.GetAttribute("style") ?? string.Empty).Contains("opacity", StringComparison.Ordinal));
+        Assert.NotNull(label.Closest("li")!.QuerySelector("[data-crossed-out=true]"));
     }
 
     [Fact]
-    public async Task PickingADay_SendsTheSameSideForEveryConflictOfIt()
+    public async Task BulkChoiceCanBeOverriddenForADay()
     {
         var handler = RecordingHttpHandler.ForEntryForms();
         await using var context = CreateContext(handler);
         JobConflictsOfOneDay(out var conflicts);
+        conflicts = [.. conflicts, new("next-day", new ImportConflict(new CurrencyEntryImport(_day.AddDays(1), 8m), null, "File only"))];
         var jobId = Guid.NewGuid();
         var cut = context.Render<CurrencyEntryConflictResolver>(p => p
             .Add(x => x.JobId, jobId)
             .Add(x => x.JobConflicts, conflicts));
 
-        await cut.InvokeAsync(() => cut.Instance.PickDay(_day.Date, CurrencyEntryConflictResolver.ResolveChoice.Imported));
+        await ChooseAsync(cut, "Match file for all");
+        await cut.InvokeAsync(() => cut.FindAll(".review-day").Last().QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Keep mine").ClickAsync(new()));
         await cut.InvokeAsync(cut.Instance.SubmitAsync);
 
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery == $"/api/transactions/cash/import/jobs/{jobId}/resolve");
         var sent = JsonSerializer.Deserialize<CurrencyImportResolveConflictsRequestDto>(request.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        Assert.Equal(["surplus", "missing"], sent.Decisions.Select(d => d.ConflictId));
-        Assert.All(sent.Decisions, d => Assert.True(d.PickImported && !d.PickExisting));
+        Assert.Equal(["surplus", "missing", "next-day"], sent.Decisions.Select(d => d.ConflictId));
+        Assert.True(sent.Decisions[0].PickImported);
+        Assert.True(sent.Decisions[1].PickImported);
+        Assert.True(sent.Decisions[2].PickExisting);
+    }
+
+    [Fact]
+    public async Task OneChoiceMarksEveryRemovalAndGuardsThePendingSubmission()
+    {
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new PendingResolveHandler(response.Task);
+        await using var context = CreateContext(handler);
+        var jobId = Guid.NewGuid();
+        var conflicts = Enumerable.Range(0, 300).Select(index => new ImportJobConflict(
+            $"saved-{index}", new ImportConflict(null, new CashEntry(index + 1, _day.AddDays(index), -7m), "Saved only"))).ToArray();
+        var cut = context.Render<CurrencyEntryConflictResolver>(p => p
+            .Add(x => x.JobId, jobId)
+            .Add(x => x.JobConflicts, conflicts));
+
+        Assert.Equal(300, cut.FindAll(".review-day").Count);
+        await ChooseAsync(cut, "Match file for all");
+        Assert.Equal(300, cut.FindAll("[data-crossed-out=true]").Count);
+        await ChooseAsync(cut, "Keep mine for all");
+        Assert.Empty(cut.FindAll("[data-crossed-out=true]"));
+
+        var submit = cut.InvokeAsync(cut.Instance.SubmitAsync);
+        try
+        {
+            cut.WaitForAssertion(() => Assert.False(cut.Instance.AllResolved));
+            await cut.InvokeAsync(cut.Instance.SubmitAsync).WaitAsync(TimeSpan.FromSeconds(2), Xunit.TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            var status = new CurrencyImportJobStatusDto(jobId, AsyncImportJobState.Completed, 300, 300, 0, 0, 300, 300, [], [], true);
+            response.TrySetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(status) });
+            await submit;
+        }
+        Assert.Equal(1, handler.RequestCount);
     }
 
     [Fact]
@@ -183,7 +195,7 @@ public class CurrencyEntryConflictResolverTests
             .Add(x => x.OnResolveFailed, () => { failures++; })
             .Add(x => x.OnConflictsResolved, _ => { successes++; }));
 
-        await cut.InvokeAsync(() => cut.Instance.PickDay(_day.Date, CurrencyEntryConflictResolver.ResolveChoice.Imported));
+        await ChooseAsync(cut, "Match file for all");
         await cut.InvokeAsync(cut.Instance.SubmitAsync);
 
         var request = Assert.Single(handler.Requests);
@@ -201,7 +213,7 @@ public class CurrencyEntryConflictResolverTests
     ];
 
     [Fact]
-    public async Task ImportedAndExistingCards_StackFullWidth_AndTheirTitleRowsWrap()
+    public async Task ReviewShowsFileAndSavedColumns()
     {
         await using var context = CreateContext();
         var conflict = new ImportJobConflict(
@@ -212,24 +224,31 @@ public class CurrencyEntryConflictResolverTests
             .Add(x => x.JobId, Guid.NewGuid())
             .Add(x => x.JobConflicts, [conflict]));
 
-        // The resolver sits in a narrow form column, so a viewport breakpoint grid would squeeze the cards side by side.
-        var cards = cut.FindAll(".mud-paper.cursor-pointer");
-        Assert.Equal(2, cards.Count);
-        Assert.All(cards, card =>
-        {
-            Assert.Null(card.Closest(".mud-grid"));
-            Assert.Contains("flex-wrap", card.QuerySelector(".mud-chip-container")!.ParentElement!.ClassList);
-        });
+        Assert.Equal(2, cut.FindAll(".review-day .review-columns ul").Count);
     }
 
-    private static BunitContext CreateContext(RecordingHttpHandler? handler = null)
+    private static Task ChooseAsync(IRenderedComponent<CurrencyEntryConflictResolver> cut, string label) =>
+        cut.InvokeAsync(() => cut.FindAll("button").Single(button => button.TextContent.Trim() == label).ClickAsync(new()));
+
+    private static BunitContext CreateContext(HttpMessageHandler? handler = null)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLogging();
         context.Services.AddMudServices();
-        var http = (handler ?? RecordingHttpHandler.ForEntryForms()).CreateClient();
+        var http = new HttpClient(handler ?? RecordingHttpHandler.ForEntryForms(), disposeHandler: false) { BaseAddress = new Uri("http://localhost/") };
         context.Services.AddSingleton(new CashTransactionsHttpClient(http));
         return context;
+    }
+
+    private sealed class PendingResolveHandler(Task<HttpResponseMessage> response) : HttpMessageHandler
+    {
+        public int RequestCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            return response.WaitAsync(cancellationToken);
+        }
     }
 }

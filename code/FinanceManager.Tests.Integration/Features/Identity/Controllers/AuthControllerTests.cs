@@ -35,8 +35,8 @@ public class AuthControllerTests(OptionsProvider optionsProvider) : ControllerTe
         };
 
         var userRepoMock = new Mock<IUserRepository>();
-        userRepoMock.Setup(x => x.GetUser(_userName, PasswordEncryptionProvider.EncryptPassword(_password)))
-            .ReturnsAsync(user);
+        userRepoMock.Setup(x => x.GetCredentials(_userName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((user, PasswordHash.Create(_password)));
         userRepoMock.Setup(x => x.GetUser(_userId)).ReturnsAsync(user);
         services.AddSingleton(userRepoMock.Object);
 

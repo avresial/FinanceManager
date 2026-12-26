@@ -13,6 +13,7 @@ internal static class Registration
         services.AddScoped<IPriceQuoteIngestionService, PriceQuoteIngestionService>()
                 .AddScoped<IInvestmentPriceProvider, InvestmentPriceProvider>()
                 .AddScoped<ManualPriceService>()
+                .AddScoped<MissingPriceService>()
                 .AddScoped<IInvestmentPriceBackfillService, InvestmentPriceBackfillService>()
                 .AddScoped<IBackfillService, StockPriceBackfillService>()
                 .AddScoped<IInvestmentInstrumentDiscoveryService, InvestmentInstrumentDiscoveryService>()

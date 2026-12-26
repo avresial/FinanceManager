@@ -5,16 +5,17 @@
 @using System.Globalization
 @inherits ImportEntriesComponentBase<ImportCurrencyEntriesComponent>
 
+<NavigationLock OnBeforeInternalNavigation="GuardImportNavigation" />
+
 <div>
 
-    <PageHeader Title="Import cash transactions" Subtitle="Upload a CSV export, map your columns, and resolve any conflicts with existing entries." />
+    <PageHeader BackHref="@ReturnHref" BackLabel="@ReturnText" Title="Import cash transactions" Subtitle="@(_stepIndex == 2 ? null : "Upload a CSV export, map your columns, and resolve any conflicts with existing entries.")" />
 
-    <MudPaper Outlined="true" Elevation="0" Class="rounded-lg">
+    <MudPaper Elevation="0" Style="background: transparent;">
         <MudStepper Class="fm-import-stepper" @bind-ActiveIndex="_stepIndex" OnPreviewInteraction="OnPreviewInteraction">
             <ChildContent>
-                <MudStep Title="@StepTitles[0]" SecondaryText="CSV upload" @bind-Completed="_step1Complete">
-                    <ImportStepCaption ActiveIndex="_stepIndex" Steps="StepTitles" />
-                    <div class="px-4 pt-4">
+                <MudStep Title="@StepTitles[0]" @bind-Completed="_step1Complete">
+                    <div class="pt-4">
                         <MudSelect T="Currency" Label="Currency" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                                    HelperText="The currency of the statement" Value="_currency" ValueChanged="OnCurrencySelected"
                                    ToStringFunc="@(c => c?.ShortName)" data-testid="import-currency">
@@ -40,10 +41,9 @@
                                        ClearDragClass="ClearDragClass" />
                 </MudStep>
 
-                <MudStep Title="@StepTitles[1]" SecondaryText="Required &amp; optional" @bind-Completed="_step2Complete"
+                <MudStep Title="@StepTitles[1]" @bind-Completed="_step2Complete"
                          Disabled="@(_step1Complete == false)">
-                    <ImportStepCaption ActiveIndex="_stepIndex" Steps="StepTitles" />
-                    <MudStack Spacing="4" Class="pa-4">
+                    <MudStack Spacing="4" Class="py-4">
                         <MudStack Spacing="0">
                             <MudText Typo="Typo.subtitle2">Column mapping</MudText>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">
@@ -152,10 +152,15 @@
                     </MudStack>
                 </MudStep>
 
-                <MudStep Title="@StepTitles[2]" SecondaryText="Resolve conflicts" Completed="@ShowImportCompletedMessage"
+                <MudStep Title="@StepTitles[2]" Completed="@ShowImportCompletedMessage"
                          Disabled="@(_step2Complete == false)">
-                    <ImportStepCaption ActiveIndex="_stepIndex" Steps="StepTitles" />
-                    <MudStack Spacing="3" Class="pa-4">
+                    <MudStack Spacing="3" Class="py-4">
+
+                        @if (JobTracker.StatusUnavailable)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true">The import status is temporarily unavailable. Reconnecting…</MudAlert>
+                            <MudButton Color="Color.Primary" OnClick="JobTracker.RefreshAsync">Try again</MudButton>
+                        }
 
                         @if (ShowImportProgress && ActiveJobStatus is not null)
                         {
@@ -181,7 +186,7 @@
                                 </MudStack>
                             </MudStack>
                         }
-                        else if (_isImportingData || (ActiveImportJobId.HasValue && ActiveJobStatus is null))
+                        else if (!JobTracker.JobMissing && (_isImportingData || (ActiveImportJobId.HasValue && ActiveJobStatus is null)))
                         {
                             <MudSkeleton Height="40px" Animation="Animation.Wave" />
                         }
@@ -201,11 +206,11 @@
                             <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@JobError</MudAlert>
                         }
 
-                        @if (ActiveImportJobId is Guid jobId && _startedImport.JobId == jobId && LiveConflicts.Any(x => !x.IsResolved && !x.Conflict.IsExactMatch))
+                        @if (ActiveImportJobId is Guid jobId && _startedImport.JobId == jobId && IsReviewReady && HasUnresolvedConflicts)
                         {
-                            <CurrencyEntryConflictResolver @ref="_resolverRef"
+                            <CurrencyEntryConflictResolver @ref="_resolverRef" @key="jobId"
                                 JobConflicts="@LiveConflicts.Where(x => !x.IsResolved && !x.Conflict.IsExactMatch).ToList()"
-                                JobId="jobId"
+                                JobId="jobId" FileName="@_fileName" FileRowsByDay="_fileRowsByDay" AlreadySaved="@(ActiveJobStatus?.Imported ?? 0)"
                                 CurrencyCode="@_startedImport.CurrencyCode"
                                 OnConflictsResolved="OnConflictsResolved"
                                 ShowSubmitError="@(_failedJobId == jobId)"
@@ -214,7 +219,7 @@
                         }
                         else if (ShowImportCompletedMessage)
                         {
-                            <ImportCompletePanel Clear="Clear" />
+                            <ImportCompletePanel Message="@CompletionMessage" Clear="Clear" />
                         }
 
                         @if (ShowImportFailedActions)
@@ -235,7 +240,8 @@
             </ActionContent>
         </MudStepper>
 
-        <ImportStepperFooter DisableClear="@(_step3Complete && !ShowImportFailedActions)"
+        <ImportStepperFooter DisableClear="@(PrimaryOperationPending || _step3Complete && !ShowImportFailedActions && !(HasUnresolvedConflicts && IsReviewReady))"
+                             Status="@(HasUnresolvedConflicts ? _resolverRef?.Summary : null)"
                              ShowBackAction="ShowBackAction"
                              ShowPrimaryAction="ShowPrimaryAction"
                              CanContinue="CanContinue"
