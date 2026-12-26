@@ -9,7 +9,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System.Net;
 using System.Net.Http.Json;
-using System.Reflection;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Cash.Services;
 
@@ -62,6 +61,22 @@ public class CurrencyImportJobTrackerTests
     }
 
     [Fact]
+    public async Task Refresh_AnExpiredJobReportsItIsUnavailableAndClearsConflicts()
+    {
+        var jobId = Guid.NewGuid();
+        await using var tracker = CreateTracker(jobId, new StatusHandler(_ =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound))));
+        tracker.Receive(Status(jobId, AsyncImportJobState.CompletedWithConflicts, isCompleted: true, Conflict("expired")));
+
+        await tracker.RefreshAsync();
+
+        Assert.True(tracker.JobMissing);
+        Assert.False(tracker.StatusUnavailable);
+        Assert.Empty(tracker.Conflicts);
+        Assert.Contains("no longer available", tracker.Error);
+    }
+
+    [Fact]
     public async Task ReloadAfterFailedResolve_DiscardsAStatusReadStartedBeforeTheReload()
     {
         var jobId = Guid.NewGuid();
@@ -72,8 +87,7 @@ public class CurrencyImportJobTrackerTests
             request == 1 ? lateResponse.Task : Task.FromResult(JsonStatus(reopened))));
 
         // Drive the poll's GET directly so we can wait until the old response has been processed.
-        var refresh = typeof(CurrencyImportJobTracker).GetMethod("RefreshAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var latePoll = (Task)refresh.Invoke(tracker, null)!;
+        var latePoll = tracker.RefreshAsync();
         await tracker.ReloadAfterFailedResolveAsync();
         lateResponse.SetResult(JsonStatus(resolved));
         await latePoll;
@@ -117,12 +131,17 @@ public class CurrencyImportJobTrackerTests
         await using var tracker = CreateTracker(jobId, new StatusHandler(request => Task.FromResult(
             request == 1 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : JsonStatus(completed))));
         var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        tracker.Changed += () => applied.TrySetResult();
+        tracker.Changed += () =>
+        {
+            if (tracker.Status is not null) applied.TrySetResult();
+        };
 
         await tracker.ReloadAfterFailedResolveAsync();
+        Assert.True(tracker.StatusUnavailable);
         await applied.Task.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
 
         Assert.Equal(expected, tracker.Error);
+        Assert.False(tracker.StatusUnavailable);
     }
 
     [Fact]

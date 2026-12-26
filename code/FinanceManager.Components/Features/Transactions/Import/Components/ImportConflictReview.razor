@@ -1,0 +1,88 @@
+<section aria-label="Import conflict review" aria-busy="@Busy.ToString().ToLowerInvariant()" class="import-review">
+    <div class="review-heading">
+        <div>
+            <h2>@DayCount @(DayCount == 1 ? "day already has" : "days already have") entries</h2>
+            @if (AlreadySaved > 0)
+            {
+                <p>@AlreadySaved @(AlreadySaved == 1 ? "other row is" : "other rows are") already saved</p>
+            }
+        </div>
+        <div class="review-bulk" role="group" aria-label="Choose for all">
+            <MudButton Color="Color.Primary" Variant="Variant.Text" Size="Size.Small" Disabled="Busy"
+                       OnClick="() => ChooseAll.InvokeAsync(true)">@FileChoice</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Text" Size="Size.Small" Disabled="Busy"
+                       OnClick="() => ChooseAll.InvokeAsync(false)">Keep mine for all</MudButton>
+        </div>
+    </div>
+
+    <div class="review-column-headings" aria-hidden="true">
+        <span>@(FileName ?? "File")</span>
+        <span>Your saved entries</span>
+    </div>
+    @foreach (var day in Days)
+    {
+        <ImportConflictDay @key="day.Key" Day="day" UseFile="ChoiceFor(day.Key)" Busy="Busy" PerTrade="PerTrade" Choose="Choose" />
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Day> Days { get; set; } = [];
+    [Parameter] public string? FileName { get; set; }
+    [Parameter] public int AlreadySaved { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool PerTrade { get; set; }
+    [Parameter] public IReadOnlyDictionary<(DateOnly Date, int Partition), bool> Choices { get; set; } = new Dictionary<(DateOnly, int), bool>();
+    [Parameter] public EventCallback<((DateOnly Date, int Partition) Key, bool UseFile)> Choose { get; set; }
+    [Parameter] public EventCallback<bool> ChooseAll { get; set; }
+    [Parameter] public string FileChoice { get; set; } = "Match file for all";
+
+    private int DayCount => Days.Select(day => day.Date).Distinct().Count();
+
+    private bool? ChoiceFor((DateOnly Date, int Partition) key) => Choices.TryGetValue(key, out var useFile) ? useFile : null;
+
+    /// <summary>What is still open, or what the listed differences come to. The wizards show it beside Finish.</summary>
+    public static string Summarize(IReadOnlyList<Day> days, IReadOnlyDictionary<(DateOnly Date, int Partition), bool> choices)
+    {
+        var remaining = days.Count(day => !choices.ContainsKey(day.Key));
+        if (remaining > 0)
+            return $"{CountGroups(remaining, days)} left to choose";
+
+        var matched = days.Where(day => choices[day.Key]).ToList();
+        var added = matched.Sum(day => day.File.Count);
+        var removed = matched.Sum(day => day.Saved.Count(row => row.CanRemove));
+        return (added, removed) switch
+        {
+            (0, 0) => "No listed changes",
+            (_, 0) => $"Listed changes: adds {added}",
+            (0, _) => $"Listed changes: removes {removed}",
+            _ => $"Listed changes: adds {added}, removes {removed}",
+        };
+    }
+
+    /// <summary>What the saved choices did, for the completion panel and the status message.</summary>
+    public static string DescribeOutcome(IReadOnlyList<Day> days, IReadOnlyDictionary<(DateOnly Date, int Partition), bool> choices)
+    {
+        var matched = days.Count(day => choices[day.Key]);
+        var kept = days.Count - matched;
+        return (matched, kept) switch
+        {
+            (0, _) => $"Kept your entries on {CountGroups(kept, days)}.",
+            (_, 0) => $"Matched {CountGroups(matched, days)} to the file.",
+            _ => $"Matched {CountGroups(matched, days)} to the file and kept your entries on {kept}.",
+        };
+    }
+
+    // Two bonds on one day are two choices, so a count of days would contradict the heading.
+    private static string CountGroups(int count, IReadOnlyList<Day> days)
+    {
+        var noun = days.Any(day => day.Label is not null) ? "bond day" : "day";
+        return count == 1 ? $"1 {noun}" : $"{count} {noun}s";
+    }
+
+    public sealed record Day(DateOnly Date, IReadOnlyList<Row> File, IReadOnlyList<Row> Saved, int Unchanged = 0, int Partition = 0, string? Label = null)
+    {
+        public (DateOnly Date, int Partition) Key => (Date, Partition);
+    }
+
+    public sealed record Row(string Title, string? Detail = null, string? Amount = null, bool Positive = false, bool CanRemove = false, int SameSaved = 0);
+}
