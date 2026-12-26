@@ -5,7 +5,8 @@ namespace FinanceManager.Domain.Assets.Services;
 
 /// <summary>
 /// The latest day wins. On that day manual wins, then a quote from an enabled source.
-/// Quotes from former sources remain available as history and as a fallback.
+/// Quotes from former sources remain available as history and as a fallback. Between two enabled sources the price saved
+/// first stays the one that counts, so a later answer of a fallback source does not change a day already shown.
 /// </summary>
 public static class PriceOfTheDay
 {

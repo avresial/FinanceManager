@@ -84,6 +84,26 @@ public class PriceGapTests
     }
 
     [Fact]
+    public async Task DaysWithPricesOfTheReplacedAndTheNewSource_LetTheNewSourceFillItsGap()
+    {
+        var replaced = AddSource(_first);
+        replaced.IsEnabled = false;
+        var current = AddSource(_second);
+        var replacement = _gapDay.AddDays(-14);
+        Seed(replaced, TradingDays(_start, _today).Where(d => d != _gapDay));
+        Seed(current, TradingDays(replacement, _today).Where(d => d != _gapDay));
+
+        await LoadChart();
+        await LoadChart();
+
+        Assert.Equal([_second], _requests);
+        Assert.Equal((_second, _fetched), PriceOn(_gapDay));
+        // Days that only the replaced source has keep its price.
+        Assert.Equal((_first, _stored), PriceOn(_start));
+        Assert.All(_quotes.All.Where(q => q.Provider == _first), q => Assert.Equal(_stored, q.Price));
+    }
+
+    [Fact]
     public async Task ManualPriceBesideAGap_StillCounts_AndItsMarketPriceIsSavedBesideIt()
     {
         AddSource(_first);

@@ -42,4 +42,22 @@ public sealed class PriceOfTheDayTests
         Assert.Same(current, quotes.AsQueryable().BestFirst().First());
         Assert.Same(current, quotes.BestPerDay()[time.Date]);
     }
+
+    [Fact]
+    public void PriceSavedFirstWinsBetweenTwoEnabledSources()
+    {
+        var time = new DateTimeOffset(2026, 12, 21, 0, 0, 0, TimeSpan.Zero);
+        PriceQuote From(long id, bool isPrimary) => new()
+        {
+            Id = id,
+            AssetListingId = 1,
+            PriceTime = time,
+            MarketDataSymbol = new() { AssetListingId = 1, IsEnabled = true, IsPrimary = isPrimary },
+            QuoteType = PriceQuoteType.EndOfDay
+        };
+        List<PriceQuote> quotes = [From(2, isPrimary: true), From(1, isPrimary: false)];
+
+        Assert.Equal(1, quotes.AsQueryable().BestFirst().First().Id);
+        Assert.Equal(1, quotes.BestPerDay()[time.Date].Id);
+    }
 }

@@ -188,7 +188,7 @@ public class PriceQuoteIngestionService(
         {
             try
             {
-                if ((await priceQuoteRepository.UpsertRange(quotes, ct)).Count == 0)
+                if ((await priceQuoteRepository.UpsertFetched(symbol, quotes, ct)).Count == 0)
                     return false;
             }
             catch (AssetChangeRefusedException exception)

@@ -16,15 +16,23 @@ public interface IPriceQuoteRepository
     /// <summary>First usable quote date per listing, to distinguish unquoted holdings from unavailable FX.</summary>
     Task<IReadOnlyDictionary<long, DateTimeOffset>> GetFirstQuoteTimes(IReadOnlyCollection<long> listingIds, CancellationToken ct = default);
 
-    /// <summary>Insert a new price quote and return the persisted entity (with its generated id).</summary>
+    /// <summary>Insert a new price quote without a source link and return the persisted entity (with its generated id).</summary>
     Task<PriceQuote> Add(PriceQuote quote, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Insert or update quotes by listing, provider, time, type and optional source ID.
-    /// Quotes linked to sources that are no longer enabled on the listing are skipped.
+    /// Insert or update quotes without a source link, such as manual prices, matched by listing, provider, time and type.
+    /// Quotes from a source are saved with <see cref="UpsertFetched"/>.
     /// </summary>
     /// <exception cref="Exceptions.AssetChangeRefusedException">Another change saved one of the quotes at the same moment. Nothing was saved.</exception>
     Task<IReadOnlyList<PriceQuote>> UpsertRange(IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Insert or update the quotes fetched from <paramref name="source"/>, matched by listing, provider, time, type and source.
+    /// Returns an empty list and saves nothing when that source was switched off, replaced or given another symbol since it was
+    /// read. The check and the save are one step.
+    /// </summary>
+    /// <exception cref="Exceptions.AssetChangeRefusedException">Another change saved one of the quotes at the same moment. Nothing was saved.</exception>
+    Task<IReadOnlyList<PriceQuote>> UpsertFetched(MarketDataSymbol source, IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default);
 
     /// <summary>Delete the manual price of a listing on a day and keep its market prices. Returns <c>false</c> when there is none.</summary>
     /// <exception cref="Exceptions.AssetChangeRefusedException">The delete collided with another change.</exception>

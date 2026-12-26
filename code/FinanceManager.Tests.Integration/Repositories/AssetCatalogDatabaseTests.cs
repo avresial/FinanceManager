@@ -24,7 +24,6 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Npgsql;
-using System.Data.Common;
 using Xunit;
 
 namespace FinanceManager.Tests.Integration.Repositories;
@@ -67,6 +66,7 @@ public sealed class AssetCatalogDatabaseTests
             await Replacement_IsCommittedAndKeepsOldQuotes();
             await Replacement_RejectsLateQuotesAndPreservesOverlappingHistory();
             await QuoteSave_HoldsSourceLockUntilSaving();
+            await SymbolChangedInPlace_RejectsLateQuotes();
             await TwoListingDeletesAtOnce_LeaveOneListing();
             await TwoReplacementsAtOnce_LeaveOnePrimary("A", "B");
             await TwoReplacementsAtOnce_LeaveOnePrimary("SAME", "SAME");
@@ -191,10 +191,10 @@ public sealed class AssetCatalogDatabaseTests
         var active = Assert.Single(await symbols.GetByListing(listing.Id, Ct), x => x.IsEnabled);
         var updated = Quote(listing.Id, active.ToDto());
         updated.Price = 15m;
-        await prices.UpsertRange([updated], Ct);
+        await prices.UpsertFetched(active, [updated], Ct);
         var refreshed = Quote(listing.Id, active.ToDto());
         refreshed.Price = 16m;
-        await prices.UpsertRange([refreshed], Ct);
+        await prices.UpsertFetched(active, [refreshed], Ct);
 
         var saved = await prices.GetRange(listing.Id, _now, _now.AddDays(3), Ct);
         Assert.Equal(3, saved.Count);
@@ -224,22 +224,45 @@ public sealed class AssetCatalogDatabaseTests
 
             // Replacement needs this same write before it can commit. A separate enabled-source
             // read would let this write through on PostgreSQL while the price is still being saved.
-            var error = await Assert.ThrowsAnyAsync<DbException>(() => replacing.MarketDataSymbols
+            // EF Core wraps the lock timeout as a transient failure.
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => replacing.MarketDataSymbols
                 .Where(x => x.Id == source.Id)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsEnabled, false), Ct));
             if (_isPostgres)
-                Assert.Equal(PostgresErrorCodes.LockNotAvailable, Assert.IsType<PostgresException>(error).SqlState);
+                Assert.Equal(PostgresErrorCodes.LockNotAvailable, Assert.IsType<PostgresException>(error.GetBaseException()).SqlState);
             else
-                Assert.Equal(1222, Assert.IsType<SqlException>(error).Number);
+                Assert.Equal(1222, Assert.IsType<SqlException>(error.GetBaseException()).Number);
 
             var unrelatedQuote = Quote(unrelated.Id, unrelated.MarketDataSymbols[0]);
             unrelatedQuote.PriceTime = _now.AddDays(-1);
-            Assert.Single(await new PriceQuoteRepository(replacing).UpsertRange([unrelatedQuote], Ct));
+            Assert.Single(await new PriceQuoteRepository(replacing).UpsertFetched(Source(unrelated.MarketDataSymbols[0]), [unrelatedQuote], Ct));
         });
 
         var quote = Quote(listing.Id, source);
         quote.PriceTime = _now.AddDays(-1);
-        Assert.Single(await new PriceQuoteRepository(fetching).UpsertRange([quote], Ct));
+        Assert.Single(await new PriceQuoteRepository(fetching).UpsertFetched(Source(source), [quote], Ct));
+    }
+
+    // The row keeps its id, provider and listing and stays enabled, so only its symbol tells that the prices are another instrument's.
+    private async Task SymbolChangedInPlace_RejectsLateQuotes()
+    {
+        var listing = (await AddAsset()).Listings[0];
+        var source = listing.MarketDataSymbols[0];
+        await using (AppDbContext editing = new(_options))
+        {
+            using var cache = new MemoryCache(new MemoryCacheOptions());
+            var edited = (await new MarketDataSymbolRepository(editing).Get(source.Id, Ct))!.ToDto();
+            edited.Symbol = $"{source.Symbol}.EDITED";
+            Assert.IsType<NoContentResult>(await CreateController(editing).UpdateSymbol(source.Id, edited, cache, Ct));
+        }
+        var late = Quote(listing.Id, source);
+        late.Price = 999m;
+        await using AppDbContext context = new(_options);
+        PriceQuoteRepository prices = new(context);
+
+        Assert.Empty(await prices.UpsertFetched(Source(source), [late], Ct));
+
+        Assert.DoesNotContain(await prices.GetRange(listing.Id, _now, _now, Ct), x => x.Price == 999m);
     }
 
     private async Task TwoListingDeletesAtOnce_LeaveOneListing()
@@ -335,7 +358,7 @@ public sealed class AssetCatalogDatabaseTests
 
         await prices.UpsertRange(quotes, Ct);
         await using (AppDbContext updating = new(_options))
-            await new PriceQuoteRepository(updating).UpsertRange([Quote(listing.Id, listing.MarketDataSymbols[0])], Ct);
+            await new PriceQuoteRepository(updating).UpsertFetched(Source(listing.MarketDataSymbols[0]), [Quote(listing.Id, listing.MarketDataSymbols[0])], Ct);
 
         Assert.Equal(20m, (await prices.GetLatestOnOrBefore(listing.Id, _now, cancellationToken: Ct))!.Price);
         Assert.True(await prices.DeleteManual(listing.Id, day, Ct));
@@ -462,6 +485,14 @@ public sealed class AssetCatalogDatabaseTests
         Currency = "EUR",
         CreatedAt = _now,
         UpdatedAt = _now
+    };
+
+    private static MarketDataSymbol Source(MarketDataSymbolDto source) => new()
+    {
+        Id = source.Id,
+        AssetListingId = source.AssetListingId,
+        Provider = source.Provider,
+        Symbol = source.Symbol
     };
 
     private static PriceQuote Quote(long listingId, MarketDataSymbolDto? source) => new()

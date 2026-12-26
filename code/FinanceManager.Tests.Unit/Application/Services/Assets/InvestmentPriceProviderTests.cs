@@ -936,6 +936,9 @@ public class InvestmentPriceProviderTests
             return Task.FromResult<IReadOnlyList<PriceQuote>>(result);
         }
 
+        public Task<IReadOnlyList<PriceQuote>> UpsertFetched(MarketDataSymbol source, IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default) =>
+            UpsertRange(quotes, cancellationToken);
+
         public Task<bool> DeleteManual(long assetListingId, DateOnly day, CancellationToken cancellationToken = default) =>
             Task.FromResult(_quotes.RemoveAll(x => x.AssetListingId == assetListingId && x.IsManual() && DateOnly.FromDateTime(x.PriceTime.Date) == day) > 0);
 

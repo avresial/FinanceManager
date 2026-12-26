@@ -37,19 +37,9 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
             .Select(g => new { ListingId = g.Key, FirstQuote = g.Min(q => q.PriceTime) })
             .ToDictionaryAsync(q => q.ListingId, q => q.FirstQuote, ct);
 
-    public Task<PriceQuote> Add(PriceQuote quote, CancellationToken cancellationToken = default) =>
-        quote.MarketDataSymbolId is null
-            ? Insert(quote, cancellationToken)
-            : context.InOneStepAsync(async () =>
-            {
-                if (!await LockEnabledSource(quote, cancellationToken))
-                    throw new AssetChangeRefusedException();
-
-                return await Insert(quote, cancellationToken);
-            }, cancellationToken, IsolationLevel.ReadCommitted);
-
-    private async Task<PriceQuote> Insert(PriceQuote quote, CancellationToken cancellationToken)
+    public async Task<PriceQuote> Add(PriceQuote quote, CancellationToken cancellationToken = default)
     {
+        RefuseLinked([quote]);
         if (quote.FetchedAt == default) quote.FetchedAt = DateTimeOffset.UtcNow;
 
         context.PriceQuotes.Add(quote);
@@ -57,33 +47,41 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
         return quote;
     }
 
-    public Task<IReadOnlyList<PriceQuote>> UpsertRange(IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default) =>
-        quotes.All(q => q.MarketDataSymbolId is null)
-            ? SaveRange(quotes, cancellationToken)
-            : context.InOneStepAsync<IReadOnlyList<PriceQuote>>(async () =>
-            {
-                var accepted = new List<PriceQuote>(quotes.Count);
-                foreach (var source in quotes.GroupBy(q => (q.MarketDataSymbolId, q.AssetListingId, q.Provider))
-                    .OrderBy(group => group.Key.MarketDataSymbolId))
-                {
-                    if (source.Key.MarketDataSymbolId is null || await LockEnabledSource(source.First(), cancellationToken))
-                        accepted.AddRange(source);
-                }
-
-                return await SaveRange(accepted, cancellationToken);
-            }, cancellationToken, IsolationLevel.ReadCommitted);
-
-    private async Task<bool> LockEnabledSource(PriceQuote quote, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PriceQuote>> UpsertRange(IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default)
     {
-        var enabled = context.MarketDataSymbols.Where(x => x.Id == quote.MarketDataSymbolId
-            && x.AssetListingId == quote.AssetListingId && x.Provider == quote.Provider && x.IsEnabled);
+        RefuseLinked(quotes);
+        return await SaveRange(quotes, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<PriceQuote>> UpsertFetched(MarketDataSymbol source, IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken = default)
+    {
+        if (quotes.Any(q => q.MarketDataSymbolId != source.Id || q.AssetListingId != source.AssetListingId || q.Provider != source.Provider))
+            throw new ArgumentException("Every quote must be linked to the source it was fetched from.", nameof(quotes));
+
+        return context.InOneStepAsync(async () => await LockCurrentSource(source, cancellationToken)
+            ? await SaveRange(quotes, cancellationToken)
+            : [], cancellationToken, IsolationLevel.ReadCommitted);
+    }
+
+    // A source can be replaced while its prices are fetched, so linked quotes are only saved together with that check.
+    private static void RefuseLinked(IReadOnlyList<PriceQuote> quotes)
+    {
+        if (quotes.Any(q => q.MarketDataSymbolId is not null))
+            throw new ArgumentException($"Save quotes that are linked to a source with {nameof(UpsertFetched)}.", nameof(quotes));
+    }
+
+    private async Task<bool> LockCurrentSource(MarketDataSymbol source, CancellationToken cancellationToken)
+    {
+        // The row can also have been given another symbol since the fetch started.
+        var current = context.MarketDataSymbols.Where(x => x.Id == source.Id && x.AssetListingId == source.AssetListingId
+            && x.Provider == source.Provider && x.Symbol == source.Symbol && x.IsEnabled);
 
         if (!context.Database.IsRelational())
-            return await enabled.AnyAsync(cancellationToken);
+            return await current.AnyAsync(cancellationToken);
 
         // A write lock orders the save and replacement even on PostgreSQL, where a serializable read
         // alone can see the source as enabled while a replacement commits.
-        return await enabled.ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsEnabled, x => x.IsEnabled), cancellationToken) != 0;
+        return await current.ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsEnabled, x => x.IsEnabled), cancellationToken) != 0;
     }
 
     private async Task<IReadOnlyList<PriceQuote>> SaveRange(IReadOnlyList<PriceQuote> quotes, CancellationToken cancellationToken)
