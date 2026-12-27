@@ -46,13 +46,20 @@ public sealed class CurrencyPairDiscoveryService(
     {
         var listingIds = await transactionRepository.GetDistinctAssetListingIds(ct);
         var currencies = new HashSet<string>(StringComparer.Ordinal);
+        if (listingIds.Count == 0) return currencies;
 
+        ct.ThrowIfCancellationRequested();
+        var listings = await listingRepository.GetByIds(listingIds, ct);
+        ct.ThrowIfCancellationRequested();
+        var listingsById = listings.ToDictionary(listing => listing.Id);
+
+        // The batch query can return rows in any order. Keep the original pair priority for provider quotas.
         foreach (var listingId in listingIds)
         {
             ct.ThrowIfCancellationRequested();
 
-            var listing = await listingRepository.Get(listingId, ct);
-            if (listing is null || string.IsNullOrWhiteSpace(listing.TradingCurrency)) continue;
+            if (!listingsById.TryGetValue(listingId, out var listing)
+                || string.IsNullOrWhiteSpace(listing.TradingCurrency)) continue;
 
             currencies.Add(Normalize(listing.TradingCurrency));
         }
