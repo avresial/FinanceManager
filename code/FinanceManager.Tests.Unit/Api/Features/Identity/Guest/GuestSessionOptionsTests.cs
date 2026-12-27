@@ -9,7 +9,7 @@ namespace FinanceManager.Tests.Unit.Api.Features.Identity.Guest;
 [Trait("Category", "Unit")]
 public class GuestSessionOptionsTests
 {
-    private static GuestSessionOptions Bind(params (string Key, string Value)[] settings)
+    private static async Task<GuestSessionOptions> Bind(params (string Key, string Value)[] settings)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(settings.ToDictionary(x => $"{GuestSessionOptions.SectionName}:{x.Key}", x => (string?)x.Value))
@@ -17,17 +17,25 @@ public class GuestSessionOptionsTests
         var services = new ServiceCollection();
         services.AddApiBackgroundServices(configuration);
         using var provider = services.BuildServiceProvider();
+        // What the host runs before it starts, so a wrong value stops the server instead of the first visitor.
+        await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(TestContext.Current.CancellationToken);
         return provider.GetRequiredService<IOptions<GuestSessionOptions>>().Value;
     }
 
     [Fact]
-    public void Defaults_AllowTwoHundredSessions() => Assert.Equal(200, Bind().MaxActiveSessions);
+    public async Task Defaults_AllowTwoHundredSessions() => Assert.Equal(200, (await Bind()).MaxActiveSessions);
 
     [Theory]
     [InlineData(nameof(GuestSessionOptions.MaxActiveSessions), "0")]
+    [InlineData(nameof(GuestSessionOptions.MaxActiveSessions), "-1")]
+    [InlineData(nameof(GuestSessionOptions.MaxActiveSessions), "100001")]
     [InlineData(nameof(GuestSessionOptions.MaxConcurrentPreparations), "0")]
+    [InlineData(nameof(GuestSessionOptions.MaxConcurrentPreparations), "-1")]
+    [InlineData(nameof(GuestSessionOptions.MaxConcurrentPreparations), "65")]
     [InlineData(nameof(GuestSessionOptions.MaxWaitingPreparations), "-1")]
+    [InlineData(nameof(GuestSessionOptions.MaxWaitingPreparations), "1001")]
+    [InlineData(nameof(GuestSessionOptions.PreparationWaitSeconds), "-1")]
     [InlineData(nameof(GuestSessionOptions.PreparationWaitSeconds), "61")]
-    public void InvalidValues_AreRejected(string key, string value) =>
-        Assert.Throws<OptionsValidationException>(() => Bind((key, value)));
+    public Task InvalidValues_AreRejected(string key, string value) =>
+        Assert.ThrowsAsync<OptionsValidationException>(() => Bind((key, value)));
 }

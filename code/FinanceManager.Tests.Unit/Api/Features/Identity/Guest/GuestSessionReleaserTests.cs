@@ -52,6 +52,21 @@ public class GuestSessionReleaserTests
     }
 
     [Fact]
+    public async Task ReleaseExpired_FreesThePlaceEvenWhenTheDatabaseCannotBeDropped()
+    {
+        await PreparedWithData();
+        _clock.Now += TimeSpan.FromMinutes(20);
+        // Anything that is not EF's own store makes every operation on this root fail.
+#pragma warning disable EF1001 // The only way to make this provider's delete fail.
+        _root.Instance = new object();
+#pragma warning restore EF1001
+
+        Assert.Equal(1, _releaser.ReleaseExpired());
+
+        Assert.NotNull(_store.TryReserve().GuestUserId);
+    }
+
+    [Fact]
     public async Task ReleaseExpired_LeavesASessionThatARequestStillUses()
     {
         var guestId = await PreparedWithData();

@@ -15,7 +15,7 @@ public static class LoginFailureMessages
     private static string When(TimeSpan? retryAfter)
     {
         if (retryAfter is not TimeSpan wait || wait <= TimeSpan.Zero) return "in a moment";
-        if (wait < TimeSpan.FromMinutes(1)) return "in a few seconds";
+        if (wait < TimeSpan.FromMinutes(1)) return "in less than a minute";
 
         var minutes = (int)Math.Ceiling(wait.TotalMinutes);
         return minutes == 1 ? "in about 1 minute" : $"in about {minutes} minutes";

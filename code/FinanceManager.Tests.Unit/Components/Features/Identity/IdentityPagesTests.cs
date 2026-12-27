@@ -248,7 +248,7 @@ public sealed class IdentityPagesTests : BunitContext
     [Theory]
     [InlineData(720, "in about 12 minutes")]
     [InlineData(60, "in about 1 minute")]
-    [InlineData(10, "in a few seconds")]
+    [InlineData(10, "in less than a minute")]
     public async Task Demo_WhenRefused_SaysWhenToTryAgainAndStaysOnThePage(int seconds, string when)
     {
         _login.Setup(service => service.Login("Guest", It.IsAny<string>()))

@@ -1,8 +1,10 @@
 using FinanceManager.Api;
 using FinanceManager.Api.Features.Identity.Guest;
 using FinanceManager.Api.Features.Identity.Services;
+using FinanceManager.Application.Shared.Diagnostics;
 using FinanceManager.Domain.Identity.Entities;
 using Microsoft.Extensions.Options;
+using System.Diagnostics.Metrics;
 using System.IdentityModel.Tokens.Jwt;
 
 namespace FinanceManager.Tests.Unit.Api.Features.Identity.Guest;
@@ -44,6 +46,18 @@ public class GuestSessionStoreTests
         Assert.True(first < 0);
         Assert.True(second < 0);
         Assert.NotEqual(first, second);
+    }
+
+    [Fact]
+    public void TryReserve_AfterARestart_DoesNotReviveATokenFromThePreviousRun()
+    {
+        var oldTokenId = Prepared(CreateStore());
+        var restarted = CreateStore();
+
+        var newId = Prepared(restarted);
+
+        Assert.NotEqual(oldTokenId, newId);
+        Assert.Null(restarted.TryUse(oldTokenId));
     }
 
     [Fact]
@@ -105,6 +119,38 @@ public class GuestSessionStoreTests
 
         Assert.NotNull(store.TryReserve().GuestUserId);
         Assert.Null(store.TryReserve().GuestUserId);
+    }
+
+    [Fact]
+    public void Gauges_ReturnToZeroHoweverASessionEnds()
+    {
+        var totals = new Dictionary<string, long>();
+        var thread = Environment.CurrentManagedThreadId;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, meters) =>
+        {
+            if (instrument.Meter.Name == FinanceManagerTelemetry.MeterName && instrument.Name.StartsWith("financemanager.guest.", StringComparison.Ordinal))
+                meters.EnableMeasurementEvents(instrument);
+        };
+        // The meter is shared by the whole test run, so only this test's own thread is counted.
+        listener.SetMeasurementEventCallback<long>((instrument, value, _, _) =>
+        {
+            if (Environment.CurrentManagedThreadId == thread)
+                totals[instrument.Name] = totals.GetValueOrDefault(instrument.Name) + value;
+        });
+        listener.Start();
+        var store = CreateStore();
+
+        var prepared = Prepared(store);
+        var abandoned = store.TryReserve().GuestUserId!.Value;
+        Assert.Equal((2, 1), (totals["financemanager.guest.sessions"], totals["financemanager.guest.sessions_preparing"]));
+
+        store.Remove(prepared);
+        store.Remove(abandoned);
+        store.Activate(abandoned);
+        store.Remove(abandoned);
+
+        Assert.Equal((0, 0), (totals["financemanager.guest.sessions"], totals["financemanager.guest.sessions_preparing"]));
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using FinanceManager.Api.Features.Identity.Services;
 using FinanceManager.Application.Shared.Diagnostics;
 using Microsoft.Extensions.Options;
+using System.Security.Cryptography;
 
 namespace FinanceManager.Api.Features.Identity.Guest;
 
@@ -14,7 +15,8 @@ public sealed class GuestSessionStore(IOptions<GuestSessionOptions> options, IOp
         TimeSpan.FromMinutes(jwtOptions.Value.TokenValidityMins) + ApiSecurityExtensions.TokenClockSkew;
     private readonly Lock _lock = new();
     private readonly Dictionary<int, Session> _sessions = [];
-    private int _nextGuestId;
+    // A random start, so a token issued before a restart does not name a session of the new run.
+    private int _nextGuestId = -RandomNumberGenerator.GetInt32(1 << 30);
     private int _preparing;
 
     public GuestReservation TryReserve()

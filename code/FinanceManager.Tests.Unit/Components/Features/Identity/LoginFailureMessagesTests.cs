@@ -11,7 +11,7 @@ public class LoginFailureMessagesTests
     {
         Assert.Equal("The demo is busy right now. Please try again in about 60 minutes.",
             LoginFailureMessages.Demo(LoginResult.DemoUnavailable(TimeSpan.FromSeconds(3599))));
-        Assert.Equal("Too many attempts. Please try again in a few seconds.",
+        Assert.Equal("Too many attempts. Please try again in less than a minute.",
             LoginFailureMessages.Demo(LoginResult.RateLimited(TimeSpan.FromSeconds(30))));
         Assert.Equal("Too many attempts. Please try again in a moment.",
             LoginFailureMessages.Demo(LoginResult.RateLimited(TimeSpan.Zero)));
