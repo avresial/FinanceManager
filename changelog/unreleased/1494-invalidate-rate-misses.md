@@ -1,4 +1,4 @@
 ---
 type: Fixed
 ---
-Check for missing historical exchange rates again when exchange rate services are enabled or reconfigured. #1494
+A missing historical exchange rate is no longer saved while a rate service is switched off, and saved gaps are checked again within four weeks. #1494

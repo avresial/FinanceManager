@@ -7,8 +7,7 @@ namespace FinanceManager.Application.Currencies.ExchangeRates;
 /// <summary>Resolves exact daily rates from memory before delegating unresolved dates.</summary>
 internal sealed class CachedCurrencyExchangeRateSource(
     ICurrencyExchangeRateSource inner,
-    IMemoryCache cache,
-    ExchangeRateProviderSettings? settings = null) : ICurrencyExchangeRateSource
+    IMemoryCache cache) : ICurrencyExchangeRateSource
 {
     private static readonly MemoryCacheEntryOptions _cacheOptions = new()
     {
@@ -48,16 +47,12 @@ internal sealed class CachedCurrencyExchangeRateSource(
         List<DateTime> missingDates = [];
         foreach (var date in orderedDates)
         {
-            var key = GetCacheKey(fromCurrency, toCurrency, date);
-            if (cache.TryGetValue(key, out CurrencyExchangeRateResolution? cached)
-                && cached?.Result is CurrencyExchangeRateResult.Success && IsExact(cached.Source))
+            if (cache.TryGetValue(GetCacheKey(fromCurrency, toCurrency, date), out CurrencyExchangeRateResolution? cached)
+                && cached is not null
+                && ((cached.Result is CurrencyExchangeRateResult.Success && IsExact(cached.Source))
+                    || (reuseCachedMisses && cached.Result is not CurrencyExchangeRateResult.Success)))
             {
                 results[date] = cached;
-            }
-            else if (reuseCachedMisses && cache.TryGetValue((key, settings?.Fingerprint), out CurrencyExchangeRateResolution? pending)
-                && pending is not null)
-            {
-                results[date] = pending;
             }
             else
             {
@@ -76,10 +71,9 @@ internal sealed class CachedCurrencyExchangeRateSource(
             {
                 cache.Set(GetCacheKey(fromCurrency, toCurrency, date), resolution, _cacheOptions);
             }
-            // NotFound answers belong below the database so a later stored rate wins immediately.
-            else if (reuseCachedMisses && resolution.Result is CurrencyExchangeRateResult.Failed or CurrencyExchangeRateResult.NotYetPublished)
+            else if (reuseCachedMisses && resolution.Result is not CurrencyExchangeRateResult.Success)
             {
-                cache.Set((GetCacheKey(fromCurrency, toCurrency, date), settings?.Fingerprint), resolution,
+                cache.Set(GetCacheKey(fromCurrency, toCurrency, date), resolution,
                     resolution.Result is CurrencyExchangeRateResult.Failed ? _failureCacheOptions : _missCacheOptions);
             }
         }

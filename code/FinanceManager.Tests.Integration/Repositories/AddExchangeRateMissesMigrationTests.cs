@@ -29,7 +29,7 @@ public sealed class AddExchangeRateMissesMigrationTests
 
             await using var first = new AppDbContext(builder.Options);
             await using var second = new AppDbContext(builder.Options);
-            Migration migration = new AddExchangeRateMisses { ActiveProvider = first.Database.ProviderName! };
+            var migration = new AddExchangeRateMisses { ActiveProvider = first.Database.ProviderName! };
             async Task Apply(bool up)
             {
                 var generator = first.GetService<IMigrationsSqlGenerator>();
@@ -54,38 +54,22 @@ public sealed class AddExchangeRateMissesMigrationTests
 
             await migrator.MigrateAsync(nameof(AddExchangeRateMisses), ct);
             var day = DateTime.UtcNow.Date.AddDays(-30);
-            await first.Database.ExecuteSqlInterpolatedAsync(
-                $"INSERT INTO \"ExchangeRateMisses\" (\"FromCurrency\", \"ToCurrency\", \"Date\", \"ConfirmedAtUtc\") VALUES ('EUR', 'PLN', {day}, {DateTime.UtcNow})", ct);
-            await migrator.MigrateAsync(nameof(AddRateProviderFingerprint), ct);
             var repository = new ExchangeRateRepository(first);
-            Assert.Null((await first.ExchangeRateMisses.SingleAsync(ct)).ProviderFingerprint);
-            Assert.Empty(await repository.GetConfirmedMisses("EUR", "PLN", day, day, "current", ct));
-            await repository.AddConfirmedMisses("EUR", "PLN", [day.AddDays(1), day.AddDays(2)], "current", ct);
+            await repository.AddConfirmedMisses("EUR", "PLN", [day.AddDays(1), day.AddDays(2)], ct);
             await first.ExchangeRateMisses.ExecuteUpdateAsync(
-                setters => setters.SetProperty(x => x.ConfirmedAtUtc, day.AddDays(-121)), ct);
-            Assert.Empty(await repository.GetConfirmedMisses("EUR", "PLN", day, day.AddDays(4), "current", ct));
+                setters => setters.SetProperty(x => x.ConfirmedAtUtc, DateTime.UtcNow.AddDays(-28)), ct);
+            Assert.Empty(await repository.GetConfirmedMisses("EUR", "PLN", day, day.AddDays(4), ct));
 
             await Task.WhenAll(
-                repository.AddConfirmedMisses("EUR", "PLN", [day, day.AddDays(1), day.AddDays(3)], "current", ct),
-                new ExchangeRateRepository(second).AddConfirmedMisses("EUR", "PLN", [day.AddDays(1), day.AddDays(3), day.AddDays(4)], "current", ct));
+                repository.AddConfirmedMisses("EUR", "PLN", [day, day.AddDays(1), day.AddDays(3)], ct),
+                new ExchangeRateRepository(second).AddConfirmedMisses("EUR", "PLN", [day.AddDays(1), day.AddDays(3), day.AddDays(4)], ct));
             Assert.Equal(5, await first.ExchangeRateMisses.CountAsync(ct));
-            var confirmed = await repository.GetConfirmedMisses("EUR", "PLN", day, day.AddDays(4), "current", ct);
+            var confirmed = await repository.GetConfirmedMisses("EUR", "PLN", day, day.AddDays(4), ct);
             Assert.Equal([day, day.AddDays(1), day.AddDays(3), day.AddDays(4)], confirmed.Order());
 
-            Assert.Empty(await repository.GetConfirmedMisses("EUR", "PLN", day, day.AddDays(4), "other", ct));
-            var raceDay = day.AddDays(5);
-            await Task.WhenAll(
-                repository.AddConfirmedMisses("EUR", "PLN", [raceDay], "current", ct),
-                new ExchangeRateRepository(second).AddConfirmedMisses("EUR", "PLN", [raceDay], "other", ct));
-            var current = await repository.GetConfirmedMisses("EUR", "PLN", raceDay, raceDay, "current", ct);
-            var other = await repository.GetConfirmedMisses("EUR", "PLN", raceDay, raceDay, "other", ct);
-            Assert.Single(current.Concat(other));
-
-            migration = new AddRateProviderFingerprint { ActiveProvider = first.Database.ProviderName! };
             await Apply(false);
-            Assert.Equal(6, await first.ExchangeRateMisses.CountAsync(ct));
             await Apply(true);
-            Assert.Empty(await repository.GetConfirmedMisses("EUR", "PLN", day, day.AddDays(2), "current", ct));
+            Assert.Empty(await repository.GetConfirmedMisses("EUR", "PLN", day, day.AddDays(2), ct));
         }
         finally
         {

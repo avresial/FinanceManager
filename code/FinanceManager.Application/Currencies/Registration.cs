@@ -12,9 +12,7 @@ internal static class Registration
     {
         services.AddSingleton<RecentProviderFailures>()
                 .AddScoped<ICurrencyExchangeRateProvider, CsvCurrencyExchangeProvider>()
-                .AddScoped<ExchangeRateProviderSettings>()
-                .AddScoped<ICurrencyExchangeRateSource>(sp => new CurrencyExchangeRateProviderSource(
-                    sp.GetRequiredService<ExchangeRateProviderSettings>().Providers, sp.GetRequiredService<RecentProviderFailures>()))
+                .AddScoped<ICurrencyExchangeRateSource, CurrencyExchangeRateProviderSource>()
                 .Decorate<ICurrencyExchangeRateSource, ConfirmedMissCurrencyExchangeRateSource>()
                 .Decorate<ICurrencyExchangeRateSource, StoredCurrencyExchangeRateSource>()
                 .Decorate<ICurrencyExchangeRateSource, CachedCurrencyExchangeRateSource>()

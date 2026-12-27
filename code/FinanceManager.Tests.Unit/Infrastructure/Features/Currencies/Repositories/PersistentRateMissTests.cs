@@ -25,78 +25,10 @@ namespace FinanceManager.Tests.Unit.Infrastructure.Features.Currencies.Repositor
 [Trait("Category", "Unit")]
 public sealed class PersistentRateMissTests
 {
-    private static readonly DateTime _weekday = new(2025, 6, 17, 0, 0, 0, DateTimeKind.Utc);
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task WithoutCsvFolderMissesSurviveRestartOnlyWhenEcbIsEnabled(bool enabled)
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync(ct);
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
-        await db.Database.EnsureCreatedAsync(ct);
-        var nbp = new AnswerHandler(HttpStatusCode.NotFound, "text/plain", "404 NotFound - Not Found - Brak danych");
-        var ecb = new AnswerHandler(HttpStatusCode.NotFound, "text/plain", "No Series was returned");
-        var eur = new Currency(2, "EUR", "€");
-        var day = new DateTime(2023, 6, 20, 0, 0, 0, DateTimeKind.Utc);
-        for (var restart = 0; restart < 2; restart++)
-        {
-            var services = new ServiceCollection();
-            services.AddMemoryCache();
-            services.AddLogging();
-            services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-            services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));
-            services.AddScoped<IExchangeRateRepository, ExchangeRateRepository>();
-            services.AddSingleton<ICurrencyExchangeRateProvider>(Nbp(nbp, new()));
-            var options = new EcbOptions { Enabled = enabled };
-            services.AddScoped<ICurrencyExchangeRateProvider>(_ => new EcbCurrencyExchangeRateProvider(
-                new HttpClient(ecb), Options.Create(new EcbOptions { Enabled = options.Enabled }), NullLogger<EcbCurrencyExchangeRateProvider>.Instance));
-            services.AddSingleton<ICurrencyExchangeRateProvider>(new FawazAhmedCurrencyApiClient(
-                new HttpClient(nbp), NullLogger<FawazAhmedCurrencyApiClient>.Instance, Mock.Of<IDateTimeProvider>()));
-            services.AddCurrenciesApplication();
-            await using var root = services.BuildServiceProvider();
-
-            async Task Read()
-            {
-                await using var scope = root.CreateAsyncScope();
-                var results = await scope.ServiceProvider.GetRequiredService<ICurrencyExchangeRateSource>()
-                    .ResolveAsync(eur, DefaultCurrency.PLN, [day], false, ct);
-                Assert.IsType<CurrencyExchangeRateResult.NotFound>(results[day].Result);
-            }
-
-            await Read();
-            await Read();
-            Assert.Equal(enabled ? 1 : 0, await db.ExchangeRateMisses.CountAsync(ct));
-            Assert.Equal(enabled ? 1 : restart + 1, nbp.CallCount);
-            Assert.Equal(enabled ? 1 : 0, ecb.CallCount);
-            if (!enabled && restart == 1)
-            {
-                options.Enabled = true;
-                await Read();
-                Assert.Equal(1, ecb.CallCount);
-                Assert.Single(await db.ExchangeRateMisses.ToListAsync(ct));
-            }
-        }
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("relative/path")]
-    [InlineData("https://user:password@example.org/api")]
-    [InlineData("https://example.org/api?key=value")]
-    public void UnconfiguredOrCredentialBearingAddressCannotConfirmMisses(string address)
-    {
-        var provider = Nbp(new AnswerHandler(HttpStatusCode.BadRequest, "text/plain", ""), new() { BaseUrl = address });
-        Assert.Empty(provider.MissCacheSettings);
-        Assert.True(provider.BlocksMissConfirmation(DefaultCurrency.USD, DefaultCurrency.PLN));
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DisabledProviderDoesNotConfirmAWeekdayAndCanAnswerAfterRestart(bool nbp)
+    public async Task SwitchedOffProviderStoresNoMissAndItsRateWinsAfterRestart(bool nbp)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -108,138 +40,64 @@ public sealed class PersistentRateMissTests
                 EXR.D.PLN.EUR.SP00.A,D,PLN,EUR,SP00,A,2025-06-17,4,A
                 """);
         ICurrencyExchangeRateProvider Provider(bool enabled) => nbp
-            ? Nbp(handler, new() { Enabled = enabled })
+            ? Nbp(handler, enabled)
             : new EcbCurrencyExchangeRateProvider(new HttpClient(handler), Options.Create(new EcbOptions { Enabled = enabled }), NullLogger<EcbCurrencyExchangeRateProvider>.Instance);
         var from = nbp ? DefaultCurrency.USD : new Currency(2, "EUR", "€");
-        await ReadRateAsync(connection, Provider(false), _weekday, ct, from: from);
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
-        Assert.Empty(await db.ExchangeRateMisses.ToListAsync(ct));
-        Assert.Equal(new CurrencyExchangeRateResult.Success(4m), await ReadRateAsync(connection, Provider(true), _weekday, ct, from: from));
+        var day = new DateTime(2025, 6, 17, 0, 0, 0, DateTimeKind.Utc);
+
+        await ReadRateAsync(connection, Provider(false), day, ct, from: from);
+
+        Assert.Equal(new CurrencyExchangeRateResult.Success(4m), await ReadRateAsync(connection, Provider(true), day, ct, from: from));
         Assert.Equal(1, handler.CallCount);
     }
 
-    [Fact]
-    public async Task DisabledNbpDoesNotBlockWeekendsOrNonPlnPairs()
+    [Theory]
+    [InlineData(21, "USD", "PLN")] // Saturday
+    [InlineData(17, "USD", "EUR")] // NBP serves PLN pairs only
+    public async Task SwitchedOffProviderThatCannotAnswerDoesNotStopTheMissBeingStored(int dayOfMonth, string from, string to)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync(ct);
-        var handler = new AnswerHandler(HttpStatusCode.BadRequest, "text/plain", "");
-        var provider = Nbp(handler, new() { Enabled = false });
-        await ReadRateAsync(connection, provider, _weekday.AddDays(4), ct);
-        await ReadRateAsync(connection, provider, _weekday, ct, to: new Currency(2, "EUR", "€"));
+        var day = new DateTime(2025, 6, dayOfMonth, 0, 0, 0, DateTimeKind.Utc);
+
+        await ReadRateAsync(connection, Nbp(new AnswerHandler(HttpStatusCode.BadRequest, "text/plain", ""), enabled: false), day, ct,
+            from: new Currency(1, from, from), to: new Currency(2, to, to));
+
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
-        Assert.Equal(2, await db.ExchangeRateMisses.CountAsync(ct));
-        Assert.Equal(0, handler.CallCount);
+        Assert.Single(await db.ExchangeRateMisses.ToListAsync(ct));
     }
 
+    // The registered CSV provider with no folder, as in production, next to enabled providers.
     [Fact]
-    public async Task CsvConfigurationAndNewFilesInvalidateMissesAcrossRequests()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var folder = Directory.CreateTempSubdirectory();
-        try
-        {
-            await using var connection = new SqliteConnection("Data Source=:memory:");
-            await connection.OpenAsync(ct);
-            var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
-            var services = new ServiceCollection();
-            services.AddMemoryCache();
-            services.AddLogging();
-            services.AddSingleton<IConfiguration>(configuration);
-            services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));
-            services.AddScoped<IExchangeRateRepository, ExchangeRateRepository>();
-            services.AddCurrenciesApplication();
-            await using var root = services.BuildServiceProvider();
-            await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
-            await db.Database.EnsureCreatedAsync(ct);
-
-            async Task<CurrencyExchangeRateResult> Read()
-            {
-                await using var scope = root.CreateAsyncScope();
-                var results = await scope.ServiceProvider.GetRequiredService<ICurrencyExchangeRateSource>()
-                    .ResolveAsync(DefaultCurrency.USD, DefaultCurrency.PLN, [_weekday], true, ct);
-                return results[_weekday].Result;
-            }
-
-            const string key = "CurrencyExchangeRates:CsvDirectory";
-            foreach (var directory in new[] { Path.Combine(folder.FullName, "missing"), folder.FullName })
-            {
-                configuration[key] = directory;
-                Assert.IsType<CurrencyExchangeRateResult.NotFound>(await Read());
-                Assert.Empty(await db.ExchangeRateMisses.ToListAsync(ct));
-            }
-            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "eurpln_d.csv"), "Date,Close\n2025-06-17,5", ct);
-            Assert.IsType<CurrencyExchangeRateResult.NotFound>(await Read());
-            Assert.Single(await db.ExchangeRateMisses.ToListAsync(ct));
-            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "usdpln_d.csv"), "Date,Close\n2025-06-17,4", ct);
-            Assert.Equal(new CurrencyExchangeRateResult.Success(4m), await Read());
-        }
-        finally
-        {
-            folder.Delete(true);
-        }
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ChangedSettingsBypassMemoryAndPersistentMissInSameProcess(bool enabled)
+    public async Task UnsetCsvFolderDoesNotStopTheMissBeingStored()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync(ct);
         var services = new ServiceCollection();
         services.AddMemoryCache();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));
         services.AddScoped<IExchangeRateRepository, ExchangeRateRepository>();
+        services.AddSingleton<ICurrencyExchangeRateProvider>(
+            Nbp(new AnswerHandler(HttpStatusCode.NotFound, "text/plain", "404 NotFound - Not Found - Brak danych"), enabled: true));
         services.AddCurrenciesApplication();
-        services.RemoveAll<ICurrencyExchangeRateProvider>();
-        var missing = new AnswerHandler(HttpStatusCode.NotFound, "text/plain", "404 NotFound - Not Found - Brak danych");
-        var found = new AnswerHandler(HttpStatusCode.OK, "application/json", """{"rates":[{"effectiveDate":"2025-06-17","mid":4}]}""");
-        var current = Nbp(missing, new() { Enabled = enabled });
-        services.AddScoped<ICurrencyExchangeRateProvider>(_ => current);
         await using var root = services.BuildServiceProvider();
-
-        async Task<CurrencyExchangeRateResult> Read()
-        {
-            await using var scope = root.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync(ct);
-            var results = await scope.ServiceProvider.GetRequiredService<ICurrencyExchangeRateSource>()
-                .ResolveAsync(DefaultCurrency.USD, DefaultCurrency.PLN, [_weekday], true, ct);
-            return results[_weekday].Result;
-        }
-
-        Assert.IsType<CurrencyExchangeRateResult.NotFound>(await Read());
-        Assert.IsType<CurrencyExchangeRateResult.NotFound>(await Read());
-        Assert.Equal(enabled ? 1 : 0, missing.CallCount);
-        current = Nbp(found, enabled ? new() { BaseUrl = "https://new.example" } : new());
-        Assert.Equal(new CurrencyExchangeRateResult.Success(4m), await Read());
-        Assert.Equal(1, found.CallCount);
-    }
-
-    [Fact]
-    public async Task LegacyRowAndDifferentAddressAreRecheckedOnce()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync(ct);
-        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        await using var scope = root.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Database.EnsureCreatedAsync(ct);
-        db.ExchangeRateMisses.Add(new("USD", "PLN", _weekday, DateTime.UtcNow));
-        await db.SaveChangesAsync(ct);
-        var handler = new AnswerHandler(HttpStatusCode.NotFound, "text/plain", "404 NotFound - Not Found - Brak danych");
-        foreach (var address in new[] { "https://a.example", "https://b.example" })
-        {
-            for (var restart = 0; restart < 2; restart++)
-                Assert.IsType<CurrencyExchangeRateResult.NotFound>(await ReadRateAsync(connection, Nbp(handler, new() { BaseUrl = address }), _weekday, ct));
-        }
-        Assert.Equal(2, handler.CallCount);
+        var day = new DateTime(2025, 6, 17, 0, 0, 0, DateTimeKind.Utc);
+
+        await scope.ServiceProvider.GetRequiredService<ICurrencyExchangeRateSource>()
+            .ResolveAsync(DefaultCurrency.USD, DefaultCurrency.PLN, [day], false, ct);
+
         Assert.Single(await db.ExchangeRateMisses.ToListAsync(ct));
     }
 
-    private static NbpCurrencyExchangeRateProvider Nbp(HttpMessageHandler handler, NbpOptions options) =>
-        new(new HttpClient(handler), Options.Create(options), NullLogger<NbpCurrencyExchangeRateProvider>.Instance);
+    private static NbpCurrencyExchangeRateProvider Nbp(HttpMessageHandler handler, bool enabled) =>
+        new(new HttpClient(handler), Options.Create(new NbpOptions { Enabled = enabled }), NullLogger<NbpCurrencyExchangeRateProvider>.Instance);
 
     [Fact]
     public async Task OverlappingWritesKeepBothBatchesAndDirection()
@@ -255,23 +113,27 @@ public sealed class PersistentRateMissTests
         var repository = new ExchangeRateRepository(second);
 
         // Both readers saw an empty range before the first writer committed.
-        await new ExchangeRateRepository(first).AddConfirmedMisses("USD", "PLN", [day, day.AddDays(1)], "current", ct);
-        await repository.AddConfirmedMisses("usd", "pln", [day.AddDays(1), day.AddDays(2)], "current", ct);
+        await new ExchangeRateRepository(first).AddConfirmedMisses("USD", "PLN", [day, day.AddDays(1)], ct);
+        await repository.AddConfirmedMisses("usd", "pln", [day.AddDays(1), day.AddDays(2)], ct);
 
-        var stored = await repository.GetConfirmedMisses("USD", "PLN", day, day.AddDays(2), "current", ct);
+        var stored = await repository.GetConfirmedMisses("USD", "PLN", day, day.AddDays(2), ct);
         Assert.Equal([day, day.AddDays(1), day.AddDays(2)], stored.Order());
-        Assert.Empty(await repository.GetConfirmedMisses("PLN", "USD", day, day.AddDays(2), "current", ct));
+        Assert.Empty(await repository.GetConfirmedMisses("PLN", "USD", day, day.AddDays(2), ct));
     }
 
     [Fact]
-    public void DatesConfirmedTogetherExpireAcrossSixtyOneDays()
+    public void DaysConfirmedTogetherExpireInNinetyDayBlocksBetweenTwoAndFourWeeks()
     {
         var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        var misses = Enumerable.Range(1, 61)
-            .Select(i => new ExchangeRateMiss("EUR", "PLN", now.AddDays(-365 - i), now)).ToList();
+        var misses = Enumerable.Range(0, 3650)
+            .Select(i => new ExchangeRateMiss("EUR", "PLN", now.AddDays(-4000 + i), now)).ToList();
 
-        for (var age = 59; age <= 120; age++)
-            Assert.Equal(120 - age, misses.Count(miss => miss.IsValidAt(now.AddDays(age))));
+        Assert.All(misses, miss => Assert.True(miss.IsValidAt(now.AddDays(14).AddTicks(-1))));
+        Assert.All(misses, miss => Assert.False(miss.IsValidAt(now.AddDays(28))));
+        var blocks = misses.GroupBy(miss => DateOnly.FromDateTime(miss.Date).DayNumber / 90).ToList();
+        var expiry = blocks.Select(block => Assert.Single(block.Select(miss =>
+            Enumerable.Range(14, 15).First(age => !miss.IsValidAt(now.AddDays(age)))).Distinct())).ToList();
+        Assert.Equal(15, expiry.Distinct().Count());
     }
 
     [Theory]
@@ -289,7 +151,7 @@ public sealed class PersistentRateMissTests
             .ReturnsAsync([(day, new CurrencyExchangeRateProviderResult(status, found ? 4m : null))]);
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
         await db.Database.EnsureCreatedAsync(ct);
-        db.ExchangeRateMisses.Add(new ExchangeRateMiss("USD", "PLN", day, DateTime.UtcNow.AddDays(-121)));
+        db.ExchangeRateMisses.Add(new ExchangeRateMiss("USD", "PLN", day, DateTime.UtcNow.AddDays(-28)));
         await db.SaveChangesAsync(ct);
 
         for (var restart = 0; restart < 2; restart++)

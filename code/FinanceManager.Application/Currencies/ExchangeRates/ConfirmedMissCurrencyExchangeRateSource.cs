@@ -7,14 +7,14 @@ namespace FinanceManager.Application.Currencies.ExchangeRates;
 
 /// <summary>
 /// Remembers the past days for which every provider answered that there is no rate, so weekends and holidays are not requested again
-/// for every chart. Only point lookups reuse today’s miss for 15 minutes. It sits below the stored rates,
-/// so a rate that is added to the database later is still found.
+/// for every chart. Failed reads, today and rates that are not published yet are always asked again. It sits below the stored rates,
+/// so a rate that is added to the database later is still found. A miss is not stored while a provider that could answer is switched off.
 /// </summary>
 internal sealed class ConfirmedMissCurrencyExchangeRateSource(
     ICurrencyExchangeRateSource inner,
     IMemoryCache cache,
     IExchangeRateRepository repository,
-    ExchangeRateProviderSettings settings) : ICurrencyExchangeRateSource
+    IEnumerable<ICurrencyExchangeRateProvider> providers) : ICurrencyExchangeRateSource
 {
     private static readonly TimeSpan _lifetime = TimeSpan.FromHours(24);
     private static readonly CurrencyExchangeRateResolution _noRate =
@@ -34,7 +34,7 @@ internal sealed class ConfirmedMissCurrencyExchangeRateSource(
         List<DateTime> unknown = [];
         foreach (var date in dates)
         {
-            if ((date < today || reuseCachedMisses) && cache.TryGetValue(Key(date), out _)) results[date] = _noRate;
+            if (cache.TryGetValue(Key(date), out _)) results[date] = _noRate;
             else unknown.Add(date);
         }
         if (unknown.Count == 0) return results;
@@ -44,7 +44,7 @@ internal sealed class ConfirmedMissCurrencyExchangeRateSource(
         var persist = repository.SupportsPersistentMisses && unknown.Min() < cutoff;
         if (persist)
         {
-            var stored = await repository.GetConfirmedMisses(fromCurrency.ShortName, toCurrency.ShortName, unknown.Min(), unknown.Max(), settings.Fingerprint, ct);
+            var stored = await repository.GetConfirmedMisses(fromCurrency.ShortName, toCurrency.ShortName, unknown.Min(), unknown.Max(), ct);
             foreach (var date in unknown)
             {
                 if (!stored.Contains(date)) continue;
@@ -59,17 +59,19 @@ internal sealed class ConfirmedMissCurrencyExchangeRateSource(
         foreach (var (date, resolution) in await inner.ResolveAsync(fromCurrency, toCurrency, unknown, reuseCachedMisses, ct, context))
         {
             results[date] = resolution;
-            if (resolution.Result is CurrencyExchangeRateResult.NotFound && (date < today || reuseCachedMisses))
+            if (resolution.Result is CurrencyExchangeRateResult.NotFound && date.Date < today)
             {
-                cache.Set(Key(date), true, date < today ? _lifetime : TimeSpan.FromMinutes(15));
-                if (persist && date < cutoff && settings.CanConfirm(fromCurrency, toCurrency, date)) confirmed.Add(date);
+                cache.Set(Key(date), true, _lifetime);
+                // Memory needs no such check: providers are switched only at startup, which empties it.
+                if (persist && date < cutoff && !providers.Any(x => x.IsSwitchedOffFor(fromCurrency, toCurrency) && !x.NeverPublishesOn(date)))
+                    confirmed.Add(date);
             }
         }
         if (confirmed.Count > 0)
-            await repository.AddConfirmedMisses(fromCurrency.ShortName, toCurrency.ShortName, confirmed, settings.Fingerprint, ct);
+            await repository.AddConfirmedMisses(fromCurrency.ShortName, toCurrency.ShortName, confirmed, ct);
         return results;
 
-        string Key(DateTime date) => $"EXCHANGE_RATE_NONE_{(date < today ? "past" : "point")}_{settings.Fingerprint}_{Code(fromCurrency)}_{Code(toCurrency)}_{date:yyyyMMdd}";
+        string Key(DateTime date) => $"EXCHANGE_RATE_NONE_{Code(fromCurrency)}_{Code(toCurrency)}_{date:yyyyMMdd}";
         static string Code(Currency currency) => currency.ShortName.Trim().ToUpperInvariant();
     }
 }

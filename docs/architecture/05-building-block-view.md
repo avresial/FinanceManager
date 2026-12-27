@@ -275,7 +275,6 @@ erDiagram
         string ToCurrency PK
         date Date PK
         datetime ConfirmedAtUtc
-        string ProviderFingerprint
     }
     ExchangeRates {
         string FromCurrency

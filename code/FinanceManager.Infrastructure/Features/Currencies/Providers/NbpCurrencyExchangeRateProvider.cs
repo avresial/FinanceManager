@@ -30,10 +30,8 @@ internal sealed class NbpCurrencyExchangeRateProvider(
 
     private static readonly JsonSerializerOptions _jsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    public string MissCacheSettings { get; } = RateProviderAddress.CacheSettings(options.Value.Enabled, options.Value.BaseUrl);
-
-    public bool BlocksMissConfirmation(Currency from, Currency to) =>
-        MissCacheSettings.Length == 0 && TryResolveForeignCode(from, to, out _, out _);
+    public bool IsSwitchedOffFor(Currency fromCurrency, Currency toCurrency) =>
+        !options.Value.Enabled && TryResolveForeignCode(fromCurrency, toCurrency, out _, out _);
 
     // NBP table A comes out on working days only.
     public bool NeverPublishesOn(DateTime date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;

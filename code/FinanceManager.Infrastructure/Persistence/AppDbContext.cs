@@ -70,7 +70,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             builder.HasKey(x => new { x.FromCurrency, x.ToCurrency, x.Date });
             builder.Property(x => x.FromCurrency).HasMaxLength(8);
             builder.Property(x => x.ToCurrency).HasMaxLength(8);
-            builder.Property(x => x.ProviderFingerprint).HasMaxLength(32);
         });
         modelBuilder.ApplyConfiguration(new BondEntryConfiguration());
         modelBuilder.ApplyConfiguration(new NewVisitsConfiguration());

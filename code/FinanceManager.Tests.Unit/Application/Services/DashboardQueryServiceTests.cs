@@ -117,7 +117,7 @@ public class DashboardQueryServiceTests
         services.AddHybridCache();
         using var provider = services.BuildServiceProvider();
         var cache = provider.GetRequiredService<HybridCache>();
-        var cached = new CachingDashboardQueryService(_service, cache, new([]));
+        var cached = new CachingDashboardQueryService(_service, cache);
         var ct = TestContext.Current.CancellationToken;
 
         var initial = await cached.GetOverview(_userId, currency.Id, _start, _end, ct);
