@@ -116,6 +116,7 @@ public sealed class MissingPriceDatabaseTests
     [InlineData("elsewhere by another provider", MissingPriceCause.SourceGaveNoPrice)]
     [InlineData("elsewhere by hand", MissingPriceCause.SourceGaveNoPrice)]
     [InlineData("same exchange priced", MissingPriceCause.SourceGaveNoPrice)]
+    [InlineData("outside evidence window", MissingPriceCause.SourceGaveNoPrice)]
     public async Task ExchangeServedByOneProvider_NeedsThatProviderWorkingElsewhere(string scenario, MissingPriceCause expected)
     {
         var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
@@ -130,18 +131,24 @@ public sealed class MissingPriceDatabaseTests
 
         List<AssetListing> held = scenario == "one listing only" ? [first] : [first, second];
         if (scenario == "common holiday") held.Add(elsewhere);
+        var gapDay = scenario == "outside evidence window" ? Day(15) : Day(3);
         db.InvestmentTransactions.AddRange(held.SelectMany(listing => new[]
         {
             Trade(listing, 1, Day(2), InvestmentTransactionType.Buy),
-            Trade(listing, 1, Day(4), InvestmentTransactionType.Sell)
+            Trade(listing, 1, scenario == "outside evidence window" ? Day(16) : Day(4), InvestmentTransactionType.Sell)
         }));
-        db.PriceQuotes.AddRange(all.SelectMany(listing => new[]
-        {
-            Quote(listing, listing.MarketDataSymbols.Single(), Day(2), 5m),
-            Quote(listing, listing.MarketDataSymbols.Single(), Day(4), 6m)
-        }));
+        var quoteDays = scenario == "outside evidence window" ? new[] { Day(2), Day(26) } : new[] { Day(2), Day(4) };
+        if (scenario == "outside evidence window")
+            foreach (var listing in all)
+                listing.MarketDataSymbols.Single().PricesAskedAt = Day(30).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        db.PriceQuotes.AddRange(all.SelectMany(listing => quoteDays.Select(day =>
+            Quote(listing, listing.MarketDataSymbols.Single(), day, 5m))));
         if (scenario is "holiday" or "one listing only" or "same exchange priced")
             db.PriceQuotes.Add(Quote(elsewhere, elsewhere.MarketDataSymbols.Single(), Day(3), 7m));
+        if (scenario == "outside evidence window")
+        {
+            db.PriceQuotes.Add(Quote(elsewhere, elsewhere.MarketDataSymbols.Single(), gapDay, 7m));
+        }
         if (scenario == "elsewhere by another provider")
             db.PriceQuotes.Add(Quote(otherProvider, otherProvider.MarketDataSymbols.Single(), Day(3), 7m));
         if (scenario == "elsewhere by hand")
@@ -151,16 +158,28 @@ public sealed class MissingPriceDatabaseTests
         await db.SaveChangesAsync(Ct);
         db.ChangeTracker.Clear();
 
-        var report = await new MissingPriceService(new MissingPriceRepository(db)).ReadMonth(_month, _today, Ct);
-        var group = Assert.Single(report.Groups);
+        var report = await new MissingPriceService(new MissingPriceRepository(db)).ReadMonth(
+            _month, scenario == "outside evidence window" ? Day(30) : _today, Ct);
+        var group = Assert.Single(report.Groups, group => group.Cause == expected);
         Assert.Equal(expected, group.Cause);
-        Assert.Equal(expected == MissingPriceCause.ExchangeWithoutPrices ? "XONE" : null, group.ExchangeMic);
-        Assert.All(group.Days, day => Assert.Equal(Day(3), day.Day));
+        if (scenario == "outside evidence window")
+        {
+            Assert.Contains(group.Days, day => day.Day == gapDay);
+            Assert.DoesNotContain(report.Groups, group => group.Cause == MissingPriceCause.ExchangeWithoutPrices);
+        }
+        else
+        {
+            Assert.Equal(expected == MissingPriceCause.ExchangeWithoutPrices ? "XONE" : null, group.ExchangeMic);
+            Assert.All(group.Days, day => Assert.Equal(gapDay, day.Day));
+        }
 
         // The page offers "closed that day" per exchange, so every gap must lead to its exchange, also in a source group.
         var exchanges = report.Listings.ToDictionary(listing => listing.ListingId, listing => listing.ExchangeMic);
+        var daysToCheck = scenario == "outside evidence window"
+            ? group.Days.Where(day => day.Day == gapDay)
+            : group.Days;
         Assert.Equal(held.ToDictionary(listing => listing.Id, listing => listing.ExchangeMic),
-            group.Days.ToDictionary(day => day.ListingId, day => exchanges[day.ListingId]));
+            daysToCheck.ToDictionary(day => day.ListingId, day => exchanges[day.ListingId]));
     }
 
     private static async Task CheckRules(AppDbContext db)

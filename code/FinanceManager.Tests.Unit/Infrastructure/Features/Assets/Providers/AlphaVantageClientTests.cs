@@ -1,4 +1,5 @@
 using FinanceManager.Application.Shared.ExternalServices;
+using FinanceManager.Application.Shared.Options;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Shared.ExternalServices.Entities;
 using FinanceManager.Infrastructure.Features.Assets.Providers;
@@ -31,7 +32,8 @@ public class AlphaVantageClientTests
             ApiKey = "test-key",
             IsEnabled = true,
         };
-        return new AlphaVantageClient(httpClient, logger, new StubExternalServiceConfigService(config), new AlphaVantageRequestBudget());
+        return new AlphaVantageClient(httpClient, logger, new StubExternalServiceConfigService(config),
+            new AlphaVantageRequestBudget(Options.Create(new StockApiOptions())));
     }
 
     [Fact]
