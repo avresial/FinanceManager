@@ -260,54 +260,42 @@ public class ExchangeRateRepository(AppDbContext context) : IExchangeRateReposit
         {
             var minDay = byDate.Keys.Min();
             var maxDay = byDate.Keys.Max();
-
-            var existing = await context.ExchangeRates
+            var stored = context.ExchangeRates
                 .AsNoTracking()
                 .Where(x => x.FromCurrency == from && x.ToCurrency == to && x.Date >= minDay && x.Date <= maxDay)
-                .Select(x => x.Date)
-                .ToListAsync(ct);
+                .Select(x => x.Date);
+            var pending = byDate.Keys.Order().ToList();
 
-            var existingDates = existing.ToHashSet();
+            while (true)
+            {
+                var existingDates = await stored.ToHashSetAsync(ct);
+                pending.RemoveAll(existingDates.Contains);
+                if (pending.Count == 0) return 0;
 
-            var toInsert = byDate
-                .Where(kvp => !existingDates.Contains(kvp.Key))
-                .Select(kvp => new ExchangeRate
+                // Oldest first in every writer, so overlapping batches wait for each other instead of deadlocking.
+                var inserts = pending
+                    .Select(day => new ExchangeRate { FromCurrency = from, ToCurrency = to, Date = day, Rate = byDate[day] })
+                    .ToList();
+                context.ExchangeRates.AddRange(inserts);
+                try
                 {
-                    FromCurrency = from,
-                    ToCurrency = to,
-                    Date = kvp.Key,
-                    Rate = kvp.Value
-                })
-                .ToList();
+                    await context.SaveChangesAsync(ct);
+                    return inserts.Count;
+                }
+                catch (DbUpdateException)
+                {
+                    // A cancelled SQL Server command arrives as a write error.
+                    ct.ThrowIfCancellationRequested();
 
-            if (toInsert.Count == 0) return 0;
-
-            context.ExchangeRates.AddRange(toInsert);
-            try
-            {
-                await context.SaveChangesAsync(ct);
-                return toInsert.Count;
-            }
-            catch (DbUpdateException)
-            {
-                // A concurrent backfill inserted overlapping dates between the read above and this
-                // save. Drop this context's pending inserts, then re-insert only the dates that are
-                // still missing so completed rows stay committed and the run remains idempotent.
-                context.ChangeTracker.Clear();
-
-                var nowExisting = (await context.ExchangeRates
-                        .AsNoTracking()
-                        .Where(x => x.FromCurrency == from && x.ToCurrency == to && x.Date >= minDay && x.Date <= maxDay)
-                        .Select(x => x.Date)
-                        .ToListAsync(ct))
-                    .ToHashSet();
-
-                var retry = toInsert.Where(r => !nowExisting.Contains(r.Date)).ToList();
-                if (retry.Count == 0) return 0;
-
-                context.ExchangeRates.AddRange(retry);
-                await context.SaveChangesAsync(ct);
-                return retry.Count;
+                    // Retry only when an overlapping insert explains the conflict. Every retry then has fewer dates, so this ends.
+                    var nowExisting = await stored.ToHashSetAsync(ct);
+                    if (!nowExisting.Overlaps(pending)) throw;
+                }
+                finally
+                {
+                    foreach (var rate in inserts)
+                        context.Entry(rate).State = EntityState.Detached;
+                }
             }
         }
         finally
