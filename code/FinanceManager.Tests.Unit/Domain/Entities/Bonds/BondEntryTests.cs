@@ -1,5 +1,7 @@
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using System.Globalization;
+using System.Text.Json;
 
 namespace FinanceManager.Tests.Unit.Domain.Entities.Bonds;
 
@@ -7,6 +9,56 @@ namespace FinanceManager.Tests.Unit.Domain.Entities.Bonds;
 [Trait("Category", "Unit")]
 public class BondEntryTests
 {
+    [Fact]
+    public void GetClosingPrice_MatchesDailyHistoryIncludingSerializedScale()
+    {
+        var anchor = new DateOnly(2020, 2, 29);
+        var random = new Random(1522);
+        foreach (int periods in new[] { 1, 10, 120 })
+        {
+            var methods = Enumerable.Range(1, periods).Select(i => new BondCalculationMethod
+            {
+                Id = i,
+                DateOperator = DateOperator.UntilDate,
+                DateValue = anchor.AddMonths(120 * i / periods).ToString(BondCalculationMethod.DateFormat, CultureInfo.InvariantCulture),
+                Rate = random.Next(-200000, 200000) / 1000000m,
+            }).Reverse().ToArray();
+            var details = new BondDetails("Test", "Issuer", anchor, anchor.AddYears(10), [.. methods], unitValue: 103.120m);
+
+            foreach (decimal units in new[] { 0m, 0.01m, 12345.670m, -11.23m, 0.000000000001m, 1000000000000000000000m })
+                foreach (int day in new[] { 0, 1, 364, 365, 366, 729, 730, 731, 3652, 4000 })
+                {
+                    var date = anchor.AddDays(day);
+                    var expected = BondEntry.GetPrice(anchor, units, date, details).GetValueOrDefault(date);
+                    var actual = BondEntry.GetClosingPrice(anchor, units, date, details);
+                    Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
+                }
+        }
+    }
+
+    [Fact]
+    public void GetClosingPrice_MatchesDailyHistoryForMalformedAndExtremeDefinitions()
+    {
+        var anchor = new DateOnly(2024, 2, 29);
+        var valid = new BondCalculationMethod { Id = 1, DateOperator = DateOperator.UntilDate, DateValue = "2024-12-31", Rate = 0.0365m };
+        var duplicate = new BondCalculationMethod { Id = 2, DateOperator = DateOperator.UntilDate, DateValue = valid.DateValue, Rate = decimal.MaxValue };
+        var malformed = new BondCalculationMethod { Id = 3, DateOperator = DateOperator.UntilDate, DateValue = "invalid", Rate = 1m };
+        var unsupported = new BondCalculationMethod { Id = 4, DateOperator = (DateOperator)999, DateValue = valid.DateValue, Rate = 1m };
+
+        foreach (BondCalculationMethod[] methods in new[] { new[] { duplicate, malformed, valid }, new[] { unsupported }, Array.Empty<BondCalculationMethod>() })
+            foreach (decimal unitValue in new[] { 1m, decimal.MaxValue / 2m })
+                foreach (var date in new[] { anchor, anchor.AddDays(1), anchor.AddYears(2) })
+                {
+                    var details = new BondDetails("Test", "Issuer", anchor, anchor.AddYears(2), [.. methods], unitValue: unitValue);
+                    decimal expected = 0m;
+                    var expectedError = Record.Exception(() => expected = BondEntry.GetPrice(anchor, 2m, date, details).GetValueOrDefault(date));
+                    decimal actual = 0m;
+                    var actualError = Record.Exception(() => actual = BondEntry.GetClosingPrice(anchor, 2m, date, details));
+                    Assert.Equal(expectedError?.GetType(), actualError?.GetType());
+                    Assert.Equal(expected, actual);
+                }
+    }
+
     [Fact]
     public void Update_ShouldUpdatePropertiesCorrectly()
     {

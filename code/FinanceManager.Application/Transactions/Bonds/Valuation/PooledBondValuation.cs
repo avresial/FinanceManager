@@ -20,7 +20,7 @@ internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly
         position.RemainingLots().Sum(lot => LotValue(lot.Date, lot.Units, date, details));
 
     private static decimal LotValue(DateOnly anchor, decimal units, DateOnly date, BondDetails details) =>
-        date < anchor ? 0m : BondEntry.GetPrice(anchor, units, date, details).GetValueOrDefault(date);
+        BondEntry.GetClosingPrice(anchor, units, date, details);
 
     /// <summary>Loads the definitions of every bond the given positions hold, so valuation can run synchronously.</summary>
     public static Task LoadDetailsAsync(BondDashboardContext context, IEnumerable<OwnerLedgerPosition> positions, CancellationToken ct = default) =>
