@@ -503,7 +503,7 @@ public sealed class TransactionLogToolbarTests
         var (cut, clock, searches) = RenderSearch(context);
         await TypeAsync(cut, "rent");
 
-        await cut.Find(SearchInput).BlurAsync(new());
+        await cut.Find(_searchInput).BlurAsync(new());
         Assert.Equal(["rent"], searches);
 
         await cut.InvokeAsync(() => clock.Advance(1000));
@@ -527,7 +527,7 @@ public sealed class TransactionLogToolbarTests
         Assert.Equal(2, searches.Count);
     }
 
-    private const string SearchInput = "input[aria-label='Search transactions']";
+    private const string _searchInput = "input[aria-label='Search transactions']";
 
     private static (IRenderedComponent<TransactionLogToolbar> Cut, ManualTimeProvider Clock, List<string?> Searches) RenderSearch(BunitContext context)
     {
@@ -539,10 +539,10 @@ public sealed class TransactionLogToolbarTests
     }
 
     private static Task TypeAsync(IRenderedComponent<TransactionLogToolbar> cut, string text) =>
-        cut.Find(SearchInput).InputAsync(new ChangeEventArgs { Value = text });
+        cut.Find(_searchInput).InputAsync(new ChangeEventArgs { Value = text });
 
     private static Task PressEnterAsync(IRenderedComponent<TransactionLogToolbar> cut) =>
-        cut.Find(SearchInput).KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.Find(_searchInput).KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
     private static string[] LabelOptionTexts(IRenderedComponent<IComponent> cut) =>
         [.. cut.FindAll("[data-testid='transactions-label-option']").Select(item => item.TextContent.Trim())];
