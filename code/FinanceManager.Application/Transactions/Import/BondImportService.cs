@@ -38,6 +38,7 @@ public class BondImportService(
         int failed = 0;
         var errors = new List<string>();
         var conflicts = new List<BondImportConflict>();
+        var reviewedDays = new List<BondImportReviewedDay>();
 
         var existingEntries = await GetOwnerEntries(userId, entryList.Select(x => x.BondDetailsId), minDay, maxDay, cancellationToken);
         var importsByDay = entryList
@@ -58,21 +59,15 @@ public class BondImportService(
             var importsThisDay = group.Value;
             var existingThisDay = existingByDay.GetValueOrDefault(group.Key) ?? [];
 
-            // The same pairing as ResolveConflicts, so the rows flagged here are the rows keeping the imported side changes.
-            var (pairs, unpairedImports, unpairedExisting) = ImportConflictDetector.Pair(
+            // The same pairing as ReplaceOwnerDays, so the rows flagged here are the rows keeping the imported side changes.
+            var pairing = ImportConflictDetector.Pair(
                 importsThisDay, existingThisDay, ImportKey, ExistingKey, ImportDetail, ExistingDetail);
 
             // Only a real overlap needs review; unrelated rows already on the day never block an import.
-            if (pairs.Count != 0)
+            if (pairing.Pairs.Count != 0)
             {
-                conflicts.AddRange(pairs.Select(x => new BondImportConflict(x.Import, x.Existing, "Exact match")));
-                conflicts.AddRange(unpairedImports.Select(x => new BondImportConflict(
-                    x,
-                    null,
-                    "Import not found in existing",
-                    ExistingMatchCount: existingThisDay.Count(e => ExistingKey(e) == ImportKey(x)))));
-                // Rows the owner has that the file does not: keeping the imported side removes them.
-                conflicts.AddRange(unpairedExisting.Select(x => new BondImportConflict(null, x, "Existing not found in import")));
+                conflicts.AddRange(Compare(pairing, existingThisDay));
+                reviewedDays.Add(new(DateOnly.FromDateTime(group.Key.Day), group.Key.Partition, SavedEntriesFingerprint.Of(existingThisDay)));
                 continue;
             }
 
@@ -141,12 +136,14 @@ public class BondImportService(
             }
         }
 
-        return new(imported, failed, errors, conflicts);
+        return new(imported, failed, errors, conflicts) { ReviewedDays = reviewedDays };
     }
 
-    public async Task<BondImportResult> ReplaceOwnerDays(int userId, IEnumerable<BondEntryImport> fileRows, CancellationToken cancellationToken)
+    public async Task<BondImportResult> ReplaceOwnerDays(int userId, IEnumerable<BondEntryImport> fileRows,
+        IReadOnlyCollection<BondImportReviewedDay> reviewedDays, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fileRows);
+        ArgumentNullException.ThrowIfNull(reviewedDays);
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -172,13 +169,18 @@ public class BondImportService(
             return new(0, failed, errors, []);
 
         var plannedAdds = 0;
+        List<BondImportConflict> outdated = [];
+        List<BondImportReviewedDay> outdatedDays = [];
         BondReplaceOutcome outcome;
         try
         {
-            // Reading the saved rows inside the operation keeps the compare and the writes close together, so an
-            // overlapping resolve has less room to change the day in between; the writes commit or roll back together.
-            outcome = await atomicOperation.ExecuteAsync(async token =>
+            // The check, the compare and the writes see the same saved rows: a change in between is caught by the database,
+            // and the operation runs again on the changed rows.
+            outcome = await atomicOperation.ExecuteSerializableAsync(async token =>
             {
+                outdated = [];
+                outdatedDays = [];
+                plannedAdds = 0;
                 // Per (day, definition), saved rows that pair with a file row stay untouched (keeping their labels and
                 // descriptions); only saved rows missing from the file are deleted and only unpaired file rows inserted.
                 List<long> toDelete = [];
@@ -188,11 +190,23 @@ public class BondImportService(
                     var existing = await bondAccountEntryRepository
                         .GetByOwner(userId, bondDetailsId, UtcDay.StartOf(day), UtcDay.EndOf(day), token)
                         .ToListAsync(token);
-                    var (_, importsToInsert, existingToDelete) = ImportConflictDetector.Pair(
+                    var pairing = ImportConflictDetector.Pair(
                         [.. rows.OrderBy(row => row.PostingDate)], [.. existing.OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)], ImportKey, ExistingKey, ImportDetail, ExistingDetail);
-                    toDelete.AddRange(existingToDelete.Select(entry => entry.EntryId));
-                    toAdd.AddRange(importsToInsert);
+                    if (pairing.UnpairedImports.Count == 0 && pairing.UnpairedExisting.Count == 0)
+                        continue;
+
+                    BondImportReviewedDay current = new(DateOnly.FromDateTime(day), bondDetailsId, SavedEntriesFingerprint.Of(existing));
+                    if (!reviewedDays.Contains(current))
+                    {
+                        outdated.AddRange(Compare(pairing, existing));
+                        outdatedDays.Add(current);
+                    }
+                    toDelete.AddRange(pairing.UnpairedExisting.Select(entry => entry.EntryId));
+                    toAdd.AddRange(pairing.UnpairedImports);
                 }
+
+                if (outdatedDays.Count != 0)
+                    return BondReplaceOutcome.Outdated;
 
                 plannedAdds = toAdd.Count;
                 if (toDelete.Count == 0 && toAdd.Count == 0)
@@ -228,6 +242,8 @@ public class BondImportService(
             case BondReplaceOutcome.OverPlan:
                 // Outside the catch above, so the caller can answer a plan-limit breach as a bad request.
                 throw new InvalidOperationException(ImportEntryLimitValidator.LimitExceededMessage);
+            case BondReplaceOutcome.Outdated:
+                return new(0, failed, errors, outdated) { ReviewedDays = outdatedDays };
             case BondReplaceOutcome.NothingToChange:
                 return new(0, failed, errors, []);
             default:
@@ -238,7 +254,22 @@ public class BondImportService(
         }
     }
 
-    private enum BondReplaceOutcome { NothingToChange, OverPlan, Saved }
+    private enum BondReplaceOutcome { NothingToChange, Outdated, OverPlan, Saved }
+
+    // Every saved row of the day is in the result, paired or not, so the review and its fingerprint cover the same rows.
+    private static IEnumerable<BondImportConflict> Compare(
+        (List<(BondEntryImport Import, BondEntry Existing)> Pairs, List<BondEntryImport> UnpairedImports, List<BondEntry> UnpairedExisting) pairing,
+        IReadOnlyCollection<BondEntry> existing) =>
+    [
+        .. pairing.Pairs.Select(x => new BondImportConflict(x.Import, x.Existing, "Exact match")),
+        .. pairing.UnpairedImports.Select(x => new BondImportConflict(
+            x,
+            null,
+            "Import not found in existing",
+            ExistingMatchCount: existing.Count(e => ExistingKey(e) == ImportKey(x)))),
+        // Rows the owner has that the file does not: keeping the imported side removes them.
+        .. pairing.UnpairedExisting.Select(x => new BondImportConflict(null, x, "Existing not found in import")),
+    ];
 
     // The owner's rows of each named bond definition between the first and last UTC day, whatever their link.
     private async Task<List<BondEntry>> GetOwnerEntries(

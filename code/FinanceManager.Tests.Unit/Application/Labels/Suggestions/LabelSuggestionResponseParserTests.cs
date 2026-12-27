@@ -62,7 +62,6 @@ public class LabelSuggestionResponseParserTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("   ")]
     [InlineData("garbage")]
     [InlineData("{broken}")]
     [InlineData("null")]

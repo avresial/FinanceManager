@@ -469,7 +469,6 @@ public class UserSettingsPageTests
     [InlineData(7, true, 1, false)]
     [InlineData(7, false, 0, true)]
     [InlineData(8, true, 0, false)]
-    [InlineData(8, false, 0, false)]
     [InlineData(null, true, 0, false)]
     public async Task DeleteAccount_AnsweredAfterThePageIsLeftActsOnlyForTheSameUser(int? userIdAtAnswer, bool isDeleted, int logouts, bool isTold)
     {

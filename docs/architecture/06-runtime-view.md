@@ -188,7 +188,11 @@ sequenceDiagram
         Browser->>API: POST import/jobs/{jobId}/resolve
         API->>API: Require exactly one side per decision and one side per day
         API->>Store: Resolve owned conflicts day by day
-        API->>Import: ReplaceOwnerDays for the days kept as imported (one atomic operation)
+        API->>Import: ReplaceOwnerDays for the days kept as imported (one serializable operation)
+        opt Saved entries changed since the review
+            API->>Store: Reopen the days and store the fresh comparison
+            API-->>Browser: 409, nothing saved
+        end
         API->>API: Invalidate user cache and evaluate alerts
         API->>Hub: Publish updated status
         API-->>Browser: Updated status
@@ -218,7 +222,7 @@ stateDiagram-v2
 
 The queue is bounded to 256 requests, uses one reader, and waits when full; `202` follows successful queue admission, not completed persistence. The worker publishes progress with a 200 ms throttling interval and a final update. Status polling complements events that can race group subscription. Store and queue are process-local; restart does not preserve queued jobs/status. The worker uses the host shutdown token, not the original HTTP request token. Shutdown cancellation exits processing; other exceptions mark the job failed and publish status. Import effects and job metadata have different persistence lifetimes.
 
-Cash imports start with `POST api/transactions/cash/import?currencyId=`: the job store records the owner and currency as the job scope at creation, the worker calls `ImportOwnerEntries` for the stored owner and currency, and status, hub join and conflict decisions are authorized by the owner alone. Decisions apply per UTC day. Keeping the imported side makes that day of the currency match the file: the owner's entries that pair with a file row stay untouched (labels and descriptions survive), the others are deleted and the file's unpaired rows inserted in one `IAtomicOperation` (a transaction on relational providers), so the day ends matching the file. Picking the existing side is a skip and changes nothing. A request that picks both sides for one day is `400`; the plan limit is rechecked for the net increase, and when the save fails every day the request resolved, on either side, is reopened (and the job put back to waiting for decisions) so it can be retried. Owner bond imports are synchronous and return their conflicts directly.
+Cash imports start with `POST api/transactions/cash/import?currencyId=`: the job store records the owner and currency as the job scope at creation, the worker calls `ImportOwnerEntries` for the stored owner and currency, and status, hub join and conflict decisions are authorized by the owner alone. Decisions apply per UTC day. Keeping the imported side makes that day of the currency match the file: the owner's entries that pair with a file row stay untouched (labels and descriptions survive), the others are deleted and the file's unpaired rows inserted in one `IAtomicOperation` (a transaction on relational providers), so the day ends matching the file. Picking the existing side is a skip and changes nothing. A request that picks both sides for one day is `400`; the plan limit is rechecked for the net increase, and when the save fails every day the request resolved, on either side, is reopened (and the job put back to waiting for decisions) so it can be retried. When the saved entries of a day changed since its review, the request is `409`, nothing is saved and the job holds the fresh comparison ([imports](slices/imports.md#conflict-detection)). Owner bond imports are synchronous and return their conflicts directly.
 
 ## 6.4 Browser login and token refresh
 
@@ -355,7 +359,7 @@ The page writes as well as reads. The Add button opens one dialog with a cash, b
 
 `Home` (`/`) decides what a signed-in user sees. It reads `TransactionPresenceCacheService`, which holds `HasTransactions` (whether the owner has recorded any cash, bond, investment or dividend entry, from the short-circuiting `GET api/TransactionLog/Exists/{userId}`). A cached `HasTransactions == true` renders the Dashboard at once and is refreshed in the background, so a stale value lasts one visit; that refresh never changes the page on screen, also when it fails. Anything else, a missing entry or a cached `false`, refreshes the cache first, so the first transaction a new user adds shows the Dashboard on the next visit. A transaction change published in this browser drops the entry. A failed check shows a retry alert rather than guessing.
 
-A user without transactions gets `WelcomePage`: three tiles (cash, bond, investment) that open `/Transactions?dialog=add-entry&kind=…`, and an Import CSV button each on the cash and bond tiles that open `/Transactions/Import/cash` and `/Transactions/Import/bond`. The navigation menu is the same for every user and needs no request. Assets and Liabilities show an empty state instead of their cards only when the same `Exists` request says the user has no transactions at all. With transactions, or when that request fails, the date picker and the cards stay, and each card shows its own empty or error message.
+A user without transactions gets `WelcomePage`: one row each for cash, bonds and investments, with a link that opens `/Transactions?dialog=add-entry&kind=…` and one that opens `/Transactions/Import/{kind}`. The navigation menu is the same for every user and needs no request. Assets and Liabilities show an empty state instead of their cards only when the same `Exists` request says the user has no transactions at all. With transactions, or when that request fails, the date picker and the cards stay, and each card shows its own empty or error message.
 
 ## 6.8 Guest login and sandbox lifecycle
 
@@ -365,28 +369,45 @@ sequenceDiagram
     participant L as LoginController
     participant G as GuestLoginService
     participant St as GuestSessionStore (process memory)
+    participant Gate as GuestPreparationGate
     participant Seed as GuestAccountSeeder
     participant Db as Per-guest InMemory AppDbContext
+    participant R as GuestSessionReleaser
     participant Cl as GuestSessionCleanupService
     B->>L: POST login (guest)
     L->>G: LoginAsGuest()
-    G->>St: CreateSession() → negative guest user id
-    G->>Seed: SeedForGuest(id) in a fresh scope pinned to the guest
-    Seed->>Db: Cash stream, bonds, trades, quotes
-    alt Seeding fails
-        G->>St: Remove(id)
-        G-->>L: failure (no half-seeded sandbox)
-    else Seeded
-        G-->>L: JWT with guest claim (no refresh token)
-        L-->>B: Access token
+    G->>St: TryReserve() → place and negative guest user id
+    opt All places taken
+        G->>R: ReleaseExpired()
+        G->>St: TryReserve() again
+    end
+    alt No place, or no preparation place within the wait
+        G-->>L: refusal with retry delay
+        L-->>B: 503 with Retry-After
+    else Place taken
+        G->>Gate: TryEnter()
+        G->>Seed: SeedForGuest(id) in a fresh scope pinned to the guest
+        Seed->>Db: Cash stream, bonds, trades, quotes
+        alt Seeding fails, is cancelled or times out
+            G->>R: Release(id) → drop database, give the place back
+        else Seeded
+            G->>St: Activate(id)
+            L-->>B: Access token with guest claim (no refresh token)
+        end
     end
     loop every 5 minutes
-        Cl->>St: GetExpired(1 hour TTL)
-        Cl->>Db: Drop expired sandboxes
+        Cl->>R: ReleaseExpired()
+        R->>Db: Drop expired sandboxes, then give their places back
     end
 ```
 
-Evidence: [GuestLoginService](../../code/FinanceManager.Api/Features/Identity/Guest/GuestLoginService.cs), [GuestSessionCleanupService](../../code/FinanceManager.Api/Features/Identity/Guest/GuestSessionCleanupService.cs). Guest data never reaches the relational database, the shared label-setter queue or user deletion; sandboxes are lost on process restart.
+Each server instance holds a limited number of demo sessions, counted from reservation, so sessions still being prepared count. The limits are [GuestSessionOptions](../../code/FinanceManager.Api/Features/Identity/Guest/GuestSessionOptions.cs), section `GuestSessions`, validated at startup. Instances do not share the count: two instances allow twice as many sessions. A live session is never dropped to make room, and ordinary sign-in does not go through these limits. Guest ids are negative and start at a random value in every process, so a token issued before a restart does not name a later visitor's session.
+
+A guest gets no refresh token, so a session lives as long as its access token is accepted: `JwtConfig:TokenValidityMins` plus the five minutes of clock tolerance of token validation, counted from when the token is issued. After that the token is rejected, and the place is freed by the next sign-in that finds no free place or by the sweep. A hub connection is closed when the token expires. Token validation and the guest import workers hold the session while they run, and the releaser skips a held session, so a database is not dropped under running work and recreated as an orphan. Queueing a demo import or a conflict selection does not extend the session. If the session ends before the worker starts, the job fails without opening a database. This applies to both cash and investment imports.
+
+The meter `FinanceManager` reports `financemanager.guest.sessions`, `financemanager.guest.sessions_preparing` and `financemanager.guest.refused` (tag `reason`: `full` or `busy`). Process memory comes from the runtime instrumentation (`dotnet.process.memory.working_set`). One warning is logged when refusals start; refusals less than five minutes apart count as the same episode.
+
+Evidence: [GuestLoginService](../../code/FinanceManager.Api/Features/Identity/Guest/GuestLoginService.cs), [GuestSessionStore](../../code/FinanceManager.Api/Features/Identity/Guest/GuestSessionStore.cs), [GuestSessionReleaser](../../code/FinanceManager.Api/Features/Identity/Guest/GuestSessionReleaser.cs). Guest data never reaches the relational database, the shared label-setter queue or user deletion; sandboxes are lost on process restart.
 
 ## 6.9 FX rate resolution
 
@@ -493,3 +514,5 @@ sequenceDiagram
 ```
 
 The schedule lives in [weekly-price-backfill.yml](../../.github/workflows/weekly-price-backfill.yml) because the free-tier App Service unloads when idle; an in-process timer cannot be trusted to fire. See the [maintenance skill](../../.claude/skills/fm-maintenance/SKILL.md).
+
+The update and an administrator's [fetch of missing prices](slices/assets-pricing.md#fetching-missing-prices-again) take turns, so that they do not use up the limits of a source at the same time.

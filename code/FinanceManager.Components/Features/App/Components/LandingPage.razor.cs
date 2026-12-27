@@ -1,16 +1,24 @@
 using Blazored.LocalStorage;
 using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Identity.Services;
+using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
-using MudBlazor;
 
 namespace FinanceManager.Components.Features.App.Components;
 
 public partial class LandingPage : ComponentBase
 {
-    private MudTheme _theme = new();
+    private static readonly (string Name, PricingLevel Level, string Price)[] _plans =
+    [
+        ("Beginner", PricingLevel.Free, "Free"),
+        ("Starter", PricingLevel.Basic, "Gift code"),
+        ("Professional", PricingLevel.Premium, "Gift code"),
+    ];
+
+    private bool _isOpeningDemo;
+    private string? _demoError;
 
     [Inject] public required ILocalStorageService LocalStorageService { get; set; }
     [Inject] public required NewVisitorsHttpClient NewVisitorsHttpClient { get; set; }
@@ -36,9 +44,23 @@ public partial class LandingPage : ComponentBase
         }
     }
 
-    async Task LogGuest()
+    private async Task LogGuest()
     {
-        await LoginService.Login("Guest", "GuestPassword");
-        Navigation.NavigateTo("");
+        if (_isOpeningDemo) return;
+
+        _isOpeningDemo = true;
+        _demoError = null;
+        try
+        {
+            var result = await LoginService.Login("Guest", "GuestPassword");
+            if (result.IsSuccess)
+                Navigation.NavigateTo("");
+            else
+                _demoError = LoginFailureMessages.Demo(result);
+        }
+        finally
+        {
+            _isOpeningDemo = false;
+        }
     }
 }

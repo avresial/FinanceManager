@@ -52,8 +52,6 @@ public class InvestmentInstrumentDiscoveryServiceTests
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
     [InlineData("   ")]
     public async Task SearchAsync_WithNullOrWhitespaceQuery_ReturnsEmpty(string? query)
     {

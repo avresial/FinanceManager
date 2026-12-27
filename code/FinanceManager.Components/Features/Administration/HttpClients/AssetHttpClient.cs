@@ -124,6 +124,7 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
                 "dividends" => "Deletion blocked by dividend payments.",
                 "saved-prices" => "Deletion blocked by saved prices.",
                 "concurrent-change" => "Another change was made at the same moment. Reload the asset and try again.",
+                "fetch-running" => "Missing prices are already being fetched. Wait for that run or stop it.",
                 "listings" => "It has listings now. To delete them too, use Delete asset on its card.",
                 "last-listing" => "An asset must keep at least one listing.",
                 _ => "The change conflicts with the current catalog. Reload the asset and try again."
@@ -150,6 +151,33 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
 
     public Task SaveMissingPriceDecisions(DateOnly month, MissingPriceDecisions decisions, CancellationToken ct = default) =>
         WriteAsync(httpClient.PutAsJsonAsync($"{MissingPricesUrl(month)}/decisions", decisions, ct), ct);
+
+    public async Task<MissingPriceFetchStatus> StartMissingPriceFetch(MissingPriceFetchRequest request, CancellationToken ct = default)
+    {
+        using var response = await httpClient.PostAsJsonAsync($"{Base}/prices/missing-fetch", request, ct);
+        return await ReadFetchStatus(response, ct);
+    }
+
+    /// <summary>The running or last finished run, or null when none was started since the server started.</summary>
+    public async Task<MissingPriceFetchStatus?> GetMissingPriceFetch(CancellationToken ct = default)
+    {
+        using var response = await httpClient.GetAsync($"{Base}/prices/missing-fetch", ct);
+        return response.StatusCode == HttpStatusCode.NoContent ? null : await ReadFetchStatus(response, ct);
+    }
+
+    /// <summary>Stops the run and returns its last status. Prices saved so far stay.</summary>
+    public async Task<MissingPriceFetchStatus> StopMissingPriceFetch(Guid id, CancellationToken ct = default)
+    {
+        using var response = await httpClient.DeleteAsync($"{Base}/prices/missing-fetch/{id}", ct);
+        return await ReadFetchStatus(response, ct);
+    }
+
+    private static async Task<MissingPriceFetchStatus> ReadFetchStatus(HttpResponseMessage response, CancellationToken ct)
+    {
+        await EnsureWriteAccepted(response, ct);
+        return await response.Content.ReadFromJsonAsync<MissingPriceFetchStatus>(cancellationToken: ct)
+            ?? throw new InvalidOperationException("The missing price fetch response was empty.");
+    }
 
     private string MissingPricesUrl(DateOnly month) =>
         FormattableString.Invariant($"{Base}/prices/missing/{month:yyyy-MM}");

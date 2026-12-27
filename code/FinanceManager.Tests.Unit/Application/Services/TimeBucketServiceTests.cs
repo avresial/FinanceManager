@@ -61,10 +61,8 @@ public class TimeBucketServiceTests
         List<(DateTime Date, List<string> Objects)> result = [];
         try
         {
-            CultureInfo.CurrentCulture = new CultureInfo("en-GB"); // or "en-US", pick one
-                                                                   // Arrange ...
+            CultureInfo.CurrentCulture = new CultureInfo("en-GB");
             result = TimeBucketService.Get(data, TimeBucket.Week).ToList();
-            Assert.Equal(4, result.Count);
         }
         finally
         {
@@ -154,14 +152,25 @@ public class TimeBucketServiceTests
         {
             (DateTime.Parse("2023-01-01"), 10),
             (DateTime.Parse("2023-01-02"), 10),
+            (DateTime.Parse("2023-01-03"), 10),
             (DateTime.Parse("2023-02-15"), 20)
         };
 
-        // Act
-        var result = TimeBucketService.Get(data).ToList();
+        // Act: with Monday-first weeks, Sunday 1 January belongs to the previous week
+        var original = CultureInfo.CurrentCulture;
+        List<(DateTime Date, List<int> Objects)> result;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("en-GB");
+            result = TimeBucketService.Get(data).ToList();
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
 
         // Assert: Should group weekly
-        Assert.True(result.Count >= 1);
+        Assert.Equal([1, 2, 1], result.Select(bucket => bucket.Objects.Count));
     }
 
     [Fact]
@@ -250,7 +259,8 @@ public class TimeBucketServiceTests
         // Act
         var result = TimeBucketService.Get(data).ToList();
 
-        // Assert: All results should have values greater than 0
-        Assert.All(result, r => Assert.True(r.Objects.Last() > 0));
+        // Assert: one bucket per month
+        Assert.Equal([4650, 12460, 22940, 31350, 41850, 49650, 60760, 70370, 77250, 89280, 95550, 108190],
+            result.Select(bucket => bucket.Objects.Sum()));
     }
 }

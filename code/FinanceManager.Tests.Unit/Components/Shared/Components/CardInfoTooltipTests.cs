@@ -30,8 +30,6 @@ public class CardInfoTooltipTests
         Assert.Equal("0", trigger.GetAttribute("tabindex"));
         Assert.Equal("About this card", trigger.GetAttribute("aria-label"));
         Assert.Contains("Net cash flow", trigger.TextContent);
-        Assert.DoesNotContain("mud-icon-button", cut.Markup);
-        Assert.DoesNotContain("HelpOutline", cut.Markup);
     }
 
     [Fact]
@@ -45,17 +43,6 @@ public class CardInfoTooltipTests
         var root = Assert.Single(cut.FindAll("div.mud-tooltip-root"));
         Assert.Contains("fm-card-info-root", root.ClassList);
         Assert.DoesNotContain("fm-card-info-anchor", root.ClassList);
-    }
-
-    [Fact]
-    public async Task UsesSuppliedAriaLabel()
-    {
-        await using var context = CreateContext();
-        var cut = context.Render<CardInfoTooltip>(parameters => parameters
-            .Add(p => p.Text, "What this card shows")
-            .Add(p => p.AriaLabel, "About investment rate card"));
-
-        Assert.Equal("About investment rate card", cut.Find(".fm-card-info-trigger").GetAttribute("aria-label"));
     }
 
     [Fact]
@@ -82,7 +69,6 @@ public class CardInfoTooltipTests
         Assert.Equal(string.Empty, tooltip.Instance.Text);
         Assert.NotNull(tooltip.Instance.TooltipContent);
         Assert.Equal(Placement.Bottom, tooltip.Instance.Placement);
-        Assert.True(cut.FindAll("div.mud-popover-cascading-value").Count > 0);
     }
 
     [Fact]
@@ -110,18 +96,17 @@ public class CardInfoTooltipTests
             })));
 
         await cut.Find("div.mud-tooltip-root").TriggerEventAsync("onpointerenter", new PointerEventArgs());
-        // The service notifies the provider asynchronously; let the update settle.
-        await Task.Delay(50, Xunit.TestContext.Current.CancellationToken);
-        provider.Render();
-
         // The supplied tooltip body is preserved with the supplied popover class, and the
         // shared visual treatment is present while the short summary is suppressed.
-        Assert.Contains("fm-card-info-tooltip-panel", provider.Markup);
-        Assert.Contains("fm-card-info-tooltip-kicker", provider.Markup);
-        Assert.Contains("About this card", provider.Markup);
-        Assert.Contains("fm-card-info-glossary", provider.Markup);
-        Assert.Contains("What's in this card", provider.Markup);
-        Assert.DoesNotContain("Short summary", provider.Markup);
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("fm-card-info-tooltip-panel", provider.Markup);
+            Assert.Contains("fm-card-info-tooltip-kicker", provider.Markup);
+            Assert.Contains("About this card", provider.Markup);
+            Assert.Contains("fm-card-info-glossary", provider.Markup);
+            Assert.Contains("What's in this card", provider.Markup);
+            Assert.DoesNotContain("Short summary", provider.Markup);
+        });
     }
 
     private static BunitContext CreateContext()

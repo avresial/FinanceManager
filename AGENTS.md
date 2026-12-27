@@ -13,7 +13,7 @@ Instructions for AI agents working on FinanceManager.
 - **Using the running app** — above all the **develop-only auto test login** (`/DevelopLogin/{login}/{page}`)
   that signs you in as `guest` or `testuser` without the landing page or login form: read
   [`.claude/skills/finance-manager-usage/SKILL.md`](./.claude/skills/finance-manager-usage/SKILL.md).
-  Never walk the landing page → login form → "Check out demo" sequence when testing.
+  Never walk the landing page → login form → "Try the demo" sequence when testing.
 - **Reaching and screenshotting a feature**: run `dotnet run scripts/Screenshot.cs -- <feature-id|route>... --base-url <app>`
   against a running API (`--list` prints the feature catalog, `docs/agents/features.json`); boot steps and gotchas are in [`.claude/skills/ui-testing/SKILL.md`](./.claude/skills/ui-testing/SKILL.md).
 

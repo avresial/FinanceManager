@@ -93,7 +93,10 @@ public static class RateLimitingServiceCollectionExtension
         if (!byAddress && !string.IsNullOrEmpty(userId))
             return $"user:{userId}";
 
-        var ip = httpContext.Connection.RemoteIpAddress?.ToString();
-        return string.IsNullOrEmpty(ip) ? "anonymous" : $"ip:{ip}";
+        return $"ip:{GetClientAddress(httpContext)}";
     }
+
+    /// <summary>Returns the remote address after trusted forwarded-header processing, or the shared anonymous key.</summary>
+    public static string GetClientAddress(HttpContext httpContext) =>
+        httpContext.Connection.RemoteIpAddress?.ToString() is { Length: > 0 } address ? address : "anonymous";
 }

@@ -60,6 +60,7 @@ public partial class InvestmentTransactionFormBody : ComponentBase
     private string? _formNotes;
     private bool _saving;
     private MudAutocomplete<InvestmentInstrumentOptionDto>? _instrumentField;
+    private bool _instrumentListOpen;
     private bool _wasHidden;
     private bool _initializing;
     private int _priceRequestVersion;

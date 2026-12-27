@@ -44,20 +44,12 @@ public class TransactionRowTests
     }
 
     [Fact]
-    public async Task InitiallyExpandedRow_RendersDetailsImmediately()
-    {
-        await using var context = CreateContext();
-        var cut = RenderRow(context, initiallyExpanded: true);
-
-        Assert.Contains("Posting date", cut.Markup);
-    }
-
-    [Fact]
     public async Task ExpandedRow_KeepsDescriptionHiddenUntilMoreDetails()
     {
         await using var context = CreateContext();
         var cut = RenderRow(context, initiallyExpanded: true);
 
+        Assert.Contains("Posting date", cut.Markup);
         Assert.True(cut.Find(".feed-extra").HasAttribute("hidden"));
         cut.Find(".feed-more").Click();
         Assert.Equal("true", cut.Find(".feed-more").GetAttribute("aria-expanded"));

@@ -1,0 +1,111 @@
+.sample {
+    --sample-panel: var(--mud-palette-surface);
+    padding: 16px 16px 4px;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 16px;
+    background: var(--sample-panel);
+    box-shadow: 0 6px 28px rgba(0, 0, 0, .13);
+    font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-color-scheme: dark) {
+    .sample {
+        --sample-panel: var(--mud-palette-background-gray);
+        box-shadow: 0 6px 28px rgba(0, 0, 0, .27);
+    }
+}
+
+.sample-title,
+.sample-total small,
+.sample-days,
+.sample li ::deep svg { color: var(--mud-palette-text-secondary); }
+
+.sample-total {
+    font-size: 2.125rem;
+    font-weight: 500;
+    line-height: 1.15;
+    letter-spacing: -.01em;
+}
+
+.sample-total small {
+    font-size: 1.0625rem;
+    font-weight: 400;
+    letter-spacing: normal;
+}
+
+.sample-chart {
+    position: relative;
+    height: 170px;
+    margin-top: 12px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.sample-chart svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.sample-area {
+    fill: var(--mud-palette-primary);
+    opacity: .1;
+}
+
+.sample-line {
+    fill: none;
+    stroke: var(--mud-palette-primary);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+}
+
+/* The last day of the line: 32.8 of 100. */
+.sample-chart i {
+    position: absolute;
+    top: 32.8%;
+    right: -5px;
+    width: 10px;
+    height: 10px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: var(--mud-palette-primary);
+    box-shadow: 0 0 0 3px var(--sample-panel);
+}
+
+.sample-days {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0 14px;
+    font-size: .75rem;
+}
+
+.sample ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.sample li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 48px;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.sample li span {
+    flex: 1;
+    min-width: 0;
+}
+
+.sample li b { font-weight: 500; }
+
+@media (min-width: 960px) {
+    .sample {
+        padding: 22px 24px 10px;
+        font-size: 1rem;
+    }
+
+    .sample-total { font-size: 2.5rem; }
+    .sample-days { font-size: .875rem; }
+}

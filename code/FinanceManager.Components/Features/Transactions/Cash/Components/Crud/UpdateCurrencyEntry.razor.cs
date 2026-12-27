@@ -1,6 +1,7 @@
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Contracts.Transactions.Cash;
 using FinanceManager.Domain.Currencies.Entities;
@@ -20,7 +21,6 @@ public partial class UpdateCurrencyEntry
     private Currency _currency = DefaultCurrency.PLN;
     private bool _isResolvingCurrency = true;
     private bool _isUpdating;
-    private bool _success;
     private string[] _errors = [];
     private MudForm? _form;
 
@@ -29,10 +29,9 @@ public partial class UpdateCurrencyEntry
 
     private string? _description = string.Empty;
     private string? _contractorDetails;
-    private decimal? _balanceChange = 0;
+    private readonly SignedEntryAmount _amount = new() { Outgoing = true };
 
-    private string _labelValue = "Nothing selected";
-    private IReadOnlyCollection<string> _selectedLabels = [];
+    private IReadOnlyCollection<int> _selectedLabelIds = [];
     private List<FinancialLabel> _possibleLabels = [];
 
     [Parameter] public EventCallback ActionCompleted { get; set; }
@@ -64,9 +63,9 @@ public partial class UpdateCurrencyEntry
         _time = new TimeSpan(posted.Hour, posted.Minute, posted.Second);
         _description = CashEntry.Description;
         _contractorDetails = CashEntry.ContractorDetails;
-        _balanceChange = CashEntry.ValueChange;
+        _amount.Value = CashEntry.ValueChange;
 
-        _selectedLabels = CashEntry.Labels?.Select(x => x.Name.ToString()).ToList() ?? [];
+        _selectedLabelIds = [.. CashEntry.Labels?.Select(x => x.Id) ?? []];
 
         _isResolvingCurrency = true;
         try
@@ -91,10 +90,15 @@ public partial class UpdateCurrencyEntry
         _isUpdating = true;
         try
         {
+            _errors = [];
             await _form.Validate();
 
-            if (!_form.IsValid) return;
-            if (!_balanceChange.HasValue) return;
+            if (!_form.IsValid)
+            {
+                _errors = ["Check the highlighted fields before saving."];
+                return;
+            }
+            if (_amount.Value is not decimal change) return;
             if (!_postingDate.HasValue) return;
             if (!_time.HasValue) return;
 
@@ -106,7 +110,7 @@ public partial class UpdateCurrencyEntry
             {
                 var description = _description ?? string.Empty;
                 await CashTransactionsHttpClient.UpdateAsync(CashEntry.EntryId, new UpdateCashEntryRequest(
-                    date, _balanceChange.Value, description, _contractorDetails, [.. GetLabels().Select(x => x.Id)]));
+                    date, change, description, _contractorDetails, GetLabelIds()));
             }
             // The owner routes explain a rejection (plan quota, validation); show their message.
             catch (HttpRequestException ex) when (!string.IsNullOrWhiteSpace(ex.Message))
@@ -133,20 +137,14 @@ public partial class UpdateCurrencyEntry
         }
     }
 
-    public IEnumerable<FinancialLabel> GetLabels()
-    {
-        if (_selectedLabels is null || _selectedLabels.Count() == 0) yield break;
+    // A painted snapshot can still carry a label that was deleted since; the server rejects unknown ids.
+    private int[] GetLabelIds() => [.. _possibleLabels.Select(x => x.Id).Where(_selectedLabelIds.Contains)];
 
-        foreach (var selectedLabel in _selectedLabels)
-        {
-            var existingLabel = _possibleLabels.FirstOrDefault(x => x.Name == selectedLabel);
-            if (existingLabel is null) continue;
-            yield return existingLabel;
-        }
-    }
     public async Task Cancel()
     {
         await ActionCompleted.InvokeAsync();
     }
 
+    // A single-line input drops line breaks as soon as its text is edited, so a stored multi-line description gets a text area.
+    private static bool HasLineBreaks(string? text) => text?.AsSpan().IndexOfAny('\r', '\n') >= 0;
 }

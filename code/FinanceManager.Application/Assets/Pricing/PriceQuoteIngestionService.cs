@@ -2,6 +2,7 @@ using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Exceptions;
 using FinanceManager.Domain.Assets.Repositories;
+using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Investments.Entities;
@@ -59,8 +60,7 @@ public class PriceQuoteIngestionService(
             symbols = [symbols[0]];
 
         // One lock per listing serialises every provider symbol for the same instrument.
-        var fetchKey = $"INVEST_FETCH_{listing.Id}";
-        var fetchLock = _fetchLocks.GetOrAdd(fetchKey, _ => new SemaphoreSlim(1, 1));
+        var fetchLock = _fetchLocks.GetOrAdd(FetchKey(listing.Id), _ => new SemaphoreSlim(1, 1));
         await fetchLock.WaitAsync(ct);
         try
         {
@@ -105,6 +105,96 @@ public class PriceQuoteIngestionService(
         }
     }
 
+    public async Task<MissingDaysAnswer> FetchMissingDaysAsync(
+        AssetListing listing, MarketDataProvider provider, IReadOnlyCollection<DateOnly> days, CancellationToken ct = default)
+    {
+        var first = days.Min().ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var last = days.Max().ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var fetchLock = _fetchLocks.GetOrAdd(FetchKey(listing.Id), _ => new SemaphoreSlim(1, 1));
+        await fetchLock.WaitAsync(ct);
+        try
+        {
+            // The list of missing days can be hours old by now, so days that got a price since then are left out.
+            var stored = await priceQuoteRepository.GetRange(listing.Id, PriceQuoteCoverage.DayStart(first), PriceQuoteCoverage.DayEnd(last), ct);
+            var priced = stored.Where(q => q.Price > 0).BestPerDay();
+            var missing = days.Where(day => !priced.ContainsKey(day.ToDateTime(TimeOnly.MinValue))).ToHashSet();
+            var filled = days.Count - missing.Count;
+            if (missing.Count == 0) return new(MissingDaysOutcome.Answered, filled);
+
+            var symbol = (await symbolRepository.GetByListing(listing.Id, ct))
+                .Where(s => s.IsEnabled && s.Provider == provider)
+                .OrderByDescending(s => s.IsPrimary).ThenBy(s => s.Id)
+                .FirstOrDefault();
+            if (symbol is null) return new(MissingDaysOutcome.NoSymbol, filled);
+            if (!(await configService.GetServiceAsync(provider.ToString(), ct)).IsEnabled) return new(MissingDaysOutcome.SourceUnavailable, filled);
+            // A regular update that met the limit pauses the symbol, but says nothing about the symbol itself.
+            if (PriceQuoteCoverage.FailedRecently(symbol) && symbol.LastError != PriceQuoteCoverage.LimitReachedError)
+                return new(MissingDaysOutcome.FailedRecently, filled);
+
+            var rawCurrencyName = string.IsNullOrWhiteSpace(symbol.Currency) ? listing.TradingCurrency : symbol.Currency;
+            if (string.IsNullOrWhiteSpace(rawCurrencyName)) return new(MissingDaysOutcome.NoCurrency, filled);
+
+            // One request covers all days. Like a gap request (A11) it runs through today, so the answer can be remembered
+            // and a working source has something to return even if every missing day is a holiday.
+            var start = missing.Min().ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            if (PriceGaps.AskedFrom(symbol) is DateTime askedFrom && askedFrom < start) start = askedFrom;
+            var end = MarketCalendar.LastMarketDay(DateTime.UtcNow);
+            var rawCurrency = await currencyRepository.GetOrAdd(rawCurrencyName, rawCurrencyName, ct);
+            var series = await priceSource.ReadDailySeries(provider, symbol.Symbol, string.Empty, start, end, rawCurrency, ct);
+
+            switch (series.Status)
+            {
+                case StockPriceSeriesStatus.RateLimited: return new(MissingDaysOutcome.LimitReached, filled, true, series.RetryAfter, series.KeepPace);
+                case StockPriceSeriesStatus.Unavailable: return new(MissingDaysOutcome.SourceUnavailable, filled);
+                case StockPriceSeriesStatus.Rejected:
+                    await symbolRepository.RecordFetchResult(symbol.Id, null, "The source does not serve this symbol", ct);
+                    return new(MissingDaysOutcome.SymbolRejected, filled, true);
+                case StockPriceSeriesStatus.Failed:
+                    await symbolRepository.RecordFetchResult(symbol.Id, null, "The price request failed", ct);
+                    return new(MissingDaysOutcome.SourceFailed, filled, true);
+            }
+
+            if (series.Prices.Count == 0)
+            {
+                await symbolRepository.RecordFetchResult(symbol.Id, null, "No price data returned", ct);
+                return new(MissingDaysOutcome.Answered, filled, true);
+            }
+
+            var quotes = PriceQuoteNormalizer.Normalize(listing, symbol, rawCurrencyName, series.Prices)
+                .Where(q => missing.Contains(DateOnly.FromDateTime(q.PriceTime.UtcDateTime))).ToList();
+            if (quotes.Count > 0)
+            {
+                try
+                {
+                    if ((await priceQuoteRepository.UpsertFetched(symbol, quotes, ct)).Count == 0)
+                        return new(MissingDaysOutcome.Changed, filled, true);
+                }
+                catch (AssetChangeRefusedException exception)
+                {
+                    logger.LogInformation(exception, "Price save for listing {ListingId} collided with a catalog change or another save.", listing.Id);
+                    return new(MissingDaysOutcome.Changed, filled, true);
+                }
+
+                ListingPriceVersion.Renew(cache, listing.Id);
+            }
+
+            // A source with a short history leaves out the first days. That says nothing about them, so they do not count as asked.
+            var answeredFrom = series.Prices.Min(price => price.Date.Date);
+            if (answeredFrom <= start.AddDays(PriceQuoteCoverage.FetchLookbackDays)) answeredFrom = start;
+
+            // The prices are saved, so a stop from here on must not leave them uncounted.
+            await symbolRepository.RecordFetchResult(symbol.Id, DateTimeOffset.UtcNow, null, CancellationToken.None);
+            await symbolRepository.RecordPricesAsked(symbol.Id, DateOnly.FromDateTime(answeredFrom), DateTimeOffset.UtcNow, CancellationToken.None);
+            return new(MissingDaysOutcome.Answered, filled + quotes.Count, true);
+        }
+        finally
+        {
+            fetchLock.Release();
+        }
+    }
+
+    private static string FetchKey(long listingId) => $"INVEST_FETCH_{listingId}";
+
     /// <summary>Returns false to try the next source. A refused save ends the fetch, because the sources or prices read before it are out of date.</summary>
     private async Task<bool> TryFetchFromSymbolAsync(
         AssetListing listing,
@@ -139,12 +229,12 @@ public class PriceQuoteIngestionService(
 
         var rawCurrency = await currencyRepository.GetOrAdd(rawCurrencyName, rawCurrencyName, ct);
 
-        IReadOnlyList<StockPrice> prices;
+        StockPriceSeries series;
         try
         {
-            prices = priceSource.SupportsProviderSelection
-                ? await priceSource.GetDailySeries(symbol.Provider, symbol.Symbol, string.Empty, start, end, rawCurrency, ct)
-                : await priceSource.GetDailySeries(symbol.Symbol, string.Empty, start, end, rawCurrency, ct);
+            series = priceSource.SupportsProviderSelection
+                ? await priceSource.ReadDailySeries(symbol.Provider, symbol.Symbol, string.Empty, start, end, rawCurrency, ct)
+                : StockPriceSeries.Ok(await priceSource.GetDailySeries(symbol.Symbol, string.Empty, start, end, rawCurrency, ct));
         }
         catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
@@ -167,13 +257,14 @@ public class PriceQuoteIngestionService(
             return false;
         }
 
-        if (prices.Count == 0)
+        if (series.Prices.Count == 0)
         {
-            await symbolRepository.RecordFetchResult(symbol.Id, null, "No price data returned", ct);
+            var error = series.Status == StockPriceSeriesStatus.RateLimited ? PriceQuoteCoverage.LimitReachedError : "No price data returned";
+            await symbolRepository.RecordFetchResult(symbol.Id, null, error, ct);
             return false;
         }
 
-        var quotes = PriceQuoteNormalizer.Normalize(listing, symbol, rawCurrencyName, prices);
+        var quotes = PriceQuoteNormalizer.Normalize(listing, symbol, rawCurrencyName, series.Prices);
 
         if (quotes.Count == 0)
             return false;

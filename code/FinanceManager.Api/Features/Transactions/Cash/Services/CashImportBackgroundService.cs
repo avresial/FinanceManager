@@ -1,3 +1,4 @@
+using FinanceManager.Api.Features.Identity.Guest;
 using FinanceManager.Api.Features.Transactions.Cash.Hubs;
 using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Application.Shared.Diagnostics;
@@ -15,7 +16,8 @@ public sealed class CashImportBackgroundService(
     ICashImportJobStore jobStore,
     IServiceScopeFactory scopeFactory,
     IHubContext<CashImportHub> hub,
-    ILogger<CashImportBackgroundService> logger) : BackgroundService
+    ILogger<CashImportBackgroundService> logger,
+    IGuestSessionStore guestSessions) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -34,6 +36,12 @@ public sealed class CashImportBackgroundService(
             try
             {
                 await PublishStatus(request.JobId, request.UserId, stoppingToken);
+
+                // Keeps the sandbox from being dropped while the job writes to it, and stops a late job from
+                // recreating a dropped one.
+                using var guestUse = request.GuestUserId is int guest ? guestSessions.TryUse(guest) : null;
+                if (request.GuestUserId is not null && guestUse is null)
+                    throw new InvalidOperationException("The demo session has ended.");
 
                 using var scope = scopeFactory.CreateScope();
                 // This scope has no HttpContext, so repositories would fall back to the shared

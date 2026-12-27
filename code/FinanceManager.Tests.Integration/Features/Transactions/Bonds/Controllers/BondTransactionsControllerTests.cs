@@ -99,7 +99,7 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
             await Client.PutAsJsonAsync(_route + "/1", Save(), ct),
             await Client.DeleteAsync(_route + "/1", ct),
             await Client.PostAsJsonAsync(_route + "/import", rows, ct),
-            await Client.PostAsJsonAsync(_route + "/import/resolve", rows, ct),
+            await Client.PostAsJsonAsync(_route + "/import/resolve", new BondImportResolveRequestDto(rows, []), ct),
             await Client.GetAsync(_route + "/matured-holdings", ct),
             await Client.GetAsync(_route + "/redemption-candidates", ct),
             await Client.PostAsJsonAsync(_route + "/1/confirm-full-redemption",
@@ -286,7 +286,9 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
         var ct = TestContext.Current.CancellationToken;
         BondEntryImportRecordDto[] rows = [new(_day.AddHours(1), 1m, _bondA), new(_day.AddHours(2), 0.334m, _bondA)];
 
-        using var response = await Client.PostAsJsonAsync(_route + path, rows, ct);
+        using var response = path == "/import"
+            ? await Client.PostAsJsonAsync(_route + path, rows, ct)
+            : await Client.PostAsJsonAsync(_route + path, new BondImportResolveRequestDto(rows, []), ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var message = await response.Content.ReadAsStringAsync(ct);
@@ -525,9 +527,9 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
         var responses = new[]
         {
             await Client.PostAsJsonAsync($"{_route}/import", unknown, ct),
-            await Client.PostAsJsonAsync($"{_route}/import/resolve", unknown, ct),
+            await Client.PostAsJsonAsync($"{_route}/import/resolve", new BondImportResolveRequestDto(unknown, []), ct),
             await Client.PostAsJsonAsync($"{_route}/import", Array.Empty<BondEntryImportRecordDto>(), ct),
-            await Client.PostAsJsonAsync($"{_route}/import/resolve", Array.Empty<BondEntryImportRecordDto>(), ct),
+            await Client.PostAsJsonAsync($"{_route}/import/resolve", new BondImportResolveRequestDto([], []), ct),
         };
 
         Assert.All(responses, x => Assert.Equal(HttpStatusCode.BadRequest, x.StatusCode));
@@ -562,7 +564,7 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Assert.Equal(["surplus"], result.Conflicts.Where(c => !c.IsExactMatch && c.ImportEntry is not null).Select(c => c.ImportEntry!.Description));
 
         // The wizard keeps imported for the first day (all of its bond A rows) and existing for the second (nothing sent).
-        using var resolve = await Client.PostAsJsonAsync($"{_route}/import/resolve", rows[..2], ct);
+        using var resolve = await Client.PostAsJsonAsync($"{_route}/import/resolve", new BondImportResolveRequestDto(rows[..2], result.ReviewedDays), ct);
         var resolved = await resolve.Content.ReadFromJsonAsync<BondImportResult>(ct);
 
         Assert.Equal(HttpStatusCode.OK, resolve.StatusCode);
@@ -577,6 +579,104 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Assert.Equal(["other owner"], await Db.BondEntries.AsNoTracking().Where(e => e.UserId == _other).Select(e => e.Description).ToListAsync(ct));
     }
 
+    // What the wizard gets with its review of these rows; the day of each overlaps a saved entry, so nothing is imported.
+    private async Task<IReadOnlyList<BondImportReviewedDay>> Review(IReadOnlyList<BondEntryImportRecordDto> rows, CancellationToken ct)
+    {
+        using var import = await Client.PostAsJsonAsync($"{_route}/import", rows, ct);
+        var result = (await import.Content.ReadFromJsonAsync<BondImportResult>(ct))!;
+        Assert.Equal(0, result.Imported);
+        return result.ReviewedDays;
+    }
+
+    [Theory]
+    [InlineData("added")]
+    [InlineData("changed")]
+    [InlineData("deleted")]
+    public async Task Resolve_AfterASavedEntryChanged_IsRefusedAsAWhole_AndReturnsTheFreshComparison(string change)
+    {
+        Seed();
+        await SeedEntry(_owner, _bondA, _day.AddHours(8), 10m, description: "in both");
+        var reviewed = await SeedEntry(_owner, _bondA, _day.AddHours(12), 3m, description: "reviewed");
+        await SeedEntry(_owner, _bondA, _day.AddDays(1).AddHours(8), 4m, description: "next day");
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        BondEntryImportRecordDto[] rows =
+        [
+            new(_day.AddHours(8), 10m, _bondA), new(_day.AddHours(9), 5m, _bondA, "surplus"),
+            new(_day.AddDays(1).AddHours(8), 4m, _bondA), new(_day.AddDays(1).AddHours(9), 6m, _bondA, "next surplus"),
+        ];
+        var review = await Review(rows, ct);
+        using var edit = change switch
+        {
+            "added" => await Client.PostAsJsonAsync(_route, new SaveBondEntryRequest(_bondA, _day.AddHours(15), 1m, "added later", null), ct),
+            "changed" => await Client.PutAsJsonAsync($"{_route}/{reviewed}", new SaveBondEntryRequest(_bondA, _day.AddHours(12), 2m, "edited later", null), ct),
+            _ => await Client.DeleteAsync($"{_route}/{reviewed}", ct),
+        };
+        Assert.True(edit.IsSuccessStatusCode);
+        var before = await Stored(ct);
+
+        using var refused = await Client.PostAsJsonAsync($"{_route}/import/resolve", new BondImportResolveRequestDto(rows, review), ct);
+        var fresh = (await refused.Content.ReadFromJsonAsync<BondImportResult>(ct))!;
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(before, await Stored(ct));
+        Assert.All(fresh.Conflicts, conflict => Assert.Equal(_day, conflict.DateTime.Date));
+        Assert.Equal(before.Where(entry => entry.StartsWith("2024-06-03", StringComparison.Ordinal)).Count(), fresh.Conflicts.Count(conflict => conflict.ExistingEntry is not null));
+
+        // Reviewed again, the same choice saves.
+        IReadOnlyList<BondImportReviewedDay> again = [.. fresh.ReviewedDays, .. review.Where(day => day.Date != DateOnly.FromDateTime(_day))];
+        using var saved = await Client.PostAsJsonAsync($"{_route}/import/resolve", new BondImportResolveRequestDto(rows, again), ct);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.Equal(4, (await Stored(ct)).Count);
+    }
+
+    [Fact]
+    public async Task Resolve_FromTwoTabs_RefusesTheOutdatedOne_AndTheSameChoicesAreHarmless()
+    {
+        Seed();
+        await SeedEntry(_owner, _bondA, _day.AddHours(8), 10m);
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        BondEntryImportRecordDto[] firstFile = [new(_day.AddHours(8), 10m, _bondA), new(_day.AddHours(9), 5m, _bondA, "first file")];
+        BondEntryImportRecordDto[] secondFile = [new(_day.AddHours(8), 10m, _bondA), new(_day.AddHours(10), 6m, _bondA, "second file")];
+        var firstTab = new BondImportResolveRequestDto(firstFile, await Review(firstFile, ct));
+        var sameChoices = new BondImportResolveRequestDto(firstFile, await Review(firstFile, ct));
+        var otherFile = new BondImportResolveRequestDto(secondFile, await Review(secondFile, ct));
+
+        using var first = await Client.PostAsJsonAsync($"{_route}/import/resolve", firstTab, ct);
+        using var same = await Client.PostAsJsonAsync($"{_route}/import/resolve", sameChoices, ct);
+        using var other = await Client.PostAsJsonAsync($"{_route}/import/resolve", otherFile, ct);
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.Conflict], [first.StatusCode, same.StatusCode, other.StatusCode]);
+        var stored = await Stored(ct);
+        Assert.Equal(2, stored.Count);
+        Assert.Contains(stored, entry => entry.EndsWith("first file", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Resolve_WithoutTheReviewedDays_NeverSaves()
+    {
+        Seed();
+        await SeedEntry(_owner, _bondA, _day.AddHours(8), 10m);
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        BondEntryImportRecordDto[] rows = [new(_day.AddHours(9), 5m, _bondA)];
+
+        using var oldClient = await Client.PostAsJsonAsync($"{_route}/import/resolve", rows, ct);
+        using var omitted = await Client.PostAsJsonAsync($"{_route}/import/resolve", new { rows }, ct);
+        using var empty = await Client.PostAsJsonAsync($"{_route}/import/resolve", new BondImportResolveRequestDto(rows, []), ct);
+
+        Assert.Equal([HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.Conflict], [oldClient.StatusCode, omitted.StatusCode, empty.StatusCode]);
+        Assert.Single(await Stored(ct));
+    }
+
+    private async Task<List<string>> Stored(CancellationToken ct)
+    {
+        Db.ChangeTracker.Clear();
+        return [.. (await Db.BondEntries.AsNoTracking().Where(e => e.UserId == _owner).OrderBy(e => e.PostingDate).ToListAsync(ct))
+            .Select(e => FormattableString.Invariant($"{e.PostingDate:yyyy-MM-dd HH:mm} {e.EntryId} {e.ValueChange:0.##} {e.Description}"))];
+    }
+
     [Fact]
     public async Task Resolve_MakesTheDayMatchTheSubmittedRows_SoARetryNeverDuplicates()
     {
@@ -585,10 +685,11 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Authorize("owner", _owner, UserRole.User);
         var ct = TestContext.Current.CancellationToken;
         BondEntryImportRecordDto[] accepted = [new(_day.AddHours(8), 10m, _bondA, "one"), new(_day.AddHours(8), 10m, _bondA, "two"), new(_day.AddHours(8), 10m, _bondA, "three")];
+        var request = new BondImportResolveRequestDto(accepted, await Review(accepted, ct));
 
-        using var first = await Client.PostAsJsonAsync($"{_route}/import/resolve", accepted, ct);
+        using var first = await Client.PostAsJsonAsync($"{_route}/import/resolve", request, ct);
         var firstResult = await first.Content.ReadFromJsonAsync<BondImportResult>(ct);
-        using var retry = await Client.PostAsJsonAsync($"{_route}/import/resolve", accepted, ct);
+        using var retry = await Client.PostAsJsonAsync($"{_route}/import/resolve", request, ct);
         var retryResult = await retry.Content.ReadFromJsonAsync<BondImportResult>(ct);
 
         Assert.Equal(2, firstResult!.Imported); // "present" already matches one of the rows
@@ -605,16 +706,21 @@ public class BondTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Seed();
         await SeedEntry(_owner, _bondA, _day.AddHours(8), 10m);
         Authorize("owner", _owner, UserRole.User);
-        // Only one more entry fits: matching the one existing row and adding a second adds exactly that.
-        _planVerifier.Setup(x => x.CanAddMoreEntries(It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync((int _, int count) => count <= 1);
         BondEntryImportRecordDto[] accepted = [new(_day.AddHours(8), 10m, _bondA), new(_day.AddHours(8), 10m, _bondA)];
         var ct = TestContext.Current.CancellationToken;
 
-        using var fits = await Client.PostAsJsonAsync($"{_route}/import/resolve", accepted, ct);
+        var review = await Review(accepted, ct);
+        // Only one more entry fits: matching the one existing row and adding a second adds exactly that.
+        var spare = 1;
+        _planVerifier.Setup(x => x.CanAddMoreEntries(It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync((int _, int count) => count <= spare);
+        using var fits = await Client.PostAsJsonAsync($"{_route}/import/resolve", new BondImportResolveRequestDto(accepted, review), ct);
         Assert.Equal(HttpStatusCode.OK, fits.StatusCode);
 
         BondEntryImportRecordDto[] tooMany = [.. accepted, new(_day.AddHours(8), 10m, _bondA), new(_day.AddHours(8), 10m, _bondA)];
-        using var refused = await Client.PostAsJsonAsync($"{_route}/import/resolve", tooMany, ct);
+        spare = tooMany.Length; // the review itself also checks the plan
+        review = await Review(tooMany, ct);
+        spare = 1;
+        using var refused = await Client.PostAsJsonAsync($"{_route}/import/resolve", new BondImportResolveRequestDto(tooMany, review), ct);
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         Assert.Equal(2, await Db.BondEntries.CountAsync(ct));
     }

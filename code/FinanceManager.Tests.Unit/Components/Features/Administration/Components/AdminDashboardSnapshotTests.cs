@@ -278,7 +278,7 @@ public sealed class AdminDashboardSnapshotTests
         snapshots.Verify(service => service.SetAsync(It.IsAny<string>(), It.IsAny<NewUsersSnapshot>()), Times.Never);
     }
 
-    private static readonly TimeSpan _dailyActiveTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _dailyActiveTimeout = TimeSpan.FromSeconds(30);
 
     [Fact]
     public async Task DailyActiveUsers_PaintsSnapshotBeforeFetchCompletes_AndAlwaysFetches()

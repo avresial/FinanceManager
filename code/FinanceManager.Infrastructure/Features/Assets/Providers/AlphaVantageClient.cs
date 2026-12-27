@@ -94,26 +94,43 @@ internal sealed class AlphaVantageClient(
         return await GetDailySeries(ticker, string.Empty, start, end, currency, ct);
     }
 
-    public async Task<IReadOnlyList<StockPrice>> GetDailySeries(string ticker, string isin, DateTime start, DateTime end, Currency currency, CancellationToken ct = default)
+    public async Task<IReadOnlyList<StockPrice>> GetDailySeries(string ticker, string isin, DateTime start, DateTime end, Currency currency, CancellationToken ct = default) =>
+        (await ReadDailySeries(MarketDataProvider.AlphaVantage, ticker, isin, start, end, currency, ct)).Prices;
+
+    public async Task<StockPriceSeries> ReadDailySeries(MarketDataProvider provider, string ticker, string isin, DateTime start, DateTime end, Currency currency, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(ticker)) return [];
+        if (string.IsNullOrWhiteSpace(ticker)) return StockPriceSeries.Rejected;
 
         var config = await configService.GetServiceAsync("AlphaVantage", ct);
         var apiKey = config.ApiKey;
-        if (!config.IsEnabled || string.IsNullOrWhiteSpace(apiKey) || !budget.TryConsume())
+        if (!config.IsEnabled || string.IsNullOrWhiteSpace(apiKey))
         {
-            logger.LogWarning("Alpha Vantage is disabled, unconfigured, or its request budget is exhausted.");
-            return [];
+            logger.LogWarning("Alpha Vantage is disabled or unconfigured.");
+            return StockPriceSeries.Unavailable;
+        }
+
+        if (!budget.TryConsume())
+        {
+            logger.LogWarning("The Alpha Vantage request budget of today is exhausted.");
+            return StockPriceSeries.RateLimited(null);
         }
 
         try
         {
-            var apiResponse = await FetchDailySeries("TIME_SERIES_DAILY", ticker, "compact", apiKey, config.BaseUrl, ct);
+            var url = BuildUrl($"function=TIME_SERIES_DAILY&symbol={Uri.EscapeDataString(ticker)}&outputsize=compact&apikey={apiKey}", config.BaseUrl);
+            using var response = await httpClient.GetAsync(url, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogWarning("Stock API daily series failed with status {StatusCode}", response.StatusCode);
+                return StockPriceSeries.FromHttpError(response.StatusCode);
+            }
 
-            if (apiResponse?.Series is null || apiResponse.Series.Count == 0) return [];
+            var answer = JsonSerializer.Deserialize<AlphaVantageDailyResponse>(await response.Content.ReadAsStringAsync(ct), _jsonOptions);
+            if (answer?.Series is null or { Count: 0 })
+                return ExplainEmptyAnswer(answer, ticker, apiKey);
 
             var prices = new List<StockPrice>();
-            foreach (var entry in apiResponse.Series)
+            foreach (var entry in answer.Series)
             {
                 if (!TryParseDate(entry.Key, out var date)) continue;
                 if (date < start.Date || date > end.Date) continue;
@@ -132,9 +149,9 @@ internal sealed class AlphaVantageClient(
 
             if (prices.Count == 0)
                 logger.LogWarning("Stock API returned {Count} daily prices for {Ticker}, but none between {Start} and {End}.",
-                    apiResponse.Series.Count, ticker, start.Date, end.Date);
+                    answer.Series.Count, Sanitize(ticker), start.Date, end.Date);
 
-            return prices;
+            return StockPriceSeries.Ok(prices);
         }
         catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
@@ -144,35 +161,33 @@ internal sealed class AlphaVantageClient(
         catch (OperationCanceledException ex)
         {
             logger.LogDebug(ex, "Stock API daily series cancelled or timed out.");
-            return [];
+            return StockPriceSeries.Failed;
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Stock API daily series failed for ticker {Ticker}", ticker);
-            return [];
+            logger.LogError(ex, "Stock API daily series failed for ticker {Ticker}", Sanitize(ticker));
+            return StockPriceSeries.Failed;
         }
     }
 
-    private async Task<AlphaVantageDailyResponse?> FetchDailySeries(
-        string function, string ticker, string outputSize, string apiKey, string baseUrl, CancellationToken ct)
+    // Alpha Vantage reports limits and unknown symbols as a text in a successful answer.
+    private StockPriceSeries ExplainEmptyAnswer(AlphaVantageDailyResponse? answer, string ticker, string apiKey)
     {
-        var url = BuildUrl($"function={function}&symbol={Uri.EscapeDataString(ticker)}&outputsize={outputSize}&apikey={apiKey}", baseUrl);
-        using var response = await httpClient.GetAsync(url, ct);
-        if (!response.IsSuccessStatusCode)
-        {
-            logger.LogWarning("Stock API daily series failed with status {StatusCode}", response.StatusCode);
-            return null;
-        }
+        // The text about a used-up limit repeats the key.
+        var reason = (answer?.Information ?? answer?.Note ?? answer?.ErrorMessage ?? "empty response")
+            .Replace(apiKey, "***", StringComparison.OrdinalIgnoreCase);
+        logger.LogWarning("Stock API returned no daily prices for {Ticker} ({Reason}).", Sanitize(ticker), Sanitize(reason));
 
-        var result = JsonSerializer.Deserialize<AlphaVantageDailyResponse>(await response.Content.ReadAsStringAsync(ct), _jsonOptions);
-        if (result?.Series is null or { Count: 0 })
-        {
-            var reason = (result?.Information ?? result?.Note ?? "empty response").Replace('\r', ' ').Replace('\n', ' ');
-            logger.LogWarning("Stock API function {Function} returned no daily prices for {Ticker} ({Reason}).", function, ticker, reason);
-        }
+        if (Mentions("1 request per second")) return StockPriceSeries.RateLimited(TimeSpan.FromSeconds(2), keepPace: true);
+        if (Mentions("rate limit") || Mentions("per day") || Mentions("per minute")) return StockPriceSeries.RateLimited(null);
+        if (Mentions("apikey") && Mentions("invalid")) return StockPriceSeries.Unavailable;
+        return answer?.ErrorMessage is null && answer?.Information is null ? StockPriceSeries.Ok([]) : StockPriceSeries.Rejected;
 
-        return result;
+        bool Mentions(string text) => reason.Contains(text, StringComparison.OrdinalIgnoreCase);
     }
+
+    // Strip CR/LF so a stored symbol or an answer cannot forge log entries (log injection).
+    private static string Sanitize(string value) => value.Replace("\r", string.Empty).Replace("\n", string.Empty);
 
     private static string BuildUrl(string query, string baseUrl)
     {
@@ -237,6 +252,9 @@ internal sealed class AlphaVantageClient(
     {
         public string? Information { get; set; }
         public string? Note { get; set; }
+
+        [JsonPropertyName("Error Message")]
+        public string? ErrorMessage { get; set; }
 
         [JsonPropertyName("Time Series (Daily)")]
         public Dictionary<string, AlphaVantageDailySeriesEntry>? Series { get; set; }

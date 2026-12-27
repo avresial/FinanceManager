@@ -1,6 +1,5 @@
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 
 namespace FinanceManager.Components.Features.Portfolio.Components;
 
@@ -16,9 +15,6 @@ public partial class DividendPaymentForm : ComponentBase
     private string Title => Payment is null ? "Record dividend" : "Edit dividend";
 
     private bool _isSaving;
-
-    private Task OnKeyDown(KeyboardEventArgs args) =>
-        args.Key == "Escape" && Visible && !_isSaving ? CloseAsync() : Task.CompletedTask;
 
     private void OnSavingChanged(bool saving) => _isSaving = saving;
 

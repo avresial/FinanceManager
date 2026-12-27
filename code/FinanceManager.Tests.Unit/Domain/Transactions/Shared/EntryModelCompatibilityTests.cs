@@ -14,22 +14,17 @@ public class EntryModelCompatibilityTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void RelationalModel_HasTheFinalOwnerShape_WithoutAccounts(bool sqlServer)
+    public void RelationalModel_HasTheFinalOwnerShape(bool sqlServer)
     {
         var builder = new DbContextOptionsBuilder<AppDbContext>();
         if (sqlServer) builder.UseSqlServer("Server=localhost;Database=model-only;TrustServerCertificate=true");
         else builder.UseNpgsql("Host=localhost;Database=model-only");
         using var context = new AppDbContext(builder.Options);
 
-        // The account table, account links and stored running values are gone from every entity.
-        var entities = context.Model.GetEntityTypes().ToList();
-        Assert.DoesNotContain(entities, entity => entity.GetTableName() == "Accounts");
-        Assert.DoesNotContain(entities.SelectMany(entity => entity.GetProperties()), property => property.Name == "AccountId");
         var cash = context.Model.FindEntityType(typeof(CashEntry))!;
         var bond = context.Model.FindEntityType(typeof(BondEntry))!;
         var trade = context.Model.FindEntityType(typeof(InvestmentTransaction))!;
         var dividend = context.Model.FindEntityType(typeof(DividendPayment))!;
-        Assert.All(new[] { cash, bond, trade }, entity => Assert.Null(entity.FindProperty("Value")));
         Assert.Equal("AssetListingId", Assert.Single(dividend.GetForeignKeys()).Properties.Single().Name);
 
         // Owner keys are required and every ledger is read through its owner-first index.

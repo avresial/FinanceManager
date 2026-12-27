@@ -205,6 +205,48 @@ public class CurrencyEntryConflictResolverTests
         Assert.Equal(0, successes);
     }
 
+    [Fact]
+    public async Task ARefusedOutdatedReview_SaysWhy_ShowsTheFreshDay_AndKeepsTheOtherChoices()
+    {
+        var handler = new RecordingHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.Conflict));
+        await using var context = CreateContext(handler);
+        ImportJobConflict[] kept =
+        [
+            new("day-2", new ImportConflict(new CurrencyEntryImport(_day.AddDays(1), 2m), null, "File only")),
+            new("day-3", new ImportConflict(new CurrencyEntryImport(_day.AddDays(2), 3m), null, "File only")),
+        ];
+        ImportJobConflict[] fresh =
+        [
+            new("day-1-fresh", new ImportConflict(new CurrencyEntryImport(_day, 1m), null, "File only")),
+            new("day-1-added", new ImportConflict(null, new CashEntry(9, _day.AddHours(2), 7m) { Description = "Added later" }, "Saved only")),
+            .. kept,
+        ];
+        IRenderedComponent<CurrencyEntryConflictResolver>? cut = null;
+        cut = context.Render<CurrencyEntryConflictResolver>(p => p
+            .Add(x => x.JobId, Guid.NewGuid())
+            .Add(x => x.JobConflicts, [new ImportJobConflict("day-1", new ImportConflict(new CurrencyEntryImport(_day, 1m), null, "File only")), .. kept])
+            // The wizard reloads the job and passes on what the server holds now.
+            .Add(x => x.OnResolveFailed, () => cut!.Render(next => next.Add(x => x.JobConflicts, fresh).Add(x => x.ShowSubmitError, true))));
+        await ChooseAsync(cut, "Match file for all");
+
+        await cut.InvokeAsync(cut.Instance.SubmitAsync);
+
+        var alert = Assert.Single(cut.FindAll(".mud-alert")).TextContent;
+        Assert.Contains("Nothing was saved", alert);
+        Assert.Contains("4 Mar 2025", alert);
+        Assert.DoesNotContain("5 Mar 2025", alert);
+        Assert.Contains("Added later", cut.Markup);
+        Assert.Equal("1 day left to choose", cut.Instance.Summary);
+        Assert.False(cut.Instance.AllResolved);
+        Assert.Equal(["false", "true", "true"], cut.FindAll(".review-choice button").Where(button => button.TextContent == "Match file").Select(button => button.GetAttribute("aria-pressed")));
+
+        await cut.InvokeAsync(() => cut.FindAll("button").First(button => button.TextContent == "Keep mine").ClickAsync(new()));
+        Assert.True(cut.Instance.AllResolved);
+        await cut.InvokeAsync(cut.Instance.SubmitAsync);
+        Assert.Contains("day-1-added", handler.Requests.Last().Body);
+        Assert.Empty(cut.FindAll(".mud-alert-text-warning"));
+    }
+
     // A conflicting day as the job publishes it: an incoming surplus row and an owner row the file does not carry.
     private static void JobConflictsOfOneDay(out IReadOnlyCollection<ImportJobConflict> conflicts) => conflicts =
     [

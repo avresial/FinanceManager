@@ -342,6 +342,48 @@ public class LoginServiceTests
         Assert.Equal(refreshes, handler.Refreshes);
     }
 
+    [Theory]
+    [InlineData(true, LoginResultStatus.DemoUnavailable)]
+    [InlineData(false, LoginResultStatus.Error)]
+    public async Task Login_ServiceUnavailable_IsARefusedDemoOnlyWithRetryAfter(bool withRetryAfter, LoginResultStatus expected)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        if (withRetryAfter)
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(90));
+        var loginService = CreateLoginService(new RecordingHandler(response));
+
+        var result = await loginService.Login("Guest", "GuestPassword");
+
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(withRetryAfter ? TimeSpan.FromSeconds(90) : null, result.RetryAfter);
+    }
+
+    [Theory]
+    [InlineData("user@example.com", false)]
+    [InlineData("testuser", true)]
+    public async Task SignInOtherThanDemo_ServiceUnavailableWithRetryAfter_IsAnOrdinaryError(string login, bool develop)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(90));
+        var loginService = CreateLoginService(new RecordingHandler(response));
+
+        var result = develop ? await loginService.DevelopLogin(login) : await loginService.Login(login, "password");
+
+        Assert.Equal(LoginResultStatus.Error, result.Status);
+    }
+
+    [Fact]
+    public async Task DevelopLogin_RefusedGuest_IsAnUnavailableDemo()
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(90));
+        var loginService = CreateLoginService(new RecordingHandler(response));
+
+        var result = await loginService.DevelopLogin("Guest");
+
+        Assert.Equal(LoginResultStatus.DemoUnavailable, result.Status);
+    }
+
     private sealed class AccessTokenHandler(int lifetimeMinutes) : HttpMessageHandler
     {
         public int Refreshes { get; private set; }
