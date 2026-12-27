@@ -6,6 +6,7 @@ using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.ValueObjects;
 using FinanceManager.Infrastructure.Features.Administration.Repositories;
 using FinanceManager.Infrastructure.Features.Identity.Repositories;
+using FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -97,6 +98,48 @@ public sealed class AdministrationDashboardQueriesTests
         Assert.Contains("BondEntries", owners, StringComparison.Ordinal);
         Assert.Contains("InvestmentTransactions", owners, StringComparison.Ordinal);
         Assert.Contains("EXISTS", owners, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DashboardQueries_ExecuteOnRelationalDatabase_AndRefreshAfterFirstEntry(bool postgres)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Assert.SkipUnless(await SharedDatabaseServers.DockerAvailable(ct), "Docker is required to exercise the relational queries.");
+        var options = new DbContextOptionsBuilder<AppDbContext>();
+        if (postgres) options.UseNpgsql(await SharedDatabaseServers.NewPostgresDatabase(ct));
+        else options.UseSqlServer(await SharedDatabaseServers.NewSqlServerDatabase(ct));
+
+        await using var reader = new AppDbContext(options.Options);
+        await reader.Database.EnsureCreatedAsync(ct);
+        var user = new UserDto { Login = "first-entry", Password = "hash", CreationDate = _midnight };
+        reader.Users.Add(user);
+        reader.ActiveUsers.AddRange(
+            new ActiveUser { UserId = 1, LoginTime = _midnight.AddTicks(-10) },
+            new ActiveUser { UserId = 1, LoginTime = _midnight },
+            new ActiveUser { UserId = 1, LoginTime = _midnight.AddTicks(10) });
+        await reader.SaveChangesAsync(ct);
+
+        var day = DateOnly.FromDateTime(_midnight);
+        Assert.Equal([(day.AddDays(-1), 1), (day, 2), (day.AddDays(1), 0)],
+            await new ActiveUsersRepository(reader).GetActiveUsersCount(day.AddDays(-1), day.AddDays(1)));
+
+        var users = new UserRepository(reader);
+        var previousOwnerList = await users.GetUsersIds(0, int.MaxValue).ToListAsync(ct);
+        var selectedOwners = await users.GetUserIdsWithFinancialEntries(ct);
+
+        // A separate writer commits between owner selection and the valuation reads.
+        await using var writer = new AppDbContext(options.Options);
+        writer.CurrencyEntries.Add(new CashEntry(0, _midnight.AddDays(-1), 25m) { UserId = user.Id, CurrencyId = 0 });
+        await writer.SaveChangesAsync(ct);
+
+        // The previous loop would visit this owner and see the newly committed, backdated position.
+        Assert.Equal([user.Id], previousOwnerList);
+        var positions = await new CashTransactionRepository(reader).GetPositions(user.Id, _midnight, ct);
+        Assert.Equal(25m, Assert.Single(positions).Value);
+        Assert.Empty(selectedOwners);
+        Assert.Equal([user.Id], await users.GetUserIdsWithFinancialEntries(ct));
     }
 
     private static async Task<AppDbContext> CreateDatabase(bool relational, ReadCounter counter, CancellationToken ct)
