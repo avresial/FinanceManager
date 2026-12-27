@@ -27,8 +27,8 @@ namespace FinanceManager.Tests.Integration.Repositories;
 
 /// <summary>
 /// What a CSV import leaves in the database when it saves rows together: every valid row once and in order, also when the database
-/// refuses one of them or the import is cancelled. The same scenarios run on every provider, on PostgreSQL and SQL Server in one
-/// disposable container each.
+/// refuses one of them or the import is cancelled. The same scenarios run on every provider, on PostgreSQL and SQL Server in
+/// a database of its own on the shared servers.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class CsvImportBatchTests : IDisposable
@@ -79,23 +79,15 @@ public sealed class CsvImportBatchTests : IDisposable
     public async Task Imports_WorkOnADatabaseServer(string provider)
     {
         var ct = TestContext.Current.CancellationToken;
-        Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(ct), $"Docker is required for the {provider} import test.");
-        var containerName = $"fm-csv-import-{Guid.NewGuid():N}";
-        try
-        {
-            var builder = new DbContextOptionsBuilder<AppDbContext>();
-            if (provider == "PostgreSql")
-                builder.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, ct), b => b.MigrationsAssembly("FinanceManager.Api")).UseOpenIddict();
-            else
-                builder.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, ct));
-            await Use(builder);
+        Assert.SkipUnless(await SharedDatabaseServers.DockerAvailable(ct), $"Docker is required for the {provider} import test.");
+        var builder = new DbContextOptionsBuilder<AppDbContext>();
+        if (provider == "PostgreSql")
+            builder.UseNpgsql(await SharedDatabaseServers.NewPostgresDatabase(ct), b => b.MigrationsAssembly("FinanceManager.Api")).UseOpenIddict();
+        else
+            builder.UseSqlServer(await SharedDatabaseServers.NewSqlServerDatabase(ct));
+        await Use(builder);
 
-            await RunScenarios(refusesRows: true);
-        }
-        finally
-        {
-            await DisposableDatabaseServer.Remove(containerName);
-        }
+        await RunScenarios(refusesRows: true);
     }
 
     public void Dispose() => _connection.Dispose();

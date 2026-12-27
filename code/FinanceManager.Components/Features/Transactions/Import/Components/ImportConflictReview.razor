@@ -72,6 +72,15 @@
         };
     }
 
+    /// <summary>Why nothing was saved, when saved entries changed after the review was made.</summary>
+    public static string DescribeOutdated(IReadOnlyList<Day> days)
+    {
+        var titles = days.Take(3).Select(day => day.Title).ToList();
+        if (days.Count > titles.Count)
+            titles.Add($"{CountGroups(days.Count - titles.Count, days)} more");
+        return $"Nothing was saved. Your entries changed after this review was made: {string.Join(", ", titles)}. The review is up to date again, so choose there once more.";
+    }
+
     // Two bonds on one day are two choices, so a count of days would contradict the heading.
     private static string CountGroups(int count, IReadOnlyList<Day> days)
     {
@@ -82,6 +91,7 @@
     public sealed record Day(DateOnly Date, IReadOnlyList<Row> File, IReadOnlyList<Row> Saved, int Unchanged = 0, int Partition = 0, string? Label = null)
     {
         public (DateOnly Date, int Partition) Key => (Date, Partition);
+        public string Title => DateFormatter.Format(Date) + (Label is null ? "" : $" · {Label}");
     }
 
     public sealed record Row(string Title, string? Detail = null, string? Amount = null, bool Positive = false, bool CanRemove = false, int SameSaved = 0);

@@ -1,5 +1,6 @@
 using Blazored.LocalStorage;
 using FinanceManager.Components.Features.Identity.HttpClients;
+using FinanceManager.Components.Features.Identity.Services;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
@@ -15,6 +16,7 @@ public partial class LoginComponent
 {
     private const string _guestLogin = "Guest";
     private string? _loginError;
+    private string? _demoError;
     private bool _isProcessing;
     private bool _isOpeningDemo;
     private bool _forgotPasswordAvailable;
@@ -76,6 +78,7 @@ public partial class LoginComponent
         if (_isProcessing) return;
         _isProcessing = true;
         _loginError = null;
+        _demoError = null;
 
         try
         {
@@ -118,6 +121,7 @@ public partial class LoginComponent
         LoginResultStatus.LockedOut => string.IsNullOrWhiteSpace(result.Message)
             ? "This account is temporarily locked due to repeated failed login attempts. Please try again later."
             : result.Message,
+        LoginResultStatus.DemoUnavailable => LoginFailureMessages.Demo(result),
         LoginResultStatus.Error => "Something went wrong while signing in. Please try again.",
         _ => "Incorrect username or password.",
     };
@@ -148,11 +152,16 @@ public partial class LoginComponent
 
         _isProcessing = true;
         _isOpeningDemo = true;
+        _loginError = null;
+        _demoError = null;
         try
         {
             var guestPassword = Configuration["GuestAccount:Password"] ?? "GuestPassword";
-            await LoginService.Login(_guestLogin, guestPassword);
-            Navigation.NavigateTo("");
+            var result = await LoginService.Login(_guestLogin, guestPassword);
+            if (result.IsSuccess)
+                Navigation.NavigateTo("");
+            else
+                _demoError = LoginFailureMessages.Demo(result);
         }
         finally
         {

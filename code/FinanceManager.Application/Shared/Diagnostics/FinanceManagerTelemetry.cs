@@ -44,4 +44,20 @@ public static class FinanceManagerTelemetry
         "financemanager.ai.chat_requests",
         unit: "{request}",
         description: "Number of AI chat provider attempts, tagged by provider and outcome.");
+
+    // Process memory comes from the runtime instrumentation (dotnet.process.memory.working_set).
+    public static readonly UpDownCounter<long> GuestSessionsActive = _meter.CreateUpDownCounter<long>(
+        "financemanager.guest.sessions",
+        unit: "{session}",
+        description: "Demo sessions holding a place on this instance, including those being prepared.");
+
+    public static readonly UpDownCounter<long> GuestSessionsPreparing = _meter.CreateUpDownCounter<long>(
+        "financemanager.guest.sessions_preparing",
+        unit: "{session}",
+        description: "Demo sessions waiting for or running their data seeding.");
+
+    public static readonly Counter<long> GuestSessionsRefused = _meter.CreateCounter<long>(
+        "financemanager.guest.refused",
+        unit: "{visitor}",
+        description: "Visitors refused a demo session, tagged by reason.");
 }

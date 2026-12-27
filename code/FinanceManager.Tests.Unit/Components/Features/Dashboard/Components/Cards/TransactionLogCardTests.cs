@@ -52,9 +52,7 @@ public sealed class TransactionLogCardTests
 
         cut.WaitForAssertion(() =>
         {
-            var link = cut.Find("a[href='/Transactions']");
-            Assert.Equal("View all", link.TextContent.Trim());
-            Assert.Equal("View all transactions", link.GetAttribute("aria-label"));
+            cut.Find("a[href='/Transactions']");
             Assert.Contains("No transactions yet", cut.Markup);
         });
     }

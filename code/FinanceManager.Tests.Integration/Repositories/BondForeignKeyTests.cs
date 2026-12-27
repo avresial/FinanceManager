@@ -184,24 +184,16 @@ public sealed class BondForeignKeyTests
 
     private async Task WithDatabase(string provider, Func<bool, Task> test)
     {
-        Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(Ct), $"Docker is required for the {provider} bond test.");
-        var containerName = $"fm-bond-key-{Guid.NewGuid():N}";
-        try
-        {
-            var isPostgres = provider == "PostgreSql";
-            var builder = new DbContextOptionsBuilder<AppDbContext>();
-            _connectionString = isPostgres
-                ? await DisposableDatabaseServer.StartPostgres(containerName, Ct)
-                : await DisposableDatabaseServer.StartSqlServer(containerName, Ct);
-            if (isPostgres) builder.UseNpgsql(_connectionString, b => b.MigrationsAssembly("FinanceManager.Api"));
-            else builder.UseSqlServer(_connectionString, b => b.MigrationsAssembly("FinanceManager.Api"));
-            _options = builder.Options;
-            await test(isPostgres);
-        }
-        finally
-        {
-            await DisposableDatabaseServer.Remove(containerName);
-        }
+        Assert.SkipUnless(await SharedDatabaseServers.DockerAvailable(Ct), $"Docker is required for the {provider} bond test.");
+        var isPostgres = provider == "PostgreSql";
+        var builder = new DbContextOptionsBuilder<AppDbContext>();
+        _connectionString = isPostgres
+            ? await SharedDatabaseServers.NewPostgresDatabase(Ct)
+            : await SharedDatabaseServers.NewSqlServerDatabase(Ct);
+        if (isPostgres) builder.UseNpgsql(_connectionString, b => b.MigrationsAssembly("FinanceManager.Api"));
+        else builder.UseSqlServer(_connectionString, b => b.MigrationsAssembly("FinanceManager.Api"));
+        _options = builder.Options;
+        await test(isPostgres);
     }
 
     private async Task<BondDetails> AddBond()

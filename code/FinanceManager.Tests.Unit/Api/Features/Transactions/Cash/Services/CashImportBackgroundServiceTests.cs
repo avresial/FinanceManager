@@ -53,7 +53,7 @@ public class CashImportBackgroundServiceTests
             [new CurrencyEntryImportRecordDto(DateTime.UtcNow.Date, -12.5m)], _guestUserId), TestContext.Current.CancellationToken);
 
         using var service = new CashImportBackgroundService(channel, store, provider.GetRequiredService<IServiceScopeFactory>(),
-            CreateHub(), NullLogger<CashImportBackgroundService>.Instance);
+            CreateHub(), NullLogger<CashImportBackgroundService>.Instance, LiveGuestSessions());
 
         await service.StartAsync(TestContext.Current.CancellationToken);
         await WaitForCompletion(store, jobId);
@@ -90,7 +90,7 @@ public class CashImportBackgroundServiceTests
             [new CurrencyEntryImportRecordDto(DateTime.UtcNow.Date, -12.5m)]), TestContext.Current.CancellationToken);
 
         using var service = new CashImportBackgroundService(channel, store, provider.GetRequiredService<IServiceScopeFactory>(),
-            CreateHub(), NullLogger<CashImportBackgroundService>.Instance);
+            CreateHub(), NullLogger<CashImportBackgroundService>.Instance, LiveGuestSessions());
 
         await service.StartAsync(TestContext.Current.CancellationToken);
         await WaitForCompletion(store, jobId, userId: 5);
@@ -122,7 +122,7 @@ public class CashImportBackgroundServiceTests
             [new CurrencyEntryImportRecordDto(DateTime.UtcNow.Date, -12.5m)]), TestContext.Current.CancellationToken);
 
         using var service = new CashImportBackgroundService(channel, store, provider.GetRequiredService<IServiceScopeFactory>(),
-            CreateHub(), NullLogger<CashImportBackgroundService>.Instance);
+            CreateHub(), NullLogger<CashImportBackgroundService>.Instance, LiveGuestSessions());
 
         await service.StartAsync(TestContext.Current.CancellationToken);
         await WaitForCompletion(store, jobId, userId: 5);
@@ -132,6 +132,35 @@ public class CashImportBackgroundServiceTests
             It.IsAny<Func<IReadOnlyList<ImportConflict>, Task>?>(), It.IsAny<Func<int, int, int, Task>?>()), Times.Once);
         store.TryGetStatus(jobId, 5, out var status);
         Assert.Equal(AsyncImportJobState.Completed, status!.Status);
+    }
+
+    private static IGuestSessionStore LiveGuestSessions()
+    {
+        var sessions = new Mock<IGuestSessionStore>();
+        sessions.Setup(x => x.TryUse(_guestUserId)).Returns(Mock.Of<IDisposable>());
+        return sessions.Object;
+    }
+
+    [Fact]
+    public async Task GuestJob_AfterTheSessionEnded_FailsWithoutTouchingAnyDatabase()
+    {
+        var scopes = new Mock<IServiceScopeFactory>(MockBehavior.Strict);
+        var channel = new CashImportJobChannel();
+        var store = new CashImportJobStore();
+        var jobId = store.CreateOwnerJob(_guestUserId, currencyId: 10, totalEntries: 1);
+        await channel.QueueJob(new CashImportJobRequest(jobId, _guestUserId, 10,
+            [new CurrencyEntryImportRecordDto(DateTime.UtcNow.Date, -12.5m)], _guestUserId), TestContext.Current.CancellationToken);
+
+        using var service = new CashImportBackgroundService(channel, store, scopes.Object, CreateHub(),
+            NullLogger<CashImportBackgroundService>.Instance, Mock.Of<IGuestSessionStore>());
+
+        await service.StartAsync(TestContext.Current.CancellationToken);
+        await WaitForCompletion(store, jobId);
+        await service.StopAsync(TestContext.Current.CancellationToken);
+
+        store.TryGetStatus(jobId, _guestUserId, out var status);
+        Assert.Equal(AsyncImportJobState.Failed, status!.Status);
+        scopes.VerifyNoOtherCalls();
     }
 
     private static IHubContext<CashImportHub> CreateHub()

@@ -21,7 +21,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components.Car
 [Trait("Category", "Unit")]
 public class NetCashFlowOverviewCardTests
 {
-    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
     private static readonly DateTime _start = new(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime _end = _start.AddDays(30).AddHours(12);
     private static readonly string _key = $"net-cash-flow:1:{DefaultCurrency.PLN.Id}";

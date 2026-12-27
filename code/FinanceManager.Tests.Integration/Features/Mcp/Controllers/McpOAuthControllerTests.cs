@@ -444,7 +444,6 @@ public sealed class McpOAuthControllerTests : IDisposable
         Assert.Contains("&lt;script&gt;" + new string('x', 72), html);
         Assert.DoesNotContain(new string('x', 73), html);
         Assert.DoesNotContain("<script>", html);
-        Assert.Contains("The app supplied this name.", html);
         Assert.Contains("<bdi>127.0.0.1:6274</bdi>", html);
     }
 

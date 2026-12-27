@@ -39,6 +39,17 @@ public interface IStockPriceSource
         CancellationToken ct = default) =>
         Provider == provider ? GetDailySeries(symbol, isin, start, end, currency, ct) : Task.FromResult<IReadOnlyList<StockPrice>>([]);
 
+    /// <summary>Fetches the same series as <see cref="GetDailySeries(MarketDataProvider, string, string, DateTime, DateTime, Currency, CancellationToken)"/> and tells why it is empty.</summary>
+    async Task<StockPriceSeries> ReadDailySeries(
+        MarketDataProvider provider,
+        string symbol,
+        string isin,
+        DateTime start,
+        DateTime end,
+        Currency currency,
+        CancellationToken ct = default) =>
+        StockPriceSeries.Ok(await GetDailySeries(provider, symbol, isin, start, end, currency, ct));
+
     async Task<StockPrice?> GetLatestQuote(
         string symbol,
         string isin,

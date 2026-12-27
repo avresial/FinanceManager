@@ -20,13 +20,11 @@ public class BondEntryRepositoryLabelTests
     private static BondEntry Entry(int? accountId, int userId) =>
         new(0, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), 100, 5) { UserId = userId };
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(null)]
-    public async Task AddLabels_AttachesLabelToTheOwnersEntry_LinkedOrNot(int? accountId)
+    [Fact]
+    public async Task AddLabels_AttachesLabelToTheOwnersEntry()
     {
         await using var context = CreateContext();
-        var entry = Entry(accountId, _userId);
+        var entry = Entry(null, _userId);
         context.BondEntries.Add(entry);
         var label = new FinancialLabel { Name = "Coupon" };
         context.FinancialLabels.Add(label);

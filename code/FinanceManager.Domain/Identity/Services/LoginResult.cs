@@ -17,7 +17,7 @@ public sealed record LoginResult
 
     public LoginResultStatus Status { get; }
 
-    /// <summary>How long to wait before retrying, from the response <c>Retry-After</c> header. Set only for <see cref="LoginResultStatus.RateLimited"/>.</summary>
+    /// <summary>How long to wait before retrying, from the response <c>Retry-After</c> header. Set only for <see cref="LoginResultStatus.RateLimited"/> and <see cref="LoginResultStatus.DemoUnavailable"/>.</summary>
     public TimeSpan? RetryAfter { get; }
 
     /// <summary>Server-supplied explanation (e.g. the lockout reason). Set only for <see cref="LoginResultStatus.LockedOut"/>.</summary>
@@ -29,5 +29,6 @@ public sealed record LoginResult
     public static LoginResult InvalidCredentials() => new(LoginResultStatus.InvalidCredentials);
     public static LoginResult RateLimited(TimeSpan retryAfter) => new(LoginResultStatus.RateLimited, retryAfter);
     public static LoginResult LockedOut(string? message = null) => new(LoginResultStatus.LockedOut, message: message);
+    public static LoginResult DemoUnavailable(TimeSpan retryAfter) => new(LoginResultStatus.DemoUnavailable, retryAfter);
     public static LoginResult Error() => new(LoginResultStatus.Error);
 }

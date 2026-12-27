@@ -56,5 +56,7 @@ public sealed class SqliteBondChangeTests : IDisposable
         File.Delete(_file);
     }
 
-    private AppDbContext CreateContext() => new(new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={_file}").Options);
+    // The second change waits for the first one's lock; on a busy machine that can take longer than SQLite's 30 seconds.
+    private AppDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={_file};Default Timeout=120").Options);
 }

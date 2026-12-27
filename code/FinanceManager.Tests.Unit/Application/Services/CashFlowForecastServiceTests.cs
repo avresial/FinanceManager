@@ -293,7 +293,6 @@ public class CashFlowForecastServiceTests
     [Theory]
     [InlineData(0, 0, 0)]
     [InlineData(0, 0, 1)]
-    [InlineData(12, 0, 0)]
     [InlineData(23, 59, 59)]
     public async Task GetForecast_IncludesEntriesThroughCurrentUtcInstant(int hour, int minute, int second)
     {

@@ -1,7 +1,12 @@
-@if (_errorMessage is not null)
-{
-    <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@_errorMessage</MudAlert>
-}
 <ImportConflictReview Days="_days" FileName="@FileName" AlreadySaved="AlreadySaved"
                       Busy="_isSubmitting" Choices="_choices" Choose="Pick"
                       ChooseAll="@(useFile => PickAll(useFile ? ResolveChoice.Imported : ResolveChoice.Existing))" />
+@* Below the days, so it shows beside Finish and moves no day. *@
+@if (_outdated is not null)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Text" Dense="true">@ImportConflictReview.DescribeOutdated(_outdated)</MudAlert>
+}
+else if (_errorMessage is not null)
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">@_errorMessage</MudAlert>
+}

@@ -39,6 +39,14 @@ public class CurrencyImportJobTrackerTests
     }
 
     [Fact]
+    public void MergeConflicts_TakingTheServerResolution_DropsAReplacedComparison()
+    {
+        var merged = CurrencyImportJobTracker.MergeConflicts([Conflict("old"), Conflict("kept")], [Conflict("fresh"), Conflict("kept")], takeServerResolution: true);
+
+        Assert.Equal(["fresh", "kept"], merged.Select(x => x.ConflictId));
+    }
+
+    [Fact]
     public async Task AfterAFailedDecision_ADayResolvedByAPollIsShownAgain_AndPollingResumes()
     {
         var jobId = Guid.NewGuid();

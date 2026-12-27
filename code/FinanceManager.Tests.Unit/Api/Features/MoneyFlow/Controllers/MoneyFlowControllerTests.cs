@@ -84,7 +84,7 @@ public class MoneyFlowControllerTests
 
         // Assert
         var okResult = Assert.IsType<OkObjectResult>(result);
-        var returnValue = Assert.IsType<decimal>(okResult.Value);
+        Assert.Equal(1m, Assert.IsType<decimal>(okResult.Value));
     }
 
     [Fact]

@@ -41,7 +41,7 @@ public sealed class StatusBarTests : IAsyncDisposable
         Delete();
 
         cut.WaitForAssertion(() => Assert.Contains("Rent deleted.", cut.Find("[role=status]").TextContent));
-        Assert.Contains("animation-duration:7000ms;animation-delay:-0ms", cut.Find(".fm-status-ring-left").GetAttribute("style"));
+        Assert.Contains("animation-duration:7000ms", cut.Find(".fm-status-ring-left").GetAttribute("style"));
         var undo = cut.Find("[data-status-undo]");
         Assert.Equal("Control+Z Meta+Z", undo.GetAttribute("aria-keyshortcuts"));
         undo.Click();

@@ -1,4 +1,6 @@
+using FinanceManager.Application.Transactions.Import;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
+using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Imports;
 using FinanceManager.Domain.Transactions.Import;
 using System.Collections.Concurrent;
@@ -69,6 +71,15 @@ public sealed class CashImportJobStore : ICashImportJobStore
         }
     }
 
+    public async Task<IDisposable?> StartDecisions(Guid jobId, CancellationToken cancellationToken)
+    {
+        if (!_jobs.TryGetValue(jobId, out var state))
+            return null;
+
+        await state.Decisions.WaitAsync(cancellationToken);
+        return new DecisionTurn(state.Decisions);
+    }
+
     public bool TrySetRunning(Guid jobId)
     {
         CleanupExpiredCompletedJobs();
@@ -110,9 +121,14 @@ public sealed class CashImportJobStore : ICashImportJobStore
 
         lock (state.Gate)
         {
-            // Every imported row of the day is a conflict's import side (paired or surplus); keep them for a replacement.
-            foreach (var dayRows in dayConflicts.Where(c => c.ImportEntry is not null).GroupBy(c => c.DateTime.Date))
-                state.FileRowsByDay[dayRows.Key] = [.. dayRows.Select(c => c.ImportEntry!)];
+            // Every file row and every saved entry of the day is on one side of a conflict (paired or not); keep both for a replacement.
+            foreach (var day in dayConflicts.GroupBy(c => c.DateTime.Date))
+            {
+                state.ReviewedDays[day.Key] = new(
+                    [.. day.Select(c => c.ImportEntry).OfType<CurrencyEntryImport>()],
+                    SavedEntriesFingerprint.Of(day.Select(c => c.ExistingEntry).OfType<CashEntry>()));
+                state.Conflicts.RemoveAll(conflict => DayOf(conflict) == day.Key);
+            }
 
             List<ImportJobConflict> added = [];
             foreach (var conflict in dayConflicts.Where(c => !c.IsExactMatch))
@@ -127,7 +143,9 @@ public sealed class CashImportJobStore : ICashImportJobStore
 
             if (added.Count != 0)
             {
-                state.Status = AsyncImportJobState.WaitingForResolution;
+                state.Status = state.Status is AsyncImportJobState.Completed or AsyncImportJobState.CompletedWithConflicts
+                    ? AsyncImportJobState.CompletedWithConflicts
+                    : AsyncImportJobState.WaitingForResolution;
                 state.LastUpdatedUtc = DateTime.UtcNow;
             }
 
@@ -192,7 +210,7 @@ public sealed class CashImportJobStore : ICashImportJobStore
     public bool CanAccessJob(Guid jobId, int userId) =>
         CanAccessJobInternal(jobId, userId);
 
-    public bool TryResolveDay(Guid jobId, int userId, DateTime day, bool pickImported, out bool newlyResolved, out IReadOnlyList<CurrencyEntryImport>? replacement)
+    public bool TryResolveDay(Guid jobId, int userId, string conflictId, bool pickImported, out bool newlyResolved, out CashImportReviewedDay? replacement)
     {
         CleanupExpiredCompletedJobs();
 
@@ -204,28 +222,25 @@ public sealed class CashImportJobStore : ICashImportJobStore
 
         lock (state.Gate)
         {
-            var found = false;
+            if (state.Conflicts.Find(conflict => conflict.ConflictId == conflictId) is not ImportJobConflict decided)
+                return false;
+
+            var day = DayOf(decided);
             for (var index = 0; index < state.Conflicts.Count; index++)
             {
                 var conflict = state.Conflicts[index];
-                if (DayOf(conflict) != day.Date)
-                    continue;
-
-                found = true;
-                if (conflict.IsResolved)
+                if (DayOf(conflict) != day || conflict.IsResolved)
                     continue;
 
                 state.Conflicts[index] = conflict with { IsResolved = true };
                 newlyResolved = true;
             }
 
-            if (!found)
-                return false;
             if (!newlyResolved)
                 return true;
 
             if (pickImported)
-                replacement = state.FileRowsByDay.GetValueOrDefault(day.Date) ?? [];
+                replacement = state.ReviewedDays[day];
             state.LastUpdatedUtc = DateTime.UtcNow;
 
             if (state.Status == AsyncImportJobState.WaitingForResolution && state.Conflicts.All(x => !IsActionable(x) || x.IsResolved))
@@ -301,6 +316,11 @@ public sealed class CashImportJobStore : ICashImportJobStore
 
     private static bool IsActionableUnresolved(ImportJobConflict conflict) => IsActionable(conflict) && !conflict.IsResolved;
 
+    private sealed class DecisionTurn(SemaphoreSlim decisions) : IDisposable
+    {
+        public void Dispose() => decisions.Release();
+    }
+
     private sealed class CashImportJobState(Guid jobId, int userId, int currencyId, int totalEntries)
     {
         public Guid JobId { get; } = jobId;
@@ -309,6 +329,7 @@ public sealed class CashImportJobStore : ICashImportJobStore
         public int TotalEntries { get; } = totalEntries;
 
         public object Gate { get; } = new();
+        public SemaphoreSlim Decisions { get; } = new(1, 1);
 
         public AsyncImportJobState Status { get; set; } = AsyncImportJobState.Queued;
         public int ProcessedEntries { get; set; }
@@ -317,7 +338,7 @@ public sealed class CashImportJobStore : ICashImportJobStore
         public int NextConflictId { get; set; }
         public List<string> Errors { get; } = [];
         public List<ImportJobConflict> Conflicts { get; } = [];
-        public Dictionary<DateTime, IReadOnlyList<CurrencyEntryImport>> FileRowsByDay { get; } = [];
+        public Dictionary<DateTime, CashImportReviewedDay> ReviewedDays { get; } = [];
         public DateTime LastUpdatedUtc { get; set; } = DateTime.UtcNow;
     }
 }

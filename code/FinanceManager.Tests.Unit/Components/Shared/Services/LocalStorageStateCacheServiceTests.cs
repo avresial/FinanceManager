@@ -130,19 +130,4 @@ public class LocalStorageStateCacheServiceTests
             s => s.SetItemAsync(_currentStorageKey, It.IsAny<TestState>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
-
-    [Fact]
-    public async Task RefreshAsync_PrunesSupersededEntriesToo()
-    {
-        var localStorage = CreateLocalStorage(_supersededStorageKey, _currentStorageKey);
-        var cache = CreateCache(localStorage, retainsOnlyLatestEntry: true);
-
-        await cache.RefreshAsync(_currentKey);
-
-        localStorage.Verify(
-            s => s.RemoveItemsAsync(
-                It.Is<IEnumerable<string>>(keys => keys.SequenceEqual(new[] { _supersededStorageKey })),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
 }

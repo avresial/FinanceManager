@@ -26,7 +26,7 @@ public class DashboardDatePickerTests
     }
 
     [Fact]
-    public async Task Trigger_RendersAsToolbarButton_WithoutFilledPillWrapper()
+    public async Task Trigger_RendersAsLabelledMenuButton()
     {
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -39,8 +39,5 @@ public class DashboardDatePickerTests
         var trigger = cut.Find("button.fm-dashboard-datepicker-trigger");
         Assert.Equal("Date range: This month", trigger.GetAttribute("aria-label"));
         Assert.Equal("menu", trigger.GetAttribute("aria-haspopup"));
-        Assert.NotNull(trigger.QuerySelector(".mud-button-icon-start"));
-        Assert.NotNull(trigger.QuerySelector(".mud-button-icon-end"));
-        Assert.Empty(cut.FindAll(".mud-paper"));
     }
 }

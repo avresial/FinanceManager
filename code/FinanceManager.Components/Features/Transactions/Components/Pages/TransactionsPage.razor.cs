@@ -127,6 +127,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool _insightsOpen;
 
     private bool _addVisible;
+    private bool _exportOpen;
     private int _holdingsVersion;
     private MaturedBondHoldingDto? _redemption;
     private AddTransactionKind _addKind = AddTransactionKind.Cash;
@@ -163,7 +164,6 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     [Inject] public required InvestmentValuationHttpClient InvestmentValuationHttpClient { get; set; }
     [Inject] public required InvestmentTradesHttpClient InvestmentTradesHttpClient { get; set; }
     [Inject] public required DividendPaymentHttpClient DividendPaymentHttpClient { get; set; }
-    [Inject] public required IDialogService DialogService { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required StatusMessages Messages { get; set; }
     [Inject] public required NavigationManager Navigation { get; set; }
@@ -693,18 +693,9 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         return LoadSelectionAsync();
     }
 
-    // The export starts on what the list shows: its range, and the single cash or bond kind and currency filtered to.
-    private async Task OpenExportAsync()
-    {
-        DialogParameters<TransactionsExportDialog> parameters = new()
-        {
-            { x => x.Kind, _filter.Kinds is [var only] ? only : TransactionKind.Cash },
-            { x => x.CurrencyCode, _filter.Currencies is [var code] ? code : null },
-            { x => x.RangeStart, _rangeStart },
-            { x => x.RangeEnd, _rangeEnd },
-        };
-        await DialogService.ShowAsync<TransactionsExportDialog>("Export CSV", parameters, new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true });
-    }
+    private void OpenExport() => _exportOpen = true;
+
+    private void CloseExport() => _exportOpen = false;
 
     private void ShowInvestmentEdit(InvestmentTransactionDto transaction)
     {

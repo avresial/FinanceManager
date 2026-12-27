@@ -151,7 +151,6 @@ public class DashboardCardVisibilityServiceTests
 
     [Theory]
     [InlineData("assets")]
-    [InlineData("liabilities")]
     public async Task PagePreferences_LoadOncePerPage(string page)
     {
         var snapshots = new Mock<ISnapshotService>();

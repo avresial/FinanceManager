@@ -1,0 +1,34 @@
+@* A picture of the dashboard with invented figures. It is hidden from screen readers, so nobody hears them as real,
+   and nothing in it can take the focus. *@
+<div class="sample" aria-hidden="true" data-testid="landing-sample">
+    <div class="sample-title">Net worth · Example</div>
+    <div class="sample-total">15,980.00 <small>PLN</small></div>
+    <div class="sample-chart">
+        <svg viewBox="0 0 29 100" preserveAspectRatio="none">
+            <path class="sample-area" d="@($"{_balance}V100H0Z")" />
+            <path class="sample-line" d="@_balance" />
+        </svg>
+        <i></i>
+    </div>
+    <div class="sample-days"><span>25 Nov</span><span>5 Dec</span><span>15 Dec</span><span>24 Dec</span></div>
+    <ul>
+        @foreach (var (icon, name, amount) in _rows)
+        {
+            <li><MudIcon Icon="@icon" /><span>@name</span><b>@amount</b></li>
+        }
+    </ul>
+</div>
+
+@code {
+    // One step a day: two paydays with spending after each.
+    private const string _balance =
+        "M0 80h1V80.4h1V81.2h1V31.4h1V39.3h1V41.5h1V45.2h1V47.2h1V47.8h1V50.5h1V51.7h1V52.7h1V53.8h1V55.7h1V56.2" +
+        "h1V6h1V14.5h1V15.8h1V19h1V21.1h1V22.4h1V23.3h1V25.3h1V26.9h1V27.1h1V29h1V30.3h1V31.2h1V32h1V32.8";
+
+    private static readonly (string Icon, string Name, string Amount)[] _rows =
+    [
+        (Icons.Material.Outlined.Payments, "Groceries", "-184.20"),
+        (Icons.Material.Outlined.Payments, "Train ticket", "-46.00"),
+        (Icons.Material.Filled.TrendingUp, "World index fund, 3 units", "-912.60"),
+    ];
+}

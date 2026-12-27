@@ -124,7 +124,8 @@ app.MapDefaultEndpoints("Admin");
 // long-lived immutable caching for fingerprinted files (so the CDN can cache _framework), while
 // non-fingerprinted files (index.html, service-worker*.js, manifest.webmanifest) stay no-cache.
 // A cold load issues ~130 asset requests, so they must not count against the global rate limit.
-app.MapStaticAssets().DisableRateLimiting();
+// The manifest path is only set by integration tests, whose hosts start much faster without the ~2,300 file routes.
+app.MapStaticAssets(app.Configuration["StaticAssets:ManifestPath"]).DisableRateLimiting();
 
 app.MapControllers();
 app.MapMcpFeature(app.Configuration);

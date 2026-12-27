@@ -68,23 +68,14 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
             if (!importsByDay.TryGetValue(day, out var importsThisDay)) continue;
             var existingThisDay = existingByDay.GetValueOrDefault(day) ?? [];
 
-            // The same pairing as ResolveConflicts, so the rows flagged here are the rows keeping the imported side changes.
-            var (pairs, unpairedImports, unpairedExisting) = ImportConflictDetector.Pair(
+            // The same pairing as ReplaceOwnerDays, so the rows flagged here are the rows keeping the imported side changes.
+            var pairing = ImportConflictDetector.Pair(
                 importsThisDay, existingThisDay, ImportKey, ExistingKey, ImportDetail, ExistingDetail);
 
             // Only a real overlap needs review; unrelated rows already on the day never block an import.
-            if (pairs.Count != 0)
+            if (pairing.Pairs.Count != 0)
             {
-                var dailyConflicts = new List<ImportConflict>();
-                dailyConflicts.AddRange(pairs.Select(x => new ImportConflict(x.Import, x.Existing, "Exact match")));
-                dailyConflicts.AddRange(unpairedImports.Select(x => new ImportConflict(
-                    x,
-                    null,
-                    "Import not found in existing",
-                    ExistingMatchCount: existingThisDay.Count(e => ExistingKey(e) == ImportKey(x)))));
-                // Rows the owner has that the file does not: keeping the imported side removes them.
-                dailyConflicts.AddRange(unpairedExisting.Select(x => new ImportConflict(null, x, "Existing not found in import")));
-
+                var dailyConflicts = Compare(pairing, existingThisDay);
                 conflicts.AddRange(dailyConflicts);
 
                 if (onConflicts is not null)
@@ -183,27 +174,31 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
         }
     }
 
-    public async Task<bool> ReplaceOwnerDays(int userId, int currencyId, IReadOnlyCollection<CurrencyEntryImport> fileRows, CancellationToken cancellationToken)
+    public async Task<CashDaysReplacement> ReplaceOwnerDays(int userId, int currencyId, IReadOnlyCollection<CurrencyEntryImport> fileRows,
+        IReadOnlyDictionary<DateOnly, string> reviewedDays, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fileRows);
+        ArgumentNullException.ThrowIfNull(reviewedDays);
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         cancellationToken.ThrowIfCancellationRequested();
         if (fileRows.Count == 0)
-            return true;
+            return new(true, []);
 
         if (fileRows.Any(row => row.PostingDate.Kind != DateTimeKind.Utc))
         {
             logger.LogError("Could not replace imported days: a posting date is not UTC.");
-            return false;
+            return new(false, []);
         }
 
         bool withinPlan;
+        List<ImportConflict> outdated = [];
         try
         {
-            // Reading the saved rows inside the operation keeps the compare and the writes close together, so an
-            // overlapping resolve has less room to change the day in between; the writes commit or roll back together.
-            withinPlan = await atomicOperation.ExecuteAsync(async token =>
+            // The check, the compare and the writes see the same saved rows: a change in between is caught by the database,
+            // and the operation runs again on the changed rows.
+            withinPlan = await atomicOperation.ExecuteSerializableAsync(async token =>
             {
+                outdated = [];
                 // Per day, saved rows that pair with a file row stay untouched (keeping their labels and descriptions);
                 // only saved rows missing from the file are deleted and only the file's unpaired rows are inserted.
                 List<long> toDelete = [];
@@ -213,13 +208,18 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
                     var existing = await currencyAccountEntryRepository
                         .GetByOwner(userId, currencyId, UtcDay.StartOf(day.Key), UtcDay.EndOf(day.Key), token)
                         .ToListAsync(token);
-                    var (_, importsToInsert, existingToDelete) = ImportConflictDetector.Pair(
+                    var pairing = ImportConflictDetector.Pair(
                         [.. day.OrderBy(row => row.PostingDate)], [.. existing.OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)], ImportKey, ExistingKey, ImportDetail, ExistingDetail);
-                    toDelete.AddRange(existingToDelete.Select(entry => entry.EntryId));
-                    toAdd.AddRange(importsToInsert);
+                    if (pairing.UnpairedImports.Count == 0 && pairing.UnpairedExisting.Count == 0)
+                        continue;
+
+                    if (reviewedDays.GetValueOrDefault(DateOnly.FromDateTime(day.Key)) != SavedEntriesFingerprint.Of(existing))
+                        outdated.AddRange(Compare(pairing, existing));
+                    toDelete.AddRange(pairing.UnpairedExisting.Select(entry => entry.EntryId));
+                    toAdd.AddRange(pairing.UnpairedImports);
                 }
 
-                if (toDelete.Count == 0 && toAdd.Count == 0)
+                if (outdated.Count != 0 || (toDelete.Count == 0 && toAdd.Count == 0))
                     return true;
 
                 // The plan covers what the change adds on top of the rows it removes.
@@ -253,14 +253,29 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
         catch (Exception ex)
         {
             logger.LogError(ex, "Error replacing imported currency days.");
-            return false;
+            return new(false, []);
         }
 
         // Outside the catch above, so the caller can answer a plan-limit breach as a bad request.
         if (!withinPlan)
             throw new InvalidOperationException(ImportEntryLimitValidator.LimitExceededMessage);
-        return true;
+        return new(outdated.Count == 0, outdated);
     }
+
+    // Every saved row of the day is in the result, paired or not, so the review and its fingerprint cover the same rows.
+    private static List<ImportConflict> Compare(
+        (List<(CurrencyEntryImport Import, CashEntry Existing)> Pairs, List<CurrencyEntryImport> UnpairedImports, List<CashEntry> UnpairedExisting) pairing,
+        IReadOnlyCollection<CashEntry> existing) =>
+    [
+        .. pairing.Pairs.Select(x => new ImportConflict(x.Import, x.Existing, "Exact match")),
+        .. pairing.UnpairedImports.Select(x => new ImportConflict(
+            x,
+            null,
+            "Import not found in existing",
+            ExistingMatchCount: existing.Count(e => ExistingKey(e) == ImportKey(x)))),
+        // Rows the owner has that the file does not: keeping the imported side removes them.
+        .. pairing.UnpairedExisting.Select(x => new ImportConflict(null, x, "Existing not found in import")),
+    ];
 
     // The repository answered that it did not take the entries.
     private sealed class EntriesNotAddedException : Exception;

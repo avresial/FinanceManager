@@ -251,6 +251,7 @@ public sealed class TransactionLogToolbarTests
         var field = cut.FindComponent<MudTextField<string>>();
         Assert.Equal(400, field.Instance.DebounceInterval);
         Assert.True(field.Instance.Clearable);
+        Assert.Contains("labels", field.Instance.Placeholder);
         await cut.InvokeAsync(() => field.Instance.ValueChanged.InvokeAsync("mixed"));
         Assert.Equal("mixed", search);
         await cut.InvokeAsync(() => field.Instance.ValueChanged.InvokeAsync(null));
@@ -452,16 +453,6 @@ public sealed class TransactionLogToolbarTests
         cut.Find("[data-testid='transactions-label-done']").Click();
         Assert.Equal("false", cut.Find("[data-testid=transactions-filter-button]").GetAttribute("aria-expanded"));
         Assert.Equal(cut.Find("dialog").Id, Assert.Single(Assert.Single(close.Invocations).Arguments));
-    }
-
-    [Fact]
-    public async Task SearchPlaceholder_MentionsLabels()
-    {
-        await using var context = CreateContext();
-
-        var cut = context.Render<TransactionLogToolbar>();
-
-        Assert.Contains("labels", cut.FindComponents<MudTextField<string>>().Single().Instance.Placeholder);
     }
 
     [Fact]

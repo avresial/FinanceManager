@@ -56,7 +56,7 @@ public class DevelopLoginControllerTests
         var result = await controller.Login("guest", TestContext.Current.CancellationToken);
 
         Assert.IsType<NotFoundResult>(result);
-        _guestLoginService.Verify(s => s.LoginAsGuest(It.IsAny<CancellationToken>()), Times.Never);
+        _guestLoginService.Verify(s => s.LoginAsGuest(It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
         _userRepository.Verify(r => r.GetUser(It.IsAny<string>()), Times.Never);
     }
 
@@ -67,7 +67,7 @@ public class DevelopLoginControllerTests
     {
         var controller = CreateController(environmentName, out _);
         var guestToken = new LoginResponseModel { UserName = "guest", UserRole = UserRole.User, UserId = 7, AccessToken = "token" };
-        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>())).ReturnsAsync(guestToken);
+        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>(), It.IsAny<string?>())).ReturnsAsync(new GuestLoginResult(guestToken));
 
         var result = await controller.Login("Guest", TestContext.Current.CancellationToken);
 
@@ -79,12 +79,26 @@ public class DevelopLoginControllerTests
     public async Task Login_Guest_SeedingFails_ReturnsServerError()
     {
         var controller = CreateController("Development", out _);
-        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>())).ReturnsAsync((LoginResponseModel?)null);
+        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>(), It.IsAny<string?>())).ReturnsAsync(new GuestLoginResult(null));
 
         var result = await controller.Login("guest", TestContext.Current.CancellationToken);
 
         var status = Assert.IsType<StatusCodeResult>(result);
         Assert.Equal(StatusCodes.Status500InternalServerError, status.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_Guest_Refused_Returns503WithRetryAfterInWholeSeconds()
+    {
+        var controller = CreateController("Development", out var httpContext);
+        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>(), It.IsAny<string?>()))
+            .ReturnsAsync(new GuestLoginResult(null, new(null, GuestRefusalReason.Full, TimeSpan.FromSeconds(90.2))));
+
+        var result = await controller.Login("guest", TestContext.Current.CancellationToken);
+
+        var status = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, status.StatusCode);
+        Assert.Equal("91", httpContext.Response.Headers.RetryAfter.ToString());
     }
 
     [Fact]
@@ -147,7 +161,7 @@ public class DevelopLoginControllerTests
         var result = await controller.Login("admin", TestContext.Current.CancellationToken);
 
         Assert.IsType<BadRequestObjectResult>(result);
-        _guestLoginService.Verify(s => s.LoginAsGuest(It.IsAny<CancellationToken>()), Times.Never);
+        _guestLoginService.Verify(s => s.LoginAsGuest(It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
         _userRepository.Verify(r => r.GetUser(It.IsAny<string>()), Times.Never);
     }
 }

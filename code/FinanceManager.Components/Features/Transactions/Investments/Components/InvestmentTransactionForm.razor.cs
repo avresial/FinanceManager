@@ -13,5 +13,9 @@ public partial class InvestmentTransactionForm : ComponentBase
 
     private string Title => Transaction is null ? "Add transaction" : "Edit transaction";
 
+    private bool _isSaving;
+
+    private void OnSavingChanged(bool saving) => _isSaving = saving;
+
     private Task CloseAsync() => VisibleChanged.InvokeAsync(false);
 }
