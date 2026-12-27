@@ -45,8 +45,7 @@ public class ExpenseDistributionControllerTests(OptionsProvider optionsProvider)
         var response = await Client.GetAsync($"api/ExpenseDistribution/GetExpenseDistribution/{_testUserId}/1/{DateTime.UtcNow.Date.AddDays(-7):O}/{DateTime.UtcNow.Date:O}", TestContext.Current.CancellationToken);
 
         Assert.True(response.IsSuccessStatusCode);
-        var content = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.Contains("Groceries", content, StringComparison.OrdinalIgnoreCase);
+        _expenseDistributionServiceMock.Verify(x => x.GetExpenseDistribution(_testUserId, It.Is<Currency>(c => c.Id == DefaultCurrency.USD.Id), It.IsAny<DateTime>(), It.IsAny<DateTime>()), Times.Once);
     }
 
     [Fact]

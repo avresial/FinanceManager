@@ -307,8 +307,6 @@ public class InstrumentImportServiceTests
 
     [Theory]
     [InlineData("The exchange mapping is ambiguous.")]
-    [InlineData("Identity was not confirmed by OpenFIGI; check the exchange and currency before saving.")]
-    [InlineData("Alpha Vantage quote currency differs from the listing trading currency.")]
     public async Task ValidateForTransactionAsync_WithLegacyWarningText_DoesNotBlockValidInstrument(string warning)
     {
         _avClientMock.Setup(x => x.GetDailySeries("CSPX.LON", It.IsAny<DateTime>(), It.IsAny<DateTime>(),

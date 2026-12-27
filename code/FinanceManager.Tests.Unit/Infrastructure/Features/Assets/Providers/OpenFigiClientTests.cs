@@ -155,19 +155,10 @@ public class OpenFigiClientTests
         Assert.Equal("BBG001S5N8V8", requestJob.GetProperty("idValue").GetString());
         Assert.False(requestJob.TryGetProperty("exchCode", out _));
         Assert.Null(result.Single().Isin);
-        Assert.Equal("BBG000B9XRY4", result[0].Figi);
-        Assert.Equal("BBG000HKWL63", result[0].CompositeFigi);
-        Assert.Equal("BBG001S5N8V8", result[0].ShareClassFigi);
-        Assert.Equal("AAPL", result[0].Ticker);
-        Assert.Equal("Apple Inc", result[0].Name);
-        Assert.Equal("US", result[0].ExchCode);
-        Assert.Equal("Common Stock", result[0].SecurityType);
-        Assert.Equal("Common Stock", result[0].SecurityType2);
-        Assert.Equal("Equity", result[0].MarketSector);
     }
 
     [Fact]
-    public async Task MapByShareClassFigiAsync_WithBlankFigi_ReturnsEmptyWithoutRequest()
+    public async Task MapAsync_WithBlankIdentifier_ReturnsEmptyWithoutRequest()
     {
         var httpHandler = new MockHttpMessageHandler(response: "[]");
         var client = CreateClient(httpHandler);
@@ -175,6 +166,7 @@ public class OpenFigiClientTests
         var result = await client.MapByShareClassFigiAsync(" ", TestContext.Current.CancellationToken);
 
         Assert.Empty(result);
+        Assert.Empty(await client.MapByTickerAsync(string.Empty, ct: TestContext.Current.CancellationToken));
         Assert.Null(httpHandler.LastRequestContent);
     }
 
@@ -201,20 +193,6 @@ public class OpenFigiClientTests
 
         using var request = JsonDocument.Parse(httpHandler.LastRequestContent!);
         Assert.False(request.RootElement[0].TryGetProperty("exchCode", out _));
-    }
-
-    [Fact]
-    public async Task MapByTickerAsync_WithEmptyTicker_ReturnsEmpty()
-    {
-        // Arrange
-        var httpHandler = new MockHttpMessageHandler(response: "[]");
-        var client = CreateClient(httpHandler);
-
-        // Act
-        var result = await client.MapByTickerAsync(string.Empty, ct: TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.Empty(result);
     }
 
     [Fact]

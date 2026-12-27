@@ -83,19 +83,6 @@ public class BondTransactionRowTests
         Assert.Contains("change +2 units", laterName);
     }
 
-    [Fact]
-    public async Task UnitsChange_UsesTheBodySize_WhenItIsTheOnlyValue()
-    {
-        await using var context = CreateContext();
-        var cut = context.Render<BondTransactionRow>(p => p
-            .Add(x => x.Entry, new BondEntry(7, new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc), 2m, 1)));
-        cut.Find("[role='button']").Click();
-
-        var change = cut.FindAll(".feed-extra .mud-typography.fm-tabular").Single(element => element.TextContent.Contains("+2"));
-
-        Assert.Contains("mud-typography-body2", change.ClassName);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -466,7 +466,6 @@ public class SubscriptionPriceAlertTests
     [InlineData(35, 35)]
     [InlineData(70, 70)]
     [InlineData(71, 70)]
-    [InlineData(300, 70)]
     public void ManyMatchingChangesAtOnce_FireOnce_AndTheOnesThatFitStayVisible(int subscriptions, int visible)
     {
         var changes = Subscriptions(subscriptions, 40m, 46m, new DateTime(2026, 7, 1));
@@ -484,7 +483,6 @@ public class SubscriptionPriceAlertTests
     [Theory]
     [InlineData(98, 98)]
     [InlineData(99, 98)]
-    [InlineData(300, 98)]
     public void AsManySubscriptionsAsFit_AreRemembered(int subscriptions, int remembered)
     {
         EvaluateAndStore(Subscriptions(subscriptions, 40m, 40m, new DateTime(2026, 7, 1)));

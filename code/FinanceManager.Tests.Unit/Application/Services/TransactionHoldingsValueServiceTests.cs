@@ -224,7 +224,8 @@ public class TransactionHoldingsValueServiceTests
 
         var result = await ReadAsync([]);
 
-        Assert.NotEmpty(result.Series);
+        Assert.Equal("GBP", Assert.Single(result.Groups).Currency);
+        Assert.Equal("GBP", Assert.Single(result.Series).Currency);
     }
 
     [Fact]

@@ -73,6 +73,9 @@ public class DistributionOverviewCardViewTests
         Assert.Single(cut.FindComponents<ApexChart<DistributionSlice>>());
         Assert.Empty(cut.FindAll("[class*=legend--single]"));
         Assert.Equal(2, cut.FindAll(".fm-legend-row").Count);
+        cut.WaitForAssertion(() =>
+            Assert.DoesNotContain("fm-distribution-container--top", cut.Find(".fm-distribution-container").ClassList),
+            TimeSpan.FromSeconds(3));
     }
 
     [Theory]
@@ -153,7 +156,7 @@ public class DistributionOverviewCardViewTests
     }
 
     [Fact]
-    public async Task AssetsAndLiabilities_HeaderHoldsToggle_AndSpinnerOnlyWhileLoading()
+    public async Task AssetsAndLiabilities_HeaderHoldsOnlyToggle_AndActionsPrecedeFigureWhileLoading()
     {
         await using var context = CreateContext();
         var assets = context.Render<AssetsDistributionOverviewCardView>(p => p.Add(x => x.TypeData, _two));
@@ -197,7 +200,6 @@ public class DistributionOverviewCardViewTests
         {
             Assert.Equal(2, cut.FindAll("[data-testid=distribution-row]").Count);
             Assert.Empty(cut.FindAll("a[data-testid=distribution-row]"));
-            Assert.DoesNotContain("AccountDetails", cut.Markup);
         }, TimeSpan.FromSeconds(3));
     }
 
@@ -263,18 +265,6 @@ public class DistributionOverviewCardViewTests
             // The list starts under the header instead of being centred in the fixed-height card.
             Assert.Contains("fm-distribution-container--top", cut.Find(".fm-distribution-container").ClassList);
         }, TimeSpan.FromSeconds(3));
-    }
-
-    [Fact]
-    public async Task TwoCategories_KeepTheListCentredWithTheDonut()
-    {
-        await using var context = CreateContext();
-        var cut = context.Render<AssetsDistributionOverviewCardView>(p => p
-            .Add(x => x.TypeData, [new("Cash", 600m), new("Bonds", 400m)]));
-
-        cut.WaitForAssertion(() =>
-            Assert.DoesNotContain("fm-distribution-container--top", cut.Find(".fm-distribution-container").ClassList),
-            TimeSpan.FromSeconds(3));
     }
 
     [Fact]

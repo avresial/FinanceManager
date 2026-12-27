@@ -25,37 +25,29 @@ public sealed class MissingPriceDatabaseTests
     [InlineData("SqlServer")]
     public async Task MonthlyGaps_UseHistoricalPositionsAndExplainOnlyObservedAbsences(string provider)
     {
-        Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(Ct), $"Docker is required for {provider}.");
-        var container = $"fm-price-gaps-{Guid.NewGuid():N}";
-        try
+        Assert.SkipUnless(await SharedDatabaseServers.DockerAvailable(Ct), $"Docker is required for {provider}.");
+        var options = new DbContextOptionsBuilder<AppDbContext>();
+        if (provider == "PostgreSql")
+            options.UseNpgsql(await SharedDatabaseServers.NewPostgresDatabase(Ct), builder => builder.MigrationsAssembly("FinanceManager.Api"));
+        else
+            options.UseSqlServer(await SharedDatabaseServers.NewSqlServerDatabase(Ct));
+        options.UseOpenIddict();
+        await using AppDbContext db = new(options.Options);
+        if (provider == "PostgreSql")
         {
-            var options = new DbContextOptionsBuilder<AppDbContext>();
-            if (provider == "PostgreSql")
-                options.UseNpgsql(await DisposableDatabaseServer.StartPostgres(container, Ct), builder => builder.MigrationsAssembly("FinanceManager.Api"));
-            else
-                options.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(container, Ct));
-            options.UseOpenIddict();
-            await using AppDbContext db = new(options.Options);
-            if (provider == "PostgreSql")
-            {
-                await db.GetService<IMigrator>().MigrateAsync(nameof(AddMissingPriceDecisions), Ct);
-            }
-            else
-            {
-                // SQL Server starts from the current model because the oldest migrations use PostgreSQL-specific DDL.
-                await db.Database.EnsureCreatedAsync(Ct);
-                var migration = new AddMissingPriceDecisions { ActiveProvider = db.Database.ProviderName! };
-                var generator = db.GetService<IMigrationsSqlGenerator>();
-                foreach (var command in generator.Generate(migration.DownOperations).Concat(generator.Generate(migration.UpOperations)))
-                    await db.Database.ExecuteSqlRawAsync(command.CommandText, Ct);
-            }
+            await db.GetService<IMigrator>().MigrateAsync(nameof(AddMissingPriceDecisions), Ct);
+        }
+        else
+        {
+            // SQL Server starts from the current model because the oldest migrations use PostgreSQL-specific DDL.
+            await db.Database.EnsureCreatedAsync(Ct);
+            var migration = new AddMissingPriceDecisions { ActiveProvider = db.Database.ProviderName! };
+            var generator = db.GetService<IMigrationsSqlGenerator>();
+            foreach (var command in generator.Generate(migration.DownOperations).Concat(generator.Generate(migration.UpOperations)))
+                await db.Database.ExecuteSqlRawAsync(command.CommandText, Ct);
+        }
 
-            await CheckRules(db);
-        }
-        finally
-        {
-            await DisposableDatabaseServer.Remove(container);
-        }
+        await CheckRules(db);
     }
 
     [Fact]

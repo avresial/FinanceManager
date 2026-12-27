@@ -26,4 +26,15 @@ public sealed class FinanceManagerApiTestAppTests
         Assert.Single(app.Services.GetServices<IHostedService>(),
             service => service is LabelSetterBackgroundService);
     }
+
+    [Fact]
+    public async Task UnknownRoute_AnswersWithTheClientPage()
+    {
+        using var app = new FinanceManagerApiTestApp();
+
+        using var response = await app.Client.GetAsync("/no-such-page", TestContext.Current.CancellationToken);
+
+        Assert.True(response.IsSuccessStatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+    }
 }

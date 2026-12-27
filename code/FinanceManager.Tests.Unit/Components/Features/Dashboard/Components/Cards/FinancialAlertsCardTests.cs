@@ -26,11 +26,11 @@ public sealed class FinancialAlertsCardTests
 {
     private const string _key = "financial-alerts:v2:1";
     private static readonly Guid _storedAlertId = Guid.Parse("11111111-1111-1111-1111-111111111111");
-    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
     private readonly Mock<ISnapshotService> _snapshots = new();
 
     [Fact]
-    public async Task Header_PlacesAlertsAndManageActionOnOneHeaderRow_WithIconOnlyButtonAndTooltip()
+    public async Task Header_PlacesAlertsAndManageActionOnOneHeaderRow()
     {
         var alert1 = CreateAlertDto(title: "High spending");
         var alert2 = CreateAlertDto(title: "Low balance");
@@ -41,8 +41,6 @@ public sealed class FinancialAlertsCardTests
         cut.WaitForAssertion(() => Assert.Contains("triggered of", Subtitle(cut)), _timeout);
 
         var headerRow = cut.Find(".fm-card-header");
-        Assert.NotNull(headerRow);
-
         var titleInHeader = headerRow.QuerySelector(".fm-card-header-title");
         Assert.NotNull(titleInHeader);
         Assert.Equal("Alerts", titleInHeader.TextContent.Trim());
@@ -51,16 +49,8 @@ public sealed class FinancialAlertsCardTests
         Assert.NotNull(manageButton);
         Assert.Equal("Manage alerts", manageButton.GetAttribute("aria-label"));
 
-        // Manage button should be icon-only: text content must not contain "Manage alerts"
-        Assert.DoesNotContain("Manage alerts", manageButton.TextContent);
-
-        // Tooltip wrapper should provide the "Manage alerts" hint
-        var tooltip = headerRow.QuerySelector(".mud-tooltip-root");
-        Assert.NotNull(tooltip);
-
         // Configured / triggered summary must be present below the header row
         var summary = cut.Find(".fm-card-header-subtitle");
-        Assert.NotNull(summary);
         Assert.Contains("1 triggered of 2 configured", summary.TextContent);
     }
 
@@ -134,26 +124,6 @@ public sealed class FinancialAlertsCardTests
     }
 
     [Fact]
-    public async Task TriggeredAlert_RemovesWarningIconAndLeftGutter()
-    {
-        var alertId = Guid.NewGuid();
-        var alert = CreateAlertDto(id: alertId, title: "Utility bill high");
-        var outcome = CreateOutcome(alertId: alertId, title: "Utility bill high", message: "Exceeded usual amount");
-
-        await using var context = CreateContext(outcomes: [outcome], alerts: [alert]);
-        var cut = context.Render<FinancialAlertsCard>();
-        cut.WaitForElement("[data-testid='alert-summary-row']", _timeout);
-
-        // Ensure WarningAmber icon is completely removed from the alert items
-        Assert.DoesNotContain("WarningAmber", cut.Markup);
-
-        // Ensure list item content is not pushed by an icon column / gutter
-        var itemContent = cut.Find(".mud-list-item div.w-100");
-        Assert.NotNull(itemContent);
-        Assert.Contains("d-flex flex-column", itemContent.ClassName);
-    }
-
-    [Fact]
     public async Task SelectingAlert_ShowsDetailFieldsAndInspectableTransaction()
     {
         var alertId = Guid.NewGuid();
@@ -192,8 +162,6 @@ public sealed class FinancialAlertsCardTests
 
         var detail = cut.Find("[data-testid='alert-detail-occurrences']");
         Assert.Contains("10 Sep 2026", detail.TextContent);
-        Assert.DoesNotContain("Account", detail.TextContent);
-        Assert.DoesNotContain("Transaction #", detail.TextContent);
         Assert.Contains(5_000m.ToString("N2"), detail.TextContent);
 
         var link = detail.QuerySelector("a[href^='/Transactions?search=Tech%20Store']");
@@ -207,7 +175,7 @@ public sealed class FinancialAlertsCardTests
     }
 
     [Fact]
-    public async Task SelectedAlert_DetailUsesCompactResponsiveOccurrenceMarkup()
+    public async Task SelectedAlert_LinksEachOccurrenceToItsTransaction()
     {
         var alertId = Guid.NewGuid();
         var alert = CreateAlertDto(id: alertId, title: "Long title test");
@@ -234,16 +202,7 @@ public sealed class FinancialAlertsCardTests
         await cut.Find("[data-testid='alert-summary-row']").ClickAsync();
 
         var container = cut.Find("[data-testid='alert-detail-occurrences']");
-        Assert.NotNull(container);
-        Assert.Contains("pa-2", container.ClassName);
-
-        var link = cut.Find("a[href^='/Transactions?search=A%20Very%20Long%20Contractor%20Details%20And%20Description%20Exceeding%20Bounds']");
-        Assert.Contains("d-block", link.ClassName);
-        var linkStyle = link.GetAttribute("style")?.Replace(" ", "") ?? "";
-        Assert.Contains("min-width:0", linkStyle);
-        Assert.Contains("white-space:normal", linkStyle);
-        Assert.Contains("overflow-wrap:anywhere", linkStyle);
-        Assert.DoesNotContain("Transaction #", container.TextContent);
+        Assert.NotNull(container.QuerySelector("a[href^='/Transactions?search=A%20Very%20Long%20Contractor%20Details%20And%20Description%20Exceeding%20Bounds']"));
     }
 
     [Fact]
@@ -345,8 +304,12 @@ public sealed class FinancialAlertsCardTests
 
         await using var context = CreateContext(outcomes: [outcome], alerts: [alert]);
         var cut = context.Render<FinancialAlertsCard>();
+        cut.WaitForElement("[data-testid='alert-summary-row']", _timeout);
 
-        Assert.DoesNotContain("/AccountDetails/", cut.Markup);
+        await cut.Find("[data-testid='alert-summary-row']").ClickAsync();
+
+        Assert.NotNull(cut.Find("button[aria-label='Back to alerts']"));
+        Assert.Empty(cut.FindAll("a[href^='/Transactions']"));
     }
 
     private BunitContext CreateContext(

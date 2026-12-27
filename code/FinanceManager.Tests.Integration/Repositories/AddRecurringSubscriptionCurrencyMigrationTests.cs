@@ -33,64 +33,55 @@ public sealed class AddRecurringSubscriptionCurrencyMigrationTests
     public async Task ExistingRowsKeepIdAndState_GetTheirCurrencyOnTheFirstRead_AndSurviveARollback(string provider)
     {
         var ct = TestContext.Current.CancellationToken;
-        Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(ct), $"Docker is required for the {provider} migration test.");
-        var containerName = $"fm-subscription-currency-{Guid.NewGuid():N}";
+        Assert.SkipUnless(await SharedDatabaseServers.DockerAvailable(ct), $"Docker is required for the {provider} migration test.");
+        var builder = new DbContextOptionsBuilder<AppDbContext>();
+        if (provider == "PostgreSql")
+            builder.UseNpgsql(await SharedDatabaseServers.NewPostgresDatabase(ct), b => b.MigrationsAssembly("FinanceManager.Api"));
+        else
+            builder.UseSqlServer(await SharedDatabaseServers.NewSqlServerDatabase(ct), b => b.MigrationsAssembly("FinanceManager.Api"));
+        var options = builder.Options;
+        await CreatePreviousSchema(options, ct);
+        var userId = await SeedPayments(options, ct);
 
-        try
-        {
-            var builder = new DbContextOptionsBuilder<AppDbContext>();
-            if (provider == "PostgreSql")
-                builder.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, ct), b => b.MigrationsAssembly("FinanceManager.Api"));
-            else
-                builder.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, ct), b => b.MigrationsAssembly("FinanceManager.Api"));
-            var options = builder.Options;
-            await CreatePreviousSchema(options, ct);
-            var userId = await SeedPayments(options, ct);
+        // Rows as the previous version wrote them. PostgreSQL and SQL Server both allow several without an amount.
+        var cloudbox = await InsertOldRow(options, userId, "cloudbox", 10m, muted: true, ct);
+        var longest = await InsertOldRow(options, userId, _longestMerchant, 30m, muted: false, ct);
+        var withoutAmount = await InsertOldRow(options, userId, "gymbox", null, muted: true, ct);
+        var secondWithoutAmount = await InsertOldRow(options, userId, "gymbox", null, muted: false, ct);
+        await Assert.ThrowsAnyAsync<DbException>(() => InsertOldRow(options, userId, "cloudbox", 10m, muted: false, ct));
 
-            // Rows as the previous version wrote them. PostgreSQL and SQL Server both allow several without an amount.
-            var cloudbox = await InsertOldRow(options, userId, "cloudbox", 10m, muted: true, ct);
-            var longest = await InsertOldRow(options, userId, _longestMerchant, 30m, muted: false, ct);
-            var withoutAmount = await InsertOldRow(options, userId, "gymbox", null, muted: true, ct);
-            var secondWithoutAmount = await InsertOldRow(options, userId, "gymbox", null, muted: false, ct);
-            await Assert.ThrowsAnyAsync<DbException>(() => InsertOldRow(options, userId, "cloudbox", 10m, muted: false, ct));
+        await Apply(options, up: true, ct);
 
-            await Apply(options, up: true, ct);
+        var migrated = await Rows(options, ct);
+        Assert.Equal(new[] { cloudbox, longest, withoutAmount, secondWithoutAmount }.Order(), migrated.Select(x => x.Id).Order());
+        Assert.All(migrated, x => Assert.Null(x.Currency));
+        Assert.Equal([cloudbox, withoutAmount], migrated.Where(x => x.IsMuted).Select(x => x.Id).OrderBy(x => x != cloudbox));
+        // A duplicate without a currency is still rejected.
+        await Assert.ThrowsAnyAsync<DbException>(() => InsertOldRow(options, userId, "cloudbox", 10m, muted: false, ct));
 
-            var migrated = await Rows(options, ct);
-            Assert.Equal(new[] { cloudbox, longest, withoutAmount, secondWithoutAmount }.Order(), migrated.Select(x => x.Id).Order());
-            Assert.All(migrated, x => Assert.Null(x.Currency));
-            Assert.Equal([cloudbox, withoutAmount], migrated.Where(x => x.IsMuted).Select(x => x.Id).OrderBy(x => x != cloudbox));
-            // A duplicate without a currency is still rejected.
-            await Assert.ThrowsAnyAsync<DbException>(() => InsertOldRow(options, userId, "cloudbox", 10m, muted: false, ct));
+        // The first read fills the currency and stores the second currency beside it, with the same state.
+        var first = await Read(options, userId, ct);
+        Assert.Equal(["PLN", "USD"], first.Where(x => x.Name == "Cloudbox").Select(x => x.Currency).Order());
+        Assert.All(first.Where(x => x.Name == "Cloudbox"), x => Assert.True(x.IsMuted));
+        Assert.Contains(first, x => x.PatternId == cloudbox);
+        Assert.Equal((longest, "PLN"), Assert.Single(first.Where(x => x.Name == _longestMerchant).Select(x => (x.PatternId, x.Currency))));
+        var filled = await Rows(options, ct);
+        Assert.Equal([("cloudbox", "PLN"), ("cloudbox", "USD")], filled.Where(x => x.MerchantKey == "cloudbox").Select(x => (x.MerchantKey, x.Currency!)).Order());
+        Assert.Equal((_longestMerchant, "PLN"), Assert.Single(filled.Where(x => x.Id == longest).Select(x => (x.MerchantKey, x.Currency!))));
+        Assert.Equal(Ids(first), Ids(await Read(options, userId, ct)));
 
-            // The first read fills the currency and stores the second currency beside it, with the same state.
-            var first = await Read(options, userId, ct);
-            Assert.Equal(["PLN", "USD"], first.Where(x => x.Name == "Cloudbox").Select(x => x.Currency).Order());
-            Assert.All(first.Where(x => x.Name == "Cloudbox"), x => Assert.True(x.IsMuted));
-            Assert.Contains(first, x => x.PatternId == cloudbox);
-            Assert.Equal((longest, "PLN"), Assert.Single(first.Where(x => x.Name == _longestMerchant).Select(x => (x.PatternId, x.Currency))));
-            var filled = await Rows(options, ct);
-            Assert.Equal([("cloudbox", "PLN"), ("cloudbox", "USD")], filled.Where(x => x.MerchantKey == "cloudbox").Select(x => (x.MerchantKey, x.Currency!)).Order());
-            Assert.Equal((_longestMerchant, "PLN"), Assert.Single(filled.Where(x => x.Id == longest).Select(x => (x.MerchantKey, x.Currency!))));
-            Assert.Equal(Ids(first), Ids(await Read(options, userId, ct)));
+        await AssertADuplicateIsRejectedOrRecovered(options, filled.First(x => x.MerchantKey == "cloudbox"), ct);
 
-            await AssertADuplicateIsRejectedOrRecovered(options, filled.First(x => x.MerchantKey == "cloudbox"), ct);
-
-            // Two rows now differ only by currency. Rolling back keeps both, and the next upgrade works.
-            await Apply(options, up: false, ct);
-            Assert.Equal(filled.Count, await Count(options, "", ct));
-            Assert.Equal(1, await Count(options, """ WHERE "MerchantKey" = 'cloudbox' AND "ReferenceAmount" = 10""", ct));
-            Assert.Equal(1, await Count(options, """ WHERE "MerchantKey" = 'cloudbox' AND "ReferenceAmount" IS NULL""", ct));
-            await Apply(options, up: true, ct);
-            Assert.Equal(
-                filled.Select(x => (x.Id, x.IsMuted, x.IsCancelled, x.IsFlaggedForReview)).Order(),
-                (await Rows(options, ct)).Select(x => (x.Id, x.IsMuted, x.IsCancelled, x.IsFlaggedForReview)).Order());
-            Assert.Equal(2, (await Read(options, userId, ct)).Count(x => x.Name == "Cloudbox" && x.IsMuted));
-        }
-        finally
-        {
-            await DisposableDatabaseServer.Remove(containerName);
-        }
+        // Two rows now differ only by currency. Rolling back keeps both, and the next upgrade works.
+        await Apply(options, up: false, ct);
+        Assert.Equal(filled.Count, await Count(options, "", ct));
+        Assert.Equal(1, await Count(options, """ WHERE "MerchantKey" = 'cloudbox' AND "ReferenceAmount" = 10""", ct));
+        Assert.Equal(1, await Count(options, """ WHERE "MerchantKey" = 'cloudbox' AND "ReferenceAmount" IS NULL""", ct));
+        await Apply(options, up: true, ct);
+        Assert.Equal(
+            filled.Select(x => (x.Id, x.IsMuted, x.IsCancelled, x.IsFlaggedForReview)).Order(),
+            (await Rows(options, ct)).Select(x => (x.Id, x.IsMuted, x.IsCancelled, x.IsFlaggedForReview)).Order());
+        Assert.Equal(2, (await Read(options, userId, ct)).Count(x => x.Name == "Cloudbox" && x.IsMuted));
     }
 
     private static async Task AssertADuplicateIsRejectedOrRecovered(DbContextOptions<AppDbContext> options, RecurringSubscription stored, CancellationToken ct)
