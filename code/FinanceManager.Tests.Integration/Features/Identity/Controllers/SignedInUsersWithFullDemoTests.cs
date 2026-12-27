@@ -53,6 +53,7 @@ public sealed class SignedInUsersWithFullDemoTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // Not a primary constructor: the service overrides use this instance's mock, which a field initializer cannot.
     public SignedInUsersWithFullDemoTests()
     {
         _fullDemo.Setup(x => x.TryReserve()).Returns(new GuestReservation(null, GuestRefusalReason.Full, TimeSpan.FromMinutes(1)));
@@ -182,8 +183,15 @@ public sealed class SignedInUsersWithFullDemoTests : IDisposable
     {
         await socket.SendAsync(Encoding.UTF8.GetBytes(message + "\u001e"), WebSocketMessageType.Text, true, Ct);
         var buffer = new byte[4096];
-        var received = await socket.ReceiveAsync(buffer, Ct);
-        return Encoding.UTF8.GetString(buffer, 0, received.Count);
+        string reply;
+        do
+        {
+            var received = await socket.ReceiveAsync(buffer, Ct);
+            reply = Encoding.UTF8.GetString(buffer, 0, received.Count);
+        }
+        // A keep-alive ping can arrive first on a slow machine.
+        while (reply == "{\"type\":6}\u001e");
+        return reply;
     }
 
     private static async Task UseMcp(HttpClient browser, string token)

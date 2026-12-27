@@ -173,20 +173,16 @@ public sealed class GuestLoginServiceTests : IDisposable
     [Fact]
     public async Task StuckSeeding_IsAbandonedAndGivesThePlaceBack()
     {
-        // The preparation deadline is due at once on this clock, while the visitor stays connected.
-        _preparationClock = new ImmediateTimers();
+        // The preparation deadline passes during the seeding, while the visitor stays connected.
+        var timers = new ManualTimers();
+        _preparationClock = timers;
         var abandoned = false;
-        _seeder = () => CreateSeeder(async token =>
+        _seeder = () => CreateSeeder(token =>
         {
-            try
-            {
-                await Task.Delay(TimeSpan.FromSeconds(10), token);
-            }
-            catch (OperationCanceledException)
-            {
-                abandoned = true;
-                throw;
-            }
+            timers.Tick();
+            abandoned = token.IsCancellationRequested;
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
         });
 
         var result = await CreateService().LoginAsGuest(TestContext.Current.CancellationToken);

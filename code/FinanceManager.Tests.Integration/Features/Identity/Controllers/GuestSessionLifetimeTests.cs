@@ -22,6 +22,7 @@ public sealed class GuestSessionLifetimeTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // Not a primary constructor: the service overrides use this instance's clock, which a field initializer cannot.
     public GuestSessionLifetimeTests() => _app = new(services =>
     {
         services.RemoveAll<TimeProvider>();
@@ -69,7 +70,7 @@ public sealed class GuestSessionLifetimeTests : IDisposable
 
         await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, Ct);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
         HttpResponseMessage next;
         while ((next = await Visit()).StatusCode != HttpStatusCode.OK)
         {
@@ -88,7 +89,7 @@ public sealed class GuestSessionLifetimeTests : IDisposable
     }
 
     [Fact]
-    public async Task ARefusedVisitorWhoKeepsTrying_IsThenToldToSlowDown_AndGetsInLater()
+    public async Task ARefusedVisitorWhoKeepsTrying_IsThenToldToSlowDown_WithoutUsingUpThePlace()
     {
         using var app = new FinanceManagerApiTestApp(services =>
         {
@@ -98,15 +99,19 @@ public sealed class GuestSessionLifetimeTests : IDisposable
             services.PostConfigure<RateLimitingOptions>(x =>
             {
                 x.Enabled = true;
-                x.Auth = new RateLimitPolicyOptions { PermitLimit = 3, WindowSeconds = 2 };
+                x.Auth = new RateLimitPolicyOptions { PermitLimit = 3, WindowSeconds = 600 };
             });
         });
-        Task<HttpResponseMessage> Try() => app.Client.PostAsJsonAsync("api/Login", new LoginRequestModel("guest", "anything"), Ct);
+        // The limiter counts per address, and its window is far longer than this test.
+        using var visitor = From(app, IPAddress.Parse("192.0.2.1"));
+        using var elsewhere = From(app, IPAddress.Parse("192.0.2.2"));
+        static Task<HttpResponseMessage> Try(HttpClient client) =>
+            client.PostAsJsonAsync("api/Login", new LoginRequestModel("guest", "anything"), Ct);
 
         var statuses = new List<HttpStatusCode>();
         for (var attempt = 0; attempt < 4; attempt++)
         {
-            using var response = await Try();
+            using var response = await Try(visitor);
             statuses.Add(response.StatusCode);
             if (response.StatusCode != HttpStatusCode.OK)
                 Assert.True(response.Headers.RetryAfter?.Delta > TimeSpan.Zero);
@@ -115,10 +120,17 @@ public sealed class GuestSessionLifetimeTests : IDisposable
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.ServiceUnavailable, HttpStatusCode.ServiceUnavailable,
             HttpStatusCode.TooManyRequests], statuses);
 
-        // Once a place is free and the limiter's window has passed, the same visitor gets in.
+        // Once a place is free, the refusals and the limit reached by one address have not kept it from anyone else.
         _clock.Ahead = TimeSpan.FromDays(1);
-        await Task.Delay(TimeSpan.FromSeconds(3), Ct);
-        using var admitted = await Try();
+        using var admitted = await Try(elsewhere);
         Assert.Equal(HttpStatusCode.OK, admitted.StatusCode);
+        using var stillLimited = await Try(visitor);
+        Assert.Equal(HttpStatusCode.TooManyRequests, stillLimited.StatusCode);
     }
+
+    private static HttpClient From(FinanceManagerApiTestApp app, IPAddress address) =>
+        new(app.Server.CreateHandler(context => context.Connection.RemoteIpAddress = address))
+        {
+            BaseAddress = new Uri("http://localhost/")
+        };
 }

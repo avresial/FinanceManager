@@ -188,7 +188,6 @@ public class GuestSessionStoreTests
     [InlineData(45)]
     public void Session_LastsAsLongAsItsTokenIsAccepted_AndItsPlaceIsFreeRightAfter(int tokenMinutes)
     {
-        _clock.Now = DateTimeOffset.UtcNow;
         var store = CreateStore(max: 1, tokenMinutes: tokenMinutes);
         var guestId = store.TryReserve().GuestUserId!.Value;
         var token = new JwtTokenGenerator(Options.Create(new JwtAuthOptions
@@ -196,10 +195,11 @@ public class GuestSessionStoreTests
             Key = new string('k', 64),
             TokenValidityMins = tokenMinutes,
         })).GenerateToken("guest", guestId, UserRole.User, isGuest: true);
-        _clock.Now = DateTimeOffset.UtcNow;
+        var validTo = new DateTimeOffset(new JwtSecurityTokenHandler().ReadJwtToken(token.AccessToken).ValidTo);
+        // The token holds whole seconds, so it was issued less than a second after its expiry minus its lifetime.
+        _clock.Now = validTo.AddMinutes(-tokenMinutes).AddSeconds(1);
         store.Activate(guestId);
-        var lastAccepted = new DateTimeOffset(new JwtSecurityTokenHandler().ReadJwtToken(token.AccessToken).ValidTo)
-            + ApiSecurityExtensions.TokenClockSkew;
+        var lastAccepted = validTo + ApiSecurityExtensions.TokenClockSkew;
 
         _clock.Now = lastAccepted;
         using (var use = store.TryUse(guestId))
