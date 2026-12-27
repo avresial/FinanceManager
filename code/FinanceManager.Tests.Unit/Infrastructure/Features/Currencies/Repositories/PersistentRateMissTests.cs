@@ -122,18 +122,14 @@ public sealed class PersistentRateMissTests
     }
 
     [Fact]
-    public void DaysConfirmedTogetherExpireInNinetyDayBlocksBetweenTwoAndFourWeeks()
+    public void DatesConfirmedTogetherExpireAcrossSixtyOneDays()
     {
         var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        var misses = Enumerable.Range(0, 3650)
-            .Select(i => new ExchangeRateMiss("EUR", "PLN", now.AddDays(-4000 + i), now)).ToList();
+        var misses = Enumerable.Range(1, 61)
+            .Select(i => new ExchangeRateMiss("EUR", "PLN", now.AddDays(-365 - i), now)).ToList();
 
-        Assert.All(misses, miss => Assert.True(miss.IsValidAt(now.AddDays(14).AddTicks(-1))));
-        Assert.All(misses, miss => Assert.False(miss.IsValidAt(now.AddDays(28))));
-        var blocks = misses.GroupBy(miss => DateOnly.FromDateTime(miss.Date).DayNumber / 90).ToList();
-        var expiry = blocks.Select(block => Assert.Single(block.Select(miss =>
-            Enumerable.Range(14, 15).First(age => !miss.IsValidAt(now.AddDays(age)))).Distinct())).ToList();
-        Assert.Equal(15, expiry.Distinct().Count());
+        for (var age = 59; age <= 120; age++)
+            Assert.Equal(120 - age, misses.Count(miss => miss.IsValidAt(now.AddDays(age))));
     }
 
     [Theory]
@@ -151,7 +147,7 @@ public sealed class PersistentRateMissTests
             .ReturnsAsync([(day, new CurrencyExchangeRateProviderResult(status, found ? 4m : null))]);
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
         await db.Database.EnsureCreatedAsync(ct);
-        db.ExchangeRateMisses.Add(new ExchangeRateMiss("USD", "PLN", day, DateTime.UtcNow.AddDays(-28)));
+        db.ExchangeRateMisses.Add(new ExchangeRateMiss("USD", "PLN", day, DateTime.UtcNow.AddDays(-121)));
         await db.SaveChangesAsync(ct);
 
         for (var restart = 0; restart < 2; restart++)

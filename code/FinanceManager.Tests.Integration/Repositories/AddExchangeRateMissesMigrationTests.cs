@@ -57,7 +57,7 @@ public sealed class AddExchangeRateMissesMigrationTests
             var repository = new ExchangeRateRepository(first);
             await repository.AddConfirmedMisses("EUR", "PLN", [day.AddDays(1), day.AddDays(2)], ct);
             await first.ExchangeRateMisses.ExecuteUpdateAsync(
-                setters => setters.SetProperty(x => x.ConfirmedAtUtc, DateTime.UtcNow.AddDays(-28)), ct);
+                setters => setters.SetProperty(x => x.ConfirmedAtUtc, day.AddDays(-121)), ct);
             Assert.Empty(await repository.GetConfirmedMisses("EUR", "PLN", day, day.AddDays(4), ct));
 
             await Task.WhenAll(
