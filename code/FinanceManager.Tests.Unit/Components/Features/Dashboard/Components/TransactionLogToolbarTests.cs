@@ -3,7 +3,9 @@ using FinanceManager.Components.Features.Dashboard.Components;
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
+using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Services;
@@ -247,7 +249,7 @@ public sealed class TransactionLogToolbarTests
 
         Assert.Equal("existing", cut.Find("input[aria-label='Search transactions']").GetAttribute("value"));
         var field = cut.FindComponent<MudTextField<string>>();
-        Assert.Equal(150, field.Instance.DebounceInterval);
+        Assert.Equal(400, field.Instance.DebounceInterval);
         Assert.True(field.Instance.Clearable);
         Assert.Contains("labels", field.Instance.Placeholder);
         await cut.InvokeAsync(() => field.Instance.ValueChanged.InvokeAsync("mixed"));
@@ -452,6 +454,86 @@ public sealed class TransactionLogToolbarTests
         Assert.Equal("false", cut.Find("[data-testid=transactions-filter-button]").GetAttribute("aria-expanded"));
         Assert.Equal(cut.Find("dialog").Id, Assert.Single(Assert.Single(close.Invocations).Arguments));
     }
+
+    [Fact]
+    public async Task Search_SearchesOnce_WhenKeysFollowEachOtherQuickly()
+    {
+        await using var context = CreateContext();
+        var (cut, clock, searches) = RenderSearch(context);
+
+        foreach (var text in new[] { "r", "re", "ren", "rent" })
+        {
+            await TypeAsync(cut, text);
+            await cut.InvokeAsync(() => clock.Advance(350));
+        }
+
+        Assert.Empty(searches);
+        await cut.InvokeAsync(() => clock.Advance(50));
+        cut.WaitForAssertion(() => Assert.Equal(["rent"], searches));
+    }
+
+    [Fact]
+    public async Task Search_SearchesAtOnceAndOnlyOnce_WhenEnterIsPressed()
+    {
+        await using var context = CreateContext();
+        var (cut, clock, searches) = RenderSearch(context);
+        await TypeAsync(cut, "rent");
+
+        await PressEnterAsync(cut);
+        Assert.Equal(["rent"], searches);
+
+        await cut.InvokeAsync(() => clock.Advance(1000));
+        await PressEnterAsync(cut);
+        Assert.Equal(["rent"], searches);
+    }
+
+    [Fact]
+    public async Task Search_SearchesAtOnceAndOnlyOnce_WhenTheFieldIsLeft()
+    {
+        await using var context = CreateContext();
+        var (cut, clock, searches) = RenderSearch(context);
+        await TypeAsync(cut, "rent");
+
+        await cut.Find(_searchInput).BlurAsync(new());
+        Assert.Equal(["rent"], searches);
+
+        await cut.InvokeAsync(() => clock.Advance(1000));
+        Assert.Equal(["rent"], searches);
+    }
+
+    [Fact]
+    public async Task Search_ClearsAtOnceAndOnlyOnce_WhenTheClearButtonIsPressed()
+    {
+        await using var context = CreateContext();
+        var (cut, clock, searches) = RenderSearch(context);
+        await TypeAsync(cut, "rent");
+        await cut.InvokeAsync(() => clock.Advance(400));
+        cut.WaitForAssertion(() => Assert.Equal(["rent"], searches));
+
+        await cut.Find(".mud-input-clear-button").ClickAsync(new());
+        Assert.Equal(2, searches.Count);
+        Assert.True(string.IsNullOrEmpty(searches[1]));
+
+        await cut.InvokeAsync(() => clock.Advance(1000));
+        Assert.Equal(2, searches.Count);
+    }
+
+    private const string _searchInput = "input[aria-label='Search transactions']";
+
+    private static (IRenderedComponent<TransactionLogToolbar> Cut, ManualTimeProvider Clock, List<string?> Searches) RenderSearch(BunitContext context)
+    {
+        var clock = new ManualTimeProvider();
+        context.Services.AddSingleton<TimeProvider>(clock);
+        List<string?> searches = [];
+        var cut = context.Render<TransactionLogToolbar>(p => p.Add(x => x.SearchTextChanged, searches.Add));
+        return (cut, clock, searches);
+    }
+
+    private static Task TypeAsync(IRenderedComponent<TransactionLogToolbar> cut, string text) =>
+        cut.Find(_searchInput).InputAsync(new ChangeEventArgs { Value = text });
+
+    private static Task PressEnterAsync(IRenderedComponent<TransactionLogToolbar> cut) =>
+        cut.Find(_searchInput).KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
     private static string[] LabelOptionTexts(IRenderedComponent<IComponent> cut) =>
         [.. cut.FindAll("[data-testid='transactions-label-option']").Select(item => item.TextContent.Trim())];
