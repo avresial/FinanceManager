@@ -10,6 +10,9 @@ internal static class PriceQuoteCoverage
 
     private static readonly TimeSpan _failedFetchCooldown = TimeSpan.FromMinutes(15);
 
+    /// <summary>Saved as the last error of a symbol when only the limit of its source stopped the request.</summary>
+    public const string LimitReachedError = "The request limit of the source is reached";
+
     public static bool FailedRecently(MarketDataSymbol symbol) =>
         symbol.LastError is not null && DateTimeOffset.UtcNow - symbol.UpdatedAt < _failedFetchCooldown;
 

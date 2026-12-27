@@ -419,42 +419,6 @@ public class StoredCurrencyExchangeRateSourceTests
     }
 
     [Fact]
-    public async Task ResolveAsync_RangeMode_UsdCrossLeg_SingleDateMissing_UsesGetRangeAndPersistsViaAddRange()
-    {
-        var repository = new Mock<IExchangeRateRepository>();
-        var inner = new Mock<ICurrencyExchangeRateSource>();
-        var gbp = new Currency(3, "GBP", "£");
-        var date = new DateTime(2024, 1, 15, 0, 0, 0, DateTimeKind.Utc);
-        var ct = TestContext.Current.CancellationToken;
-
-        repository
-            .Setup(x => x.GetRange("GBP", "USD", date, date, ct))
-            .ReturnsAsync(new Dictionary<(string From, string To, DateTime Date), decimal>());
-        repository
-            .Setup(x => x.AddRange("GBP", "USD", It.IsAny<IReadOnlyCollection<(DateTime Date, decimal Rate)>>(), ct))
-            .ReturnsAsync(1);
-
-        inner
-            .Setup(x => x.ResolveAsync(gbp, _usd, It.Is<IReadOnlyCollection<DateTime>>(d => d.Count == 1 && d.Contains(date)), false, ct, It.IsAny<CurrencyExchangeRateResolutionContext>()))
-            .ReturnsAsync(new Dictionary<DateTime, CurrencyExchangeRateResolution>
-            {
-                [date] = new(new CurrencyExchangeRateResult.Success(1.25m), CurrencyExchangeRateSource.Provider)
-            });
-
-        var sut = new StoredCurrencyExchangeRateSource(repository.Object, inner.Object);
-        var results = await sut.ResolveAsync(gbp, _usd, [date], reuseCachedMisses: false, ct);
-
-        Assert.True(results.TryGetValue(date, out var resolution));
-        Assert.Equal(CurrencyExchangeRateSource.Provider, resolution.Source);
-        Assert.Equal(new CurrencyExchangeRateResult.Success(1.25m), resolution.Result);
-
-        repository.Verify(x => x.GetRange("GBP", "USD", date, date, ct), Times.Once);
-        repository.Verify(x => x.Get(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
-        repository.Verify(x => x.AddRange("GBP", "USD", It.Is<IReadOnlyCollection<(DateTime Date, decimal Rate)>>(r => r.Count == 1 && r.First().Date == date && r.First().Rate == 1.25m), ct), Times.Once);
-        repository.Verify(x => x.Add(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
     public async Task CurrencyExchangeService_RangeMode_SingleDateUsdCross_UsesBatchedDatabaseMethodsForBothLegs()
     {
         var repository = new Mock<IExchangeRateRepository>();

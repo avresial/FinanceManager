@@ -21,8 +21,12 @@ public interface ICashImportService
     /// <summary>
     /// Makes each UTC day the file rows fall on match those rows in the owner's currency: saved rows that pair with a
     /// file row stay untouched, saved rows missing from the file are deleted and the file's surplus rows are inserted,
-    /// all in one atomic operation. Throws <see cref="InvalidOperationException"/> when the net increase exceeds the
-    /// plan limit; returns false when the write failed and nothing was changed.
+    /// all in one atomic operation. <paramref name="reviewedDays"/> holds the <see cref="SavedEntriesFingerprint"/> of each day
+    /// as the owner reviewed it. When a day that would change has other saved entries by now, or no fingerprint, nothing is
+    /// saved and the fresh comparison is returned. A day that already matches the file needs no check, so a retry is harmless.
+    /// Throws <see cref="InvalidOperationException"/> when the net increase exceeds the plan limit; the result is not saved
+    /// and has no outdated days when the write failed and nothing was changed.
     /// </summary>
-    Task<bool> ReplaceOwnerDays(int userId, int currencyId, IReadOnlyCollection<CurrencyEntryImport> fileRows, CancellationToken cancellationToken);
+    Task<CashDaysReplacement> ReplaceOwnerDays(int userId, int currencyId, IReadOnlyCollection<CurrencyEntryImport> fileRows,
+        IReadOnlyDictionary<DateOnly, string> reviewedDays, CancellationToken cancellationToken);
 }

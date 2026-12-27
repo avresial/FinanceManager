@@ -75,7 +75,9 @@ public class SharedServiceConfigurationTests(OptionsProvider optionsProvider) : 
     // The first request after start fills the shared configuration cache.
     private async Task SearchAsGuestAsync(FinanceManagerApiTestApp app, string query, CancellationToken ct)
     {
-        var guestId = app.Services.GetRequiredService<IGuestSessionStore>().CreateSession();
+        var sessions = app.Services.GetRequiredService<IGuestSessionStore>();
+        var guestId = sessions.TryReserve().GuestUserId!.Value;
+        sessions.Activate(guestId);
         Authorize(app, _tokens.GenerateToken("guest", guestId, UserRole.User, isGuest: true).AccessToken);
         (await app.Client.GetAsync($"api/investments/instruments/search?query={query}", ct)).EnsureSuccessStatusCode();
     }

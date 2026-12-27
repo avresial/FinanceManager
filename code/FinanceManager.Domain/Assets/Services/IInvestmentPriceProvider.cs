@@ -34,8 +34,9 @@ public interface IInvestmentPriceProvider
 
     /// <summary>
     /// <see cref="GetPricePerUnitAsync"/> for many listings and days, reading the stored quotes in one query. It never
-    /// fetches from a provider and leaves out every request it cannot price in the target currency from stored data;
-    /// ask <see cref="GetPricePerUnitAsync"/> for those. Keys are the requested listing and calendar day.
+    /// fetches from a provider and leaves out every request without a stored quote; ask
+    /// <see cref="GetPricePerUnitAsync"/> for those. It stops at the first stored quote that cannot be converted, so the
+    /// later requests are left out too. Keys are the requested listing and calendar day.
     /// </summary>
     Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> GetStoredPricesPerUnitAsync(
         IReadOnlyCollection<(long ListingId, DateTime Date)> requests,

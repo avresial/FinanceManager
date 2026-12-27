@@ -190,6 +190,13 @@ internal sealed class CurrencyExchangeService(
         DateTime date) =>
         GetExchangeRateResultCoreAsync(fromCurrency, toCurrency, date, CancellationToken.None);
 
+    Task<CurrencyExchangeRateResult> ICurrencyExchangeService.GetExchangeRateResultAsync(
+        Currency fromCurrency,
+        Currency toCurrency,
+        DateTime date,
+        CancellationToken cancellationToken) =>
+        GetExchangeRateResultCoreAsync(fromCurrency, toCurrency, date, cancellationToken);
+
     private async Task<decimal?> GetExchangeRateCoreAsync(
         Currency fromCurrency,
         Currency toCurrency,

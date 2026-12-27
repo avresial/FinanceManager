@@ -39,7 +39,8 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     private bool _isLoadingRange;
     private bool _hasNoEntries;
 
-    [CascadingParameter] private IMudDialogInstance? MudDialog { get; set; }
+    /// <summary>Raised when the dialog is dismissed or its file has been downloaded; the host then removes it.</summary>
+    [Parameter] public EventCallback Close { get; set; }
 
     /// <summary>The kind to start on. Anything but bond exports cash.</summary>
     [Parameter] public TransactionKind Kind { get; set; } = TransactionKind.Cash;
@@ -193,11 +194,11 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
     private static DateTime LocalDay(DateTime utc) =>
         (utc.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(utc, DateTimeKind.Utc) : utc).ToLocalTime().Date;
 
-    private void Cancel()
+    private Task Cancel()
     {
         // Closing the dialog also abandons a download that is still running.
         _exportCts.Cancel();
-        MudDialog?.Cancel();
+        return Close.InvokeAsync();
     }
 
     public ValueTask DisposeAsync()
@@ -234,7 +235,7 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
             }
 
             await JSRuntime.InvokeVoidAsync("financeManager.downloadFileFromBase64", FileName(kind, currency, bond, fromDay, toDay), "text/csv", Convert.ToBase64String(csv.Content));
-            MudDialog?.Close(DialogResult.Ok(true));
+            await Close.InvokeAsync();
         }
         catch (OperationCanceledException) when (_exportCts.IsCancellationRequested)
         {

@@ -24,7 +24,7 @@ public class InvestmentPriceProviderTests
     private readonly Mock<IAssetListingRepository> _listingRepository = new();
     private readonly Mock<IMarketDataSymbolRepository> _symbolRepository = new();
     private readonly InMemoryPriceQuoteRepository _priceQuoteRepository = new();
-    private readonly Mock<IStockPriceSource> _priceSource = new();
+    private readonly Mock<IStockPriceSource> _priceSource = new() { CallBase = true };
     private readonly Mock<ICurrencyRepository> _currencyRepository = new();
     private readonly Mock<ICurrencyExchangeService> _currencyExchangeService = new();
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
@@ -145,7 +145,7 @@ public class InvestmentPriceProviderTests
             QuoteType = PriceQuoteType.EndOfDay
         });
         _currencyExchangeService
-            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
+            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CurrencyExchangeRateResult.NotFound());
 
         // No rate (the USD fallback) and no quote at all (a provider fetch).
@@ -155,6 +155,102 @@ public class InvestmentPriceProviderTests
         _priceSource.Verify(
             x => x.GetDailySeries(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Currency>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task GetStoredPricesPerUnit_StopsWhenTheCallerLeaves()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var requests = SeedEuroQuotes();
+        CancellationToken received = default;
+        // The lookup answers anyway, like a cached rate does.
+        _currencyExchangeService
+            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns((Currency _, Currency _, DateTime _, CancellationToken token) =>
+            {
+                received = token;
+                caller.Cancel();
+                return Task.FromResult<CurrencyExchangeRateResult>(new CurrencyExchangeRateResult.Success(2m));
+            });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateSut().GetStoredPricesPerUnitAsync(requests, _usd, caller.Token));
+
+        Assert.Equal(caller.Token, received);
+        _currencyExchangeService.Verify(
+            x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GetStoredPricesPerUnit_AfterAFailedRead_ReturnsEveryPrice()
+    {
+        var requests = SeedEuroQuotes();
+        _currencyExchangeService
+            .SetupSequence(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CurrencyExchangeRateResult.Success(2m))
+            .ThrowsAsync(new IOException("Connection dropped."))
+            .ReturnsAsync(new CurrencyExchangeRateResult.Success(3m));
+
+        await Assert.ThrowsAsync<IOException>(() => CreateSut().GetStoredPricesPerUnitAsync(requests, _usd, TestContext.Current.CancellationToken));
+        var prices = await CreateSut().GetStoredPricesPerUnitAsync(requests, _usd, TestContext.Current.CancellationToken);
+
+        // The price read before the failure is kept; the failed one was not stored as anything.
+        Assert.Equal([200m, 300m], requests.Select(request => prices[request]));
+    }
+
+    [Fact]
+    public async Task GetStoredPricesPerUnit_StopsAtTheFirstDayWithoutAnyRate()
+    {
+        // The quote of 7 June also prices the later days.
+        (long, DateTime)[] requests = [.. SeedEuroQuotes(), .. new[] { 10, 11, 12 }.Select(day => (10L, new DateTime(2024, 6, day, 0, 0, 0, DateTimeKind.Utc)))];
+        _currencyExchangeService
+            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CurrencyExchangeRateResult.NotFound());
+
+        var prices = await CreateSut().GetStoredPricesPerUnitAsync(requests, new Currency(0, "PLN", "zł"), TestContext.Current.CancellationToken);
+
+        Assert.Empty(prices);
+        // The direct rate and the USD fallback of the first day only.
+        _currencyExchangeService.Verify(
+            x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task GetStoredPricesPerUnit_GoesOnPastAUsdFallback()
+    {
+        _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing());
+        var requests = SeedEuroQuotes();
+        _currencyExchangeService
+            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Currency _, Currency to, DateTime _, CancellationToken _) => to.ShortName == "USD"
+                ? new CurrencyExchangeRateResult.Success(1.5m)
+                : new CurrencyExchangeRateResult.NotFound());
+        var pln = new Currency(0, "PLN", "zł");
+
+        var prices = await CreateSut().GetStoredPricesPerUnitAsync(requests, pln, TestContext.Current.CancellationToken);
+
+        Assert.Equal([150m, 150m], requests.Select(request => prices[request]));
+        // The fallback is not a PLN price, so it is not cached as one.
+        Assert.Equal(0m, await CreateSut().GetPriceInTargetCurrencyAsync(10, pln, requests[0].Item2, TestContext.Current.CancellationToken));
+    }
+
+    private (long, DateTime)[] SeedEuroQuotes()
+    {
+        (long, DateTime)[] requests = [(10L, new DateTime(2024, 6, 6, 0, 0, 0, DateTimeKind.Utc)), (10L, new DateTime(2024, 6, 7, 0, 0, 0, DateTimeKind.Utc))];
+        foreach (var (listingId, date) in requests)
+        {
+            _priceQuoteRepository.Seed(new PriceQuote
+            {
+                AssetListingId = listingId,
+                Price = 100m,
+                Currency = "EUR",
+                PriceTime = new DateTimeOffset(date),
+                QuoteType = PriceQuoteType.EndOfDay
+            });
+        }
+
+        return requests;
     }
 
     private static AssetListing Listing(string tradingCurrency = "USD", decimal multiplier = 1m) => new()
@@ -311,7 +407,7 @@ public class InvestmentPriceProviderTests
             .ReturnsAsync([Price(500m, asOf)]); // 500 GBX
         // Normalised 5 GBP → USD at 1.25 = 6.25
         _currencyExchangeService
-            .Setup(x => x.GetExchangeRateResultAsync(It.Is<Currency>(c => c.ShortName == "GBP"), It.Is<Currency>(c => c.ShortName == "USD"), It.IsAny<DateTime>()))
+            .Setup(x => x.GetExchangeRateResultAsync(It.Is<Currency>(c => c.ShortName == "GBP"), It.Is<Currency>(c => c.ShortName == "USD"), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CurrencyExchangeRateResult.Success(1.25m));
 
         var result = await CreateSut().GetPricePerUnitAsync(10, _usd, asOf, TestContext.Current.CancellationToken);
@@ -344,7 +440,7 @@ public class InvestmentPriceProviderTests
             .Setup(x => x.GetExchangeRateResultAsync(
                 It.Is<Currency>(c => c.ShortName == "GBP"),
                 _usd,
-                todayUtc))
+                todayUtc, It.IsAny<CancellationToken>()))
             .ReturnsAsync(pending);
 
         var result = await CreateSut().GetPricePerUnitResultAsync(
@@ -355,7 +451,7 @@ public class InvestmentPriceProviderTests
 
         Assert.Equal(new InvestmentPriceResult.NotYetPublished(pending.Message, todayUtc.AddDays(1)), result);
         _currencyExchangeService.Verify(
-            x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>()),
+            x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -382,12 +478,12 @@ public class InvestmentPriceProviderTests
             QuoteType = PriceQuoteType.EndOfDay
         });
         _currencyExchangeService
-            .Setup(x => x.GetExchangeRateResultAsync(It.Is<Currency>(c => c.ShortName == "GBP"), It.Is<Currency>(c => c.ShortName == "EUR"), asOf))
+            .Setup(x => x.GetExchangeRateResultAsync(It.Is<Currency>(c => c.ShortName == "GBP"), It.Is<Currency>(c => c.ShortName == "EUR"), asOf, It.IsAny<CancellationToken>()))
             .ReturnsAsync(directRateAvailable
                 ? new CurrencyExchangeRateResult.Success(1.2m)
                 : new CurrencyExchangeRateResult.NotFound());
         _currencyExchangeService
-            .Setup(x => x.GetExchangeRateResultAsync(It.Is<Currency>(c => c.ShortName == "GBP"), It.Is<Currency>(c => c.ShortName == "USD"), asOf))
+            .Setup(x => x.GetExchangeRateResultAsync(It.Is<Currency>(c => c.ShortName == "GBP"), It.Is<Currency>(c => c.ShortName == "USD"), asOf, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CurrencyExchangeRateResult.Success(1.25m));
         var sut = CreateSut();
         var ct = TestContext.Current.CancellationToken;
@@ -588,10 +684,10 @@ public class InvestmentPriceProviderTests
 
         // The bulk FX prefetch only knows Monday and Thursday; the gaps must reuse those rates.
         _currencyExchangeService
-            .Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "GBP"), _usd, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "GBP"), _usd, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([(mon, 1.2m), (thu, 1.3m)]);
         _currencyExchangeService
-            .Setup(x => x.GetExchangeRateResultAsync(It.Is<Currency>(c => c.ShortName == "GBP"), _usd, fri))
+            .Setup(x => x.GetExchangeRateResultAsync(It.Is<Currency>(c => c.ShortName == "GBP"), _usd, fri, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CurrencyExchangeRateResult.Success(1.4m));
 
         var series = await CreateSut().GetPricePerUnitSeriesAsync(10, _usd, mon, fri, TestContext.Current.CancellationToken);
@@ -607,7 +703,7 @@ public class InvestmentPriceProviderTests
             x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>()),
             Times.Never);
         _currencyExchangeService.Verify(
-            x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), _usd, fri),
+            x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), _usd, fri, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -656,10 +752,10 @@ public class InvestmentPriceProviderTests
                 QuoteType = PriceQuoteType.EndOfDay
             });
         _currencyExchangeService
-            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), _usd, start, end))
+            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), _usd, start, end, It.IsAny<CancellationToken>()))
             .ReturnsAsync([(start, 1.2m), (end, null)]);
         _currencyExchangeService
-            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), _usd, end))
+            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), _usd, end, It.IsAny<CancellationToken>()))
             .ReturnsAsync(pending
                 ? new CurrencyExchangeRateResult.NotYetPublished(end, end.AddDays(1))
                 : new CurrencyExchangeRateResult.Success(1.5m));

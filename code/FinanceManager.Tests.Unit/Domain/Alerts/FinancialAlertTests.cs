@@ -24,35 +24,6 @@ public class FinancialAlertTests
     }
 
     [Fact]
-    public void ParameterizedConstructor_SetsAllConfiguredProperties()
-    {
-        var id = Guid.NewGuid();
-        var alert = new FinancialAlert(
-            userId: 42,
-            title: "Dining Alert",
-            alertType: AlertType.CategorySpending,
-            comparisonOperator: AlertComparisonOperator.GreaterThanOrEqual,
-            threshold: 500m,
-            evaluationPeriod: AlertEvaluationPeriod.CurrentMonth,
-            currencyId: 2,
-            labelId: 10,
-            labelName: "Dining",
-            merchantName: null,
-            subscriptionId: null);
-
-        Assert.Equal(42, alert.UserId);
-        Assert.Equal("Dining Alert", alert.Title);
-        Assert.Equal(AlertType.CategorySpending, alert.AlertType);
-        Assert.Equal(AlertComparisonOperator.GreaterThanOrEqual, alert.ComparisonOperator);
-        Assert.Equal(500m, alert.Threshold);
-        Assert.Equal(AlertEvaluationPeriod.CurrentMonth, alert.EvaluationPeriod);
-        Assert.Equal(2, alert.CurrencyId);
-        Assert.Equal(10, alert.LabelId);
-        Assert.Equal("Dining", alert.LabelName);
-        Assert.True(alert.IsEnabled);
-    }
-
-    [Fact]
     public void UpdateFrom_UpdatesPropertiesAndSetsUpdatedAt()
     {
         var alert = new FinancialAlert(

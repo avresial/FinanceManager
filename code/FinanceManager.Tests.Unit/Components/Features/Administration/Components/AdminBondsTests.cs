@@ -232,15 +232,10 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.Equal("2030-02-28", LastDay(page).GetAttribute("value"));
         Assert.Equal(string.Empty, Percent(page).GetAttribute("value"));
         Assert.Equal(4, Periods(page).Length);
-    }
 
-    [Fact]
-    public async Task NewRate_SavedWithTheButton_EndsTheInput()
-    {
-        var page = Render("?bond=2");
-        await Spot(page, "add-rate").ClickAsync(new());
         Percent(page).Input("5");
         await Button(page, "Save").ClickAsync(new());
+
         Assert.Empty(page.FindAll(".fm-bond-editor"));
         Assert.Equal("Saved.", Message(page));
     }

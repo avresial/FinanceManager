@@ -1,3 +1,4 @@
+using FinanceManager.Api.Features.Identity.Guest;
 using FinanceManager.Api.Features.Transactions.Investments.Services;
 using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Application.Assets.Discovery;
@@ -22,7 +23,7 @@ public class InvestmentImportJobsTests
     public void QueuedJobsReserveOnlyTheirOwnOwnerSlot()
     {
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        using var jobs = new InvestmentImportJobs(Mock.Of<IServiceScopeFactory>(), cache, NullLogger<InvestmentImportJobs>.Instance);
+        using var jobs = new InvestmentImportJobs(Mock.Of<IServiceScopeFactory>(), cache, NullLogger<InvestmentImportJobs>.Instance, Mock.Of<IGuestSessionStore>());
         InvestmentTradeImportRow[] rows = [new(2, new(2026, 3, 16), "CSPX", InvestmentTransactionTypeDto.Buy, 1m, 500m, "USD")];
 
         Assert.Equal(InvestmentImportJobs.StartOutcome.Queued, jobs.Start(71, null, rows, out var first));
@@ -30,6 +31,24 @@ public class InvestmentImportJobsTests
         Assert.Equal(Guid.Empty, rejected);
         Assert.Equal(InvestmentImportJobs.StartOutcome.Queued, jobs.Start(72, null, rows, out var other));
         Assert.NotEqual(first, other);
+    }
+
+    [Fact]
+    public async Task GuestJob_AfterTheSessionEnded_FailsWithoutTouchingAnyDatabase()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scopes = new Mock<IServiceScopeFactory>(MockBehavior.Strict);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        using var jobs = new InvestmentImportJobs(scopes.Object, cache, NullLogger<InvestmentImportJobs>.Instance, Mock.Of<IGuestSessionStore>());
+
+        jobs.Start(-7, -7, [new(2, new(2026, 3, 16), "CSPX", InvestmentTransactionTypeDto.Buy, 1m, 500m, "USD")], out var id);
+        await jobs.StartAsync(ct);
+        while (jobs.GetStatus(-7, id) is { IsComplete: false })
+            await Task.Delay(10, ct);
+        await jobs.StopAsync(ct);
+
+        Assert.Equal((0, 1), (jobs.GetStatus(-7, id)!.Imported, jobs.GetStatus(-7, id)!.Failed));
+        scopes.VerifyNoOtherCalls();
     }
 
     [Theory]
@@ -54,7 +73,7 @@ public class InvestmentImportJobsTests
                 listings.Object, trades.Object, writer.Object, new ImportEntryLimitValidator(plan.Object), NullLogger<InvestmentTradeImportService>.Instance))
             .BuildServiceProvider();
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        using var jobs = new InvestmentImportJobs(services.GetRequiredService<IServiceScopeFactory>(), cache, NullLogger<InvestmentImportJobs>.Instance);
+        using var jobs = new InvestmentImportJobs(services.GetRequiredService<IServiceScopeFactory>(), cache, NullLogger<InvestmentImportJobs>.Instance, Mock.Of<IGuestSessionStore>());
 
         jobs.Start(71, null, [new(2, new(2026, 3, 16), "listing:15", InvestmentTransactionTypeDto.Buy, 1m, 500m, "USD")], out var id);
         await jobs.StartAsync(ct);

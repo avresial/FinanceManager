@@ -33,6 +33,11 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- For hosts that do not serve the client's files; see FinanceManagerApiTestApp. -->
+		<None Update="ClientStandIn\**" CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<ProjectReference Include="..\FinanceManager.Api\FinanceManager.Api.csproj" />
 		<ProjectReference Include="..\FinanceManager.Components\FinanceManager.Components.csproj" />
 		<ProjectReference Include="..\ServiceDefaults\ServiceDefaults.csproj" />

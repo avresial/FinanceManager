@@ -7,6 +7,7 @@ namespace FinanceManager.Application.Assets.Pricing;
 public class InvestmentPriceBackfillService(
     IInvestmentTransactionRepository transactionRepository,
     IInvestmentPriceProvider priceProvider,
+    PriceUpdateTurn turn,
     ILogger<InvestmentPriceBackfillService> logger) : IInvestmentPriceBackfillService
 {
     public async Task<InvestmentPriceBackfillResult> BackfillAsync(DateTime start, DateTime end, CancellationToken ct = default)
@@ -15,18 +16,21 @@ public class InvestmentPriceBackfillService(
 
         var covered = 0;
         var uncovered = 0;
-        foreach (var listingId in listingIds)
+        await turn.RunAsync(async () =>
         {
-            ct.ThrowIfCancellationRequested();
+            foreach (var listingId in listingIds)
+            {
+                ct.ThrowIfCancellationRequested();
 
-            // Listings are processed sequentially on purpose: the provider chain is rate-limited
-            // (Alpha Vantage free tier) and EnsureQuotesAsync serialises per-symbol fetches anyway,
-            // so parallelism would only trip the limiter faster without finishing sooner.
-            if (await priceProvider.EnsureQuotesAsync(listingId, start, end, ct))
-                covered++;
-            else
-                uncovered++;
-        }
+                // Listings are processed sequentially on purpose: the provider chain is rate-limited
+                // (Alpha Vantage free tier) and EnsureQuotesAsync serialises per-symbol fetches anyway,
+                // so parallelism would only trip the limiter faster without finishing sooner.
+                if (await priceProvider.EnsureQuotesAsync(listingId, start, end, ct))
+                    covered++;
+                else
+                    uncovered++;
+            }
+        }, ct);
 
         var result = new InvestmentPriceBackfillResult(listingIds.Count, covered, uncovered);
         logger.LogInformation(

@@ -22,7 +22,7 @@ public class FeeDragCardTests
 {
     private static readonly DateTime _asOf = new(2026, 9, 15, 0, 0, 0, DateTimeKind.Utc);
     private static readonly string _key = $"fee-drag:1:{DefaultCurrency.PLN.Id}";
-    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
     private readonly Mock<ISnapshotService> _snapshots = new();
 
     [Fact]

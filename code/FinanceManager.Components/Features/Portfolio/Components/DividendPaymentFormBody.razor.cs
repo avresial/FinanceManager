@@ -3,7 +3,7 @@ using FinanceManager.Components.Features.Portfolio.HttpClients;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using Microsoft.AspNetCore.Components;
-using MudBlazor;
+using Microsoft.JSInterop;
 
 namespace FinanceManager.Components.Features.Portfolio.Components;
 
@@ -25,6 +25,7 @@ public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
     [Inject] public required DividendPaymentHttpClient DividendPaymentHttpClient { get; set; }
     [Inject] public required CurrencyHttpClient CurrencyHttpClient { get; set; }
     [Inject] public required StatusMessages Messages { get; set; }
+    [Inject] public required IJSRuntime JSRuntime { get; set; }
 
     private readonly RefreshVersionGate _lookupGate = new();
     private readonly CancellationTokenSource _lifetime = new();
@@ -41,7 +42,7 @@ public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
     private string _formCurrency = string.Empty;
     private string? _formNotes;
     private bool _saving;
-    private MudNumericField<decimal?>? _amountField;
+    private ElementReference _form;
     private bool _focusAmountPending;
 
     protected override Task OnInitializedAsync()
@@ -61,10 +62,11 @@ public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         // The Assets dialog opens on the field the user must fill: focusing the Holding select first would scroll its long name to the end on narrow screens.
-        if (_focusAmountPending && _amountField is not null)
+        // A touch device leaves it to the tap, so its keyboard does not cover the form on opening.
+        if (_focusAmountPending && !_isLoadingLookups && _loadError is null)
         {
             _focusAmountPending = false;
-            await _amountField.FocusAsync();
+            await JSRuntime.InvokeVoidAsync("financeManager.focusInitialField", _form);
         }
     }
 

@@ -1,49 +1,117 @@
-/* Light/dark preview images: both variants are rendered, and the one matching the
-   active theme is shown. The app flips theme from the OS via prefers-color-scheme
-   (App.razor uses GetSystemDarkModeAsync), so the same media query keeps these
-   screenshots in sync with the rest of the UI. */
-.onb-img {
+.welcome {
+    max-width: 652px;
+    margin-inline: auto;
+    padding: 24px 16px;
+    color: var(--mud-palette-text-primary);
+    letter-spacing: normal;
+}
+
+h2 {
+    margin: 0 0 22px;
+    font-size: 1.5rem;
+    font-weight: 500;
+    line-height: 1.45;
+    letter-spacing: -.01em;
+}
+
+.welcome ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.welcome li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 76px;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.welcome li > ::deep svg { color: var(--mud-palette-text-secondary); }
+
+.welcome-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.welcome-text b {
     display: block;
+    font-size: 1rem;
+    font-weight: 500;
 }
 
-/* Default (light theme): hide the dark variant. Declared after .onb-img so it wins. */
-.onb-dark {
-    display: none;
+.welcome-text span {
+    display: block;
+    font-size: .8125rem;
+    color: var(--mud-palette-text-secondary);
 }
 
-/* Each slide keeps a strip free at the bottom for the carousel's bullets, so they never sit
-   on top of the preview image. */
-.onb-slide {
-    height: 100%;
-    padding-bottom: 56px;
-    box-sizing: border-box;
+.welcome-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 44px;
+    min-height: 44px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 11%, transparent);
+    color: var(--mud-palette-text-primary);
+    font-size: 1rem;
+    font-weight: 500;
 }
 
-.onb-carousel {
-    max-height: 100%;
-    max-width: 100%;
-    height: auto;
-    object-fit: contain;
+.welcome-import {
+    background: none;
+    color: var(--mud-palette-text-secondary);
 }
 
-@media (prefers-color-scheme: dark) {
-    .onb-light {
-        display: none;
+/* Cash is where most people start. */
+.welcome li:first-child .welcome-button:not(.welcome-import) {
+    background: var(--mud-palette-primary);
+    color: #201500;
+}
+
+.welcome-button:focus-visible {
+    outline: 2px solid var(--fm-primary-text);
+    outline-offset: 2px;
+}
+
+@media (hover: hover) {
+    .welcome-button:hover {
+        background: color-mix(in srgb, var(--mud-palette-text-primary) 16%, transparent);
+        color: var(--mud-palette-text-primary);
     }
 
-    .onb-dark {
-        display: block;
-    }
+    .welcome-import:hover { background: color-mix(in srgb, var(--mud-palette-text-primary) 6%, transparent); }
+
+    .welcome li:first-child .welcome-button:not(.welcome-import):hover { background: color-mix(in srgb, var(--mud-palette-primary) 86%, #fff); }
 }
 
-
-/* The carousel is as tall as its slides need on a phone; a fixed 460px left a gap above the letterboxed image there. */
-.onb-carousel-host ::deep .fm-onb-carousel {
-    height: 460px;
-}
-
+/* On a phone the icons stand alone; their names are in the labels. */
 @media (max-width: 599.98px) {
-    .onb-carousel-host ::deep .fm-onb-carousel {
-        height: 300px;
+    .welcome-button span { display: none; }
+}
+
+@media (min-width: 600px) {
+    h2 { font-size: 1.75rem; }
+
+    .welcome li { gap: 8px; }
+    .welcome-text { margin-left: 6px; }
+    .welcome-text span { font-size: .875rem; }
+
+    .welcome-button {
+        width: auto;
+        padding: 0 18px;
     }
+
+    .welcome-import { padding: 0 10px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .welcome { animation: fm-appear var(--fm-motion-appear) var(--fm-ease); }
+
+    .welcome-button { transition: background-color var(--fm-motion-appear) var(--fm-ease), color var(--fm-motion-appear) var(--fm-ease); }
 }

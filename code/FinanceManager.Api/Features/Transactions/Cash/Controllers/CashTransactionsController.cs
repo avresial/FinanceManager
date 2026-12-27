@@ -233,6 +233,7 @@ public class CashTransactionsController(
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ResolveAsyncImportConflicts(
         Guid jobId,
         [FromBody] CurrencyImportResolveConflictsRequestDto request,
@@ -252,6 +253,8 @@ public class CashTransactionsController(
 
         if (request.Decisions.Any(decision => decision.PickImported == decision.PickExisting))
             return BadRequest("Each decision must pick exactly one side.");
+
+        using var turn = await jobStore.StartDecisions(jobId, HttpContext.RequestAborted);
         if (!jobStore.TryGetStatus(jobId, userId, out var current) || current is null)
             return NotFound("Import job not found.");
         var unknown = request.Decisions.FirstOrDefault(decision => current.Conflicts.All(conflict => conflict.ConflictId != decision.ConflictId));
@@ -262,7 +265,7 @@ public class CashTransactionsController(
         var conflictDays = current.Conflicts.ToDictionary(conflict => conflict.ConflictId, conflict => conflict.Conflict.DateTime.Date);
         var dayDecisions = request.Decisions
             .GroupBy(decision => conflictDays[decision.ConflictId])
-            .Select(day => (Day: day.Key, Sides: day.Select(decision => decision.PickImported).Distinct().ToList()))
+            .Select(day => (Day: day.Key, day.First().ConflictId, Sides: day.Select(decision => decision.PickImported).Distinct().ToList()))
             .ToList();
         if (dayDecisions.Any(day => day.Sides.Count > 1))
             return BadRequest("Pick the same side for every conflict of a day.");
@@ -273,10 +276,10 @@ public class CashTransactionsController(
             // Every day this request resolves, on either side, so a failure can reopen all of them together.
             List<DateTime> resolvedDays = [];
             List<CurrencyEntryImport> replacementRows = [];
-            var anyImported = false;
-            foreach (var (day, sides) in dayDecisions)
+            Dictionary<DateOnly, string> reviewedDays = [];
+            foreach (var (day, conflictId, sides) in dayDecisions)
             {
-                if (!jobStore.TryResolveDay(jobId, userId, day, sides[0], out var newlyResolved, out var replacement))
+                if (!jobStore.TryResolveDay(jobId, userId, conflictId, sides[0], out var newlyResolved, out var replacement))
                 {
                     ReopenDays(jobStore, jobId, userId, resolvedDays);
                     return NotFound($"No conflict of {day:yyyy-MM-dd} was found.");
@@ -289,17 +292,17 @@ public class CashTransactionsController(
                 resolvedDays.Add(day);
                 if (replacement is not null)
                 {
-                    anyImported = true;
-                    replacementRows.AddRange(replacement);
+                    replacementRows.AddRange(replacement.FileRows);
+                    reviewedDays[DateOnly.FromDateTime(day)] = replacement.SavedFingerprint;
                 }
             }
 
-            if (anyImported)
+            if (reviewedDays.Count != 0)
             {
-                bool replaced;
+                CashDaysReplacement replaced;
                 try
                 {
-                    replaced = await importService.ReplaceOwnerDays(userId, currencyId, replacementRows, HttpContext.RequestAborted);
+                    replaced = await importService.ReplaceOwnerDays(userId, currencyId, replacementRows, reviewedDays, HttpContext.RequestAborted);
                 }
                 catch
                 {
@@ -307,7 +310,14 @@ public class CashTransactionsController(
                     throw;
                 }
 
-                if (!replaced)
+                if (replaced.OutdatedDays.Count != 0)
+                {
+                    ReopenDays(jobStore, jobId, userId, resolvedDays);
+                    jobStore.TryAddDayConflicts(jobId, replaced.OutdatedDays);
+                    return Conflict("The saved entries changed after this review was made. Nothing was saved; the import status holds the fresh comparison.");
+                }
+
+                if (!replaced.Saved)
                 {
                     ReopenDays(jobStore, jobId, userId, resolvedDays);
                     return Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Could not save the decision.",

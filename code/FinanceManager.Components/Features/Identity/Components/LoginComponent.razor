@@ -17,6 +17,11 @@
         <div class="auth-links auth-links-alone"><a href="forgot-password" data-testid="login-forgot-password">Forgot password?</a></div>
     }
 
+    @if (_demoError is not null)
+    {
+        <p class="auth-note auth-error" role="alert" data-testid="login-demo-error">@_demoError</p>
+    }
+
     <div class="auth-links">
         <a href="register" data-testid="login-register">Create account</a>
         @if (IsAppSignIn)

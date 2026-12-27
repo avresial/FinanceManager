@@ -207,22 +207,27 @@ public class BondTransactionsController(
     /// Makes each (day, bond definition) the caller kept the imported side for match the file after reviewing import
     /// conflicts. Submit every file row of each accepted day and definition: the caller's entries there that match a row
     /// stay untouched, the others are deleted and the unmatched rows inserted in one atomic operation, so a retry gives
-    /// the same result.
+    /// the same result. When the saved entries of a day changed since the review, nothing is saved and the conflict answer
+    /// holds the fresh comparison of the changed days.
     /// </summary>
     [HttpPost("import/resolve")]
     [RequestSizeLimit(RequestBodySizeLimits.ImportEndpointBytes)]
     [ProducesResponseType<BondImportResult>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> ResolveImport([FromBody] IReadOnlyList<BondEntryImportRecordDto> acceptedEntries, CancellationToken cancellationToken = default)
+    [ProducesResponseType<BondImportResult>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ResolveImport([FromBody] BondImportResolveRequestDto request, CancellationToken cancellationToken = default)
     {
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
-        if (acceptedEntries is null || acceptedEntries.Count == 0) return BadRequest("No accepted rows provided.");
+        var acceptedEntries = request.Rows;
+        if (acceptedEntries.Count == 0) return BadRequest("No accepted rows provided.");
         if (!await AllDefinitionsExist(acceptedEntries, cancellationToken)) return BadRequest(UnknownBondException.Reason);
         if (UnitPrecisionError(acceptedEntries) is string precisionError) return BadRequest(precisionError);
 
         try
         {
-            var result = await importService.ReplaceOwnerDays(ownerId, ToImports(acceptedEntries), cancellationToken);
+            var result = await importService.ReplaceOwnerDays(ownerId, ToImports(acceptedEntries), request.ReviewedDays, cancellationToken);
+            if (result.Conflicts.Count != 0) return Conflict(result);
+
             await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
             return Ok(result);
         }

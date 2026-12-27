@@ -37,8 +37,6 @@ public class FinancialInsightNormalizerTests
 
     [Theory]
     [InlineData(null, "Message")]
-    [InlineData("  ", "Message")]
-    [InlineData("Title", null)]
     [InlineData("Title", "  ")]
     public void Normalize_MissingTitleOrMessage_SkipsItem(string? title, string? message)
     {

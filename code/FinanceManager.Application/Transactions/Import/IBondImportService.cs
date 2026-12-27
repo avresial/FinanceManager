@@ -14,8 +14,11 @@ public interface IBondImportService
     /// <summary>
     /// Makes each (UTC day, bond definition) the file rows fall on match those rows: saved rows that pair with a file
     /// row stay untouched, saved rows missing from the file are deleted and the file's surplus rows are inserted, all in
-    /// one atomic operation, so a retry changes nothing more. <see cref="BondImportResult.Imported"/> counts the inserted
+    /// one atomic operation, so a retry changes nothing more. When a day that would change has other saved entries than
+    /// <paramref name="reviewedDays"/> says, or is not in it, nothing is saved and <see cref="BondImportResult.Conflicts"/> and
+    /// <see cref="BondImportResult.ReviewedDays"/> hold the fresh comparison; otherwise both are empty. <see cref="BondImportResult.Imported"/> counts the inserted
     /// rows. Throws <see cref="InvalidOperationException"/> when the net increase exceeds the plan limit.
     /// </summary>
-    Task<BondImportResult> ReplaceOwnerDays(int userId, IEnumerable<BondEntryImport> fileRows, CancellationToken cancellationToken);
+    Task<BondImportResult> ReplaceOwnerDays(int userId, IEnumerable<BondEntryImport> fileRows,
+        IReadOnlyCollection<BondImportReviewedDay> reviewedDays, CancellationToken cancellationToken);
 }

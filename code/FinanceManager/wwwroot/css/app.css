@@ -251,46 +251,6 @@ code {
 }
 
 
-
-
-.upAndDownAnimation {
-    animation: MoveUpDown 1s linear infinite;
-}
-
-@keyframes MoveUpDown {
-    0%, 100% {
-        transform: translateY(0);
-    }
-
-    50% {
-        transform: translateY(-6px);
-    }
-}
-
-@keyframes fadeInAnimationDelay {
-    0% {
-        opacity: 0;
-    }
-
-    50% {
-        opacity: 0;
-    }
-
-    100% {
-        opacity: 1;
-    }
-}
-
-@keyframes fadeInAnimation {
-    0% {
-        opacity: 0;
-    }
-
-    100% {
-        opacity: 1;
-    }
-}
-
 /* MudBlazor's default dialogs (delete confirmations) span the full phone width with no gutter.
    Keep the same 16px side gutter as the page content. */
 @media (max-width: 599.98px) {
@@ -339,15 +299,6 @@ code {
         margin-left: 0;
         max-width: none;
         flex: 1 1 100%;
-    }
-}
-
-/* Welcome preview carousel: on phones the prev/next arrows sit on top of the full-width preview
-   image. Swiping works there, so hide the arrows and keep the bullets (which have no
-   align-self-center class). */
-@media (max-width: 599.98px) {
-    .fm-onb-carousel .mud-icon-button.align-self-center {
-        display: none;
     }
 }
 

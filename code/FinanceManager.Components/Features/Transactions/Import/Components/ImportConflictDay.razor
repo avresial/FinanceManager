@@ -1,13 +1,13 @@
-<section class="review-day" aria-label="@Title">
+<section class="review-day" aria-label="@Day.Title">
     <div class="review-day-heading">
-        <h3>@Title</h3>
+        <h3>@Day.Title</h3>
         @if (PerTrade)
         {
             <MudCheckBox T="bool" Value="@(UseFile == true)" ValueChanged="Pick" Disabled="Busy" Label="@($"Add row {Day.Partition}")" />
         }
         else
         {
-            <div class="review-choice" role="group" aria-label="@($"Keep for {Title}")">
+            <div class="review-choice" role="group" aria-label="@($"Keep for {Day.Title}")">
                 <button type="button" aria-pressed="@Pressed(true)" disabled="@Busy" @onclick="() => Pick(true)">Match file</button>
                 <button type="button" aria-pressed="@Pressed(false)" disabled="@Busy" @onclick="() => Pick(false)">Keep mine</button>
             </div>
@@ -46,8 +46,6 @@
     [Parameter] public EventCallback<((DateOnly Date, int Partition) Key, bool UseFile)> Choose { get; set; }
 
     private (ImportConflictReview.Day Day, bool? UseFile, bool Busy)? _rendered;
-
-    private string Title => DateFormatter.Format(Day.Date) + (Day.Label is null ? "" : $" · {Day.Label}");
 
     // A choice on one of several hundred days must not render the others again.
     protected override bool ShouldRender() =>

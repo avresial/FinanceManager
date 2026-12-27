@@ -22,4 +22,5 @@ public interface ICurrencyExchangeService
     /// request the current UTC date again; this method never retries that request itself.
     /// </summary>
     Task<CurrencyExchangeRateResult> GetExchangeRateResultAsync(Currency fromCurrency, Currency toCurrency, DateTime date);
+    Task<CurrencyExchangeRateResult> GetExchangeRateResultAsync(Currency fromCurrency, Currency toCurrency, DateTime date, CancellationToken cancellationToken);
 }

@@ -1,8 +1,9 @@
 <div class="fm-tx-toolbar" @ref="_anchor">
-    <MudTextField T="string" Value="SearchText" ValueChanged="SearchTextChanged" Class="fm-tx-search"
+    <MudTextField @ref="_searchField" T="string" Value="SearchText" ValueChanged="SearchTextChanged" Class="fm-tx-search"
                   Placeholder="Search descriptions, labels, bonds, investments…" Adornment="Adornment.Start"
                   AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate
-                  DebounceInterval="150" Clearable FullWidth="true" aria-label="Search transactions" />
+                  DebounceInterval="400" OnKeyDown="SearchNowOnEnterAsync" OnClearButtonClick="SearchNowAsync"
+                  Clearable FullWidth="true" aria-label="Search transactions" />
     <div class="fm-tx-filter-trigger">
         <MudBadge Content="@Filter.ActiveCount" Color="Color.Primary" Overlap Bordered
                   Visible="@(Filter.ActiveCount > 0)" data-testid="transactions-filter-badge">

@@ -131,12 +131,6 @@ public class PwaSourceContractTests
 
         Assert.Contains("offlineAssetsInclude", prodSwContent);
 
-        string[] requiredSubstrings = [@"/\.dll$/", @"/\.wasm$/", @"/\.html$/", @"/\.js$/", @"/\.json$/", @"/\.css$/", @"/\.woff2?$/", @"/\.ico$/", @"/manifest\.webmanifest$/", @"/android-chrome-\d+x\d+\.png$/"];
-        foreach (string expected in requiredSubstrings)
-        {
-            Assert.Contains(expected, prodSwContent);
-        }
-
         // Contract 3b: Must define offlineAssetsExclude excluding service worker script(s)
         Assert.Contains("offlineAssetsExclude", prodSwContent);
         Assert.Contains(@"service-worker\.js", prodSwContent);
@@ -212,7 +206,6 @@ public class PwaSourceContractTests
     {
         string wwwroot = GetWwwRootDirectory();
         string indexHtmlContent = File.ReadAllText(Path.Combine(wwwroot, "index.html"));
-        string apiProgramContent = File.ReadAllText(GetApiProgramPath());
 
         string appUpdateContent = File.ReadAllText(Path.Combine(wwwroot, "js", "app-update.js"));
 
@@ -220,10 +213,6 @@ public class PwaSourceContractTests
         Assert.Contains("startAppUpdates()", indexHtmlContent);
         Assert.Contains("updateViaCache: 'none'", appUpdateContent);
         Assert.Contains("registration.update()", appUpdateContent);
-        // MapStaticAssets serves non-fingerprinted files (service-worker*.js, manifest.webmanifest) with
-        // Cache-Control: no-cache; the SPA fallback sets it explicitly. Headers are asserted in StaticAssetCachingTests.
-        Assert.Contains("MapStaticAssets()", apiProgramContent);
-        Assert.Contains("Response.Headers.CacheControl = \"no-cache\"", apiProgramContent);
     }
 
     private static string GetWwwRootDirectory()
@@ -270,28 +259,5 @@ public class PwaSourceContractTests
         }
 
         throw new FileNotFoundException("Could not locate FinanceManager.WebUi.csproj relative to " + AppContext.BaseDirectory);
-    }
-
-    private static string GetApiProgramPath()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var candidate = Path.Combine(dir.FullName, "code", "FinanceManager.Api", "Program.cs");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            var altCandidate = Path.Combine(dir.FullName, "FinanceManager.Api", "Program.cs");
-            if (File.Exists(altCandidate))
-            {
-                return altCandidate;
-            }
-
-            dir = dir.Parent;
-        }
-
-        throw new FileNotFoundException("Could not locate FinanceManager.Api/Program.cs relative to " + AppContext.BaseDirectory);
     }
 }

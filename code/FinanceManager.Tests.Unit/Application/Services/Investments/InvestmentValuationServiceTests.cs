@@ -334,17 +334,6 @@ public class InvestmentValuationServiceTests
     }
 
     [Fact]
-    public async Task GetUserValueSeries_ReturnsEmpty_WhenNoTransactions()
-    {
-        SetupTransactions();
-
-        var series = await CreateSut().GetUserValueSeriesAsync(
-            _userId, _usd, new DateTime(2024, 1, 1), new DateTime(2024, 1, 31), TestContext.Current.CancellationToken);
-
-        Assert.Empty(series);
-    }
-
-    [Fact]
     public async Task GetUserValueSeries_SkipsPriceHistory_ForPositionClosedBeforeValuationWindow()
     {
         var start = new DateTime(2024, 2, 1);

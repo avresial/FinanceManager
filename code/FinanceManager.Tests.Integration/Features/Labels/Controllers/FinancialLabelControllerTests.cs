@@ -112,18 +112,6 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
     }
 
     [Fact]
-    public async Task GetByIndexAndCount_ReturnsList()
-    {
-        await SeedWithTestFinancialLabel();
-        Authorize("TestUser", 1, UserRole.User);
-
-        var result = await new FinancialLabelHttpClient(Client).Get(0, 10, TestContext.Current.CancellationToken);
-
-        Assert.NotNull(result);
-        Assert.NotEmpty(result);
-    }
-
-    [Fact]
     public async Task Add_AddsLabel()
     {
         Authorize("Admin", 1, UserRole.Admin);

@@ -1,3 +1,4 @@
+using FinanceManager.Api.Features.Identity.Guest;
 using FinanceManager.Api.Features.Transactions.Import.Services;
 using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Application.Transactions.Investments;
@@ -12,7 +13,8 @@ namespace FinanceManager.Api.Features.Transactions.Investments.Services;
 public sealed class InvestmentImportJobs(
     IServiceScopeFactory scopes,
     IMemoryCache cache,
-    ILogger<InvestmentImportJobs> logger) : BackgroundService
+    ILogger<InvestmentImportJobs> logger,
+    IGuestSessionStore guestSessions) : BackgroundService
 {
     private static readonly TimeSpan _resultRetention = TimeSpan.FromHours(1);
     private readonly ImportJobChannel<Work> _channel = new();
@@ -92,6 +94,10 @@ public sealed class InvestmentImportJobs(
             InvestmentTradeImportService.Result? result = null;
             try
             {
+                using var guestUse = job.Guest is int session ? guestSessions.TryUse(session) : null;
+                if (job.Guest is not null && guestUse is null)
+                    throw new InvalidOperationException("The demo session has ended.");
+
                 using var scope = scopes.CreateScope();
                 if (job.Guest is int guest)
                     scope.ServiceProvider.GetRequiredService<IGuestSessionAccessor>().SetGuestUserId(guest);

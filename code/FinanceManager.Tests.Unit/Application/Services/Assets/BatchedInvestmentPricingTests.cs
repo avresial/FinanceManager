@@ -117,10 +117,84 @@ public class BatchedInvestmentPricingTests
         Assert.False(fixture.Cache.TryGetValue($"INVEST_PRICE_CAD_{_friday:yyyyMMdd}_1_0", out _));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PointBatch_CancelsAnActiveExactRateLookup(bool duringUsdFallback)
+    {
+        using var fixture = new Fixture();
+        var ct = TestContext.Current.CancellationToken;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var received = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lookupTarget = duringUsdFallback ? "USD" : "CAD";
+        fixture.Rates.Setup(r => r.GetExchangeRateResultAsync(
+                It.Is<Currency>(c => c.ShortName == "GBP"), It.Is<Currency>(c => c.ShortName == lookupTarget),
+                It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Currency _, Currency _, DateTime _, CancellationToken token) =>
+            {
+                received.SetResult(token);
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return new CurrencyExchangeRateResult.Success(1.30m);
+            });
+
+        var pending = fixture.Provider.GetPricesPerUnitAsync([6, 3], _cad, _friday, true, cancellation.Token);
+        Assert.Equal(cancellation.Token, await received.Task.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        Assert.Empty(fixture.Fetches);
+        Assert.False(fixture.Cache.TryGetValue($"INVEST_PRICE_CAD_{_friday:yyyyMMdd}_6_0", out _));
+    }
+
+    [Fact]
+    public async Task ConvertedBatch_CancelsAnActiveRateRangeBeforeReadingTheNextListing()
+    {
+        using var fixture = new Fixture();
+        var ct = TestContext.Current.CancellationToken;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var received = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Rates.Setup(r => r.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(),
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Currency _, Currency _, DateTime _, DateTime _, CancellationToken token) =>
+            {
+                received.SetResult(token);
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return [];
+            });
+
+        var pending = fixture.Provider.GetPricePerUnitSeriesAsync([7, 3], _cad, _friday, _friday.AddDays(2), cancellation.Token);
+        Assert.Equal(cancellation.Token, await received.Task.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        Assert.Empty(fixture.Fetches);
+    }
+
+    [Fact]
+    public async Task PointBatch_DoesNotCacheARateThatCompletesAfterCancellation()
+    {
+        using var fixture = new Fixture();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        fixture.Rates.Setup(r => r.GetExchangeRateResultAsync(
+                It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), cancellation.Token))
+            .ReturnsAsync(() =>
+            {
+                cancellation.Cancel();
+                return new CurrencyExchangeRateResult.Success(1.20m);
+            });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            fixture.Provider.GetPricesPerUnitAsync([7, 3], _cad, _friday, true, cancellation.Token));
+
+        Assert.False(fixture.Cache.TryGetValue($"INVEST_PRICE_CAD_{_friday:yyyyMMdd}_7_0", out _));
+        Assert.Empty(fixture.Fetches);
+    }
+
     private sealed class Fixture : IDisposable
     {
         public InMemoryPriceQuoteRepository Quotes { get; } = new();
         public MemoryCache Cache { get; } = new(new MemoryCacheOptions());
+        public Mock<ICurrencyExchangeService> Rates { get; } = new();
         public List<long> Fetches { get; } = [];
         public InvestmentPriceProvider Provider { get; }
         private long _quoteId = 100;
@@ -150,9 +224,8 @@ public class BatchedInvestmentPricingTests
             var currencies = new Mock<ICurrencyRepository>();
             currencies.Setup(r => r.GetOrAdd(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string code, string symbol, CancellationToken _) => new Currency(0, code, symbol));
-            var rates = new Mock<ICurrencyExchangeService>();
-            rates.Setup(r => r.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>()))
-                .ReturnsAsync((Currency from, Currency to, DateTime day) => (from.ShortName, to.ShortName) switch
+            Rates.Setup(r => r.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Currency from, Currency to, DateTime day, CancellationToken _) => (from.ShortName, to.ShortName) switch
                 {
                     ("EUR", "CAD") when day == DateTime.UtcNow.Date =>
                         new CurrencyExchangeRateResult.NotYetPublished(day, day.AddHours(18)),
@@ -160,8 +233,9 @@ public class BatchedInvestmentPricingTests
                     ("GBP", "USD") => new CurrencyExchangeRateResult.Success(1.30m),
                     _ => new CurrencyExchangeRateResult.NotFound()
                 });
-            rates.Setup(r => r.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-                .ReturnsAsync((Currency from, Currency _, DateTime fromDate, DateTime toDate) =>
+            Rates.Setup(r => r.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(),
+                    It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Currency from, Currency _, DateTime fromDate, DateTime toDate, CancellationToken _) =>
                     from.ShortName == "EUR" ? [(fromDate, 1.20m), (toDate, null)] : []);
 
             Seed(1, _friday.AddDays(-1), "CAD", 10m);
@@ -176,7 +250,7 @@ public class BatchedInvestmentPricingTests
             Seed(8, _friday.AddDays(3), "CHF", 85m);
 
             Provider = new InvestmentPriceProvider(listingRepository.Object, Quotes, ingestion.Object, currencies.Object,
-                rates.Object, Cache, NullLogger<InvestmentPriceProvider>.Instance);
+                Rates.Object, Cache, NullLogger<InvestmentPriceProvider>.Instance);
         }
 
         private void Seed(long listing, DateTime day, string currency, decimal price, bool manual = false) => Quotes.Seed(new PriceQuote

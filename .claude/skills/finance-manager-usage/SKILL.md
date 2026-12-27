@@ -7,7 +7,7 @@ description: How to use the running FinanceManager app as an agent — above all
 
 ## Auto test login — skip the landing page and login form
 
-**Never walk the landing page → login form → "Check out demo" click sequence when testing.** The app
+**Never walk the landing page → login form → "Try the demo" click sequence when testing.** The app
 has a develop-only auto-login entry path that signs you in with a single navigation:
 
 ```

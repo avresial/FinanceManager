@@ -25,6 +25,11 @@ public partial class BondEntryConflictResolver
     /// </summary>
     [Parameter, EditorRequired] public required IReadOnlyList<BondEntryImportRecordDto> ImportRows { get; set; }
 
+    /// <summary>The saved entries the conflicts were made from, sent back with the accepted days.</summary>
+    [Parameter] public IReadOnlyCollection<BondImportReviewedDay> ReviewedDays { get; set; } = [];
+
+    /// <summary>Saved entries changed since the review, so nothing was saved; the result holds the fresh comparison of those days.</summary>
+    [Parameter] public EventCallback<BondImportResult> OnOutdated { get; set; }
     [Parameter] public EventCallback OnResolutionChanged { get; set; }
     [Parameter] public EventCallback OnSubmitted { get; set; }
 
@@ -58,6 +63,7 @@ public partial class BondEntryConflictResolver
     public string Summary => ImportConflictReview.Summarize(_days, _choices);
     public bool AllResolved => !_isSubmitting && _days.Count > 0 && _days.All(day => _choices.ContainsKey(day.Key));
     private string? _errorMessage;
+    private IReadOnlyList<ImportConflictReview.Day>? _outdated;
     public bool HasSubmitError => _errorMessage is not null;
     private Dictionary<int, string> _bondNamesById = [];
 
@@ -93,14 +99,24 @@ public partial class BondEntryConflictResolver
 
         _isSubmitting = true;
         _errorMessage = null;
+        _outdated = null;
         try
         {
             await OnResolutionChanged.InvokeAsync();
-            var acceptedRows = ImportRows.Where(row =>
-                _choices.TryGetValue((DateOnly.FromDateTime(row.PostingDate), row.BondDetailsId), out var useFile) && useFile).ToList();
+            var acceptedRows = ImportRows.Where(row => IsAccepted((DateOnly.FromDateTime(row.PostingDate), row.BondDetailsId))).ToList();
             if (acceptedRows.Count > 0)
             {
-                var result = await BondTransactionsHttpClient.ResolveImportAsync(acceptedRows);
+                var result = await BondTransactionsHttpClient.ResolveImportAsync(
+                    new(acceptedRows, [.. ReviewedDays.Where(day => IsAccepted((day.Date, day.BondDetailsId)))]));
+                if (result.Conflicts.Count > 0)
+                {
+                    await OnOutdated.InvokeAsync(result);
+                    var changed = result.ReviewedDays.Select(day => (day.Date, day.BondDetailsId)).ToHashSet();
+                    foreach (var key in changed) _choices.Remove(key);
+                    _outdated = [.. _days.Where(day => changed.Contains(day.Key))];
+                    return;
+                }
+
                 if (result.Failed > 0 || result.Errors.Count > 0)
                 {
                     // A change that only removes rows can fail without any entry to count.
@@ -136,6 +152,8 @@ public partial class BondEntryConflictResolver
             StateHasChanged();
         }
     }
+
+    private bool IsAccepted((DateOnly Date, int Partition) key) => _choices.TryGetValue(key, out var useFile) && useFile;
 
     public string GetBondName(int bondDetailsId) =>
         _bondNamesById.TryGetValue(bondDetailsId, out var name) ? name : $"Bond #{bondDetailsId}";

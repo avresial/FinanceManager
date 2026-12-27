@@ -211,6 +211,22 @@ public partial class ImportBondEntriesComponent : ImportEntriesComponentBase<Imp
             await _resolverRef.SubmitAsync();
     }
 
+    // The other days keep their conflicts, and with them the choices already made.
+    private void OnReviewOutdated(BondImportResult fresh)
+    {
+        if (_importResult is not BondImportResult reviewed) return;
+
+        var changed = fresh.ReviewedDays.Select(day => (day.Date, day.BondDetailsId)).ToHashSet();
+        _importResult = reviewed with
+        {
+            Conflicts = [.. reviewed.Conflicts.Where(conflict => !changed.Contains((DateOnly.FromDateTime(conflict.DateTime),
+                conflict.ImportEntry?.BondDetailsId ?? conflict.ExistingEntry!.BondDetailsId))), .. fresh.Conflicts],
+            ReviewedDays = [.. reviewed.ReviewedDays.Where(day => !changed.Contains((day.Date, day.BondDetailsId))), .. fresh.ReviewedDays],
+        };
+        if (ReviewSession.Bond is var (_, rows, fileName))
+            ReviewSession.Bond = (_importResult, rows, fileName);
+    }
+
     // Accepted conflicts were just written, so the menu may now have something to show even when nothing was imported before.
     private async Task OnConflictsSubmitted()
     {
