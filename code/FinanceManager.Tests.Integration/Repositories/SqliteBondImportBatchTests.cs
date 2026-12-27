@@ -245,8 +245,8 @@ public sealed class SqliteBondImportBatchTests : IDisposable
         ], ct);
         // The real repository, except that inserting a bond 2 row fails after the deletes already ran inside the transaction.
         var failingOnBond2 = new Mock<ITransactionEntryRepository<BondEntry>>();
-        failingOnBond2.Setup(x => x.GetByOwner(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Returns((int user, int bond, DateTime start, DateTime end, CancellationToken token) => _repo.GetByOwner(user, bond, start, end, token));
+        failingOnBond2.Setup(x => x.GetByOwnerDays(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<(int, DateTime)>>(), It.IsAny<CancellationToken>()))
+            .Returns((int user, IReadOnlyCollection<(int, DateTime)> keys, CancellationToken token) => _repo.GetByOwnerDays(user, keys, token));
         failingOnBond2.Setup(x => x.DeleteByOwner(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
             .Returns((int user, IReadOnlyCollection<long> ids, CancellationToken token) => _repo.DeleteByOwner(user, ids, token));
         failingOnBond2.Setup(x => x.Add(It.IsAny<IEnumerable<BondEntry>>(), It.IsAny<CancellationToken>()))

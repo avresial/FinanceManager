@@ -1,9 +1,11 @@
+using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Exceptions;
 using FinanceManager.Domain.Transactions.Shared.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
+using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 
 namespace FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
@@ -111,6 +113,32 @@ public class BondEntryRepository(AppDbContext context) : ITransactionEntryReposi
         {
             yield return entry;
         }
+    }
+
+    public async Task<List<BondEntry>> GetByOwnerDays(int userId, IReadOnlyCollection<(int Partition, DateTime Day)> keys,
+        CancellationToken token)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        var results = new List<BondEntry>();
+        foreach (var chunk in keys.Chunk(64))
+        {
+            Expression<Func<BondEntry, bool>> matches = entry => false;
+            foreach (var key in chunk)
+            {
+                var partition = key.Partition;
+                var start = UtcDay.StartOf(key.Day);
+                var end = UtcDay.EndOf(key.Day);
+                Expression<Func<BondEntry, bool>> clause =
+                    entry => entry.BondDetailsId == partition && entry.PostingDate >= start && entry.PostingDate <= end;
+                matches = Expression.Lambda<Func<BondEntry, bool>>(
+                    Expression.OrElse(matches.Body,
+                        Expression.Invoke(clause, matches.Parameters[0])),
+                    matches.Parameters);
+            }
+            results.AddRange(await context.BondEntries.AsNoTracking()
+                .Where(entry => entry.UserId == userId).Where(matches).ToListAsync(token));
+        }
+        return results;
     }
 
     public async Task<(DateTime First, DateTime Last)?> GetPostingDateRangeByOwner(int userId, int partitionId, CancellationToken cancellationToken = default)
