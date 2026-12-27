@@ -41,4 +41,21 @@ public class UploadedCsvFileReaderTests
         Assert.True(result.Success);
         Assert.Equal("Data księgowania,Nazwa odbiorcy\n2026-07-20,Mikołaj", result.Content);
     }
+
+    [Fact]
+    public async Task ReadAsync_HandlesZeroReportedSize()
+    {
+        const string content = "Date,Amount\r\n2026-07-20,-12.34";
+        var bytes = Encoding.UTF8.GetBytes(content);
+        var file = new Mock<IBrowserFile>();
+        file.SetupGet(x => x.Name).Returns("transactions.csv");
+        file.SetupGet(x => x.Size).Returns(0);
+        file.Setup(x => x.OpenReadStream(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns(() => new MemoryStream(bytes));
+
+        var result = await UploadedCsvFileReader.ReadAsync(file.Object);
+
+        Assert.True(result.Success);
+        Assert.Equal(content, result.Content);
+    }
 }
