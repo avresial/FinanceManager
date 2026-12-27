@@ -44,13 +44,13 @@ public class CurrencyBalanceServiceTests
             .Add(2, start.AddDays(1).AddHours(9), 30m)
             .Add(0, start.AddDays(2).AddHours(10), -20m);
 
-        _exchange.Setup(x => x.GetExchangeRateAsync(_eur, DefaultCurrency.PLN, start, start.AddDays(3)))
+        _exchange.Setup(x => x.GetExchangeRateAsync(_eur, DefaultCurrency.PLN, start, start.AddDays(3), It.IsAny<CancellationToken>()))
             .ReturnsAsync([(start, 4m), (start.AddDays(3), 5m)]);
 
-        var result = await _balanceService.GetClosingBalance(1, DefaultCurrency.PLN, start, start.AddDays(3));
+        var result = await _balanceService.GetClosingBalance(1, DefaultCurrency.PLN, start, start.AddDays(3), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal([100m, 220m, 250m, 280m], result.Select(x => x.Value));
-        _exchange.Verify(x => x.GetExchangeRateAsync(_eur, DefaultCurrency.PLN, start, start.AddDays(3)), Times.Once);
+        _exchange.Verify(x => x.GetExchangeRateAsync(_eur, DefaultCurrency.PLN, start, start.AddDays(3), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public class CurrencyBalanceServiceTests
         var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         _ledger.Add(0, start.AddDays(-10), 70m).Add(0, start.AddDays(-3), -5m);
 
-        var result = await _balanceService.GetClosingBalance(-3, DefaultCurrency.PLN, start, start.AddDays(1));
+        var result = await _balanceService.GetClosingBalance(-3, DefaultCurrency.PLN, start, start.AddDays(1), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal([65m, 65m], result.Select(x => x.Value));
     }

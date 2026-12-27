@@ -110,13 +110,13 @@ internal class BondBalanceService(
         return cumulative;
     }
 
-    public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null)
+    public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
-        var walk = OwnerLedgerWalk.ForBonds(await bondTransactionReader.GetValueRange(userId, start, end));
+        var walk = OwnerLedgerWalk.ForBonds(await bondTransactionReader.GetValueRange(userId, start, end, cancellationToken));
         if (walk.IsEmpty) return [];
 
-        await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, walk);
+        await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, walk, cancellationToken);
         var valuation = new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end));
 
         List<MoneyFlowAmount> balances = [];
@@ -128,7 +128,7 @@ internal class BondBalanceService(
         }
 
         // Include explicit zero days so a fully redeemed holding cannot carry into the next bucket.
-        var converted = await MoneyFlowConversion.SumByDayAsync(balances, currency, start, end, rateCache, logger, skippedCurrencies);
+        var converted = await MoneyFlowConversion.SumByDayAsync(balances, currency, start, end, rateCache, logger, skippedCurrencies, cancellationToken);
         var prices = days.Select(day => (day, converted.GetValueOrDefault(day)));
         return TimeBucketService.Get(prices)
                                  .Select(bucket => new TimeSeriesModel(bucket.Date, bucket.Objects.Last()))

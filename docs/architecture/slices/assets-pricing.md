@@ -155,6 +155,8 @@ flowchart LR
 
 The checks are independent: a listing that prices fine but has no venue stays in the queue, and a listing with complete metadata but stale symbols is queued too.
 
+Portfolio valuation reads stored closing quotes and bounded batches of quote history across listings. It uses the same daily quote precedence and checks provider coverage in listing order. A listing that needs a fetch goes through the usual single-listing pricing path.
+
 ## Rules that must hold
 
 | # | Rule | Enforced in |
