@@ -35,7 +35,6 @@ public sealed class MissingPriceProviderMetadataControllerTests
         var controller = new MissingPriceProviderMetadataController(
             source.Object,
             config.Object,
-            Options.Create(new StockApiOptions { DailyRequestLimit = 19 }),
             Options.Create(new TwelveDataOptions { DailyCreditLimit = 731 }));
 
         var response = await controller.Get(CancellationToken.None);
@@ -46,7 +45,7 @@ public sealed class MissingPriceProviderMetadataControllerTests
             alpha =>
             {
                 Assert.Equal(MarketDataProvider.AlphaVantage, alpha.Provider);
-                Assert.Equal(19, alpha.DailyLimit);
+                Assert.Equal(25, alpha.DailyLimit);
                 Assert.Equal("requests", alpha.DailyLimitUnit);
                 Assert.True(alpha.IsEnabled);
                 Assert.True(alpha.HasApiKey);

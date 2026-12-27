@@ -19,3 +19,16 @@
     outline: 2px solid var(--mud-palette-primary);
     outline-offset: 1px;
 }
+
+.cause-layout {
+    display: grid;
+    grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr);
+    gap: 1rem;
+    align-items: start;
+}
+
+@media (max-width: 720px) {
+    .cause-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

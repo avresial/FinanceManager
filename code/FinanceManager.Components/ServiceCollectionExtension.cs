@@ -39,7 +39,6 @@ public static class ServiceCollectionExtension
                 .AddScoped<ILoginService, LoginService>()
 
                 .AddScoped<AssetHttpClient>()
-                .AddScoped<AdminPriceHttpClient>()
 
                 .AddScoped<InstrumentSearchHttpClient>()
                 .AddScoped<InvestmentValuationHttpClient>()

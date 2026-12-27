@@ -16,7 +16,6 @@ namespace FinanceManager.Api.Features.Assets.Controllers;
 public sealed class MissingPriceProviderMetadataController(
     IStockPriceSource priceSource,
     IExternalServiceConfigService configService,
-    IOptions<StockApiOptions> alphaVantageOptions,
     IOptions<TwelveDataOptions> twelveDataOptions) : ControllerBase
 {
     [HttpGet]
@@ -33,7 +32,7 @@ public sealed class MissingPriceProviderMetadataController(
             var configuration = await configService.GetServiceAsync(provider.ToString(), ct);
             var metadata = provider switch
             {
-                MarketDataProvider.AlphaVantage => ((int?)alphaVantageOptions.Value.DailyRequestLimit, (string?)"requests"),
+                MarketDataProvider.AlphaVantage => ((int?)StockApiOptions.DailyRequestLimit, (string?)"requests"),
                 MarketDataProvider.TwelveData => ((int?)twelveDataOptions.Value.DailyCreditLimit, (string?)"credits"),
                 _ => ((int?)null, (string?)null)
             };

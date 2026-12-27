@@ -1,13 +1,11 @@
 using FinanceManager.Application.Assets.Pricing;
 using FinanceManager.Application.Shared.ExternalServices;
-using FinanceManager.Application.Shared.Options;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Shared.ExternalServices.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Infrastructure.Features.Assets.Providers;
-using Microsoft.Extensions.Options;
 using Moq;
 using System.Net;
 
@@ -89,7 +87,7 @@ public sealed class AlphaVantageSymbolResolverTests
 
     private static AlphaVantageSymbolResolver Create(Handler handler, string apiKey = "key", IAlphaVantageClient? priceClient = null) =>
         new(new HttpClient(handler), new ConfigService(new ExternalServiceConfiguration { ServiceName = "AlphaVantage", BaseUrl = "https://example.test/query", ApiKey = apiKey, IsEnabled = true }),
-            new AlphaVantageRequestBudget(Options.Create(new StockApiOptions())), priceClient ?? Mock.Of<IAlphaVantageClient>());
+            new AlphaVantageRequestBudget(), priceClient ?? Mock.Of<IAlphaVantageClient>());
 
     private sealed class ConfigService(ExternalServiceConfiguration config) : IExternalServiceConfigService
     {

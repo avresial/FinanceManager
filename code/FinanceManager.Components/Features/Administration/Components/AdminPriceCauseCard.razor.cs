@@ -1,4 +1,3 @@
-using FinanceManager.Components.Features.Administration.Models;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Assets.Entities;
 using Microsoft.AspNetCore.Components;
@@ -16,9 +15,9 @@ public partial class AdminPriceCauseCard
     [Parameter, EditorRequired] public IReadOnlyList<MissingPriceProviderMetadata> Providers { get; set; } = default!;
     [Parameter] public DateOnly Month { get; set; }
     [Parameter] public bool IsBusy { get; set; }
-    [Parameter] public EventCallback<AdminMissingPriceFetchRequest> OnFetch { get; set; }
+    [Parameter] public EventCallback<MissingPriceFetchRequest> OnFetch { get; set; }
     [Parameter] public EventCallback<IReadOnlyList<ExchangePriceClosure>> OnMarkClosed { get; set; }
-    [Parameter] public EventCallback<(MissingPriceDay Day, decimal Price)> OnSaveManual { get; set; }
+    [Parameter] public EventCallback<ManualPricesRequest> OnSaveManual { get; set; }
 
     private string Title => Group.Cause switch
     {
@@ -50,8 +49,12 @@ public partial class AdminPriceCauseCard
 
         if (_entries.Count != Group.Days.Count || !_entries.Select(entry => entry.Day).SequenceEqual(Group.Days))
         {
+            var previous = _entries.ToDictionary(entry => (entry.Day.ListingId, entry.Day.Day), entry => entry.Price);
             _entries.Clear();
-            _entries.AddRange(Group.Days.Select(day => new ManualPriceEntry(day)));
+            _entries.AddRange(Group.Days.Select(day => new ManualPriceEntry(day)
+            {
+                Price = previous.GetValueOrDefault((day.ListingId, day.Day))
+            }));
         }
     }
 
@@ -89,17 +92,23 @@ public partial class AdminPriceCauseCard
     }
 
     private Task StartFetch() => _selectedProvider is MarketDataProvider provider
-        ? OnFetch.InvokeAsync(new AdminMissingPriceFetchRequest(
-            Month, provider, [.. Group.Days.Select(day => day.ListingId).Distinct().Order()]))
+        ? OnFetch.InvokeAsync(new MissingPriceFetchRequest(
+            Month, provider, [.. Group.Days.Select(day => day.ListingId).Distinct().Order()],
+            [.. Group.Days.Select(day => day.Day).Distinct().Order()], Group.Provider))
         : Task.CompletedTask;
 
     private Task MarkClosed() => Group.ExchangeMic is string exchange
         ? OnMarkClosed.InvokeAsync([.. Group.Days.Select(day => new ExchangePriceClosure(exchange, day.Day)).Distinct()])
         : Task.CompletedTask;
 
-    private Task SaveManual(ManualPriceEntry entry) => entry.Price is decimal price
-        ? OnSaveManual.InvokeAsync((entry.Day, price))
-        : Task.CompletedTask;
+    private bool CanSaveManual => !IsBusy && _entries.Any(CanSaveEntry);
+
+    private bool CanSaveEntry(ManualPriceEntry entry) => entry.Price > 0
+        && !string.IsNullOrWhiteSpace(Listing(entry.Day.ListingId)?.TradingCurrency);
+
+    private Task SaveManual() => OnSaveManual.InvokeAsync(new ManualPricesRequest(
+        [.. _entries.Where(CanSaveEntry).Select(entry => new ManualPriceRow(
+            entry.Day.ListingId, entry.Day.Day, entry.Price!.Value, Listing(entry.Day.ListingId)?.TradingCurrency))]));
 
     private sealed class ManualPriceEntry(MissingPriceDay day)
     {

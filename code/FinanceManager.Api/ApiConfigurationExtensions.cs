@@ -52,7 +52,6 @@ public static class ApiConfigurationExtensions
         services.AddOptions<StockApiOptions>()
             .Bind(configuration.GetSection("StockApi"))
             .Validate(o => !string.IsNullOrWhiteSpace(o.BaseUrl), "StockApi:BaseUrl must be configured.")
-            .Validate(o => o.DailyRequestLimit > 0, "StockApi:DailyRequestLimit must be greater than 0.")
             .ValidateOnStart();
         services.Configure<OpenFigiOptions>(configuration.GetSection("OpenFigi"));
         services.AddOptions<EodhdOptions>()
