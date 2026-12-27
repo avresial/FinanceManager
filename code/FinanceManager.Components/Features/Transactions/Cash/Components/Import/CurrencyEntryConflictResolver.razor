@@ -1,7 +1,12 @@
-@if (ShowSubmitError)
-{
-    <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">Could not save the import decision.</MudAlert>
-}
 <ImportConflictReview Days="_days" FileName="@FileName" AlreadySaved="AlreadySaved"
                       Busy="_isSubmitting" Choices="_choices" Choose="Pick"
                       ChooseAll="@(useFile => PickAll(useFile ? ResolveChoice.Imported : ResolveChoice.Existing))" />
+@* Below the days, so it shows beside Finish and moves no day. *@
+@if (IsOutdated)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Text" Dense="true">@ImportConflictReview.DescribeOutdated(_outdated)</MudAlert>
+}
+else if (ShowSubmitError)
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">Could not save the import decision.</MudAlert>
+}

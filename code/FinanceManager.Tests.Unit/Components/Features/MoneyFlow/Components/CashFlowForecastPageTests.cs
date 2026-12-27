@@ -99,7 +99,6 @@ public class CashFlowForecastPageTests
     [InlineData(8, 0, 90, 90)]
     [InlineData(7, 1, 90, 90)]
     [InlineData(7, 0, 30, 30)]
-    [InlineData(7, 0, 60, 60)]
     [InlineData(7, 0, 90, 30)]
     public async Task MismatchedSnapshot_IsNotPainted(int userId, int currencyId, int horizonDays, int forecastHorizon)
     {

@@ -1,5 +1,6 @@
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Domain.Currencies.Entities;
@@ -17,7 +18,6 @@ public partial class UpdateBondEntry
 
     private long? _loadedEntryId = null;
     private Currency _currency = DefaultCurrency.PLN;
-    private bool _success;
     private string[] _errors = [];
     private bool _isUpdating;
     private MudForm? _form;
@@ -25,15 +25,14 @@ public partial class UpdateBondEntry
     private DateTime? _postingDate;
     private TimeSpan? _time;
 
-    private decimal? _valueChange = 0;
+    private readonly SignedEntryAmount _amount = new() { Outgoing = false };
 
     private BondDetails? _selectedBond;
     private List<BondDetails> _possibleBonds = [];
 
     private string _description = string.Empty;
 
-    private string _labelValue = "Nothing selected";
-    private IReadOnlyCollection<string> _selectedLabels = [];
+    private IReadOnlyCollection<int> _selectedLabelIds = [];
     private List<FinancialLabel> _possibleLabels = [];
 
     [Parameter] public EventCallback ActionCompleted { get; set; }
@@ -65,12 +64,12 @@ public partial class UpdateBondEntry
         var posted = BondEntry.PostingDate.ToLocalTime();
         _postingDate = posted;
         _time = new TimeSpan(posted.Hour, posted.Minute, posted.Second);
-        _valueChange = BondEntry.ValueChange;
+        _amount.Value = BondEntry.ValueChange;
         _description = BondEntry.Description;
 
         SetSelectedBond();
 
-        _selectedLabels = BondEntry.Labels?.Select(x => x.Name.ToString()).ToList() ?? [];
+        _selectedLabelIds = [.. BondEntry.Labels?.Select(x => x.Id) ?? []];
     }
 
     private void SetSelectedBond()
@@ -87,10 +86,15 @@ public partial class UpdateBondEntry
         _isUpdating = true;
         try
         {
+            _errors = [];
             await _form.Validate();
 
-            if (!_form.IsValid) return;
-            if (!_valueChange.HasValue) return;
+            if (!_form.IsValid)
+            {
+                _errors = ["Check the highlighted fields before saving."];
+                return;
+            }
+            if (_amount.Value is not decimal change) return;
             if (!_postingDate.HasValue) return;
             if (!_time.HasValue) return;
             if (_selectedBond is null) return;
@@ -103,7 +107,7 @@ public partial class UpdateBondEntry
             try
             {
                 await BondTransactionsHttpClient.UpdateAsync(BondEntry.EntryId, new SaveBondEntryRequest(
-                    _selectedBond.Id, date, _valueChange.Value, description, [.. GetLabels().Select(x => x.Id)]));
+                    _selectedBond.Id, date, change, description, GetLabelIds()));
             }
             // The owner routes explain a rejection (plan quota, validation); show their message.
             catch (HttpRequestException ex) when (!string.IsNullOrWhiteSpace(ex.Message))
@@ -130,19 +134,14 @@ public partial class UpdateBondEntry
         }
     }
 
-    public IEnumerable<FinancialLabel> GetLabels()
-    {
-        if (_selectedLabels is null || _selectedLabels.Count() == 0) yield break;
+    // A painted snapshot can still carry a label that was deleted since; the server rejects unknown ids.
+    private int[] GetLabelIds() => [.. _possibleLabels.Select(x => x.Id).Where(_selectedLabelIds.Contains)];
 
-        foreach (var selectedLabel in _selectedLabels)
-        {
-            var existingLabel = _possibleLabels.FirstOrDefault(x => x.Name == selectedLabel);
-            if (existingLabel is null) continue;
-            yield return existingLabel;
-        }
-    }
     public async Task Cancel()
     {
         await ActionCompleted.InvokeAsync();
     }
+
+    // A single-line input drops line breaks as soon as its text is edited, so a stored multi-line description gets a text area.
+    private static bool HasLineBreaks(string? text) => text?.AsSpan().IndexOfAny('\r', '\n') >= 0;
 }

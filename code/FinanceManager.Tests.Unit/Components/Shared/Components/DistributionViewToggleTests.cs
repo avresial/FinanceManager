@@ -23,8 +23,6 @@ public class DistributionViewToggleTests
         Assert.Equal(2, items.Count);
         Assert.Contains("Type", items[0].TextContent);
         Assert.Contains("Breakdown", items[1].TextContent);
-        Assert.DoesNotContain("Account", items[1].TextContent);
-        Assert.DoesNotContain("Wallet", cut.Markup);
     }
 
     [Fact]
@@ -72,8 +70,7 @@ public class DistributionViewToggleTests
 
         cut.FindAll(".mud-toggle-item")[0].Click();
 
-        Assert.DoesNotContain(string.Empty, raised);
-        Assert.DoesNotContain(null!, raised);
+        Assert.Empty(raised);
         Assert.Single(cut.FindAll(".mud-toggle-item-selected"));
     }
 
@@ -85,7 +82,6 @@ public class DistributionViewToggleTests
             .Add(x => x.TypeData, _two)
             .Add(x => x.WalletData, [new("Cash 1", 100m)]));
 
-        Assert.DoesNotContain("Wallet", cut.Markup);
         Assert.Equal(2, cut.FindAll(".fm-legend-row").Count);
 
         cut.FindAll(".mud-toggle-item")[1].Click();

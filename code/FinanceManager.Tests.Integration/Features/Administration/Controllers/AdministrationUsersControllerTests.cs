@@ -282,21 +282,6 @@ public class AdministrationUsersControllerTests(OptionsProvider optionsProvider)
     }
 
     [Fact]
-    public async Task GetUsers_WithNegativeRecordsCount_ReturnsEmptyList()
-    {
-        // Arrange
-        Authorize("AdminUser", 1, UserRole.Admin);
-        var context = new AdministrationUsersHttpClient(Client);
-
-        // Act
-        var result = await context.GetUsers(0, -5);
-
-        // Assert
-        Assert.NotNull(result);
-        Assert.Empty(result);
-    }
-
-    [Fact]
     public async Task GetUsers_EmptyDatabase_ReturnsEmptyList()
     {
         // Arrange

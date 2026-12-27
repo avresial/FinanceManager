@@ -112,7 +112,7 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
         await db.SaveChangesAsync(ct);
         var day = pending ? DateTime.UtcNow.Date : _asOf;
         _currencyExchangeService.Setup(x => x.GetExchangeRateResultAsync(
-                It.Is<Currency>(c => c.ShortName == "USD"), It.Is<Currency>(c => c.ShortName == "PLN"), day))
+                It.Is<Currency>(c => c.ShortName == "USD"), It.Is<Currency>(c => c.ShortName == "PLN"), day, It.IsAny<CancellationToken>()))
             .ReturnsAsync(pending ? new CurrencyExchangeRateResult.NotYetPublished(day, day.AddDays(1)) : new CurrencyExchangeRateResult.NotFound());
         Authorize("testuser", _testUserId, UserRole.User);
 
@@ -214,7 +214,7 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
             .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
             .ReturnsAsync([(friday, 3m)]);
         _currencyExchangeService
-            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), end))
+            .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), end, It.IsAny<CancellationToken>()))
             .ReturnsAsync(pending
                 ? new CurrencyExchangeRateResult.NotYetPublished(end, end.AddDays(1))
                 : new CurrencyExchangeRateResult.Success(4m));

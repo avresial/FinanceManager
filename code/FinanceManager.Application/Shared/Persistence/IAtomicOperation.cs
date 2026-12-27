@@ -17,4 +17,11 @@ public interface IAtomicOperation
     /// overwriting a change that another request made to a read row in the meantime.
     /// </summary>
     Task<T> ExecuteRepeatableReadAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Like <see cref="ExecuteAsync{T}"/>, for an operation that decides from what it read what to delete and insert: what it read cannot
+    /// change under it, and two such operations never both act on the same rows. When the database reports an overlapping change,
+    /// everything is rolled back and <paramref name="operation"/> runs again on the current rows, so it must keep no state between runs.
+    /// </summary>
+    Task<T> ExecuteSerializableAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default);
 }

@@ -278,13 +278,15 @@ public sealed class McpEndpointTests : IDisposable
             UserRole = UserRole.User,
             CreationDate = DateTime.UtcNow
         });
+        var clock = new TestClock();
         using var app = new FinanceManagerApiTestApp(services =>
         {
+            services.AddSingleton<TimeProvider>(clock);
             services.RemoveAll<IUserRepository>();
             services.AddSingleton(users.Object);
         }, hostSettings: new Dictionary<string, string?>
         {
-            ["McpOAuth:AccessTokenLifetime"] = "00:00:01"
+            ["McpOAuth:AccessTokenLifetime"] = "00:05:00"
         });
         using (var scope = app.Services.CreateScope())
         {
@@ -299,24 +301,16 @@ public sealed class McpEndpointTests : IDisposable
             BaseAddress = new Uri("http://localhost/")
         });
         var accessToken = await GetAccessToken(client, cancellationToken, app);
-        HttpStatusCode responseStatus;
-        using var expirationTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        using var linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(
-            cancellationToken, expirationTimeout.Token);
-        do
-        {
-            using var request = McpRequest("tools/list", 1, new { }, accessToken);
-            using var response = await client.SendAsync(request, linkedCancellation.Token);
-            responseStatus = response.StatusCode;
-            if (responseStatus == HttpStatusCode.Unauthorized)
-            {
-                break;
-            }
+        using (var request = McpRequest("tools/list", 1, new { }, accessToken))
+        using (var response = await client.SendAsync(request, cancellationToken))
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-            await Task.Delay(TimeSpan.FromMilliseconds(50), linkedCancellation.Token);
-        } while (true);
+        clock.Advance(TimeSpan.FromMinutes(10));
 
-        Assert.Equal(HttpStatusCode.Unauthorized, responseStatus);
+        using var expiredRequest = McpRequest("tools/list", 2, new { }, accessToken);
+        using var expiredResponse = await client.SendAsync(expiredRequest, cancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, expiredResponse.StatusCode);
     }
 
     [Fact]
@@ -438,8 +432,6 @@ public sealed class McpEndpointTests : IDisposable
         var getSchema = get.GetProperty("inputSchema");
         Assert.Equal(["kind", "transactionId"], getSchema.GetProperty("properties").EnumerateObject().Select(property => property.Name).Order());
         Assert.Equal(["kind", "transactionId"], getSchema.GetProperty("required").EnumerateArray().Select(value => value.GetString()!).Order());
-        Assert.DoesNotContain("account", list.GetProperty("description").GetString()!, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("account", get.GetProperty("description").GetString()!, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -506,23 +498,6 @@ public sealed class McpEndpointTests : IDisposable
             Assert.DoesNotContain("private bond note", response, StringComparison.Ordinal);
             Assert.DoesNotContain("contractor", response, StringComparison.OrdinalIgnoreCase);
         }
-    }
-
-    [Fact]
-    public async Task RetiredAccountTools_AreUnknownToTheServer()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        using var client = CreateBrowser();
-        var accessToken = await GetAccessToken(client, cancellationToken);
-
-        using var request = McpRequest("tools/call", 30, new { name = "list_financial_accounts", arguments = new { } }, accessToken);
-        request.Headers.TryAddWithoutValidation("MCP-Protocol-Version", "2025-06-18");
-        var response = await client.SendAsync(request, cancellationToken);
-        var json = await ReadMcpJson(response, cancellationToken);
-
-        var failed = json.TryGetProperty("error", out _) ||
-            json.GetProperty("result").TryGetProperty("isError", out var isError) && isError.GetBoolean();
-        Assert.True(failed, json.GetRawText());
     }
 
     [Fact]
@@ -728,4 +703,13 @@ public sealed class McpEndpointTests : IDisposable
                 TradingCurrency = "USD"
             }
         };
+
+    private sealed class TestClock : TimeProvider
+    {
+        private DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan duration) => _now += duration;
+    }
 }

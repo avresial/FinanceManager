@@ -1,6 +1,7 @@
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Domain.Currencies.Entities;
@@ -18,7 +19,6 @@ public partial class AddBondEntry : ComponentBase
 {
 
     private Currency _currency = DefaultCurrency.PLN;
-    private bool _success;
     private bool _isAdding;
     private string[] _errors = [];
     private MudForm? _form;
@@ -26,15 +26,19 @@ public partial class AddBondEntry : ComponentBase
     private DateTime? _postingDate;
     private TimeSpan? _time;
 
-    public decimal? ValueChange { get; set; } = null;
+    private readonly SignedEntryAmount _amount = new() { Outgoing = false };
+    public decimal? ValueChange
+    {
+        get => _amount.Value;
+        set => _amount.Value = value;
+    }
 
     private BondDetails? _selectedBond;
     private List<BondDetails> _possibleBonds = [];
 
     private string _description = string.Empty;
 
-    private string _labelValue = "Nothing selected";
-    private IReadOnlyCollection<string> _selectedLabels = [];
+    private IReadOnlyCollection<int> _selectedLabelIds = [];
     private List<FinancialLabel> _possibleLabels = [];
     [Parameter] public RenderFragment? CustomButton { get; set; }
     [Parameter] public EventCallback ActionCompleted { get; set; }
@@ -91,7 +95,7 @@ public partial class AddBondEntry : ComponentBase
 
             if (!_form.IsValid)
             {
-                _errors = ["Please correct the validation errors before submitting."];
+                _errors = ["Check the highlighted fields before saving."];
                 return;
             }
             if (!ValueChange.HasValue)
@@ -116,7 +120,7 @@ public partial class AddBondEntry : ComponentBase
             try
             {
                 await BondTransactionsHttpClient.CreateAsync(new SaveBondEntryRequest(
-                    _selectedBond.Id, date, ValueChange.Value, description, [.. GetLabels().Select(x => x.Id)]));
+                    _selectedBond.Id, date, ValueChange.Value, description, GetLabelIds()));
             }
             // The owner routes explain a rejection (plan quota, validation); show their message.
             catch (HttpRequestException ex) when (!string.IsNullOrWhiteSpace(ex.Message))
@@ -149,17 +153,9 @@ public partial class AddBondEntry : ComponentBase
         await IsSavingChanged.InvokeAsync(saving);
     }
 
-    public IEnumerable<FinancialLabel> GetLabels()
-    {
-        if (_selectedLabels is null || _selectedLabels.Count() == 0) yield break;
+    // A painted snapshot can still carry a label that was deleted since; the server rejects unknown ids.
+    private int[] GetLabelIds() => [.. _possibleLabels.Select(x => x.Id).Where(_selectedLabelIds.Contains)];
 
-        foreach (var selectedLabel in _selectedLabels)
-        {
-            var existingLabel = _possibleLabels.FirstOrDefault(x => x.Name == selectedLabel);
-            if (existingLabel is null) continue;
-            yield return existingLabel;
-        }
-    }
     public async Task Cancel()
     {
         await ActionCompleted.InvokeAsync();

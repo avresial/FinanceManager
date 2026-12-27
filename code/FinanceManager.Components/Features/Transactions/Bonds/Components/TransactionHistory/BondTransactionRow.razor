@@ -123,9 +123,5 @@
 
 @if (_updateEntryVisibility)
 {
-    <MudOverlay @bind-Visible="_updateEntryVisibility" DarkBackground="true" ZIndex="1300">
-        <MudPaper Class="pa-4 pa-sm-6" Style="width: min(720px, 92vw); max-height: 90vh; overflow-y: auto;">
-            <UpdateBondEntry BondEntry="Entry" ActionCompleted="HideOverlay" />
-        </MudPaper>
-    </MudOverlay>
+    <UpdateBondEntry BondEntry="Entry" ActionCompleted="HideOverlay" />
 }

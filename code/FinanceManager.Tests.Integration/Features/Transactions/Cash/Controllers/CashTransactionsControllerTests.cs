@@ -109,29 +109,31 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Assert.All(responses, x => Assert.Equal(HttpStatusCode.Unauthorized, x.StatusCode));
     }
 
-    [Fact]
-    public async Task Create_StoresAnOwnerRowWithASignedDelta_AndReturnsThePersistedRow()
+    [Theory]
+    [InlineData(_pln, "PLN")]
+    [InlineData(_usd, "USD")]
+    public async Task Create_StoresAnOwnerRowWithASignedDelta_AndReturnsThePersistedRow(int currencyId, string currencyCode)
     {
         Seed();
         Authorize("owner", _owner, UserRole.User);
         var ct = TestContext.Current.CancellationToken;
         var label = await SeedLabel("food");
 
-        using var response = await Client.PostAsJsonAsync(_route, Create(_pln, -12.5m, [label]), ct);
+        using var response = await Client.PostAsJsonAsync(_route, Create(currencyId, -12.5m, [label]), ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var dto = await response.Content.ReadFromJsonAsync<CurrencyTransactionLogItemDto>(ct);
         Assert.NotNull(dto);
         Assert.Equal(-12.5m, dto.ValueChange);
-        Assert.Equal(_pln, dto.CurrencyId);
-        Assert.Equal("PLN", dto.Currency);
+        Assert.Equal(currencyId, dto.CurrencyId);
+        Assert.Equal(currencyCode, dto.Currency);
         Assert.Equal("Coffee", dto.Description);
         Assert.Equal("Cafe", dto.ContractorDetails);
         Assert.Equal("food", Assert.Single(dto.Labels).Name);
         var stored = await Db.CurrencyEntries.SingleAsync(ct);
         Assert.Equal(dto.EntryId, stored.EntryId);
         Assert.Equal(_owner, stored.UserId);
-        Assert.Equal(_pln, stored.CurrencyId);
+        Assert.Equal(currencyId, stored.CurrencyId);
         Assert.Equal(_day.AddHours(9), stored.PostingDate);
     }
 
@@ -163,20 +165,6 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Assert.Equal(HttpStatusCode.OK, labelled.StatusCode);
         Assert.Equal(HttpStatusCode.OK, guest.StatusCode);
         _labelSetter.Verify(x => x.QueueEntries(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Create_InAnotherCurrency_KeepsTheCurrencyPartitionsApart()
-    {
-        Seed();
-        Authorize("owner", _owner, UserRole.User);
-        var ct = TestContext.Current.CancellationToken;
-
-        using var response = await Client.PostAsJsonAsync(_route, Create(_usd), ct);
-
-        var dto = await response.Content.ReadFromJsonAsync<CurrencyTransactionLogItemDto>(ct);
-        Assert.Equal("USD", dto!.Currency);
-        Assert.Equal(_usd, (await Db.CurrencyEntries.SingleAsync(ct)).CurrencyId);
     }
 
     [Fact]
@@ -308,7 +296,7 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Assert.Equal("Id,PostingDate,ValueChange,ContractorDetails,Description", lines[0]);
         Assert.Equal(3, lines.Length);
         Assert.EndsWith(",2024-06-03T01:00:00Z,10,,first", lines[1][lines[1].IndexOf(',')..]);
-        Assert.Contains("-3", lines[2]);
+        Assert.EndsWith(",2024-06-03T02:00:00Z,-3,,\"free, \"\"quoted\"\"\"", lines[2][lines[2].IndexOf(',')..]);
         Assert.Contains("\"free, \"\"quoted\"\"\"", lines[2]);
     }
 
@@ -459,6 +447,105 @@ public class CashTransactionsControllerTests(OptionsProvider optionsProvider) : 
         Assert.Equal(HttpStatusCode.BadRequest, mixed.StatusCode);
         Db.ChangeTracker.Clear();
         Assert.Equal(["statement row", "not in the file", "a clean day"], (await OwnedPln(ct)).Select(e => e.Description));
+    }
+
+    [Theory]
+    [InlineData("added")]
+    [InlineData("changed")]
+    [InlineData("deleted")]
+    public async Task ImportDecision_AfterASavedEntryChanged_IsRefused_KeepsEveryEntry_AndTheJobHoldsTheFreshComparison(string change)
+    {
+        Seed();
+        await SeedEntry(_owner, _pln, _day.AddHours(8), 10m, description: "statement row");
+        var reviewed = await SeedEntry(_owner, _pln, _day.AddHours(20), 7m, description: "not in the file");
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        var (jobId, conflicts) = await StartOverlappingJob(ct);
+        using var edit = change switch
+        {
+            "added" => await Client.PostAsJsonAsync(_route, new CreateCashEntryRequest(_pln, _day.AddHours(21), 1m, "added later", null, null), ct),
+            "changed" => await Client.PutAsJsonAsync($"{_route}/{reviewed}", new UpdateCashEntryRequest(_day.AddHours(20), 8m, "edited later", null, null), ct),
+            _ => await Client.DeleteAsync($"{_route}/{reviewed}", ct),
+        };
+        Assert.True(edit.IsSuccessStatusCode);
+        Db.ChangeTracker.Clear();
+        var before = (await OwnedPln(ct)).Select(e => (e.EntryId, e.ValueChange, e.Description)).ToList();
+
+        // Sending the outdated decision again must not get through either.
+        foreach (var expected in new[] { HttpStatusCode.Conflict, HttpStatusCode.NotFound })
+        {
+            using var refused = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{jobId}/resolve", Decide(jobId, conflicts, pickImported: true), ct);
+            Assert.Equal(expected, refused.StatusCode);
+            Db.ChangeTracker.Clear();
+            Assert.Equal(before, (await OwnedPln(ct)).Select(e => (e.EntryId, e.ValueChange, e.Description)));
+        }
+
+        var fresh = (await Client.GetFromJsonAsync<CurrencyImportJobStatusDto>($"api/transactions/cash/import/jobs/{jobId}", ct))!;
+        Assert.Equal(AsyncImportJobState.CompletedWithConflicts, fresh.Status);
+        Assert.Equal(0, fresh.ResolvedConflictCount);
+        Assert.Equal(change switch { "added" => ["not in the file", "added later"], "changed" => ["edited later"], _ => [] },
+            fresh.Conflicts.Select(c => c.Conflict.ExistingEntry?.Description).OfType<string>());
+
+        // Reviewed again, the same choice saves.
+        using var saved = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{jobId}/resolve", Decide(jobId, fresh.Conflicts, pickImported: true), ct);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Db.ChangeTracker.Clear();
+        Assert.Equal(["statement row", "surplus on the same day", "a clean day"], (await OwnedPln(ct)).Select(e => e.Description));
+    }
+
+    [Fact]
+    public async Task ImportDecision_FromTwoTabs_RefusesTheOutdatedOne_AndTheSameChoicesAreHarmless()
+    {
+        Seed();
+        await SeedEntry(_owner, _pln, _day.AddHours(8), 10m, description: "present");
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        var first = await StartTab("first file", 5m);
+        var same = await StartTab("first file", 5m);
+        var other = await StartTab("second file", 6m);
+
+        using var saved = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{first.JobId}/resolve", first, ct);
+        using var repeated = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{same.JobId}/resolve", same, ct);
+        using var refused = await Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{other.JobId}/resolve", other, ct);
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.Conflict], [saved.StatusCode, repeated.StatusCode, refused.StatusCode]);
+        Db.ChangeTracker.Clear();
+        Assert.Equal(["present", "first file"], (await OwnedPln(ct)).Select(e => e.Description));
+
+        async Task<CurrencyImportResolveConflictsRequestDto> StartTab(string description, decimal amount)
+        {
+            CurrencyEntryImportRecordDto[] rows = [new(_day.AddHours(8), 10m, null, "present"), new(_day.AddHours(9), amount, null, description)];
+            using var start = await Client.PostAsJsonAsync($"{_route}/import?currencyId={_pln}", rows, ct);
+            var jobId = (await start.Content.ReadFromJsonAsync<CurrencyImportJobStartResponseDto>(ct))!.JobId;
+            return Decide(jobId, (await WaitForJob(jobId, ct)).Conflicts, pickImported: true);
+        }
+    }
+
+    [Fact]
+    public async Task ImportDecision_SentAgainWhileTheFirstIsRefused_DoesNotReportItAsSaved()
+    {
+        Seed();
+        await SeedEntry(_owner, _pln, _day.AddHours(8), 10m, description: "present");
+        Authorize("owner", _owner, UserRole.User);
+        var ct = TestContext.Current.CancellationToken;
+        var (jobId, conflicts) = await StartOverlappingJob(ct);
+        TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> withinPlan = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _planVerifier.Setup(x => x.CanAddMoreEntries(It.IsAny<int>(), It.IsAny<int>())).Returns(() =>
+        {
+            saving.TrySetResult();
+            return withinPlan.Task;
+        });
+
+        var first = Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{jobId}/resolve", Decide(jobId, conflicts, pickImported: true), ct);
+        await saving.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var second = Client.PostAsJsonAsync($"api/transactions/cash/import/jobs/{jobId}/resolve", Decide(jobId, conflicts, pickImported: true), ct);
+        await Task.WhenAny(second, Task.Delay(500, ct));
+        withinPlan.SetResult(false);
+
+        using var refused = await first;
+        using var alsoRefused = await second;
+        Assert.Equal([HttpStatusCode.BadRequest, HttpStatusCode.BadRequest], [refused.StatusCode, alsoRefused.StatusCode]);
     }
 
     // The statement row is already present, a surplus row joins it on the same day, and a clean day is saved at once.

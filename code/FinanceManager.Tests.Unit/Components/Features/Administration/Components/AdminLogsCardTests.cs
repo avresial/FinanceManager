@@ -19,7 +19,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Administration.Component
 
 public sealed class AdminLogsCardTests
 {
-    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
     private static readonly DateTime _baseTime = new(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]

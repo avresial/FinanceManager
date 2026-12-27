@@ -5,6 +5,7 @@ using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Import;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
+using System.Net;
 
 namespace FinanceManager.Components.Features.Transactions.Cash.Components.Import;
 
@@ -31,7 +32,12 @@ public partial class CurrencyEntryConflictResolver
     private readonly Dictionary<(DateOnly Date, int Partition), bool> _choices = [];
     private IReadOnlyList<ImportConflictReview.Day> _days = [];
 
+    private IReadOnlyList<ImportConflictReview.Day> _outdated = [];
+
     private (IReadOnlyCollection<ImportJobConflict> Conflicts, string CurrencyCode)? _reviewed;
+
+    /// <summary>True when saved entries changed since the review, so nothing was saved and the changed days need a new choice.</summary>
+    public bool IsOutdated => _outdated.Count > 0;
 
     protected override void OnParametersSet()
     {
@@ -39,8 +45,18 @@ public partial class CurrencyEntryConflictResolver
         if (_reviewed is var (conflicts, currencyCode) && currencyCode == CurrencyCode && conflicts.SequenceEqual(JobConflicts))
             return;
 
+        // A refused save replaces the conflicts of each day whose saved entries changed; only those days need a new choice.
+        var previous = (_reviewed?.Conflicts ?? []).ToLookup(DayOf, conflict => conflict.ConflictId);
+        var changed = JobConflicts.GroupBy(DayOf, conflict => conflict.ConflictId)
+            .Where(day => previous.Contains(day.Key) && !previous[day.Key].ToHashSet().SetEquals(day))
+            .Select(day => day.Key)
+            .ToHashSet();
+        foreach (var date in changed) _choices.Remove((date, 0));
+
         _reviewed = (JobConflicts, CurrencyCode);
         _days = BuildReview();
+        if (changed.Count > 0)
+            _outdated = [.. _days.Where(day => changed.Contains(day.Date))];
     }
 
     // The wizard shows the summary in its footer and can read it only once this component exists.
@@ -72,6 +88,7 @@ public partial class CurrencyEntryConflictResolver
             return;
 
         _isSubmitting = true;
+        _outdated = [];
         var resolvedConflictIds = new List<string>();
         try
         {
@@ -80,7 +97,7 @@ public partial class CurrencyEntryConflictResolver
                 .Where(conflict => !conflict.IsResolved && !conflict.Conflict.IsExactMatch)
                 .Select(conflict =>
                 {
-                    var useFile = _choices[(DateOnly.FromDateTime(conflict.Conflict.DateTime), 0)];
+                    var useFile = _choices[(DayOf(conflict), 0)];
                     return new CurrencyImportConflictResolutionDecisionDto(conflict.ConflictId, useFile, !useFile);
                 })
                 .ToList();
@@ -98,6 +115,12 @@ public partial class CurrencyEntryConflictResolver
             await OnConflictsResolved.InvokeAsync(resolvedConflictIds);
             _choices.Clear();
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Conflict)
+        {
+            // The reload brings the fresh comparison, which shows what changed.
+            Logger.LogInformation(ex, "The saved entries changed since the review");
+            await OnResolveFailed.InvokeAsync();
+        }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error submitting conflict resolutions");
@@ -110,6 +133,8 @@ public partial class CurrencyEntryConflictResolver
             StateHasChanged();
         }
     }
+
+    private static DateOnly DayOf(ImportJobConflict conflict) => DateOnly.FromDateTime(conflict.Conflict.DateTime);
 
     private IReadOnlyList<ImportConflictReview.Day> BuildReview() =>
         JobConflicts.Where(conflict => !conflict.IsResolved && !conflict.Conflict.IsExactMatch)

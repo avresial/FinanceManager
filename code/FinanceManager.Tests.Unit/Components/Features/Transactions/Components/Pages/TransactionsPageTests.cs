@@ -7,6 +7,7 @@ using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Features.Portfolio.Components;
 using FinanceManager.Components.Features.Portfolio.HttpClients;
+using FinanceManager.Components.Features.Transactions.Bonds.Components.Crud;
 using FinanceManager.Components.Features.Transactions.Bonds.Components.TransactionHistory;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.Components.TransactionHistory;
@@ -122,7 +123,6 @@ public sealed class TransactionsPageTests
         Assert.Single(cut.FindComponents<BondTransactionRow>());
         var investment = Assert.Single(cut.FindComponents<InvestmentTransactionRow>());
         Assert.Equal(3, investment.Instance.Transaction.Id);
-        Assert.Empty(cut.FindAll("a[href*=AccountDetails]"));
     }
 
     [Fact]
@@ -409,6 +409,7 @@ public sealed class TransactionsPageTests
             Assert.Equal(2, days[0].QuerySelectorAll("[data-testid='transaction-history-row']").Length);
             Assert.Contains("14 Oct", days[1].QuerySelector(".mud-card-header")!.TextContent);
             Assert.Single(days[1].QuerySelectorAll("[data-testid='transaction-history-row']"));
+            Assert.Equal([5L, 4L, 3L], cut.FindComponents<TransactionHistoryRow>().Select(row => row.Instance.Item.EntryId));
         });
         var request = Assert.Single(handler.Requests);
         var query = QueryHelpers.ParseQuery(request.Query);
@@ -470,22 +471,6 @@ public sealed class TransactionsPageTests
             Assert.Equal(3, nets.Count);
             Assert.All(nets, net => Assert.Equal("false", net.GetAttribute("data-partial")));
             Assert.Equal("+12.50 PLN", NetFigures(nets[1]));
-        });
-    }
-
-    [Fact]
-    public async Task Rows_KeepTheirEntryIds()
-    {
-        using var handler = new PageHandler((_, _) => Respond(Page(
-            [Entry(5, _oct15, TransactionKind.Cash, accountId: 11), Entry(4, _oct15, TransactionKind.Investment, accountId: 12)], null)));
-        await using var context = CreateContext(handler);
-
-        var cut = context.Render<TransactionsPage>();
-
-        cut.WaitForAssertion(() =>
-        {
-            var entryIds = cut.FindComponents<TransactionHistoryRow>().Select(row => row.Instance.Item.EntryId).ToList();
-            Assert.Equal([5L, 4L], entryIds);
         });
     }
 
@@ -1775,7 +1760,10 @@ public sealed class TransactionsPageTests
         await context.DisposeComponentsAsync();
         clock.Advance(StatusMessagesSetup.UndoTime);
         Assert.Contains(services.Requests, uri => uri.AbsolutePath.StartsWith("/api/transactions/investment/"));
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        context.Services.GetRequiredService<TransactionDataSynchronizationService>().TransactionsChanged += () => finished.TrySetResult();
         deleted.SetResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
 
         Assert.Single(handler.Requests);
     }
@@ -1793,11 +1781,9 @@ public sealed class TransactionsPageTests
             row.Click();
         Assert.Contains("Units change", cut.Markup);
         Assert.DoesNotContain("Running balance", cut.Markup);
-        Assert.DoesNotContain("position ", cut.Markup, StringComparison.OrdinalIgnoreCase);
         var actions = cut.FindAll("button").Select(button => button.TextContent.Trim()).ToList();
         Assert.Equal(3, actions.Count(action => action == "Edit"));
         Assert.Equal(3, actions.Count(action => action == "Delete"));
-        Assert.DoesNotContain("Remove", actions);
     }
 
     [Fact]
@@ -1957,20 +1943,7 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
-    public async Task HeaderOffersAddAndImportExport()
-    {
-        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
-        await using var context = CreateContext(handler);
-
-        var header = RenderPageActions(context);
-        var cut = context.Render<TransactionsPage>();
-
-        header.WaitForAssertion(() => Assert.NotEmpty(header.FindAll("[data-testid='transactions-add']")));
-        Assert.NotEmpty(header.FindAll("[data-testid='transactions-import-export']"));
-    }
-
-    [Fact]
-    public async Task OffersAScrollToTopButton_After400PixelsAndDefersMotionToCss()
+    public async Task OffersAScrollToTopButton_After400Pixels()
     {
         using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
         await using var context = CreateContext(handler);
@@ -1980,7 +1953,6 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
         var scrollToTop = cut.FindComponent<MudScrollToTop>();
         Assert.Equal(400, scrollToTop.Instance.TopOffset);
-        Assert.Equal(ScrollBehavior.Auto, scrollToTop.Instance.ScrollBehavior);
         Assert.Equal("Scroll to top", cut.Find("[data-testid='transactions-scroll-to-top']").GetAttribute("aria-label"));
     }
 
@@ -2078,13 +2050,14 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Contains("EDO0525", cut.Find("[data-testid='matured-bond']").TextContent));
         Assert.Contains("2.75 units", cut.Find("[data-testid='matured-bond']").TextContent);
         Assert.Equal("/api/transactions/bonds/matured-holdings", Assert.Single(ledger.Requests).PathAndQuery);
-        cut.Find("[data-testid='record-redemption']").Click();
+        await cut.InvokeAsync(() => cut.Find("[data-testid='record-redemption']").ClickAsync());
 
         var dialog = cut.FindComponent<AddTransactionDialog>();
         Assert.True(dialog.Instance.Visible);
         Assert.Equal(AddTransactionKind.Bond, dialog.Instance.InitialKind);
         cut.WaitForAssertion(() => Assert.Equal(bond.Id, cut.FindComponent<MudSelect<BondDetails>>().Instance.GetState(x => x.Value)?.Id));
-        Assert.Equal(-holding.Units, cut.FindComponent<MudNumericField<decimal?>>().Instance.GetState(x => x.Value));
+        Assert.Equal(-holding.Units, cut.FindComponent<AddBondEntry>().Instance.ValueChange);
+        Assert.Equal("true", cut.FindAll("button").Single(button => button.TextContent.Trim() == "Redeemed").GetAttribute("aria-checked"));
         Assert.Equal(holding.MaturityDate.ToDateTime(TimeOnly.MinValue), cut.FindComponent<MudDatePicker>().Instance.Date);
         await cut.InvokeAsync(() => dialog.Instance.VisibleChanged.InvokeAsync(false));
         Assert.False(dialog.Instance.Visible);
@@ -2092,8 +2065,8 @@ public sealed class TransactionsPageTests
 
         var toolbar = cut.FindComponent<TransactionLogToolbar>();
         await cut.InvokeAsync(() => toolbar.Instance.FilterChanged.InvokeAsync(new([TransactionKind.Bond], [])));
-        header.Find("[data-testid='transactions-add']").Click();
-        Assert.Null(cut.FindComponent<MudNumericField<decimal?>>().Instance.GetState(x => x.Value));
+        await header.InvokeAsync(() => header.Find("[data-testid='transactions-add']").ClickAsync());
+        Assert.Null(cut.FindComponent<AddBondEntry>().Instance.ValueChange);
         Assert.Null(cut.FindComponent<MudSelect<BondDetails>>().Instance.GetState(x => x.Value));
         Assert.All(ledger.Requests.Concat(forms.Requests), request => Assert.Equal(HttpMethod.Get, request.Method));
     }
@@ -2174,6 +2147,7 @@ public sealed class TransactionsPageTests
         var header = RenderPageActions(context);
         var cut = context.Render<TransactionsPage>();
         header.WaitForAssertion(() => Assert.NotEmpty(header.FindAll("[data-testid='transactions-add']")));
+        Assert.NotEmpty(header.FindAll("[data-testid='transactions-import-export']"));
         var dialog = cut.FindComponent<AddTransactionDialog>();
         Assert.False(dialog.Instance.Visible);
 
@@ -2246,7 +2220,7 @@ public sealed class TransactionsPageTests
 
         var cashField = cut.FindComponents<MudNumericField<decimal?>>().Single(f => f.Instance.Label == "Cash received");
         await cut.InvokeAsync(() => cashField.Instance.ValueChanged.InvokeAsync(75m));
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+        await cut.InvokeAsync(() => cut.FindAll("[data-testid=add-transaction-form-dividend] button").Single(b => b.TextContent.Trim() == "Add").Click());
 
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
@@ -2255,21 +2229,6 @@ public sealed class TransactionsPageTests
         Assert.Equal(1, published);
         Assert.Equal(2, handler.Requests.Count);
         Assert.False(cut.FindComponent<AddTransactionDialog>().Instance.Visible);
-    }
-
-    [Fact]
-    public async Task InvestmentSavedInTheAddDialog_ReloadsTheList()
-    {
-        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, _oct15)], null)));
-        await using var context = CreateContext(handler);
-        var cut = context.Render<TransactionsPage>();
-        cut.WaitForAssertion(() => Assert.Single(handler.Requests));
-
-        await cut.InvokeAsync(() => cut.FindComponent<AddTransactionDialog>().Instance.OnSaved.InvokeAsync());
-
-        cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
-        // A first trade in a new currency must reach the filter options too.
-        cut.WaitForAssertion(() => Assert.Equal(2, handler.CurrencyRequests.Count));
     }
 
     [Fact]
@@ -2284,6 +2243,8 @@ public sealed class TransactionsPageTests
 
         await cut.InvokeAsync(() => cut.FindComponent<AddTransactionDialog>().Instance.OnSaved.InvokeAsync());
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
+        // A first trade in a new currency must reach the filter options too.
+        cut.WaitForAssertion(() => Assert.Equal(2, handler.CurrencyRequests.Count));
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(1, published);

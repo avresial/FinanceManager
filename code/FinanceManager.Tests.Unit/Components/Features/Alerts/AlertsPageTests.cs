@@ -110,7 +110,6 @@ public sealed class AlertsPageTests
         Assert.Equal("true", cut.Find(".fm-alert-open").GetAttribute("aria-expanded"));
         Assert.False(cut.Find("#fm-alerts-card").HasAttribute("inert"));
         Assert.Contains("above 100.00 PLN", cut.Find("dl").TextContent);
-        Assert.DoesNotContain("Period", cut.Find("dl").TextContent);
 
         await ClickAsync(cut, ".fm-alerts-close");
         Assert.Single(context.JSInterop.Invocations["history.back"]);

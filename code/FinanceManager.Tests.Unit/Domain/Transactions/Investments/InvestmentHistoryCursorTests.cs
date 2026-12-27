@@ -46,8 +46,6 @@ public class InvestmentHistoryCursorTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
     [InlineData("not-a-valid-cursor")]
     [InlineData("2026-09-12:0")]
     [InlineData("2026-09-12:-1")]

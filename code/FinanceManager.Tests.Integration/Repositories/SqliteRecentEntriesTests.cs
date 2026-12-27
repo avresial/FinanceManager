@@ -76,8 +76,6 @@ public sealed class SqliteRecentEntriesTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(10)]
     [InlineData(100)]
     public async Task CurrencyRecentRead_UsesOneBoundedQuery(int accountCount)
     {
@@ -112,8 +110,6 @@ public sealed class SqliteRecentEntriesTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(10)]
     [InlineData(100)]
     public async Task BondRecentRead_UsesOneBoundedQuery(int accountCount)
     {

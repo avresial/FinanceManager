@@ -25,7 +25,7 @@ public class EnforceTransactionOwnerKeysLiveTests
         var bondAccount = await db.Insert("Accounts", "AccountId", ct, ("UserId", -5), ("Name", "Bonds"), ("AccountType", 2), ("AccountLabel", 0), ("CurrencyId", 0));
         var user = await db.Insert("Users", "Id", ct, ("Login", "cutover"), ("Password", "unused"), ("CreationDate", DateTime.UtcNow),
             ("FailedLoginAttempts", 0), ("PreferredCurrencyId", 0), ("PricingLevel", 0), ("UserRole", 0));
-        await db.Insert("Currencies", null, ct, ("Id", 0), ("ShortName", "PLN"), ("Symbol", "PLN"));
+        var bond = await AddBond(db, ct);
         Task<long> Cash(long? accountId, int? userId, int? currencyId) => db.Insert("CurrencyEntries", "EntryId", ct,
             ("AccountId", accountId), ("UserId", userId), ("CurrencyId", currencyId), ("PostingDate", DateTime.UnixEpoch),
             ("Description", ""), ("Value", 1m), ("ValueChange", 1m));
@@ -35,7 +35,7 @@ public class EnforceTransactionOwnerKeysLiveTests
         var zero = await Cash(null, 0, 0);
         var ownerOnly = await Cash(null, -5, 0);
         var orphan = await Cash(int.MaxValue, -10, 0);
-        await db.Insert("BondEntries", "EntryId", ct, ("AccountId", bondAccount), ("UserId", null), ("BondDetailsId", 9),
+        await db.Insert("BondEntries", "EntryId", ct, ("AccountId", bondAccount), ("UserId", null), ("BondDetailsId", bond),
             ("PostingDate", DateTime.UnixEpoch), ("Description", ""), ("Value", 1m), ("ValueChange", 1m));
         var alert = await AddAlert(db, (int)user, account, ct);
         await AddTrade(db, (long)int.MaxValue + 1, ct);
@@ -55,6 +55,14 @@ public class EnforceTransactionOwnerKeysLiveTests
         await Assert.ThrowsAnyAsync<DbException>(() => db.Execute("""UPDATE "BondEntries" SET "UserId" = NULL""", ct));
         await db.Apply(migration, up: false, ct);
         Assert.Equal(1, await db.Execute("""UPDATE "BondEntries" SET "UserId" = NULL""", ct));
+    }
+
+    /// <summary>Adds a bond and its currency, which gets the ID 0.</summary>
+    internal static async Task<long> AddBond(PreContractDatabase db, CancellationToken ct)
+    {
+        await db.Insert("Currencies", null, ct, ("Id", 0), ("ShortName", "PLN"), ("Symbol", "PLN"));
+        return await db.Insert("Bonds", "Id", ct, ("Name", "Cutover"), ("Issuer", "Issuer"), ("StartEmissionDate", new DateOnly(2026, 1, 1)),
+            ("EndEmissionDate", new DateOnly(2026, 12, 31)), ("Type", 0), ("CurrencyId", 0));
     }
 
     internal static async Task<Guid> AddAlert(PreContractDatabase db, int userId, long? accountId, CancellationToken ct)

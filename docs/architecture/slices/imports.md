@@ -54,7 +54,15 @@ flowchart TB
 
 Existing rows in a group that do not match never block an import. But one exact overlap holds back the whole group: its other incoming rows wait for review instead of being inserted, and for cash and bonds the group's existing rows missing from the file are offered too, because keeping the imported side removes them. The import wizard puts file differences beside saved entries, grouped by date. The user can choose per cash day, per bond and day, or per investment row, and can apply either choice to all. Cash and bond entries that would be removed are crossed out before saving. Each day also counts the rows that are in both and stay: bonds from their paired entries, cash from the file rows of that day that are not listed as a difference. A listed file row with the same time and amount as a saved entry says so, because adding it doubles that entry. Investment review shows the reported identical trade counts and submits the selected review row numbers. The review counts rows saved by the initial import separately. Started reviews can be reopened while navigating within the same signed-in app.
 
-The cash and bond preview shows the differences when the import ran. Saving compares the file with the live ledger again. Entries changed or added after the preview can affect which rows are removed.
+The cash and bond preview shows the differences when the import ran. Every reviewed group has a [fingerprint](../../../code/FinanceManager.Application/Transactions/Import/SavedEntriesFingerprint.cs) of its saved entries (id, posting time, value, description and, for cash, contractor; not the labels, which the review does not show and the label worker sets later). Saving the file's side compares it with the live ledger:
+
+- **Unchanged:** the group is saved.
+- **The file already matches the group:** nothing is written and nothing is checked, so sending the same choices twice is harmless.
+- **Changed, or no fingerprint sent:** the whole request is refused with `409` and nothing is saved. The answer (bonds) or the import job (cash) holds the fresh comparison of the changed groups. The wizard says which days changed, asks again for those and keeps the other choices.
+
+The bond wizard sends the fingerprints back with its choices. A cash job already keeps the review on the server, so it keeps the fingerprint too; a refreshed day gets new conflict ids, and a decision on the old ids is `404`. Decisions on one job are applied one request at a time, so a second tab never reports a day as saved while the first save can still be refused. Keeping the saved side writes nothing and is not checked.
+
+The check and the writes run in one serializable transaction (`IAtomicOperation.ExecuteSerializableAsync`). PostgreSQL refuses to delete a row that another request changed or deleted since the check, and refuses one of two overlapping saves; the operation then runs again and sees the change. SQL Server locks the checked rows and the range between them until the commit, so another request waits. When both want the same row, SQL Server ends one of them as a deadlock victim: the save then runs again and sees the change, or the other request fails and its user is told. The plan limit is counted in the same transaction, so other writes of the same user can wait for the save as well. An entry added by another request between the check and the commit is not among the rows that were read, so it is never deleted and stays as if it had been added right after the save. The in-memory guest sandbox has no transactions.
 
 ### Cash import
 
@@ -72,8 +80,9 @@ sequenceDiagram
     S-->>C: imported counts + conflicts per definition
     C-->>W: result (synchronous)
     opt days kept as imported
-        W->>C: POST bonds/import/resolve (every file row of each accepted day and definition)
-        C->>S: ReplaceOwnerDays
+        W->>C: POST bonds/import/resolve (every file row of each accepted day and definition, and the fingerprints)
+        C->>S: ReplaceOwnerDays with the reviewed fingerprints
+        S->>S: refuse the whole request when saved entries changed since the review
         S->>S: check plan limit for the net increase
         S->>S: one atomic operation per request: in each (day, definition) delete the owner's rows missing from the file, insert the file's unmatched rows
         S->>S: invalidate the owner's cache after the commit
@@ -124,8 +133,8 @@ Unlike the cash import (§6.3), investment import has no SignalR hub; the browse
 | --- | --- | --- |
 | I1 | Only an exact overlap triggers review; it holds back its group (cash day, bond definition + day, listing + trade date) and offers every unpaired incoming occurrence | `CashImportService`, `BondImportService`, `InvestmentTradeImportService` over `ImportConflictDetector` |
 | I2 | Choosing the existing side changes nothing. Cash and bonds: choosing the imported side makes the group (UTC day of the currency, or day and definition) match the file — saved rows that pair with a file row stay untouched with their labels and descriptions, owner-scoped deletes of the unpaired saved rows and inserts of the unpaired file rows run in one `IAtomicOperation`; investments add the reviewed rows and never delete | all three resolve paths, `ITransactionEntryRepository.DeleteByOwner` (ids) |
-| I3 | Cash: decisions apply per day; a pick of neither or both sides, or both sides for one day, is `400`, an unknown job or conflict `404`, a failed save reopens every day the request resolved (on either side), puts the job back to waiting for decisions and answers `500`, a plan-limit breach on the net increase `400` | `CashTransactionsController` resolve, `CashImportJobStore`, `CashImportService.ReplaceOwnerDays` |
-| I4 | Bonds: resolve makes every submitted (day, definition) match the file and checks the plan limit for the net increase, so a retry is idempotent; a group with a non-UTC row is left untouched; the owner's cache is invalidated after the commit | `BondImportService.ReplaceOwnerDays` |
+| I3 | Cash: decisions apply per day; a pick of neither or both sides, or both sides for one day, is `400`, an unknown job or conflict `404`, a failed save reopens every day the request resolved (on either side), puts the job back to waiting for decisions and answers `500`, a plan-limit breach on the net increase `400`, saved entries changed since the review `409` with the fresh comparison in the job | `CashTransactionsController` resolve, `CashImportJobStore`, `CashImportService.ReplaceOwnerDays` |
+| I4 | Bonds: resolve makes every submitted (day, definition) match the file and checks the plan limit for the net increase, so a retry is idempotent; saved entries changed since the review, or a missing fingerprint, are `409` with the fresh comparison and save nothing; a group with a non-UTC row is left untouched; the owner's cache is invalidated after the commit | `BondImportService.ReplaceOwnerDays` |
 | I5 | Investments: resolve re-reads existing counts, skips occurrences added since review, checks the plan limit for the batch and returns no further conflicts | `InvestmentTradeImportService.ResolveAsync` |
 | I6 | Job status and decisions are visible only to the job's owner: cash and investment HTTP calls answer `404` for another user's job, and the cash hub's `JoinJob` throws `HubException` | job stores, `CashImportHub`, controllers |
 | I7 | An owner has at most one queued or running investment job; the shared queue answers `QueueFull` and releases the slot | `InvestmentImportJobs` |
@@ -163,7 +172,7 @@ Unlike the cash import (§6.3), investment import has no SignalR hub; the browse
 
 - Detection and services: `ImportConflictDetectorTests`, `CashImportServiceTests`, `BondImportServiceTests`, `InvestmentTradeImportServiceTests`.
 - Jobs: `CashImportJobStoreTests`, `CashImportBackgroundServiceTests`, `CashImportHubTests`, `InvestmentImportJobsTests`, `CashImportJobOwnershipTests`, `OwnerInvestmentImportControllerTests`.
-- Persistence batches and day replacement: `SqliteCurrencyImportBatchTests`, `SqliteBondImportBatchTests` (atomic rollback), `SqliteOwnerEntryRepositoryTests` (owner-scoped delete by ids), `CsvImportBatchTests` (cash and trade batches with refused rows and cancellation on every provider).
+- Persistence batches and day replacement: `SqliteCurrencyImportBatchTests`, `SqliteBondImportBatchTests` (atomic rollback), `SqliteOwnerEntryRepositoryTests` (owner-scoped delete by ids), `CsvImportBatchTests` (cash and trade batches with refused rows and cancellation on every provider), `ConcurrentImportSaveTests` (a change between the check and the save on PostgreSQL and SQL Server).
 - UI: `TransactionsImportPageTests`, `CurrencyImportJobTrackerTests`, `*ConflictResolverTests`, `*ImportMapperTests`.
 
 ## Detailed rules

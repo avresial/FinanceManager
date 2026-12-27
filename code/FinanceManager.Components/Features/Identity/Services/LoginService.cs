@@ -170,7 +170,7 @@ public class LoginService : ILoginService
             using var response = await _httpClient.PostAsync($"{_httpClient.BaseAddress}api/Login",
                 JsonHelper.GenerateStringContent(JsonHelper.SerializeObj(loginRequestModel)));
             if (!response.IsSuccessStatusCode)
-                return await MapFailureResponse(response);
+                return await MapFailureResponse(response, IsGuestLogin(userSession.UserName));
             result = await response.Content.ReadFromJsonAsync<LoginResponseModel>();
         }
         catch (Exception ex)
@@ -208,7 +208,7 @@ public class LoginService : ILoginService
     // Translates a non-success login response into the specific outcome the UI needs. A 429 carries Retry-After;
     // the API returns 403 both for a bad password (Forbid(), empty body) and for a locked-out account
     // (StatusCode(403, message)), so the presence of a body is what tells those two apart.
-    private async Task<LoginResult> MapFailureResponse(HttpResponseMessage response)
+    private async Task<LoginResult> MapFailureResponse(HttpResponseMessage response, bool isGuest)
     {
         switch (response.StatusCode)
         {
@@ -219,10 +219,15 @@ public class LoginService : ILoginService
                 return string.IsNullOrWhiteSpace(message)
                     ? LoginResult.InvalidCredentials()
                     : LoginResult.LockedOut(message);
+            // Only a demo sign-in can be refused this way. A proxy or host may answer 503 with Retry-After to anyone.
+            case HttpStatusCode.ServiceUnavailable when isGuest && response.Headers.RetryAfter is not null:
+                return LoginResult.DemoUnavailable(ParseRetryAfter(response));
             default:
                 return LoginResult.Error();
         }
     }
+
+    private static bool IsGuestLogin(string login) => string.Equals(login, "guest", StringComparison.OrdinalIgnoreCase);
 
     private static TimeSpan ParseRetryAfter(HttpResponseMessage response)
     {
@@ -261,24 +266,24 @@ public class LoginService : ILoginService
         }
     }
 
-    public async Task<bool> DevelopLogin(string login)
+    public async Task<LoginResult> DevelopLogin(string login)
     {
         try
         {
             using var response = await _httpClient.PostAsync($"{_httpClient.BaseAddress}api/DevelopLogin/{Uri.EscapeDataString(login)}", null);
-            if (!response.IsSuccessStatusCode) return false;
+            if (!response.IsSuccessStatusCode) return await MapFailureResponse(response, IsGuestLogin(login));
 
             var result = await response.Content.ReadFromJsonAsync<LoginResponseModel>();
-            if (result is null) return false;
+            if (result is null) return LoginResult.Error();
 
             await ApplySession(result);
             LogginStateChanged?.Invoke(true);
-            return true;
+            return LoginResult.Success();
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error during develop login request.");
-            return false;
+            return LoginResult.Error();
         }
     }
 

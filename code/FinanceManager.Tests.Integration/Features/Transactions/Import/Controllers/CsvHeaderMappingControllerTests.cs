@@ -32,7 +32,8 @@ public class CsvHeaderMappingControllerTests(OptionsProvider optionsProvider) : 
         var response = await Client.PostAsJsonAsync("api/CsvHeaderMapping/SuggestMappings", new[] { "Posting Date" }, TestContext.Current.CancellationToken);
 
         Assert.True(response.IsSuccessStatusCode);
-        var content = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.Contains("PostingDate", content, StringComparison.OrdinalIgnoreCase);
+        var suggestions = await response.Content.ReadFromJsonAsync<List<HeaderMappingResultDto>>(TestContext.Current.CancellationToken);
+        Assert.Equal("PostingDate", Assert.Single(suggestions!).MappedFieldName);
+        _mappingServiceMock.Verify(x => x.GetSuggestedMappingsAsync(It.Is<IEnumerable<string>>(headers => headers.SequenceEqual(new[] { "Posting Date" })), false), Times.Once);
     }
 }
