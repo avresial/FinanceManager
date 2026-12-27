@@ -46,7 +46,10 @@ public sealed class MissingPriceFetchJob(
         var listings = request.ListingIds.ToHashSet();
         var days = request.Days?.ToHashSet();
         var report = await scope.ServiceProvider.GetRequiredService<MissingPriceService>().ReadMonth(request.Month, today, ct);
-        var plan = report.Groups.SelectMany(group => group.Days)
+        var plan = report.Groups
+            .Where(group => request.SourceGroup is null
+                || (group.Cause == MissingPriceCause.SourceGaveNoPrice && group.Provider == request.SourceGroup))
+            .SelectMany(group => group.Days)
             .Where(gap => listings.Contains(gap.ListingId) && days?.Contains(gap.Day) != false)
             .GroupBy(gap => gap.ListingId, gap => gap.Day)
             .OrderBy(listing => listing.Key)

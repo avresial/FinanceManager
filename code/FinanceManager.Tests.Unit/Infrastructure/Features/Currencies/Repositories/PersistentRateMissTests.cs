@@ -10,6 +10,7 @@ using FinanceManager.Infrastructure.Features.Currencies.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,6 +25,80 @@ namespace FinanceManager.Tests.Unit.Infrastructure.Features.Currencies.Repositor
 [Trait("Category", "Unit")]
 public sealed class PersistentRateMissTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SwitchedOffProviderStoresNoMissAndItsRateWinsAfterRestart(bool nbp)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(ct);
+        var handler = nbp
+            ? new AnswerHandler(HttpStatusCode.OK, "application/json", """{"rates":[{"effectiveDate":"2025-06-17","mid":4}]}""")
+            : new AnswerHandler(HttpStatusCode.OK, "text/csv", """
+                KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,OBS_STATUS
+                EXR.D.PLN.EUR.SP00.A,D,PLN,EUR,SP00,A,2025-06-17,4,A
+                """);
+        ICurrencyExchangeRateProvider Provider(bool enabled) => nbp
+            ? Nbp(handler, enabled)
+            : new EcbCurrencyExchangeRateProvider(new HttpClient(handler), Options.Create(new EcbOptions { Enabled = enabled }), NullLogger<EcbCurrencyExchangeRateProvider>.Instance);
+        var from = nbp ? DefaultCurrency.USD : new Currency(2, "EUR", "€");
+        var day = new DateTime(2025, 6, 17, 0, 0, 0, DateTimeKind.Utc);
+
+        await ReadRateAsync(connection, Provider(false), day, ct, from: from);
+
+        Assert.Equal(new CurrencyExchangeRateResult.Success(4m), await ReadRateAsync(connection, Provider(true), day, ct, from: from));
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Theory]
+    [InlineData(21, "USD", "PLN")] // Saturday
+    [InlineData(17, "USD", "EUR")] // NBP serves PLN pairs only
+    public async Task SwitchedOffProviderThatCannotAnswerDoesNotStopTheMissBeingStored(int dayOfMonth, string from, string to)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(ct);
+        var day = new DateTime(2025, 6, dayOfMonth, 0, 0, 0, DateTimeKind.Utc);
+
+        await ReadRateAsync(connection, Nbp(new AnswerHandler(HttpStatusCode.BadRequest, "text/plain", ""), enabled: false), day, ct,
+            from: new Currency(1, from, from), to: new Currency(2, to, to));
+
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        Assert.Single(await db.ExchangeRateMisses.ToListAsync(ct));
+    }
+
+    // The registered CSV provider with no folder, as in production, next to enabled providers.
+    [Fact]
+    public async Task UnsetCsvFolderDoesNotStopTheMissBeingStored()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(ct);
+        var services = new ServiceCollection();
+        services.AddMemoryCache();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));
+        services.AddScoped<IExchangeRateRepository, ExchangeRateRepository>();
+        services.AddSingleton<ICurrencyExchangeRateProvider>(
+            Nbp(new AnswerHandler(HttpStatusCode.NotFound, "text/plain", "404 NotFound - Not Found - Brak danych"), enabled: true));
+        services.AddCurrenciesApplication();
+        await using var root = services.BuildServiceProvider();
+        await using var scope = root.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.EnsureCreatedAsync(ct);
+        var day = new DateTime(2025, 6, 17, 0, 0, 0, DateTimeKind.Utc);
+
+        await scope.ServiceProvider.GetRequiredService<ICurrencyExchangeRateSource>()
+            .ResolveAsync(DefaultCurrency.USD, DefaultCurrency.PLN, [day], false, ct);
+
+        Assert.Single(await db.ExchangeRateMisses.ToListAsync(ct));
+    }
+
+    private static NbpCurrencyExchangeRateProvider Nbp(HttpMessageHandler handler, bool enabled) =>
+        new(new HttpClient(handler), Options.Create(new NbpOptions { Enabled = enabled }), NullLogger<NbpCurrencyExchangeRateProvider>.Instance);
+
     [Fact]
     public async Task OverlappingWritesKeepBothBatchesAndDirection()
     {

@@ -1,0 +1,125 @@
+@using FinanceManager.Domain.Assets.Dtos
+@using FinanceManager.Domain.Assets.Entities
+
+<MudCard Outlined="true" Class="mb-4">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <CardInfoTooltip Text="@InfoText" Heading="@Title" AriaLabel="@InfoAriaLabel">
+                <MudText Typo="Typo.h6">@Title</MudText>
+            </CardInfoTooltip>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                @Group.Days.Count.ToString("N0") missing @((Group.Days.Count == 1) ? "price" : "prices")
+                @if (Group.Provider is MarketDataProvider provider)
+                {
+                    <span> · @provider</span>
+                }
+                @if (Group.ExchangeMic is not null)
+                {
+                    <span> · @Group.ExchangeMic</span>
+                }
+            </MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        @if (Group.Cause == MissingPriceCause.SourceGaveNoPrice)
+        {
+            <MudStack Spacing="2" Class="mb-3">
+                <MudSelect T="MarketDataProvider?" Label="Price source" Variant="Variant.Outlined"
+                           Value="_selectedProvider" ValueChanged="ChangeProvider" Dense="true">
+                    @foreach (var provider in Providers)
+                    {
+                        var usable = CanUse(provider.Provider);
+                        <MudSelectItem T="MarketDataProvider?" Value="@((MarketDataProvider?)provider.Provider)" Disabled="@(!usable)">
+                            @ProviderLabel(provider)@(!usable ? UnavailableReason(provider) : string.Empty)
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+                @if (_selectedProvider is MarketDataProvider selected && ProviderMetadata(selected) is MissingPriceProviderMetadata metadata)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Daily limit: @DailyLimit(metadata)</MudText>
+                    @if (EstimateProviderDays(metadata) is int days)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            At least @days @(days == 1 ? "day" : "days") of provider capacity for @ListingCount listings.
+                        </MudText>
+                    }
+                    @if (Group.Provider is MarketDataProvider original && selected != original)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true">
+                            Prices from @selected may use a different scale from the prices already saved for these listings.
+                        </MudAlert>
+                        <MudCheckBox T="bool" @bind-Value="_scaleAcknowledged" Color="Color.Warning">
+                            I understand that the price scale may differ.
+                        </MudCheckBox>
+                    }
+                }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!CanStartFetch)" OnClick="StartFetch">
+                    Fetch missing prices
+                </MudButton>
+            </MudStack>
+        }
+        else if (Group.Cause == MissingPriceCause.ExchangeWithoutPrices)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                The same price source has nearby prices on both sides of these dates. Marking the exchange closed is reversible and does not change prices or valuations.
+            </MudAlert>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="IsBusy" OnClick="MarkClosed">
+                Mark these exchange days closed
+            </MudButton>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
+                No source can fill these gaps. Enter a manual price in the table; manual prices take precedence over market data.
+            </MudText>
+            <MudButton Class="mb-3" Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="@(!CanSaveManual)" OnClick="SaveManual">
+                Save entered prices
+            </MudButton>
+        }
+
+        <MudTable Items="_entries" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" RowsPerPage="25" Elevation="0">
+            <HeaderContent>
+                <MudTh>Listing</MudTh>
+                <MudTh>Date</MudTh>
+                <MudTh>Last price</MudTh>
+                @if (Group.Cause == MissingPriceCause.Unknown)
+                {
+                    <MudTh>Manual price</MudTh>
+                }
+            </HeaderContent>
+            <RowTemplate Context="entry">
+                <MudTd DataLabel="Listing">
+                    @if (Listing(entry.Day.ListingId) is MissingPriceListing listing)
+                    {
+                        <MudText Typo="Typo.body2">@listing.Name · @listing.Ticker</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@listing.ExchangeName</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Date">@entry.Day.Day.ToString("yyyy-MM-dd")</MudTd>
+                <MudTd DataLabel="Last price">
+                    @if (entry.Day.LastPrice is PriorListingPrice last)
+                    {
+                        @last.Price.ToString("N2") <span>@last.Currency</span>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@last.Day.ToString("yyyy-MM-dd")</MudText>
+                    }
+                    else
+                    {
+                        <span>—</span>
+                    }
+                </MudTd>
+                @if (Group.Cause == MissingPriceCause.Unknown)
+                {
+                    <MudTd DataLabel="Manual price">
+                        <MudNumericField T="decimal?" @bind-Value="entry.Price" Immediate="true" Min="0.00000001m"
+                                         Adornment="Adornment.End" AdornmentText="@Listing(entry.Day.ListingId)?.TradingCurrency"
+                                         Label="Enter price" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudTd>
+                }
+            </RowTemplate>
+            <PagerContent>
+                <MudTablePager PageSizeOptions="new int[] { 25, 50, 100 }" />
+            </PagerContent>
+        </MudTable>
+    </MudCardContent>
+</MudCard>
