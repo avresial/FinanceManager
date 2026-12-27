@@ -27,7 +27,7 @@ internal static class RecurringYearlyHistory
     {
         var analysedFrom = AnalysedFrom(asOf);
         var analysed = entries.Where(x => x.Date >= analysedFrom).ToList();
-        var merchants = new SimilarMerchants((isIncome ? analysed : entries).Select(x => x.Merchant));
+        var merchants = new SimilarMerchants((isIncome ? analysed : entries).Select(x => x.Merchant), cancellationToken);
         var results = RecurringPatternDetector.DetectCandidates(analysed, merchants, asOf, isIncome, currency, cancellationToken);
         if (isIncome) return results;
 
