@@ -35,11 +35,11 @@ public sealed class RedirectToLoginTests : BunitContext
             Assert.Contains("Signing you in…", component.Find("[role=status]").TextContent));
 
         await Renderer.Dispatcher.InvokeAsync(() => _clock.Advance(2249));
-        Assert.DoesNotContain("server is waking up", component.Markup);
+        Assert.DoesNotContain("server may be waking up", component.Markup);
 
         await Renderer.Dispatcher.InvokeAsync(() => _clock.Advance(1));
         component.WaitForAssertion(() =>
-            Assert.Contains("The server is waking up. This can take a little while.",
+            Assert.Contains("The server may be waking up. This can take a little while.",
                 component.Find("[role=status]").TextContent));
 
         await Renderer.Dispatcher.InvokeAsync(() => _restore.SetResult(new UserSession { UserName = "test", Password = string.Empty, UserRole = UserRole.User }));
