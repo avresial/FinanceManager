@@ -71,12 +71,18 @@ public class BondImportServiceTests
     // The day of each bond as the owner reviewed it; SetupOwnerRows records the rows it sets up.
     private readonly List<BondImportReviewedDay> _reviewed = [];
 
+    private readonly Dictionary<(int Partition, DateTime Day), BondEntry[]> _savedDays = [];
+
     private void SetupOwnerRows(int bondDetailsId, params BondEntry[] rows)
     {
         _reviewed.RemoveAll(day => day.BondDetailsId == bondDetailsId);
         _reviewed.Add(new(DateOnly.FromDateTime(_day), bondDetailsId, SavedEntriesFingerprint.Of(rows)));
         _mockBondEntryRepository.Setup(x => x.GetByOwner(_owner, bondDetailsId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .Returns(rows.ToAsyncEnumerable());
+        _savedDays[(bondDetailsId, _day)] = rows;
+        _mockBondEntryRepository.Setup(x => x.GetByOwnerDays(_owner, It.IsAny<IReadOnlyCollection<(int Partition, DateTime Day)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, IReadOnlyCollection<(int Partition, DateTime Day)> keys, CancellationToken _) =>
+                [.. keys.SelectMany(key => _savedDays[key])]);
     }
 
     private static BondEntry OwnerRow(long id, DateTime date, decimal valueChange, int bondDetailsId) =>
@@ -218,19 +224,16 @@ public class BondImportServiceTests
     [Fact]
     public async Task ReplaceOwnerDays_ReadsSavedRowsInsideTheAtomicOperation()
     {
+        (int, DateTime)[] selectedDays = [(2, _day)];
         BondEntry[] rows = [OwnerRow(1, _day.AddHours(10), 10m, 2)];
-        _mockBondEntryRepository.Setup(x => x.GetByOwner(_owner, 2, _day, _day.AddDays(1).AddTicks(-1), It.IsAny<CancellationToken>()))
+        _mockBondEntryRepository.Setup(x => x.GetByOwnerDays(_owner, It.Is<IReadOnlyCollection<(int, DateTime)>>(keys => keys.SequenceEqual(selectedDays)), It.IsAny<CancellationToken>()))
             .Callback(() => Assert.True(_atomicOperation.IsExecuting))
-            .Returns(() => rows.ToAsyncEnumerable().Select(row =>
-            {
-                Assert.True(_atomicOperation.IsExecuting);
-                return row;
-            }));
+            .ReturnsAsync([.. rows]);
 
         var result = await _service.ReplaceOwnerDays(_owner, [new BondEntryImport(_day.AddHours(10), 10m, 2)], _reviewed, TestContext.Current.CancellationToken);
 
         Assert.Empty(result.Errors);
-        _mockBondEntryRepository.Verify(x => x.GetByOwner(_owner, 2, _day, _day.AddDays(1).AddTicks(-1), It.IsAny<CancellationToken>()), Times.Once);
+        _mockBondEntryRepository.Verify(x => x.GetByOwnerDays(_owner, It.Is<IReadOnlyCollection<(int, DateTime)>>(keys => keys.SequenceEqual(selectedDays)), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
