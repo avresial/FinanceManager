@@ -5,10 +5,6 @@ on:
     branches: [ main, develop ]
   pull_request:
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   AZURE_WEBAPP_NAME: 'FinanceManagerApi'
   AZURE_WEBAPP_NAME_DEV: 'FinanceManagerApi-dev'
@@ -28,6 +24,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-build-${{ github.ref }}
+      cancel-in-progress: true
     timeout-minutes: 20
 
     steps:
@@ -60,6 +59,9 @@ jobs:
   # Validates changelog/unreleased/ fragments (see changelog/README.md) and the compile script itself.
   changelog-check:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-changelog-check-${{ github.ref }}
+      cancel-in-progress: true
     timeout-minutes: 10
 
     steps:
@@ -79,6 +81,9 @@ jobs:
 
   code-quality:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-code-quality-${{ github.ref }}
+      cancel-in-progress: true
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 20
 
@@ -101,6 +106,9 @@ jobs:
 
   security-scan:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-security-scan-${{ github.ref }}
+      cancel-in-progress: true
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 25
     permissions:
@@ -139,6 +147,9 @@ jobs:
 
   unit-tests:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-unit-tests-${{ github.ref }}
+      cancel-in-progress: true
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 20
     permissions:
@@ -182,6 +193,9 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-integration-tests-shard-${{ matrix.shard }}-${{ github.ref }}
+      cancel-in-progress: true
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 25
     permissions:
@@ -244,6 +258,9 @@ jobs:
   # Branch protection requires a check named `integration-tests`; it passes only when every shard passed.
   integration-tests:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-integration-tests-${{ github.ref }}
+      cancel-in-progress: true
     needs: integration-tests-shard
     if: always()
     timeout-minutes: 5
@@ -259,6 +276,9 @@ jobs:
 
   architecture-tests:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-architecture-tests-${{ github.ref }}
+      cancel-in-progress: true
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
     timeout-minutes: 15
     permissions:
@@ -310,6 +330,9 @@ jobs:
   # revision that failed one is never deployed.
   publish:
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-publish-${{ github.ref }}
+      cancel-in-progress: true
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     timeout-minutes: 20
 
@@ -338,6 +361,9 @@ jobs:
   deploy:
     name: Deploy to Azure Web App (production)
     runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-production
+      queue: max
     needs: [publish, build, unit-tests, integration-tests, architecture-tests, code-quality, security-scan]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
@@ -383,6 +409,9 @@ jobs:
   deploy-dev:
     name: Deploy to Azure Web App (develop)
     runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-development
+      queue: max
     needs: [publish, build, unit-tests, integration-tests, architecture-tests, code-quality, security-scan]
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     environment:
