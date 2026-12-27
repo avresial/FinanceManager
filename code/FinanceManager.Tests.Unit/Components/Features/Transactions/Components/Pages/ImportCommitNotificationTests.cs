@@ -124,6 +124,60 @@ public class ImportCommitNotificationTests
     }
 
     [Fact]
+    public async Task AnOutdatedBondReview_SaysWhy_ShowsTheFreshDay_KeepsTheOtherChoice_AndSavesOnceReviewedAgain()
+    {
+        var first = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+        var second = first.AddDays(1);
+        var routes = BondRoutes(imported: 0, conflicts: []);
+        List<string> sent = [];
+        await using var context = CreateContext(async request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/bonds/import", StringComparison.Ordinal))
+                return Json(new BondImportResult(0, 0, [], [FileOnly(first), FileOnly(second)]) { ReviewedDays = [Reviewed(first, "old"), Reviewed(second, "same")] });
+            if (!path.EndsWith("/bonds/import/resolve", StringComparison.Ordinal))
+                return routes(request);
+
+            sent.Add(await request.Content!.ReadAsStringAsync());
+            return sent.Count > 1
+                ? Json(new BondImportResult(1, 0, [], []))
+                : new HttpResponseMessage(HttpStatusCode.Conflict)
+                {
+                    Content = JsonContent.Create(new BondImportResult(0, 0, [],
+                        [FileOnly(first), new(null, new BondEntry(7, first.AddHours(1), 3m, 1) { Description = "Added later" }, "Existing not found in import")])
+                    { ReviewedDays = [Reviewed(first, "fresh")] })
+                };
+        });
+        var published = Count(context);
+        var cut = context.Render<TransactionsImportPage>(p => p.Add(x => x.Kind, "bond"));
+        await BeginBondImport(cut);
+        await ClickButton(cut, "Match file for all");
+
+        await ClickButton(cut, "Finish");
+
+        var alert = Assert.Single(cut.FindAll(".mud-alert")).TextContent;
+        Assert.Contains("Nothing was saved", alert);
+        Assert.Contains("1 Jan 2026 · Treasury", alert);
+        Assert.Contains("Added later", cut.Markup);
+        Assert.Equal("1 bond day left to choose", cut.Find("p[role=status]").TextContent);
+        Assert.Equal(["false", "true"], cut.FindAll(".review-choice button").Where(button => button.TextContent == "Match file").Select(button => button.GetAttribute("aria-pressed")));
+        Assert.Equal(0, published());
+
+        await cut.InvokeAsync(() => cut.FindAll(".review-choice button").First(button => button.TextContent == "Match file").ClickAsync(new()));
+        await ClickButton(cut, "Finish");
+
+        cut.WaitForAssertion(() => Assert.NotNull(cut.FindComponent<ImportCompletePanel>()));
+        Assert.Contains("\"old\"", sent[0]);
+        Assert.Contains("\"fresh\"", sent[1]);
+        Assert.Contains("\"same\"", sent[1]);
+        Assert.DoesNotContain("\"old\"", sent[1]);
+        Assert.Equal(1, published());
+
+        static BondImportConflict FileOnly(DateTime date) => new(new BondEntryImport(date, 100, 1), null, "File difference");
+        static BondImportReviewedDay Reviewed(DateTime date, string fingerprint) => new(DateOnly.FromDateTime(date), 1, fingerprint);
+    }
+
+    [Fact]
     public async Task ASavingBondReview_KeepsThePageOpen_ExceptForTheLogin()
     {
         var date = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);

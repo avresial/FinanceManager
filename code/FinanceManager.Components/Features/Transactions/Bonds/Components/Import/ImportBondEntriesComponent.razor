@@ -158,9 +158,10 @@
                         @if (HasUnresolvedConflicts && _importResult is not null)
                         {
                             <BondEntryConflictResolver @ref="_resolverRef" @key="_importRows"
-                                Conflicts="_importResult.Conflicts" ImportRows="_importRows"
+                                Conflicts="_importResult.Conflicts" ReviewedDays="_importResult.ReviewedDays" ImportRows="_importRows"
                                 FileName="@_fileName" AlreadySaved="_importResult.Imported"
                                 OnResolutionChanged="StateHasChanged"
+                                OnOutdated="OnReviewOutdated"
                                 OnSubmitted="OnConflictsSubmitted" />
                         }
                         else if (ShowImportCompletedMessage)

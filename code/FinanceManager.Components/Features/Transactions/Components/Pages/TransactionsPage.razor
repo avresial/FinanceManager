@@ -10,7 +10,7 @@
 
 <PageHeader Title="Transactions" />
 <SectionContent SectionName="page-actions">
-    <TransactionsPageActions IsMobile="_isMobile" OnAdd="OpenAdd" OnExport="OpenExportAsync"
+    <TransactionsPageActions IsMobile="_isMobile" OnAdd="OpenAdd" OnExport="OpenExport"
                              InsightsOpen="@_insightsOpen" OnInsights="OpenInsights" />
 </SectionContent>
 
@@ -175,6 +175,14 @@
 
 <AddTransactionDialog Visible="_addVisible" VisibleChanged="OnAddVisibleChanged" InitialKind="_addKind"
                       Redemption="_redemption" OnSaved="OnEntrySavedAsync" />
+
+@if (_exportOpen)
+{
+    @* The export starts on what the list shows: its range, and the single cash or bond kind and currency filtered to. *@
+    <TransactionsExportDialog Kind="@(_filter.Kinds is [var kind] ? kind : TransactionKind.Cash)"
+                              CurrencyCode="@(_filter.Currencies is [var code] ? code : null)"
+                              RangeStart="_rangeStart" RangeEnd="_rangeEnd" Close="CloseExport" />
+}
 
 @if (_editingInvestment is not null)
 {

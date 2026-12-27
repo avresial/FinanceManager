@@ -32,6 +32,7 @@ public class BondEntryConflictResolverTests
         ];
         var cut = context.Render<BondEntryConflictResolver>(p => p
             .Add(x => x.ImportRows, rows)
+            .Add(x => x.ReviewedDays, [new(DateOnly.FromDateTime(_dayA), 1, "A1"), new(DateOnly.FromDateTime(_dayA), 2, "A2"), new(DateOnly.FromDateTime(_dayB), 1, "B1")])
             .Add(x => x.Conflicts, [Conflict(_dayA, 5m, 1), Conflict(_dayA, 7m, 2), Conflict(_dayB, 5m, 1)]));
 
         Assert.Contains("2 days already have entries", cut.Markup);
@@ -41,8 +42,9 @@ public class BondEntryConflictResolverTests
         await cut.InvokeAsync(cut.Instance.SubmitAsync);
 
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery == "/api/transactions/bonds/import/resolve");
-        var sent = JsonSerializer.Deserialize<BondEntryImportRecordDto[]>(request.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        Assert.Equal(["first", "second", "paired", "other day"], sent.Select(row => row.Description));
+        var sent = JsonSerializer.Deserialize<BondImportResolveRequestDto>(request.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(["first", "second", "paired", "other day"], sent.Rows.Select(row => row.Description));
+        Assert.Equal(["A1", "B1"], sent.ReviewedDays.Select(day => day.SavedFingerprint)); // not the kept bond
     }
 
     [Fact]
