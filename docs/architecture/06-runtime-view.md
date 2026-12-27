@@ -188,7 +188,11 @@ sequenceDiagram
         Browser->>API: POST import/jobs/{jobId}/resolve
         API->>API: Require exactly one side per decision and one side per day
         API->>Store: Resolve owned conflicts day by day
-        API->>Import: ReplaceOwnerDays for the days kept as imported (one atomic operation)
+        API->>Import: ReplaceOwnerDays for the days kept as imported (one serializable operation)
+        opt Saved entries changed since the review
+            API->>Store: Reopen the days and store the fresh comparison
+            API-->>Browser: 409, nothing saved
+        end
         API->>API: Invalidate user cache and evaluate alerts
         API->>Hub: Publish updated status
         API-->>Browser: Updated status
@@ -218,7 +222,7 @@ stateDiagram-v2
 
 The queue is bounded to 256 requests, uses one reader, and waits when full; `202` follows successful queue admission, not completed persistence. The worker publishes progress with a 200 ms throttling interval and a final update. Status polling complements events that can race group subscription. Store and queue are process-local; restart does not preserve queued jobs/status. The worker uses the host shutdown token, not the original HTTP request token. Shutdown cancellation exits processing; other exceptions mark the job failed and publish status. Import effects and job metadata have different persistence lifetimes.
 
-Cash imports start with `POST api/transactions/cash/import?currencyId=`: the job store records the owner and currency as the job scope at creation, the worker calls `ImportOwnerEntries` for the stored owner and currency, and status, hub join and conflict decisions are authorized by the owner alone. Decisions apply per UTC day. Keeping the imported side makes that day of the currency match the file: the owner's entries that pair with a file row stay untouched (labels and descriptions survive), the others are deleted and the file's unpaired rows inserted in one `IAtomicOperation` (a transaction on relational providers), so the day ends matching the file. Picking the existing side is a skip and changes nothing. A request that picks both sides for one day is `400`; the plan limit is rechecked for the net increase, and when the save fails every day the request resolved, on either side, is reopened (and the job put back to waiting for decisions) so it can be retried. Owner bond imports are synchronous and return their conflicts directly.
+Cash imports start with `POST api/transactions/cash/import?currencyId=`: the job store records the owner and currency as the job scope at creation, the worker calls `ImportOwnerEntries` for the stored owner and currency, and status, hub join and conflict decisions are authorized by the owner alone. Decisions apply per UTC day. Keeping the imported side makes that day of the currency match the file: the owner's entries that pair with a file row stay untouched (labels and descriptions survive), the others are deleted and the file's unpaired rows inserted in one `IAtomicOperation` (a transaction on relational providers), so the day ends matching the file. Picking the existing side is a skip and changes nothing. A request that picks both sides for one day is `400`; the plan limit is rechecked for the net increase, and when the save fails every day the request resolved, on either side, is reopened (and the job put back to waiting for decisions) so it can be retried. When the saved entries of a day changed since its review, the request is `409`, nothing is saved and the job holds the fresh comparison ([imports](slices/imports.md#conflict-detection)). Owner bond imports are synchronous and return their conflicts directly.
 
 ## 6.4 Browser login and token refresh
 

@@ -79,7 +79,7 @@ public class CashTransactionsHttpClient(HttpClient httpClient)
     public async Task<CurrencyImportJobStatusDto?> ResolveAsyncCurrencyImportConflictsAsync(CurrencyImportResolveConflictsRequestDto request)
     {
         using var response = await httpClient.PostAsJsonAsync($"{Endpoint}/import/jobs/{request.JobId}/resolve", request);
-        if (!response.IsSuccessStatusCode) throw new Exception(await response.Content.ReadAsStringAsync());
+        await OwnerTransactionsHttpResponse.EnsureSuccess(response, CancellationToken.None);
         return await response.Content.ReadFromJsonAsync<CurrencyImportJobStatusDto?>();
     }
 }

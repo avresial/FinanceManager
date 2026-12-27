@@ -68,10 +68,13 @@ public class BondTransactionsHttpClient(HttpClient httpClient)
         return await ReadImportResult(response, cancellationToken);
     }
 
-    /// <summary>Confirms the accepted rows after review: the original rows of each accepted key, including the occurrences that already exist.</summary>
-    public async Task<BondImportResult> ResolveImportAsync(IReadOnlyList<BondEntryImportRecordDto> acceptedEntries, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Confirms the accepted rows after review: the original rows of each accepted key, including the occurrences that already exist.
+    /// A result with conflicts means that saved entries changed since the review: nothing was saved, and it holds the fresh comparison.
+    /// </summary>
+    public async Task<BondImportResult> ResolveImportAsync(BondImportResolveRequestDto request, CancellationToken cancellationToken = default)
     {
-        using var response = await httpClient.PostAsJsonAsync($"{Endpoint}/import/resolve", acceptedEntries, cancellationToken);
+        using var response = await httpClient.PostAsJsonAsync($"{Endpoint}/import/resolve", request, cancellationToken);
         return await ReadImportResult(response, cancellationToken);
     }
 
@@ -102,7 +105,8 @@ public class BondTransactionsHttpClient(HttpClient httpClient)
 
     private static async Task<BondImportResult> ReadImportResult(HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        await OwnerTransactionsHttpResponse.EnsureSuccess(response, cancellationToken);
+        if (response.StatusCode != HttpStatusCode.Conflict)
+            await OwnerTransactionsHttpResponse.EnsureSuccess(response, cancellationToken);
         return await response.Content.ReadFromJsonAsync<BondImportResult>(cancellationToken)
             ?? throw new InvalidOperationException("The server returned no import result.");
     }
