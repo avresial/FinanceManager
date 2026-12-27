@@ -13,6 +13,7 @@ const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
 // images and media are intentionally left to the regular browser cache.
 const offlineAssetsInclude = [/\.dll$/, /\.wasm$/, /\.html$/, /\.js$/, /\.json$/, /\.css$/, /\.woff2?$/, /\.dat$/, /\.blat$/, /\.ico$/, /manifest\.webmanifest$/, /android-chrome-\d+x\d+\.png$/];
 const offlineAssetsExclude = [/^service-worker\.js$/];
+const reuseGroupSize = 8;
 
 // Replace with your base path if you are hosting on a subfolder. Ensure there is a trailing '/'.
 const base = "/";
@@ -29,12 +30,54 @@ self.addEventListener('message', event => {
 async function onInstall(event) {
     console.info('Service worker: Install');
 
-    // Fetch and cache all matching items from the assets manifest
-    const assetsRequests = self.assetsManifest.assets
+    const assets = self.assetsManifest.assets
         .filter(asset => offlineAssetsInclude.some(pattern => pattern.test(asset.url)))
-        .filter(asset => !offlineAssetsExclude.some(pattern => pattern.test(asset.url)))
-        .map(asset => new Request(asset.url, { integrity: asset.hash, cache: 'no-cache' }));
-    await caches.open(cacheName).then(cache => cache.addAll(assetsRequests));
+        .filter(asset => !offlineAssetsExclude.some(pattern => pattern.test(asset.url)));
+
+    // Newest first. It can include a cache with this name, left behind by an install the browser stopped.
+    const sourceCaches = (await caches.keys()).filter(key => key.startsWith(cacheNamePrefix)).reverse();
+    const cacheExisted = sourceCaches.includes(cacheName);
+    const cache = await caches.open(cacheName);
+
+    try {
+        // A release changes only some files (#1496). Copy the others, a few at a time to limit memory.
+        const missing = [];
+        for (let start = 0; start < assets.length; start += reuseGroupSize) {
+            await Promise.all(assets.slice(start, start + reuseGroupSize).map(async asset => {
+                if (!await copyFromCaches(asset, sourceCaches, cache)) missing.push(asset);
+            }));
+        }
+
+        // Download the rest. A single failure fails the install, so an incomplete version never takes over.
+        await cache.addAll(missing.map(asset => new Request(asset.url, { integrity: asset.hash, cache: 'no-cache' })));
+    } catch (error) {
+        if (!cacheExisted) await caches.delete(cacheName);
+        throw error;
+    }
+}
+
+// Copies the file only when its bytes still match the manifest, so a damaged or outdated entry is downloaded.
+// HTML is always downloaded: the page takes its security headers from that response, and they can change alone.
+async function copyFromCaches(asset, sourceCaches, target) {
+    if (asset.url.endsWith('.html')) return false;
+
+    for (const sourceCache of sourceCaches) {
+        try {
+            const response = await caches.match(asset.url, { cacheName: sourceCache });
+            if (!response || !response.ok || response.redirected) continue;
+
+            const copy = response.clone();
+            const digest = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
+            if (`sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}` !== asset.hash) continue;
+
+            await target.put(asset.url, copy);
+            return true;
+        } catch (error) {
+            console.warn('Service worker: could not reuse a cached file, downloading it instead.', asset.url, error);
+        }
+    }
+
+    return false;
 }
 
 async function onActivate(event) {
