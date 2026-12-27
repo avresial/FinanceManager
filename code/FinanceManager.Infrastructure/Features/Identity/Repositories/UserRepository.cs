@@ -124,6 +124,16 @@ public class UserRepository(AppDbContext context) : IUserRepository
         .Select(x => x.Id)
         .ToAsyncEnumerable();
 
+    public async Task<IReadOnlyList<int>> GetUserIdsWithFinancialEntries(CancellationToken cancellationToken) =>
+        await QueryUserIdsWithFinancialEntries().ToListAsync(cancellationToken);
+
+    internal IQueryable<int> QueryUserIdsWithFinancialEntries() => context.Users
+        .Where(user => context.CurrencyEntries.Any(entry => entry.UserId == user.Id)
+            || context.BondEntries.Any(entry => entry.UserId == user.Id)
+            || context.InvestmentTransactions.Any(entry => entry.UserId == user.Id))
+        .OrderBy(user => user.Id)
+        .Select(user => user.Id);
+
     public async Task<bool> RemoveUser(int userId, CancellationToken cancellationToken = default)
     {
         // Guest sandboxes live in their own in-memory database that is dropped as a whole, so they never reach this delete.
