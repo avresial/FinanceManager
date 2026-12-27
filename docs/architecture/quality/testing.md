@@ -56,6 +56,23 @@ A green InMemory scenario is insufficient evidence for SQL translation, precisio
 
 [Section 10](../10-quality-requirements.md) maps quality scenarios to existing test evidence and gaps. [Section 11](../11-risks-and-technical-debt.md) tracks unresolved verification debt. Test counts and passing status belong to a specific run and revision; this guide does not claim the current suite passed merely because tests exist.
 
+### Live migration tests
+
+[The owner-key test](../../../code/FinanceManager.Tests.Integration/Repositories/EnforceTransactionOwnerKeysLiveTests.cs) and [the account-removal test](../../../code/FinanceManager.Tests.Integration/Repositories/DropFinancialAccountsLiveTests.cs) run released migrations on a real server. Each case is skipped until its variable holds a connection string: `FM_VALUE_POSTGRESQL_CONNECTION` or `FM_VALUE_SQLSERVER_CONNECTION`. The login must be allowed to create databases: every case creates its own `fm_contract_…` database and deletes it afterwards. CI sets neither variable, so run both after changing these migrations or the tables they fill.
+
+For example, with two disposable containers and a password of your choice in `SA_PASSWORD`, from `code/` in Bash or Zsh:
+
+```bash
+docker run -d --rm --name fm-live-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17
+docker run -d --rm --name fm-live-mssql -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=$SA_PASSWORD" -p 127.0.0.1:51433:1433 mcr.microsoft.com/mssql/server:2022-latest
+export FM_VALUE_POSTGRESQL_CONNECTION="Host=127.0.0.1;Port=55432;Username=postgres"
+export FM_VALUE_SQLSERVER_CONNECTION="Server=127.0.0.1,51433;User Id=sa;Password=$SA_PASSWORD;TrustServerCertificate=True"
+dotnet test --project ./FinanceManager.Tests.Integration/FinanceManager.Tests.Integration.csproj --filter-class "*DropFinancialAccountsLiveTests" "*EnforceTransactionOwnerKeysLiveTests"
+docker rm --force fm-live-pg fm-live-mssql
+```
+
+SQL Server can need half a minute before it accepts logins.
+
 ### Owner transaction queries
 
 [Search tests](../../../code/FinanceManager.Tests.Integration/Repositories/TransactionLogSearchTests.cs) exercise literal text matching, label filtering and label-name search, ownership, dates and cursor predicates on InMemory, SQLite and disposable PostgreSQL and SQL Server databases. Set `FM_SEARCH_POSTGRESQL_CONNECTION` and `FM_SEARCH_SQLSERVER_CONNECTION` to opt in to the server-provider cases. [Migration script tests](../../../code/FinanceManager.Tests.Unit/Api/Migrations/AddOwnerTransactionHistoryIndexesMigrationTests.cs) check both providers’ index DDL and the orphan cleanup predicate.
