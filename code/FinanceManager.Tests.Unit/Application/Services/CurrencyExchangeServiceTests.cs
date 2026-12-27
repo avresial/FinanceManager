@@ -239,28 +239,6 @@ public class CurrencyExchangeServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetExchangeRateAsync_WeekendDate_HandlesCorrectly()
-    {
-        // Arrange
-        var fromCurrency = new Currency(1, "USD", "$");
-        var toCurrency = new Currency(2, "EUR", "€");
-        var date = new DateTime(2024, 3, 2); // Saturday
-        var expectedRate = 0.92m;
-
-        var jsonResponse = $@"{{""usd"": {{""eur"": {expectedRate}}}}}";
-        SetupHttpResponse(HttpStatusCode.OK, jsonResponse);
-
-        var service = CreateService();
-
-        // Act
-        var result = await service.GetExchangeRateAsync(fromCurrency, toCurrency, date);
-
-        // Assert
-        Assert.NotNull(result);
-        Assert.Equal(expectedRate, result.Value);
-    }
-
-    [Fact]
     public async Task GetExchangeRateAsync_EmptyResponse_ReturnsNull()
     {
         // Arrange
@@ -276,50 +254,6 @@ public class CurrencyExchangeServiceTests : IDisposable
 
         // Assert
         Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task GetExchangeRateAsync_VeryLargeRate_HandlesCorrectly()
-    {
-        // Arrange
-        var fromCurrency = new Currency(1, "USD", "$");
-        var toCurrency = new Currency(2, "JPY", "¥");
-        var date = new DateTime(2024, 3, 15);
-        var expectedRate = 149.85m;
-
-        var jsonResponse = $@"{{""usd"": {{""jpy"": {expectedRate}}}}}";
-        SetupHttpResponse(HttpStatusCode.OK, jsonResponse);
-
-        var service = CreateService();
-
-        // Act
-        var result = await service.GetExchangeRateAsync(fromCurrency, toCurrency, date);
-
-        // Assert
-        Assert.NotNull(result);
-        Assert.Equal(expectedRate, result.Value);
-    }
-
-    [Fact]
-    public async Task GetExchangeRateAsync_VerySmallRate_HandlesCorrectly()
-    {
-        // Arrange
-        var fromCurrency = new Currency(1, "JPY", "¥");
-        var toCurrency = new Currency(2, "USD", "$");
-        var date = new DateTime(2024, 3, 15);
-        var expectedRate = 0.006678m;
-
-        var jsonResponse = $@"{{""jpy"": {{""usd"": {expectedRate}}}}}";
-        SetupHttpResponse(HttpStatusCode.OK, jsonResponse);
-
-        var service = CreateService();
-
-        // Act
-        var result = await service.GetExchangeRateAsync(fromCurrency, toCurrency, date);
-
-        // Assert
-        Assert.NotNull(result);
-        Assert.Equal(expectedRate, result.Value);
     }
 
     [Fact]

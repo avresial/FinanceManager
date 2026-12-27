@@ -1,0 +1,13 @@
+@* The counter keeps its line in the layout and only becomes visible while the field is used or nearly full, so nothing moves. *@
+<div class="fm-dialog-contractor@(Value?.Length >= _nearlyFull ? " fm-dialog-contractor--full" : null)">
+    <MudTextField Value="@Value" ValueChanged="ValueChanged" T="string" Label="Contractor details" Placeholder="Optional"
+                  Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="_maxLength" Counter="_maxLength" />
+</div>
+
+@code {
+    private const int _maxLength = 140;
+    private const int _nearlyFull = 120;
+
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+}

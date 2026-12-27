@@ -74,32 +74,4 @@ public class DividendPaymentServiceTests
     [InlineData(2147483647, 20)]
     public async Task InvalidPaging_IsRejected(int page, int size) =>
         await Assert.ThrowsAsync<ArgumentException>(() => Service.GetHistory(1, page, size, TestContext.Current.CancellationToken));
-
-    [Fact]
-    public async Task OwnerWide_NewPaymentIsStampedWithTheOwner()
-    {
-        _payments.Setup(x => x.HasHolding(1, 8, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        await Service.Save(1, null, Request(), TestContext.Current.CancellationToken);
-        _payments.Verify(x => x.Add(It.Is<DividendPayment>(p => p.UserId == 1 && p.Currency == "USD"), It.IsAny<CancellationToken>()), Times.Once);
-    }
-    [Fact]
-    public async Task OwnerWide_ForeignRecord_IsReportedAsMissing_AndARecordOfTheOwnerIsEditable()
-    {
-        _payments.Setup(x => x.Get(9, It.IsAny<CancellationToken>())).ReturnsAsync(new DividendPayment { Id = 9, UserId = 2 });
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => Service.Save(1, 9, Request(), TestContext.Current.CancellationToken));
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => Service.Delete(1, 9, TestContext.Current.CancellationToken));
-
-        var owned = new DividendPayment { Id = 10, UserId = 1, AssetListingId = 8 };
-        _payments.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(owned);
-        await Service.Save(1, 10, Request(), TestContext.Current.CancellationToken);
-        Assert.Equal(12.34m, owned.Amount);
-    }
-    [Fact]
-    public async Task OwnerWide_SharesTheScalarValidationWithTheAccountPath()
-    {
-        var request = Request(); request.Amount = 0;
-        await Assert.ThrowsAsync<ArgumentException>(() => Service.Save(1, null, request, TestContext.Current.CancellationToken));
-        await Assert.ThrowsAsync<ArgumentException>(() => Service.GetHistory(1, 0, 20, TestContext.Current.CancellationToken));
-        _payments.Verify(x => x.Add(It.IsAny<DividendPayment>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
 }

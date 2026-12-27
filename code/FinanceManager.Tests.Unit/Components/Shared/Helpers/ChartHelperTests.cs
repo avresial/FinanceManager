@@ -130,6 +130,7 @@ public class ChartHelperTests
         var scale = ChartHelper.GetYScaleWithLabelGutter(13_500, 19_800);
         var step = (scale.Max - scale.Min) / scale.TickAmount;
 
+        Assert.True(scale.Min >= 0);
         Assert.True(scale.Min + step <= 13_500);
         Assert.True(scale.Max >= 19_800);
         Assert.Equal(0, step % 1_000);
@@ -145,15 +146,6 @@ public class ChartHelperTests
         Assert.True(scale.Max >= 100);
         Assert.Equal(scale.Max, scale.TickAmount * (scale.Max / scale.TickAmount));
         Assert.Equal(0, scale.Max % (scale.Max / scale.TickAmount));
-    }
-
-    [Fact]
-    public void GetYScaleWithLabelGutter_KeepsTheGutterBandWhenTheDataSitsWellAboveZero()
-    {
-        var scale = ChartHelper.GetYScaleWithLabelGutter(13_500, 19_800);
-
-        Assert.True(scale.Min >= 0);
-        Assert.True(scale.Min < 13_500 - (scale.Max - scale.Min) / scale.TickAmount + 1);
     }
 
     [Fact]
@@ -204,15 +196,12 @@ public class ChartHelperTests
     }
 
     [Theory]
-    [InlineData(0, 500, 0)]      // step 100 -> compact ticks, no decimals path
     [InlineData(0, 250, 0)]      // step 50
     [InlineData(0, 25, 1)]       // step 5
     [InlineData(0, 2.5, 2)]      // step 0.5
     public void GetYAxisTickFormatter_ScalesDecimalsWithTickSpacing(double min, double max, int expectedDecimals)
     {
         var formatter = ChartHelper.GetYAxisTickFormatter(min, max, 5);
-
-        if (formatter is ChartHelper.CompactCurrencyTickFormatter or ChartHelper.CompactCurrencyTickFormatterOneDecimal) return;
 
         Assert.Contains($"maximumFractionDigits:{expectedDecimals}", formatter);
     }

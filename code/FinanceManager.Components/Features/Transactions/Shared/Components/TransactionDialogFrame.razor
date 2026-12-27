@@ -1,0 +1,51 @@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+<MudOverlay Visible="Visible" DarkBackground="true" ZIndex="1300" Class="fm-transaction-overlay">
+    <MudPaper Class="@($"fm-entry-dialog fm-transaction-dialog{(Short ? " fm-transaction-dialog--short" : null)}")" role="dialog" aria-modal="true" aria-label="@Title">
+        <div @ref="_dialog" class="fm-transaction-dialog-inner" data-testid="@TestId" @onkeydown="OnKeyDown">
+            <MudFocusTrap Disabled="@(!Visible)" DefaultFocus="DefaultFocus.Element">
+                <div class="fm-transaction-heading">
+                    <MudText Typo="Typo.h6">@Title</MudText>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" aria-label="Close dialog"
+                                   Disabled="Saving" OnClick="Close" />
+                </div>
+                @ChildContent
+            </MudFocusTrap>
+        </div>
+    </MudPaper>
+</MudOverlay>
+
+@code {
+    [Parameter] public bool Visible { get; set; } = true;
+    [Parameter] public bool Saving { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? TestId { get; set; }
+    [Parameter] public EventCallback Close { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Fits a phone sheet to its few fields instead of filling the screen.</summary>
+    [Parameter] public bool Short { get; set; }
+
+    [Inject] public required IJSRuntime JSRuntime { get; set; }
+
+    private ElementReference _dialog;
+    private bool _opened;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_opened == Visible) return;
+        _opened = Visible;
+        if (_opened) await JSRuntime.InvokeVoidAsync("financeManager.openTransactionDialog", _dialog);
+        else await JSRuntime.InvokeVoidAsync("financeManager.closeTransactionDialog");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_opened) return;
+        _opened = false;
+        await JSRuntime.InvokeVoidAsync("financeManager.closeTransactionDialog");
+    }
+
+    private Task OnKeyDown(KeyboardEventArgs args) =>
+        args.Key == "Escape" && !Saving ? Close.InvokeAsync() : Task.CompletedTask;
+}

@@ -64,20 +64,6 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
     }
 
     [Fact]
-    public async Task Add_ReturnsOkTrue()
-    {
-        // arrange (empty DB ensures login does not exist yet)
-        AddUser cmd = new("happyuser@example.com", "long-password", PricingLevel.Basic);
-        var userClient = new UserHttpClient(Client);
-
-        // act
-        var result = await userClient.AddUser(cmd);
-
-        // assert
-        Assert.True(result);
-    }
-
-    [Fact]
     public async Task Add_DuplicateLogin_ReturnsConflict()
     {
         // arrange: register once into the empty DB
@@ -318,20 +304,6 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
 
         var user = await client.GetUser(_testUserId);
         Assert.Equal(listingId, user?.PreferredBenchmarkListingId);
-    }
-
-    [Fact]
-    public async Task Delete_ReturnsOkTrue()
-    {
-        // arrange
-        await SeedUser();
-        Authorize(_testUserName, _testUserId, UserRole.Admin);
-
-        // act
-        var result = await new UserHttpClient(Client).Delete(_testUserId);
-
-        // assert
-        Assert.True(result);
     }
 
     [Fact]

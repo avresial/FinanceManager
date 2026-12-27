@@ -8,6 +8,9 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.IdentityModel.Tokens;
+using OpenIddict.Server;
+using System.Security.Cryptography;
 
 namespace FinanceManager.Tests.Integration;
 
@@ -16,6 +19,12 @@ internal sealed class FinanceManagerApiTestApp : WebApplicationFactory<ApiEntryP
     private readonly string _environmentName;
     private readonly Action<IServiceCollection>? _services;
     private readonly IReadOnlyDictionary<string, string?>? _hostSettings;
+    private readonly bool _serveClientFiles;
+
+    // The test environment creates new OAuth keys for every host. Generating RSA keys took most of the suite's time, so all
+    // hosts of a run share one pair instead.
+    private static readonly RSAParameters _signingKey = CreateRsaKey();
+    private static readonly RSAParameters _encryptionKey = CreateRsaKey();
 
     static FinanceManagerApiTestApp()
     {
@@ -32,8 +41,10 @@ internal sealed class FinanceManagerApiTestApp : WebApplicationFactory<ApiEntryP
     public FinanceManagerApiTestApp(
         Action<IServiceCollection>? services = null,
         string environmentName = "test",
-        IReadOnlyDictionary<string, string?>? hostSettings = null)
+        IReadOnlyDictionary<string, string?>? hostSettings = null,
+        bool serveClientFiles = false)
     {
+        _serveClientFiles = serveClientFiles;
         _services = services;
         _environmentName = environmentName;
         _hostSettings = hostSettings;
@@ -50,7 +61,18 @@ internal sealed class FinanceManagerApiTestApp : WebApplicationFactory<ApiEntryP
 
         // Static web assets are only resolved from build output in Development; the "test" environment
         // needs them enabled explicitly so MapStaticAssets can serve the Blazor client like a published app.
-        builder.UseStaticWebAssets();
+        // Routing the ~2,300 client files takes a large share of every host start, so only tests that request one ask for them.
+        // The others get a stand-in index.html: an unknown route must still answer with the client page and not with a 404.
+        if (_serveClientFiles)
+        {
+            builder.UseStaticWebAssets();
+        }
+        else
+        {
+            var standIn = Path.Combine(AppContext.BaseDirectory, "ClientStandIn");
+            builder.UseWebRoot(standIn);
+            builder.UseSetting("StaticAssets:ManifestPath", Path.Combine(standIn, "staticwebassets.endpoints.json"));
+        }
 
         if (_hostSettings is not null)
         {
@@ -81,6 +103,8 @@ internal sealed class FinanceManagerApiTestApp : WebApplicationFactory<ApiEntryP
             var logRetentionDescriptor = s.FirstOrDefault(d => d.ImplementationType == typeof(LogRetentionBackgroundService));
             if (logRetentionDescriptor != null)
                 s.Remove(logRetentionDescriptor);
+
+            if (_environmentName == "test") s.Configure<OpenIddictServerOptions>(UseSharedKeys);
 
             _services?.Invoke(s);
         });
@@ -131,5 +155,20 @@ internal sealed class FinanceManagerApiTestApp : WebApplicationFactory<ApiEntryP
         }
 
         builder.UseEnvironment(_environmentName);
+    }
+
+    private static RSAParameters CreateRsaKey()
+    {
+        using var rsa = RSA.Create(2048);
+        return rsa.ExportParameters(includePrivateParameters: true);
+    }
+
+    private static void UseSharedKeys(OpenIddictServerOptions options)
+    {
+        options.SigningCredentials.Clear();
+        options.SigningCredentials.Add(new(new RsaSecurityKey(_signingKey), SecurityAlgorithms.RsaSha256));
+        options.EncryptionCredentials.Clear();
+        options.EncryptionCredentials.Add(new(new RsaSecurityKey(_encryptionKey),
+            SecurityAlgorithms.RsaOAEP, SecurityAlgorithms.Aes256CbcHmacSha512));
     }
 }

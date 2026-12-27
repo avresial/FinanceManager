@@ -7,6 +7,8 @@ namespace FinanceManager.Tests.Integration.Shared;
 [Trait("Category", "Integration")]
 public class StaticAssetCachingTests(OptionsProvider optionsProvider) : ControllerTests(optionsProvider)
 {
+    protected override bool ServeClientFiles => true;
+
     [Theory]
     [InlineData("/service-worker.js")]
     [InlineData("/service-worker-assets.js")]
