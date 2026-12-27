@@ -46,6 +46,7 @@ public sealed class McpEndpointTests : IDisposable
     private readonly FinanceManagerApiTestApp _app;
     private readonly List<string?> _searches = [];
     private readonly List<int> _cashHistoryTakes = [];
+    private readonly List<int> _bondHistoryTakes = [];
     private readonly List<CashLogEntry> _cashRows = [];
     private readonly List<BondLogEntry> _bondRows = [];
 
@@ -85,6 +86,7 @@ public sealed class McpEndpointTests : IDisposable
             .ReturnsAsync((int _, OwnerHistoryQuery query, CancellationToken _) =>
             {
                 _searches.Add(query.Search);
+                _bondHistoryTakes.Add(query.Take);
                 return Page(_bondRows, query, row => row.PostingDate, row => row.EntryId, row => row.Currency);
             });
         bonds.Setup(reader => reader.GetById(_userId, 301, It.IsAny<CancellationToken>())).ReturnsAsync(_bondRows[0]);
@@ -491,8 +493,10 @@ public sealed class McpEndpointTests : IDisposable
 
         Assert.Equal([("cash", 9899L), ("bond", 9899L), ("cash", 5001L)], page.Transactions.Select(row => (row.Kind, row.Id)));
         Assert.False(page.HasMore);
-        // Each read probes for one additional row to determine whether there is a continuation.
-        Assert.Equal([101, 1701, 1701, 1501], _cashHistoryTakes);
+        // Starts with 100 rows per source, then incrementally refills only cash in bounded 850-row chunks sized to the remaining 5,000-row scan budget.
+        Assert.Equal([100, 850, 850, 850, 850, 850, 649], _cashHistoryTakes);
+        // The bond source returned 1 row (< 100) on the initial read, so it was marked exhausted and never queried again.
+        Assert.Equal([100], _bondHistoryTakes);
         Assert.All(_searches, search => Assert.Null(search));
 
         var middle = await ListedTransactions(client, accessToken, 18,

@@ -6,6 +6,7 @@ using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
+using System.Runtime.CompilerServices;
 
 namespace FinanceManager.Application.Dashboard;
 
@@ -24,23 +25,9 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
 
     public async Task<TransactionLogItemsPage> GetItemsPage(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
     {
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(query.PageSize, 100);
-        return await GetItemsBatch(userId, query, cancellationToken);
-    }
-
-    public async Task<TransactionLogItemsPage> GetItemsBatch(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
-    {
         ArgumentOutOfRangeException.ThrowIfLessThan(query.PageSize, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(query.PageSize, ITransactionLogService.MaxBatchSize);
-        query = query with
-        {
-            Start = TransactionLogQuery.AsUtc(query.Start),
-            End = TransactionLogQuery.AsUtc(query.End),
-            Cursor = query.Cursor is TransactionLogCursor cursor ? cursor with { Date = TransactionLogQuery.AsUtc(cursor.Date) } : null
-        };
-        if (query.End < query.Start) throw new ArgumentException("End precedes start.", nameof(query));
-        if (query.Cursor is TransactionLogCursor boundary && (!Enum.IsDefined(boundary.Kind) || boundary.EntryId <= 0))
-            throw new ArgumentException("Invalid cursor.", nameof(query));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(query.PageSize, 100);
+        query = NormalizeAndValidate(query);
 
         var rows = await Read(userId, query, query.PageSize + 1, cancellationToken);
         var page = rows.Take(query.PageSize).ToList();
@@ -53,6 +40,149 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         List<TransactionLogItem> items = [.. page.Select(row => row.Item)];
         return new(query.IncludeRunningTotals ? await WithRunningTotals(userId, items, cancellationToken) : items, next);
     }
+
+    public IAsyncEnumerable<TransactionLogItem> StreamItems(int userId, TransactionLogQuery query, int maxItems, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        ArgumentOutOfRangeException.ThrowIfLessThan(query.PageSize, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(query.PageSize, 100);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxItems, 1);
+        if (query.IncludeRunningTotals)
+            throw new ArgumentException("Streaming does not support running totals.", nameof(query));
+
+        var normalized = NormalizeAndValidate(query);
+        return StreamItemsCore(userId, normalized, maxItems, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<TransactionLogItem> StreamItemsCore(
+        int userId,
+        TransactionLogQuery query,
+        int maxItems,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var probe = BuildHistoryQuery(query, 1, TransactionKind.Cash);
+        if (probe.End < probe.Start) yield break;
+
+        List<KindStream> streams = [];
+        if (IncludesKind(query, TransactionKind.Cash)) streams.Add(new(TransactionKind.Cash));
+        if (IncludesKind(query, TransactionKind.Bond)) streams.Add(new(TransactionKind.Bond));
+        if (IncludesKind(query, TransactionKind.Investment)) streams.Add(new(TransactionKind.Investment));
+        if (IncludesKind(query, TransactionKind.Dividend)) streams.Add(new(TransactionKind.Dividend));
+
+        var initialTake = Math.Min(query.PageSize, maxItems);
+        // The streams share a scoped DbContext, so initial reads run sequentially.
+        foreach (var stream in streams)
+            await Refill(userId, query, stream, initialTake, cancellationToken);
+
+        var yielded = 0;
+        while (yielded < maxItems)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            KindStream? best = null;
+            for (var i = 0; i < streams.Count; i++)
+            {
+                var stream = streams[i];
+                if (stream.Index >= stream.Buffer.Count) continue;
+                if (best is null || ComesBefore(stream.Buffer[stream.Index], best.Buffer[best.Index]))
+                    best = stream;
+            }
+
+            if (best is null) yield break;
+
+            var row = best.Buffer[best.Index++];
+            var needsRefill = best.Index >= best.Buffer.Count;
+            if (needsRefill) best.Buffer = [];
+
+            yielded++;
+            yield return row.Item;
+
+            if (yielded >= maxItems) yield break;
+            if (needsRefill && !best.Exhausted)
+            {
+                var take = Math.Min(ITransactionLogService.MaxBatchSize, maxItems - yielded);
+                await Refill(userId, query, best, take, cancellationToken);
+            }
+        }
+    }
+
+    private async Task Refill(int userId, TransactionLogQuery query, KindStream stream, int take, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        OwnerHistoryQuery historyQuery;
+        if (!stream.HasFetched)
+        {
+            historyQuery = BuildHistoryQuery(query, take, stream.Kind, includeDetails: true);
+            stream.HasFetched = true;
+        }
+        else
+        {
+            var baseQuery = BuildHistoryQuery(query, take, includeDetails: true);
+            var end = stream.NextBoundary!.Date < baseQuery.End ? stream.NextBoundary.Date : baseQuery.End;
+            historyQuery = baseQuery with { End = end, Boundary = stream.NextBoundary };
+        }
+
+        List<LogRow> rows = await ReadKind(userId, stream.Kind, historyQuery, token);
+        stream.Buffer = rows;
+        stream.Index = 0;
+        if (rows.Count < take)
+        {
+            stream.Exhausted = true;
+        }
+        else
+        {
+            var last = rows[^1];
+            stream.NextBoundary = new OwnerHistoryBoundary(last.Date, last.EntryId, IncludeEqualId: false);
+        }
+    }
+
+    private async Task<List<LogRow>> ReadKind(int userId, TransactionKind kind, OwnerHistoryQuery historyQuery, CancellationToken token)
+    {
+        List<LogRow> rows = [];
+        switch (kind)
+        {
+            case TransactionKind.Cash:
+                foreach (var e in await cash.GetHistory(userId, historyQuery, token))
+                    rows.Add(new(TransactionKind.Cash, e.EntryId, e.PostingDate, new CurrencyTransactionLogItem(e)));
+                break;
+            case TransactionKind.Bond:
+                foreach (var e in await bonds.GetHistory(userId, historyQuery, token))
+                    rows.Add(new(TransactionKind.Bond, e.EntryId, e.PostingDate, new BondTransactionLogItem(e)));
+                break;
+            case TransactionKind.Investment:
+                foreach (var t in await investments.GetHistoryByUser(userId, historyQuery, token))
+                    rows.Add(new(TransactionKind.Investment, t.EntryId, t.PostingDate, new InvestmentTransactionLogItem(t)));
+                break;
+            case TransactionKind.Dividend:
+                foreach (var p in await dividends.GetHistory(userId, historyQuery, token))
+                    rows.Add(new(TransactionKind.Dividend, p.Id, p.PaymentDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), new DividendTransactionLogItem(p)));
+                break;
+        }
+
+        return rows;
+    }
+
+    private static TransactionLogQuery NormalizeAndValidate(TransactionLogQuery query)
+    {
+        query = query with
+        {
+            Start = TransactionLogQuery.AsUtc(query.Start),
+            End = TransactionLogQuery.AsUtc(query.End),
+            Cursor = query.Cursor is TransactionLogCursor cursor ? cursor with { Date = TransactionLogQuery.AsUtc(cursor.Date) } : null
+        };
+        if (query.End < query.Start) throw new ArgumentException("End precedes start.", nameof(query));
+        if (query.Cursor is TransactionLogCursor boundary && (!Enum.IsDefined(boundary.Kind) || boundary.EntryId <= 0))
+            throw new ArgumentException("Invalid cursor.", nameof(query));
+        return query;
+    }
+
+    private static bool ComesBefore(LogRow candidate, LogRow current) =>
+        candidate.Date != current.Date
+            ? candidate.Date > current.Date
+            : candidate.EntryId != current.EntryId
+                ? candidate.EntryId > current.EntryId
+                : candidate.Kind < current.Kind;
 
     public async Task<List<TransactionRangeChange>> GetRangeChange(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
     {
@@ -142,17 +272,13 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         // The streams share a scoped DbContext and must finish buffering one at a time.
         List<LogRow> rows = [];
         if (IncludesKind(query, TransactionKind.Cash))
-            foreach (var e in await cash.GetHistory(userId, History(TransactionKind.Cash), token))
-                rows.Add(new(TransactionKind.Cash, e.EntryId, e.PostingDate, new CurrencyTransactionLogItem(e)));
+            rows.AddRange(await ReadKind(userId, TransactionKind.Cash, History(TransactionKind.Cash), token));
         if (IncludesKind(query, TransactionKind.Bond))
-            foreach (var e in await bonds.GetHistory(userId, History(TransactionKind.Bond), token))
-                rows.Add(new(TransactionKind.Bond, e.EntryId, e.PostingDate, new BondTransactionLogItem(e)));
+            rows.AddRange(await ReadKind(userId, TransactionKind.Bond, History(TransactionKind.Bond), token));
         if (IncludesKind(query, TransactionKind.Investment))
-            foreach (var t in await investments.GetHistoryByUser(userId, History(TransactionKind.Investment), token))
-                rows.Add(new(TransactionKind.Investment, t.EntryId, t.PostingDate, new InvestmentTransactionLogItem(t)));
+            rows.AddRange(await ReadKind(userId, TransactionKind.Investment, History(TransactionKind.Investment), token));
         if (IncludesKind(query, TransactionKind.Dividend))
-            foreach (var p in await dividends.GetHistory(userId, History(TransactionKind.Dividend), token))
-                rows.Add(new(TransactionKind.Dividend, p.Id, p.PaymentDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), new DividendTransactionLogItem(p)));
+            rows.AddRange(await ReadKind(userId, TransactionKind.Dividend, History(TransactionKind.Dividend), token));
 
         return [.. rows.OrderByDescending(r => r.Date).ThenByDescending(r => r.EntryId).ThenBy(r => r.Kind)];
     }
@@ -194,4 +320,14 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
     }
 
     private sealed record LogRow(TransactionKind Kind, long EntryId, DateTime Date, TransactionLogItem Item);
+
+    private sealed class KindStream(TransactionKind kind)
+    {
+        public TransactionKind Kind { get; } = kind;
+        public List<LogRow> Buffer { get; set; } = [];
+        public int Index { get; set; }
+        public bool HasFetched { get; set; }
+        public bool Exhausted { get; set; }
+        public OwnerHistoryBoundary? NextBoundary { get; set; }
+    }
 }
