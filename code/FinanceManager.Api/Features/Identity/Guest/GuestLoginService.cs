@@ -38,6 +38,7 @@ public class GuestLoginService(IGuestSessionStore guestSessionStore, GuestPrepar
                 using var timeout = new CancellationTokenSource(_preparationTimeout, timeProvider);
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
                 await SeedGuestSandbox(guestUserId, linked.Token);
+                linked.Token.ThrowIfCancellationRequested();
             }
             finally
             {

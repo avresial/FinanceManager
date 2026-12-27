@@ -1,9 +1,12 @@
 using FinanceManager.Api.Features.Identity.Guest;
 using FinanceManager.Application.Commands.Login;
+using FinanceManager.Application.Identity.Seeders;
 using FinanceManager.Application.Shared.Options;
 using FinanceManager.Domain.Identity.Entities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Moq;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -48,6 +51,30 @@ public sealed class GuestSessionLifetimeTests : IDisposable
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await _app.Client.SendAsync(request, Ct);
         return response.StatusCode;
+    }
+
+    [Fact]
+    public async Task CancellationAtTheEndOfSeeding_DoesNotActivateTheSession()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        using var app = new FinanceManagerApiTestApp(services =>
+        {
+            services.Configure<GuestSessionOptions>(x => x.MaxActiveSessions = 1);
+            // Dispose the scoped logger after the real seeder returns, before login issues the token.
+            services.AddScoped<ILogger<GuestAccountSeeder>>(_ =>
+            {
+                var logger = new Mock<ILogger<GuestAccountSeeder>>();
+                logger.As<IDisposable>().Setup(x => x.Dispose()).Callback(() => cancellation.Cancel());
+                return logger.Object;
+            });
+        });
+        using var scope = app.Services.CreateScope();
+        var login = scope.ServiceProvider.GetRequiredService<IGuestLoginService>();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => login.LoginAsGuest(cancellation.Token));
+
+        var sessions = scope.ServiceProvider.GetRequiredService<IGuestSessionStore>();
+        Assert.NotNull(sessions.TryReserve().GuestUserId);
     }
 
     [Fact]

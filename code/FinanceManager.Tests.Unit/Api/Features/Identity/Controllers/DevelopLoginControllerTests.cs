@@ -56,7 +56,7 @@ public class DevelopLoginControllerTests
         var result = await controller.Login("guest", TestContext.Current.CancellationToken);
 
         Assert.IsType<NotFoundResult>(result);
-        _guestLoginService.Verify(s => s.LoginAsGuest(It.IsAny<CancellationToken>()), Times.Never);
+        _guestLoginService.Verify(s => s.LoginAsGuest(It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
         _userRepository.Verify(r => r.GetUser(It.IsAny<string>()), Times.Never);
     }
 
@@ -161,7 +161,7 @@ public class DevelopLoginControllerTests
         var result = await controller.Login("admin", TestContext.Current.CancellationToken);
 
         Assert.IsType<BadRequestObjectResult>(result);
-        _guestLoginService.Verify(s => s.LoginAsGuest(It.IsAny<CancellationToken>()), Times.Never);
+        _guestLoginService.Verify(s => s.LoginAsGuest(It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
         _userRepository.Verify(r => r.GetUser(It.IsAny<string>()), Times.Never);
     }
 }
