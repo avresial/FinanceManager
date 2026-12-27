@@ -1,3 +1,5 @@
+using FinanceManager.Application.Shared.Options;
+
 namespace FinanceManager.Infrastructure.Features.Assets.Providers;
 
 internal sealed class AlphaVantageRequestBudget
@@ -14,7 +16,7 @@ internal sealed class AlphaVantageRequestBudget
         {
             var today = DateOnly.FromDateTime(now.UtcDateTime);
             if (_day != today) { _day = today; _requests = 0; }
-            if (_requests >= 25) return false;
+            if (_requests >= StockApiOptions.DailyRequestLimit) return false;
             _requests++;
             return true;
         }

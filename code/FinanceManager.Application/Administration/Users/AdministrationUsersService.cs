@@ -46,32 +46,33 @@ public class AdministrationUsersService(ICashTransactionReader cashTransactionRe
         for (DateTime i = start; i <= end; i = i.AddDays(1))
             yield return new(i, users.Count(x => x.CreationDate.Date == i.Date));
     }
-    public async Task<decimal?> GetTotalTrackedMoney()
+    public async Task<decimal?> GetTotalTrackedMoney(CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
-        var pln = await currencyRepository.GetByCode("PLN")
+        var pln = await currencyRepository.GetByCode("PLN", cancellationToken)
             ?? throw new InvalidOperationException("PLN currency is required to value tracked money.");
-        var bondDetails = await bondDetailsRepository.GetAllAsync().ToDictionaryAsync(x => x.Id);
+        var bondDetails = await bondDetailsRepository.GetAllAsync(cancellationToken).ToDictionaryAsync(x => x.Id, cancellationToken: cancellationToken);
         var currencies = new Dictionary<int, Currency>();
         decimal total = 0;
 
         // Queries share a scoped DbContext, so enumerate users sequentially. Each user's pooled positions
         // (entries linked to an account or not) are valued as of the same instant.
-        var userIds = await userRepository.GetUsersIds(0, int.MaxValue).ToListAsync();
+        var userIds = await userRepository.GetUserIdsWithFinancialEntries(cancellationToken);
         foreach (var userId in userIds)
         {
-            foreach (var position in (await cashTransactionReader.GetPositions(userId, now)).Where(p => p.Value != 0))
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var position in (await cashTransactionReader.GetPositions(userId, now, cancellationToken)).Where(p => p.Value != 0))
             {
                 if (!currencies.TryGetValue(position.PartitionId, out var currency))
                 {
-                    currency = await currencyRepository.GetCurrency(position.PartitionId)
+                    currency = await currencyRepository.GetCurrency(position.PartitionId, cancellationToken)
                         ?? throw new InvalidOperationException($"Currency {position.PartitionId} is required to value tracked cash.");
                     currencies.Add(position.PartitionId, currency);
                 }
                 total += await ConvertToPln(position.Value, currency);
             }
 
-            foreach (var position in (await bondTransactionReader.GetPositions(userId, now)).Where(p => p.Value != 0))
+            foreach (var position in (await bondTransactionReader.GetPositions(userId, now, cancellationToken)).Where(p => p.Value != 0))
             {
                 if (!bondDetails.TryGetValue(position.PartitionId, out var details))
                     throw new InvalidOperationException($"Bond valuation requires details for bond id {position.PartitionId}.");
@@ -79,14 +80,14 @@ public class AdministrationUsersService(ICashTransactionReader cashTransactionRe
                 total += await ConvertToPln(price, details.Currency);
             }
 
-            total += (await investmentValuationService.GetUserValueByListingAsync(userId, pln, now)).Values.Sum();
+            total += (await investmentValuationService.GetUserValueByListingAsync(userId, pln, now, cancellationToken)).Values.Sum();
         }
         return total;
 
         async Task<decimal> ConvertToPln(decimal value, Currency currency)
         {
             if (value == 0 || string.Equals(currency.ShortName, "PLN", StringComparison.OrdinalIgnoreCase)) return value;
-            var rate = await currencyExchangeService.GetExchangeRateAsync(currency, pln, now);
+            var rate = await currencyExchangeService.GetExchangeRateAsync(currency, pln, now, cancellationToken);
             if (rate is not decimal usableRate || usableRate <= 0)
                 throw new InvalidOperationException($"No exchange rate from {currency.ShortName} to PLN is available.");
             return value * usableRate;

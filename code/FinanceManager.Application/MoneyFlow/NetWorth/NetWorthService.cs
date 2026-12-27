@@ -53,18 +53,18 @@ public class NetWorthService(
     public async Task<Dictionary<DateTime, decimal>> GetNetWorth(int userId, Currency currency, DateTime start, DateTime end) =>
         (await GetNetWorthSeries(userId, currency, start, end)).ToDictionary(p => p.DateTime, p => p.Value);
 
-    public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null)
+    public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default)
     {
         if (start == new DateTime()) return [];
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
 
-        var cashWalk = new OwnerLedgerWalk(await cashTransactionReader.GetValueRange(userId, start, end));
-        var bondWalk = OwnerLedgerWalk.ForBonds(await bondTransactionReader.GetValueRange(userId, start, end));
-        await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, bondWalk);
+        var cashWalk = new OwnerLedgerWalk(await cashTransactionReader.GetValueRange(userId, start, end, cancellationToken));
+        var bondWalk = OwnerLedgerWalk.ForBonds(await bondTransactionReader.GetValueRange(userId, start, end, cancellationToken));
+        await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, bondWalk, cancellationToken);
 
         // One batched call prices each distinct listing once across all of the owner's trades,
         // rather than a per-day round-trip on the shared AppDbContext (which EF Core cannot service concurrently anyway).
-        var investmentValues = await investmentValuationService.GetUserBalanceSeriesAsync(userId, currency, start.Date, end.Date, skippedCurrencies);
+        var investmentValues = await investmentValuationService.GetUserBalanceSeriesAsync(userId, currency, start.Date, end.Date, skippedCurrencies, cancellationToken);
 
         // Each distinct bond (anchor, units) combination is accrued once through the range end and read per day.
         var bondValuation = new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end));
@@ -75,12 +75,13 @@ public class NetWorthService(
         // Keep the walk-back instant for the ledger cutoff. Exchange rates and chart keys use calendar days.
         for (var instant = end; instant >= start; instant = instant.AddDays(-1))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             days.Add(instant.Date);
             HeldBalanceAmounts.AddCash(amounts, instant, cashWalk.At(instant), currencies);
             HeldBalanceAmounts.AddBonds(amounts, instant, bondWalk.At(instant), bondDashboardContext, bondValuation);
         }
 
-        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, start, end, rateCache, logger, skippedCurrencies);
+        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, start, end, rateCache, logger, skippedCurrencies, cancellationToken);
         List<TimeSeriesModel> result = [];
         foreach (var day in days)
         {

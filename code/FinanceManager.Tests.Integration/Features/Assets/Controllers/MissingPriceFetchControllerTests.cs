@@ -104,6 +104,20 @@ public sealed class MissingPriceFetchControllerTests(OptionsProvider optionsProv
     }
 
     [Fact]
+    public async Task SourceGroupFetchDoesNotIncludeUnknownGaps()
+    {
+        var listingId = await Seed();
+        Authorize("admin", 1, UserRole.Admin);
+        var client = new AssetHttpClient(Client, NullLogger<AssetHttpClient>.Instance);
+
+        var refused = await Assert.ThrowsAsync<AssetRequestRejectedException>(() =>
+            client.StartMissingPriceFetch(Request(listingId) with { SourceGroup = MarketDataProvider.Eodhd }, Ct));
+
+        Assert.Contains("no missing price", refused.Message);
+        Assert.Null(await client.GetMissingPriceFetch(Ct));
+    }
+
+    [Fact]
     public async Task RequestsThatCannotBeCarriedOutAreBadRequests()
     {
         Authorize("admin", 1, UserRole.Admin);

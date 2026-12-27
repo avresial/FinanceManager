@@ -46,6 +46,13 @@ public interface IInvestmentPriceProvider
     /// <summary>Price in the requested currency only. Returns zero if the quote or its exchange rate is unavailable.</summary>
     Task<decimal> GetPriceInTargetCurrencyAsync(long assetListingId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
 
+    /// <summary>Prices listings in order, allowing USD fallback only when requested.</summary>
+    Task<IReadOnlyDictionary<long, decimal>> GetPricesPerUnitAsync(
+        IReadOnlyList<long> listingIds, Currency targetCurrency, DateTime asOf, bool allowUsdFallback, CancellationToken ct = default) =>
+        ReadByListingAsync(listingIds, id => allowUsdFallback
+            ? GetPricePerUnitAsync(id, targetCurrency, asOf, ct)
+            : GetPriceInTargetCurrencyAsync(id, targetCurrency, asOf, ct), ct);
+
     /// <summary>
     /// Get the per-day price per unit for <paramref name="assetListingId"/> converted to
     /// <paramref name="targetCurrency"/> over [<paramref name="start"/>, <paramref name="end"/>].
@@ -62,6 +69,28 @@ public interface IInvestmentPriceProvider
     /// <summary>Latest available quote for each day, carried forward in its stored currency without FX fallback.</summary>
     Task<IReadOnlyDictionary<DateTime, PriceQuote>> GetNativePriceSeriesAsync(
         long assetListingId, DateTime start, DateTime end, CancellationToken ct = default);
+
+    /// <summary>Reads native quote histories for several listings, preserving the single-listing pricing rules.</summary>
+    Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, PriceQuote>>> GetNativePriceSeriesAsync(
+        IReadOnlyList<long> listingIds, DateTime start, DateTime end, CancellationToken ct = default) =>
+        ReadByListingAsync(listingIds, id => GetNativePriceSeriesAsync(id, start, end, ct), ct);
+
+    /// <summary>Reads converted histories for several listings, preserving the single-listing pricing rules.</summary>
+    Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetPricePerUnitSeriesAsync(
+        IReadOnlyList<long> listingIds, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default) =>
+        ReadByListingAsync(listingIds, id => GetPricePerUnitSeriesAsync(id, targetCurrency, start, end, ct), ct);
+
+    private static async Task<IReadOnlyDictionary<long, T>> ReadByListingAsync<T>(
+        IReadOnlyList<long> listingIds, Func<long, Task<T>> read, CancellationToken ct)
+    {
+        Dictionary<long, T> results = [];
+        foreach (var id in listingIds)
+        {
+            ct.ThrowIfCancellationRequested();
+            results[id] = await read(id);
+        }
+        return results;
+    }
 
     /// <summary>
     /// Ensure stored end-of-day quotes exist for <paramref name="assetListingId"/> over

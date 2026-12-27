@@ -32,14 +32,14 @@ public class ClosingBalanceCurrencyTests
         _ledger.Add(_gbx.Id, start.AddDays(-1), 300m)
             .Add(_gbp.Id, start.AddDays(-1), -1m);
 
-        _exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "GBP"), DefaultCurrency.PLN, start, end))
+        _exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "GBP"), DefaultCurrency.PLN, start, end, It.IsAny<CancellationToken>()))
             .ReturnsAsync([(start, 5m), (end, 6m)]);
 
-        var result = await _service.GetClosingBalance(1, DefaultCurrency.PLN, start, end);
+        var result = await _service.GetClosingBalance(1, DefaultCurrency.PLN, start, end, cancellationToken: TestContext.Current.CancellationToken);
 
         // 300 GBX = 3 GBP: day one 3×5 − 1×5 = 10, day two 3×6 − 1×6 = 12.
         Assert.Equal([10m, 12m], result.Select(x => x.Value));
-        _exchange.Verify(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "GBP"), DefaultCurrency.PLN, start, end), Times.Once);
+        _exchange.Verify(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "GBP"), DefaultCurrency.PLN, start, end, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -52,11 +52,11 @@ public class ClosingBalanceCurrencyTests
             .Add(DefaultCurrency.USD.Id, start.AddDays(-1), 100m);
 
         // An empty USD→GBP series leaves the USD holding without a rate for either day.
-        _exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "USD"), It.IsAny<Currency>(), start, end))
+        _exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "USD"), It.IsAny<Currency>(), start, end, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var skipped = new HashSet<string>();
-        var result = await _service.GetClosingBalance(1, _gbx, start, end, skipped);
+        var result = await _service.GetClosingBalance(1, _gbx, start, end, skipped, cancellationToken: TestContext.Current.CancellationToken);
 
         // The GBP liability offsets one hundred of the three hundred GBX.
         Assert.Equal([200m, 200m], result.Select(x => x.Value));

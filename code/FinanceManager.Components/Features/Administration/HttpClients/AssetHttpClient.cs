@@ -145,6 +145,28 @@ public class AssetHttpClient(HttpClient httpClient, ILogger<AssetHttpClient> log
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<IReadOnlyList<MissingPriceProviderMetadata>> GetMissingPriceProviders(CancellationToken ct = default) =>
+        await httpClient.GetFromJsonAsync<IReadOnlyList<MissingPriceProviderMetadata>>($"{Base}/prices/providers", ct)
+        ?? throw new InvalidOperationException("The price provider response was empty.");
+
+    public async Task<ManualPricesResult> AddManualPrices(ManualPricesRequest request, CancellationToken ct = default)
+    {
+        using var response = await httpClient.PostAsJsonAsync($"{Base}/prices/manual", request, ct);
+        await EnsureWriteAccepted(response, ct);
+        return await response.Content.ReadFromJsonAsync<ManualPricesResult>(cancellationToken: ct)
+            ?? throw new InvalidOperationException("The manual prices response was empty.");
+    }
+
+    public async Task<bool> RemoveManualPrice(long listingId, DateOnly day, CancellationToken ct = default)
+    {
+        using var response = await httpClient.DeleteAsync(
+            FormattableString.Invariant($"{Base}/listings/{listingId}/prices/manual/{day:yyyy-MM-dd}"), ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return false;
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
+
     public async Task<MissingPriceMonth> GetMissingPrices(DateOnly month, CancellationToken ct = default) =>
         await httpClient.GetFromJsonAsync<MissingPriceMonth>(MissingPricesUrl(month), ct)
         ?? throw new InvalidOperationException("The missing price response was empty.");

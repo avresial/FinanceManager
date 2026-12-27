@@ -211,7 +211,7 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
             });
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         _currencyExchangeService
-            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([(friday, 3m)]);
         _currencyExchangeService
             .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), end, It.IsAny<CancellationToken>()))
