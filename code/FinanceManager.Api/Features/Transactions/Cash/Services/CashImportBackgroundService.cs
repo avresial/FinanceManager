@@ -55,6 +55,7 @@ public sealed class CashImportBackgroundService(
                     .Select(x => new CurrencyEntryImport(x.PostingDate, x.ValueChange, x.ContractorDetails, x.Description))
                     .ToList();
 
+                // Only the new conflicts are sent. A full status per day would grow with the square of the number of days.
                 async Task OnConflicts(IReadOnlyList<ImportConflict> conflicts)
                 {
                     foreach (var added in jobStore.TryAddDayConflicts(request.JobId, conflicts))
@@ -62,8 +63,6 @@ public sealed class CashImportBackgroundService(
                         await hub.Clients.Group(CashImportHub.GetJobGroupName(request.JobId))
                             .SendAsync("ConflictDiscovered", added, stoppingToken);
                     }
-
-                    await PublishStatus(request.JobId, request.UserId, stoppingToken);
                 }
 
                 async Task OnProgress(int processed, int imported, int failed)
@@ -74,7 +73,7 @@ public sealed class CashImportBackgroundService(
                     if (timeSinceLastUpdate >= TimeSpan.FromMilliseconds(200) || processed == domainEntries.Count)
                     {
                         lastStatusUpdate = DateTime.UtcNow;
-                        await PublishStatus(request.JobId, request.UserId, stoppingToken);
+                        await PublishStatus(request.JobId, request.UserId, stoppingToken, progressOnly: true);
                     }
                 }
 
@@ -119,10 +118,14 @@ public sealed class CashImportBackgroundService(
         logger.LogInformation("Currency import background service stopped.");
     }
 
-    private async Task PublishStatus(Guid jobId, int userId, CancellationToken cancellationToken)
+    private async Task PublishStatus(Guid jobId, int userId, CancellationToken cancellationToken, bool progressOnly = false)
     {
         if (!jobStore.TryGetStatus(jobId, userId, out var status) || status is null)
             return;
+
+        // Progress carries the counters only: clients keep the conflicts they have. A finished job always sends the whole list.
+        if (progressOnly && !status.IsCompleted)
+            status = status with { Conflicts = [] };
 
         await hub.Clients.Group(CashImportHub.GetJobGroupName(jobId))
             .SendAsync("ImportStatusUpdated", status, cancellationToken);
