@@ -12,6 +12,7 @@ public interface IUserRepository
     IAsyncEnumerable<User> GetUsers(DateTime startDate, DateTime endDate);
     IAsyncEnumerable<User> GetUsers(int recordIndex, int recordsCount);
     IAsyncEnumerable<int> GetUsersIds(int recordIndex, int recordsCount);
+    Task<IReadOnlyList<int>> GetUserIdsWithFinancialEntries(CancellationToken cancellationToken);
     Task<bool> UpdatePreferredCurrency(int userId, int currencyId);
     Task<bool> UpdatePreferredBenchmark(int userId, long? assetListingId);
     Task<bool> UpdateRole(int userId, UserRole userRole);

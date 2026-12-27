@@ -1,0 +1,34 @@
+.month-label {
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.875rem;
+}
+
+.month-picker {
+    width: min(100%, 18rem);
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    border-radius: var(--mud-default-borderradius);
+    background: var(--mud-palette-surface);
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+}
+
+.month-picker:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 1px;
+}
+
+.cause-layout {
+    display: grid;
+    grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr);
+    gap: 1rem;
+    align-items: start;
+}
+
+@media (max-width: 720px) {
+    .cause-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

@@ -27,8 +27,8 @@ public class AdministrationUsersController(IAdministrationUsersService administr
 
     [HttpGet(nameof(GetTotalTrackedMoney))]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(decimal))]
-    public async Task<IActionResult> GetTotalTrackedMoney() =>
-        Ok(await administrationUsersService.GetTotalTrackedMoney());
+    public async Task<IActionResult> GetTotalTrackedMoney(CancellationToken cancellationToken) =>
+        Ok(await administrationUsersService.GetTotalTrackedMoney(cancellationToken));
 
     [HttpGet(nameof(GetUsersCount))]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(int))]

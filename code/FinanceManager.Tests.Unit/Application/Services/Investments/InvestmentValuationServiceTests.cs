@@ -26,7 +26,7 @@ public class InvestmentValuationServiceTests
     private const int _userId = 7;
 
     private readonly Mock<IInvestmentTransactionRepository> _transactionRepository = new();
-    private readonly Mock<IInvestmentPriceProvider> _priceProvider = new();
+    private readonly Mock<IInvestmentPriceProvider> _priceProvider = new() { CallBase = true };
     private readonly Mock<ICurrencyExchangeService> _currencyExchangeService = new();
 
     private InvestmentValuationService CreateSut()
@@ -149,9 +149,9 @@ public class InvestmentValuationServiceTests
                 [start] = new() { Currency = "EUR", Price = 12m },
                 [end] = new() { Currency = "CHF", Price = 13m }
             });
-        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), DefaultCurrency.PLN, start, end))
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), DefaultCurrency.PLN, start, end, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "GBP"), DefaultCurrency.PLN, start, end))
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "GBP"), DefaultCurrency.PLN, start, end, It.IsAny<CancellationToken>()))
             .ReturnsAsync([(start, 5m)]);
         HashSet<string> skipped = [];
 
@@ -162,7 +162,7 @@ public class InvestmentValuationServiceTests
         Assert.Equal(300m, series[end].Value);
         Assert.Equal(["EUR", "USD"], skipped.Order());
         _currencyExchangeService.Verify(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "CHF"),
-            It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()), Times.Never);
+            It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
         _priceProvider.Verify(x => x.GetPricePerUnitSeriesAsync(It.IsAny<long>(), It.IsAny<Currency>(),
             It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -196,7 +196,7 @@ public class InvestmentValuationServiceTests
         _priceProvider.Setup(x => x.GetNativePriceSeriesAsync(10, date, date, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, PriceQuote>());
         var history = await new AssetsService([assets]).GetAssetsTimeSeries(_userId, _usd, date, quotedDay);
-        var netHistory = await netWorth.GetNetWorthSeries(_userId, _usd, date, quotedDay);
+        var netHistory = await netWorth.GetNetWorthSeries(_userId, _usd, date, quotedDay, cancellationToken: TestContext.Current.CancellationToken);
         foreach (var series in new[] { history, netHistory })
         {
             var fallback = Assert.Single(series, x => x.DateTime == date);

@@ -46,7 +46,7 @@ public class DashboardOwnerTransactionInvalidationTests(OptionsProvider optionsP
         _planVerifier.Setup(x => x.CanAddMoreEntries(It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(true);
         services.AddSingleton(_planVerifier.Object);
 
-        var prices = new Mock<IInvestmentPriceProvider>();
+        var prices = new Mock<IInvestmentPriceProvider> { CallBase = true };
         prices.Setup(x => x.GetPricePerUnitAsync(_listing, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(10m);
         prices.Setup(x => x.GetPricePerUnitSeriesAsync(_listing, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long _, Currency _, DateTime start, DateTime end, CancellationToken _) =>

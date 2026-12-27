@@ -296,9 +296,11 @@ public class PriceQuoteIngestionService(
             ListingPriceVersion.Renew(cache, listing.Id);
         }
 
-        await symbolRepository.RecordFetchResult(symbol.Id, DateTimeOffset.UtcNow, null, ct);
+        // A disconnected caller must not leave the shared fetch records behind a committed quote.
+        var bookkeepingToken = quotes.Count > 0 ? CancellationToken.None : ct;
+        await symbolRepository.RecordFetchResult(symbol.Id, DateTimeOffset.UtcNow, null, bookkeepingToken);
         if (gapsOnly)
-            await symbolRepository.RecordPricesAsked(symbol.Id, DateOnly.FromDateTime(start), DateTimeOffset.UtcNow, ct);
+            await symbolRepository.RecordPricesAsked(symbol.Id, DateOnly.FromDateTime(start), DateTimeOffset.UtcNow, bookkeepingToken);
         return true;
     }
 }
