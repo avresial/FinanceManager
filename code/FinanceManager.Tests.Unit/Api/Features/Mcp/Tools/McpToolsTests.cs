@@ -85,7 +85,7 @@ public sealed class McpToolsTests
     private void SetupPages(params TransactionLogItemsPage[] pages)
     {
         var next = 0;
-        _log.Setup(service => service.GetItemsPage(It.IsAny<int>(), It.IsAny<TransactionLogQuery>(), It.IsAny<CancellationToken>()))
+        _log.Setup(service => service.GetItemsBatch(It.IsAny<int>(), It.IsAny<TransactionLogQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => pages[Math.Min(next++, pages.Length - 1)]);
     }
 
@@ -108,10 +108,10 @@ public sealed class McpToolsTests
         Assert.Equal("Buy SAFE", result.Transactions[2].Description);
         Assert.Equal(2m, result.Transactions[2].Quantity);
         Assert.False(result.HasMore);
-        _log.Verify(service => service.GetItemsPage(_userId, It.Is<TransactionLogQuery>(query => query.PageSize == 100 && query.Currencies == null
+        _log.Verify(service => service.GetItemsBatch(_userId, It.Is<TransactionLogQuery>(query => query.PageSize == 100 && query.Currencies == null
             && query.Kinds!.SequenceEqual(new[] { TransactionKind.Cash, TransactionKind.Bond, TransactionKind.Investment })), It.IsAny<CancellationToken>()), Times.Once);
         // The tool scans many pages and never shows balances, so it must not pay for the running-total reads.
-        _log.Verify(service => service.GetItemsPage(It.IsAny<int>(), It.Is<TransactionLogQuery>(query => query.IncludeRunningTotals), It.IsAny<CancellationToken>()), Times.Never);
+        _log.Verify(service => service.GetItemsBatch(It.IsAny<int>(), It.Is<TransactionLogQuery>(query => query.IncludeRunningTotals), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -122,10 +122,10 @@ public sealed class McpToolsTests
         await Tools().ListTransactions(new DateOnly(2026, 1, 2), new DateOnly(2026, 2, 3), kind: " Bond ", currency: "usd", cancellationToken: TestContext.Current.CancellationToken);
         await Tools().ListTransactions(cancellationToken: TestContext.Current.CancellationToken);
 
-        _log.Verify(service => service.GetItemsPage(_userId, It.Is<TransactionLogQuery>(query =>
+        _log.Verify(service => service.GetItemsBatch(_userId, It.Is<TransactionLogQuery>(query =>
             query.Start == new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc) && query.End.Date == new DateTime(2026, 2, 3) &&
             query.Kinds!.SequenceEqual(new[] { TransactionKind.Bond }) && query.Currencies!.SequenceEqual(new[] { "usd" })), It.IsAny<CancellationToken>()), Times.Once);
-        _log.Verify(service => service.GetItemsPage(_userId, It.Is<TransactionLogQuery>(query =>
+        _log.Verify(service => service.GetItemsBatch(_userId, It.Is<TransactionLogQuery>(query =>
             (query.End.Date - query.Start.Date).TotalDays == 90 && query.End.Date == DateTime.UtcNow.Date), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -144,7 +144,7 @@ public sealed class McpToolsTests
         Assert.Empty(byNote.Transactions);
         Assert.Equal(1L, Assert.Single(visible.Transactions).TransactionId);
         // The search text is matched in the tool, on description and labels only; the readers' SQL search (which also covers the counterparty) never sees it.
-        _log.Verify(service => service.GetItemsPage(It.IsAny<int>(), It.Is<TransactionLogQuery>(query => query.Search != null), It.IsAny<CancellationToken>()), Times.Never);
+        _log.Verify(service => service.GetItemsBatch(It.IsAny<int>(), It.Is<TransactionLogQuery>(query => query.Search != null), It.IsAny<CancellationToken>()), Times.Never);
         var json = JsonSerializer.Serialize(visible, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.DoesNotContain("secret-merchant", json, StringComparison.Ordinal);
         Assert.DoesNotContain("private trade note", json, StringComparison.Ordinal);
@@ -177,7 +177,7 @@ public sealed class McpToolsTests
 
         Assert.Equal([("cash", 9L), ("cash", 8), ("investment", 8), ("bond", 8)], result.Transactions.Select(item => (item.Kind, item.TransactionId)));
         Assert.True(result.HasMore);
-        _log.Verify(service => service.GetItemsPage(_userId, It.Is<TransactionLogQuery>(query => query.Cursor == Cursor(9)), It.IsAny<CancellationToken>()), Times.Once);
+        _log.Verify(service => service.GetItemsBatch(_userId, It.Is<TransactionLogQuery>(query => query.Cursor == Cursor(9) && query.PageSize == 100), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -216,7 +216,7 @@ public sealed class McpToolsTests
 
         await Tools(-9).ListTransactions(cancellationToken: TestContext.Current.CancellationToken);
 
-        _log.Verify(service => service.GetItemsPage(-9, It.IsAny<TransactionLogQuery>(), It.IsAny<CancellationToken>()), Times.Once);
+        _log.Verify(service => service.GetItemsBatch(-9, It.IsAny<TransactionLogQuery>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

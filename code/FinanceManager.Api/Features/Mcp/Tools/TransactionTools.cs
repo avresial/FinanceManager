@@ -61,18 +61,23 @@ public sealed class TransactionTools(
         while (matches.Count < wanted && scanned < _maxScannedTransactions)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var page = await transactionLog.GetItemsPage(userId, logQuery, cancellationToken);
+            var page = await transactionLog.GetItemsBatch(userId, logQuery, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             foreach (var item in page.Items)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 scanned++;
                 if (ToTransaction(item) is not McpTransaction transaction) continue;
                 if (!string.IsNullOrWhiteSpace(label) && !transaction.Labels.Contains(label.Trim(), StringComparer.OrdinalIgnoreCase)) continue;
                 if (!MatchesQuery(transaction, query)) continue;
                 matches.Add(transaction);
+                if (matches.Count == wanted) break;
             }
 
             if (page.NextCursor is null) break;
-            logQuery = logQuery with { Cursor = page.NextCursor };
+            // Keep the first read small for common matches. After a miss, three larger reads can cover the remaining scan budget.
+            var pageSize = logQuery.Cursor is null && matches.Count == 0 ? ITransactionLogService.MaxBatchSize : logQuery.PageSize;
+            logQuery = logQuery with { Cursor = page.NextCursor, PageSize = Math.Min(pageSize, _maxScannedTransactions - scanned) };
         }
 
         var rows = matches.Skip(offset).Take(limit).ToList();

@@ -24,8 +24,14 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
 
     public async Task<TransactionLogItemsPage> GetItemsPage(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(query.PageSize, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(query.PageSize, 100);
+        return await GetItemsBatch(userId, query, cancellationToken);
+    }
+
+    public async Task<TransactionLogItemsPage> GetItemsBatch(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(query.PageSize, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(query.PageSize, ITransactionLogService.MaxBatchSize);
         query = query with
         {
             Start = TransactionLogQuery.AsUtc(query.Start),

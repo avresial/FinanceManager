@@ -45,6 +45,9 @@ public sealed class McpEndpointTests : IDisposable
     private static readonly DateTime _postedAt = DateTime.UtcNow.Date;
     private readonly FinanceManagerApiTestApp _app;
     private readonly List<string?> _searches = [];
+    private readonly List<int> _cashHistoryTakes = [];
+    private readonly List<CashLogEntry> _cashRows = [];
+    private readonly List<BondLogEntry> _bondRows = [];
 
     public McpEndpointTests()
     {
@@ -60,30 +63,31 @@ public sealed class McpEndpointTests : IDisposable
         // The owner readers answer like the database does: only the caller's rows, newest first (time, then id), with keyset boundaries.
         // The same posting time on purpose, so the order across kinds and ids is decided by the tie-breakers.
         var food = new FinancialLabel { Id = 51, Name = "Food" };
-        List<CashLogEntry> cashRows =
+        _cashRows.AddRange(
         [
             new(301, _postedAt, -20m, "MCP lunch", 1, "PLN", "internal counterparty", [food]),
             new(302, _postedAt, -3m, "MCP coffee", 1, "PLN", "secret merchant", []),
             new(303, _postedAt.AddDays(-1), -7m, "MCP dollars", 2, "USD", "other counterparty", [])
-        ];
-        List<BondLogEntry> bondRows = [new(301, _postedAt, 3m, "private bond note", 7, "PLN", "Treasury 2030", [])];
+        ]);
+        _bondRows.Add(new(301, _postedAt, 3m, "private bond note", 7, "PLN", "Treasury 2030", []));
         var cash = new Mock<ICashTransactionReader>();
         cash.Setup(reader => reader.GetHistory(_userId, It.IsAny<OwnerHistoryQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((int _, OwnerHistoryQuery query, CancellationToken _) =>
             {
                 _searches.Add(query.Search);
-                return Page(cashRows, query, row => row.PostingDate, row => row.EntryId, row => row.Currency);
+                _cashHistoryTakes.Add(query.Take);
+                return Page(_cashRows, query, row => row.PostingDate, row => row.EntryId, row => row.Currency);
             });
         cash.Setup(reader => reader.GetByIds(_userId, It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((int _, IReadOnlyCollection<long> ids, CancellationToken _) => [.. cashRows.Where(row => ids.Contains(row.EntryId))]);
+            .ReturnsAsync((int _, IReadOnlyCollection<long> ids, CancellationToken _) => [.. _cashRows.Where(row => ids.Contains(row.EntryId))]);
         var bonds = new Mock<IBondTransactionReader>();
         bonds.Setup(reader => reader.GetHistory(_userId, It.IsAny<OwnerHistoryQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((int _, OwnerHistoryQuery query, CancellationToken _) =>
             {
                 _searches.Add(query.Search);
-                return Page(bondRows, query, row => row.PostingDate, row => row.EntryId, row => row.Currency);
+                return Page(_bondRows, query, row => row.PostingDate, row => row.EntryId, row => row.Currency);
             });
-        bonds.Setup(reader => reader.GetById(_userId, 301, It.IsAny<CancellationToken>())).ReturnsAsync(bondRows[0]);
+        bonds.Setup(reader => reader.GetById(_userId, 301, It.IsAny<CancellationToken>())).ReturnsAsync(_bondRows[0]);
         var trade = InvestmentTransaction(_userId, 21, 301, "MCP", 2);
         trade.Description = "private trade note";
         var foreignTrade = InvestmentTransaction(999, 22, 402, "FOREIGN", 9);
@@ -467,6 +471,34 @@ public sealed class McpEndpointTests : IDisposable
         Assert.Equal([("investment", 301L), ("cash", 303L)], dollars.Transactions.Select(row => (row.Kind, row.Id)));
         var labelled = await ListedTransactions(client, accessToken, 16, new { range.startDate, range.endDate, label = "FOOD" }, cancellationToken);
         Assert.Equal([("cash", 301L)], labelled.Transactions.Select(row => (row.Kind, row.Id)));
+    }
+
+    [Fact]
+    public async Task ListTransactions_BatchesAfterFirstMiss_AndPreservesOrderAndScanCap()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var client = CreateBrowser();
+        var accessToken = await GetAccessToken(client, cancellationToken);
+        var postingDate = _postedAt.AddDays(2);
+        var date = DateOnly.FromDateTime(postingDate);
+        _cashRows.AddRange(Enumerable.Range(1, 5000).Select(rank =>
+            new CashLogEntry(10000 - rank, postingDate, -1m,
+                rank is 101 or 4999 or 5000 ? "Needle cash" : "Other cash", 1, "PLN", "Needle counterparty", [])));
+        _bondRows.Add(new(9899, postingDate, 1m, "", 7, "PLN", "Needle bond", []));
+
+        var page = await ListedTransactions(client, accessToken, 17,
+            new { startDate = date, endDate = date, query = " nEeDlE ", limit = 3 }, cancellationToken);
+
+        Assert.Equal([("cash", 9899L), ("bond", 9899L), ("cash", 5001L)], page.Transactions.Select(row => (row.Kind, row.Id)));
+        Assert.False(page.HasMore);
+        // Each read probes for one additional row to determine whether there is a continuation.
+        Assert.Equal([101, 1701, 1701, 1501], _cashHistoryTakes);
+        Assert.All(_searches, search => Assert.Null(search));
+
+        var middle = await ListedTransactions(client, accessToken, 18,
+            new { startDate = date, endDate = date, query = "needle", limit = 1, offset = 1 }, cancellationToken);
+        Assert.Equal(new ListedRow("bond", 9899), Assert.Single(middle.Transactions));
+        Assert.True(middle.HasMore);
     }
 
     [Fact]
