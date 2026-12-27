@@ -8,8 +8,8 @@ namespace FinanceManager.Domain.Transactions.Bonds.Entities;
 
 public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, int bondDetailsId) : ILedgerEntry
 {
-    private const int CapitalizationDays = 365;
-    private const int AccrualDecimalPlaces = 5;
+    private const int _capitalizationDays = 365;
+    private const int _accrualDecimalPlaces = 5;
 
     /// <summary>The decimal places bond units are stored with.</summary>
     public const int UnitDecimalPlaces = 2;
@@ -84,7 +84,7 @@ public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, 
                         decimal change = DailyChange(capital, calculation.Rate);
                         current += change;
 
-                        if ((i.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) - anchorDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).Days % CapitalizationDays == 0)
+                        if ((i.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) - anchorDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).Days % _capitalizationDays == 0)
                             capital = current;
                     }
                     else if (!rates.HasRates)
@@ -109,7 +109,7 @@ public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, 
         const decimal exactAdditionLimit = 1e20m;
         if (BondDetails.Capitalization != Capitalization.Annual || date == anchorDate || date == DateOnly.MaxValue
             || details.CalculationMethods.Count == 0
-            || units.Scale > AccrualDecimalPlaces || units is > exactAdditionLimit or < -exactAdditionLimit)
+            || units.Scale > _accrualDecimalPlaces || units is > exactAdditionLimit or < -exactAdditionLimit)
             return GetPrice(anchorDate, units, date, details).GetValueOrDefault(date);
 
         decimal current = units;
@@ -124,7 +124,7 @@ public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, 
             var method = rates.GetRate(anchorDate.AddDays(day), out var rateEnd);
             if (method is null) break;
 
-            int capitalizationDay = ((day - 1) / CapitalizationDays + 1) * CapitalizationDays;
+            int capitalizationDay = ((day - 1) / _capitalizationDays + 1) * _capitalizationDays;
             int lastDay = Math.Min(Math.Min(days, capitalizationDay), rateEnd.DayNumber - anchorDate.DayNumber);
             decimal change = DailyChange(capital, method.Rate);
             if (change is > exactAdditionLimit or < -exactAdditionLimit)
@@ -145,7 +145,7 @@ public class BondEntry(long entryId, DateTime postingDate, decimal valueChange, 
     }
 
     private static decimal DailyChange(decimal capital, decimal rate) =>
-        Math.Round(capital * rate / CapitalizationDays, AccrualDecimalPlaces);
+        Math.Round(capital * rate / _capitalizationDays, _accrualDecimalPlaces);
 
     public override string ToString() =>
     $"PostingDate: {PostingDate}, EntryId: {EntryId}, ValueChange: {ValueChange}, BondDetailsId: {BondDetailsId}, Description: {Description}";
