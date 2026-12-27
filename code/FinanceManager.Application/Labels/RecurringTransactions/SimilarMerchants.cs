@@ -12,8 +12,9 @@ internal sealed class SimilarMerchants
     private readonly Dictionary<string, HashSet<string>> _similarKeys = [];
 
     /// <param name="merchants">Every name that will be asked about; repeated names are fine.</param>
-    public SimilarMerchants(IEnumerable<string> merchants)
+    public SimilarMerchants(IEnumerable<string> merchants, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         foreach (var merchant in merchants)
         {
             ref var key = ref CollectionsMarshal.GetValueRefOrAddDefault(_keys, merchant, out var isKnown);
@@ -22,13 +23,20 @@ internal sealed class SimilarMerchants
 
         var keys = _keys.Values.Distinct().ToArray();
         foreach (var key in keys) _similarKeys.Add(key, [key]);
-        for (var i = 0; i < keys.Length; i++)
+        if (keys.Length < 2) return;
+
+        var comparer = new MerchantNameComparer(keys);
+        for (var i = 0; i < keys.Length - 1; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            comparer.Select(i);
             for (var j = i + 1; j < keys.Length; j++)
             {
-                if (!MerchantSimilarity.AreSameNormalized(keys[i], keys[j])) continue;
+                if (!comparer.IsSameAsSelected(j)) continue;
                 _similarKeys[keys[i]].Add(keys[j]);
                 _similarKeys[keys[j]].Add(keys[i]);
             }
+        }
     }
 
     /// <summary>The normalised name.</summary>

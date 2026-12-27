@@ -30,6 +30,65 @@ public class SimilarMerchantsTests
     }
 
     [Fact]
+    public void BitParallelDistance_AgreesWithFullTableAcrossBlockBoundaries()
+    {
+        const string alphabet = "abbbcc12żł漢字";
+        var random = new Random(1507);
+        foreach (var length in new[] { 0, 1, 2, 3, 4, 5, 7, 8, 11, 12, 13, 31, 32, 62, 63, 64, 65, 66, 127, 128, 129, 300, 1025 })
+        {
+            for (var trial = 0; trial < (length > 300 ? 2 : 20); trial++)
+            {
+                var first = new string([.. Enumerable.Range(0, length).Select(_ => trial == 0 ? 'a' : alphabet[random.Next(alphabet.Length)])]);
+                var changes = Enumerable.Range(0, length).OrderBy(_ => random.Next()).ToArray();
+                var atThreshold = first.ToCharArray();
+                foreach (var position in changes.Take(length / 4))
+                    atThreshold[position] = 'π';
+
+                var boundary = new string(atThreshold);
+                var overBoundary = length == 0 ? "é" : boundary[..changes[length / 4]] + 'π' + boundary[(changes[length / 4] + 1)..];
+                var shifted = first.Length == 0 ? first : first[1..] + '漢';
+                var independent = new string([.. Enumerable.Range(0, length).Select(_ => alphabet[random.Next(alphabet.Length)])]);
+                string[] names = [first, boundary, overBoundary, shifted, independent, first + "ł", ""];
+                var comparer = new MerchantNameComparer(names);
+
+                comparer.Select(0);
+                for (var j = 0; j < names.Length; j++)
+                    Assert.Equal(SimilarityFromFullTable(first, names[j]) >= MerchantSimilarity.Threshold, comparer.IsSameAsSelected(j));
+
+                comparer.Select(3);
+                Assert.Equal(SimilarityFromFullTable(shifted, first) >= MerchantSimilarity.Threshold, comparer.IsSameAsSelected(0));
+            }
+        }
+    }
+
+    [Fact]
+    public void Construction_CancelsAfterReadingNamesBeforeComparingThem()
+    {
+        using var cancellation = new CancellationTokenSource();
+
+        IEnumerable<string> Names()
+        {
+            yield return "Alpha Store";
+            yield return "Alpha Store 2";
+            cancellation.Cancel();
+        }
+
+        Assert.Throws<OperationCanceledException>(() => new SimilarMerchants(Names(), cancellation.Token));
+    }
+
+    [Fact]
+    public void YearlyDetection_ForwardsCancellationEvenWithoutRecentTransactions()
+    {
+        var asOf = new DateTime(2026, 12, 27);
+        RecurringEntry[] older = [new("Alpha Store", asOf.AddMonths(-30), 10m, 1)];
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() =>
+            RecurringYearlyHistory.DetectCandidates(older, asOf, isIncome: false, "PLN", cancellation.Token));
+    }
+
+    [Fact]
     public void Lookup_FindsItemsOfSimilarMerchants_InTheOrderTheyWereAdded()
     {
         string[] names = ["Alpha Store", "Unrelated", "alphastore", "Alpha Storee"];
