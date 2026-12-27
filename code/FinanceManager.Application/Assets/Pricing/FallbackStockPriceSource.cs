@@ -160,6 +160,35 @@ public sealed class FallbackStockPriceSource(
         }
     }
 
+    public async Task<StockPriceSeries> ReadDailySeries(
+        MarketDataProvider provider,
+        string symbol,
+        string isin,
+        DateTime start,
+        DateTime end,
+        Currency currency,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var source = sources.Where(x => x.Provider == provider).MinBy(x => x.Priority);
+        if (source is null) return StockPriceSeries.Unavailable;
+
+        try
+        {
+            return await source.ReadDailySeries(provider, symbol, isin, start, end, currency, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Only the type is logged: the message can hold the address with the key.
+            logger.LogWarning(
+                "Price source {Source} failed while reading daily series for {Symbol}. Failure: {FailureType}.",
+                source.Name,
+                Sanitize(symbol),
+                ex.GetType().Name);
+            return StockPriceSeries.Failed;
+        }
+    }
+
     public int GetPriority(MarketDataProvider provider) =>
         sources.Where(x => x.Provider == provider).Select(x => x.Priority).DefaultIfEmpty(int.MaxValue).Min();
 

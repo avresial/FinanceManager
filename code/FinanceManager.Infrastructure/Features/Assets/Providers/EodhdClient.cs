@@ -29,16 +29,19 @@ internal sealed class EodhdClient(
     public MarketDataProvider? Provider => MarketDataProvider.Eodhd;
     public int Priority => 300;
 
-    public async Task<IReadOnlyList<StockPrice>> GetDailySeries(string symbol, string isin, DateTime start, DateTime end, Currency currency, CancellationToken ct = default)
+    public async Task<IReadOnlyList<StockPrice>> GetDailySeries(string symbol, string isin, DateTime start, DateTime end, Currency currency, CancellationToken ct = default) =>
+        (await ReadDailySeries(MarketDataProvider.Eodhd, symbol, isin, start, end, currency, ct)).Prices;
+
+    public async Task<StockPriceSeries> ReadDailySeries(MarketDataProvider provider, string symbol, string isin, DateTime start, DateTime end, Currency currency, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(symbol)) return [];
+        if (string.IsNullOrWhiteSpace(symbol)) return StockPriceSeries.Rejected;
 
         var config = await configService.GetServiceAsync("Eodhd", ct);
         var apiKey = config.ApiKey;
         if (!config.IsEnabled || string.IsNullOrWhiteSpace(apiKey))
         {
             logger.LogWarning("EODHD is disabled or its API key is missing; skipping fallback price source.");
-            return [];
+            return StockPriceSeries.Unavailable;
         }
 
         var eodhdSymbol = ToEodhdSymbol(symbol);
@@ -52,7 +55,7 @@ internal sealed class EodhdClient(
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("EODHD daily series failed with status {StatusCode} for {Symbol}", response.StatusCode, Sanitize(eodhdSymbol));
-                return [];
+                return StockPriceSeries.FromHttpError(response.StatusCode);
             }
 
             var content = await response.Content.ReadAsStringAsync(ct);
@@ -64,10 +67,10 @@ internal sealed class EodhdClient(
             catch (JsonException ex)
             {
                 logger.LogWarning(ex, "EODHD returned unparseable content for {Symbol}", Sanitize(eodhdSymbol));
-                return [];
+                return StockPriceSeries.Failed;
             }
 
-            if (entries is null || entries.Count == 0) return [];
+            if (entries is null || entries.Count == 0) return StockPriceSeries.Ok([]);
 
             var prices = new List<StockPrice>(entries.Count);
             foreach (var entry in entries)
@@ -88,7 +91,7 @@ internal sealed class EodhdClient(
                 });
             }
 
-            return prices;
+            return StockPriceSeries.Ok(prices);
         }
         catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
@@ -98,12 +101,12 @@ internal sealed class EodhdClient(
         catch (OperationCanceledException ex)
         {
             logger.LogDebug(ex, "EODHD daily series cancelled or timed out for {Symbol}.", Sanitize(eodhdSymbol));
-            return [];
+            return StockPriceSeries.Failed;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "EODHD daily series failed for {Symbol}", Sanitize(eodhdSymbol));
-            return [];
+            return StockPriceSeries.Failed;
         }
     }
 

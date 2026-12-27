@@ -30,7 +30,7 @@ public class PriceGapTests
     private static readonly DateTime _gapDay = MarketCalendar.NextMarketDay(_today.AddDays(-45));
 
     private readonly InvestmentPriceProviderTests.InMemoryPriceQuoteRepository _quotes = new();
-    private readonly Mock<IStockPriceSource> _source = new();
+    private readonly Mock<IStockPriceSource> _source = new() { CallBase = true };
     private readonly Dictionary<MarketDataProvider, Func<DateTime, bool>> _hasPrice = [];
     private readonly List<MarketDataProvider> _requests = [];
     private readonly AssetListing _listing = new() { Id = 10, Ticker = "TEST", TradingCurrency = "USD", PriceMultiplier = 1m, MarketDataSymbols = [] };
