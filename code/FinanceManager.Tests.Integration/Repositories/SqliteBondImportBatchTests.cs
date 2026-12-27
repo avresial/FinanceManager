@@ -198,6 +198,12 @@ public sealed class SqliteBondImportBatchTests : IDisposable
         return new ImportEntryLimitValidator(new UserPlanVerifier(cash.Object, investments.Object, _repo, users.Object));
     }
 
+    private async Task<BondImportReviewedDay> Reviewed(int bond, CancellationToken ct)
+    {
+        var day = new DateTime(2025, 1, 20, 0, 0, 0, DateTimeKind.Utc);
+        return new(DateOnly.FromDateTime(day), bond, SavedEntriesFingerprint.Of(await _repo.GetByOwner(_userId, bond, day, day.AddDays(1).AddTicks(-1), ct).ToListAsync(ct)));
+    }
+
     [Fact]
     public async Task ServiceReplaceOwnerDays_MakesEachDayAndBondMatchTheFile_KeepingMatchingRowsAndTheirLabels()
     {
@@ -216,7 +222,7 @@ public sealed class SqliteBondImportBatchTests : IDisposable
         ], ct);
         var service = new BondImportService(_repo, PremiumLimitValidator(), new EfAtomicOperation(_context), Mock.Of<ICacheInvalidator>(), new Mock<ILogger<BondImportService>>().Object);
 
-        var result = await service.ReplaceOwnerDays(_userId, [new(jan20.AddHours(8), 500m, 1, "from file"), new(jan20.AddHours(9), 5m, 1, "surplus")], ct);
+        var result = await service.ReplaceOwnerDays(_userId, [new(jan20.AddHours(8), 500m, 1, "from file"), new(jan20.AddHours(9), 5m, 1, "surplus")], [await Reviewed(1, ct)], ct);
 
         Assert.Equal(1, result.Imported); // only the surplus row is new
         var rows = await _context.BondEntries.AsNoTracking().Include(e => e.Labels)
@@ -249,7 +255,7 @@ public sealed class SqliteBondImportBatchTests : IDisposable
         var cacheInvalidator = new Mock<ICacheInvalidator>();
         var service = new BondImportService(failingOnBond2.Object, PremiumLimitValidator(), new EfAtomicOperation(_context), cacheInvalidator.Object, new Mock<ILogger<BondImportService>>().Object);
 
-        var result = await service.ReplaceOwnerDays(_userId, [new(jan20.AddHours(9), 1m, 1, "new 1"), new(jan20.AddHours(9), 2m, 2, "new 2")], ct);
+        var result = await service.ReplaceOwnerDays(_userId, [new(jan20.AddHours(9), 1m, 1, "new 1"), new(jan20.AddHours(9), 2m, 2, "new 2")], [await Reviewed(1, ct), await Reviewed(2, ct)], ct);
 
         Assert.Equal(0, result.Imported);
         Assert.Equal(2, result.Failed);

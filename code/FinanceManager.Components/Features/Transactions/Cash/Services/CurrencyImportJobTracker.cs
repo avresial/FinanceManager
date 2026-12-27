@@ -132,12 +132,14 @@ public sealed class CurrencyImportJobTracker(
     }
 
     // Polls keep a conflict the client already resolved hidden, so a status read before the decision landed cannot bring it back;
-    // after a failed decision the server's resolution is taken as it is, so reopened days show again.
+    // after a failed decision the server's conflicts are taken as they are, so reopened days show again and a replaced comparison is gone.
     internal static IReadOnlyList<ImportJobConflict> MergeConflicts(IReadOnlyCollection<ImportJobConflict> current, IReadOnlyCollection<ImportJobConflict> incoming,
         bool takeServerResolution = false)
     {
+        if (takeServerResolution) return [.. incoming];
+
         var currentById = current.ToDictionary(x => x.ConflictId);
-        return [.. incoming.Select(x => !takeServerResolution && currentById.TryGetValue(x.ConflictId, out var old) && old.IsResolved ? x with { IsResolved = true } : x),
+        return [.. incoming.Select(x => currentById.TryGetValue(x.ConflictId, out var old) && old.IsResolved ? x with { IsResolved = true } : x),
             .. current.Where(x => incoming.All(y => y.ConflictId != x.ConflictId))];
     }
 

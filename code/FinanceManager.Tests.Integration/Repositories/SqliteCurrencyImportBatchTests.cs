@@ -123,6 +123,11 @@ public sealed class SqliteCurrencyImportBatchTests : IDisposable
     private CashImportService Service(ITransactionEntryRepository<CashEntry> repository) =>
         new(repository, PremiumLimitValidator(), new EfAtomicOperation(_context), new Mock<ILogger<CashImportService>>().Object);
 
+    private async Task<IReadOnlyDictionary<DateOnly, string>> Reviewed(CancellationToken ct) => new Dictionary<DateOnly, string>
+    {
+        [DateOnly.FromDateTime(_jan20)] = SavedEntriesFingerprint.Of(await _repo.GetByOwner(_owner, _currency, _jan20, _jan20.AddDays(1).AddTicks(-1), ct).ToListAsync(ct)),
+    };
+
     [Fact]
     public async Task ServiceReplaceOwnerDays_MakesTheDayMatchTheFile_KeepingMatchingRowsAndTheirLabels()
     {
@@ -145,8 +150,8 @@ public sealed class SqliteCurrencyImportBatchTests : IDisposable
             new CashEntry(0, _jan20.AddHours(12), -40m) { UserId = _owner + 1, CurrencyId = _currency, Description = "other owner" },
         ], ct);
 
-        Assert.True(await Service(_repo).ReplaceOwnerDays(_owner, _currency,
-            [new CurrencyEntryImport(_jan20.AddHours(8), -10m, null, "from file"), new CurrencyEntryImport(_jan20.AddHours(9), -5m, null, "surplus")], ct));
+        Assert.True((await Service(_repo).ReplaceOwnerDays(_owner, _currency,
+            [new CurrencyEntryImport(_jan20.AddHours(8), -10m, null, "from file"), new CurrencyEntryImport(_jan20.AddHours(9), -5m, null, "surplus")], await Reviewed(ct), ct)).Saved);
 
         var rows = await _context.CurrencyEntries.AsNoTracking().Include(e => e.Labels)
             .OrderBy(e => e.UserId).ThenBy(e => e.CurrencyId).ThenBy(e => e.PostingDate).ToListAsync(ct);
@@ -173,8 +178,8 @@ public sealed class SqliteCurrencyImportBatchTests : IDisposable
         failingInsert.Setup(x => x.Add(It.IsAny<IEnumerable<CashEntry>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DbUpdateException("disk full"));
 
-        Assert.False(await Service(failingInsert.Object).ReplaceOwnerDays(_owner, _currency,
-            [new CurrencyEntryImport(_jan20.AddHours(8), -10m), new CurrencyEntryImport(_jan20.AddHours(9), -5m, null, "surplus")], ct));
+        Assert.False((await Service(failingInsert.Object).ReplaceOwnerDays(_owner, _currency,
+            [new CurrencyEntryImport(_jan20.AddHours(8), -10m), new CurrencyEntryImport(_jan20.AddHours(9), -5m, null, "surplus")], await Reviewed(ct), ct)).Saved);
 
         failingInsert.Verify(x => x.DeleteByOwner(_owner, It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Once);
         _context.ChangeTracker.Clear();
