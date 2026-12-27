@@ -26,10 +26,6 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<Folder Include="wwwroot\IMGS\" />
-	</ItemGroup>
-
-	<ItemGroup>
 		<ProjectReference Include="..\FinanceManager.Components\FinanceManager.Components.csproj" />
 	</ItemGroup>
 
