@@ -465,7 +465,7 @@ public sealed class TransactionLogToolbarTests
         {
             var nextTimerRegistered = clock.WaitForNextTimerAsync();
             await TypeAsync(cut, text);
-            await nextTimerRegistered;
+            await nextTimerRegistered.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
             await cut.InvokeAsync(() => clock.Advance(350));
         }
 

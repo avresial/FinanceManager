@@ -5,7 +5,7 @@ internal sealed class ManualTimeProvider : TimeProvider
 {
     private readonly object _gate = new();
     private readonly List<ManualTimer> _timers = [];
-    private readonly List<TaskCompletionSource> _timerWaiters = [];
+    private TaskCompletionSource? _nextTimer;
     private long _milliseconds;
 
     public override long TimestampFrequency => 1000;
@@ -24,12 +24,11 @@ internal sealed class ManualTimeProvider : TimeProvider
     /// </summary>
     public Task WaitForNextTimerAsync()
     {
-        var waiter = new TaskCompletionSource();
         lock (_gate)
         {
-            _timerWaiters.Add(waiter);
+            _nextTimer ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _nextTimer.Task;
         }
-        return waiter.Task;
     }
 
     public void Advance(int milliseconds)
@@ -75,11 +74,8 @@ internal sealed class ManualTimeProvider : TimeProvider
                 if (dueTime == Timeout.InfiniteTimeSpan) return true;
                 Due = clock._milliseconds + (long)dueTime.TotalMilliseconds;
                 clock._timers.Add(this);
-                foreach (var waiter in clock._timerWaiters)
-                {
-                    waiter.SetResult();
-                }
-                clock._timerWaiters.Clear();
+                clock._nextTimer?.SetResult();
+                clock._nextTimer = null;
             }
             return true;
         }
