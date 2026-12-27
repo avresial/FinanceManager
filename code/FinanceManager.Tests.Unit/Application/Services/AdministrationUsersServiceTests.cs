@@ -36,7 +36,7 @@ public class AdministrationUsersServiceTests
         _activeUsersRepositoryMock.Setup(r => r.GetLastLoginTimes(It.IsAny<IReadOnlyCollection<int>>()))
             .ReturnsAsync(new Dictionary<int, DateTime>());
         _currencies.Setup(x => x.GetByCode("PLN", It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.PLN);
-        _userRepositoryMock.Setup(x => x.GetUsersIds(0, int.MaxValue)).Returns(new[] { 1, 2 }.ToAsyncEnumerable());
+        _userRepositoryMock.Setup(x => x.GetUserIdsWithFinancialEntries(It.IsAny<CancellationToken>())).ReturnsAsync([1, 2]);
         _bonds.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).Returns(Array.Empty<BondDetails>().ToAsyncEnumerable());
         _cash.Setup(x => x.GetPositions(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _bondReader.Setup(x => x.GetPositions(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
@@ -50,7 +50,11 @@ public class AdministrationUsersServiceTests
     [Fact]
     public async Task TotalTrackedMoney_EmptyAccounts_ReturnsZero()
     {
-        Assert.Equal(0m, await _service.GetTotalTrackedMoney());
+        _userRepositoryMock.Setup(x => x.GetUserIdsWithFinancialEntries(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        Assert.Equal(0m, await _service.GetTotalTrackedMoney(TestContext.Current.CancellationToken));
+        _cash.Verify(x => x.GetPositions(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        _bondReader.Verify(x => x.GetPositions(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        _investments.Verify(x => x.GetUserValueByListingAsync(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -64,7 +68,7 @@ public class AdministrationUsersServiceTests
             .ReturnsAsync([new OwnerLedgerPosition(0, -2m, now.AddDays(-1), null), new OwnerLedgerPosition(1, 0m, now.AddDays(-3), now.AddDays(-3))]);
         _currencies.Setup(x => x.GetCurrency(1, It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.USD);
         _currencies.Setup(x => x.GetCurrency(0, It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.PLN);
-        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, It.IsAny<DateTime>())).ReturnsAsync(4m);
+        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(4m);
         var details = new BondDetails("USD bond", "issuer", DateOnly.FromDateTime(now.AddYears(-1)), DateOnly.FromDateTime(now.AddYears(1)),
             [new BondCalculationMethod { DateOperator = DateOperator.UntilDate, DateValue = now.AddYears(1).ToString("yyyy-MM-dd"), Rate = 0 }], DefaultCurrency.USD, unitValue: 1m)
         { Id = 5 };
@@ -75,8 +79,8 @@ public class AdministrationUsersServiceTests
         _investments.Setup(x => x.GetUserValueByListingAsync(1, DefaultCurrency.PLN, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<long, decimal> { [7] = 3000000000.25m });
 
         // 10.25 USD * 4 - 2 PLN + 3 USD * 4 + investments; the sold-out bond (id 6, no definition) and the zero cash position are skipped.
-        Assert.Equal(3000000051.25m, await _service.GetTotalTrackedMoney());
-        _exchange.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, It.IsAny<DateTime>()), Times.Exactly(2));
+        Assert.Equal(3000000051.25m, await _service.GetTotalTrackedMoney(TestContext.Current.CancellationToken));
+        _exchange.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -85,7 +89,8 @@ public class AdministrationUsersServiceTests
         _cash.Setup(x => x.GetPositions(1, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new OwnerLedgerPosition(1, 10m, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(-1))]);
         _currencies.Setup(x => x.GetCurrency(1, It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.USD);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetTotalTrackedMoney());
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetTotalTrackedMoney(TestContext.Current.CancellationToken));
+        Assert.Equal("No exchange rate from USD to PLN is available.", error.Message);
     }
 
     [Fact]
@@ -93,12 +98,34 @@ public class AdministrationUsersServiceTests
     {
         _cash.Setup(x => x.GetPositions(1, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new OwnerLedgerPosition(99, 10m, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(-1))]);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetTotalTrackedMoney());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetTotalTrackedMoney(TestContext.Current.CancellationToken));
 
         _cash.Setup(x => x.GetPositions(1, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _bondReader.Setup(x => x.GetPositions(2, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new OwnerLedgerPosition(5, 3m, DateTime.UtcNow.AddDays(-10), DateTime.UtcNow.AddDays(-10))]);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetTotalTrackedMoney());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetTotalTrackedMoney(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task TotalTrackedMoney_RequestCancelled_DoesNotStartValuingAnotherUser()
+    {
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var cancellationToken = request.Token;
+        _investments.Setup(x => x.GetUserValueByListingAsync(1, DefaultCurrency.PLN, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                request.Cancel();
+                return new Dictionary<long, decimal>();
+            });
+
+        var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => _service.GetTotalTrackedMoney(cancellationToken));
+
+        Assert.Equal(cancellationToken, exception.CancellationToken);
+        _userRepositoryMock.Verify(x => x.GetUserIdsWithFinancialEntries(cancellationToken), Times.Once);
+        _cash.Verify(x => x.GetPositions(1, It.IsAny<DateTime>(), cancellationToken), Times.Once);
+        _bondReader.Verify(x => x.GetPositions(1, It.IsAny<DateTime>(), cancellationToken), Times.Once);
+        _investments.Verify(x => x.GetUserValueByListingAsync(1, DefaultCurrency.PLN, It.IsAny<DateTime>(), cancellationToken), Times.Once);
+        _cash.Verify(x => x.GetPositions(2, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

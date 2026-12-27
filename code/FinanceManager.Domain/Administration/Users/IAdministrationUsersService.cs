@@ -7,7 +7,7 @@ public interface IAdministrationUsersService
 {
     IAsyncEnumerable<ChartEntryModel> GetDailyActiveUsers();
     IAsyncEnumerable<ChartEntryModel> GetNewUsersDaily();
-    Task<decimal?> GetTotalTrackedMoney();
+    Task<decimal?> GetTotalTrackedMoney(CancellationToken cancellationToken = default);
     IAsyncEnumerable<UserDetails> GetUsers(int recordIndex, int recordsCount);
     Task<int> GetUsersCount();
 }
