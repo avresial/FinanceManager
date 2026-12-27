@@ -28,26 +28,34 @@ public class CurrencyPairDiscoveryServiceTests
     [Fact]
     public async Task BuildsNormalizedCrossProductOfTradedAndPreferredCurrencies()
     {
-        _transactions.Setup(x => x.GetDistinctAssetListingIds(It.IsAny<CancellationToken>())).ReturnsAsync([1L, 2L]);
-        // GBX normalises to GBP; "usd" normalises to USD.
-        _listings.Setup(x => x.Get(1L, It.IsAny<CancellationToken>())).ReturnsAsync(new AssetListing { TradingCurrency = "GBX" });
-        _listings.Setup(x => x.Get(2L, It.IsAny<CancellationToken>())).ReturnsAsync(new AssetListing { TradingCurrency = "usd" });
+        var ct = TestContext.Current.CancellationToken;
+        long[] listingIds = [1, 2, 1, 3, 4, 5];
+        _transactions.Setup(x => x.GetDistinctAssetListingIds(ct)).ReturnsAsync(listingIds);
+        _listings.Setup(x => x.GetByIds(listingIds, ct)).ReturnsAsync(
+        [
+            new AssetListing { Id = 2, TradingCurrency = " usd " },
+            new AssetListing { Id = 5, TradingCurrency = "gbp" },
+            new AssetListing { Id = 4, TradingCurrency = " " },
+            new AssetListing { Id = 1, TradingCurrency = "GBX" },
+        ]);
 
         _users.Setup(x => x.GetDistinctPreferredCurrencyIds(It.IsAny<CancellationToken>())).ReturnsAsync([0, 1]);
         _currencies.Setup(x => x.GetCurrency(0, It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.PLN);
         _currencies.Setup(x => x.GetCurrency(1, It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.USD);
 
-        var pairs = await CreateSut().GetPairsAsync(TestContext.Current.CancellationToken);
+        var pairs = await CreateSut().GetPairsAsync(ct);
 
         // Sources {GBP, USD} × targets {PLN, USD}, excluding USD→USD.
         Assert.Equal(
-            new HashSet<CurrencyPair>
+            new CurrencyPair[]
             {
                 new("GBP", "PLN"),
                 new("GBP", "USD"),
                 new("USD", "PLN"),
             },
-            pairs.ToHashSet());
+            pairs);
+        _listings.Verify(x => x.GetByIds(listingIds, ct), Times.Once);
+        _listings.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -59,5 +67,24 @@ public class CurrencyPairDiscoveryServiceTests
         var pairs = await CreateSut().GetPairsAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(pairs);
+        _listings.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task CancellationDuringBatchRead_StopsBeforeLoadingPreferredCurrencies()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var ct = cancellation.Token;
+        long[] listingIds = [1];
+        _transactions.Setup(x => x.GetDistinctAssetListingIds(ct)).ReturnsAsync(listingIds);
+        _listings.Setup(x => x.GetByIds(listingIds, ct)).ReturnsAsync(() =>
+        {
+            cancellation.Cancel();
+            return [];
+        });
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => CreateSut().GetPairsAsync(ct));
+
+        _users.VerifyNoOtherCalls();
     }
 }
