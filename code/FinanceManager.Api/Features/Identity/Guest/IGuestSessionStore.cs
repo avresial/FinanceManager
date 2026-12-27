@@ -3,7 +3,7 @@ namespace FinanceManager.Api.Features.Identity.Guest;
 public interface IGuestSessionStore
 {
     /// <summary>Atomically takes a place for a session that is about to be prepared.</summary>
-    GuestReservation TryReserve();
+    GuestReservation TryReserve(string? clientAddress = null);
 
     /// <summary>Marks a reserved session as prepared, so that its token is accepted.</summary>
     void Activate(int guestUserId);
@@ -19,4 +19,6 @@ public interface IGuestSessionStore
 
     /// <summary>Gives the session's place back. Returns <c>false</c> when it was already given back.</summary>
     bool Remove(int guestUserId);
+
+    void ExpireForCleanup(int guestUserId);
 }

@@ -131,7 +131,8 @@ public class LoginController(JwtTokenGenerator jwtTokenGenerator, IUserRepositor
 
     private async Task<IActionResult> LoginAsGuest(CancellationToken cancellationToken)
     {
-        var result = await guestLoginService.LoginAsGuest(cancellationToken);
+        var result = await guestLoginService.LoginAsGuest(cancellationToken,
+            RateLimitingServiceCollectionExtension.GetClientAddress(HttpContext));
         if (result.Refusal is not null) return GuestRefusalResponse.Create(Response, result.Refusal);
         return result.Token is null ? StatusCode(StatusCodes.Status500InternalServerError) : Ok(result.Token);
     }

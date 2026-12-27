@@ -67,7 +67,7 @@ public class DevelopLoginControllerTests
     {
         var controller = CreateController(environmentName, out _);
         var guestToken = new LoginResponseModel { UserName = "guest", UserRole = UserRole.User, UserId = 7, AccessToken = "token" };
-        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>())).ReturnsAsync(new GuestLoginResult(guestToken));
+        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>(), It.IsAny<string?>())).ReturnsAsync(new GuestLoginResult(guestToken));
 
         var result = await controller.Login("Guest", TestContext.Current.CancellationToken);
 
@@ -79,7 +79,7 @@ public class DevelopLoginControllerTests
     public async Task Login_Guest_SeedingFails_ReturnsServerError()
     {
         var controller = CreateController("Development", out _);
-        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>())).ReturnsAsync(new GuestLoginResult(null));
+        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>(), It.IsAny<string?>())).ReturnsAsync(new GuestLoginResult(null));
 
         var result = await controller.Login("guest", TestContext.Current.CancellationToken);
 
@@ -91,7 +91,7 @@ public class DevelopLoginControllerTests
     public async Task Login_Guest_Refused_Returns503WithRetryAfterInWholeSeconds()
     {
         var controller = CreateController("Development", out var httpContext);
-        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>()))
+        _guestLoginService.Setup(s => s.LoginAsGuest(It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync(new GuestLoginResult(null, new(null, GuestRefusalReason.Full, TimeSpan.FromSeconds(90.2))));
 
         var result = await controller.Login("guest", TestContext.Current.CancellationToken);

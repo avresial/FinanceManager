@@ -19,17 +19,22 @@ public sealed class GuestSessionStore(IOptions<GuestSessionOptions> options, IOp
     private int _nextGuestId = -RandomNumberGenerator.GetInt32(1 << 30);
     private int _preparing;
 
-    public GuestReservation TryReserve()
+    public GuestReservation TryReserve(string? clientAddress = null)
     {
         var limits = options.Value;
+        clientAddress = string.IsNullOrWhiteSpace(clientAddress) ? "anonymous" : clientAddress;
         lock (_lock)
         {
             var now = timeProvider.GetUtcNow();
-            if (_sessions.Count >= limits.MaxActiveSessions)
+            var clientSessions = _sessions.Values.Where(x => x.ClientAddress == clientAddress).ToArray();
+            var globalFull = _sessions.Count >= limits.MaxActiveSessions;
+            var clientFull = clientSessions.Length >= limits.MaxSessionsPerClientAddress;
+            if (globalFull || clientFull)
             {
-                var untilExpiry = _sessions.Values.Min(x => x.ExpiresAt) - now;
-                // Already expired but not yet dropped means a request still uses it, so a place frees up shortly.
-                return new(null, GuestRefusalReason.Full, untilExpiry > TimeSpan.Zero ? untilExpiry : BusyRetryAfter);
+                var retryAfter = new List<TimeSpan>(2);
+                if (globalFull) retryAfter.Add(RetryAfter(_sessions.Values, now));
+                if (clientFull) retryAfter.Add(RetryAfter(clientSessions, now));
+                return new(null, GuestRefusalReason.Full, retryAfter.Max());
             }
 
             if (_preparing >= limits.MaxConcurrentPreparations + limits.MaxWaitingPreparations)
@@ -37,12 +42,19 @@ public sealed class GuestSessionStore(IOptions<GuestSessionOptions> options, IOp
 
             // Negative ids keep guest sandbox keys separate from real user ids (which are positive identity columns).
             var guestUserId = --_nextGuestId;
-            _sessions[guestUserId] = new Session(now + _lifetime);
+            _sessions[guestUserId] = new Session(clientAddress, now + _lifetime);
             _preparing++;
             FinanceManagerTelemetry.GuestSessionsActive.Add(1);
             FinanceManagerTelemetry.GuestSessionsPreparing.Add(1);
             return new(guestUserId);
         }
+    }
+
+    private static TimeSpan RetryAfter(IEnumerable<Session> sessions, DateTimeOffset now)
+    {
+        var untilExpiry = sessions.Min(x => x.ExpiresAt) - now;
+        // Already expired but not yet dropped means a request still uses it, so a place frees up shortly.
+        return untilExpiry > TimeSpan.Zero ? untilExpiry : BusyRetryAfter;
     }
 
     public void Activate(int guestUserId)
@@ -96,6 +108,18 @@ public sealed class GuestSessionStore(IOptions<GuestSessionOptions> options, IOp
         }
     }
 
+    public void ExpireForCleanup(int guestUserId)
+    {
+        lock (_lock)
+        {
+            if (!_sessions.TryGetValue(guestUserId, out var session))
+                return;
+
+            session.ExpiresAt = timeProvider.GetUtcNow();
+            FinishPreparing(session);
+        }
+    }
+
     private void FinishPreparing(Session session)
     {
         if (!session.IsPreparing) return;
@@ -105,8 +129,9 @@ public sealed class GuestSessionStore(IOptions<GuestSessionOptions> options, IOp
         FinanceManagerTelemetry.GuestSessionsPreparing.Add(-1);
     }
 
-    private sealed class Session(DateTimeOffset expiresAt)
+    private sealed class Session(string clientAddress, DateTimeOffset expiresAt)
     {
+        public string ClientAddress { get; } = clientAddress;
         public DateTimeOffset ExpiresAt { get; set; } = expiresAt;
         public bool IsPreparing { get; set; } = true;
         public int Users { get; set; }

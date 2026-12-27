@@ -52,7 +52,7 @@ public class GuestSessionReleaserTests
     }
 
     [Fact]
-    public async Task ReleaseExpired_FreesThePlaceEvenWhenTheDatabaseCannotBeDropped()
+    public async Task ReleaseExpired_KeepsThePlaceUntilDatabaseCleanupSucceeds()
     {
         await PreparedWithData();
         _clock.Now += TimeSpan.FromMinutes(20);
@@ -61,8 +61,13 @@ public class GuestSessionReleaserTests
         _root.Instance = new object();
 #pragma warning restore EF1001
 
-        Assert.Equal(1, _releaser.ReleaseExpired());
+        Assert.Equal(0, _releaser.ReleaseExpired());
+        Assert.Null(_store.TryReserve().GuestUserId);
 
+#pragma warning disable EF1001 // Reset the provider root so the cleanup retry can run against a valid store.
+        _root.Instance = null!;
+#pragma warning restore EF1001
+        Assert.Equal(1, _releaser.ReleaseExpired());
         Assert.NotNull(_store.TryReserve().GuestUserId);
     }
 

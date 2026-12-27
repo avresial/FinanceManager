@@ -12,20 +12,10 @@ public sealed class GuestSessionReleaser(
 {
     private readonly Lock _expiredLock = new();
 
-    public void Release(int guestUserId)
+    public bool Release(int guestUserId)
     {
-        try
-        {
-            DropGuestDatabase(guestUserId);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to drop in-memory database for guest {GuestUserId}", guestUserId);
-        }
-        finally
-        {
-            sessionStore.Remove(guestUserId);
-        }
+        lock (_expiredLock)
+            return ReleaseLocked(guestUserId);
     }
 
     public int ReleaseExpired()
@@ -34,14 +24,34 @@ public sealed class GuestSessionReleaser(
         lock (_expiredLock)
         {
             var expired = sessionStore.GetExpired();
+            var released = 0;
             foreach (var guestUserId in expired)
-                Release(guestUserId);
+            {
+                if (ReleaseLocked(guestUserId))
+                    released++;
+            }
 
-            if (expired.Count > 0)
-                logger.LogInformation("Cleared {Count} expired guest session(s).", expired.Count);
+            if (released > 0)
+                logger.LogInformation("Cleared {Count} expired guest session(s).", released);
 
-            return expired.Count;
+            return released;
         }
+    }
+
+    private bool ReleaseLocked(int guestUserId)
+    {
+        try
+        {
+            DropGuestDatabase(guestUserId);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to drop in-memory database for guest {GuestUserId}", guestUserId);
+            sessionStore.ExpireForCleanup(guestUserId);
+            return false;
+        }
+
+        return sessionStore.Remove(guestUserId);
     }
 
     // The shared InMemoryDatabaseRoot is required: by default EF Core's InMemory provider keeps a separate store

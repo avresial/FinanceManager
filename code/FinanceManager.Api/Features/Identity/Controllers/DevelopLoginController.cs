@@ -43,7 +43,8 @@ public class DevelopLoginController(IHostEnvironment environment, IGuestLoginSer
 
         if (string.Equals(login, GuestLoginService.GuestLogin, StringComparison.OrdinalIgnoreCase))
         {
-            var result = await guestLoginService.LoginAsGuest(cancellationToken);
+            var result = await guestLoginService.LoginAsGuest(cancellationToken,
+                RateLimitingServiceCollectionExtension.GetClientAddress(HttpContext));
             if (result.Refusal is not null) return GuestRefusalResponse.Create(Response, result.Refusal);
             if (result.Token is null)
             {

@@ -1,241 +1,46 @@
-﻿@page "/landingpage"
+@page "/landingpage"
 
-@using FinanceManager.Domain.Identity.Entities
-@layout NoNavbarLayout
 @using FinanceManager.Application.Identity.Users
+@using FinanceManager.Domain.Identity.Entities
+@using System.Globalization
+@layout NoNavbarLayout
 
 <PageTitle>Welcome to Finance Manager</PageTitle>
 
-<div class="landing-page">
-<MudGrid>
-    <MudItem xs="12">
-        <MudToolBar>
-            <MudSpacer />
-            <MudLink Href="login" Class="py-4" Underline="Underline.None">Login</MudLink>
-        </MudToolBar>
-    </MudItem>
+<div class="landing">
+    <header class="landing-top">
+        <span class="landing-brand">FinanceManager</span>
+        <a class="landing-sign-in" href="login">Sign in</a>
+    </header>
 
-    <MudItem xs="12" Class="py-5">
-        <MudGrid style="min-height: 75vh;">
-
-            <MudItem xs="12" md="4" Class="d-flex flex-grow-1 gap-4 align-center">
-                <div class="d-flex flex-grow-1 m-4">
-                    @* Sized to the column (cqi), not the viewport: on desktop the column is a third of the page and
-                       a 14vw title overflowed it, so "Manager" broke mid-word. *@
-                    <MudPaper Class="flex-grow-1 text-center" Elevation="0" Style="background-color:transparent; container-type:inline-size;">
-                        <MudText Typo="Typo.h1" Style="font-size:clamp(2.5rem, 22cqi, 6rem); overflow-wrap:anywhere;">Finance</MudText>
-                        <MudText Typo="Typo.h1" Style="font-size:clamp(2.5rem, 22cqi, 6rem); overflow-wrap:anywhere;">Manager</MudText>
-                    </MudPaper>
-                </div>
-            </MudItem>
-
-            <MudItem xs="12" md="8" Class="d-flex flex-grow-1 gap-4 align-center">
-                <div class="d-flex flex-grow-1 m-4">
-                    <MudPaper Class="flex-grow-1" Elevation="0" Style="background-color:transparent">
-                        <MudText Typo="Typo.h3" Class="py-5">Stop wasting  money on stuff you don't need.</MudText>
-                        <MudText Typo="Typo.h5" Class="py-5">Get your very own finance manager.</MudText>
-                        <div class="pt-5">
-                            <MudStack Row="true" Wrap="Wrap.Wrap">
-                                <MudButton Href="register" Variant="Variant.Filled" Color="Color.Primary">
-                                    <MudText Typo="Typo.h5" Class="">Register</MudText>
-                                </MudButton>
-                                <MudButton Variant="Variant.Outlined" Color="Color.Primary" @onclick=LogGuest Disabled="_isOpeningDemo" data-testid="landing-demo">
-                                    <MudText Typo="Typo.h5" Class="">Check out demo!</MudText>
-                                </MudButton>
-                            </MudStack>
-                            @if (_demoError is not null)
-                            {
-                                <MudAlert Severity="Severity.Warning" Class="mt-4" data-testid="landing-demo-error">@_demoError</MudAlert>
-                            }
-                        </div>
-                    </MudPaper>
-                </div>
-            </MudItem>
-
-        </MudGrid>
-    </MudItem>
-
-    <MudItem xs="12" Class="py-5">
-        <div class="d-flex flex-grow-1 justify-center ">
-            <MudPaper Elevation="0" Class="flex-grow-1 py-8 text-center" Style="background-color:transparent">
-                <MudText Typo="Typo.h5" Class="text-center m-1">Learn more!</MudText>
-                <MudIcon Icon="@Icons.Material.Filled.KeyboardDoubleArrowDown" Title="KeyboardArrowDown" Class="text-center m-1 upAndDownAnimation" />
-            </MudPaper>
+    <section class="landing-hero">
+        <div>
+            <h1>Track spending and investments</h1>
+            <p class="landing-lead">Add cash, bonds, shares and ETFs by hand or import a CSV file.</p>
+            <div class="landing-actions">
+                <button type="button" class="landing-button landing-primary" @onclick="LogGuest" disabled="@_isOpeningDemo"
+                        aria-busy="@(_isOpeningDemo ? "true" : null)" data-testid="landing-demo">Try the demo</button>
+                <a class="landing-button" href="register" data-testid="landing-register">Create account</a>
+            </div>
+            @if (_demoError is not null)
+            {
+                <p class="auth-note auth-error" role="alert" data-testid="landing-demo-error">@_demoError</p>
+            }
         </div>
-    </MudItem>
+        <LandingSample />
+    </section>
 
-    <MudItem xs="12" Class="py-5">
-        <MudGrid style="min-height: 60vh;">
-            <MudItem xs="12" md="6" Class="order-2 order-md-1 d-flex align-center ">
-                <div class="landing-preview flex-grow-1 m-4 rounded-lg mud-elevation-25">
-                    <picture>
-                        <source media="(max-width: 599.98px)" srcset="IMGS/landing/dashboard-mobile.jpg" />
-                        <img src="IMGS/landing/dashboard-desktop.jpg" alt="Dashboard" />
-                    </picture>
-                </div>
-            </MudItem>
-
-            <MudItem xs="12" md="6" Class="order-1 order-md-2 d-flex flex-grow-1 gap-4 align-center">
-                <div class="d-flex flex-grow-1 m-4">
-                    <MudPaper Class="flex-grow-1 text-center" Elevation="0" Style="background-color:transparent">
-                        <MudText Typo="Typo.h3">Intuitive dashboard design</MudText>
-                        <MudText Typo="Typo.h5" Class="mt-4">Keep it simple and gather your important data in one place.</MudText>
-                    </MudPaper>
-                </div>
-            </MudItem>
-        </MudGrid>
-    </MudItem>
-
-    <MudItem xs="12" Class="py-5">
-        <MudGrid style="min-height: 60vh;">
-            <MudItem xs="12" md="6" Class="d-flex flex-grow-1 gap-4 align-center">
-                <div class="d-flex flex-grow-1">
-                    <MudPaper Class="flex-grow-1 text-center" Elevation="0" Style="background-color:transparent">
-                        <MudText Typo="Typo.h3">Assets</MudText>
-                        <MudText Typo="Typo.h5" Class="mt-4 px-4 px-md-0">Manage your assets like a real pro</MudText>
-                    </MudPaper>
-                </div>
-            </MudItem>
-
-            <MudItem xs="12" md="6" Class="d-flex align-center">
-                <div class="landing-preview flex-grow-1 m-4 rounded-lg mud-elevation-25">
-                    <picture>
-                        <source media="(max-width: 599.98px)" srcset="IMGS/landing/assets-mobile.jpg" />
-                        <img src="IMGS/landing/assets-desktop.jpg" alt="Assets" />
-                    </picture>
-                </div>
-            </MudItem>
-        </MudGrid>
-    </MudItem>
-
-    <MudItem xs="12" Class="py-5">
-        <MudGrid style="min-height: 60vh;">
-
-            <MudItem xs="12" Class="d-flex flex-grow-1 gap-4 align-center">
-                <div class="d-flex flex-grow-1">
-                    <MudPaper Class="flex-grow-1 text-center" Elevation="0" Style="background-color:transparent">
-                        <MudText Typo="Typo.h3">Transactions</MudText>
-                        <MudText Typo="Typo.h5" Class="mt-4 px-4 px-md-0">Cash, bonds, shares and ETFs in one list. Add them by hand or import a bank statement.</MudText>
-                    </MudPaper>
-                </div>
-            </MudItem>
-            <MudItem xs="12" md="6" Class="d-flex align-start">
-                <div class="landing-preview flex-grow-1 m-4 rounded-lg mud-elevation-25">
-                    <picture>
-                        <source media="(max-width: 599.98px)" srcset="IMGS/landing/transactions-mobile.jpg" />
-                        <img src="IMGS/landing/transactions-desktop.jpg" alt="Transactions" />
-                    </picture>
-                </div>
-            </MudItem>
-            <MudItem xs="12" md="6" Class="d-flex align-start">
-                <div class="landing-preview flex-grow-1 m-4 rounded-lg mud-elevation-25">
-                    <picture>
-                        <source media="(max-width: 599.98px)" srcset="IMGS/landing/transactions-add-mobile.jpg" />
-                        <img src="IMGS/landing/transactions-add-desktop.jpg" alt="Add transaction" />
-                    </picture>
-                </div>
-            </MudItem>
-
-        </MudGrid>
-    </MudItem>
-
-    <MudItem xs="12">
-        <MudContainer MaxWidth="MaxWidth.Large" Class="py-5">
-            <MudText Typo="Typo.h3" Class="text-center">Pricing</MudText>
-
-            <MudGrid Class="py-5">
-                <MudItem xs="12" sm="6" md="4" Class="d-flex">
-                    <MudCard Elevation="25" Class="rounded-lg pb-4 d-flex flex-column flex-grow-1">
-                        <MudCardHeader>
-                            <CardHeaderContent>
-                                <div class="fm-card-info-centered">
-                                    <CardInfoTooltip Text="Free plan — basic tracking with a limit on transactions."
-                                                     AriaLabel="About beginner plan card">
-                                        <MudText Typo="Typo.h5" Align="Align.Center">Beginner</MudText>
-                                    </CardInfoTooltip>
-                                </div>
-                            </CardHeaderContent>
-                        </MudCardHeader>
-                        <MudCardContent>
-                            <div class="d-flex justify-center">
-                                <MudText Typo="Typo.h5">Free</MudText>
-                            </div>
-                            <MudList T="string" Class="mx-auto mt-4" Style="width:300px;">
-                                <MudListItem Icon="@Icons.Material.Filled.LiveHelp">
-                                    No currency synchronization
-                                </MudListItem>
-                                <MudListItem Icon="@Icons.Material.Filled.LiveHelp">
-                                    @PricingProvider.GetMaxAllowedEntries(Domain.Identity.Entities.PricingLevel.Free) transactions
-                                </MudListItem>
-                            </MudList>
-                        </MudCardContent>
-                        <MudCardActions Class="d-flex justify-center mt-auto">
-                            <MudButton Href="register" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" Style="width:50%;">Start Now</MudButton>
-                        </MudCardActions>
-                    </MudCard>
-                </MudItem>
-                <MudItem xs="12" sm="6" md="4" Class="d-flex">
-                    <MudCard Elevation="25" Class="rounded-lg pb-4 d-flex flex-column flex-grow-1">
-                        <MudCardHeader>
-                            <CardHeaderContent>
-                                <div class="fm-card-info-centered">
-                                    <CardInfoTooltip Text="Lifetime Basic access is available with an administrator-issued gift code."
-                                                     AriaLabel="About starter plan card">
-                                        <MudText Typo="Typo.h5" Align="Align.Center">Starter</MudText>
-                                    </CardInfoTooltip>
-                                </div>
-                            </CardHeaderContent>
-                        </MudCardHeader>
-                        <MudCardContent>
-                            <div class="d-flex justify-center">
-                                <MudText Typo="Typo.h5">Lifetime gift code</MudText>
-                            </div>
-                            <MudList T="string" Class="mx-auto mt-4" Style="width:300px;">
-                                <MudListItem Icon="@Icons.Material.Filled.LiveHelp">
-                                    No currency synchronization
-                                </MudListItem>
-                                <MudListItem Icon="@Icons.Material.Filled.LiveHelp">
-                                    @PricingProvider.GetMaxAllowedEntries(Domain.Identity.Entities.PricingLevel.Basic) transactions
-                                </MudListItem>
-                            </MudList>
-                        </MudCardContent>
-                        <MudCardActions Class="d-flex justify-center mt-auto">
-                            <MudButton Disabled Class="landing-gift-code" Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Large" Style="width:70%;">Available by gift code</MudButton>
-                        </MudCardActions>
-                    </MudCard>
-                </MudItem>
-                <MudItem xs="12" sm="12" md="4" Class="d-flex">
-                    <MudCard Elevation="25" Class="rounded-lg pb-4 d-flex flex-column flex-grow-1">
-                        <MudCardHeader>
-                            <CardHeaderContent>
-                                <div class="fm-card-info-centered">
-                                    <CardInfoTooltip Text="Lifetime Premium access is available with an administrator-issued gift code."
-                                                     AriaLabel="About professional plan card">
-                                        <MudText Typo="Typo.h5" Align="Align.Center">Professional</MudText>
-                                    </CardInfoTooltip>
-                                </div>
-                            </CardHeaderContent>
-                        </MudCardHeader>
-                        <MudCardContent>
-                            <div class="d-flex justify-center">
-                                <MudText Typo="Typo.h5">Lifetime gift code</MudText>
-                            </div>
-                            <MudList T="string" Class="mx-auto mt-4" Style="width:300px;">
-                                <MudListItem Icon="@Icons.Material.Filled.LiveHelp">
-                                    Currency synchronization
-                                </MudListItem>
-                                <MudListItem Icon="@Icons.Material.Filled.LiveHelp">
-                                    @PricingProvider.GetMaxAllowedEntries(Domain.Identity.Entities.PricingLevel.Premium) transactions
-                                </MudListItem>
-                            </MudList>
-                        </MudCardContent>
-                        <MudCardActions Class="d-flex justify-center mt-auto">
-                            <MudButton Disabled Class="landing-gift-code" Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Large" Style="width:70%;">Available by gift code</MudButton>
-                        </MudCardActions>
-                    </MudCard>
-                </MudItem>
-            </MudGrid>
-        </MudContainer>
-    </MudItem>
-</MudGrid>
+    <section class="landing-plans" aria-labelledby="landing-plans-title">
+        <h2 id="landing-plans-title">Plans</h2>
+        <ul>
+            @foreach (var (name, level, price) in _plans)
+            {
+                <li>
+                    <b>@name</b>
+                    <span class="landing-limit">@PricingProvider.GetMaxAllowedEntries(level).ToString("N0", CultureInfo.InvariantCulture) transactions</span>
+                    <span class="landing-price">@price</span>
+                </li>
+            }
+        </ul>
+    </section>
 </div>

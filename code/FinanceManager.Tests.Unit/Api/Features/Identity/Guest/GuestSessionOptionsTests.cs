@@ -23,12 +23,19 @@ public class GuestSessionOptionsTests
     }
 
     [Fact]
-    public async Task Defaults_AllowTwoHundredSessions() => Assert.Equal(200, (await Bind()).MaxActiveSessions);
+    public async Task Defaults_AllowTwoHundredSessions_AndFivePerClientAddress()
+    {
+        var options = await Bind();
+        Assert.Equal(200, options.MaxActiveSessions);
+        Assert.Equal(5, options.MaxSessionsPerClientAddress);
+    }
 
     [Theory]
     [InlineData(nameof(GuestSessionOptions.MaxActiveSessions), "0")]
     [InlineData(nameof(GuestSessionOptions.MaxActiveSessions), "-1")]
     [InlineData(nameof(GuestSessionOptions.MaxActiveSessions), "100001")]
+    [InlineData(nameof(GuestSessionOptions.MaxSessionsPerClientAddress), "0")]
+    [InlineData(nameof(GuestSessionOptions.MaxSessionsPerClientAddress), "201")]
     [InlineData(nameof(GuestSessionOptions.MaxConcurrentPreparations), "0")]
     [InlineData(nameof(GuestSessionOptions.MaxConcurrentPreparations), "-1")]
     [InlineData(nameof(GuestSessionOptions.MaxConcurrentPreparations), "65")]

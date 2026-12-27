@@ -18,10 +18,11 @@ public class GuestSessionStoreTests
     // A 15 minute token plus the tolerance its validation allows.
     private static readonly TimeSpan _lifetime = TimeSpan.FromMinutes(20);
 
-    private GuestSessionStore CreateStore(int max = 3, int concurrent = 10, int waiting = 0, int tokenMinutes = 15) => new(
+    private GuestSessionStore CreateStore(int max = 3, int maxPerAddress = 5, int concurrent = 10, int waiting = 0, int tokenMinutes = 15) => new(
         Options.Create(new GuestSessionOptions
         {
             MaxActiveSessions = max,
+            MaxSessionsPerClientAddress = maxPerAddress,
             MaxConcurrentPreparations = concurrent,
             MaxWaitingPreparations = waiting,
         }),
@@ -93,6 +94,20 @@ public class GuestSessionStoreTests
     }
 
     [Fact]
+    public void TryReserve_LimitsEachClientAddressIndependently_AndCountsPreparingSessions()
+    {
+        var store = CreateStore(max: 20, maxPerAddress: 5, concurrent: 20);
+        var clientA = Enumerable.Range(0, 5).Select(_ => store.TryReserve("192.0.2.10")).ToArray();
+
+        var refused = store.TryReserve("192.0.2.10");
+        var clientB = store.TryReserve("192.0.2.11");
+
+        Assert.All(clientA, reservation => Assert.NotNull(reservation.GuestUserId));
+        Assert.Equal(GuestRefusalReason.Full, refused.Refusal);
+        Assert.NotNull(clientB.GuestUserId);
+    }
+
+    [Fact]
     public void TryReserve_TooManyBeingPrepared_IsBusyWithoutTakingAPlace()
     {
         var store = CreateStore(max: 10, concurrent: 1, waiting: 1);
@@ -119,6 +134,22 @@ public class GuestSessionStoreTests
 
         Assert.NotNull(store.TryReserve().GuestUserId);
         Assert.Null(store.TryReserve().GuestUserId);
+    }
+
+    [Fact]
+    public void ExpireForCleanup_KeepsThePlaceUntilCleanupCanRemoveTheDatabase()
+    {
+        var store = CreateStore(max: 1, concurrent: 1);
+        var guestId = store.TryReserve("192.0.2.10").GuestUserId!.Value;
+
+        store.ExpireForCleanup(guestId);
+
+        Assert.Null(store.TryUse(guestId));
+        Assert.Contains(guestId, store.GetExpired());
+        Assert.Null(store.TryReserve("192.0.2.10").GuestUserId);
+
+        Assert.True(store.Remove(guestId));
+        Assert.NotNull(store.TryReserve("192.0.2.10").GuestUserId);
     }
 
     [Fact]

@@ -14,14 +14,14 @@ public class GuestLoginService(IGuestSessionStore guestSessionStore, GuestPrepar
     // Far above a normal seed, so only a stuck one gives its places back this way.
     private static readonly TimeSpan _preparationTimeout = TimeSpan.FromMinutes(2);
 
-    public async Task<GuestLoginResult> LoginAsGuest(CancellationToken cancellationToken = default)
+    public async Task<GuestLoginResult> LoginAsGuest(CancellationToken cancellationToken = default, string? clientAddress = null)
     {
-        var reservation = guestSessionStore.TryReserve();
+        var reservation = guestSessionStore.TryReserve(clientAddress);
         if (reservation.Refusal == GuestRefusalReason.Full)
         {
             // The sweep runs only every few minutes; expired sessions must not keep visitors out until then.
             releaser.ReleaseExpired();
-            reservation = guestSessionStore.TryReserve();
+            reservation = guestSessionStore.TryReserve(clientAddress);
         }
 
         if (reservation.GuestUserId is not int guestUserId)

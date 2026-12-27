@@ -48,4 +48,35 @@ public class GuestSessionCapacityTests(OptionsProvider optionsProvider) : Contro
         Client.DefaultRequestHeaders.Authorization = null;
         Assert.Equal(HttpStatusCode.OK, currencies.StatusCode);
     }
+
+    [Fact]
+    public async Task GuestCapacity_UsesTheClientAddressFromTheTrustedForwardedHeader()
+    {
+        using var app = new FinanceManagerApiTestApp(services =>
+            services.Configure<GuestSessionOptions>(x =>
+            {
+                x.MaxActiveSessions = 10;
+                x.MaxSessionsPerClientAddress = 1;
+            }));
+        using var client = new HttpClient(app.Server.CreateHandler(context =>
+            context.Connection.RemoteIpAddress = IPAddress.Loopback))
+        {
+            BaseAddress = new Uri("http://localhost/")
+        };
+
+        async Task<HttpStatusCode> SignInFrom(string address)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "api/Login")
+            {
+                Content = JsonContent.Create(new LoginRequestModel("guest", "anything"))
+            };
+            request.Headers.Add("X-Forwarded-For", address);
+            using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+            return response.StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, await SignInFrom("192.0.2.10"));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, await SignInFrom("192.0.2.10"));
+        Assert.Equal(HttpStatusCode.OK, await SignInFrom("192.0.2.11"));
+    }
 }

@@ -56,7 +56,7 @@ public sealed class SignedInUsersWithFullDemoTests : IDisposable
     // Not a primary constructor: the service overrides use this instance's mock, which a field initializer cannot.
     public SignedInUsersWithFullDemoTests()
     {
-        _fullDemo.Setup(x => x.TryReserve()).Returns(new GuestReservation(null, GuestRefusalReason.Full, TimeSpan.FromMinutes(1)));
+        _fullDemo.Setup(x => x.TryReserve(It.IsAny<string?>())).Returns(new GuestReservation(null, GuestRefusalReason.Full, TimeSpan.FromMinutes(1)));
         _fullDemo.Setup(x => x.GetExpired()).Returns([]);
         _app = new(services =>
         {
