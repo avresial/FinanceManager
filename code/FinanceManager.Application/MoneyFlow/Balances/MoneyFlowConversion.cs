@@ -23,7 +23,8 @@ internal static class MoneyFlowConversion
         DateTime end,
         MoneyFlowRateCache rateCache,
         ILogger logger,
-        ISet<string>? skippedCurrencies = null)
+        ISet<string>? skippedCurrencies = null,
+        CancellationToken cancellationToken = default)
     {
         Dictionary<DateTime, decimal> result = [];
         if (flows.Count == 0) return result;
@@ -32,12 +33,14 @@ internal static class MoneyFlowConversion
         // One rate series per major currency: GBX and GBP flows share the GBP series.
         foreach (var group in flows.GroupBy(flow => ToMajor(flow.Currency).Major.ShortName.Trim(), StringComparer.OrdinalIgnoreCase))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var source = ToMajor(group.First().Currency).Major;
-            var rates = await rateCache.GetAsync(source, targetMajor, start, end);
+            var rates = await rateCache.GetAsync(source, targetMajor, start, end, cancellationToken);
 
             var skipped = 0;
             foreach (var flow in group)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!CurrencyRateSeries.TryGet(rates, flow.Date, out var rate))
                 {
                     skipped++;

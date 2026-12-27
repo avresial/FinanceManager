@@ -44,9 +44,9 @@ public class CurrencyBalanceService(
     public Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end) =>
         Task.FromResult(new List<TimeSeriesModel>());
 
-    public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null)
+    public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default)
     {
-        var result = await AggregateClosingBalanceByDay(userId, currency, start, end, skippedCurrencies);
+        var result = await AggregateClosingBalanceByDay(userId, currency, start, end, skippedCurrencies, cancellationToken);
         return BucketToClosingBalanceSeries(result);
     }
 
@@ -77,11 +77,11 @@ public class CurrencyBalanceService(
     }
 
     private async Task<Dictionary<DateTime, decimal>> AggregateClosingBalanceByDay(
-        int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies)
+        int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies, CancellationToken cancellationToken)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
         var result = InitializeDailyResult(start, end);
-        var walk = new OwnerLedgerWalk(await cashTransactionReader.GetValueRange(userId, start, end));
+        var walk = new OwnerLedgerWalk(await cashTransactionReader.GetValueRange(userId, start, end, cancellationToken));
         if (walk.IsEmpty) return result;
 
         var currencies = await HeldBalanceAmounts.ResolveCurrenciesAsync(walk.PartitionIds, currencyRepository, logger);
@@ -89,7 +89,7 @@ public class CurrencyBalanceService(
         foreach (var (day, positions) in walk.EachDayEnd(start, end))
             HeldBalanceAmounts.AddCash(balances, day, positions, currencies);
 
-        foreach (var (day, value) in await MoneyFlowConversion.SumByDayAsync(balances, currency, start, end, rateCache, logger, skippedCurrencies))
+        foreach (var (day, value) in await MoneyFlowConversion.SumByDayAsync(balances, currency, start, end, rateCache, logger, skippedCurrencies, cancellationToken))
             result[day] = value;
 
         return result;

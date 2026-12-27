@@ -13,6 +13,9 @@ public interface IAssetListingRepository
     /// <summary>Get the listings with the given ids and their parent <see cref="Asset"/> in one query (no tracking). Unknown ids are omitted.</summary>
     Task<IReadOnlyList<AssetListing>> GetByIds(IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default);
 
+    /// <summary>Get the listings and their market-data symbols in one read. Unknown ids are omitted.</summary>
+    Task<IReadOnlyList<AssetListing>> GetByIdsWithMarketDataSymbols(IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default);
+
     /// <summary>Get all listings belonging to the given asset.</summary>
     Task<IReadOnlyList<AssetListing>> GetByAsset(long assetId, CancellationToken cancellationToken = default);
 

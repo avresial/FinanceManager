@@ -1,47 +1,167 @@
 @page "/Admin/Prices"
-@using FinanceManager.Domain.Shared
 @using Microsoft.AspNetCore.Authorization
+@using FinanceManager.Domain.Assets.Dtos
+@using FinanceManager.Domain.Assets.Entities
 @attribute [Authorize(Roles = "Admin")]
 @layout AdminLayout
+@implements IAsyncDisposable
 
 <PageTitle>Prices - Admin</PageTitle>
 <PageHeader Title="Prices" />
 
-<MudPaper Class="pa-4" Style="max-width: 480px;">
-    <MudText Typo="Typo.h5" GutterBottom>Manual stock price</MudText>
-    <MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
-        Add a missing daily price or replace an existing manual price for the same listing and date.
-    </MudText>
+<MudStack Spacing="3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+        <div>
+            <MudText Typo="Typo.h4">Missing prices</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Review missing prices by cause and fix a whole group at a time.</MudText>
+        </div>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_isLoading" OnClick="RefreshMonth">
+            Refresh
+        </MudButton>
+    </MudStack>
+
+    <MudPaper Class="pa-4" Outlined="true">
+        <label class="month-label" for="prices-month">Month</label>
+        <input id="prices-month" class="month-picker" type="month" max="@CurrentMonth" value="@_monthText" @onchange="MonthChanged" />
+    </MudPaper>
+
+    @if (_loadError is not null)
+    {
+        <MudAlert Severity="Severity.Error" ShowCloseIcon="true" CloseIconClicked="ClearError">
+            @_loadError
+        </MudAlert>
+    }
+
+    @if (_fetchStatus is not null)
+    {
+        <MudPaper Class="pa-4" Outlined="true">
+            <MudStack Spacing="2">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+                    <MudText Typo="Typo.h6">@FetchHeading</MudText>
+                    @if (IsFetchActive(_fetchStatus))
+                    {
+                        <MudButton Color="Color.Error" Variant="Variant.Outlined" Disabled="_isStopping" OnClick="StopFetch">
+                            @(_isStopping ? "Stopping…" : "Stop fetch")
+                        </MudButton>
+                    }
+                </MudStack>
+                <MudProgressLinear Value="FetchProgress" Color="Color.Primary" />
+                <MudText Typo="Typo.body2">
+                    @_fetchStatus.DoneDays.ToString("N0") of @_fetchStatus.TotalDays.ToString("N0") days ·
+                    @_fetchStatus.FilledDays.ToString("N0") filled ·
+                    @_fetchStatus.StillMissingDays.ToString("N0") still missing ·
+                    @_fetchStatus.FailedDays.ToString("N0") failed
+                </MudText>
+                @if (!string.IsNullOrWhiteSpace(_fetchStatus.Message))
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@_fetchStatus.Message</MudText>
+                }
+            </MudStack>
+        </MudPaper>
+    }
 
     @if (_isLoading)
     {
-        <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+        <MudProgressLinear Indeterminate aria-label="Loading missing prices" />
     }
-    else if (_loadError is not null)
+    @if (_report is not null)
     {
-        <MudAlert Severity="Severity.Error">@_loadError</MudAlert>
+        @if (_report.Groups.Count == 0)
+        {
+            <MudAlert Severity="Severity.Success">No missing prices for held listings in this month.</MudAlert>
+        }
+        else
+        {
+            <MudText Typo="Typo.h5">@_report.Groups.Sum(group => group.Days.Count).ToString("N0") missing days</MudText>
+            <div class="cause-layout">
+                <MudPaper Outlined="true" Class="pa-2">
+                    <MudStack Spacing="1">
+                        @foreach (var group in _report.Groups)
+                        {
+                            var key = GroupKey(group);
+                            var selected = key == _selectedGroupKey;
+                            <MudButton FullWidth="true" Variant="@(selected ? Variant.Filled : Variant.Text)"
+                                       Color="Color.Primary" aria-pressed="@selected.ToString().ToLowerInvariant()"
+                                       OnClick="@(() => _selectedGroupKey = key)">
+                                @GroupLabel(group) · @group.Days.Count.ToString("N0")
+                            </MudButton>
+                        }
+                    </MudStack>
+                </MudPaper>
+                @if (_report.Groups.FirstOrDefault(group => GroupKey(group) == _selectedGroupKey) is MissingPriceGroup selectedGroup)
+                {
+                    <AdminPriceCauseCard @key="_selectedGroupKey" Group="selectedGroup" Listings="_listingsById" Providers="_providers"
+                                         Month="_month" IsBusy="@(IsFetchActive(_fetchStatus) || _isSavingManual)"
+                                         OnFetch="StartFetch" OnMarkClosed="MarkClosed" OnSaveManual="SaveGapPrices" />
+                }
+            </div>
+        }
+
+        @if (_report.Closures.Count > 0 || _report.AcceptedDays.Count > 0)
+        {
+            <MudPaper Class="pa-4" Outlined="true">
+                <MudText Typo="Typo.h6" GutterBottom>Saved decisions</MudText>
+                @if (_report.Closures.Count > 0)
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mt-2">Exchange days marked closed</MudText>
+                    <MudStack Spacing="1">
+                        @foreach (var closure in _report.Closures)
+                        {
+                            <MudPaper Outlined="true" Class="px-3 py-1">
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+                                    <MudText>@closure.ExchangeMic · @closure.Day.ToString("yyyy-MM-dd")</MudText>
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Disabled="@(IsFetchActive(_fetchStatus))"
+                                               OnClick="@(() => UndoClosure(closure))">Undo</MudButton>
+                                </MudStack>
+                            </MudPaper>
+                        }
+                    </MudStack>
+                }
+                @if (_report.AcceptedDays.Count > 0)
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mt-3">Earlier prices accepted for a listing</MudText>
+                    <MudStack Spacing="1">
+                        @foreach (var accepted in _report.AcceptedDays)
+                        {
+                            <MudPaper Outlined="true" Class="px-3 py-1">
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+                                    <MudText>@ListingLabel(accepted.ListingId) · @accepted.Day.ToString("yyyy-MM-dd")</MudText>
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Disabled="@(IsFetchActive(_fetchStatus))"
+                                               OnClick="@(() => UndoAccepted(accepted))">Undo</MudButton>
+                                </MudStack>
+                            </MudPaper>
+                        }
+                    </MudStack>
+                }
+            </MudPaper>
+        }
     }
-    else if (_listings.Count == 0)
+
+    @if (!_isLoading && _assets.Count > 0)
     {
-        <MudAlert Severity="Severity.Info">Add an asset listing before entering a price.</MudAlert>
-    }
-    else
-    {
-        <MudForm @ref="_form">
-            <MudStack Spacing="3">
-                <MudSelect Variant="Variant.Outlined" T="long?" Label="Asset listing" @bind-Value="_listingId" Required RequiredError="Select an asset listing">
-                    @foreach (var listing in _listings)
+        <MudPaper Class="pa-4" Outlined="true">
+            <MudText Typo="Typo.h6" GutterBottom>Manual price</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                Add or replace a manual price for any listing. Removing it lets a saved market price count again.
+            </MudText>
+            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Start" Wrap="Wrap.Wrap">
+                <MudSelect T="long?" Label="Asset listing" Variant="Variant.Outlined" @bind-Value="_removeListingId" Style="min-width: 260px;">
+                    @foreach (var listing in _assets)
                     {
-                        <MudSelectItem T="long?" Value="listing.Id">@listing.Label</MudSelectItem>
+                        <MudSelectItem T="long?" Value="@((long?)listing.Id)">@listing.Label</MudSelectItem>
                     }
                 </MudSelect>
-                <MudDatePicker Variant="Variant.Outlined" Label="Price date" @bind-Date="_date" DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" MaxDate="DateTime.Today" IsDateDisabledFunc="@(date => !MarketCalendar.IsMarketDay(date))" Required RequiredError="Select a date" />
-                <MudNumericField Variant="Variant.Outlined" T="decimal?" Label="Price" @bind-Value="_price" Immediate="true" Min="0.00000001m"
-                                 Required RequiredError="Enter a price" Adornment="Adornment.End" AdornmentText="@SelectedCurrency" />
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_isSaving" OnClick="Save">
-                    @(_isSaving ? "Saving…" : "Save price")
+                <MudDatePicker Label="Price date" Date="_removeDate" DateChanged="RemoveDateChanged"
+                               DateFormat="@DateFormatter.PickerFormat" Culture="@DateFormatter.Culture" MaxDate="@DateTime.Today" />
+                <MudNumericField T="decimal?" Label="Price" @bind-Value="_manualPrice" Immediate="true"
+                                 Variant="Variant.Outlined" Min="0.00000001m" Adornment="Adornment.End"
+                                 AdornmentText="@ManualListingCurrency" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           Disabled="@(!CanSaveManualPrice)" OnClick="SaveSelectedManualPrice">Save manual price</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_isSavingManual || _isRemoving || _removeListingId is null || _removeDate is null)" OnClick="RemoveManualPrice">
+                    @(_isRemoving ? "Removing…" : "Remove manual price")
                 </MudButton>
             </MudStack>
-        </MudForm>
+        </MudPaper>
     }
-</MudPaper>
+</MudStack>

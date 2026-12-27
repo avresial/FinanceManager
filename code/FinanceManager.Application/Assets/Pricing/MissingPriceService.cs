@@ -8,6 +8,8 @@ namespace FinanceManager.Application.Assets.Pricing;
 
 public sealed class MissingPriceService(IMissingPriceRepository repository)
 {
+    private const int _exchangePriceEvidenceWindowDays = 7;
+
     public async Task<MissingPriceMonth> ReadMonth(DateOnly month, DateOnly today, CancellationToken ct)
     {
         var start = AtMidnight(month);
@@ -88,14 +90,23 @@ public sealed class MissingPriceService(IMissingPriceRepository repository)
         if (possible.Count == 0) return [];
 
         // Every listing in the catalog counts here, held or not: one price disproves the absence for its exchange.
-        var activity = await repository.ReadExchangeMarketDays(start, end, ct);
+        var windowStart = start.Ticks < TimeSpan.FromDays(_exchangePriceEvidenceWindowDays).Ticks
+            ? DateTime.MinValue : start.AddDays(-_exchangePriceEvidenceWindowDays);
+        var activity = await repository.ReadExchangeMarketDays(windowStart, end.AddDays(_exchangePriceEvidenceWindowDays), ct);
         var pricedExchanges = activity.Select(row => new ExchangePriceClosure(row.ExchangeMic, row.Day)).ToHashSet();
         var workingProviders = activity.Select(row => (row.Provider, row.Day)).ToHashSet();
+        var pricedDays = activity.ToLookup(row => (row.ExchangeMic, row.Provider), row => row.Day.DayNumber);
         return possible
             .Where(day => !pricedExchanges.Contains(day.Key)
-                && (day.Providers.Length > 1 || workingProviders.Contains((day.Providers[0], day.Key.Day))))
+                && (day.Providers.Length > 1 || workingProviders.Contains((day.Providers[0], day.Key.Day)))
+                && day.Providers.Any(provider => HasNearbyPricesOnBothSides(
+                    day.Key.Day.DayNumber, pricedDays[(day.Key.ExchangeMic, provider)])))
             .Select(day => day.Key).ToHashSet();
     }
+
+    private static bool HasNearbyPricesOnBothSides(int gap, IEnumerable<int> pricedDays) =>
+        pricedDays.Any(day => day >= gap - _exchangePriceEvidenceWindowDays && day < gap)
+        && pricedDays.Any(day => day <= gap + _exchangePriceEvidenceWindowDays && day > gap);
 
     private static MarketDataProvider[] SourcesWithoutPrice(
         MarketDataSymbol[] symbols, List<PriceQuote> automatic, DateTime day)

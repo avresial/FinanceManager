@@ -58,7 +58,7 @@ public class AssetAppreciationServiceTests
         var listingRepository = new Mock<IAssetListingRepository>();
         listingRepository.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([.. listings.Select(l => new AssetListing { Id = l.Id, Ticker = $"T{l.Id}", TradingCurrency = l.Currency })]);
-        var prices = new Mock<IInvestmentPriceProvider>();
+        var prices = new Mock<IInvestmentPriceProvider> { CallBase = true };
         foreach (var listing in listings)
             prices.Setup(x => x.GetPriceInTargetCurrencyAsync(listing.Id, It.Is<Currency>(c => c.ShortName == listing.ValuedIn),
                     It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))

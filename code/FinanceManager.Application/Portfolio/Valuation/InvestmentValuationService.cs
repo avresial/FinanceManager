@@ -69,14 +69,8 @@ internal class InvestmentValuationService(
         CancellationToken ct)
     {
         var open = holdings.Where(h => h.Units != 0m).ToList();
-        Dictionary<long, decimal> prices = [];
-        foreach (var holding in open)
-        {
-            var id = holding.AssetListingId;
-            prices[id] = requireTargetCurrency
-                ? await priceProvider.GetPriceInTargetCurrencyAsync(id, targetCurrency, asOf, ct)
-                : await priceProvider.GetPricePerUnitAsync(id, targetCurrency, asOf, ct);
-        }
+        var prices = await priceProvider.GetPricesPerUnitAsync(
+            open.Select(h => h.AssetListingId).ToList(), targetCurrency, asOf, !requireTargetCurrency, ct);
 
         var missing = prices.Where(p => p.Value <= 0m).Select(p => p.Key).ToHashSet();
         var (costs, firstQuotes) = await GetFallbackCostsAsync(userId, targetCurrency, asOf, asOf, missing, capitalInputs, ct);
@@ -148,24 +142,21 @@ internal class InvestmentValuationService(
         if (listings.Count == 0) return new Dictionary<DateTime, TimeSeriesModel>();
 
         var days = (endDate - startDate).Days + 1;
-        HashSet<long> missing = [];
-        Dictionary<long, IReadOnlyDictionary<DateTime, PriceQuote>> nativeQuotes = [];
-        Dictionary<long, IReadOnlyDictionary<DateTime, decimal>> prices = [];
-        foreach (var id in listings)
+        IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, PriceQuote>> nativeQuotes = new Dictionary<long, IReadOnlyDictionary<DateTime, PriceQuote>>();
+        IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>> prices = new Dictionary<long, IReadOnlyDictionary<DateTime, decimal>>();
+        HashSet<long> missing;
+        if (useBalanceRates)
         {
-            if (useBalanceRates)
-            {
-                // Portfolio prices may include a USD fallback. Balances need the actual quote currency.
-                var series = await priceProvider.GetNativePriceSeriesAsync(id, start, end, ct);
-                nativeQuotes[id] = series;
-                if (series.Count < days || series.Values.Any(q => q.Price <= 0m)) missing.Add(id);
-            }
-            else
-            {
-                var series = await priceProvider.GetPricePerUnitSeriesAsync(id, targetCurrency, start, end, ct);
-                prices[id] = series;
-                if (series.Count < days || series.Values.Any(v => v <= 0m)) missing.Add(id);
-            }
+            // Portfolio prices may include a USD fallback. Balances need the actual quote currency.
+            nativeQuotes = await priceProvider.GetNativePriceSeriesAsync(listings, start, end, ct);
+            missing = nativeQuotes.Where(p => p.Value.Count < days || p.Value.Values.Any(q => q.Price <= 0m))
+                .Select(p => p.Key).ToHashSet();
+        }
+        else
+        {
+            prices = await priceProvider.GetPricePerUnitSeriesAsync(listings, targetCurrency, start, end, ct);
+            missing = prices.Where(p => p.Value.Count < days || p.Value.Values.Any(v => v <= 0m))
+                .Select(p => p.Key).ToHashSet();
         }
 
         var (costs, firstQuotes) = await GetFallbackCostsAsync(userId, targetCurrency, start, end, missing, capitalInputs: null, ct);
@@ -174,6 +165,7 @@ internal class InvestmentValuationService(
         Dictionary<string, Currency> currencies = new(StringComparer.OrdinalIgnoreCase);
         for (var date = startDate; date <= endDate; date = date.AddDays(1))
         {
+            ct.ThrowIfCancellationRequested();
             decimal dayValue = 0m;
             var isPriced = true;
             foreach (var id in listings)
@@ -205,7 +197,7 @@ internal class InvestmentValuationService(
 
         if (amounts.Count > 0)
         {
-            var converted = await MoneyFlowConversion.SumByDayAsync(amounts, targetCurrency, start, end, rateCache, logger, skippedCurrencies);
+            var converted = await MoneyFlowConversion.SumByDayAsync(amounts, targetCurrency, start, end, rateCache, logger, skippedCurrencies, ct);
             foreach (var (date, value) in converted)
             {
                 if (result.TryGetValue(date, out var point)) point.Value += value;

@@ -8,9 +8,13 @@ namespace FinanceManager.Application.Currencies.ExchangeRates;
 /// <summary>
 /// Remembers the past days for which every provider answered that there is no rate, so weekends and holidays are not requested again
 /// for every chart. Failed reads, today and rates that are not published yet are always asked again. It sits below the stored rates,
-/// so a rate that is added to the database later is still found.
+/// so a rate that is added to the database later is still found. A miss is not stored while a provider that could answer is switched off.
 /// </summary>
-internal sealed class ConfirmedMissCurrencyExchangeRateSource(ICurrencyExchangeRateSource inner, IMemoryCache cache, IExchangeRateRepository repository) : ICurrencyExchangeRateSource
+internal sealed class ConfirmedMissCurrencyExchangeRateSource(
+    ICurrencyExchangeRateSource inner,
+    IMemoryCache cache,
+    IExchangeRateRepository repository,
+    IEnumerable<ICurrencyExchangeRateProvider> providers) : ICurrencyExchangeRateSource
 {
     private static readonly TimeSpan _lifetime = TimeSpan.FromHours(24);
     private static readonly CurrencyExchangeRateResolution _noRate =
@@ -58,7 +62,9 @@ internal sealed class ConfirmedMissCurrencyExchangeRateSource(ICurrencyExchangeR
             if (resolution.Result is CurrencyExchangeRateResult.NotFound && date.Date < today)
             {
                 cache.Set(Key(date), true, _lifetime);
-                if (persist && date < cutoff) confirmed.Add(date);
+                // Memory needs no such check: providers are switched only at startup, which empties it.
+                if (persist && date < cutoff && !providers.Any(x => x.IsSwitchedOffFor(fromCurrency, toCurrency) && !x.NeverPublishesOn(date)))
+                    confirmed.Add(date);
             }
         }
         if (confirmed.Count > 0)

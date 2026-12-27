@@ -36,13 +36,13 @@ internal class InvestmentBalanceService(
         return ToBuckets(values);
     }
 
-    public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null)
+    public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
         if (userId == 0 || end.Date < start.Date) return [];
 
         // The owner's pooled holdings are valued as one portfolio, so the series does not depend on which account a trade was booked in.
-        var series = await investmentValuationService.GetUserBalanceSeriesAsync(userId, currency, start.Date, end.Date, skippedCurrencies);
+        var series = await investmentValuationService.GetUserBalanceSeriesAsync(userId, currency, start.Date, end.Date, skippedCurrencies, cancellationToken);
         if (series.Count == 0) return [];
 
         // Carry every day in the window so the bucketing picks the right closing point even on days the

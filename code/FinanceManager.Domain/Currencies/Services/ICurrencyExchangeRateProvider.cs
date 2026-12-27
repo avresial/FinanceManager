@@ -4,6 +4,9 @@ namespace FinanceManager.Domain.Currencies.Services;
 
 public interface ICurrencyExchangeRateProvider
 {
+    /// <summary>Whether the provider is switched off although it serves such pairs, so a missing rate is not confirmed.</summary>
+    bool IsSwitchedOffFor(Currency fromCurrency, Currency toCurrency) => false;
+
     /// <summary>Whether a range costs this provider one request per day, so only the days still needed should be asked for.</summary>
     bool RequestsEachDaySeparately => false;
 
