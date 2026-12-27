@@ -40,7 +40,8 @@ public class DropFinancialAccountsLiveTests
                 ("PostingDate", DateTime.UnixEpoch), ("Description", "cash"), ("Value", value), ("ValueChange", 10m));
             await db.Insert("CurrencyAccountEntryFinancialLabel", null, ct, ("CurrencyAccountEntryEntryId", cash), ("LabelsId", label));
         }
-        var bond = await db.Insert("BondEntries", "EntryId", ct, ("AccountId", account), ("UserId", owner), ("BondDetailsId", 9),
+        var bondDetails = await EnforceTransactionOwnerKeysLiveTests.AddBond(db, ct);
+        var bond = await db.Insert("BondEntries", "EntryId", ct, ("AccountId", account), ("UserId", owner), ("BondDetailsId", bondDetails),
             ("PostingDate", DateTime.UnixEpoch), ("Description", "bond"), ("Value", 3m), ("ValueChange", 3m));
         await db.Execute($"""UPDATE "FinancialLabels" SET "BondAccountEntryEntryId" = {bond} WHERE "Id" = {bondLabel}""", ct);
         var trade = await EnforceTransactionOwnerKeysLiveTests.AddTrade(db, owner, ct, account, value: 1m);
