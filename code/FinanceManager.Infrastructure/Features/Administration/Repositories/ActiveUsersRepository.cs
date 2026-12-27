@@ -29,15 +29,29 @@ public class ActiveUsersRepository(AppDbContext context) : IActiveUsersRepositor
 
     public async Task<IEnumerable<(DateOnly, int)>> GetActiveUsersCount(DateOnly dateStart, DateOnly dateEnd)
     {
-        List<(DateOnly, int)> results = [];
+        if (dateStart > dateEnd) return [];
 
-        for (DateTime i = dateStart.ToDateTime(new TimeOnly()); i <= dateEnd.ToDateTime(new TimeOnly()); i = i.AddDays(1))
+        var counts = await QueryDailyCounts(dateStart, dateEnd)
+            .ToDictionaryAsync(day => DateOnly.FromDateTime(day.Key), day => day.Value);
+
+        return Enumerable.Range(dateStart.DayNumber, dateEnd.DayNumber - dateStart.DayNumber + 1)
+            .Select(DateOnly.FromDayNumber)
+            .Select(day => (day, counts.GetValueOrDefault(day)))
+            .ToArray();
+    }
+
+    internal IQueryable<KeyValuePair<DateTime, int>> QueryDailyCounts(DateOnly dateStart, DateOnly dateEnd)
+    {
+        var startUtc = dateStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var logins = context.ActiveUsers.Where(login => login.LoginTime >= startUtc);
+        if (dateEnd < DateOnly.MaxValue)
         {
-            var activeUsers = await GetActiveUsersCount(DateOnly.FromDateTime(i));
-            results.Add((DateOnly.FromDateTime(i), activeUsers));
+            var endUtc = dateEnd.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            logins = logins.Where(login => login.LoginTime < endUtc);
         }
 
-        return results;
+        return logins.GroupBy(login => login.LoginTime.Date)
+            .Select(day => new KeyValuePair<DateTime, int>(day.Key, day.Count()));
     }
 
     public async Task<IReadOnlyDictionary<int, DateTime>> GetLastLoginTimes(IReadOnlyCollection<int> userIds)
