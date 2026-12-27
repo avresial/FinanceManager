@@ -325,6 +325,7 @@ flowchart LR
         P4["Cash create · startup scan"]
         P5["Maintenance / admin backfill<br/>+ weekly GitHub cron"]
         P6["ILogger sink"]
+        P7["MissingPriceFetchController"]
     end
     subgraph Channels["In-process channels (not durable)"]
         C1[[Cash import channel<br/>bounded 256]]
@@ -333,6 +334,7 @@ flowchart LR
         C4[[Label-setter channel]]
         C5[[Price backfill channel]]
         C6[[Log entry queue]]
+        C7[[Missing price fetch<br/>1 run at a time]]
     end
     subgraph Workers["Hosted services"]
         W1[CashImportBackgroundService]
@@ -341,6 +343,7 @@ flowchart LR
         W4[LabelSetterBackgroundService]
         W5[PriceBackfillBackgroundService]
         W6[LogEntryPersistenceBackgroundService]
+        W7[MissingPriceFetchBackgroundService]
     end
     P1 --> C1 --> W1
     P2 --> C2 --> W2
@@ -348,11 +351,12 @@ flowchart LR
     P4 --> C4 --> W4
     P5 --> C5 --> W5
     P6 --> C6 --> W6
+    P7 --> C7 --> W7
     W1 & W4 -->|progress| HUB((SignalR hubs))
     O["Other hosted services: GuestSessionCleanup · LogRetention ·<br/>StartupBackfill · LabelSetterStartup · DatabaseInitializer"]
 ```
 
-The host registers channels and services for insights, labels, currency import, price backfill, guest cleanup, and database logs/retention in [ApiConfigurationExtensions](../../code/FinanceManager.Api/ApiConfigurationExtensions.cs). Singleton channels/stores admit and track work; workers create scopes to resolve repositories and services. This allows request handlers to return before execution, but it does not create durable distributed queues. The [runtime view](06-runtime-view.md) details currency import admission, execution, notification, and conflict resolution.
+The host registers channels and services for insights, labels, currency import, price backfill, missing prices, guest cleanup, and database logs/retention in [ApiConfigurationExtensions](../../code/FinanceManager.Api/ApiConfigurationExtensions.cs). Singleton channels/stores admit and track work; workers create scopes to resolve repositories and services. This allows request handlers to return before execution, but it does not create durable distributed queues. The [runtime view](06-runtime-view.md) details currency import admission, execution, notification, and conflict resolution.
 
 ### Core slices
 

@@ -12,8 +12,12 @@ internal sealed class TwelveDataCreditBudget(IOptions<TwelveDataOptions> options
 
     public bool TryConsume() => TryConsume(DateTimeOffset.UtcNow);
 
-    internal bool TryConsume(DateTimeOffset now)
+    internal bool TryConsume(DateTimeOffset now) => TryConsume(now, out _);
+
+    /// <param name="retryAfter">When the next credit of this minute is free; null when the credits of the day are used up.</param>
+    internal bool TryConsume(DateTimeOffset now, out TimeSpan? retryAfter)
     {
+        retryAfter = null;
         lock (_lock)
         {
             var today = DateOnly.FromDateTime(now.UtcDateTime);
@@ -27,8 +31,13 @@ internal sealed class TwelveDataCreditBudget(IOptions<TwelveDataOptions> options
                 _minuteCredits.Dequeue();
 
             var limits = options.Value;
-            if (_dailyCredits >= limits.DailyCreditLimit || _minuteCredits.Count >= limits.PerMinuteCreditLimit)
+            if (_dailyCredits >= limits.DailyCreditLimit)
                 return false;
+            if (_minuteCredits.Count >= limits.PerMinuteCreditLimit)
+            {
+                retryAfter = _minuteCredits.TryPeek(out var oldest) ? oldest + TimeSpan.FromMinutes(1) - now : null;
+                return false;
+            }
 
             _dailyCredits++;
             _minuteCredits.Enqueue(now);

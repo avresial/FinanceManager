@@ -2,6 +2,7 @@ using FinanceManager.Application.Identity.Users;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.HttpClients;
 using FinanceManager.Components.Features.Transactions.Cash.Models;
+using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Contracts.Transactions.Cash;
 using FinanceManager.Domain.Currencies.Entities;
@@ -18,7 +19,6 @@ public partial class AddCurrencyEntry : ComponentBase
 {
     private Currency _currency = DefaultCurrency.PLN;
     private List<Currency> _currencies = [];
-    private bool _success;
     private bool _isAdding;
     private string[] _errors = [];
     private MudForm? _form;
@@ -28,10 +28,14 @@ public partial class AddCurrencyEntry : ComponentBase
 
     public string Description { get; set; } = string.Empty;
     public string? ContractorDetails { get; set; }
-    public decimal? BalanceChange { get; set; } = null;
+    private readonly SignedEntryAmount _amount = new() { Outgoing = true };
+    public decimal? BalanceChange
+    {
+        get => _amount.Value;
+        set => _amount.Value = value;
+    }
 
-    private string _labelValue = "Nothing selected";
-    private IReadOnlyCollection<string> _selectedLabels = [];
+    private IReadOnlyCollection<int> _selectedLabelIds = [];
     private List<FinancialLabel> _possibleLabels = [];
     [Parameter] public RenderFragment? CustomButton { get; set; }
     [Parameter] public EventCallback ActionCompleted { get; set; }
@@ -73,6 +77,7 @@ public partial class AddCurrencyEntry : ComponentBase
 
         _postingDate = Prefill.Date.ToDateTime(TimeOnly.MinValue);
         Description = Prefill.Description;
+        _amount.Outgoing = Prefill.Amount < 0;
         // An amount in a currency the user cannot pick would be booked in the wrong one, so it is left for them to fill in.
         if (_currencies.FirstOrDefault(x => string.Equals(x.ShortName, Prefill.CurrencyCode, StringComparison.OrdinalIgnoreCase)) is not Currency currency) return;
 
@@ -97,7 +102,7 @@ public partial class AddCurrencyEntry : ComponentBase
 
             if (!_form.IsValid)
             {
-                _errors = ["Please correct the validation errors before submitting."];
+                _errors = ["Check the highlighted fields before saving."];
                 return;
             }
             if (!BalanceChange.HasValue)
@@ -116,7 +121,7 @@ public partial class AddCurrencyEntry : ComponentBase
             try
             {
                 await CashTransactionsHttpClient.CreateAsync(new CreateCashEntryRequest(
-                    _currency.Id, date, BalanceChange.Value, Description, ContractorDetails, [.. GetLabels().Select(x => x.Id)]));
+                    _currency.Id, date, BalanceChange.Value, Description, ContractorDetails, GetLabelIds()));
             }
             // The owner routes explain a rejection (plan quota, validation); show their message.
             catch (HttpRequestException ex) when (!string.IsNullOrWhiteSpace(ex.Message))
@@ -149,17 +154,9 @@ public partial class AddCurrencyEntry : ComponentBase
         await IsSavingChanged.InvokeAsync(saving);
     }
 
-    public IEnumerable<FinancialLabel> GetLabels()
-    {
-        if (_selectedLabels is null || _selectedLabels.Count() == 0) yield break;
+    // A painted snapshot can still carry a label that was deleted since; the server rejects unknown ids.
+    private int[] GetLabelIds() => [.. _possibleLabels.Select(x => x.Id).Where(_selectedLabelIds.Contains)];
 
-        foreach (var selectedLabel in _selectedLabels)
-        {
-            var existingLabel = _possibleLabels.FirstOrDefault(x => x.Name == selectedLabel);
-            if (existingLabel is null) continue;
-            yield return existingLabel;
-        }
-    }
     public async Task Cancel()
     {
         await ActionCompleted.InvokeAsync();

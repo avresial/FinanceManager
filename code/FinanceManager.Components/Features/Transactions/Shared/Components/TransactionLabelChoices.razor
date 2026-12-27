@@ -1,0 +1,29 @@
+@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Domain.Labels.Entities
+
+@if (Labels.Count > 0)
+{
+    <fieldset class="fm-dialog-labels">
+        <legend>Labels</legend>
+        @foreach (var label in Labels)
+        {
+            var selected = SelectedIds.Contains(label.Id);
+            <MudButton @key="label.Id" Class="fm-dialog-label" Variant="Variant.Outlined" StartIcon="@TransactionRowPresentation.IconFor(label.Name)"
+                       Color="@(selected ? Color.Primary : Color.Default)" Disabled="Disabled"
+                       aria-pressed="@(selected ? "true" : "false")" OnClick="@(() => Toggle(label.Id, selected))">
+                @label.Name
+            </MudButton>
+        }
+    </fieldset>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<FinancialLabel> Labels { get; set; } = [];
+    [Parameter] public IReadOnlyCollection<int> SelectedIds { get; set; } = [];
+    [Parameter] public EventCallback<IReadOnlyCollection<int>> SelectedIdsChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private Task Toggle(int labelId, bool selected) => SelectedIdsChanged.InvokeAsync(selected
+        ? SelectedIds.Where(id => id != labelId).ToArray()
+        : [.. SelectedIds, labelId]);
+}
