@@ -28,19 +28,19 @@ public class BalanceAggregationServiceTests
         mock.Setup(x => x.GetOutflow(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>())).ReturnsAsync([]);
         mock.Setup(x => x.GetNetCashFlow(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>?>())).ReturnsAsync([]);
         mock.Setup(x => x.GetCapital(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>())).ReturnsAsync([]);
-        mock.Setup(x => x.GetClosingBalance(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>>())).ReturnsAsync([]);
+        mock.Setup(x => x.GetClosingBalance(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
     }
 
     [Fact]
     public async Task GetClosingBalance_AggregatesValuesFromTypedServices()
     {
         var date = new DateTime(2024, 1, 1);
-        _service1.Setup(x => x.GetClosingBalance(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>>()))
+        _service1.Setup(x => x.GetClosingBalance(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()))
                  .ReturnsAsync([new(date, 10)]);
-        _service2.Setup(x => x.GetClosingBalance(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>>()))
+        _service2.Setup(x => x.GetClosingBalance(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()))
                  .ReturnsAsync([new(date, 15)]);
 
-        var result = await _balanceService.GetClosingBalance(1, DefaultCurrency.PLN, date, date);
+        var result = await _balanceService.GetClosingBalance(1, DefaultCurrency.PLN, date, date, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Single(result);
         Assert.Equal(25, result[0].Value);

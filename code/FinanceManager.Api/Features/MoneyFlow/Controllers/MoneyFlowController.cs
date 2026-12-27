@@ -34,7 +34,7 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
         if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
         var currency = await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken);
         HashSet<string> skipped = new(StringComparer.OrdinalIgnoreCase);
-        var series = await netWorthService.GetNetWorthSeries(userId, currency, start, end, skipped);
+        var series = await netWorthService.GetNetWorthSeries(userId, currency, start, end, skipped, cancellationToken);
         WriteSkippedCurrencies(skipped);
         return Ok(series);
     }
@@ -98,7 +98,7 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
 
         var currency = await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken);
         HashSet<string> skipped = new(StringComparer.OrdinalIgnoreCase);
-        var series = await balanceService.GetClosingBalance(userId, currency, start, end, skipped);
+        var series = await balanceService.GetClosingBalance(userId, currency, start, end, skipped, cancellationToken);
         WriteSkippedCurrencies(skipped);
         return Ok(series);
     }

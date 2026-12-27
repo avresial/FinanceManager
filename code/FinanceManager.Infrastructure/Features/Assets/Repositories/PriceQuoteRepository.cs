@@ -24,6 +24,19 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
         return query.BestFirst().FirstOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyDictionary<long, PriceQuote>> GetLatestOnOrBefore(
+        IReadOnlyCollection<long> listingIds, DateTimeOffset asOf, CancellationToken cancellationToken = default)
+    {
+        var quotes = context.PriceQuotes.AsNoTracking();
+        var bestFirst = quotes.Where(quote => quote.PriceTime <= asOf).BestFirst();
+        // A correlated top-one lookup uses the listing/date index without loading every older price.
+        var latestIds = context.AssetListings.Where(listing => listingIds.Contains(listing.Id))
+            .Select(listing => bestFirst.Where(quote => quote.AssetListingId == listing.Id)
+                .Select(quote => (long?)quote.Id).FirstOrDefault());
+        return await quotes.Where(quote => latestIds.Contains(quote.Id))
+            .ToDictionaryAsync(quote => quote.AssetListingId, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<PriceQuote>> GetRange(long assetListingId, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default) =>
         await context.PriceQuotes.AsNoTracking()
             .Include(x => x.MarketDataSymbol)
@@ -32,10 +45,15 @@ public class PriceQuoteRepository(AppDbContext context) : IPriceQuoteRepository
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<PriceQuote>> GetRangeBestFirst(IReadOnlyCollection<long> listingIds, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default) =>
-        await context.PriceQuotes.AsNoTracking()
+        await RangeBestFirst(listingIds, start, end).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<PriceQuote>> GetRangeBestFirstWithSources(IReadOnlyCollection<long> listingIds, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default) =>
+        await RangeBestFirst(listingIds, start, end).Include(x => x.MarketDataSymbol).ToListAsync(cancellationToken);
+
+    private IQueryable<PriceQuote> RangeBestFirst(IReadOnlyCollection<long> listingIds, DateTimeOffset start, DateTimeOffset end) =>
+        context.PriceQuotes.AsNoTracking()
             .Where(x => listingIds.Contains(x.AssetListingId) && x.PriceTime >= start && x.PriceTime <= end)
-            .BestFirst()
-            .ToListAsync(cancellationToken);
+            .BestFirst();
 
     public async Task<IReadOnlyDictionary<long, DateTimeOffset>> GetFirstQuoteTimes(IReadOnlyCollection<long> listingIds, CancellationToken ct = default) =>
         await context.PriceQuotes.Where(q => listingIds.Contains(q.AssetListingId) && q.Price > 0m)

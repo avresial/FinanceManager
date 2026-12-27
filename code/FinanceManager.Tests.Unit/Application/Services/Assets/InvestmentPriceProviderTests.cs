@@ -943,6 +943,7 @@ public class InvestmentPriceProviderTests
 
         /// <summary>Acts as if the source was replaced during the fetch.</summary>
         public bool RefuseFetched { get; set; }
+        public Action? AfterBatchPointRead { get; set; }
 
         public Task<IReadOnlyDictionary<long, DateTimeOffset>> GetFirstQuoteTimes(IReadOnlyCollection<long> listingIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<long, DateTimeOffset>>(_quotes.Where(q => listingIds.Contains(q.AssetListingId) && q.Price > 0m)
@@ -958,6 +959,15 @@ public class InvestmentPriceProviderTests
                 .Where(x => x.AssetListingId == assetListingId && x.PriceTime <= asOf && (provider is null || x.Provider == provider))
                 .AsQueryable().BestFirst()
                 .FirstOrDefault());
+
+        public Task<IReadOnlyDictionary<long, PriceQuote>> GetLatestOnOrBefore(
+            IReadOnlyCollection<long> listingIds, DateTimeOffset asOf, CancellationToken cancellationToken = default)
+        {
+            var quotes = _quotes.Where(q => listingIds.Contains(q.AssetListingId) && q.PriceTime <= asOf)
+                .AsQueryable().BestFirst().GroupBy(q => q.AssetListingId).ToDictionary(g => g.Key, g => g.First());
+            AfterBatchPointRead?.Invoke();
+            return Task.FromResult<IReadOnlyDictionary<long, PriceQuote>>(quotes);
+        }
 
         public Task<IReadOnlyList<PriceQuote>> GetRange(long assetListingId, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<PriceQuote>>(_quotes
@@ -975,6 +985,10 @@ public class InvestmentPriceProviderTests
                 .AsQueryable().BestFirst()
                 .ToList());
         }
+
+        public Task<IReadOnlyList<PriceQuote>> GetRangeBestFirstWithSources(
+            IReadOnlyCollection<long> listingIds, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default) =>
+            GetRangeBestFirst(listingIds, start, end, cancellationToken);
 
         public Task<PriceQuote> Add(PriceQuote quote, CancellationToken cancellationToken = default)
         {

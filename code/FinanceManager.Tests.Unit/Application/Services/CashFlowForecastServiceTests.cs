@@ -45,6 +45,9 @@ public class CashFlowForecastServiceTests
             .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
             .Returns((Currency from, Currency to, DateTime start, DateTime end) => Rates(from, to, start, end));
         _currencyExchange
+            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns((Currency from, Currency to, DateTime start, DateTime end, CancellationToken _) => Rates(from, to, start, end));
+        _currencyExchange
             .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ExchangeRateLookupLimit>(), It.IsAny<CancellationToken>()))
             .Returns((Currency from, Currency to, DateTime start, DateTime end, ExchangeRateLookupLimit _, CancellationToken _) => Rates(from, to, start, end));
         _service = new CashFlowForecastService(
@@ -128,7 +131,7 @@ public class CashFlowForecastServiceTests
             new MoneyFlowRateCache(_currencyExchange.Object), NullLogger<NetWorthService>.Instance);
 
         var result = await GetForecast(DefaultCurrency.PLN);
-        var expected = await netWorth.GetNetWorthSeries(7, DefaultCurrency.PLN, _historyStart, _clock.UtcNow);
+        var expected = await netWorth.GetNetWorthSeries(7, DefaultCurrency.PLN, _historyStart, _clock.UtcNow, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(1180.64m, result.ForecastSeries[0].Value);
         Assert.Equal(expected.Single(x => x.DateTime == _today).Value, result.ForecastSeries[0].Value);

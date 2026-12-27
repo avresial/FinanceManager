@@ -28,6 +28,8 @@ public class InvestmentPriceProvider(
     IGuestSessionAccessor? guestSessionAccessor = null) : IInvestmentPriceProvider
 {
     private static readonly TimeSpan _cacheTtl = TimeSpan.FromMinutes(60);
+    private const int _maxListingDaysPerRead = 16_000;
+    private const int _maxListingsPerRead = 300;
 
     public async Task<decimal> GetPricePerUnitAsync(long assetListingId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default) =>
         await GetPricePerUnitResultAsync(assetListingId, targetCurrency, asOf, ct) is InvestmentPriceResult.Success(var price)
@@ -50,13 +52,18 @@ public class InvestmentPriceProvider(
         long assetListingId,
         Currency targetCurrency,
         DateTime asOf,
-        CancellationToken ct, bool allowUsdFallback)
+        CancellationToken ct, bool allowUsdFallback, PointPriceBatch? batch = null)
     {
+        ct.ThrowIfCancellationRequested();
         if (assetListingId <= 0) return new InvestmentPriceResult.NotFound();
 
         // Cache-first: a hit must not depend on any repository I/O.
         var cacheKey = CacheKey(assetListingId, targetCurrency, asOf);
         if (cache.TryGetValue(cacheKey, out decimal cached)) return new InvestmentPriceResult.Success(cached);
+
+        if (batch is not null && batch.Keys.GetValueOrDefault(assetListingId) == cacheKey
+            && batch.Quotes.TryGetValue(assetListingId, out var stored))
+            return await ConvertAndCacheAsync(stored, targetCurrency, asOf, cacheKey, ct, allowUsdFallback, batch.Currencies);
 
         var listing = await listingRepository.Get(assetListingId, ct);
         if (listing is null) return new InvestmentPriceResult.NotFound();
@@ -76,6 +83,58 @@ public class InvestmentPriceProvider(
         if (quote is null) return new InvestmentPriceResult.NotFound();
 
         return await ConvertAndCacheAsync(quote, targetCurrency, asOf, cacheKey, ct, allowUsdFallback);
+    }
+
+    public async Task<IReadOnlyDictionary<long, decimal>> GetPricesPerUnitAsync(
+        IReadOnlyList<long> listingIds, Currency targetCurrency, DateTime asOf, bool allowUsdFallback, CancellationToken ct = default)
+    {
+        Dictionary<long, decimal> prices = new(listingIds.Count);
+        PointPriceBatch? batch = null;
+        var checkedMisses = false;
+        foreach (var id in listingIds)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (id > 0 && cache.TryGetValue(CacheKey(id, targetCurrency, asOf), out decimal cached))
+            {
+                prices[id] = cached;
+                continue;
+            }
+
+            if (!checkedMisses && listingIds.Count > 1)
+            {
+                checkedMisses = true;
+                batch = await LoadPointPricesAsync(listingIds, targetCurrency, asOf, ct);
+            }
+
+            prices[id] = await ResolvePriceAsync(id, targetCurrency, asOf, ct, allowUsdFallback, batch) is InvestmentPriceResult.Success(var price)
+                ? price
+                : 0m;
+        }
+        return prices;
+    }
+
+    private async Task<PointPriceBatch?> LoadPointPricesAsync(
+        IReadOnlyList<long> listingIds, Currency currency, DateTime asOf, CancellationToken ct)
+    {
+        Dictionary<long, string> keys = [];
+        foreach (var id in listingIds)
+        {
+            if (id <= 0) continue;
+
+            var key = CacheKey(id, currency, asOf);
+            if (!cache.TryGetValue(key, out _))
+                keys[id] = key;
+        }
+
+        if (keys.Count < 2) return null;
+
+        var quotes = await priceQuoteRepository.GetLatestOnOrBefore(keys.Keys, DayEnd(MarketCalendar.LastMarketDay(asOf)), ct);
+        return new PointPriceBatch(keys, quotes);
+    }
+
+    private sealed record PointPriceBatch(Dictionary<long, string> Keys, IReadOnlyDictionary<long, PriceQuote> Quotes)
+    {
+        public Dictionary<string, Currency> Currencies { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
     public async Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> GetStoredPricesPerUnitAsync(
@@ -176,13 +235,19 @@ public class InvestmentPriceProvider(
             existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
         }
 
-        var bestByDate = existing.BestPerDay();
-
         var latestKnown = await priceQuoteRepository.GetLatestOnOrBefore(assetListingId, DayStart(startDate), cancellationToken: ct);
+        return CarryQuotesForward(existing, latestKnown, startDate, endDate, ct);
+    }
+
+    private static IReadOnlyDictionary<DateTime, PriceQuote> CarryQuotesForward(
+        IEnumerable<PriceQuote> existing, PriceQuote? latestKnown, DateTime startDate, DateTime endDate, CancellationToken ct)
+    {
+        var bestByDate = existing.BestPerDay();
 
         var series = new Dictionary<DateTime, PriceQuote>();
         for (var date = startDate; date <= endDate; date = date.AddDays(1))
         {
+            ct.ThrowIfCancellationRequested();
             if (bestByDate.TryGetValue(date, out var todayQuote))
                 latestKnown = todayQuote;
             if (latestKnown is not null) series[date] = latestKnown;
@@ -198,6 +263,79 @@ public class InvestmentPriceProvider(
         CancellationToken ct = default)
     {
         var quotes = await GetNativePriceSeriesAsync(assetListingId, start, end, ct);
+        return await ConvertPriceSeriesAsync(assetListingId, targetCurrency, start, end, quotes, ct);
+    }
+
+    public Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, PriceQuote>>> GetNativePriceSeriesAsync(
+        IReadOnlyList<long> listingIds, DateTime start, DateTime end, CancellationToken ct = default) =>
+        LoadSeriesAsync(
+            listingIds, start, end, null,
+            id => GetNativePriceSeriesAsync(id, start, end, ct),
+            (_, quotes, _) => Task.FromResult(quotes), ct);
+
+    public Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetPricePerUnitSeriesAsync(
+        IReadOnlyList<long> listingIds, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default) =>
+        LoadSeriesAsync(
+            listingIds, start, end, targetCurrency,
+            id => GetPricePerUnitSeriesAsync(id, targetCurrency, start, end, ct),
+            (id, quotes, closing) => ConvertPriceSeriesAsync(id, targetCurrency, start, end, quotes, ct, closing), ct);
+
+    private async Task<IReadOnlyDictionary<long, T>> LoadSeriesAsync<T>(
+        IReadOnlyList<long> listingIds, DateTime start, DateTime end, Currency? targetCurrency, Func<long, Task<T>> readSingle,
+        Func<long, IReadOnlyDictionary<DateTime, PriceQuote>, PointPriceBatch?, Task<T>> useStored, CancellationToken ct)
+    {
+        Dictionary<long, T> series = new(listingIds.Count);
+        if (listingIds.Count <= 1 || start == default || end == default || end < start)
+        {
+            foreach (var id in listingIds)
+                series[id] = await readSingle(id);
+            return series;
+        }
+
+        var startDate = start.Date;
+        var endDate = end.Date;
+        // Bound the quote materialization for long windows while retaining one batch for short charts.
+        var days = (endDate - startDate).Days + 1;
+        var batchSize = Math.Clamp(_maxListingDaysPerRead / days, 1, _maxListingsPerRead);
+        foreach (var ids in listingIds.Chunk(batchSize))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (ids.Length == 1)
+            {
+                series[ids[0]] = await readSingle(ids[0]);
+                continue;
+            }
+
+            var versions = ids.Distinct().ToDictionary(id => id, id => ListingPriceVersion.Get(cache, id));
+            var listings = (await listingRepository.GetByIdsWithMarketDataSymbols(ids, ct)).ToDictionary(l => l.Id);
+            var quotes = (await priceQuoteRepository.GetRangeBestFirstWithSources(ids, DayStart(startDate), DayEnd(endDate), ct))
+                .ToLookup(q => q.AssetListingId);
+            var opening = await priceQuoteRepository.GetLatestOnOrBefore(ids, DayStart(startDate), ct);
+            var closing = targetCurrency is null ? null : await LoadPointPricesAsync(ids, targetCurrency, end, ct);
+
+            foreach (var id in ids)
+            {
+                ct.ThrowIfCancellationRequested();
+                var existing = quotes[id].ToList();
+                // A concurrent quote update or a coverage gap goes through the original single-listing read and fetch.
+                if (!listings.TryGetValue(id, out var listing) || versions[id] != ListingPriceVersion.Get(cache, id)
+                    || IsPriceMissing(listing, existing, startDate, endDate))
+                {
+                    series[id] = await readSingle(id);
+                    continue;
+                }
+
+                var native = CarryQuotesForward(existing, opening.GetValueOrDefault(id), startDate, endDate, ct);
+                series[id] = await useStored(id, native, closing);
+            }
+        }
+        return series;
+    }
+
+    private async Task<IReadOnlyDictionary<DateTime, decimal>> ConvertPriceSeriesAsync(
+        long assetListingId, Currency targetCurrency, DateTime start, DateTime end,
+        IReadOnlyDictionary<DateTime, PriceQuote> quotes, CancellationToken ct, PointPriceBatch? closing = null)
+    {
         if (quotes.Count == 0) return new Dictionary<DateTime, decimal>();
 
         var startDate = start.Date;
@@ -214,6 +352,7 @@ public class InvestmentPriceProvider(
 
         foreach (var name in sourceCurrencyNames)
         {
+            ct.ThrowIfCancellationRequested();
             var fromCurrency = await currencyRepository.GetOrAdd(name, name, ct);
             var rates = await currencyExchangeService.GetExchangeRateAsync(fromCurrency, targetCurrency, startDate, endDate);
             var rateMap = new Dictionary<DateTime, decimal>(rates.Count);
@@ -243,6 +382,7 @@ public class InvestmentPriceProvider(
         var series = new Dictionary<DateTime, decimal>((endDate - startDate).Days + 1);
         foreach (var (date, latestKnown) in quotes)
         {
+            ct.ThrowIfCancellationRequested();
             // Days whose rate is still unknown after prefetch + gap filling are skipped rather
             // than resolved individually: a per-day fallback multiplies the full provider chain
             // by the range length and is what pushed chart requests past the client timeout.
@@ -258,7 +398,8 @@ public class InvestmentPriceProvider(
 
         // The closing value must use the same quote, cache scope and exact FX resolution as
         // point valuation. A range may have carried FX after its provider budget was exhausted.
-        series[endDate] = await GetPricePerUnitAsync(assetListingId, targetCurrency, end, ct);
+        series[endDate] = await ResolvePriceAsync(assetListingId, targetCurrency, end, ct, allowUsdFallback: true, closing)
+            is InvestmentPriceResult.Success(var price) ? price : 0m;
 
         return series;
     }

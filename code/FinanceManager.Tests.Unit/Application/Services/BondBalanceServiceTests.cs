@@ -41,7 +41,7 @@ public class BondBalanceServiceTests
         _ledger.Add(1, start.AddDays(-3), 100).Add(1, start.AddHours(8), 20).Add(1, start.AddDays(2).AddHours(8), -120);
         SetupDetails(CreateDetails(start, start.AddDays(3), DefaultCurrency.PLN));
 
-        var result = await _service.GetClosingBalance(1, DefaultCurrency.PLN, start, start.AddDays(3));
+        var result = await _service.GetClosingBalance(1, DefaultCurrency.PLN, start, start.AddDays(3), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal([12000m, 12000m, 0m, 0m], result.Select(x => x.Value));
     }
@@ -49,7 +49,7 @@ public class BondBalanceServiceTests
     [Fact]
     public async Task GetClosingBalance_Unfiltered_IsEmpty_WithoutBondEntries()
     {
-        Assert.Empty(await _service.GetClosingBalance(1, DefaultCurrency.PLN, new DateTime(2024, 1, 1), new DateTime(2024, 1, 3)));
+        Assert.Empty(await _service.GetClosingBalance(1, DefaultCurrency.PLN, new DateTime(2024, 1, 1), new DateTime(2024, 1, 3), cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public class BondBalanceServiceTests
         _ledger.Add(1, start, 1);
         SetupDetails();
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetClosingBalance(1, DefaultCurrency.PLN, start, start));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetClosingBalance(1, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal("Bond valuation requires details for bond id 1.", error.Message);
     }
 

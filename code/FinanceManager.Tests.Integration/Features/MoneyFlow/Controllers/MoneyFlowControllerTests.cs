@@ -126,6 +126,10 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
             It.Is<Currency>(c => c.ShortName == "PLN"), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
             .ReturnsAsync((Currency _, Currency _, DateTime from, DateTime to) =>
                 rates.Where(r => r.Date >= from && r.Date <= to).ToList());
+        _exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "USD"),
+            It.Is<Currency>(c => c.ShortName == "PLN"), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Currency _, Currency _, DateTime from, DateTime to, CancellationToken _) =>
+                rates.Where(r => r.Date >= from && r.Date <= to).ToList());
 
         var overview = await Client.GetFromJsonAsync<DashboardOverviewDto>(
             $"api/Dashboard/overview?userId=1&currencyId={DefaultCurrency.PLN.Id}&start={start:O}&end={end:O}", ct);
@@ -658,7 +662,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         Authorize("TestUser", 1, UserRole.User);
 
         _exchange.Setup(x => x.GetExchangeRateAsync(It.Is<Currency>(c => c.ShortName == "PLN"),
-            It.Is<Currency>(c => c.ShortName == "USD"), day0, day0.AddDays(2))).ReturnsAsync([(day0, 0.25m)]);
+            It.Is<Currency>(c => c.ShortName == "USD"), day0, day0.AddDays(2), It.IsAny<CancellationToken>())).ReturnsAsync([(day0, 0.25m)]);
 
         var result = await new MoneyFlowHttpClient(Client).GetClosingBalance(1, DefaultCurrency.USD, day0, day0.AddDays(2));
 
@@ -704,7 +708,8 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
             It.Is<Currency>(c => c.ShortName == "USD"),
             It.Is<Currency>(c => c.ShortName == "PLN"),
             It.IsAny<DateTime>(),
-            It.IsAny<DateTime>())).ReturnsAsync(rates);
+            It.IsAny<DateTime>(),
+            It.IsAny<CancellationToken>())).ReturnsAsync(rates);
 
         var client = new MoneyFlowHttpClient(Client);
         var netWorth = await client.GetNetWorthSummary(1, DefaultCurrency.PLN, day0, day0.AddDays(2));
