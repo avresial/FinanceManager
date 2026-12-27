@@ -146,6 +146,7 @@ flowchart LR
 | `DatabaseProvider` | Fallback provider choice; recognizable connection-string keys can override it through inference |
 | `UseInMemoryDatabase` | Select EF InMemory; test hosts set this explicitly |
 | `EnableGuestSessionSandbox` | Enable per-guest InMemory contexts alongside relational contexts; this prevents ordinary context pooling |
+| `GuestSessions` | Per-instance demo limits: `MaxActiveSessions` (200), `MaxConcurrentPreparations` (2), `MaxWaitingPreparations` (20), `PreparationWaitSeconds` (5); invalid values stop startup, see the [guest runtime view](06-runtime-view.md#68-guest-login-and-sandbox-lifecycle) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional export destination; see [service defaults](../../code/ServiceDefaults/Extensions.cs) |
 | `JwtConfig`, `Cors:AllowedOrigins`, `ReverseProxy:KnownProxies/KnownNetworks` | Startup-validated security configuration, with stricter requirements outside Development |
 | `McpOAuth:Enabled` and related issuer/resource/client/certificate settings | Gate OAuth/MCP availability; Production overlay currently disables it |

@@ -18,6 +18,9 @@ public enum LoginResultStatus
     /// <summary>The account is temporarily locked after repeated failed attempts (HTTP 403 with a message body).</summary>
     LockedOut,
 
+    /// <summary>No demo session is available right now (HTTP 503 with <c>Retry-After</c>).</summary>
+    DemoUnavailable,
+
     /// <summary>The login could not be completed for any other reason (server or network error).</summary>
     Error,
 }

@@ -22,6 +22,10 @@
                         aria-busy="@(_isOpeningDemo ? "true" : null)" data-testid="landing-demo">Try the demo</button>
                 <a class="landing-button" href="register" data-testid="landing-register">Create account</a>
             </div>
+            @if (_demoError is not null)
+            {
+                <p class="auth-note auth-error" role="alert" data-testid="landing-demo-error">@_demoError</p>
+            }
         </div>
         <LandingSample />
     </section>

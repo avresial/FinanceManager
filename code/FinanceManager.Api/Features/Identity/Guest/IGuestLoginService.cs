@@ -1,5 +1,3 @@
-using FinanceManager.Application.Commands.Login;
-
 namespace FinanceManager.Api.Features.Identity.Guest;
 
 /// <summary>
@@ -8,6 +6,5 @@ namespace FinanceManager.Api.Features.Identity.Guest;
 /// </summary>
 public interface IGuestLoginService
 {
-    /// <summary>Returns the login response for a newly seeded guest sandbox, or <c>null</c> when seeding failed.</summary>
-    Task<LoginResponseModel?> LoginAsGuest(CancellationToken cancellationToken = default);
+    Task<GuestLoginResult> LoginAsGuest(CancellationToken cancellationToken = default, string? clientAddress = null);
 }

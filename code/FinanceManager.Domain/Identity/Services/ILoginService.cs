@@ -9,10 +9,10 @@ public interface ILoginService
     Task<LoginResult> Login(UserSession userSession);
 
     /// <summary>
-    /// Passwordless develop-only login ("guest" or "testuser") through the develop login endpoint. Returns
-    /// <c>false</c> when the endpoint is unavailable (Production/Release) or the login is not supported.
+    /// Passwordless develop-only login ("guest" or "testuser") through the develop login endpoint. Fails when the
+    /// endpoint is unavailable (Production/Release), the login is not supported or no demo session is available.
     /// </summary>
-    Task<bool> DevelopLogin(string login);
+    Task<LoginResult> DevelopLogin(string login);
     Task Logout();
 
     /// <summary>
