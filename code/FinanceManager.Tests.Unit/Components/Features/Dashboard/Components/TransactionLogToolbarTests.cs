@@ -463,7 +463,9 @@ public sealed class TransactionLogToolbarTests
 
         foreach (var text in new[] { "r", "re", "ren", "rent" })
         {
+            var nextTimerRegistered = clock.WaitForNextTimerAsync();
             await TypeAsync(cut, text);
+            await nextTimerRegistered;
             await cut.InvokeAsync(() => clock.Advance(350));
         }
 
