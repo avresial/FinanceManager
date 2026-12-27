@@ -516,3 +516,5 @@ sequenceDiagram
 The schedule lives in [weekly-price-backfill.yml](../../.github/workflows/weekly-price-backfill.yml) because the free-tier App Service unloads when idle; an in-process timer cannot be trusted to fire. See the [maintenance skill](../../.claude/skills/fm-maintenance/SKILL.md).
 
 The update and an administrator's [fetch of missing prices](slices/assets-pricing.md#fetching-missing-prices-again) take turns, so that they do not use up the limits of a source at the same time.
+
+The separate startup currency-rate backfill loads traded listings in one query after reading the distinct listing IDs. [Pair discovery](../../code/FinanceManager.Application/Backfill/Currencies/CurrencyPairDiscoveryService.cs) walks the original ID order so a provider quota still stops the run at the same point.
