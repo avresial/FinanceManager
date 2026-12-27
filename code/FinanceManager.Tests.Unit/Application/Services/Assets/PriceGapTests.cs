@@ -56,6 +56,21 @@ public class PriceGapTests
     }
 
     [Fact]
+    public async Task FilledGap_RecordsTheCommittedFetchIndependentlyOfTheRequest()
+    {
+        var source = AddSource(_first);
+        Seed(source, TradingDays(_start, _today).Where(day => day != _gapDay));
+        var symbols = new Mock<IMarketDataSymbolRepository>();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        await CreateSut(symbols).GetNativePriceSeriesAsync(_listing.Id, _start, _today, request.Token);
+
+        Assert.Equal((_first, _fetched), PriceOn(_gapDay));
+        symbols.Verify(x => x.RecordFetchResult(source.Id, It.IsAny<DateTimeOffset?>(), null, CancellationToken.None), Times.Once);
+        symbols.Verify(x => x.RecordPricesAsked(source.Id, It.IsAny<DateOnly>(), It.IsAny<DateTimeOffset>(), CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
     public async Task CoveredPeriod_SendsNoRequest()
     {
         Seed(AddSource(_first), TradingDays(_start, _today));
@@ -342,11 +357,11 @@ public class PriceGapTests
         return (quote.Provider, quote.Price);
     }
 
-    private InvestmentPriceProvider CreateSut()
+    private InvestmentPriceProvider CreateSut(Mock<IMarketDataSymbolRepository>? symbols = null)
     {
         var listings = new Mock<IAssetListingRepository>();
         listings.Setup(x => x.Get(_listing.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_listing);
-        var symbols = new Mock<IMarketDataSymbolRepository>();
+        symbols ??= new Mock<IMarketDataSymbolRepository>();
         symbols.Setup(x => x.GetByListing(_listing.Id, It.IsAny<CancellationToken>())).ReturnsAsync(() => _savedSymbols ?? [.. _listing.MarketDataSymbols]);
         symbols
             .Setup(x => x.RecordFetchResult(It.IsAny<long>(), It.IsAny<DateTimeOffset?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
