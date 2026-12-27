@@ -112,13 +112,45 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<InvestmentRate>))]
     public async Task<IActionResult> GetInvestmentRate([FromQuery] int userId, [FromQuery] int currencyId, [FromQuery] DateTime start, [FromQuery] DateTime end, [FromQuery] long? step = null, CancellationToken cancellationToken = default) =>
         ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)
-            ? Ok(await investmentRateService.GetInvestmentRate(userId, await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken), start, end).ToListAsync(cancellationToken))
+            ? Ok(await investmentRateService.GetInvestmentRate(userId, await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken), start, end, cancellationToken).ToListAsync(cancellationToken))
             : Forbid();
+
+    [HttpGet("GetMonthlyInvestmentRate")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<InvestmentRate>))]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetMonthlyInvestmentRate([FromQuery] int userId, [FromQuery] int currencyId, [FromQuery] DateTime start, [FromQuery] DateTime end, CancellationToken cancellationToken = default)
+    {
+        if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
+        if (!IsValidMonthlyRateRange(start, end))
+            return BadRequest("Provide a date range covering at most 12 calendar months.");
+        var currency = await currencyRepository.GetCurrency(currencyId, cancellationToken);
+        if (currency is null) return NotFound();
+        return Ok(await investmentRateService.GetMonthlyInvestmentRates(userId, currency, start, end, cancellationToken));
+    }
 
     [HttpGet("GetSavingsRate")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<SavingsRate>))]
     public async Task<IActionResult> GetSavingsRate([FromQuery] int userId, [FromQuery] int currencyId, [FromQuery] DateTime start, [FromQuery] DateTime end, CancellationToken cancellationToken = default) =>
         ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)
-            ? Ok(await savingsRateService.GetSavingsRate(userId, await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken), start, end).ToListAsync(cancellationToken))
+            ? Ok(await savingsRateService.GetSavingsRate(userId, await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken), start, end, cancellationToken).ToListAsync(cancellationToken))
             : Forbid();
+
+    [HttpGet("GetMonthlySavingsRate")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<SavingsRate>))]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetMonthlySavingsRate([FromQuery] int userId, [FromQuery] int currencyId, [FromQuery] DateTime start, [FromQuery] DateTime end, CancellationToken cancellationToken = default)
+    {
+        if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
+        if (!IsValidMonthlyRateRange(start, end))
+            return BadRequest("Provide a date range covering at most 12 calendar months.");
+        var currency = await currencyRepository.GetCurrency(currencyId, cancellationToken);
+        if (currency is null) return NotFound();
+        return Ok(await savingsRateService.GetMonthlySavingsRates(userId, currency, start, end, cancellationToken));
+    }
+
+    private static bool IsValidMonthlyRateRange(DateTime start, DateTime end) =>
+        start != default && start <= end && end.Date < DateTime.MaxValue.Date
+        && (end.Year - start.Year) * 12 + end.Month - start.Month < 12;
 }

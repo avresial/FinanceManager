@@ -1,3 +1,4 @@
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.MoneyFlow.InvestmentRate;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
@@ -31,12 +32,16 @@ public class InvestmentRateServiceTests
             .Setup(x => x.GetByUser(It.IsAny<long>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
+        _currencyRepositoryMock
+            .Setup(x => x.GetCurrencies(It.IsAny<CancellationToken>()))
+            .Returns(new[] { DefaultCurrency.PLN, DefaultCurrency.USD }.ToAsyncEnumerable());
+
         _investmentRateService = new InvestmentRateService(
             _ledger,
             _financialLabelsRepositoryMock.Object,
             _investmentTransactionRepositoryMock.Object,
             _currencyRepositoryMock.Object,
-            _currencyExchangeServiceMock.Object);
+            new MoneyFlowRateCache(_currencyExchangeServiceMock.Object));
     }
 
     [Fact]
@@ -53,7 +58,7 @@ public class InvestmentRateServiceTests
             .ReturnsAsync([Transaction(userId, _startDate, InvestmentTransactionType.Buy, 2m, 5m)]);
 
         // Act
-        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, _startDate, _endDate).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, _startDate, _endDate, TestContext.Current.CancellationToken).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Single(result);
@@ -82,7 +87,7 @@ public class InvestmentRateServiceTests
             .ReturnsAsync([Transaction(userId, monthStart, InvestmentTransactionType.Buy, 5m, 100m)]);
 
         // Act
-        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, monthStart, _endDate).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, monthStart, _endDate, TestContext.Current.CancellationToken).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         var rate = Assert.Single(result);
@@ -103,7 +108,7 @@ public class InvestmentRateServiceTests
             .Setup(x => x.GetByUser(1, DateOnly.FromDateTime(_startDate), DateOnly.FromDateTime(_endDate), It.IsAny<CancellationToken>()))
             .ReturnsAsync([Transaction(1, _startDate, InvestmentTransactionType.Buy, 1m, 250m)]);
 
-        var result = await _investmentRateService.GetInvestmentRate(1, DefaultCurrency.PLN, _startDate, _endDate).ToListAsync(TestContext.Current.CancellationToken);
+        var result = await _investmentRateService.GetInvestmentRate(1, DefaultCurrency.PLN, _startDate, _endDate, TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken);
 
         var rate = Assert.Single(result);
         Assert.Equal(0m, rate.Salary);
@@ -118,7 +123,7 @@ public class InvestmentRateServiceTests
             .Returns(new[] { new FinancialLabel { Id = 1, Name = "Salary" }, new FinancialLabel { Id = 2, Name = "salary" } }.ToAsyncEnumerable());
         _ledger.Add(DefaultCurrency.PLN.Id, _startDate, 1000m, [1]).Add(DefaultCurrency.PLN.Id, _startDate, 200m, [2]).Add(DefaultCurrency.PLN.Id, _startDate, 30m, [1, 2]);
 
-        var result = await _investmentRateService.GetInvestmentRate(1, DefaultCurrency.PLN, _startDate, _endDate).ToListAsync(TestContext.Current.CancellationToken);
+        var result = await _investmentRateService.GetInvestmentRate(1, DefaultCurrency.PLN, _startDate, _endDate, TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(1230m, Assert.Single(result).Salary);
     }
@@ -140,7 +145,7 @@ public class InvestmentRateServiceTests
             .ReturnsAsync([Transaction(userId, monthStart, InvestmentTransactionType.Buy, 1m, 250m)]);
 
         // Act
-        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, monthStart, _endDate).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, monthStart, _endDate, TestContext.Current.CancellationToken).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         var rate = Assert.Single(result);
@@ -166,7 +171,7 @@ public class InvestmentRateServiceTests
         _ledger.Add(DefaultCurrency.PLN.Id, salaryDate, 1000, [salaryLabel.Id]);
 
         // Act
-        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, monthStart, _endDate).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, monthStart, _endDate, TestContext.Current.CancellationToken).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Empty(result);
@@ -181,7 +186,7 @@ public class InvestmentRateServiceTests
         _financialLabelsRepositoryMock.Setup(repo => repo.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { salaryLabel }.ToAsyncEnumerable());
 
         // Act
-        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, _startDate, _endDate).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, _startDate, _endDate, TestContext.Current.CancellationToken).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Empty(result);
@@ -202,7 +207,7 @@ public class InvestmentRateServiceTests
                 Transaction(userId, _endDate, InvestmentTransactionType.Sell, 2m, 100m, 5m),
             ]);
 
-        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, _startDate, _endDate).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, _startDate, _endDate, TestContext.Current.CancellationToken).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         var rate = Assert.Single(result);
         Assert.Equal(815m, rate.InvestmentsChange);
@@ -210,23 +215,91 @@ public class InvestmentRateServiceTests
     }
 
     [Fact]
-    public async Task GetInvestmentRate_ConvertsTransactionCurrency()
+    public async Task GetInvestmentRate_ConvertsTransactionCurrency_AndCachesCurrenciesAndFxRange()
     {
         var userId = 1;
         var salaryLabel = new FinancialLabel { Id = 1, Name = "Salary" };
         _financialLabelsRepositoryMock.Setup(repo => repo.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { salaryLabel }.ToAsyncEnumerable());
         _investmentTransactionRepositoryMock
             .Setup(x => x.GetByUser(userId, DateOnly.FromDateTime(_startDate), DateOnly.FromDateTime(_endDate), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Transaction(userId, _startDate, InvestmentTransactionType.Buy, 10m, 10m, 2m, "USD")]);
-        _currencyRepositoryMock.Setup(x => x.GetOrAdd("USD", "USD", It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.USD);
+            .ReturnsAsync([
+                Transaction(userId, _startDate, InvestmentTransactionType.Buy, 10m, 10m, 2m, "USD"),
+                Transaction(userId, _startDate.AddDays(1), InvestmentTransactionType.Buy, 5m, 10m, 0m, "USD"),
+            ]);
         _currencyExchangeServiceMock
-            .Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, It.Is<Currency>(c => c.ShortName == "PLN"), _startDate.Date))
-            .ReturnsAsync(4m);
+            .Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, It.Is<Currency>(c => c.ShortName == "PLN"), _startDate.Date.AddDays(-7), _endDate.Date, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(_startDate.Date, 4m), (_startDate.Date.AddDays(1), 4m)]);
 
-        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, _startDate, _endDate).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, _startDate, _endDate, TestContext.Current.CancellationToken).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         var rate = Assert.Single(result);
-        Assert.Equal(408m, rate.InvestmentsChange);
+        Assert.Equal(608m, rate.InvestmentsChange);
+        // Existing USD resolved from GetCurrencies cache once without per-trade GetOrAdd or point FX calls.
+        _currencyRepositoryMock.Verify(x => x.GetCurrencies(It.IsAny<CancellationToken>()), Times.Once);
+        _currencyRepositoryMock.Verify(x => x.GetOrAdd(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _currencyExchangeServiceMock.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, _startDate.Date.AddDays(-7), _endDate.Date, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetInvestmentRate_UnknownCurrencyCode_CallsGetOrAddOnceForMultipleTrades()
+    {
+        var userId = 1;
+        var eur = new Currency(2, "EUR", "€");
+        var salaryLabel = new FinancialLabel { Id = 1, Name = "Salary" };
+        _financialLabelsRepositoryMock.Setup(repo => repo.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { salaryLabel }.ToAsyncEnumerable());
+        _currencyRepositoryMock.Setup(x => x.GetOrAdd("EUR", "EUR", It.IsAny<CancellationToken>())).ReturnsAsync(eur);
+        _investmentTransactionRepositoryMock
+            .Setup(x => x.GetByUser(userId, DateOnly.FromDateTime(_startDate), DateOnly.FromDateTime(_endDate), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                Transaction(userId, _startDate, InvestmentTransactionType.Buy, 1m, 100m, 0m, "EUR"),
+                Transaction(userId, _startDate.AddDays(2), InvestmentTransactionType.Buy, 2m, 100m, 0m, "EUR"),
+            ]);
+        _currencyExchangeServiceMock
+            .Setup(x => x.GetExchangeRateAsync(eur, DefaultCurrency.PLN, _startDate.Date.AddDays(-7), _endDate.Date, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(_startDate.Date, 4.5m)]);
+
+        var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, _startDate, _endDate, TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1350m, Assert.Single(result).InvestmentsChange);
+        _currencyRepositoryMock.Verify(x => x.GetOrAdd("EUR", "EUR", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetMonthlyInvestmentRates_BucketsTwelveMonthsAndCarriesForwardWeekendRate()
+    {
+        var start = new DateTime(2025, 8, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 7, 20, 13, 45, 30, DateTimeKind.Utc);
+        var salaryLabel = new FinancialLabel { Id = 1, Name = "Salary" };
+        _financialLabelsRepositoryMock.Setup(repo => repo.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { salaryLabel }.ToAsyncEnumerable());
+        _ledger.Add(DefaultCurrency.PLN.Id, new DateTime(2025, 8, 10, 0, 0, 0, DateTimeKind.Utc), 5000m, [salaryLabel.Id])
+            .Add(DefaultCurrency.PLN.Id, new DateTime(2026, 7, 17, 0, 0, 0, DateTimeKind.Utc), 6000m, [salaryLabel.Id]);
+        _investmentTransactionRepositoryMock
+            .Setup(x => x.GetByUser(1, DateOnly.FromDateTime(start), DateOnly.FromDateTime(end), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                Transaction(1, new DateTime(2025, 8, 11, 0, 0, 0, DateTimeKind.Utc), InvestmentTransactionType.Buy, 2m, 100m, 0m, "PLN"),
+                Transaction(1, new DateTime(2026, 7, 18, 0, 0, 0, DateTimeKind.Utc), InvestmentTransactionType.Buy, 2m, 100m, 0m, "USD"),
+            ]);
+        _currencyExchangeServiceMock
+            .Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, start.Date.AddDays(-7), end.Date, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(new DateTime(2026, 7, 17, 0, 0, 0, DateTimeKind.Utc), 4.10m)]);
+
+        var months = await _investmentRateService.GetMonthlyInvestmentRates(1, DefaultCurrency.PLN, start, end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(12, months.Count);
+        Assert.Equal((5000m, 200m), (months[0].Salary, months[0].InvestmentsChange));
+        Assert.All(months.Skip(1).Take(10), m => Assert.Equal((0m, 0m), (m.Salary, m.InvestmentsChange)));
+        Assert.Equal((6000m, 820m), (months[^1].Salary, months[^1].InvestmentsChange));
+        _currencyExchangeServiceMock.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, start.Date.AddDays(-7), end.Date, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetMonthlyInvestmentRates_WhenCancelled_ThrowsOperationCanceledException()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            _investmentRateService.GetMonthlyInvestmentRates(1, DefaultCurrency.PLN, _startDate, _endDate, cts.Token));
     }
 
     [Fact]
@@ -240,7 +313,7 @@ public class InvestmentRateServiceTests
             .Add(DefaultCurrency.PLN.Id, end.AddDays(-1), 700m)
             .Add(DefaultCurrency.PLN.Id, end.AddDays(1), 5000m, [salaryLabel.Id]);
 
-        var result = await _investmentRateService.GetInvestmentRate(-7, DefaultCurrency.PLN, end.AddDays(-27), end).ToListAsync(TestContext.Current.CancellationToken);
+        var result = await _investmentRateService.GetInvestmentRate(-7, DefaultCurrency.PLN, end.AddDays(-27), end, TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(1000m, Assert.Single(result).Salary);
     }
