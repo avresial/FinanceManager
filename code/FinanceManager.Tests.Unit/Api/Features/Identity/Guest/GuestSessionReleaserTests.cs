@@ -1,4 +1,5 @@
 using FinanceManager.Api.Features.Identity.Guest;
+using FinanceManager.Api.Features.Identity.Services;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -18,7 +19,8 @@ public class GuestSessionReleaserTests
 
     public GuestSessionReleaserTests()
     {
-        _store = new GuestSessionStore(Options.Create(new GuestSessionOptions { MaxActiveSessions = 1 }), _clock);
+        _store = new GuestSessionStore(Options.Create(new GuestSessionOptions { MaxActiveSessions = 1 }),
+            Options.Create(new JwtAuthOptions { TokenValidityMins = 15 }), _clock);
         _releaser = new GuestSessionReleaser(_store, _root, NullLogger<GuestSessionReleaser>.Instance);
     }
 
@@ -41,7 +43,7 @@ public class GuestSessionReleaserTests
         var guestId = await PreparedWithData();
         Assert.Equal(0, _releaser.ReleaseExpired());
 
-        _clock.Now += GuestSessionStore.SessionLifetime;
+        _clock.Now += TimeSpan.FromMinutes(20);
         Assert.Equal(1, _releaser.ReleaseExpired());
 
         await using var database = Database(guestId);
@@ -54,7 +56,7 @@ public class GuestSessionReleaserTests
     {
         var guestId = await PreparedWithData();
         using var use = _store.TryUse(guestId);
-        _clock.Now += GuestSessionStore.SessionLifetime;
+        _clock.Now += TimeSpan.FromMinutes(20);
 
         Assert.Equal(0, _releaser.ReleaseExpired());
 

@@ -20,6 +20,9 @@ public static class ApiSecurityExtensions
 {
     private const string _developmentJwtSigningKey = "development-only-insecure-jwt-signing-key-do-not-use-in-production";
 
+    /// <summary>How long after its expiry a bearer token is still accepted.</summary>
+    public static readonly TimeSpan TokenClockSkew = TokenValidationParameters.DefaultClockSkew;
+
     /// <summary>
     /// Resolves and validates the JWT signing key, then wires CORS, JWT bearer authentication (including
     /// the SignalR access-token and guest-session hooks), MCP OAuth and reverse-proxy forwarded-header handling.
@@ -137,6 +140,7 @@ public static class ApiSecurityExtensions
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
+            ClockSkew = TokenClockSkew,
         };
 
         options.Events = new JwtBearerEvents

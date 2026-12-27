@@ -1,13 +1,17 @@
+using FinanceManager.Api.Features.Identity.Services;
 using FinanceManager.Application.Shared.Diagnostics;
 using Microsoft.Extensions.Options;
 
 namespace FinanceManager.Api.Features.Identity.Guest;
 
-public sealed class GuestSessionStore(IOptions<GuestSessionOptions> options, TimeProvider timeProvider) : IGuestSessionStore
+public sealed class GuestSessionStore(IOptions<GuestSessionOptions> options, IOptions<JwtAuthOptions> jwtOptions,
+    TimeProvider timeProvider) : IGuestSessionStore
 {
-    public static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(1);
     public static readonly TimeSpan BusyRetryAfter = TimeSpan.FromSeconds(10);
 
+    // A guest cannot refresh its token, so the session is worth keeping exactly as long as the token is accepted.
+    private readonly TimeSpan _lifetime =
+        TimeSpan.FromMinutes(jwtOptions.Value.TokenValidityMins) + ApiSecurityExtensions.TokenClockSkew;
     private readonly Lock _lock = new();
     private readonly Dictionary<int, Session> _sessions = [];
     private int _nextGuestId;
@@ -31,7 +35,7 @@ public sealed class GuestSessionStore(IOptions<GuestSessionOptions> options, Tim
 
             // Negative ids keep guest sandbox keys separate from real user ids (which are positive identity columns).
             var guestUserId = --_nextGuestId;
-            _sessions[guestUserId] = new Session(now + SessionLifetime);
+            _sessions[guestUserId] = new Session(now + _lifetime);
             _preparing++;
             FinanceManagerTelemetry.GuestSessionsActive.Add(1);
             FinanceManagerTelemetry.GuestSessionsPreparing.Add(1);
@@ -43,8 +47,12 @@ public sealed class GuestSessionStore(IOptions<GuestSessionOptions> options, Tim
     {
         lock (_lock)
         {
-            if (_sessions.TryGetValue(guestUserId, out var session))
-                FinishPreparing(session);
+            if (!_sessions.TryGetValue(guestUserId, out var session))
+                return;
+
+            // The token is issued after preparation, so the lifetime counts from here rather than from the reservation.
+            session.ExpiresAt = timeProvider.GetUtcNow() + _lifetime;
+            FinishPreparing(session);
         }
     }
 
@@ -97,7 +105,7 @@ public sealed class GuestSessionStore(IOptions<GuestSessionOptions> options, Tim
 
     private sealed class Session(DateTimeOffset expiresAt)
     {
-        public DateTimeOffset ExpiresAt { get; } = expiresAt;
+        public DateTimeOffset ExpiresAt { get; set; } = expiresAt;
         public bool IsPreparing { get; set; } = true;
         public int Users { get; set; }
     }

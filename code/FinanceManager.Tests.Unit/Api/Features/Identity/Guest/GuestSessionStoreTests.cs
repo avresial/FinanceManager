@@ -1,5 +1,9 @@
+using FinanceManager.Api;
 using FinanceManager.Api.Features.Identity.Guest;
+using FinanceManager.Api.Features.Identity.Services;
+using FinanceManager.Domain.Identity.Entities;
 using Microsoft.Extensions.Options;
+using System.IdentityModel.Tokens.Jwt;
 
 namespace FinanceManager.Tests.Unit.Api.Features.Identity.Guest;
 
@@ -9,12 +13,18 @@ public class GuestSessionStoreTests
 {
     private readonly FakeClock _clock = new();
 
-    private GuestSessionStore CreateStore(int max = 3, int concurrent = 10, int waiting = 0) => new(Options.Create(new GuestSessionOptions
-    {
-        MaxActiveSessions = max,
-        MaxConcurrentPreparations = concurrent,
-        MaxWaitingPreparations = waiting,
-    }), _clock);
+    // A 15 minute token plus the tolerance its validation allows.
+    private static readonly TimeSpan _lifetime = TimeSpan.FromMinutes(20);
+
+    private GuestSessionStore CreateStore(int max = 3, int concurrent = 10, int waiting = 0, int tokenMinutes = 15) => new(
+        Options.Create(new GuestSessionOptions
+        {
+            MaxActiveSessions = max,
+            MaxConcurrentPreparations = concurrent,
+            MaxWaitingPreparations = waiting,
+        }),
+        Options.Create(new JwtAuthOptions { Key = new string('k', 64), TokenValidityMins = tokenMinutes }),
+        _clock);
 
     private static int Prepared(GuestSessionStore store)
     {
@@ -60,12 +70,12 @@ public class GuestSessionStoreTests
     {
         var store = CreateStore(max: 2);
         Prepared(store);
-        _clock.Now += TimeSpan.FromMinutes(20);
+        _clock.Now += TimeSpan.FromMinutes(5);
         Prepared(store);
 
         var refused = store.TryReserve();
 
-        Assert.Equal(TimeSpan.FromMinutes(40), refused.RetryAfter);
+        Assert.Equal(TimeSpan.FromMinutes(15), refused.RetryAfter);
     }
 
     [Fact]
@@ -108,9 +118,53 @@ public class GuestSessionStoreTests
         using (var use = store.TryUse(guestId))
             Assert.NotNull(use);
 
-        _clock.Now += GuestSessionStore.SessionLifetime;
+        _clock.Now += _lifetime;
         Assert.Null(store.TryUse(guestId));
         Assert.Null(store.TryUse(-999));
+    }
+
+    [Fact]
+    public void Activate_CountsTheLifetimeFromWhenTheTokenIsIssued_NotFromTheReservation()
+    {
+        var store = CreateStore();
+        var guestId = store.TryReserve().GuestUserId!.Value;
+        _clock.Now += TimeSpan.FromMinutes(2);
+        store.Activate(guestId);
+
+        _clock.Now += _lifetime - TimeSpan.FromSeconds(1);
+
+        using var use = store.TryUse(guestId);
+        Assert.NotNull(use);
+    }
+
+    [Theory]
+    [InlineData(15)]
+    [InlineData(45)]
+    public void Session_LastsAsLongAsItsTokenIsAccepted_AndItsPlaceIsFreeRightAfter(int tokenMinutes)
+    {
+        _clock.Now = DateTimeOffset.UtcNow;
+        var store = CreateStore(max: 1, tokenMinutes: tokenMinutes);
+        var guestId = store.TryReserve().GuestUserId!.Value;
+        var token = new JwtTokenGenerator(Options.Create(new JwtAuthOptions
+        {
+            Key = new string('k', 64),
+            TokenValidityMins = tokenMinutes,
+        })).GenerateToken("guest", guestId, UserRole.User, isGuest: true);
+        _clock.Now = DateTimeOffset.UtcNow;
+        store.Activate(guestId);
+        var lastAccepted = new DateTimeOffset(new JwtSecurityTokenHandler().ReadJwtToken(token.AccessToken).ValidTo)
+            + ApiSecurityExtensions.TokenClockSkew;
+
+        _clock.Now = lastAccepted;
+        using (var use = store.TryUse(guestId))
+            Assert.NotNull(use);
+        Assert.Null(store.TryReserve().GuestUserId);
+
+        _clock.Now = lastAccepted.AddSeconds(2);
+        Assert.Null(store.TryUse(guestId));
+        Assert.Equal([guestId], store.GetExpired());
+        Assert.True(store.Remove(guestId));
+        Assert.NotNull(store.TryReserve().GuestUserId);
     }
 
     [Fact]
@@ -122,7 +176,7 @@ public class GuestSessionStoreTests
         store.TryReserve();
         var use = store.TryUse(used)!;
 
-        _clock.Now += GuestSessionStore.SessionLifetime;
+        _clock.Now += _lifetime;
 
         Assert.Equal([idle], store.GetExpired());
         use.Dispose();

@@ -399,7 +399,7 @@ sequenceDiagram
 
 Each server instance holds a limited number of demo sessions, counted from reservation, so sessions still being prepared count. The limits are [GuestSessionOptions](../../code/FinanceManager.Api/Features/Identity/Guest/GuestSessionOptions.cs), section `GuestSessions`, validated at startup. Instances do not share the count: two instances allow twice as many sessions. A live session is never dropped to make room, and ordinary sign-in does not go through these limits.
 
-A session lives for one hour. After that its token is rejected, even before the sweep. Token validation and the guest import workers hold the session while they run, and the releaser skips a held session, so a database is not dropped under running work and recreated as an orphan.
+A guest gets no refresh token, so a session lives as long as its access token is accepted: `JwtConfig:TokenValidityMins` plus the five minutes of clock tolerance of token validation, counted from when the token is issued. After that the token is rejected, and the place is freed by the next sign-in that finds no free place or by the sweep. A hub connection is closed when the token expires. Token validation and the guest import workers hold the session while they run, and the releaser skips a held session, so a database is not dropped under running work and recreated as an orphan.
 
 The meter `FinanceManager` reports `financemanager.guest.sessions`, `financemanager.guest.sessions_preparing` and `financemanager.guest.refused` (tag `reason`: `full` or `busy`). Process memory comes from the runtime instrumentation (`dotnet.process.memory.working_set`). One warning is logged when refusals start; refusals less than five minutes apart count as the same episode.
 

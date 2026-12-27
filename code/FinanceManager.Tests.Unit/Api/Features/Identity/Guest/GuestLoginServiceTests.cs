@@ -54,7 +54,7 @@ public sealed class GuestLoginServiceTests : IDisposable
 
     public GuestLoginServiceTests()
     {
-        _store = new GuestSessionStore(_options, _clock);
+        _store = new GuestSessionStore(_options, Options.Create(new JwtAuthOptions { TokenValidityMins = 15 }), _clock);
         _gate = new GuestPreparationGate(_options, TimeProvider.System);
     }
 
@@ -137,6 +137,9 @@ public sealed class GuestLoginServiceTests : IDisposable
 
     private async Task AssertNothingLeft()
     {
+        // The only preparation slot is free again; with no wait allowed a leaked one would be refused.
+        Assert.True(await _gate.TryEnter(TestContext.Current.CancellationToken));
+
         await using var database = Database(_seededGuestId);
         Assert.False(await database.NewVisits.AnyAsync(TestContext.Current.CancellationToken));
         Assert.NotNull(_store.TryReserve().GuestUserId);
@@ -195,7 +198,7 @@ public sealed class GuestLoginServiceTests : IDisposable
     {
         var existing = _store.TryReserve().GuestUserId!.Value;
         _store.Activate(existing);
-        _clock.Now += GuestSessionStore.SessionLifetime;
+        _clock.Now += TimeSpan.FromMinutes(20);
 
         var result = await CreateService().LoginAsGuest(TestContext.Current.CancellationToken);
 
