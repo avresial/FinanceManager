@@ -37,6 +37,12 @@
                 @if (_selectedProvider is MarketDataProvider selected && ProviderMetadata(selected) is MissingPriceProviderMetadata metadata)
                 {
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">Daily limit: @DailyLimit(metadata)</MudText>
+                    @if (EstimateProviderDays(metadata) is int days)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            At least @days @(days == 1 ? "day" : "days") of provider capacity for @ListingCount listings.
+                        </MudText>
+                    }
                     @if (Group.Provider is MarketDataProvider original && selected != original)
                     {
                         <MudAlert Severity="Severity.Warning" Dense="true">

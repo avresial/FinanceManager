@@ -77,6 +77,12 @@ public partial class AdminPriceCauseCard
         ? $"{limit:N0} {provider.DailyLimitUnit}/day"
         : "no app-enforced daily cap";
 
+    private int ListingCount => Group.Days.Select(day => day.ListingId).Distinct().Count();
+
+    private int? EstimateProviderDays(MissingPriceProviderMetadata provider) => provider.DailyLimit is > 0 and int limit
+        ? (int)Math.Ceiling(ListingCount / (double)limit)
+        : null;
+
     private string UnavailableReason(MissingPriceProviderMetadata provider)
     {
         if (!provider.IsEnabled) return " (off)";
