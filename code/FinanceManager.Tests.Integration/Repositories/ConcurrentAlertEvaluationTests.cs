@@ -23,7 +23,7 @@ namespace FinanceManager.Tests.Integration.Repositories;
 
 /// <summary>
 /// What an alert evaluation saves when an edit or another evaluation came first, and that it is saved when nothing did. The same
-/// scenarios run on every provider, on PostgreSQL and SQL Server in one disposable container each.
+/// scenarios run on every provider, on PostgreSQL and SQL Server in a database of its own on the shared servers.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class ConcurrentAlertEvaluationTests : IDisposable
@@ -74,30 +74,22 @@ public sealed class ConcurrentAlertEvaluationTests : IDisposable
     public async Task EveryScenario_WorksOnADatabaseServer(string provider)
     {
         var ct = TestContext.Current.CancellationToken;
-        Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(ct), $"Docker is required for the {provider} alert test.");
-        var containerName = $"fm-alert-evaluation-{Guid.NewGuid():N}";
-        try
-        {
-            var builder = new DbContextOptionsBuilder<AppDbContext>();
-            if (provider == "PostgreSql")
-                builder.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, ct), b => b.MigrationsAssembly("FinanceManager.Api")).UseOpenIddict();
-            else
-                builder.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, ct));
-            await Use(builder);
+        Assert.SkipUnless(await SharedDatabaseServers.DockerAvailable(ct), $"Docker is required for the {provider} alert test.");
+        var builder = new DbContextOptionsBuilder<AppDbContext>();
+        if (provider == "PostgreSql")
+            builder.UseNpgsql(await SharedDatabaseServers.NewPostgresDatabase(ct), b => b.MigrationsAssembly("FinanceManager.Api")).UseOpenIddict();
+        else
+            builder.UseSqlServer(await SharedDatabaseServers.NewSqlServerDatabase(ct));
+        await Use(builder);
 
-            await OlderEvaluationDoesNotEraseANewerTrigger(firstCheck: true);
-            await OlderEvaluationDoesNotEraseANewerTrigger(firstCheck: false);
-            await OlderEvaluationDoesNotResolveANewerTrigger();
-            await EvaluationDoesNotUndoAnEdit(Changed(8));
-            await EvaluationDoesNotUndoAnEdit(Unchanged(8));
-            await EvaluationOfADeletedAlertSavesNothing();
-            await EveryChangeInOneScopeIsSaved(one: false);
-            await EveryChangeInOneScopeIsSaved(one: true);
-        }
-        finally
-        {
-            await DisposableDatabaseServer.Remove(containerName);
-        }
+        await OlderEvaluationDoesNotEraseANewerTrigger(firstCheck: true);
+        await OlderEvaluationDoesNotEraseANewerTrigger(firstCheck: false);
+        await OlderEvaluationDoesNotResolveANewerTrigger();
+        await EvaluationDoesNotUndoAnEdit(Changed(8));
+        await EvaluationDoesNotUndoAnEdit(Unchanged(8));
+        await EvaluationOfADeletedAlertSavesNothing();
+        await EveryChangeInOneScopeIsSaved(one: false);
+        await EveryChangeInOneScopeIsSaved(one: true);
     }
 
     [Fact]

@@ -133,35 +133,6 @@ public class ExternalDependencyLoggingHandlerTests
     }
 
     [Fact]
-    public async Task AddServiceDefaults_HttpClientFactory_RetryLogIdentifiesProvider()
-    {
-        var entries = new List<LogRecord>();
-        var builder = Host.CreateApplicationBuilder();
-        builder.Logging.ClearProviders();
-        builder.Logging.AddProvider(new RecordingLoggerProvider(entries));
-        builder.AddServiceDefaults();
-        builder.Services.AddHttpClient("external")
-            .ConfigurePrimaryHttpMessageHandler(() => new SequenceHandler(
-                new HttpResponseMessage(HttpStatusCode.GatewayTimeout),
-                new HttpResponseMessage(HttpStatusCode.OK)));
-
-        using var host = builder.Build();
-        var clientFactory = host.Services.GetRequiredService<IHttpClientFactory>();
-        using var client = clientFactory.CreateClient("external");
-
-        using var response = await client.GetAsync(
-            "https://api.twelvedata.com/time_series?apikey=secret-value",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var retryLog = Assert.Single(entries, entry => entry.Message.StartsWith("External dependency retry", StringComparison.Ordinal));
-        Assert.Contains("Service: Twelve Data", retryLog.Message);
-        Assert.Contains("Path: /time_series", retryLog.Message);
-        Assert.Contains("Result: 504", retryLog.Message);
-        Assert.DoesNotContain("secret-value", retryLog.Message);
-    }
-
-    [Fact]
     public async Task AddServiceDefaults_HttpClientFactory_ExponentialRetryDelaysStayWithinMaximum()
     {
         var entries = new List<LogRecord>();
@@ -263,6 +234,7 @@ public class ExternalDependencyLoggingHandlerTests
         Assert.Contains("Operation: Twelve Data GET api.twelvedata.com", retryLog.Message);
         Assert.Contains("Service: Twelve Data", retryLog.Message);
         Assert.Contains("Path: /time_series", retryLog.Message);
+        Assert.Contains("Result: 504", retryLog.Message);
         Assert.DoesNotContain("secret-value", retryLog.Message);
     }
 

@@ -253,10 +253,10 @@ public class InvestmentTransactionFormTests
 
         // The Transactions page re-renders when valuations arrive, handing the form the same trade again.
         cut.Render(p => p.Add(x => x.Visible, true).Add(x => x.Transaction, trade));
-        labelsReleased.SetResult();
-        await Task.Delay(50, Xunit.TestContext.Current.CancellationToken);
+        await cut.InvokeAsync(() => { });
 
         Assert.Equal(1, Volatile.Read(ref labelRequests));
+        labelsReleased.SetResult();
     }
 
     [Theory]

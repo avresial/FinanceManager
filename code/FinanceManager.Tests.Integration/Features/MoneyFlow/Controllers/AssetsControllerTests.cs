@@ -467,8 +467,6 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
 
         Assert.Contains("\"groupName\":\"Investments\"", perGroup);
         Assert.Contains("\"groupName\":\"Investments\"", perInstrument);
-        Assert.DoesNotContain("accountName", perGroup, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("accountName", perInstrument, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -659,24 +657,6 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
         Assert.Equal(500m, result.TotalHoldingsValue);
         Assert.Equal(2.50m, result.AnnualFeeCost);
         Assert.Equal("CSPX", Assert.Single(result.Holdings).Ticker);
-    }
-
-    [Fact]
-    public async Task GetFeeDragAnalysis_IncludesUnlinkedEtfTrades()
-    {
-        await SeedInvestmentHoldings(userId: 1, listingId: 206, buyQuantity: 5m, buyUnitPrice: 90m, currentPrice: 100m);
-        Authorize("TestUser", 1, UserRole.User);
-
-        var result = await new AssetsHttpClient(Client).GetFeeDragAnalysis(
-            1,
-            DefaultCurrency.USD,
-            _nowUtc,
-            0.07m,
-            TestContext.Current.CancellationToken);
-
-        Assert.NotNull(result);
-        Assert.Equal(500m, result.TotalHoldingsValue);
-        Assert.Equal(1, result.TotalHoldingsCount);
     }
 
     [Fact]

@@ -23,32 +23,24 @@ public sealed class ConcurrentBondChangeTests
     [InlineData("SqlServer")]
     public async Task ChangeThatCollides_IsRefused(string provider)
     {
-        Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(Ct), $"Docker is required for the {provider} bond test.");
-        var containerName = $"fm-bond-change-{Guid.NewGuid():N}";
-        try
+        Assert.SkipUnless(await SharedDatabaseServers.DockerAvailable(Ct), $"Docker is required for the {provider} bond test.");
+        var builder = new DbContextOptionsBuilder<AppDbContext>();
+        if (provider == "PostgreSql") builder.UseNpgsql(await SharedDatabaseServers.NewPostgresDatabase(Ct));
+        else builder.UseSqlServer(await SharedDatabaseServers.NewSqlServerDatabase(Ct));
+        _options = builder.Options;
+        await using (AppDbContext context = new(_options))
         {
-            var builder = new DbContextOptionsBuilder<AppDbContext>();
-            if (provider == "PostgreSql") builder.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, Ct));
-            else builder.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, Ct));
-            _options = builder.Options;
-            await using (AppDbContext context = new(_options))
-            {
-                await context.Database.EnsureCreatedAsync(Ct);
-                context.Currencies.Add(new() { Id = 2, ShortName = "EUR", Symbol = "€" });
-                await context.SaveChangesAsync(Ct);
-            }
+            await context.Database.EnsureCreatedAsync(Ct);
+            context.Currencies.Add(new() { Id = 2, ShortName = "EUR", Symbol = "€" });
+            await context.SaveChangesAsync(Ct);
+        }
 
-            var isPostgres = provider == "PostgreSql";
-            await Collide(isPostgres, (bonds, bond) => bonds.RemoveCalculationMethod(bond.Id, bond.CalculationMethods[1].Id, bond.Version, Ct));
-            await Collide(isPostgres, (bonds, bond) => bonds.AddCalculationMethod(bond.Id, new() { DateValue = "2028-12-31", Rate = 0.03m }, bond.Version, Ct));
-            await Collide(isPostgres, (bonds, bond) => bonds.UpdateCalculationMethod(bond.Id, bond.CalculationMethods[1].Id, new() { DateValue = "2027-12-31", Rate = 0.03m }, bond.Version, Ct));
-            await Collide(isPostgres, (bonds, bond) => bonds.Update(new(bond.Id, "Larch 39", "Alder Basin", 100), bond.Version, Ct));
-            await Collide(isPostgres, (bonds, bond) => bonds.Delete(bond.Id, bond.Version, Ct));
-        }
-        finally
-        {
-            await DisposableDatabaseServer.Remove(containerName);
-        }
+        var isPostgres = provider == "PostgreSql";
+        await Collide(isPostgres, (bonds, bond) => bonds.RemoveCalculationMethod(bond.Id, bond.CalculationMethods[1].Id, bond.Version, Ct));
+        await Collide(isPostgres, (bonds, bond) => bonds.AddCalculationMethod(bond.Id, new() { DateValue = "2028-12-31", Rate = 0.03m }, bond.Version, Ct));
+        await Collide(isPostgres, (bonds, bond) => bonds.UpdateCalculationMethod(bond.Id, bond.CalculationMethods[1].Id, new() { DateValue = "2027-12-31", Rate = 0.03m }, bond.Version, Ct));
+        await Collide(isPostgres, (bonds, bond) => bonds.Update(new(bond.Id, "Larch 39", "Alder Basin", 100), bond.Version, Ct));
+        await Collide(isPostgres, (bonds, bond) => bonds.Delete(bond.Id, bond.Version, Ct));
     }
 
     // Another administrator removes the first rate after this change has read the bond and before it is saved.

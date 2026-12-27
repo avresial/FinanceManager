@@ -8,7 +8,9 @@ namespace FinanceManager.Tests.Integration;
 
 internal sealed class TestDatabase : IDisposable
 {
-    private static readonly ConcurrentDictionary<string, InMemoryDatabaseRoot> _databaseRoots = [];
+    // One root for the whole run: EF keeps a separate model and query cache for every root, so a root per test made each
+    // test build the model and compile its queries again. The database name, unique per test or shared host, isolates the data.
+    private static readonly InMemoryDatabaseRoot _databaseRoot = new();
     private static readonly ConcurrentDictionary<string, AppDbContext> _sharedContexts = [];
     private static readonly AsyncLocal<string?> _scopedDatabaseName = new();
     private readonly string _databaseName;
@@ -38,17 +40,12 @@ internal sealed class TestDatabase : IDisposable
 
         Context.Database.EnsureDeleted();
         Context.Dispose();
-
-        // An isolated database is never reopened, so its root would otherwise sit in the static dictionary for the
-        // rest of the test run — one leaked root per test. Shared roots stay: their contexts outlive this instance.
-        _databaseRoots.TryRemove(_databaseName, out _);
         GC.SuppressFinalize(this);
     }
 
     private static AppDbContext CreateContext(string databaseName)
     {
-        var databaseRoot = _databaseRoots.GetOrAdd(databaseName, static _ => new InMemoryDatabaseRoot());
-        var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(databaseName, databaseRoot)
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(databaseName, _databaseRoot)
             // The production registration maps the MCP grants, which a password change revokes.
             .UseOpenIddict();
         return new AppDbContext(options.Options);

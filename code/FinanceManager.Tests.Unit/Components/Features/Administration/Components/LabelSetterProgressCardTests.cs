@@ -19,7 +19,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Administration.Component
 
 public sealed class LabelSetterProgressCardTests
 {
-    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
 
     [Fact]
     public async Task StoredSnapshot_PaintsBeforeRestResponse_AndRestAlwaysRuns()

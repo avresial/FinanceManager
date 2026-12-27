@@ -37,10 +37,12 @@ public class AdminLogsControllerTests
         Assert.DoesNotContain(LogSeverity.Information, capturedLevels);
     }
 
-    [Fact]
-    public async Task GetLatest_CountAbove50IsBadRequest()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(9999)]
+    public async Task GetLatest_CountOutOfRangeIsBadRequest(int count)
     {
-        var result = await _controller.GetLatest(9999, TestContext.Current.CancellationToken);
+        var result = await _controller.GetLatest(count, TestContext.Current.CancellationToken);
         Assert.IsType<BadRequestObjectResult>(result);
         _repository.Verify(
             r => r.GetLatest(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<LogSeverity>?>(), It.IsAny<CancellationToken>()),
@@ -55,13 +57,6 @@ public class AdminLogsControllerTests
         _repository.Verify(
             r => r.GetPaged(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IReadOnlyCollection<LogSeverity>?>(), It.IsAny<CancellationToken>()),
             Times.Never);
-    }
-
-    [Fact]
-    public async Task GetLatest_NonPositiveCountIsBadRequest()
-    {
-        var result = await _controller.GetLatest(0, TestContext.Current.CancellationToken);
-        Assert.IsType<BadRequestObjectResult>(result);
     }
 
     [Fact]

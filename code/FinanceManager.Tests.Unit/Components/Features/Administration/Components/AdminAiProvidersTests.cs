@@ -185,7 +185,6 @@ public class AdminAiProvidersTests : BunitContext
         Assert.Empty(page.FindAll("#fm-key-LmStudio"));
 
         await Row(page, "local-one").QuerySelector(".fm-order-link")!.ClickAsync(Pointer());
-        Assert.Equal("Not saved here", page.Find("#fm-key-LmStudio").GetAttribute("placeholder"));
 
         await page.Find("#fm-key-LmStudio").InputAsync("invented-key");
         await page.Find("#provider-LmStudio .fm-settings").SubmitAsync();

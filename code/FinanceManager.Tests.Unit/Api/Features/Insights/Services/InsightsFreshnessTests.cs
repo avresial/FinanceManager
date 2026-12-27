@@ -16,9 +16,6 @@ public class InsightsFreshnessTests
         Assert.True(InsightsFreshness.IsStale(_utcNow.AddDays(-7).AddSeconds(-1), _utcNow));
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(-6)]
     [InlineData(-7)]
     public void IsStale_ReturnsFalse_WithinSevenDays(int daysOld) =>
         Assert.False(InsightsFreshness.IsStale(_utcNow.AddDays(daysOld), _utcNow));

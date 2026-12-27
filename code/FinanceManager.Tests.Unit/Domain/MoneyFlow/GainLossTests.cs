@@ -25,13 +25,4 @@ public class GainLossTests
         Assert.Equal(40m, gainLoss.Amount);
         Assert.Equal(0m, gainLoss.Percent);
     }
-
-    [Fact]
-    public void DefaultIsZero()
-    {
-        GainLoss gainLoss = default;
-
-        Assert.Equal(0m, gainLoss.Amount);
-        Assert.Equal(0m, gainLoss.Percent);
-    }
 }

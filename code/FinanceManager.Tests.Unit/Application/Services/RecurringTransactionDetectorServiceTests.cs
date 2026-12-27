@@ -360,27 +360,6 @@ public class RecurringTransactionDetectorServiceTests
     }
 
     [Fact]
-    public async Task GetRecurringCashFlows_DetectsRecurringIncomeWithPositiveAmount()
-    {
-        var account = Account(
-            Entry(1, new DateTime(2026, 4, 15), 500m, "Salary"),
-            Entry(2, new DateTime(2026, 5, 15), 500m, "Salary"),
-            Entry(3, new DateTime(2026, 6, 15), 500m, "Salary"));
-        Setup(account, []);
-
-        var result = Assert.Single(await CreateService().GetRecurringCashFlows(
-            7, _clock.UtcNow.Date, TestContext.Current.CancellationToken));
-
-        Assert.Equal("Salary", result.Name);
-        Assert.Equal(500m, result.MonthlyAmount);
-        Assert.Equal(500m, result.OccurrenceAmount);
-        Assert.Equal(new DateTime(2026, 8, 15), result.NextExpectedDate);
-        Assert.NotEqual(Guid.Empty, result.PatternId);
-        Assert.False(result.IsMuted);
-        Assert.False(result.IsCancelled);
-    }
-
-    [Fact]
     public async Task RecurringIncome_WithPaydayAndAmountVariation_IsReturnedByBothQueries()
     {
         var account = Account(
@@ -402,6 +381,9 @@ public class RecurringTransactionDetectorServiceTests
         Assert.Equal(5_000m, cashFlow.MonthlyAmount);
         Assert.Equal(5_050m, cashFlow.OccurrenceAmount);
         Assert.Equal(transaction.NextExpectedChargeDate, cashFlow.NextExpectedDate);
+        Assert.Equal("ACME payroll", cashFlow.Name);
+        Assert.False(cashFlow.IsMuted);
+        Assert.False(cashFlow.IsCancelled);
     }
 
     [Fact]

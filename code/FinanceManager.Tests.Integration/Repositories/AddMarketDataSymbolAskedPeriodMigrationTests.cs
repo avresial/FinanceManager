@@ -22,53 +22,45 @@ public sealed class AddMarketDataSymbolAskedPeriodMigrationTests
     public async Task ExistingSourceStartsAsNeverAsked_AndKeepsWhatIsRecordedUntilItsSymbolChanges(string provider)
     {
         var ct = TestContext.Current.CancellationToken;
-        Assert.SkipUnless(await DisposableDatabaseServer.DockerAvailable(ct), $"Docker is required for the {provider} migration test.");
-        var containerName = $"fm-asked-period-{Guid.NewGuid():N}";
-        try
+        Assert.SkipUnless(await SharedDatabaseServers.DockerAvailable(ct), $"Docker is required for the {provider} migration test.");
+        var builder = new DbContextOptionsBuilder<AppDbContext>();
+        if (provider == "PostgreSql")
+            builder.UseNpgsql(await SharedDatabaseServers.NewPostgresDatabase(ct), b => b.MigrationsAssembly("FinanceManager.Api"));
+        else
+            builder.UseSqlServer(await SharedDatabaseServers.NewSqlServerDatabase(ct), b => b.MigrationsAssembly("FinanceManager.Api"));
+        var options = builder.Options;
+
+        // The migration history starts with PostgreSQL-only DDL, so SQL Server starts from the current model instead.
+        await using (AppDbContext context = new(options))
         {
-            var builder = new DbContextOptionsBuilder<AppDbContext>();
-            if (provider == "PostgreSql")
-                builder.UseNpgsql(await DisposableDatabaseServer.StartPostgres(containerName, ct), b => b.MigrationsAssembly("FinanceManager.Api"));
-            else
-                builder.UseSqlServer(await DisposableDatabaseServer.StartSqlServer(containerName, ct), b => b.MigrationsAssembly("FinanceManager.Api"));
-            var options = builder.Options;
-
-            // The migration history starts with PostgreSQL-only DDL, so SQL Server starts from the current model instead.
-            await using (AppDbContext context = new(options))
-            {
-                if (context.Database.IsNpgsql()) await context.GetService<IMigrator>().MigrateAsync(_migration, ct);
-                else await context.Database.EnsureCreatedAsync(ct);
-            }
-            var id = await AddSource(options, ct);
-
-            await Apply(options, up: false, ct);
-            await Apply(options, up: true, ct);
-            var migrated = await Read(options, id, ct);
-            Assert.Null(migrated.PricesAskedFrom);
-            Assert.Null(migrated.PricesAskedAt);
-
-            var from = new DateOnly(2026, 1, 5);
-            var askedAt = new DateTimeOffset(2026, 12, 18, 9, 30, 0, TimeSpan.Zero);
-            await using (AppDbContext context = new(options))
-                await new MarketDataSymbolRepository(context).RecordPricesAsked(id, from, askedAt, ct);
-            // Neither a failure nor a successful request for another period changes what is remembered.
-            await using (AppDbContext context = new(options))
-                await new MarketDataSymbolRepository(context).RecordFetchResult(id, null, "failed", ct);
-            await using (AppDbContext context = new(options))
-                await new MarketDataSymbolRepository(context).RecordFetchResult(id, askedAt.AddDays(1), null, ct);
-            await Edit(options, id, x => x.ProviderExchangeCode = "TST", ct);
-            var recorded = await Read(options, id, ct);
-            Assert.Equal((from, askedAt), (recorded.PricesAskedFrom, recorded.PricesAskedAt));
-
-            await Edit(options, id, x => x.Symbol = "OTHER", ct);
-            var edited = await Read(options, id, ct);
-            Assert.Null(edited.PricesAskedFrom);
-            Assert.Null(edited.PricesAskedAt);
+            if (context.Database.IsNpgsql()) await context.GetService<IMigrator>().MigrateAsync(_migration, ct);
+            else await context.Database.EnsureCreatedAsync(ct);
         }
-        finally
-        {
-            await DisposableDatabaseServer.Remove(containerName);
-        }
+        var id = await AddSource(options, ct);
+
+        await Apply(options, up: false, ct);
+        await Apply(options, up: true, ct);
+        var migrated = await Read(options, id, ct);
+        Assert.Null(migrated.PricesAskedFrom);
+        Assert.Null(migrated.PricesAskedAt);
+
+        var from = new DateOnly(2026, 1, 5);
+        var askedAt = new DateTimeOffset(2026, 12, 18, 9, 30, 0, TimeSpan.Zero);
+        await using (AppDbContext context = new(options))
+            await new MarketDataSymbolRepository(context).RecordPricesAsked(id, from, askedAt, ct);
+        // Neither a failure nor a successful request for another period changes what is remembered.
+        await using (AppDbContext context = new(options))
+            await new MarketDataSymbolRepository(context).RecordFetchResult(id, null, "failed", ct);
+        await using (AppDbContext context = new(options))
+            await new MarketDataSymbolRepository(context).RecordFetchResult(id, askedAt.AddDays(1), null, ct);
+        await Edit(options, id, x => x.ProviderExchangeCode = "TST", ct);
+        var recorded = await Read(options, id, ct);
+        Assert.Equal((from, askedAt), (recorded.PricesAskedFrom, recorded.PricesAskedAt));
+
+        await Edit(options, id, x => x.Symbol = "OTHER", ct);
+        var edited = await Read(options, id, ct);
+        Assert.Null(edited.PricesAskedFrom);
+        Assert.Null(edited.PricesAskedAt);
     }
 
     private static async Task Apply(DbContextOptions<AppDbContext> options, bool up, CancellationToken ct)

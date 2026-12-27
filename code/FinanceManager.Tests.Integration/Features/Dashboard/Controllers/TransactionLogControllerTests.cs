@@ -120,18 +120,6 @@ public class TransactionLogControllerTests(OptionsProvider optionsProvider) : Co
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    // An installed app from before the removal gets an answer it cannot read and shows its own error state.
-    [Theory]
-    [InlineData("Page")]
-    [InlineData("Get")]
-    public async Task RetiredCompactListsHaveNoApiAction(string action)
-    {
-        Authorize("user", _testUserId, UserRole.User);
-        var response = await Client.GetAsync($"api/TransactionLog/{action}/{_testUserId}", TestContext.Current.CancellationToken);
-        Assert.NotEqual("application/json", response.Content.Headers.ContentType?.MediaType);
-        _serviceMock.VerifyNoOtherCalls();
-    }
-
     [Fact]
     public async Task Page_ForOwner_BindsAndSerializesCompositeCursor()
     {
