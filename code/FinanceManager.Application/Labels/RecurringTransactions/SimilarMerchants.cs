@@ -55,13 +55,23 @@ internal sealed class SimilarMerchants
             cancellationToken.ThrowIfCancellationRequested();
             var clique = cliqueByIndex?[i];
             comparer.Select(i);
-            for (var j = i + 1; j < keys.Length; j++)
+            if (clique is null)
             {
-                if (clique is not null && ReferenceEquals(clique, cliqueByIndex![j])) continue;
-                if (!comparer.IsSameAsSelected(j)) continue;
-                _similarKeys[keys[i]].Add(keys[j]);
-                _similarKeys[keys[j]].Add(keys[i]);
+                for (var j = i + 1; j < keys.Length; j++)
+                    if (comparer.IsSameAsSelected(j)) AddPair(i, j);
             }
+            else
+            {
+                for (var j = i + 1; j < keys.Length; j++)
+                    if (!ReferenceEquals(clique, cliqueByIndex![j]) && comparer.IsSameAsSelected(j))
+                        AddPair(i, j);
+            }
+        }
+
+        void AddPair(int i, int j)
+        {
+            _similarKeys[keys[i]].Add(keys[j]);
+            _similarKeys[keys[j]].Add(keys[i]);
         }
 
         if (cliques is null) return;
