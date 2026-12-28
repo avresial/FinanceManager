@@ -64,6 +64,9 @@ internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly
     /// </summary>
     public decimal ValueOn(OwnerLedgerPosition position, DateOnly date) => Price(position, date, keepHistory: true);
 
+    /// <summary>Values a position for one date without building a daily history. Pricing errors propagate as in <see cref="ValueOn"/>.</summary>
+    public decimal ValueOnDay(OwnerLedgerPosition position, DateOnly date) => Price(position, date, keepHistory: false);
+
     private decimal Price(OwnerLedgerPosition position, DateOnly date, bool keepHistory) =>
         position.RemainingLots().Sum(lot => PriceLot(position.PartitionId, lot.Date, lot.Units, date, keepHistory));
 
