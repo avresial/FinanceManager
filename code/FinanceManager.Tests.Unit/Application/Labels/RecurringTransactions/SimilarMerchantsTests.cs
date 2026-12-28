@@ -61,19 +61,69 @@ public class SimilarMerchantsTests
         }
     }
 
+    [Theory]
+    [InlineData(4)]
+    [InlineData(17)]
+    [InlineData(260)]
+    public void DensePrefix_FindsThresholdMatchesWithoutJoiningOutsideNeighbors(int length)
+    {
+        var suffixLength = length / 4;
+        var prefix = new string('a', length - suffixLength);
+        var left = prefix + new string('b', suffixLength);
+        var right = prefix + new string('c', suffixLength);
+        var outside = "d" + left[1..];
+        var dense = Enumerable.Range(0, 30)
+            .Select(i => prefix + new string((char)('一' + i), suffixLength));
+        var unrelated = Enumerable.Range(0, 256).Select(i => $"unrelatednewspapervendor{i:D3}");
+        string[] names = [outside, right, .. unrelated, .. dense, left];
+
+        foreach (var ordering in new[] { names, names.Reverse().ToArray() })
+        {
+            var graph = new SimilarMerchants(ordering);
+            Assert.True(graph.AreSame(left, right));
+            Assert.True(graph.AreSame(outside, left));
+            Assert.False(graph.AreSame(outside, right));
+
+            var lookup = new SimilarMerchantLookup<string>(graph);
+            foreach (var name in ordering) lookup.Add(name, name);
+
+            foreach (var merchant in new[] { left, right, outside })
+            {
+                var expected = ordering.Where(name => MerchantSimilarity.IsSameMerchant(merchant, name)).ToArray();
+                Assert.True(graph.KeysSimilarTo(merchant).SetEquals(expected));
+                Assert.Equal(expected, lookup.Find(merchant));
+            }
+        }
+    }
+
     [Fact]
-    public void Construction_CancelsAfterReadingNamesBeforeComparingThem()
+    public void DensePrefixWithoutOutsideNeighbors_FindsEveryMember()
+    {
+        var dense = Enumerable.Range(0, 256).Select(i => $"airportparkingterminal{i:D4}").ToArray();
+        var graph = new SimilarMerchants([.. dense, "unrelated"]);
+
+        foreach (var merchant in dense)
+        {
+            Assert.True(graph.KeysSimilarTo(merchant).SetEquals(dense));
+            Assert.False(graph.AreSame(merchant, "unrelated"));
+        }
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(320)]
+    public void Construction_CancelsAfterReadingNamesBeforeComparingThem(int count)
     {
         using var cancellation = new CancellationTokenSource();
 
         IEnumerable<string> Names()
         {
-            yield return "Alpha Store";
-            yield return "Alpha Store 2";
+            for (var i = 0; i < count; i++) yield return $"Airport Parking Terminal {i:D4}";
             cancellation.Cancel();
         }
 
-        Assert.Throws<OperationCanceledException>(() => new SimilarMerchants(Names(), cancellation.Token));
+        var error = Assert.Throws<OperationCanceledException>(() => new SimilarMerchants(Names(), cancellation.Token));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
     }
 
     [Fact]
