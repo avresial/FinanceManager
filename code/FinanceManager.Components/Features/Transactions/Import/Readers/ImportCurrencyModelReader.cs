@@ -1,5 +1,6 @@
 using CsvHelper;
 using CsvHelper.Configuration;
+using FinanceManager.Components.Features.Transactions.Import.Components;
 using FinanceManager.Components.Features.Transactions.Import.DtoMapping;
 using Microsoft.AspNetCore.Components.Forms;
 using System.Globalization;
@@ -8,6 +9,8 @@ namespace FinanceManager.Components.Features.Transactions.Import.Readers;
 
 public static class ImportCurrencyModelReader
 {
+    private const int _yieldRowBatchMask = 0xFFF;
+
     public static async Task<List<ImportCurrencyModel>> Read(CsvConfiguration config, IBrowserFile file, string postingDateHeader, string valueChangeHeader, CancellationToken cancellationToken = default)
     {
         var result = new List<ImportCurrencyModel>();
@@ -29,15 +32,7 @@ public static class ImportCurrencyModelReader
 
     public static async Task<(List<string> Headers, List<List<string>> Data)?> Read(string content, string delimiter, CancellationToken cancellationToken = default)
     {
-        var allLines = content.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n').ToList();
-
-        if (allLines.Count == 0)
-            throw new Exception("File does not contain any lines.");
-
-        var joinedContent = string.Join("\n", allLines);
-
-
-        using StringReader stringReader = new(joinedContent);
+        using StringReader stringReader = new(content);
         CsvConfiguration cfg = new(CultureInfo.InvariantCulture)
         {
             Delimiter = delimiter,
@@ -65,7 +60,7 @@ public static class ImportCurrencyModelReader
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var row = new List<string>();
+            List<string> row = new(headers.Count);
             for (int i = 0; i < headers.Count; i++)
             {
                 try
@@ -80,16 +75,21 @@ public static class ImportCurrencyModelReader
             }
 
             allParsedRows.Add(row);
+
+            if ((allParsedRows.Count & _yieldRowBatchMask) == 0)
+                await Task.Yield();
         }
 
         return (headers, allParsedRows);
     }
+
     public static string CleanData(string s)
     {
         if (string.IsNullOrEmpty(s))
             return s ?? string.Empty;
 
         s = s.Trim();
+        s = ImportCsvPreviewReader.NormalizeLineEndings(s);
         s = s.TrimStart('\uFEFF').Trim();
         if (s.Length >= 2 && s[0] == '"' && s[^1] == '"')
         {
