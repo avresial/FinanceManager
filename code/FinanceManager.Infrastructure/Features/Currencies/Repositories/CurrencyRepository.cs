@@ -21,6 +21,11 @@ namespace FinanceManager.Infrastructure.Features.Currencies.Repositories;
 /// <see cref="MoneyFlow.Balances.MoneyFlowRateCache"/>, a request sees one consistent snapshot
 /// even while another request commits a new currency. The dictionaries are plain because a scope
 /// serves one request at a time; <see cref="AppDbContext"/> is not thread-safe either.
+///
+/// Two boundaries keep the cache honest. Inside an explicit transaction the cache is not
+/// consulted, because a row inserted there can still be rolled back and a cached copy would
+/// outlive the database's truth. And <see cref="GetCurrencies"/> walks a snapshot, so an insert
+/// from the same scope cannot mutate the list under a caller.
 /// </summary>
 public class CurrencyRepository(AppDbContext context) : ICurrencyRepository
 {
@@ -28,17 +33,22 @@ public class CurrencyRepository(AppDbContext context) : ICurrencyRepository
     private Dictionary<string, Currency>? _byCode;
     private List<Currency>? _all;
 
+    // The cache mirrors committed state. While the caller holds an explicit transaction, reads
+    // and writes go straight to the database instead.
+    private bool UseCache => context.Database.CurrentTransaction is null;
+
     public async IAsyncEnumerable<Currency> GetCurrencies([EnumeratorCancellation] CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var all = _all;
+        var all = UseCache ? _all : null;
         if (all is null)
         {
             await EnsureDefaults(ct);
             all = await LoadAllAndCache(ct);
         }
 
-        foreach (var currency in all)
+        // Walk a snapshot: an insert from the same scope must not mutate the list under the caller.
+        foreach (var currency in all.ToArray())
         {
             ct.ThrowIfCancellationRequested();
             yield return currency;
@@ -48,7 +58,7 @@ public class CurrencyRepository(AppDbContext context) : ICurrencyRepository
     public async Task<Currency?> GetCurrency(int id, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        if (_byId?.TryGetValue(id, out var cached) == true) return cached;
+        if (UseCache && _byId?.TryGetValue(id, out var cached) == true) return cached;
 
         var currency = await context.Currencies.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (currency is not null)
@@ -67,7 +77,7 @@ public class CurrencyRepository(AppDbContext context) : ICurrencyRepository
     {
         ct.ThrowIfCancellationRequested();
         var normalized = shortName.Trim().ToUpperInvariant();
-        if (_byCode?.TryGetValue(normalized, out var cached) == true) return cached;
+        if (UseCache && _byCode?.TryGetValue(normalized, out var cached) == true) return cached;
 
         var currency = await context.Currencies.FirstOrDefaultAsync(x => x.ShortName == normalized, ct);
         if (currency is not null)
@@ -86,7 +96,7 @@ public class CurrencyRepository(AppDbContext context) : ICurrencyRepository
     {
         ct.ThrowIfCancellationRequested();
         var normalized = shortName.Trim().ToUpperInvariant();
-        if (_byCode?.TryGetValue(normalized, out var cached) == true) return cached;
+        if (UseCache && _byCode?.TryGetValue(normalized, out var cached) == true) return cached;
 
         var existing = await context.Currencies.FirstOrDefaultAsync(x => x.ShortName == normalized, ct);
         if (existing is not null)
@@ -113,18 +123,26 @@ public class CurrencyRepository(AppDbContext context) : ICurrencyRepository
 
     // Keys rows by the code as stored: the lookups compare with ==, which the relational providers
     // resolve per their collation, so a cached hit must mean the same row the query would return.
+    // Under a case-insensitive collation the database can hand back a row the cache already holds
+    // under another key; that row stays represented once instead of being appended a second time.
+    // Inside a transaction nothing is cached, so a rollback cannot leave a row the database never
+    // kept.
     private void Cache(Currency currency)
     {
+        if (!UseCache) return;
         _byId ??= [];
         _byCode ??= [];
-        if (!_byId.ContainsKey(currency.Id)) _byId.Add(currency.Id, currency);
-        if (!_byCode.ContainsKey(currency.ShortName)) _byCode.Add(currency.ShortName, currency);
+        _byCode.TryAdd(currency.ShortName, currency);
+        if (_byId.ContainsKey(currency.Id)) return;
+        _byId.Add(currency.Id, currency);
         _all?.Add(currency);
     }
 
     private async Task<List<Currency>> LoadAllAndCache(CancellationToken ct)
     {
         var loaded = await context.Currencies.ToListAsync(ct);
+        if (!UseCache) return loaded; // a transactional read serves the rows without caching them
+
         var byId = new Dictionary<int, Currency>();
         var byCode = new Dictionary<string, Currency>(StringComparer.Ordinal);
         foreach (var currency in loaded)
