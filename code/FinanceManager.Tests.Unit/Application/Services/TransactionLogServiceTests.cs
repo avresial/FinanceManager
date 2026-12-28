@@ -1,9 +1,12 @@
 using FinanceManager.Application.Dashboard;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Dashboard.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Portfolio.Dividends.Repositories;
+using FinanceManager.Domain.Transactions.Bonds.Dtos;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
+using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
@@ -385,5 +388,79 @@ public class TransactionLogServiceTests
         await Assert.ThrowsAsync<ArgumentException>(() => Service.GetItemsPage(_guestId, new(_day, _day.AddTicks(-1)), ct));
         await Assert.ThrowsAsync<ArgumentException>(() => Service.GetItemsPage(_guestId, new(_day, _day, Cursor: new(_day, TransactionKind.Cash, 0)), ct));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Service.GetItemsPage(0, new(_day, _day), ct));
+    }
+
+    [Fact]
+    public async Task StreamItems_MergesKindsInOrder_RefillsOnlyNonExhaustedSources_AndEnforcesMaxItems()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        List<CashLogEntry> cashRows = [.. Enumerable.Range(1, 1000).Select(rank =>
+            new CashLogEntry(2000 - rank, _day, -1m, $"Cash {rank}", 1, "PLN", null, []))];
+        List<BondLogEntry> bondRows = [new(1899, _day, 5m, "Bond", 1, "PLN", "EDO", [])];
+        List<int> cashTakes = [];
+        List<int> bondTakes = [];
+
+        _cash.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .ReturnsAsync((int _, OwnerHistoryQuery q, CancellationToken _) =>
+            {
+                cashTakes.Add(q.Take);
+                var source = cashRows.Where(r => r.PostingDate >= q.Start && r.PostingDate <= q.End);
+                if (q.Boundary is OwnerHistoryBoundary b)
+                    source = source.Where(r => r.PostingDate < b.Date || r.PostingDate == b.Date && (b.IncludeEqualId ? r.EntryId <= b.EntryId : r.EntryId < b.EntryId));
+                return [.. source.OrderByDescending(r => r.PostingDate).ThenByDescending(r => r.EntryId).Take(q.Take)];
+            });
+        _bonds.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct))
+            .ReturnsAsync((int _, OwnerHistoryQuery q, CancellationToken _) =>
+            {
+                bondTakes.Add(q.Take);
+                var source = bondRows.Where(r => r.PostingDate >= q.Start && r.PostingDate <= q.End);
+                if (q.Boundary is OwnerHistoryBoundary b)
+                    source = source.Where(r => r.PostingDate < b.Date || r.PostingDate == b.Date && (b.IncludeEqualId ? r.EntryId <= b.EntryId : r.EntryId < b.EntryId));
+                return [.. source.OrderByDescending(r => r.PostingDate).ThenByDescending(r => r.EntryId).Take(q.Take)];
+            });
+
+        List<(TransactionKind Kind, long Id)> streamed = [];
+        await foreach (var item in Service.StreamItems(_guestId, new(_day, _day, 100, Kinds: [TransactionKind.Cash, TransactionKind.Bond]), maxItems: 960, ct))
+        {
+            streamed.Add(item switch
+            {
+                CurrencyTransactionLogItem c => (TransactionKind.Cash, c.Entry.EntryId),
+                BondTransactionLogItem b => (TransactionKind.Bond, b.Entry.EntryId),
+                _ => throw new InvalidOperationException()
+            });
+        }
+
+        Assert.Equal(960, streamed.Count);
+        // Tie at EntryId 1899 on the same posting date: cash precedes bond.
+        Assert.Equal((TransactionKind.Cash, 1899L), streamed[100]);
+        Assert.Equal((TransactionKind.Bond, 1899L), streamed[101]);
+        // Initial read of 100, then refill of 850 (MaxBatchSize), then final refill sized to remaining budget (960 - 951 = 9).
+        Assert.Equal([100, ITransactionLogService.MaxBatchSize, 9], cashTakes);
+        // Bond returned 1 < 100 on the first read and is never queried again.
+        Assert.Equal([100], bondTakes);
+    }
+
+    [Fact]
+    public async Task StreamItems_RejectsInvalidArgumentsAndHonorsCancellationBeforeRefill()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Assert.Throws<ArgumentOutOfRangeException>(() => Service.StreamItems(0, new(_day, _day), 10, ct));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Service.StreamItems(_guestId, new(_day, _day, 0), 10, ct));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Service.StreamItems(_guestId, new(_day, _day, 101), 10, ct));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Service.StreamItems(_guestId, new(_day, _day), 0, ct));
+        Assert.Throws<ArgumentException>(() => Service.StreamItems(_guestId, new(_day, _day.AddTicks(-1)), 10, ct));
+        Assert.Throws<ArgumentException>(() => Service.StreamItems(_guestId, new(_day, _day) { IncludeRunningTotals = true }, 10, ct));
+
+        using var cts = new CancellationTokenSource();
+        _cash.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CashLogEntry(2, _day, -1m, "A", 1, "PLN", null, []), new CashLogEntry(1, _day, -1m, "B", 1, "PLN", null, [])]);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (var _ in Service.StreamItems(_guestId, new(_day, _day, 2, Kinds: [TransactionKind.Cash]), 10, cts.Token))
+                cts.Cancel();
+        });
+
+        _cash.Verify(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

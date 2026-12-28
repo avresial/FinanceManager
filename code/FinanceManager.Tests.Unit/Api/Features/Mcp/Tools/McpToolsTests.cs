@@ -82,21 +82,16 @@ public sealed class McpToolsTests
     private static TransactionLogItem Trade(long id, DateTime? at = null) =>
         new InvestmentTransactionLogItem(Owned(_userId, id, at ?? _noon));
 
-    private void SetupPages(params TransactionLogItemsPage[] pages)
+    private void SetupStream(params TransactionLogItem[] items)
     {
-        var next = 0;
-        _log.Setup(service => service.GetItemsPage(It.IsAny<int>(), It.IsAny<TransactionLogQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => pages[Math.Min(next++, pages.Length - 1)]);
+        _log.Setup(service => service.StreamItems(It.IsAny<int>(), It.IsAny<TransactionLogQuery>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns((int _, TransactionLogQuery _, int maxItems, CancellationToken _) => items.Take(maxItems).ToAsyncEnumerable());
     }
-
-    private static TransactionLogItemsPage Page(TransactionLogCursor? next, params TransactionLogItem[] items) => new(items, next);
-
-    private static TransactionLogCursor Cursor(long id) => new(_noon, TransactionKind.Cash, id);
 
     [Fact]
     public async Task ListTransactions_MapsEveryKind_AndKeepsTheStreamOrder()
     {
-        SetupPages(Page(null, Cash(3, description: "Lunch", labels: ["Food", "Daily"]), Bond(2), Trade(1)));
+        SetupStream(Cash(3, description: "Lunch", labels: ["Food", "Daily"]), Bond(2), Trade(1));
 
         var result = await Tools().ListTransactions(cancellationToken: TestContext.Current.CancellationToken);
 
@@ -108,25 +103,25 @@ public sealed class McpToolsTests
         Assert.Equal("Buy SAFE", result.Transactions[2].Description);
         Assert.Equal(2m, result.Transactions[2].Quantity);
         Assert.False(result.HasMore);
-        _log.Verify(service => service.GetItemsPage(_userId, It.Is<TransactionLogQuery>(query => query.PageSize == 100 && query.Currencies == null
-            && query.Kinds!.SequenceEqual(new[] { TransactionKind.Cash, TransactionKind.Bond, TransactionKind.Investment })), It.IsAny<CancellationToken>()), Times.Once);
-        // The tool scans many pages and never shows balances, so it must not pay for the running-total reads.
-        _log.Verify(service => service.GetItemsPage(It.IsAny<int>(), It.Is<TransactionLogQuery>(query => query.IncludeRunningTotals), It.IsAny<CancellationToken>()), Times.Never);
+        _log.Verify(service => service.StreamItems(_userId, It.Is<TransactionLogQuery>(query => query.PageSize == 100 && query.Currencies == null
+            && query.Kinds!.SequenceEqual(new[] { TransactionKind.Cash, TransactionKind.Bond, TransactionKind.Investment })), 5000, It.IsAny<CancellationToken>()), Times.Once);
+        // The tool scans many items and never shows balances, so it must not pay for the running-total reads.
+        _log.Verify(service => service.StreamItems(It.IsAny<int>(), It.Is<TransactionLogQuery>(query => query.IncludeRunningTotals), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task ListTransactions_PassesKindCurrencyAndDatesToTheReaders_AndDefaultsToTheLast90UtcDays()
     {
-        SetupPages(Page(null));
+        SetupStream();
 
         await Tools().ListTransactions(new DateOnly(2026, 1, 2), new DateOnly(2026, 2, 3), kind: " Bond ", currency: "usd", cancellationToken: TestContext.Current.CancellationToken);
         await Tools().ListTransactions(cancellationToken: TestContext.Current.CancellationToken);
 
-        _log.Verify(service => service.GetItemsPage(_userId, It.Is<TransactionLogQuery>(query =>
+        _log.Verify(service => service.StreamItems(_userId, It.Is<TransactionLogQuery>(query =>
             query.Start == new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc) && query.End.Date == new DateTime(2026, 2, 3) &&
-            query.Kinds!.SequenceEqual(new[] { TransactionKind.Bond }) && query.Currencies!.SequenceEqual(new[] { "usd" })), It.IsAny<CancellationToken>()), Times.Once);
-        _log.Verify(service => service.GetItemsPage(_userId, It.Is<TransactionLogQuery>(query =>
-            (query.End.Date - query.Start.Date).TotalDays == 90 && query.End.Date == DateTime.UtcNow.Date), It.IsAny<CancellationToken>()), Times.Once);
+            query.Kinds!.SequenceEqual(new[] { TransactionKind.Bond }) && query.Currencies!.SequenceEqual(new[] { "usd" })), 5000, It.IsAny<CancellationToken>()), Times.Once);
+        _log.Verify(service => service.StreamItems(_userId, It.Is<TransactionLogQuery>(query =>
+            (query.End.Date - query.Start.Date).TotalDays == 90 && query.End.Date == DateTime.UtcNow.Date), 5000, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -134,7 +129,7 @@ public sealed class McpToolsTests
     {
         var trade = InvestmentTransaction(_userId, 10, 100, "SAFE", 2);
         trade.Description = "private trade note";
-        SetupPages(Page(null, Cash(1, description: "Lunch", contractor: "secret-merchant"), new InvestmentTransactionLogItem(trade)));
+        SetupStream(Cash(1, description: "Lunch", contractor: "secret-merchant"), new InvestmentTransactionLogItem(trade));
 
         var byCounterparty = await Tools().ListTransactions(query: "secret-merchant", cancellationToken: TestContext.Current.CancellationToken);
         var byNote = await Tools().ListTransactions(query: "private trade note", cancellationToken: TestContext.Current.CancellationToken);
@@ -144,7 +139,7 @@ public sealed class McpToolsTests
         Assert.Empty(byNote.Transactions);
         Assert.Equal(1L, Assert.Single(visible.Transactions).TransactionId);
         // The search text is matched in the tool, on description and labels only; the readers' SQL search (which also covers the counterparty) never sees it.
-        _log.Verify(service => service.GetItemsPage(It.IsAny<int>(), It.Is<TransactionLogQuery>(query => query.Search != null), It.IsAny<CancellationToken>()), Times.Never);
+        _log.Verify(service => service.StreamItems(It.IsAny<int>(), It.Is<TransactionLogQuery>(query => query.Search != null), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         var json = JsonSerializer.Serialize(visible, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.DoesNotContain("secret-merchant", json, StringComparison.Ordinal);
         Assert.DoesNotContain("private trade note", json, StringComparison.Ordinal);
@@ -153,7 +148,7 @@ public sealed class McpToolsTests
     [Fact]
     public async Task ListTransactions_FiltersByLabel_AndPagesWithHasMore()
     {
-        SetupPages(Page(null, Cash(5, labels: ["Food"]), Cash(4, labels: ["Rent"]), Cash(3, labels: ["food"]), Cash(2, labels: ["Food"])));
+        SetupStream(Cash(5, labels: ["Food"]), Cash(4, labels: ["Rent"]), Cash(3, labels: ["food"]), Cash(2, labels: ["Food"]));
 
         var first = await Tools().ListTransactions(label: "FOOD", limit: 2, cancellationToken: TestContext.Current.CancellationToken);
         var second = await Tools().ListTransactions(label: "FOOD", offset: 2, limit: 2, cancellationToken: TestContext.Current.CancellationToken);
@@ -165,25 +160,35 @@ public sealed class McpToolsTests
     }
 
     [Fact]
-    public async Task ListTransactions_ReadsSeveralStreamPagesUntilThePageIsFull_WithStableSameDayOrder()
+    public async Task ListTransactions_StopsConsumingStreamOncePageAndLookaheadAreFilled_WithStableSameDayOrder()
     {
         var sameDay = new DateTime(2026, 7, 10, 0, 0, 0, DateTimeKind.Utc);
-        // Same posting time across kinds and ids: the order is entry id descending, then kind, exactly as the streams return it.
-        SetupPages(
-            Page(Cursor(9), Cash(9, sameDay), Cash(8, sameDay), Trade(8, sameDay)),
-            Page(null, Bond(8, sameDay), Cash(7, sameDay)));
+        var yielded = 0;
+        TransactionLogItem[] items = [Cash(9, sameDay), Cash(8, sameDay), Trade(8, sameDay), Bond(8, sameDay), Cash(7, sameDay), Cash(6, sameDay)];
+        async IAsyncEnumerable<TransactionLogItem> CountedStream()
+        {
+            foreach (var item in items)
+            {
+                yielded++;
+                yield return item;
+                await Task.CompletedTask;
+            }
+        }
+        _log.Setup(service => service.StreamItems(_userId, It.IsAny<TransactionLogQuery>(), 5000, It.IsAny<CancellationToken>()))
+            .Returns(CountedStream());
 
         var result = await Tools().ListTransactions(limit: 4, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal([("cash", 9L), ("cash", 8), ("investment", 8), ("bond", 8)], result.Transactions.Select(item => (item.Kind, item.TransactionId)));
         Assert.True(result.HasMore);
-        _log.Verify(service => service.GetItemsPage(_userId, It.Is<TransactionLogQuery>(query => query.Cursor == Cursor(9)), It.IsAny<CancellationToken>()), Times.Once);
+        // Four items for the page plus one lookahead item to prove HasMore; item 6 must not be pulled.
+        Assert.Equal(5, yielded);
     }
 
     [Fact]
     public async Task ListTransactions_HugeOffsetDoesNotOverflowAndReturnsAnEmptyPage()
     {
-        SetupPages(Page(null, Cash(1)));
+        SetupStream(Cash(1));
 
         var result = await Tools().ListTransactions(offset: int.MaxValue, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -212,11 +217,11 @@ public sealed class McpToolsTests
     [Fact]
     public async Task ListTransactions_ForAGuestUser_ReadsTheGuestsOwnRows()
     {
-        SetupPages(Page(null, Cash(1)));
+        SetupStream(Cash(1));
 
         await Tools(-9).ListTransactions(cancellationToken: TestContext.Current.CancellationToken);
 
-        _log.Verify(service => service.GetItemsPage(-9, It.IsAny<TransactionLogQuery>(), It.IsAny<CancellationToken>()), Times.Once);
+        _log.Verify(service => service.StreamItems(-9, It.IsAny<TransactionLogQuery>(), 5000, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
