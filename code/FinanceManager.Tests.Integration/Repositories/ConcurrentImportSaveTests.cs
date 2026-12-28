@@ -14,7 +14,6 @@ using FinanceManager.Infrastructure.Shared.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using System.Runtime.CompilerServices;
 using Xunit;
 using Database = FinanceManager.Tests.Integration.Features.Labels.Changes.LabelRenameTests.Database;
 
@@ -180,8 +179,9 @@ public sealed class ConcurrentImportSaveTests
         var repository = createRepository(context);
         Task? other = null;
         var paused = new Mock<ITransactionEntryRepository<TEntry>>();
-        paused.Setup(x => x.GetByOwner(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Returns((int user, int partition, DateTime start, DateTime end, CancellationToken token) => ReadThenPause(repository.GetByOwner(user, partition, start, end, token), token));
+        paused.Setup(x => x.GetByOwnerDays(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<(int, DateTime)>>(), It.IsAny<CancellationToken>()))
+            .Returns((int user, IReadOnlyCollection<(int, DateTime)> keys, CancellationToken token) =>
+                ReadThenPause(user, keys, token));
         paused.Setup(x => x.DeleteByOwner(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
             .Returns((int user, IReadOnlyCollection<long> ids, CancellationToken token) => repository.DeleteByOwner(user, ids, token));
         paused.Setup(x => x.Add(It.IsAny<IEnumerable<TEntry>>(), It.IsAny<CancellationToken>()))
@@ -190,10 +190,10 @@ public sealed class ConcurrentImportSaveTests
         var result = await save(paused.Object, context);
         return (result, await Record.ExceptionAsync(() => other!));
 
-        async IAsyncEnumerable<TEntry> ReadThenPause(IAsyncEnumerable<TEntry> entries, [EnumeratorCancellation] CancellationToken token)
+        async Task<List<TEntry>> ReadThenPause(int user, IReadOnlyCollection<(int, DateTime)> keys, CancellationToken token)
         {
-            await foreach (var entry in entries.WithCancellation(token)) yield return entry;
-            if (other is not null) yield break;
+            var entries = await repository.GetByOwnerDays(user, keys, token);
+            if (other is not null) return entries;
 
             other = Task.Run(async () =>
             {
@@ -201,6 +201,7 @@ public sealed class ConcurrentImportSaveTests
                 await change(otherContext);
             }, token);
             await Task.WhenAny(other, Task.Delay(TimeSpan.FromSeconds(2), token));
+            return entries;
         }
     }
 

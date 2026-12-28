@@ -27,7 +27,7 @@ flowchart LR
 | Partition | one currency per import | many bond definitions per request, reviewed per definition | listing per row (instrument search) |
 | Execution | background job on one worker, bounded channel (256, waits when full) | inside the request | background job on one worker, one shared queue |
 | Concurrency | jobs run one at a time; conflict decisions run on the HTTP request, not the worker | per request | one queued or running job (import or resolve) per owner |
-| Progress | SignalR `/hubs/currency-import` + status poll | response body | status poll only |
+| Progress | SignalR `/hubs/currency-import` sends new conflicts and counters during processing, with a full status at start and finish (including failure). Status polling provides full snapshots for recovery. | response body | status poll only |
 | Conflict review | `import/jobs/{id}/resolve` (one side per day; imported makes the day match the file) | `import/resolve` (every file row of each accepted day and definition; makes them match) | `jobs/{id}/resolve` (selected row numbers) |
 | Result lifetime | finished jobs kept 5 h, then removed | none | 1 h in memory |
 | Extra limits | plan entry limit on the whole file before detection (duplicates count), then on the net increase of the replaced days | plan entry limit on the whole file before detection, then on the net increase of the replaced days | plan entry limit on the file, then on the accepted batch; at most 50 distinct searched instruments |

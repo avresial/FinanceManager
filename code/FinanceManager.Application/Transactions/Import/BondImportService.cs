@@ -185,11 +185,12 @@ public class BondImportService(
                 // descriptions); only saved rows missing from the file are deleted and only unpaired file rows inserted.
                 List<long> toDelete = [];
                 List<BondEntryImport> toAdd = [];
+                var saved = (await bondAccountEntryRepository.GetByOwnerDays(userId,
+                    partitions.Select(partition => (partition.BondDetailsId, partition.Day)).ToList(), token))
+                    .ToLookup(entry => (entry.PostingDate.Date, entry.BondDetailsId));
                 foreach (var (day, bondDetailsId, rows) in partitions)
                 {
-                    var existing = await bondAccountEntryRepository
-                        .GetByOwner(userId, bondDetailsId, UtcDay.StartOf(day), UtcDay.EndOf(day), token)
-                        .ToListAsync(token);
+                    var existing = saved[(day, bondDetailsId)].ToList();
                     var pairing = ImportConflictDetector.Pair(
                         [.. rows.OrderBy(row => row.PostingDate)], [.. existing.OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)], ImportKey, ExistingKey, ImportDetail, ExistingDetail);
                     if (pairing.UnpairedImports.Count == 0 && pairing.UnpairedExisting.Count == 0)

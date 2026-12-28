@@ -171,8 +171,8 @@ public sealed class SqliteCurrencyImportBatchTests : IDisposable
         ], ct);
         // The real repository, except that the insert fails after the delete already ran inside the transaction.
         var failingInsert = new Mock<ITransactionEntryRepository<CashEntry>>();
-        failingInsert.Setup(x => x.GetByOwner(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Returns((int user, int currency, DateTime start, DateTime end, CancellationToken token) => _repo.GetByOwner(user, currency, start, end, token));
+        failingInsert.Setup(x => x.GetByOwnerDays(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<(int, DateTime)>>(), It.IsAny<CancellationToken>()))
+            .Returns((int user, IReadOnlyCollection<(int, DateTime)> keys, CancellationToken token) => _repo.GetByOwnerDays(user, keys, token));
         failingInsert.Setup(x => x.DeleteByOwner(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
             .Returns((int user, IReadOnlyCollection<long> ids, CancellationToken token) => _repo.DeleteByOwner(user, ids, token));
         failingInsert.Setup(x => x.Add(It.IsAny<IEnumerable<CashEntry>>(), It.IsAny<CancellationToken>()))

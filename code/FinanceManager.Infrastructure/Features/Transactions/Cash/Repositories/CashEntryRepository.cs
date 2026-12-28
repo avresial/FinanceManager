@@ -1,8 +1,10 @@
 using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Shared.Repositories;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 
 namespace FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
@@ -114,6 +116,32 @@ public class CashEntryRepository(AppDbContext context) : ITransactionEntryReposi
         {
             yield return entry;
         }
+    }
+
+    public async Task<List<CashEntry>> GetByOwnerDays(int userId, IReadOnlyCollection<(int Partition, DateTime Day)> keys,
+        CancellationToken token)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        var results = new List<CashEntry>();
+        foreach (var chunk in keys.Chunk(64))
+        {
+            Expression<Func<CashEntry, bool>> matches = entry => false;
+            foreach (var key in chunk)
+            {
+                var partition = key.Partition;
+                var start = UtcDay.StartOf(key.Day);
+                var end = UtcDay.EndOf(key.Day);
+                Expression<Func<CashEntry, bool>> clause =
+                    entry => entry.CurrencyId == partition && entry.PostingDate >= start && entry.PostingDate <= end;
+                matches = Expression.Lambda<Func<CashEntry, bool>>(
+                    Expression.OrElse(matches.Body,
+                        Expression.Invoke(clause, matches.Parameters[0])),
+                    matches.Parameters);
+            }
+            results.AddRange(await context.CurrencyEntries.AsNoTracking()
+                .Where(entry => entry.UserId == userId).Where(matches).ToListAsync(token));
+        }
+        return results;
     }
 
     public async Task<(DateTime First, DateTime Last)?> GetPostingDateRangeByOwner(int userId, int partitionId, CancellationToken cancellationToken = default)
