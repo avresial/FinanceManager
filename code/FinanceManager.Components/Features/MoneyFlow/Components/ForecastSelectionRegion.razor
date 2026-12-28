@@ -1,0 +1,21 @@
+@using FinanceManager.Components.Features.MoneyFlow.Models
+
+@{
+    _renderedTimeline = Timeline;
+    _renderedOffset = SelectedOffset;
+}
+@ChildContent
+
+@code {
+    [Parameter, EditorRequired] public ForecastTimeline Timeline { get; set; } = default!;
+    [Parameter] public int SelectedOffset { get; set; }
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    private ForecastTimeline? _renderedTimeline;
+    private int _renderedOffset;
+
+    // The parent supplies a new fragment during rendering. The markup depends on the
+    // timeline snapshot and the selection inside this region.
+    protected override bool ShouldRender() =>
+        !ReferenceEquals(Timeline, _renderedTimeline) || SelectedOffset != _renderedOffset;
+}

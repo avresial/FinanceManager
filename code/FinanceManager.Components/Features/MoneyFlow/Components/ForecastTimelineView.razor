@@ -106,18 +106,21 @@
                     {
                         @* One strip per day takes the click, so no pointer position has to be read. A day is 100 units wide because Chromium
                            rounds the pointer to whole units: with one unit per day, a click could land on the day beside it. *@
-                        <svg class="fm-fc-days" viewBox="0 0 @(Timeline.HorizonDays * 100) 100" preserveAspectRatio="none" aria-hidden="true">
-                            @foreach (var day in Timeline.Days)
-                            {
-                                <rect @key="day.Offset" x="@((day.Offset - 1) * 100)" width="100" height="100" @onclick="() => ChooseOnChartAsync(day)" />
-                            }
-                        </svg>
+                        <ForecastSelectionRegion Timeline="Timeline">
+                            <svg class="fm-fc-days" viewBox="0 0 @(Timeline.HorizonDays * 100) 100" preserveAspectRatio="none" aria-hidden="true">
+                                @foreach (var day in Timeline.Days)
+                                {
+                                    <rect @key="day.Offset" x="@((day.Offset - 1) * 100)" width="100" height="100" @onclick="() => ChooseOnChartAsync(day)" />
+                                }
+                            </svg>
+                        </ForecastSelectionRegion>
                     }
                 </div>
                 @if (hasPayments)
                 {
-                    <div class="fm-fc-wide"><ForecastPatternRows Timeline="Timeline" Chosen="Chosen" OnChoose="payment => ChoosePayment(payment)" /></div>
-                    <div class="fm-fc-narrow"><ForecastPaymentList Timeline="Timeline" Chosen="Chosen" OnChoose="payment => ChoosePayment(payment)" /></div>
+                    var chosenPaymentDay = Chosen is { Payments.Count: > 0 } day ? day : null;
+                    <div class="fm-fc-wide"><ForecastPatternRows Timeline="Timeline" Chosen="chosenPaymentDay" OnChoose="ChoosePayment" /></div>
+                    <div class="fm-fc-narrow"><ForecastPaymentList Timeline="Timeline" Chosen="chosenPaymentDay" OnChoose="ChoosePayment" /></div>
                 }
                 else
                 {
