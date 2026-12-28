@@ -35,7 +35,6 @@ public sealed class LabelSetterBackgroundService(
                 using var scope = scopeFactory.CreateScope();
 
                 var labelSetterAiService = scope.ServiceProvider.GetRequiredService<ILabelSetterAiService>();
-                var currencyEntryRepository = scope.ServiceProvider.GetRequiredService<ITransactionEntryRepository<CashEntry>>();
                 var financialLabelsRepository = scope.ServiceProvider.GetRequiredService<IFinancialLabelsRepository>();
                 var financialAlertService = scope.ServiceProvider.GetRequiredService<IFinancialAlertService>();
 
@@ -103,9 +102,11 @@ public sealed class LabelSetterBackgroundService(
                         validAssignments.Add((entryId, label.Id));
                     }
 
-                    // Persist all labels for this batch at once
+                    // Release tracked entries after each batch so subsequent saves only scan the current batch.
                     if (validAssignments.Count > 0)
                     {
+                        await using var writeScope = scopeFactory.CreateAsyncScope();
+                        var currencyEntryRepository = writeScope.ServiceProvider.GetRequiredService<ITransactionEntryRepository<CashEntry>>();
                         var addedCount = await currencyEntryRepository.AddLabels(request.UserId, validAssignments, stoppingToken);
                         logger.LogDebug(
                             "Persisted {AddedCount} labels for {BatchSize} entries in batch {BatchNumber}/{TotalBatches} for user {UserId}.",

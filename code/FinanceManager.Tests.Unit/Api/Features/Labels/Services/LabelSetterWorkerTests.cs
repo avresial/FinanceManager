@@ -110,6 +110,74 @@ public sealed class LabelSetterWorkerTests
     }
 
     [Fact]
+    public async Task Worker_DisposesEachWriteScopeBeforeProcessingTheNextBatch()
+    {
+        var events = new List<string>();
+        var ai = new Mock<ILabelSetterAiService>();
+        ai.Setup(service => service.AssignLabels(7, It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, IReadOnlyCollection<long> ids, CancellationToken _) =>
+            {
+                var first = ids.First();
+                events.Add($"assign {first}");
+                return first switch
+                {
+                    21 => [],
+                    41 => new Dictionary<long, string> { [first] = "Unknown" },
+                    _ => new Dictionary<long, string> { [first] = "Food" }
+                };
+            });
+        var labels = new Mock<IFinancialLabelsRepository>();
+        labels.Setup(repository => repository.GetLabels(It.IsAny<CancellationToken>()))
+            .Returns(new[] { new FinancialLabel { Id = 3, Name = "Food" } }.ToAsyncEnumerable());
+        var alerts = new Mock<IFinancialAlertService>();
+        alerts.Setup(service => service.EvaluateAlertsAsync(7, CancellationToken.None))
+            .Callback(() => events.Add("alerts"));
+        var tracker = new Mock<ILabelSetterProgressTracker>();
+        using var finished = new SemaphoreSlim(0);
+        tracker.Setup(t => t.CompleteJob()).Callback(() => finished.Release());
+        var channel = new LabelSetterChannel(tracker.Object);
+        var writeScopes = 0;
+        await using var provider = new ServiceCollection()
+            .AddScoped(_ =>
+            {
+                events.Add("resolve AI");
+                return ai.Object;
+            })
+            .AddScoped(_ => labels.Object)
+            .AddScoped(_ => alerts.Object)
+            .AddScoped<ITransactionEntryRepository<CashEntry>>(_ =>
+            {
+                var scopeNumber = ++writeScopes;
+                var repository = new Mock<ITransactionEntryRepository<CashEntry>>();
+                repository.As<IAsyncDisposable>().Setup(x => x.DisposeAsync())
+                    .Callback(() => events.Add($"dispose {scopeNumber}"))
+                    .Returns(ValueTask.CompletedTask);
+                repository.Setup(x => x.AddLabels(7, It.IsAny<IEnumerable<(long, int)>>(), It.IsAny<CancellationToken>()))
+                    .Callback((int _, IEnumerable<(long EntryId, int LabelId)> assignments, CancellationToken _) =>
+                    {
+                        var assignment = assignments.Single();
+                        events.Add($"write {scopeNumber} {assignment.EntryId} {assignment.LabelId}");
+                    })
+                    .ReturnsAsync(1);
+                return repository.Object;
+            })
+            .BuildServiceProvider();
+        using var worker = new LabelSetterBackgroundService(channel, provider.GetRequiredService<IServiceScopeFactory>(),
+            tracker.Object, NullLogger<LabelSetterBackgroundService>.Instance);
+
+        await worker.StartAsync(CancellationToken.None);
+        await channel.QueueEntries(7, [.. Enumerable.Range(1, 61).Select(id => (long)id)], TestContext.Current.CancellationToken);
+        Assert.True(await finished.WaitAsync(_timeout, TestContext.Current.CancellationToken));
+        await worker.StopAsync(CancellationToken.None);
+
+        Assert.Equal(["resolve AI", "assign 1", "write 1 1 3", "dispose 1", "assign 21", "assign 41",
+            "assign 61", "write 2 61 3", "dispose 2", "alerts"], events);
+        labels.Verify(repository => repository.GetLabels(It.IsAny<CancellationToken>()), Times.Once);
+        tracker.Verify(t => t.ReportBatchCompleted(20), Times.Exactly(3));
+        tracker.Verify(t => t.ReportBatchCompleted(1), Times.Once);
+    }
+
+    [Fact]
     public async Task StartupScan_QueuesOneJobPerRealUser_IncludingUnlinkedEntries_AndSkipsDemoAndGuests()
     {
         const int demoUserId = 9;
