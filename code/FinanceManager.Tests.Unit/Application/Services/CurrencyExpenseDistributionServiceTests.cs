@@ -32,7 +32,7 @@ public class CurrencyExpenseDistributionServiceTests
             .Add(0, _date, 500m, [_essential.Id])
             .Add(0, _date, -999m, []);
 
-        var result = await _service.GetExpenseDistribution(1, DefaultCurrency.PLN, _date, _date);
+        var result = await _service.GetExpenseDistribution(1, DefaultCurrency.PLN, _date, _date, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, result.Count);
         Assert.Equal(100m, result.Single(r => r.Name == FinancialLabelClassificationCatalog.EssentialValue).Value);
@@ -44,7 +44,7 @@ public class CurrencyExpenseDistributionServiceTests
     {
         _ledger.Add(0, _date, -40m, [_essential.Id]);
 
-        var result = await _service.GetExpenseDistribution(-7, DefaultCurrency.PLN, _date, _date);
+        var result = await _service.GetExpenseDistribution(-7, DefaultCurrency.PLN, _date, _date, TestContext.Current.CancellationToken);
 
         Assert.Equal(40m, Assert.Single(result).Value);
     }
@@ -54,7 +54,7 @@ public class CurrencyExpenseDistributionServiceTests
     {
         _ledger.Add(0, _date, -10m, [_essential.Id, _want.Id]);
 
-        Assert.Empty(await _service.GetExpenseDistribution(1, DefaultCurrency.PLN, _date, _date));
+        Assert.Empty(await _service.GetExpenseDistribution(1, DefaultCurrency.PLN, _date, _date, TestContext.Current.CancellationToken));
     }
 
     private static FinancialLabel CreateLabel(int id, string name, string value) =>

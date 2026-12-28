@@ -11,15 +11,16 @@ namespace FinanceManager.Application.MoneyFlow.Spending;
 
 public class CurrencyExpenseDistributionService(ICashTransactionReader cashTransactionReader, IFinancialLabelsRepository financialLabelsRepository) : IExpenseDistributionServiceTyped
 {
-    public async Task<List<NameValueResult>> GetExpenseDistribution(int userId, Currency currency, DateTime start, DateTime end)
+    public async Task<List<NameValueResult>> GetExpenseDistribution(int userId, Currency currency, DateTime start, DateTime end, CancellationToken cancellationToken = default)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
 
-        var labelsById = (await financialLabelsRepository.GetLabels().ToListAsync()).ToDictionary(label => label.Id);
+        var labelsById = (await financialLabelsRepository.GetLabels(cancellationToken).ToListAsync(cancellationToken)).ToDictionary(label => label.Id);
         Dictionary<string, decimal> totals = [];
 
-        foreach (var entry in await cashTransactionReader.GetLabeledEntries(userId, start, end, endInclusive: true, outflowsOnly: true))
+        foreach (var entry in await cashTransactionReader.GetLabeledEntries(userId, start, end, endInclusive: true, outflowsOnly: true, ct: cancellationToken))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var category = FinancialLabelClassificationCatalog.ResolveClassification(entry.LabelIds.Select(id => labelsById.GetValueOrDefault(id)).OfType<FinancialLabel>());
             if (category is null) continue;
 
