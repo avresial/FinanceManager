@@ -203,11 +203,12 @@ public class CashImportService(ITransactionEntryRepository<CashEntry> currencyAc
                 // only saved rows missing from the file are deleted and only the file's unpaired rows are inserted.
                 List<long> toDelete = [];
                 List<CurrencyEntryImport> toAdd = [];
-                foreach (var day in fileRows.GroupBy(row => row.PostingDate.Date))
+                var days = fileRows.GroupBy(row => row.PostingDate.Date).ToList();
+                var saved = (await currencyAccountEntryRepository.GetByOwnerDays(userId,
+                    days.Select(day => (currencyId, day.Key)).ToList(), token)).ToLookup(entry => entry.PostingDate.Date);
+                foreach (var day in days)
                 {
-                    var existing = await currencyAccountEntryRepository
-                        .GetByOwner(userId, currencyId, UtcDay.StartOf(day.Key), UtcDay.EndOf(day.Key), token)
-                        .ToListAsync(token);
+                    var existing = saved[day.Key].ToList();
                     var pairing = ImportConflictDetector.Pair(
                         [.. day.OrderBy(row => row.PostingDate)], [.. existing.OrderBy(e => e.PostingDate).ThenBy(e => e.EntryId)], ImportKey, ExistingKey, ImportDetail, ExistingDetail);
                     if (pairing.UnpairedImports.Count == 0 && pairing.UnpairedExisting.Count == 0)
