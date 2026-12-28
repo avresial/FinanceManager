@@ -71,6 +71,7 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
 
     protected virtual string ConflictActionLabel => "Begin import";
     protected virtual bool KeepEmptyPreviewColumns => false;
+    protected virtual bool PreserveQuotedValues => false;
 
     protected string PrimaryLabel => _stepIndex switch
     {
@@ -124,7 +125,12 @@ public abstract class ImportEntriesComponentBase<TComponent> : ComponentBase
 
         try
         {
-            var preview = await ImportCsvPreviewReader.ReadAsync(_uploadedContent, Delimiter, ReadCsvAsync, cancellationToken, KeepEmptyPreviewColumns);
+            var preview = await ImportCsvPreviewReader.ReadAsync(
+                _uploadedContent,
+                Delimiter,
+                cancellationToken,
+                KeepEmptyPreviewColumns,
+                PreserveQuotedValues);
             if (preview is null)
                 return;
 

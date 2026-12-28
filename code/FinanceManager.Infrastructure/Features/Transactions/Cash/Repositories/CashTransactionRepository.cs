@@ -20,7 +20,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
                 x.Entry.ValueChange, x.Entry.Description, x.Entry.CurrencyId, x.Currency, x.Entry.ContractorDetails, Array.Empty<FinancialLabel>())).ToListAsync(ct);
         if (!query.IncludeDetails || page.Count == 0) return page;
 
-        var labels = await LabelsByEntry(userId, [.. page.Select(x => x.EntryId)], ct);
+        var labels = await LabelsByEntry([.. page.Select(x => x.EntryId)], ct);
         return [.. page.Select(x => x with { Labels = labels.GetValueOrDefault(x.EntryId) ?? [] })];
     }
 
@@ -60,7 +60,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         }
         if (movers.Count == 0) return movers;
 
-        var labels = await LabelsByEntry(userId, [.. movers.Select(x => x.EntryId)], ct);
+        var labels = await LabelsByEntry([.. movers.Select(x => x.EntryId)], ct);
         return [.. movers.Select(x => x with { Detail = labels.GetValueOrDefault(x.EntryId)?.FirstOrDefault()?.Name })];
     }
 
@@ -128,7 +128,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
             .ToListAsync(ct);
         if (rows.Count == 0) return rows;
 
-        var labels = await LabelsByEntry(userId, [.. rows.Select(x => x.EntryId)], ct);
+        var labels = await LabelsByEntry([.. rows.Select(x => x.EntryId)], ct);
         return [.. rows.Select(x => x with { Labels = labels.GetValueOrDefault(x.EntryId) ?? [] })];
     }
 
@@ -231,19 +231,24 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
                 context.Currencies.Where(c => c.Id == e.CurrencyId).Select(c => c.ShortName).FirstOrDefault())).ToListAsync(ct);
     }
 
-    // The labels of the owner's given entries in a second, split query, so the history rows stay one flat read.
-    private async Task<Dictionary<long, List<FinancialLabel>>> LabelsByEntry(int userId, long[] ids, CancellationToken ct) =>
-        await context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId && ids.Contains(e.EntryId))
-            .AsSplitQuery().Select(e => new
+    // The labels of the already owner-scoped entry ids in one flat streaming read, reusing each distinct label instance across rows.
+    private Task<Dictionary<long, List<FinancialLabel>>> LabelsByEntry(long[] ids, CancellationToken ct) =>
+        OwnerEntryLabels.ReadByEntry(
+            from link in context.Set<Dictionary<string, object>>("CurrencyAccountEntryFinancialLabel").AsNoTracking()
+            where ids.Contains(EF.Property<long>(link, "CurrencyAccountEntryEntryId"))
+            join label in context.FinancialLabels.AsNoTracking() on EF.Property<int>(link, "LabelsId") equals label.Id
+            join classification in context.FinancialLabelClassifications.AsNoTracking() on label.Id equals classification.LabelId into classifications
+            from classification in classifications.DefaultIfEmpty()
+            select new OwnerEntryLabels.Row
             {
-                e.EntryId,
-                Labels = e.Labels.Select(l => new FinancialLabel
-                {
-                    Id = l.Id,
-                    Name = l.Name,
-                    Classifications = l.Classifications.ToList()
-                }).ToList()
-            }).ToDictionaryAsync(x => x.EntryId, x => x.Labels, ct);
+                EntryId = EF.Property<long>(link, "CurrencyAccountEntryEntryId"),
+                LabelId = label.Id,
+                LabelName = label.Name,
+                ClassificationId = classification != null ? classification.Id : null,
+                ClassificationKind = classification != null ? classification.Kind : null,
+                ClassificationValue = classification != null ? classification.Value : null
+            },
+            ct);
 
     // The entries' label links as plain join-table rows: a join the database plans freely, where navigating the collection would need APPLY.
     private IQueryable<EntryLabelLink> LabelLinks(IQueryable<CashEntry> entries) =>

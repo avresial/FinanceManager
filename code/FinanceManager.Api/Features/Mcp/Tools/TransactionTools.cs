@@ -56,23 +56,17 @@ public sealed class TransactionTools(
 
         // Enough matches to fill the page and prove whether another one follows; long arithmetic cannot overflow for any offset.
         var wanted = (long)offset + limit + 1;
+        var trimmedLabel = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+        var trimmedQuery = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
         List<McpTransaction> matches = [];
-        var scanned = 0;
-        while (matches.Count < wanted && scanned < _maxScannedTransactions)
+        await foreach (var item in transactionLog.StreamItems(userId, logQuery, _maxScannedTransactions, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var page = await transactionLog.GetItemsPage(userId, logQuery, cancellationToken);
-            foreach (var item in page.Items)
-            {
-                scanned++;
-                if (ToTransaction(item) is not McpTransaction transaction) continue;
-                if (!string.IsNullOrWhiteSpace(label) && !transaction.Labels.Contains(label.Trim(), StringComparer.OrdinalIgnoreCase)) continue;
-                if (!MatchesQuery(transaction, query)) continue;
-                matches.Add(transaction);
-            }
-
-            if (page.NextCursor is null) break;
-            logQuery = logQuery with { Cursor = page.NextCursor };
+            if (ToTransaction(item) is not McpTransaction transaction) continue;
+            if (trimmedLabel is not null && !transaction.Labels.Contains(trimmedLabel, StringComparer.OrdinalIgnoreCase)) continue;
+            if (!MatchesQuery(transaction, trimmedQuery)) continue;
+            matches.Add(transaction);
+            if (matches.Count == wanted) break;
         }
 
         var rows = matches.Skip(offset).Take(limit).ToList();
@@ -124,7 +118,7 @@ public sealed class TransactionTools(
     };
 
     private static bool MatchesQuery(McpTransaction transaction, string? query) =>
-        string.IsNullOrWhiteSpace(query) ||
-        transaction.Description.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase) ||
-        transaction.Labels.Any(label => label.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase));
+        query is null ||
+        transaction.Description.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+        transaction.Labels.Any(label => label.Contains(query, StringComparison.OrdinalIgnoreCase));
 }

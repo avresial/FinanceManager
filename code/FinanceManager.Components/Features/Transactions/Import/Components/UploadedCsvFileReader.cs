@@ -18,18 +18,22 @@ public static class UploadedCsvFileReader
             return UploadedCsvFileReadResult.Failed($"{file.Name} is not a csv file. Select csv file to continue.");
 
         using var stream = file.OpenReadStream(maxAllowedSize: _maxFileSize);
-        using MemoryStream buffer = new();
+        var initialCapacity = file.Size is > 0 and <= _maxFileSize ? (int)file.Size : 0;
+        using MemoryStream buffer = new(initialCapacity);
         await stream.CopyToAsync(buffer);
 
-        var content = Decode(buffer.ToArray());
+        var bytes = buffer.TryGetBuffer(out var segment)
+            ? segment.AsSpan()
+            : buffer.ToArray();
+        var content = Decode(bytes);
         return string.IsNullOrWhiteSpace(content)
             ? UploadedCsvFileReadResult.Failed("File is empty.")
             : UploadedCsvFileReadResult.Succeeded(file.Name, file.Size, content);
     }
 
-    private static string Decode(byte[] bytes)
+    private static string Decode(ReadOnlySpan<byte> bytes)
     {
-        ReadOnlySpan<byte> content = bytes;
+        var content = bytes;
         if (content.StartsWith(Encoding.UTF8.Preamble))
             content = content[Encoding.UTF8.Preamble.Length..];
 
