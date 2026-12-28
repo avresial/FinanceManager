@@ -164,6 +164,85 @@ public class RecurringPatternDetectorTests
         Assert.Equal([3L, 4L, 5L, 1L], pattern.Result.Entries.Select(x => x.EntryId));
     }
 
+    [Fact]
+    public void SteadyOffScheduleGroup_CountsOwnEntriesAndScheduledSiblingEntries_TowardRegularThreshold()
+    {
+        // 3 scheduled entries + 3 steady off-schedule entries = 6 regular entries.
+        (string, decimal)[] scheduled = [("2026-05-15", 40m), ("2026-06-15", 40m), ("2026-07-15", 40m)];
+        (string, decimal)[] offSchedule = [("2026-05-01", 25m), ("2026-05-23", 25m), ("2026-07-05", 25m)];
+        (string, decimal)[] twoOneOffs = [("2026-05-10", 12m), ("2026-06-20", 88m)];
+        (string, decimal)[] threeOneOffs = [.. twoOneOffs, ("2026-07-02", 63m)];
+
+        // 6 of 8 (75%) regular: both series are reported.
+        var reportedAtBoundary = Detect(Purchases(_shop, [.. scheduled, .. offSchedule, .. twoOneOffs]));
+        Assert.Equal([25m, 40m], reportedAtBoundary.Select(x => x.Result.LastAmount).Order());
+
+        // 6 of 9 (66.7%) regular: only the scheduled series is reported.
+        var reportedBelowBoundary = Detect(Purchases(_shop, [.. scheduled, .. offSchedule, .. threeOneOffs]));
+        Assert.Equal([40m], reportedBelowBoundary.Select(x => x.Result.LastAmount));
+    }
+
+    [Fact]
+    public void TwoSteadyOffScheduleGroupsAtSameMerchant_DoNotCountEachOtherAsRegular()
+    {
+        // Neither group is on schedule, so each counts only its own 3 entries out of 8 (37.5% < 75%).
+        var patterns = Detect(Purchases(_shop,
+            ("2026-05-01", 25m), ("2026-05-23", 25m), ("2026-07-05", 25m),
+            ("2026-05-03", 60m), ("2026-05-25", 60m), ("2026-07-07", 60m),
+            ("2026-05-12", 11m), ("2026-06-19", 94m)));
+
+        Assert.Empty(patterns);
+    }
+
+    [Fact]
+    public void SimilarMerchantNames_SharePurchases_WhenCheckingMerchantRegularity()
+    {
+        RecurringEntry[] baseEntries =
+        [
+            new("Corner Store", Date("2026-05-01"), 25m, 1),
+            new("Corner Store", Date("2026-05-23"), 25m, 2),
+            new("Corner Store", Date("2026-07-05"), 25m, 3),
+            new("Corner Storee", Date("2026-06-10"), 14m, 4)
+        ];
+
+        // 3 of 4 purchases across similar names (75%) -> reported.
+        Assert.Single(Detect(baseEntries));
+
+        // 3 of 5 purchases across similar names (60%) -> not reported.
+        RecurringEntry[] withExtraOneOff = [.. baseEntries, new("Corner Storee", Date("2026-06-22"), 77m, 5)];
+        Assert.Empty(Detect(withExtraOneOff));
+    }
+
+    [Fact]
+    public void VaryingBillAcrossSimilarMerchantNames_IsReported_WhenAllPurchasesKeepSchedule()
+    {
+        RecurringEntry[] entries =
+        [
+            new("Example Energy", Date("2026-01-10"), 240m, 1),
+            new("Example Energx", Date("2026-02-10"), 290m, 2),
+            new("Example Energy", Date("2026-03-10"), 190m, 3),
+            new("Example Energx", Date("2026-04-10"), 150m, 4),
+            new("Example Energy", Date("2026-05-11"), 101m, 5),
+            new("Example Energx", Date("2026-06-10"), 99m, 6),
+            new("Example Energy", Date("2026-07-10"), 102m, 7)
+        ];
+
+        var pattern = Assert.Single(Detect(entries));
+        Assert.Equal(RecurringCadence.Monthly, pattern.Result.Cadence);
+    }
+
+    [Fact]
+    public void DetectCandidates_WhenCancelled_ThrowsOperationCanceledException()
+    {
+        var entries = Purchases(_shop, ("2026-05-15", 40m), ("2026-06-15", 40m), ("2026-07-15", 40m)).ToList();
+        var merchants = new SimilarMerchants(entries.Select(x => x.Merchant));
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() =>
+            RecurringPatternDetector.DetectCandidates(entries, merchants, _asOf, isIncome: false, "PLN", cts.Token));
+    }
+
     private static List<RecurringPattern> Detect(RecurringEntry[] entries, bool isIncome = false) =>
         RecurringPatternDetector.Detect(entries, _asOf, isIncome);
 
