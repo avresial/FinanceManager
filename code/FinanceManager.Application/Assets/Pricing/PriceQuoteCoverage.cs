@@ -16,6 +16,9 @@ internal static class PriceQuoteCoverage
     public static bool FailedRecently(MarketDataSymbol symbol) =>
         symbol.LastError is not null && DateTimeOffset.UtcNow - symbol.UpdatedAt < _failedFetchCooldown;
 
+    public static bool IsPriceMissing(IReadOnlyList<PriceQuote> existing, IEnumerable<MarketDataSymbol> symbols, DateTime start, DateTime end) =>
+        NeedsFetch(existing, start, end) || PriceGaps.SourcesToAsk(existing, symbols).Count > 0;
+
     public static bool NeedsFetch(IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end)
     {
         // A weekend-only window can never become covered — providers publish no Saturday or Sunday
