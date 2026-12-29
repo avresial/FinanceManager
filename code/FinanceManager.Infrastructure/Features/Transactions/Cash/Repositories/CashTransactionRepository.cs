@@ -1,3 +1,4 @@
+using FinanceManager.Domain.Alerts.Enums;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Cash.Entities;
@@ -6,16 +7,81 @@ using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Infrastructure.Features.Transactions.Shared;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Linq.Expressions;
 
 namespace FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
 
 public class CashTransactionRepository(AppDbContext context) : ICashTransactionReader
 {
-    public async Task<IReadOnlyList<CashLogEntry>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default)
+    private DbSet<Dictionary<string, object>> CashLabelLinks =>
+        context.Set<Dictionary<string, object>>("CurrencyAccountEntryFinancialLabel");
+
+    public Task<IReadOnlyList<CashLogEntry>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default) =>
+        ReadHistoryPage(userId, query, null, ct);
+
+    public Task<IReadOnlyList<CashLogEntry>> GetAlertHistory(int userId, OwnerHistoryQuery query,
+        IReadOnlyList<CashAlertOutflowFilter> filters, CancellationToken ct = default)
+    {
+        var alertQuery = query with { Direction = TransactionFlow.Out, IncludeDetails = filters.Any(filter => filter.LabelId.HasValue) };
+        Expression<Func<CashEntry, bool>> matches = entry => false;
+        foreach (var filter in filters)
+        {
+            var clause = MatchAlertOutflow(filter, query.Start);
+            matches = Expression.Lambda<Func<CashEntry, bool>>(
+                Expression.OrElse(matches.Body, Expression.Invoke(clause, matches.Parameters[0])),
+                matches.Parameters);
+        }
+
+        return ReadHistoryPage(userId, alertQuery, matches, ct);
+    }
+
+    private Expression<Func<CashEntry, bool>> MatchAlertOutflow(CashAlertOutflowFilter filter, DateTime? historyStart)
+    {
+        var start = filter.Start;
+        var currencyId = filter.CurrencyId;
+        Expression<Func<CashEntry, bool>> scope = historyStart is DateTime earliest && start <= earliest
+            ? entry => entry.CurrencyId == currencyId
+            : entry => entry.CurrencyId == currencyId && entry.PostingDate >= start;
+
+        Expression<Func<CashEntry, bool>> condition;
+        if (filter.LabelId is int labelId)
+        {
+            var links = CashLabelLinks;
+            condition = entry => links.Any(link => EF.Property<long>(link, "CurrencyAccountEntryEntryId") == entry.EntryId
+                && EF.Property<int>(link, "LabelsId") == labelId);
+        }
+        else
+        {
+            condition = MatchAlertAmount(filter);
+        }
+
+        return Expression.Lambda<Func<CashEntry, bool>>(
+            Expression.AndAlso(scope.Body, Expression.Invoke(condition, scope.Parameters[0])),
+            scope.Parameters);
+    }
+
+    private static Expression<Func<CashEntry, bool>> MatchAlertAmount(CashAlertOutflowFilter filter)
+    {
+        // History already excludes inflows, so comparing the signed column reverses the magnitude comparison.
+        var threshold = -filter.AmountThreshold;
+        return filter.AmountComparison switch
+        {
+            AlertComparisonOperator.GreaterThan => entry => entry.ValueChange < threshold,
+            AlertComparisonOperator.GreaterThanOrEqual => entry => entry.ValueChange <= threshold,
+            AlertComparisonOperator.LessThan => entry => entry.ValueChange > threshold,
+            AlertComparisonOperator.LessThanOrEqual => entry => entry.ValueChange >= threshold,
+            AlertComparisonOperator.Equal => entry => entry.ValueChange == threshold,
+            AlertComparisonOperator.NotEqual => entry => entry.ValueChange != threshold,
+            _ => throw new ArgumentOutOfRangeException(nameof(filter), "An amount filter requires a comparison.")
+        };
+    }
+
+    private async Task<IReadOnlyList<CashLogEntry>> ReadHistoryPage(int userId, OwnerHistoryQuery query,
+        Expression<Func<CashEntry, bool>>? alertMatch, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         if (query.Take <= 0) return [];
-        var page = await HistoryRows(userId, query).OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
+        var page = await HistoryRows(userId, query, alertMatch).OrderByDescending(x => x.Entry.PostingDate).ThenByDescending(x => x.Entry.EntryId)
             .Take(query.Take).Select(x => new CashLogEntry(x.Entry.EntryId, x.Entry.PostingDate,
                 x.Entry.ValueChange, x.Entry.Description, x.Entry.CurrencyId, x.Currency, x.Entry.ContractorDetails, Array.Empty<FinancialLabel>())).ToListAsync(ct);
         if (!query.IncludeDetails || page.Count == 0) return page;
@@ -74,7 +140,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
     }
 
     // The owner's entries matching the history filters (range, cursor, direction, currency codes and search), with each entry's currency code.
-    private IQueryable<HistoryRow> HistoryRows(int userId, OwnerHistoryQuery query)
+    private IQueryable<HistoryRow> HistoryRows(int userId, OwnerHistoryQuery query, Expression<Func<CashEntry, bool>>? alertMatch = null)
     {
         var entries = context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId);
         if (query.Start is DateTime start) entries = entries.Where(e => e.PostingDate >= start);
@@ -88,6 +154,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         }
         if (query.Direction == TransactionFlow.In) entries = entries.Where(e => e.ValueChange > 0);
         else if (query.Direction == TransactionFlow.Out) entries = entries.Where(e => e.ValueChange < 0);
+        if (alertMatch is not null) entries = entries.Where(alertMatch);
         // Stored names are trimmed too: a label saved as " Rent " is offered (and selected) as "Rent".
         if (query.NormalizedLabels() is { Count: > 0 } labelNames)
             entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.Trim().ToUpper())));
@@ -234,7 +301,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
     // The labels of the already owner-scoped entry ids in one flat streaming read, reusing each distinct label instance across rows.
     private Task<Dictionary<long, List<FinancialLabel>>> LabelsByEntry(long[] ids, CancellationToken ct) =>
         OwnerEntryLabels.ReadByEntry(
-            from link in context.Set<Dictionary<string, object>>("CurrencyAccountEntryFinancialLabel").AsNoTracking()
+            from link in CashLabelLinks.AsNoTracking()
             where ids.Contains(EF.Property<long>(link, "CurrencyAccountEntryEntryId"))
             join label in context.FinancialLabels.AsNoTracking() on EF.Property<int>(link, "LabelsId") equals label.Id
             join classification in context.FinancialLabelClassifications.AsNoTracking() on label.Id equals classification.LabelId into classifications
@@ -252,7 +319,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
 
     // The entries' label links as plain join-table rows: a join the database plans freely, where navigating the collection would need APPLY.
     private IQueryable<EntryLabelLink> LabelLinks(IQueryable<CashEntry> entries) =>
-        context.Set<Dictionary<string, object>>("CurrencyAccountEntryFinancialLabel")
+        CashLabelLinks
             .Join(entries, link => EF.Property<long>(link, "CurrencyAccountEntryEntryId"), entry => entry.EntryId,
                 (link, entry) => new EntryLabelLink { EntryId = entry.EntryId, LabelId = EF.Property<int>(link, "LabelsId"), ValueChange = entry.ValueChange });
 

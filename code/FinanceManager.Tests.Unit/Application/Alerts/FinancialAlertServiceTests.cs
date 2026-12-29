@@ -328,12 +328,15 @@ public class FinancialAlertServiceTests
             It.IsAny<DateTime>(), It.IsAny<CancellationToken>(), It.IsAny<bool>()), Times.Never);
     }
 
-    [Fact]
-    public async Task EvaluateAlertsAsync_BoundedAlertsReadTheOwnerHistoryOfTheLongestPeriodInKeysetPages()
+    [Theory]
+    [InlineData(AlertType.MerchantSpending, null)]
+    [InlineData(AlertType.CategorySpending, "Legacy category")]
+    [InlineData(AlertType.CategorySpending, null)]
+    public async Task EvaluateAlertsAsync_UnsupportedFilterReadsTheFullBoundedHistory(AlertType type, string? labelName)
     {
         var month = new FinancialAlert(-5, "Month", AlertType.LargeTransaction, AlertComparisonOperator.GreaterThan, 10m, currencyId: 0);
-        var week = new FinancialAlert(-5, "Week", AlertType.MerchantSpending, AlertComparisonOperator.GreaterThan, 10m,
-            evaluationPeriod: AlertEvaluationPeriod.Last7Days, currencyId: 0);
+        var week = new FinancialAlert(-5, "Week", type, AlertComparisonOperator.GreaterThan, 10m,
+            evaluationPeriod: AlertEvaluationPeriod.Last7Days, currencyId: 0, labelName: labelName);
         _alertRepositoryMock.Setup(r => r.GetAlertsByUserId(-5, It.IsAny<CancellationToken>())).ReturnsAsync([month, week]);
         var firstPage = Enumerable.Range(1, 500).Select(i => Entry(i + 1000, _now.AddMinutes(-i))).ToList();
         var secondPage = new List<CashLogEntry> { Entry(7, _now.AddDays(-9)) };
@@ -353,7 +356,28 @@ public class FinancialAlertServiceTests
         Assert.All(queries, q => Assert.Equal(_now, q.End));
         Assert.Equal(new OwnerHistoryBoundary(firstPage[^1].PostingDate, firstPage[^1].EntryId, false), queries[1].Boundary);
         Assert.Equal(501, snapshot!.RecentEntries.Count);
+        _cashReaderMock.Verify(r => r.GetAlertHistory(It.IsAny<int>(), It.IsAny<OwnerHistoryQuery>(),
+            It.IsAny<IReadOnlyList<CashAlertOutflowFilter>>(), It.IsAny<CancellationToken>()), Times.Never);
         _cashReaderMock.Verify(r => r.GetPositions(It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task EvaluateAlertsAsync_CanceledCandidateReadDoesNotSaveTriggerState()
+    {
+        using var request = new CancellationTokenSource();
+        var alert = new FinancialAlert(1, "Large", AlertType.LargeTransaction, AlertComparisonOperator.GreaterThan, 10m, currencyId: 0);
+        _alertRepositoryMock.Setup(r => r.GetAlertsByUserId(1, request.Token)).ReturnsAsync([alert]);
+        _cashReaderMock.Setup(r => r.GetAlertHistory(1, It.IsAny<OwnerHistoryQuery>(), It.IsAny<IReadOnlyList<CashAlertOutflowFilter>>(), request.Token))
+            .Returns(() =>
+            {
+                request.Cancel();
+                return Task.FromCanceled<IReadOnlyList<CashLogEntry>>(request.Token);
+            });
+
+        Assert.Empty(await _service.EvaluateAlertsAsync(1, request.Token));
+        _evaluatorMock.VerifyNoOtherCalls();
+        _alertRepositoryMock.Verify(r => r.TrySaveTriggerState(It.IsAny<FinancialAlert>(),
+            It.IsAny<AlertTriggerState>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

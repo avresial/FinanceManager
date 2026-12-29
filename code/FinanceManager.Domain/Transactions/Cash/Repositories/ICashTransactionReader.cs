@@ -8,6 +8,13 @@ public interface ICashTransactionReader
     Task<IReadOnlyList<CashLogEntry>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
 
     /// <summary>
+    /// One history page restricted to the union of the supplied outflow filters, applied before paging.
+    /// Includes labels when a filter matches by label ID.
+    /// </summary>
+    Task<IReadOnlyList<CashLogEntry>> GetAlertHistory(int userId, OwnerHistoryQuery query,
+        IReadOnlyList<CashAlertOutflowFilter> filters, CancellationToken ct = default);
+
+    /// <summary>
     /// The summed <c>ValueChange</c> and the entry count per currency of every entry <see cref="GetHistory"/> would list for the same range,
     /// currency and search filters, however many pages that is. <c>Take</c>, the boundary and <c>IncludeDetails</c> are ignored.
     /// </summary>

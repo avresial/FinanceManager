@@ -25,6 +25,7 @@ public class FinancialAlertService(
     ILogger<FinancialAlertService> logger) : IFinancialAlertService
 {
     private const int _recentEntriesPageSize = 500;
+    private const int _maxRecentEntryFilters = 64;
 
     public Task<IReadOnlyList<FinancialAlert>> GetAlertsAsync(int userId, CancellationToken cancellationToken = default) =>
         alertRepository.GetAlertsByUserId(userId, cancellationToken);
@@ -212,7 +213,7 @@ public class FinancialAlertService(
             ? []
             : await LoadRecentEntriesAsync(
                 userId,
-                boundedAlerts.Min(alert => AlertPeriod.GetRange(alert.EvaluationPeriod, now).Start),
+                boundedAlerts,
                 now,
                 cancellationToken);
 
@@ -244,21 +245,52 @@ public class FinancialAlertService(
     private static bool IsSpendingOrLarge(AlertType type) =>
         type is AlertType.CategorySpending or AlertType.MerchantSpending or AlertType.LargeTransaction;
 
-    // The longest bounded period is the current month (at most 31 days), so this stays a short, keyset-paged read.
+    // Keep the full shared snapshot when any alert needs CLR matching or the SQL predicate would grow too large.
+    private static IReadOnlyList<CashAlertOutflowFilter>? GetRecentEntryFilters(
+        IReadOnlyList<FinancialAlert> alerts, DateTime now)
+    {
+        HashSet<CashAlertOutflowFilter> filters = [];
+        foreach (var alert in alerts)
+        {
+            if (alert.CurrencyId is not int currencyId)
+                return null;
+
+            var (start, _) = AlertPeriod.GetRange(alert.EvaluationPeriod, now);
+            switch (alert.AlertType)
+            {
+                case AlertType.CategorySpending when alert.LabelId is int labelId:
+                    filters.Add(new(start, currencyId, LabelId: labelId));
+                    break;
+                case AlertType.LargeTransaction when Enum.IsDefined(alert.ComparisonOperator):
+                    filters.Add(new(start, currencyId, AmountComparison: alert.ComparisonOperator, AmountThreshold: alert.Threshold));
+                    break;
+                default:
+                    return null;
+            }
+
+            if (filters.Count > _maxRecentEntryFilters)
+                return null;
+        }
+
+        return [.. filters];
+    }
+
     private async Task<IReadOnlyList<CashLogEntry>> LoadRecentEntriesAsync(
         int userId,
-        DateTime start,
+        IReadOnlyList<FinancialAlert> alerts,
         DateTime end,
         CancellationToken cancellationToken)
     {
+        var start = alerts.Min(alert => AlertPeriod.GetRange(alert.EvaluationPeriod, end).Start);
+        var filters = GetRecentEntryFilters(alerts, end);
         var entries = new List<CashLogEntry>();
         OwnerHistoryBoundary? boundary = null;
         while (true)
         {
-            var page = await cashTransactionReader.GetHistory(
-                userId,
-                new OwnerHistoryQuery(start, end, _recentEntriesPageSize, boundary, null, null, IncludeDetails: true),
-                cancellationToken);
+            var query = new OwnerHistoryQuery(start, end, _recentEntriesPageSize, boundary);
+            var page = filters is null
+                ? await cashTransactionReader.GetHistory(userId, query, cancellationToken)
+                : await cashTransactionReader.GetAlertHistory(userId, query, filters, cancellationToken);
             entries.AddRange(page);
             if (page.Count < _recentEntriesPageSize) return entries;
 

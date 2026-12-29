@@ -108,6 +108,9 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
     Task<IReadOnlyList<CashLogEntry>> ICashTransactionReader.GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct) =>
         throw new NotSupportedException();
 
+    public Task<IReadOnlyList<CashLogEntry>> GetAlertHistory(int userId, OwnerHistoryQuery query,
+        IReadOnlyList<CashAlertOutflowFilter> filters, CancellationToken ct = default) => throw new NotSupportedException();
+
     Task<IReadOnlyList<BondLogEntry>> IBondTransactionReader.GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct) =>
         throw new NotSupportedException();
 
