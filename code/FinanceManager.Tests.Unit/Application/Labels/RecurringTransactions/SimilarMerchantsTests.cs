@@ -110,6 +110,60 @@ public class SimilarMerchantsTests
     }
 
     [Theory]
+    [InlineData(16)]
+    [InlineData(17)]
+    [InlineData(65)]
+    public void MixedLengthsAtThreshold_ShareNeighborsAndPreserveBothLookups(int longestLength)
+    {
+        var allowance = longestLength / 4;
+        var prefix = new string('ż', longestLength - allowance - 1) + '漢';
+        var dense = Enumerable.Range(0, 32)
+            .Select(i => prefix + new string((char)('一' + i), i % 2 == 0 ? 1 : allowance))
+            .ToArray();
+        var alias = prefix.ToUpperInvariant().Insert(2, " - ");
+        var unrelated = Enumerable.Range(0, 223).Select(i => $"unrelatednewspapervendor{i:D3}").ToArray();
+        string[] names = [prefix, .. unrelated, .. dense, alias];
+        string[] additions = [.. dense.Reverse(), alias, unrelated[0], prefix, dense[0]];
+        var graph = new SimilarMerchants(names);
+
+        Assert.Equal(256, names.Select(graph.KeyOf).Distinct().Count());
+        Assert.Equal(prefix, graph.KeyOf(alias));
+        foreach (var merchant in dense)
+            Assert.Same(graph.KeysSimilarTo(prefix), graph.KeysSimilarTo(merchant));
+
+        var ordered = CheckLookupsAgainstOracle(graph, additions);
+        Assert.Same(ordered.Find(prefix), ordered.Find(dense[0]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MixedLengthsWithOutsideMatches_KeepEachMerchantsOwnNeighbors(bool breaksPrefixProof)
+    {
+        const string prefix = "merchantname";
+        const string left = prefix + "bbbb";
+        const string right = prefix + "cccc";
+        var outside = "x" + left[1..];
+        var dense = Enumerable.Range(0, 30)
+            .Select(i => prefix + new string((char)('一' + i), 4));
+        var unrelated = Enumerable.Range(0, 256).Select(i => $"unrelatednewspapervendor{i:D3}").ToArray();
+        string[] sample = [outside, right, prefix, .. dense, left];
+        if (breaksPrefixProof) sample = [.. sample, left + "bbbb"];
+        var graph = new SimilarMerchants([.. sample, .. unrelated]);
+
+        Assert.True(graph.AreSame(left, right));
+        Assert.True(graph.AreSame(outside, left));
+        Assert.False(graph.AreSame(outside, right));
+        if (breaksPrefixProof)
+        {
+            Assert.True(graph.AreSame(sample[^1], left));
+            Assert.False(graph.AreSame(sample[^1], prefix));
+        }
+
+        CheckLookupsAgainstOracle(graph, sample);
+    }
+
+    [Theory]
     [InlineData(2)]
     [InlineData(320)]
     public void Construction_CancelsAfterReadingNamesBeforeComparingThem(int count)
@@ -118,7 +172,7 @@ public class SimilarMerchantsTests
 
         IEnumerable<string> Names()
         {
-            for (var i = 0; i < count; i++) yield return $"Airport Parking Terminal {i:D4}";
+            for (var i = 0; i < count; i++) yield return $"Airport Parking Terminal {i}";
             cancellation.Cancel();
         }
 
@@ -156,6 +210,37 @@ public class SimilarMerchantsTests
         lookup.Add("Alpha Store", 1);
 
         Assert.Empty(lookup.Find("Unrelated"));
+    }
+
+    private static SimilarMerchantLookup<int> CheckLookupsAgainstOracle(SimilarMerchants graph, string[] additions)
+    {
+        var ordered = new SimilarMerchantLookup<int>(graph);
+        var exact = new SimilarMerchantLookup<int>(graph);
+        for (var i = 0; i < additions.Length; i++)
+        {
+            ordered.Add(additions[i], i);
+            exact.AddByExactKey(additions[i], i);
+        }
+
+        foreach (var merchant in additions.Distinct())
+        {
+            var matches = Enumerable.Range(0, additions.Length)
+                .Where(i => SimilarityFromFullTable(merchant, additions[i]) >= MerchantSimilarity.Threshold)
+                .ToArray();
+            Assert.Equal(matches, ordered.Find(merchant));
+
+            var expectedBuckets = matches.GroupBy(i => MerchantSimilarity.Normalize(additions[i])).ToArray();
+            var actualBuckets = exact.FindSimilarBuckets(merchant).OrderBy(bucket => bucket[0]).ToArray();
+            Assert.Equal(expectedBuckets.Length, actualBuckets.Length);
+            foreach (var (expected, actual) in expectedBuckets.Zip(actualBuckets))
+                Assert.Equal(expected, actual);
+
+            Assert.All(matches, i => Assert.True(graph.AreSame(merchant, additions[i])));
+            Assert.All(Enumerable.Range(0, additions.Length).Except(matches),
+                i => Assert.False(graph.AreSame(merchant, additions[i])));
+        }
+
+        return ordered;
     }
 
     // Short, long, empty and accented names, most of them a few edits away from an earlier one.
