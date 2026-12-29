@@ -2,6 +2,7 @@ using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
+using FinanceManager.Infrastructure.Features.Transactions.Shared;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -176,6 +177,63 @@ public class OwnerRunningTotalsTests
     }
 
     [Theory]
+    [InlineData(false, -1, 0)]
+    [InlineData(false, 25, 0)]
+    [InlineData(false, 0, 1)]
+    [InlineData(false, 1, 0)]
+    [InlineData(true, -1, 0)]
+    [InlineData(true, 25, 0)]
+    [InlineData(true, 0, 1)]
+    [InlineData(true, 1, 0)]
+    public async Task PostgreSql_TargetMovesAfterDiscovery_MatchesLegacySpan(bool overflow, int hours, int currency)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var commands = new HistoryCommands();
+        await using var database = await RunningTotalsDatabase.Create("PostgreSql", commands);
+        var context = database.Context;
+        await SeedConcurrentCash(context, overflow, ct);
+        // Keep the remaining span above the limit when the first target moves outside it.
+        context.CurrencyEntries.AddRange(Cash(298, _owner, 0, _day, 1m), Cash(400, _owner, 1, _day, 2m));
+        await context.SaveChangesAsync(ct);
+
+        await using var writer = await OpenWriter(context, ct);
+        await using var disableConstraints = new NpgsqlCommand("SET session_replication_role = replica", writer);
+        await disableConstraints.ExecuteNonQueryAsync(ct);
+
+        async Task MoveTarget(int offset, int currencyId, CancellationToken token)
+        {
+            await using var move = new NpgsqlCommand("""
+                UPDATE "CurrencyEntries" SET "PostingDate" = @date, "CurrencyId" = @currency WHERE "EntryId" = 2
+                """, writer);
+            move.Parameters.AddWithValue("date", _day.AddHours(offset));
+            move.Parameters.AddWithValue("currency", currencyId);
+            Assert.Equal(1, await move.ExecuteNonQueryAsync(token));
+        }
+
+        long[] targets = [2, 3, 300, 400];
+        commands.AfterDiscovery(token => MoveTarget(hours, currency, token));
+        var legacy = await OwnerRunningTotals.After(
+            context.CurrencyEntries.AsNoTracking().Where(row => row.UserId == _owner).Select(row => new OwnerRunningTotals.Row
+            {
+                EntryId = row.EntryId,
+                PartitionId = row.CurrencyId,
+                PostingDate = row.PostingDate,
+                ValueChange = row.ValueChange
+            }), targets, ct);
+        Assert.Equal(hours == 1, legacy.ContainsKey(2));
+
+        await MoveTarget(0, 0, ct);
+        commands.AfterDiscovery(token => MoveTarget(hours, currency, token));
+        var actual = await new CashTransactionRepository(context).GetBalancesAfter(_owner, targets, ct);
+
+        Assert.Equal(overflow ? 1 : 0, commands.OverflowCount);
+        Assert.Equal(legacy.OrderBy(pair => pair.Key), actual.OrderBy(pair => pair.Key));
+
+        var refreshed = await new CashTransactionRepository(context).GetBalancesAfter(_owner, targets, ct);
+        Assert.True(refreshed.ContainsKey(2));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task PostgreSql_CancelBlockedStatement_AndReadAgainOnSameContext(bool pauseOverflow)
@@ -236,14 +294,29 @@ public class OwnerRunningTotalsTests
 
     private sealed class HistoryCommands : DbCommandInterceptor
     {
+        private Func<CancellationToken, Task>? _mutation;
+        private int _readsUntilMutation;
+
         public int SpanCount { get; private set; }
         public int OverflowCount { get; private set; }
         public bool? PauseOnOverflow { get; set; }
         public TaskCompletionSource<int> WaitingProcess { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        public void AfterDiscovery(Func<CancellationToken, Task> mutation)
+        {
+            _mutation = mutation;
+            _readsUntilMutation = 2;
+        }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
+            if (_mutation is not null && --_readsUntilMutation == 0)
+            {
+                var mutation = _mutation;
+                _mutation = null;
+                await mutation(cancellationToken);
+            }
             var span = command.CommandText.Contains("/* bounded history span */", StringComparison.Ordinal);
             var overflow = command.CommandText.Contains("/* history-probe window */", StringComparison.Ordinal);
             if (span) SpanCount++;
@@ -257,7 +330,7 @@ public class OwnerRunningTotalsTests
                     """;
                 WaitingProcess.SetResult(((NpgsqlConnection)command.Connection!).ProcessID);
             }
-            return new(result);
+            return result;
         }
     }
 

@@ -57,7 +57,7 @@ internal static class PostgreSqlOwnerRunningTotals
             ORDER BY span."PostingDate", span."EntryId"
             """;
 
-        List<long> overflowingIds = [];
+        List<OverflowTarget> overflowingTargets = [];
         foreach (var group in targets.GroupBy(row => row.PartitionId))
         {
             var ordered = group.OrderBy(row => row.PostingDate).ThenBy(row => row.EntryId).ToArray();
@@ -74,7 +74,8 @@ internal static class PostgreSqlOwnerRunningTotals
                 .ToListAsync(ct);
             if (span.Count > _spanLimit)
             {
-                overflowingIds.AddRange(ordered.Select(row => row.EntryId));
+                foreach (var target in ordered)
+                    overflowingTargets.Add(new(target.EntryId, group.Key, oldest.PostingDate, oldest.EntryId, newest.PostingDate, newest.EntryId));
                 continue;
             }
 
@@ -87,30 +88,35 @@ internal static class PostgreSqlOwnerRunningTotals
             }
         }
 
-        if (overflowingIds.Count > 0)
+        if (overflowingTargets.Count > 0)
         {
-            foreach (var row in await AggregateGaps(context, table, partition, ownerId, overflowingIds.ToArray(), ct))
+            foreach (var row in await AggregateGaps(context, table, partition, ownerId, overflowingTargets, ct))
                 totals.Add(row.EntryId, row.Total);
         }
         return totals;
     }
 
     private static Task<List<DatabaseTotal>> AggregateGaps(
-        DbContext context, string table, string partition, int ownerId, long[] ids, CancellationToken ct)
+        DbContext context, string table, string partition, int ownerId, List<OverflowTarget> targets, CancellationToken ct)
     {
-        // Re-read the overflowing targets with their gaps in one snapshot. Each gap excludes the previous
-        // target and includes its own, so ledger rows contribute once even across widely spaced targets.
+        // Keep the original partition and span for each target, as the ordinary walk does. A target
+        // that moved within those bounds still participates at its current position in the snapshot.
+        // Each gap excludes the previous target and includes its own, so ledger rows contribute once.
         // The first target has no predecessor, so its lower bound includes the entire prefix.
         // For equal timestamps, constrain the index by date equality so each gap can seek by entry ID.
         var sql = $$"""
             /* history-probe window */
             WITH targets AS (
-                SELECT "EntryId", "PostingDate", "{{partition}}" AS partition_id,
-                    LAG("PostingDate", 1, '-infinity'::timestamptz) OVER ordered_targets AS previous_date,
-                    LAG("EntryId") OVER ordered_targets AS previous_id
-                FROM "{{table}}"
-                WHERE "UserId" = @owner AND "EntryId" = ANY (@ids)
-                WINDOW ordered_targets AS (PARTITION BY "{{partition}}" ORDER BY "PostingDate", "EntryId")
+                SELECT e."EntryId", e."PostingDate", requested.partition_id,
+                    LAG(e."PostingDate", 1, '-infinity'::timestamptz) OVER ordered_targets AS previous_date,
+                    LAG(e."EntryId") OVER ordered_targets AS previous_id
+                FROM unnest(@ids, @partitions, @oldestDates, @oldestIds, @newestDates, @newestIds)
+                    AS requested(entry_id, partition_id, oldest_date, oldest_id, newest_date, newest_id)
+                JOIN "{{table}}" AS e ON e."EntryId" = requested.entry_id AND e."{{partition}}" = requested.partition_id
+                WHERE e."UserId" = @owner
+                    AND (e."PostingDate", e."EntryId") >= (requested.oldest_date, requested.oldest_id)
+                    AND (e."PostingDate", e."EntryId") <= (requested.newest_date, requested.newest_id)
+                WINDOW ordered_targets AS (PARTITION BY requested.partition_id ORDER BY e."PostingDate", e."EntryId")
             ),
             deltas AS (
                 SELECT t."EntryId", t."PostingDate", t.partition_id,
@@ -137,10 +143,16 @@ internal static class PostgreSqlOwnerRunningTotals
 
         return context.Database.SqlQueryRaw<DatabaseTotal>(sql,
                 new NpgsqlParameter<int>("owner", ownerId),
-                new NpgsqlParameter<long[]>("ids", ids))
+                new NpgsqlParameter<long[]>("ids", targets.Select(target => target.EntryId).ToArray()),
+                new NpgsqlParameter<int[]>("partitions", targets.Select(target => target.PartitionId).ToArray()),
+                new NpgsqlParameter<DateTime[]>("oldestDates", targets.Select(target => target.OldestDate).ToArray()),
+                new NpgsqlParameter<long[]>("oldestIds", targets.Select(target => target.OldestId).ToArray()),
+                new NpgsqlParameter<DateTime[]>("newestDates", targets.Select(target => target.NewestDate).ToArray()),
+                new NpgsqlParameter<long[]>("newestIds", targets.Select(target => target.NewestId).ToArray()))
             .ToListAsync(ct);
     }
 
     private sealed record SpanRow(long EntryId, decimal ValueChange, decimal? OpeningTotal);
+    private sealed record OverflowTarget(long EntryId, int PartitionId, DateTime OldestDate, long OldestId, DateTime NewestDate, long NewestId);
     private sealed record DatabaseTotal(long EntryId, decimal Total);
 }
