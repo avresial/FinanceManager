@@ -79,6 +79,8 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         var entries = context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId);
         if (query.Start is DateTime start) entries = entries.Where(e => e.PostingDate >= start);
         if (query.End is DateTime end) entries = entries.Where(e => e.PostingDate <= end);
+        if (query is CashRulePreviewQuery rulePreview)
+            entries = CashRulePreviewFilter.Apply(entries, rulePreview.Conditions, context.Database.IsSqlServer());
         if (query.Boundary is OwnerHistoryBoundary cursor)
         {
             // Redundant next to the OR below, but lets the index start at the cursor instead of filtering every newer row.

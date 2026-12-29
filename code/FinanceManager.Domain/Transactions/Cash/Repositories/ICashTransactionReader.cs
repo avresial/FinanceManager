@@ -5,6 +5,9 @@ namespace FinanceManager.Domain.Transactions.Cash.Repositories;
 
 public interface ICashTransactionReader
 {
+    /// <summary>
+    /// Reads an owner's history. A <see cref="CashRulePreviewQuery"/> restricts it to candidates for a draft rule.
+    /// </summary>
     Task<IReadOnlyList<CashLogEntry>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
 
     /// <summary>
