@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Administration.Logging;
 using FinanceManager.Domain.Identity.Services;
@@ -25,6 +26,7 @@ public partial class AdminLogsPage : ComponentBase, IAsyncDisposable
     private string? _loadError;
     private HubConnection? _hubConnection;
     private readonly Dictionary<int, LogSeverity> _pending = [];
+    private readonly SideCardPosition _sideCard = new();
     private ElementReference _root;
     private IJSObjectReference? _module;
     private IJSObjectReference? _keyboard;

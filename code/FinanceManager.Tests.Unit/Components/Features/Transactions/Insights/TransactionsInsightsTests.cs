@@ -11,6 +11,7 @@ using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -19,6 +20,8 @@ using MudBlazor.Services;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Threading.Channels;
+using TestContext = Xunit.TestContext;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Insights;
 
@@ -776,6 +779,88 @@ public sealed class TransactionsInsightsTests
         AssertOutSelected();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemovingComponentOrSelectionCancelsBothReads(bool unmount)
+    {
+        using var backend = new ControlledReads();
+        await using var context = CreateContext(backend, backend.Snapshots);
+        var cut = Render(context, isMobile: false);
+        var range = await backend.NextRange();
+        var movers = await backend.NextMovers();
+
+        if (unmount)
+            await context.DisposeComponentsAsync();
+        else
+            cut.Render(parameters => parameters.Add(p => p.UserId, (int?)null));
+
+        await Task.WhenAll(range.Cancelled, movers.Cancelled).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Empty(backend.Snapshots.Stored);
+    }
+
+    [Fact]
+    public async Task AFilterChangeAndAnEditCancelBothOlderReadsAndOnlyPublishTheCurrentMatchCount()
+    {
+        using var backend = new ControlledReads();
+        await using var context = CreateContext(backend, backend.Snapshots);
+        var counts = new ConcurrentQueue<int?>();
+        var cut = Render(context, isMobile: false, matchCountChanged: counts.Enqueue);
+        var firstRange = await backend.NextRange();
+        var firstMovers = await backend.NextMovers();
+
+        cut.Render(parameters => parameters.Add(p => p.Query, _defaultQuery with { Start = _start.AddDays(1) }));
+        var filteredRange = await backend.NextRange();
+        var filteredMovers = await backend.NextMovers();
+        var sync = context.Services.GetRequiredService<TransactionDataSynchronizationService>();
+        await cut.InvokeAsync(sync.NotifyTransactionsChangedAsync);
+        var currentRange = await backend.NextRange();
+        var currentMovers = await backend.NextMovers();
+
+        await Task.WhenAll(firstRange.Cancelled, firstMovers.Cancelled, filteredRange.Cancelled, filteredMovers.Cancelled)
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.False(currentRange.Token.IsCancellationRequested);
+        Assert.False(currentMovers.Token.IsCancellationRequested);
+        Assert.Empty(backend.Snapshots.Stored);
+
+        currentRange.Response.SetResult(await Ok([new(TransactionKindDto.Cash, "PLN", 4m, 2)]));
+        currentMovers.Response.SetResult(await Movers(new("PLN", [], [], [])));
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(2, counts.LastOrDefault());
+            Assert.All(counts.OfType<int>(), count => Assert.Equal(2, count));
+            Assert.Contains("4.00 PLN", cut.Find("[data-testid='range-change-card']").TextContent);
+            Assert.NotEmpty(cut.FindAll("[data-testid='top-movers-inflows-empty']"));
+            Assert.Empty(cut.FindAll("[data-testid='range-change-error'], [data-testid='top-movers-error']"));
+        });
+    }
+
+    [Fact]
+    public async Task RetryingTopMoversAfterATimeoutLeavesRangeChangeInFlight()
+    {
+        using var backend = new ControlledReads();
+        await using var context = CreateContext(backend, backend.Snapshots);
+        var cut = Render(context, isMobile: false);
+        var range = await backend.NextRange();
+        var movers = await backend.NextMovers();
+        movers.Response.SetException(new TaskCanceledException("Synthetic HTTP timeout."));
+        cut.WaitForElement("[data-testid='top-movers-error'] button");
+
+        var retry = cut.Find("[data-testid='top-movers-error'] button").ClickAsync(new MouseEventArgs());
+        var retried = await backend.NextMovers();
+
+        Assert.False(range.Token.IsCancellationRequested);
+        retried.Response.SetResult(await Movers(new("PLN", [], [], [])));
+        range.Response.SetResult(await Ok([new(TransactionKindDto.Cash, "PLN", 4m, 2)]));
+        await retry.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        cut.WaitForAssertion(() =>
+        {
+            Assert.NotEmpty(cut.FindAll("[data-testid='top-movers-inflows-empty']"));
+            Assert.Contains("4.00 PLN", cut.Find("[data-testid='range-change-card']").TextContent);
+        });
+    }
+
     private static IRenderedComponent<TransactionsInsights> Render(BunitContext context, bool isMobile, bool open = false, Action<bool>? openChanged = null, Action<int?>? matchCountChanged = null) =>
         context.Render<TransactionsInsights>(parameters => parameters
             .Add(p => p.IsMobile, isMobile)
@@ -786,7 +871,9 @@ public sealed class TransactionsInsightsTests
             .Add(p => p.Query, _defaultQuery)
             .Add(p => p.RangeLabel, "3M"));
 
-    private static BunitContext CreateContext(Backend backend)
+    private static BunitContext CreateContext(Backend backend) => CreateContext(backend, backend.Snapshots);
+
+    private static BunitContext CreateContext(HttpMessageHandler backend, SnapshotStore snapshots)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -794,7 +881,7 @@ public sealed class TransactionsInsightsTests
         context.Services.AddMudServices();
         context.Services.AddSingleton(new TransactionLogHttpClient(new HttpClient(backend) { BaseAddress = new Uri("http://localhost/") }));
         context.Services.AddSingleton(new AssetsHttpClient(new HttpClient(backend) { BaseAddress = new Uri("http://localhost/") }));
-        context.Services.AddSingleton<ISnapshotService>(backend.Snapshots);
+        context.Services.AddSingleton<ISnapshotService>(snapshots);
         context.Services.AddSingleton<ISnapshotRefreshCoordinator, SnapshotRefreshCoordinator>();
         context.Services.AddSingleton<TransactionDataSynchronizationService>();
         context.Services.AddSingleton(Mock.Of<ILoginService>());
@@ -826,6 +913,49 @@ public sealed class TransactionsInsightsTests
             Assert.Equal("/api/TransactionLog/RangeChange/7", request.RequestUri!.AbsolutePath);
             return respond(request);
         }
+    }
+
+    private sealed class ControlledReads : HttpMessageHandler
+    {
+        private readonly Channel<PendingRead> _range = Channel.CreateUnbounded<PendingRead>();
+        private readonly Channel<PendingRead> _movers = Channel.CreateUnbounded<PendingRead>();
+
+        public SnapshotStore Snapshots { get; } = new();
+        public Task<PendingRead> NextRange() => Next(_range);
+        public Task<PendingRead> NextMovers() => Next(_movers);
+
+        private static Task<PendingRead> Next(Channel<PendingRead> reads) =>
+            reads.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask()
+                .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var read = new PendingRead(cancellationToken);
+            var queue = request.RequestUri!.AbsolutePath switch
+            {
+                "/api/TransactionLog/TopMovers/7" => _movers,
+                "/api/TransactionLog/RangeChange/7" => _range,
+                _ => throw new InvalidOperationException($"Unexpected request {request.RequestUri}"),
+            };
+            await queue.Writer.WriteAsync(read, cancellationToken);
+            try
+            {
+                return await read.Response.Task.WaitAsync(cancellationToken);
+            }
+            finally
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    read.Cancellation.TrySetResult();
+            }
+        }
+    }
+
+    private sealed class PendingRead(CancellationToken token)
+    {
+        public CancellationToken Token { get; } = token;
+        public TaskCompletionSource<HttpResponseMessage> Response { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Cancellation { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Cancelled => Cancellation.Task;
     }
 
     internal sealed class SnapshotStore : ISnapshotService

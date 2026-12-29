@@ -208,6 +208,20 @@ public sealed class AdminUsersTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task List_IsCentered_UntilTheCardFirstOpens()
+    {
+        var page = Render();
+        Assert.Contains("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await Row(page, 2).ClickAsync(new());
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await page.InvokeAsync(() => _context.Services.GetRequiredService<NavigationManager>().NavigateTo("Admin/Users"));
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".fm-users-panel--open")));
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+    }
+
+    [Fact]
     public async Task Close_AfterOpeningFromTheList_GoesOneStepBack()
     {
         var page = Render();

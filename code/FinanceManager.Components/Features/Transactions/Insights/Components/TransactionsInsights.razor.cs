@@ -17,11 +17,13 @@ namespace FinanceManager.Components.Features.Transactions.Insights.Components;
 /// changes and after any add, edit, delete or import. Top movers snapshots must also be newer than the latest transaction change.
 /// State lives here because switching between the column and the drawer renders the cards anew.
 /// </summary>
-public partial class TransactionsInsights : ComponentBase, IDisposable
+public partial class TransactionsInsights : ComponentBase, IAsyncDisposable
 {
     private readonly string _titleId = $"fm-tx-insights-title-{Guid.NewGuid():N}";
     private readonly RefreshVersionGate _rangeChangeGate = new();
     private readonly RefreshVersionGate _topMoversGate = new();
+    private readonly InsightRead _rangeChangeRead = new();
+    private readonly InsightRead _topMoversRead = new();
     private (int UserId, string Scope, DateTime Start, DateTime End)? _loadedRange;
     private TopMoversMode _moversMode = TopMoversMode.All;
     private RangeChangeModel? _rangeChange;
@@ -66,6 +68,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
         // The drawer only exists below the desktop breakpoint; once the column shows the cards it must not reopen on the way back.
         if (!IsMobile && Open)
             await OpenChanged.InvokeAsync(false);
+        if (_disposed) return;
 
         var range = UserId is int userId && Query is TransactionLogQuery query
             ? ((int UserId, string Scope, DateTime Start, DateTime End)?)(userId, RangeChangeModel.ScopeOf(query), query.Start, query.End)
@@ -76,6 +79,8 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
         _loadedRange = range;
         var version = _rangeChangeGate.Claim();
         _topMoversGate.Claim();
+        _rangeChangeRead.Cancel();
+        _topMoversRead.Cancel();
         if (!sameOwner)
         {
             _rangeChange = null;
@@ -90,12 +95,15 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             await Task.WhenAll(RefreshRangeChangeAsync(), RefreshTopMoversAsync());
     }
 
-    public void Dispose()
+    public ValueTask DisposeAsync()
     {
         _disposed = true;
         _rangeChangeGate.Claim();
         _topMoversGate.Claim();
         TransactionDataSynchronizationService.TransactionsChanged -= OnTransactionsChanged;
+        _rangeChangeRead.Cancel();
+        _topMoversRead.Cancel();
+        return ValueTask.CompletedTask;
     }
 
     private async void OnTransactionsChanged()
@@ -114,6 +122,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
         // The coordinator awaits its snapshot write after OnRefreshed, so a newer refresh can start and fail meanwhile; the
         // version claimed here lets this run see that once RunAsync returns and leave the newer run's Retry alone.
         var version = _rangeChangeGate.Claim();
+        _rangeChangeRead.Cancel();
         _rangeChangeFailed = false;
 
         var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<RangeChangeSnapshot, RangeChangeModel>
@@ -126,12 +135,12 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             ToModel = snapshot => (_rangeChange is null || _rangeChangeStale) && snapshot.UserId == userId && snapshot.Scope == scope
                 ? new RangeChangeModel(snapshot.Scope, snapshot.Lines)
                 : null,
-            FetchAsync = async () =>
+            FetchAsync = () => _rangeChangeRead.RunAsync<RangeChangeModel>(_rangeChangeGate, version, async token =>
             {
-                var lines = await TransactionLogHttpClient.GetRangeChange(userId, query)
+                var lines = await TransactionLogHttpClient.GetRangeChange(userId, query, token)
                     ?? throw new System.Text.Json.JsonException("The range change response body was null.");
                 return new RangeChangeModel(scope, [.. lines.Select(line => new RangeChangeLine((TransactionKind)line.Kind, line.Currency, line.Net, line.Count, line.UnpricedCount))]);
-            },
+            }),
             ToSnapshot = model => new RangeChangeSnapshot { UserId = userId, Scope = model.Scope, Lines = [.. model.Lines] },
             // A snapshot can predate the latest change, so only fresh lines give the page its match count.
             OnSnapshotPainted = ShowRangeChange,
@@ -158,6 +167,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
         if (_disposed || _loadedRange is not (int userId, string scope, _, _) || Query is not TransactionLogQuery query) return;
         // See RefreshRangeChangeAsync: a run that finishes its snapshot write after a newer run started must not touch its state.
         var version = _topMoversGate.Claim();
+        _topMoversRead.Cancel();
         _topMoversFailed = false;
         // The stored movers show the data as of their request's start, so a change made since, in any tab, may be missing from them.
         var startedAtUtc = DateTime.UtcNow;
@@ -172,7 +182,7 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
             // Read the shared marker after retrieving the snapshot to catch changes published while the snapshot was loading.
             CanPaintSnapshotAsync = async snapshot => await TransactionsSnapshotStore.GetLastChangeAsync(userId) is not DateTime changedAt
                 || snapshot.FetchedAtUtc > changedAt,
-            FetchAsync = () => TransactionLogHttpClient.GetTopMovers(userId, query),
+            FetchAsync = () => _topMoversRead.RunAsync(_topMoversGate, version, token => TransactionLogHttpClient.GetTopMovers(userId, query, token)),
             ToSnapshot = movers => new TopMoversSnapshot { UserId = userId, Scope = scope, Movers = movers, FetchedAtUtc = startedAtUtc },
             OnSnapshotPainted = ShowTopMovers,
             OnSnapshotMissing = () => _topMovers is null ? ShowTopMovers(null) : Task.CompletedTask,
@@ -212,5 +222,35 @@ public partial class TransactionsInsights : ComponentBase, IDisposable
         if (_matchCount == count) return Task.CompletedTask;
         _matchCount = count;
         return MatchCountChanged.InvokeAsync(count);
+    }
+
+    private sealed class InsightRead
+    {
+        private CancellationTokenSource? _active;
+
+        public void Cancel() => _active?.Cancel();
+
+        public async Task<T?> RunAsync<T>(RefreshVersionGate gate, int version, Func<CancellationToken, Task<T?>> fetch)
+            where T : class
+        {
+            if (!gate.IsCurrent(version)) return null;
+
+            using var source = new CancellationTokenSource();
+            _active = source;
+            try
+            {
+                return await fetch(source.Token);
+            }
+            catch (OperationCanceledException) when (source.IsCancellationRequested)
+            {
+                // The caller has already advanced the gate, so the coordinator discards this result.
+                return null;
+            }
+            finally
+            {
+                if (_active == source)
+                    _active = null;
+            }
+        }
     }
 }
