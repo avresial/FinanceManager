@@ -53,12 +53,17 @@ public class NetWorthService(
     public async Task<Dictionary<DateTime, decimal>> GetNetWorth(int userId, Currency currency, DateTime start, DateTime end) =>
         (await GetNetWorthSeries(userId, currency, start, end)).ToDictionary(p => p.DateTime, p => p.Value);
 
-    public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default)
+    public Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default) =>
+        GetNetWorthSeries(userId, currency, start, end, skippedCurrencies, cancellationToken, null);
+
+    internal async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end,
+        ISet<string>? skippedCurrencies, CancellationToken cancellationToken, DashboardCashReads? cashReads)
     {
         if (start == new DateTime()) return [];
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
 
-        var cashWalk = new OwnerLedgerWalk(await cashTransactionReader.GetValueRange(userId, start, end, cancellationToken));
+        var cashWalk = new OwnerLedgerWalk(await (cashReads?.GetValueRange(cashTransactionReader, userId, start, end, cancellationToken)
+            ?? cashTransactionReader.GetValueRange(userId, start, end, cancellationToken)));
         var bondWalk = OwnerLedgerWalk.ForBonds(await bondTransactionReader.GetValueRange(userId, start, end, cancellationToken));
         await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, bondWalk, cancellationToken);
 
