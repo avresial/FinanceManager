@@ -15,9 +15,9 @@ namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components.Pag
 [Trait("Category", "Unit")]
 public class AssetsPageSavedLayoutTests
 {
-    // A layout saved while the page still had the Portfolio return and Return attribution cards. #1383
+    // A layout saved while the page still had the Portfolio return card, which What you earned replaced; Return attribution keeps its own place. #1383 #1556
     [Fact]
-    public async Task LayoutWithTheReplacedCards_ShowsWhatYouEarnedOnceInTheFirstPlace_AndSavesTheNewId()
+    public async Task LayoutWithTheReplacedCard_ShowsWhatYouEarnedInItsPlaceAndKeepsReturnAttribution()
     {
         const string key = "dashboard-card-visibility:assets:0";
         var snapshots = new JsonSnapshotService();
@@ -33,13 +33,13 @@ public class AssetsPageSavedLayoutTests
         var cut = context.Render<AssetsPage>();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<Stub<InvestmentEarningsCardContainer>>()), TimeSpan.FromSeconds(30));
-        string[] defaultOrder = ["assets-history", "holdings", "investment-earnings"];
-        Assert.Equal(["investment-earnings", "holdings", "assets-history"], visibility.GetOrder(defaultOrder, "assets"));
+        string[] defaultOrder = ["assets-history", "holdings", "investment-earnings", "return-attribution"];
+        Assert.Equal(["return-attribution", "holdings", "investment-earnings", "assets-history"], visibility.GetOrder(defaultOrder, "assets"));
 
         await visibility.SetHiddenAsync("holdings", true, "assets");
         var saved = await snapshots.GetAsync<DashboardCardVisibilitySnapshot>(key);
         Assert.NotNull(saved);
-        Assert.Equal(["investment-earnings", "holdings", "assets-history"], saved.CardOrder);
-        Assert.Equal([new("investment-earnings", DashboardCardWidth.Third)], saved.CardWidths);
+        Assert.Equal(["return-attribution", "holdings", "investment-earnings", "assets-history"], saved.CardOrder);
+        Assert.Equal([new("return-attribution", DashboardCardWidth.Third)], saved.CardWidths);
     }
 }

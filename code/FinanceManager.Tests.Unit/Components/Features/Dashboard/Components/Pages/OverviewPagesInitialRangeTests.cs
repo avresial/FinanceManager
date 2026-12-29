@@ -84,7 +84,10 @@ public class OverviewPagesInitialRangeTests
         context.ComponentFactories.AddStub<AssetsTimeSeriesCardContainer>();
         context.ComponentFactories.AddStub<AssetsDistributionOverviewCard>();
         if (returnsHandler is null)
+        {
             context.ComponentFactories.AddStub<InvestmentEarningsCardContainer>();
+            context.ComponentFactories.AddStub<PortfolioReturnAttributionCardContainer>();
+        }
         context.ComponentFactories.AddStub<InvestmentPaycheckEstimatorCard>();
         context.ComponentFactories.AddStub<InvestmentRateCard>();
         context.ComponentFactories.AddStub<DiversificationProxyCard>();
