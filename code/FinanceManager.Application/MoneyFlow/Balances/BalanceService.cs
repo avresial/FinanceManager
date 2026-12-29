@@ -14,8 +14,8 @@ public class BalanceService(IEnumerable<IBalanceServiceTyped> typedBalanceServic
     public Task<List<TimeSeriesModel>> GetOutflow(int userId, Currency currency, DateTime start, DateTime end) =>
         Aggregate(service => service.GetOutflow(userId, currency, start, end));
 
-    public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null) =>
-        Aggregate(service => service.GetNetCashFlow(userId, currency, start, end, skippedCurrencies));
+    public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default) =>
+        Aggregate(service => service.GetNetCashFlow(userId, currency, start, end, skippedCurrencies, cancellationToken), cancellationToken);
 
     public Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end) =>
         Aggregate(service => service.GetCapital(userId, currency, start, end));
@@ -23,13 +23,16 @@ public class BalanceService(IEnumerable<IBalanceServiceTyped> typedBalanceServic
     public Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default) =>
         Aggregate(service => service.GetClosingBalance(userId, currency, start, end, skippedCurrencies, cancellationToken));
 
-    private async Task<List<TimeSeriesModel>> Aggregate(Func<IBalanceServiceTyped, Task<List<TimeSeriesModel>>> getter)
+    private async Task<List<TimeSeriesModel>> Aggregate(Func<IBalanceServiceTyped, Task<List<TimeSeriesModel>>> getter, CancellationToken cancellationToken = default)
     {
         Dictionary<DateTime, TimeSeriesModel> aggregated = [];
 
+        cancellationToken.ThrowIfCancellationRequested();
         foreach (var service in typedBalanceServices)
         {
-            foreach (var point in await getter(service))
+            var points = await getter(service);
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var point in points)
             {
                 if (!aggregated.TryGetValue(point.DateTime, out var total))
                     aggregated[point.DateTime] = total = new(point.DateTime, 0m);
