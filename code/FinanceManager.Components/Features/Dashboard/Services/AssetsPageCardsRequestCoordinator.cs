@@ -66,6 +66,36 @@ public class AssetsPageCardsRequestCoordinator(AssetsHttpClient assetsHttpClient
         }
     }
 
+    private readonly Dictionary<(int UserId, int CurrencyId, DateTime Start, DateTime End), Task<PortfolioReturnAttributionResult>> _attributionRequests = [];
+
+    // Share only overlapping requests; never reuse a completed visit.
+    public async Task<PortfolioReturnAttributionResult> GetFreshAttributionAsync(AssetsPageCardsRefreshContext context)
+    {
+        var key = (context.UserId, context.CurrencyId, context.StartDateTime.Date, context.EndDateTime);
+        Task<PortfolioReturnAttributionResult> request;
+        lock (_attributionRequests)
+        {
+            if (!_attributionRequests.TryGetValue(key, out request!))
+            {
+                request = assetsHttpClient.GetReturnAttribution(context.UserId,
+                    new Currency { Id = context.CurrencyId }, context.StartDateTime.Date, context.EndDateTime);
+                _attributionRequests.Add(key, request);
+            }
+        }
+        try
+        {
+            return await request;
+        }
+        finally
+        {
+            lock (_attributionRequests)
+            {
+                if (_attributionRequests.TryGetValue(key, out var current) && ReferenceEquals(current, request))
+                    _attributionRequests.Remove(key);
+            }
+        }
+    }
+
     private async Task<DistributionCardModel> FetchDistributionAsync(AssetsPageCardsRefreshContext context)
     {
         var currency = new Currency { Id = context.CurrencyId };
