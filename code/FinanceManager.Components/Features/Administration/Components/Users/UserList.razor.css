@@ -197,6 +197,49 @@ li {
     }
 }
 
+.fm-users-skeleton .fm-users-row:hover {
+    background: none;
+}
+
+.fm-users-bar {
+    display: inline-block;
+    height: 10px;
+    border-radius: 5px;
+    background: var(--line);
+    vertical-align: middle;
+}
+
+/* The only other item is the zero-width space, so a gap would only push the bar in. */
+.fm-users-skeleton .fm-users-name {
+    gap: 0;
+}
+
+.fm-users-name .fm-users-bar {
+    align-self: center;
+}
+
+.fm-users-search input:disabled,
+.fm-users-filter select:disabled {
+    cursor: default;
+    opacity: .6;
+}
+
+.fm-users-filter select:disabled:hover {
+    background: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-users-bar {
+        animation: fm-users-pulse 1.6s ease-in-out infinite;
+    }
+}
+
+@keyframes fm-users-pulse {
+    50% {
+        opacity: .45;
+    }
+}
+
 @media (max-width: 599.98px) {
     .fm-users-tools {
         display: block;
