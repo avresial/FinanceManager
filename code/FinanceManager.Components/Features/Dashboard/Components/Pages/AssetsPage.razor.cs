@@ -19,7 +19,7 @@ public partial class AssetsPage : ComponentBase
         new("investment-paycheck", "Investment paycheck", new(4, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Figures),
         new("investment-rate", "Investment rate", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Bars),
         new("diversification", "Asset diversification", new(6, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Gauge),
-        new("fee-drag", "ETF fee drag", new(6, 6), DashboardCardWidths.OnlyHalf, DashboardCardPreview.Bars),
+        new("fee-drag", "Fund fees", new(6, 6), DashboardCardWidths.ThirdHalfOrFull, DashboardCardPreview.List),
     ];
     // Cards that reload when the selected range changes and report it through RefreshingChanged.
     private static readonly string[] _rangeDependentCards = ["assets-history", "assets-distribution", "investment-earnings", "return-attribution", "investments-value", "holdings"];
