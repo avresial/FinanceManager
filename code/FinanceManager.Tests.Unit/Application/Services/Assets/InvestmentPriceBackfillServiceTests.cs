@@ -97,8 +97,30 @@ public class InvestmentPriceBackfillServiceTests
     }
 
     [Theory]
-    [InlineData(12, 300)]
-    [InlineData(100, 160)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Backfill_ManualPriceCanCoverAGapBetweenMultipleAutomaticSources(bool hasManualPrice)
+    {
+        SetListings(10);
+        var end = _start.AddDays(2);
+        var first = new MarketDataSymbol { Id = 1, AssetListingId = 10, Provider = MarketDataProvider.Eodhd };
+        var second = new MarketDataSymbol { Id = 2, AssetListingId = 10, Provider = MarketDataProvider.TwelveData };
+        List<PriceQuote> stored = [Quote(10, _start, first), Quote(10, _start, second), Quote(10, end, first), Quote(10, end, second)];
+        if (hasManualPrice) stored.Add(Quote(10, _start.AddDays(1)));
+        _quotes.Setup(x => x.GetRangeBestFirstWithSources(It.IsAny<IReadOnlyCollection<long>>(),
+                PriceQuoteCoverage.DayStart(_start), PriceQuoteCoverage.DayEnd(end), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+        _priceProvider.Setup(x => x.EnsureQuotesAsync(10, _start, end, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = await CreateSut().BackfillAsync(_start, end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(new InvestmentPriceBackfillResult(1, 1, 0), result);
+        _priceProvider.Verify(x => x.EnsureQuotesAsync(10, _start, end, It.IsAny<CancellationToken>()), hasManualPrice ? Times.Never() : Times.Once());
+    }
+
+    [Theory]
+    [InlineData(12, 100)]
+    [InlineData(400, 40)]
     public async Task Backfill_BoundsEachReadByListingCountAndWindowLength(int days, int firstBatchSize)
     {
         var ids = Enumerable.Range(1, firstBatchSize + 1).Select(id => (long)id).ToArray();
@@ -174,6 +196,7 @@ public class InvestmentPriceBackfillServiceTests
         AssetListingId = id,
         PriceTime = PriceQuoteCoverage.DayStart(day),
         Provider = source?.Provider ?? MarketDataProvider.Manual,
+        QuoteType = source is null ? PriceQuoteType.Manual : PriceQuoteType.EndOfDay,
         MarketDataSymbolId = source?.Id,
         MarketDataSymbol = source
     };

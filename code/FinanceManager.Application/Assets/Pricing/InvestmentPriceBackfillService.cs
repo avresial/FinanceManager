@@ -14,7 +14,7 @@ public class InvestmentPriceBackfillService(
     PriceUpdateTurn turn,
     ILogger<InvestmentPriceBackfillService> logger) : IInvestmentPriceBackfillService
 {
-    private const int _maxListingsPerRead = 300;
+    private const int _maxListingsPerRead = 100;
     private const int _maxListingDaysPerRead = 16_000;
 
     public async Task<InvestmentPriceBackfillResult> BackfillAsync(DateTime start, DateTime end, CancellationToken ct = default)
