@@ -77,7 +77,7 @@ public class MoneyFlowControllerTests
     {
         // Arrange
         DateTime date = new(2000, 1, 1);
-        _mockNetWorthService.Setup(repo => repo.GetNetWorth(_testUserId, DefaultCurrency.PLN, date)).ReturnsAsync(1);
+        _mockNetWorthService.Setup(repo => repo.GetNetWorthPoint(_testUserId, DefaultCurrency.PLN, date)).ReturnsAsync(new TimeSeriesModel(date, 1));
 
         // Act
         var result = await _controller.GetNetWorth(_testUserId, DefaultCurrency.PLN.Id, date, TestContext.Current.CancellationToken);
@@ -93,11 +93,8 @@ public class MoneyFlowControllerTests
         // Arrange
         DateTime startDate = new(2000, 1, 1);
         DateTime endDate = new(2000, 2, 1);
-        Dictionary<DateTime, decimal> netWorth = new()
-        {
-            { startDate, 1 }
-        };
-        _mockNetWorthService.Setup(repo => repo.GetNetWorth(_testUserId, DefaultCurrency.PLN, startDate, endDate)).ReturnsAsync(netWorth);
+        _mockNetWorthService.Setup(repo => repo.GetNetWorthSeries(_testUserId, DefaultCurrency.PLN, startDate, endDate, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TimeSeriesModel(startDate, 1)]);
 
         // Act
         var result = await _controller.GetNetWorth(_testUserId, DefaultCurrency.PLN.Id, startDate, endDate, TestContext.Current.CancellationToken);

@@ -2,6 +2,7 @@
 
 public class NameValueResult
 {
+    public IReadOnlyList<string> MissingBonds { get; set; } = [];
     public string Name { get; set; } = string.Empty;
     public bool IsPriced { get; set; } = true;
     public decimal Value { get; set; }

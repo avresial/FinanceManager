@@ -25,21 +25,22 @@ public class BalanceService(IEnumerable<IBalanceServiceTyped> typedBalanceServic
 
     private async Task<List<TimeSeriesModel>> Aggregate(Func<IBalanceServiceTyped, Task<List<TimeSeriesModel>>> getter)
     {
-        Dictionary<DateTime, decimal> aggregated = [];
+        Dictionary<DateTime, TimeSeriesModel> aggregated = [];
 
         foreach (var service in typedBalanceServices)
         {
             foreach (var point in await getter(service))
             {
-                if (aggregated.ContainsKey(point.DateTime))
-                    aggregated[point.DateTime] += point.Value;
-                else
-                    aggregated[point.DateTime] = point.Value;
+                if (!aggregated.TryGetValue(point.DateTime, out var total))
+                    aggregated[point.DateTime] = total = new(point.DateTime, 0m);
+
+                total.Value += point.Value;
+                total.IsPriced &= point.IsPriced;
+                if (point.MissingBonds.Count > 0)
+                    total.MissingBonds = [.. total.MissingBonds.Concat(point.MissingBonds).Distinct()];
             }
         }
 
-        return aggregated.OrderBy(x => x.Key)
-                         .Select(x => new TimeSeriesModel(x.Key, x.Value))
-                         .ToList();
+        return [.. aggregated.Values.OrderBy(point => point.DateTime)];
     }
 }

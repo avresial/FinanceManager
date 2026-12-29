@@ -19,8 +19,13 @@
                                  Value="@_newVisitorsToday?.ToString()" LoadFailed="_newVisitorsTodayLoadFailed"
                                  OnRetry="() => LoadNewVisitorsTodayAsync(_adminUserId)" />
             <AdminDashboardTotal Label="Tracked money" Description="Combined value of all tracked transactions across all users, converted to PLN."
-                                 Value="@(_totalTrackedMoney is decimal amount ? MoneyFormatter.Format(amount, "PLN") : null)"
-                                 LoadFailed="_totalTrackedMoneyLoadFailed" OnRetry="() => LoadTotalTrackedMoneyAsync(_adminUserId)" />
+                                 Value="@(_totalTrackedMoney is decimal amount ? (amount == 0m && _missingTrackedBonds is not null ? "—" : MoneyFormatter.Format(amount, "PLN")) : null)"
+                                 LoadFailed="_totalTrackedMoneyLoadFailed" OnRetry="() => LoadTotalTrackedMoneyAsync(_adminUserId)">
+                @if (_missingTrackedBonds is not null)
+                {
+                    <MissingBondRatesNote BondNames="@_missingTrackedBonds" />
+                }
+            </AdminDashboardTotal>
             <LabelSetterProgressCard InTotals />
         </dl>
     </AdminLogsCard>

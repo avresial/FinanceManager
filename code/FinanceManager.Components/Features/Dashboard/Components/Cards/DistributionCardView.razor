@@ -11,9 +11,18 @@
                 KeyFigure="@(IsLoading ? LoadingFigure : null)"
                 Actions="@(ShowViewToggle ? ViewToggle : null)" />
 
-    @if (!IsLoading && TypeData.Any(x => !x.IsPriced))
+    @if (!IsLoading)
     {
-        <div class="fm-distribution-note"><NotPricedBadge /></div>
+        @if (TypeData.Any(row => row.MissingBonds.Count > 0))
+        {
+            <div class="fm-distribution-note">
+                <MissingBondRatesNote BondNames="@string.Join(", ", TypeData.SelectMany(row => row.MissingBonds).Distinct().Order(StringComparer.Ordinal))" />
+            </div>
+        }
+        @if (TypeData.Any(row => !row.IsPriced && row.MissingBonds.Count == 0))
+        {
+            <div class="fm-distribution-note"><NotPricedBadge /></div>
+        }
     }
     @if (HasError)
     {
