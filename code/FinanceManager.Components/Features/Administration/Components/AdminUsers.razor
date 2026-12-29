@@ -17,7 +17,7 @@ else if (_users is null)
 }
 else
 {
-    <div @ref="_root" class="fm-users fm-content-position fm-content-position--with-card">
+    <div @ref="_root" class="fm-users fm-content-position fm-content-position--with-card @_sideCard.CssClass(_open is not null)">
         <section class="fm-users-list" aria-label="Users">
             <UserList AllUsers="_users" Users="_listed" Limit="_limit" UtcNow="Clock.UtcNow" OpenUserId="_open?.UserId" OwnUserId="_ownUserId"
                       Search="@_search" SearchChanged="Find" OnClearSearch="ClearSearch" Filter="_filter" FilterChanged="Show"
