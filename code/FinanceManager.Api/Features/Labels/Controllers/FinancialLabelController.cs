@@ -29,7 +29,7 @@ public class FinancialLabelController(
     [HttpGet("get-by-index-and-count")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<FinancialLabel>))]
     public async Task<IActionResult> GetByIndexAndCount([FromQuery] int index, [FromQuery] int count, CancellationToken cancellationToken = default) =>
-        Ok(await financialLabelsRepository.GetLabels(cancellationToken).Skip(index).Take(count).ToListAsync(cancellationToken));
+        Ok(await financialLabelsRepository.GetPage(index, count, cancellationToken));
 
     [HttpGet("get-count")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(int))]
