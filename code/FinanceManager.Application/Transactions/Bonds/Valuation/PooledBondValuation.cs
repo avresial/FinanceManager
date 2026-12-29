@@ -64,28 +64,35 @@ internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly
     /// </summary>
     public decimal ValueOn(OwnerLedgerPosition position, DateOnly date) => Price(position, date, keepHistory: true);
 
+    /// <summary>Values a position for one date without building a daily history. Pricing errors propagate as in <see cref="ValueOn"/>.</summary>
+    public decimal ValueOnDay(OwnerLedgerPosition position, DateOnly date) => Price(position, date, keepHistory: false);
+
     private decimal Price(OwnerLedgerPosition position, DateOnly date, bool keepHistory) =>
         position.RemainingLots().Sum(lot => PriceLot(position.PartitionId, lot.Date, lot.Units, date, keepHistory));
 
     private decimal PriceLot(int id, DateOnly anchorDate, decimal units, DateOnly date, bool keepHistory) =>
-        context.GetOrComputePrice(id, anchorDate, units, date, () =>
+        context.GetOrComputePrice(id, anchorDate, units, date, (Valuation: this, KeepHistory: keepHistory),
+            static (state, bondId, anchor, count, day) =>
+                state.Valuation.ComputeLotPrice(bondId, anchor, count, day, state.KeepHistory));
+
+    private decimal ComputeLotPrice(int id, DateOnly anchorDate, decimal units, DateOnly date, bool keepHistory)
+    {
+        if (date < anchorDate) return 0m;
+
+        var details = context.GetDetails(id);
+        var key = (id, anchorDate, units);
+        var hasHistory = _histories.TryGetValue(key, out var history) && date <= history.Through;
+        if (!hasHistory && !keepHistory)
+            return LotValue(anchorDate, units, date, details);
+
+        // Extend the history once when the requested day is beyond its end.
+        if (!hasHistory)
         {
-            if (date < anchorDate) return 0m;
+            var through = date > throughDate ? date : throughDate;
+            history = (BondEntry.GetPrice(anchorDate, units, through, details), through);
+            _histories[key] = history;
+        }
 
-            var details = context.GetDetails(id);
-            var key = (id, anchorDate, units);
-            var hasHistory = _histories.TryGetValue(key, out var history) && date <= history.Through;
-            if (!hasHistory && !keepHistory)
-                return LotValue(anchorDate, units, date, details);
-
-            // A date beyond the history's last day extends it once; later calls up to that day reuse it.
-            if (!hasHistory)
-            {
-                var through = date > throughDate ? date : throughDate;
-                history = (BondEntry.GetPrice(anchorDate, units, through, details), through);
-                _histories[key] = history;
-            }
-
-            return history.Prices.GetValueOrDefault(date);
-        });
+        return history.Prices.GetValueOrDefault(date);
+    }
 }

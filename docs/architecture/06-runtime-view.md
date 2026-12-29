@@ -504,7 +504,7 @@ sequenceDiagram
     Ch-->>W: run (start = end − 7 days)
     W->>Bf: BackfillAsync(start, end)
     Bf->>Bf: distinct traded listing ids
-    loop each traded listing
+    loop each listing that needs an individual check
         Bf->>Ing: EnsureQuotesAsync(listing, start, end)
         Ing->>Qi: FetchAndStoreAsync (when quotes are missing)
         Qi->>Prov: daily series by symbol priority
@@ -515,6 +515,6 @@ sequenceDiagram
 
 The schedule lives in [weekly-price-backfill.yml](../../.github/workflows/weekly-price-backfill.yml) because the free-tier App Service unloads when idle; an in-process timer cannot be trusted to fire. See the [maintenance skill](../../.claude/skills/fm-maintenance/SKILL.md).
 
-The update and an administrator's [fetch of missing prices](slices/assets-pricing.md#fetching-missing-prices-again) take turns, so that they do not use up the limits of a source at the same time.
+The weekly update, startup stock backfill, and an administrator's [fetch of missing prices](slices/assets-pricing.md#fetching-missing-prices-again) take turns so they do not use up the limits of a source at the same time. The weekly and startup runs check saved quotes and their linked sources in bounded batches inside that turn. Listings that may need a fetch go through the existing per-listing checks in order. Later batches and coverage checked again after an earlier fetch can pick up concurrent edits.
 
 The separate startup currency-rate backfill loads traded listings in one query after reading the distinct listing IDs. [Pair discovery](../../code/FinanceManager.Application/Backfill/Currencies/CurrencyPairDiscoveryService.cs) walks the original ID order so a provider quota still stops the run at the same point.

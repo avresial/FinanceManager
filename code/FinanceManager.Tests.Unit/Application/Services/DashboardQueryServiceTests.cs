@@ -122,8 +122,11 @@ public class DashboardQueryServiceTests
 
         var services = new ServiceCollection();
         services.AddHybridCache();
+        services.AddScoped<DashboardQueryService>(_ => _service);
+        services.AddScoped<CachingDashboardQueryService>();
         using var provider = services.BuildServiceProvider();
-        var cached = new CachingDashboardQueryService(_service, provider.GetRequiredService<HybridCache>());
+        using var scope = provider.CreateScope();
+        var cached = scope.ServiceProvider.GetRequiredService<CachingDashboardQueryService>();
 
         var first = cached.GetOverview(_userId, currency.Id, _start, _end, firstCaller.Token);
         await expensesStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), testToken);

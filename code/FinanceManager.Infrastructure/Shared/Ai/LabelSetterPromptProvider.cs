@@ -4,7 +4,6 @@ namespace FinanceManager.Infrastructure.Shared.Ai;
 
 internal sealed class LabelSetterPromptProvider : ILabelSetterPromptProvider
 {
-    private const string _promptFileRelativePath = "Prompts\\label-setter-prompt.txt";
     private const string _availableLabelsPlaceholder = "{available_labels}";
     private const string _entriesCsvPlaceholder = "{entries_csv}";
 
@@ -20,7 +19,7 @@ internal sealed class LabelSetterPromptProvider : ILabelSetterPromptProvider
 
     private static async Task<string> LoadTemplateAsync()
     {
-        var promptFilePath = Path.Combine(AppContext.BaseDirectory, _promptFileRelativePath);
+        var promptFilePath = Path.Combine(AppContext.BaseDirectory, "Prompts", "label-setter-prompt.txt");
         if (!File.Exists(promptFilePath))
             throw new FileNotFoundException($"Label setter prompt file not found at '{promptFilePath}'.");
 

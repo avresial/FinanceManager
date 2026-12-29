@@ -57,6 +57,51 @@ public class AssetsServiceBondTests
         Assert.Equal(5m, Assert.Single(distribution.PerType).Value);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task GetEndAssetsDistribution_MatchesDailyHistoryForLongHeldLotsAfterPartialSale(int yearsAfterDay)
+    {
+        var firstPurchase = _day.AddYears(-10);
+        var secondPurchase = _day.AddYears(-3);
+        var asOf = _day.AddYears(yearsAfterDay);
+        var date = DateOnly.FromDateTime(asOf);
+        var details = CreateDetails(1);
+        details.UnitValue = 103.25m;
+        details.CalculationMethods =
+        [
+            new() { Id = 1, DateOperator = DateOperator.UntilDate, DateValue = "2024-06-30", Rate = 0.0295m },
+            new() { Id = 2, DateOperator = DateOperator.UntilDate, DateValue = "2020-02-29", Rate = 0.0531m },
+        ];
+        _bondDetailsRepositoryMock.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([details]);
+        _ledger.Add(1, firstPurchase, 8.25m).Add(1, secondPurchase, 3.75m).Add(1, _day.AddDays(-1), -5.50m);
+
+        var distribution = await _service.GetEndAssetsDistribution(1, DefaultCurrency.PLN, asOf, TestContext.Current.CancellationToken);
+
+        var expected = BondEntry.GetPrice(DateOnly.FromDateTime(firstPurchase), 2.75m, date, details)[date]
+            + BondEntry.GetPrice(DateOnly.FromDateTime(secondPurchase), 3.75m, date, details)[date];
+        Assert.Equal(expected, Assert.Single(distribution.PerPosition).Value);
+        Assert.Equal(expected, Assert.Single(distribution.PerType).Value);
+    }
+
+    [Theory]
+    [InlineData(null, typeof(InvalidOperationException))]
+    [InlineData("unreadable", typeof(FormatException))]
+    public async Task GetEndAssetsDistribution_PropagatesPricingErrors(string? dateValue, Type exceptionType)
+    {
+        var details = CreateDetails(1);
+        details.CalculationMethods = dateValue is null
+            ? []
+            : [new() { DateOperator = DateOperator.UntilDate, DateValue = dateValue, Rate = 0.05m }];
+        _bondDetailsRepositoryMock.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([details]);
+        _ledger.Add(1, _day.AddDays(-5), 10m);
+
+        await Assert.ThrowsAsync(exceptionType,
+            () => _service.GetEndAssetsDistribution(1, DefaultCurrency.PLN, _day, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task GetEndAssetsDistribution_IsEmpty_WhenEveryBondIsSold()
     {

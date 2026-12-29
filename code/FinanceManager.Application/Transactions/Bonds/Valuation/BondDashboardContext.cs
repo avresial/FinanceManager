@@ -53,15 +53,20 @@ public class BondDashboardContext(IBondDetailsRepository bondDetailsRepository)
     /// Returns the memoized value of <paramref name="units"/> of a bond accruing from <paramref name="anchorDate"/> on the date, for owner-pooled
     /// positions. Like the entry overload this is a pure function, so services that value the same pooled position within one request share a computation.
     /// </summary>
-    public decimal GetOrComputePrice(int bondDetailsId, DateOnly anchorDate, decimal units, DateOnly date, Func<decimal>? calculatePrice = null)
+    public decimal GetOrComputePrice(int bondDetailsId, DateOnly anchorDate, decimal units, DateOnly date, Func<decimal>? calculatePrice = null) =>
+        GetOrComputePrice(bondDetailsId, anchorDate, units, date, (Context: this, CalculatePrice: calculatePrice),
+            static (state, id, anchor, count, day) => state.CalculatePrice?.Invoke() ??
+                (day < anchor ? 0m : BondEntry.GetPrice(anchor, count, day, state.Context.GetDetails(id)).GetValueOrDefault(day)));
+
+    internal decimal GetOrComputePrice<TState>(
+        int bondDetailsId, DateOnly anchorDate, decimal units, DateOnly date, TState state,
+        Func<TState, int, DateOnly, decimal, DateOnly, decimal> calculatePrice)
     {
         var key = (bondDetailsId, anchorDate, units, date);
         if (_pooledPrices.TryGetValue(key, out var price))
             return price;
 
-        price = calculatePrice is null
-            ? date < anchorDate ? 0 : BondEntry.GetPrice(anchorDate, units, date, GetDetails(bondDetailsId)).GetValueOrDefault(date)
-            : calculatePrice();
+        price = calculatePrice(state, bondDetailsId, anchorDate, units, date);
         _pooledPrices[key] = price;
 
         return price;

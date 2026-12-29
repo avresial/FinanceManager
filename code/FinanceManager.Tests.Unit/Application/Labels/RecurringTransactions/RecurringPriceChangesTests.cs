@@ -128,6 +128,45 @@ public class RecurringPriceChangesTests
     }
 
     [Fact]
+    public void JoiningSplitCharges_PreservesDateAndWithinDayEntryOrder()
+    {
+        var oldPrice = new RecurringCluster([
+            new(_merchant, Date("2026-06-15").AddHours(17), 21m, 4),
+            new(_merchant, Date("2026-04-15"), 19m, 1),
+            new(_merchant, Date("2026-06-15").AddHours(8), 19m, 5),
+            new(_merchant, Date("2026-05-15"), 21m, 2),
+            new(_merchant, Date("2026-05-15"), 19m, 3),
+            new(_merchant, Date("2026-04-15"), 21m, 6)
+        ]);
+        var newPrice = new RecurringCluster([
+            new(_merchant, Date("2026-07-15"), 24m, 7),
+            new(_merchant, Date("2026-07-15"), 22m, 8)
+        ]);
+
+        var joined = Assert.Single(RecurringPriceChanges.Join(
+            [oldPrice, newPrice], new SimilarMerchants([_merchant]), _ => true, CancellationToken.None));
+
+        Assert.Equal(RecurringCadence.Monthly, joined.Cadence);
+        Assert.Equal([40m, 40m, 40m, 46m], joined.Occurrences.Select(charge => charge.Amount));
+        Assert.Equal([1L, 6L, 2L, 3L, 4L, 5L, 7L, 8L], joined.Entries.Select(entry => entry.EntryId));
+        Assert.Equal([7L, 8L], joined.CurrentPriceEntries.Select(entry => entry.EntryId));
+        Assert.Equal([20m], joined.PreviousReferenceAmounts);
+    }
+
+    [Fact]
+    public void Join_ObservesCancellationWithTheSuppliedToken()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var cluster = new RecurringCluster([new(_merchant, Date("2026-04-15"), 40m, 1)]);
+
+        var exception = Assert.Throws<OperationCanceledException>(() => RecurringPriceChanges.Join(
+            [cluster], new SimilarMerchants([_merchant]), _ => true, cancellation.Token));
+
+        Assert.Equal(cancellation.Token, exception.CancellationToken);
+    }
+
+    [Fact]
     public void FewOneOffPurchasesAtTheMerchant_DoNotHideThePriceChange() =>
         Assert.Equal(6m, Assert.Single(Detect(Date("2026-07-20"),
             ("2026-04-15", 40m), ("2026-05-15", 40m), ("2026-06-15", 40m), ("2026-07-15", 46m),
