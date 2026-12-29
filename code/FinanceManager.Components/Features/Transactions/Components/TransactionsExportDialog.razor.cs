@@ -234,7 +234,7 @@ public partial class TransactionsExportDialog : ComponentBase, IAsyncDisposable
                 return;
             }
 
-            await JSRuntime.InvokeVoidAsync("financeManager.downloadFileFromBase64", FileName(kind, currency, bond, fromDay, toDay), "text/csv", Convert.ToBase64String(csv.Content));
+            await JSRuntime.InvokeVoidAsync("financeManager.downloadFileFromBytes", FileName(kind, currency, bond, fromDay, toDay), "text/csv", csv.Content);
             await Close.InvokeAsync();
         }
         catch (OperationCanceledException) when (_exportCts.IsCancellationRequested)
