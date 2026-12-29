@@ -62,6 +62,21 @@ public sealed class AdminAssetsTests : IAsyncDisposable
         _dialogs.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task List_IsCentered_UntilTheCardFirstOpens()
+    {
+        var page = Render();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll(".asset-row").Count));
+        Assert.Contains("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await page.FindAll(".asset-row")[0].ClickAsync(new());
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await page.Find(".asset-close").ClickAsync(new());
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".asset-panel")));
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+    }
+
     [Theory]
     [InlineData(null, "Inkfen Water")]
     [InlineData(true, "Lunafold Orchard")]
