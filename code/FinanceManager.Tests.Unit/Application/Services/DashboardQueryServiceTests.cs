@@ -115,9 +115,10 @@ public class DashboardQueryServiceTests
                 : new AssetsDistributionResult([new("Stock", value)], [new("Investment", value)]));
         var services = new ServiceCollection();
         services.AddHybridCache();
+        services.AddScoped<DashboardQueryService>(_ => _service);
         using var provider = services.BuildServiceProvider();
         var cache = provider.GetRequiredService<HybridCache>();
-        var cached = new CachingDashboardQueryService(_service, cache);
+        var cached = new CachingDashboardQueryService(_service, cache, provider.GetRequiredService<IServiceScopeFactory>());
         var ct = TestContext.Current.CancellationToken;
 
         var initial = await cached.GetOverview(_userId, currency.Id, _start, _end, ct);
