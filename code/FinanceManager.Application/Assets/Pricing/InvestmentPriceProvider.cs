@@ -234,7 +234,7 @@ public class InvestmentPriceProvider(
         var endDate = end.Date;
 
         var existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
-        if (IsPriceMissing(listing, existing, startDate, endDate))
+        if (IsPriceMissing(existing, listing.MarketDataSymbols, startDate, endDate))
         {
             await quoteIngestion.FetchAndStoreAsync(listing, startDate, endDate, ct);
             existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
@@ -324,7 +324,7 @@ public class InvestmentPriceProvider(
                 var existing = quotes[id].ToList();
                 // A concurrent quote update or a coverage gap goes through the original single-listing read and fetch.
                 if (!listings.TryGetValue(id, out var listing) || versions[id] != ListingPriceVersion.Get(cache, id)
-                    || IsPriceMissing(listing, existing, startDate, endDate))
+                    || IsPriceMissing(existing, listing.MarketDataSymbols, startDate, endDate))
                 {
                     series[id] = await readSingle(id);
                     continue;
@@ -429,7 +429,7 @@ public class InvestmentPriceProvider(
         // Coverage check before the fetch path, mirroring GetPricePerUnitSeriesAsync: an
         // already-covered listing skips the per-symbol lock and the provider chain entirely.
         var existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
-        if (!IsPriceMissing(listing, existing, startDate, endDate))
+        if (!IsPriceMissing(existing, listing.MarketDataSymbols, startDate, endDate))
             return existing.Count > 0;
 
         await quoteIngestion.FetchAndStoreAsync(listing, startDate, endDate, ct);
@@ -437,9 +437,6 @@ public class InvestmentPriceProvider(
         existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
         return existing.Count > 0;
     }
-
-    private static bool IsPriceMissing(AssetListing listing, IReadOnlyList<PriceQuote> existing, DateTime start, DateTime end) =>
-        NeedsFetch(existing, start, end) || PriceGaps.SourcesToAsk(existing, listing.MarketDataSymbols).Count > 0;
 
     // FX gaps (weekends, holidays, dates past the exchange service's per-call resolution cap)
     // reuse the nearest known rate in the range: forward-fill first, then backfill the leading
