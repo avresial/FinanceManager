@@ -116,6 +116,21 @@ public sealed class AlertsPageTests
     }
 
     [Fact]
+    public async Task List_IsCentered_UntilTheCardFirstOpens()
+    {
+        await using var context = CreateContext(new AlertsHandler(), new SnapshotStore());
+        var cut = Loaded(context);
+        Assert.Contains("fm-content-position--centered", cut.Find(".fm-content-position").ClassName);
+
+        await OpenAsync(cut);
+        Assert.DoesNotContain("fm-content-position--centered", cut.Find(".fm-content-position").ClassName);
+
+        await cut.InvokeAsync(() => context.Services.GetRequiredService<NavigationManager>().NavigateTo("Alerts"));
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#fm-alerts-card").HasAttribute("inert")));
+        Assert.DoesNotContain("fm-content-position--centered", cut.Find(".fm-content-position").ClassName);
+    }
+
+    [Fact]
     public async Task AddressOfAnAlertThatDoesNotExist_LeadsToTheList()
     {
         await using var context = CreateContext(new AlertsHandler(), new SnapshotStore());
