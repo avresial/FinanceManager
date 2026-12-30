@@ -95,7 +95,7 @@ public partial class FeeDragCard : IDisposable
             _currency = currency;
             var result = await Coordinator.RunAsync(new SnapshotRefreshRequest<FeeDragSnapshot, FeeDragCardModel>
             {
-                Key = $"fee-drag:v2:{user.UserId}:{currency.Id}",
+                Key = $"fee-drag:v3:{user.UserId}:{currency.Id}",
                 Gate = _gate,
                 ClaimedVersion = version,
                 // The as-of date is metadata: never show an old analysis under a different date.

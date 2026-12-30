@@ -21,7 +21,7 @@ public sealed class FeeDragCardTests : IAsyncDisposable
 {
     private readonly List<BunitContext> _contexts = [];
     private static readonly DateTime _asOf = new(2026, 9, 15, 0, 0, 0, DateTimeKind.Utc);
-    private static readonly string _key = $"fee-drag:v2:1:{DefaultCurrency.PLN.Id}";
+    private static readonly string _key = $"fee-drag:v3:1:{DefaultCurrency.PLN.Id}";
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
     private readonly Mock<ISnapshotService> _snapshots = new();
 
@@ -199,26 +199,6 @@ public sealed class FeeDragCardTests : IAsyncDisposable
         Assert.Equal(100m, second.Instance.Model?.AnnualFee);
         handler.Complete(1, Analysis(100m));
         await Drain(second);
-    }
-
-    [Fact]
-    public async Task OlderSnapshotWithoutPriceFlag_ShowsKnownFeeWhileRefreshing()
-    {
-        var snapshot = System.Text.Json.JsonSerializer.Deserialize<FeeDragSnapshot>("""
-            {"UserId":1,"AsOfDate":"2026-09-15","Model":{"AnnualFee":20,"MissingAfterYears":4154.86,
-            "Funds":[{"ListingId":1,"Ticker":"OLD","Name":"Stored fund","ExpenseRatio":0.002,"AnnualFee":20}]}}
-            """)!;
-        snapshot.CurrencyId = DefaultCurrency.PLN.Id;
-        _snapshots.Setup(x => x.GetAsync<FeeDragSnapshot>(_key)).ReturnsAsync(snapshot);
-        var handler = new FeeDragHandler();
-        await using var context = CreateContext(handler, User());
-
-        var cut = Render(context);
-        cut.WaitForAssertion(() => Assert.Contains("Stored fund", cut.Find("[data-testid='fee-drag-fund']").TextContent), _timeout);
-        Assert.Contains("20.00", cut.Find("[data-testid='fee-drag-annual-fee']").TextContent);
-        Assert.DoesNotContain("Price missing", cut.Markup);
-        handler.Complete(0, Analysis(20m));
-        await Drain(cut);
     }
 
     [Fact]
