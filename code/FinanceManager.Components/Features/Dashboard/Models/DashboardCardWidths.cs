@@ -14,9 +14,6 @@ public static class DashboardCardWidths
     public static readonly IReadOnlyList<DashboardCardWidth> ThirdToFull =
         [DashboardCardWidth.Third, DashboardCardWidth.Half, DashboardCardWidth.TwoThirds, DashboardCardWidth.Full];
 
-    /// <summary>Holdings: a third wraps the field names.</summary>
-    public static readonly IReadOnlyList<DashboardCardWidth> HalfOrTwoThirds = [DashboardCardWidth.Half, DashboardCardWidth.TwoThirds];
-
     /// <summary>Time series and wide summaries: a third squeezes the chart under a wrapped headline.</summary>
     public static readonly IReadOnlyList<DashboardCardWidth> HalfToFull =
         [DashboardCardWidth.Half, DashboardCardWidth.TwoThirds, DashboardCardWidth.Full];

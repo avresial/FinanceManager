@@ -12,7 +12,7 @@ public partial class AssetsPage : ComponentBase
         new("assets-history", "Assets value over time", new(12, 12), DashboardCardWidths.HalfToFull, DashboardCardPreview.Area),
         new("assets-distribution", "Assets distribution", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Donut),
         new("investments-value", "Investments value", new(6, 8), DashboardCardWidths.HalfToFull, DashboardCardPreview.Lines),
-        new("holdings", "Holdings", new(6, 6), DashboardCardWidths.HalfOrTwoThirds, DashboardCardPreview.List),
+        new("holdings", "Holdings", new(6, 6), DashboardCardWidths.ThirdToFull, DashboardCardPreview.List),
         new("dividends", "Dividend income", new(6, 6), DashboardCardWidths.ThirdHalfOrFull, DashboardCardPreview.List),
         new("investment-earnings", "What you earned", new(6, 12), DashboardCardWidths.ThirdToFull, DashboardCardPreview.Bars),
         new("return-attribution", "Return attribution", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Bars),

@@ -98,6 +98,27 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task HoldingPrices_UsesOwnerBasisAndNeverInventsAClosingPrice()
+    {
+        await SeedHoldingsWithPrice();
+        Authorize("testuser", _testUserId, UserRole.User);
+        var client = new InvestmentValuationHttpClient(Client);
+        var portfolio = await client.GetHoldingPricesAsync(_usdCurrencyId, _asOf);
+        var row = Assert.Single(portfolio.Holdings);
+        Assert.Equal("USD", portfolio.Currency);
+        Assert.Equal("iShares Core S&P 500 UCITS ETF", row.Name);
+        Assert.Equal("ETF", row.Kind);
+        Assert.Equal(270m, row.Cost);
+        Assert.Equal(300m, row.Value);
+        Assert.Equal(53, row.Prices.Length);
+        Assert.Equal(100m, row.Prices[^1]);
+        var later = Assert.Single((await client.GetHoldingPricesAsync(_usdCurrencyId, _asOf.AddDays(14))).Holdings);
+        Assert.Null(later.Value);
+        Assert.Null(later.Prices[^1]);
+        Assert.Equal(100m, later.Prices[^3]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

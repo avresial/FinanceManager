@@ -129,7 +129,7 @@ internal class InvestmentCapitalSeriesService(
         DateTime startDate,
         DateTime endDate,
         bool skipUnconvertible,
-        IReadOnlyDictionary<DateTime, decimal>? levels = null)
+        IReadOnlyDictionary<DateTime, decimal>? levels = null, bool requireBuyPrices = false)
     {
         Dictionary<long, InvestmentPositionCost> positions = [];
         using var trades = flows.OrderBy(flow => flow.Date).ThenBy(flow => flow.TransactionId).GetEnumerator();
@@ -144,6 +144,7 @@ internal class InvestmentCapitalSeriesService(
                 {
                     if (!positions.TryGetValue(flow.AssetListingId, out var position))
                         positions[flow.AssetListingId] = position = new();
+                    if (requireBuyPrices && flow.UnitPrice <= 0) position.MissingPrice = true;
                     position.Quantity += flow.Quantity;
                     var cost = (flow.Quantity * flow.UnitPrice + (flow.Fee ?? 0m)) * flow.PriceMultiplier;
                     if (levels is not null) cost /= levels[flow.Date];
@@ -176,6 +177,13 @@ internal class InvestmentCapitalSeriesService(
         }
 
         return result;
+    }
+
+    internal static decimal? RemainingCost(IEnumerable<IInvestmentTransactionRepository.UserCapitalFlowInput> inputs,
+        Currency currency, DateTime day, IReadOnlyDictionary<string, IReadOnlyDictionary<DateTime, decimal>> rates)
+    {
+        var series = BuildCapitalSeries(inputs.Select(ToCapitalFlow), currency, rates, day, day, skipUnconvertible: false, requireBuyPrices: true);
+        return series.TryGetValue(day, out var cost) && cost > 0m ? cost : null;
     }
 
     private static InvestmentCapitalFlow ToCapitalFlow(IInvestmentTransactionRepository.UserCapitalFlowInput flow)
@@ -211,6 +219,7 @@ internal class InvestmentCapitalSeriesService(
     {
         public decimal Quantity { get; set; }
         public decimal CostBasis { get; set; }
+        public bool MissingPrice { get; set; }
         private readonly Dictionary<string, decimal> _unconverted = new(StringComparer.OrdinalIgnoreCase);
 
         public void AddUnconverted(string currency, decimal cost) =>
@@ -226,6 +235,7 @@ internal class InvestmentCapitalSeriesService(
 
         public decimal? CostAsOf(DateTime day, IReadOnlyDictionary<string, IReadOnlyDictionary<DateTime, decimal>> rates)
         {
+            if (MissingPrice) return null;
             var cost = CostBasis;
             foreach (var (currency, amount) in _unconverted)
             {

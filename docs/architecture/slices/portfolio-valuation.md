@@ -31,7 +31,7 @@ flowchart LR
 
 ### Valuation basis per holding
 
-Reporting-currency totals and the Holdings card handle missing prices differently.
+Reporting-currency totals and the trade holdings endpoint handle missing prices differently.
 
 ```mermaid
 flowchart TB
@@ -42,7 +42,7 @@ flowchart TB
         A4 -->|"cost not convertible"| A6["Left out, reported as not converted"]
         A2 -->|"≤ 0 after the first quote"| A5["No value → position left out<br/>(GetUserValueByListingAsync keeps valued rows only)"]
     end
-    subgraph Hold["Holdings card: OwnerInvestmentHoldingsService"]
+    subgraph Hold["Trade holdings endpoint: OwnerInvestmentHoldingsService"]
         H1["Open holding, last trade price and currency<br/>(missing trade prices recovered;<br/>minor units such as GBX → major currency)"] --> H2{"GetHoldingValuesInTargetCurrencyAsync<br/>(no USD fallback), per trade currency"}
         H2 -->|priced| H3["valueBasis = Market (0)"]
         H2 -->|"cost before first quote"| H4["valueBasis = PurchaseCost (1)"]
@@ -50,7 +50,13 @@ flowchart TB
     end
 ```
 
-The `valueBasis` integer replaced the former `isPriced` flag on the holdings response. Because the totals path allows the USD fallback, a position whose FX is unknown can enter totals as a USD amount while Holdings shows it at its last trade price ([R4](../11-risks-and-technical-debt.md)).
+The `valueBasis` integer replaced the former `isPriced` flag on the holdings response. Because the totals path allows the USD fallback, a position whose FX is unknown can enter totals as a USD amount while the trade holdings endpoint returns its last trade price ([R4](../11-risks-and-technical-debt.md)).
+
+### Holdings on Assets
+
+The [Holdings card](../../../code/FinanceManager.Components/Features/Portfolio/Components/InvestmentHoldingCard.razor) keeps its saved `holdings` layout id. It requests `api/InvestmentValuation/HoldingPrices/{currencyId}/{date}` once per refresh. [HoldingPricesService](../../../code/FinanceManager.Application/Portfolio/Valuation/HoldingPricesService.cs) reads up to 200 open positions in listing id then bond id order, reports the omitted count and sorts the displayed positions by value. The selected end day closes a rolling year of 53 weekly slots. Each listing uses the last stored quote within each slot, with normal daily precedence. Neither purchase cost nor a previous week's quote fills an empty slot.
+
+The service loads exchange rates once per currency over a common interval starting seven days before the earliest trade or chart day. Quotes use observation-day FX. Purchases use trade-day FX with the existing closing-rate fallback and weighted-average sale adjustment. Bonds use the accrued unit value of remaining lots already held on each sample day. Their reference is face value at closing FX. The last sample times open units supplies the displayed value. Only positions with a usable comparison contribute to the headline and percentage.
 
 ### Cost basis through buys and sells
 
@@ -111,7 +117,7 @@ The Transactions [value hero read](../../../code/FinanceManager.Application/Dash
 | Situation | Behaviour |
 | --- | --- |
 | Holding bought before any quote exists | Valued at remaining cost, marked "Not priced" |
-| Quote exists but today's FX is not yet published | Omitted from Dashboard/Assets totals; Holdings shows qty × last trade price |
+| Quote exists but today's FX is not yet published | Omitted from Dashboard/Assets totals; the trade holdings endpoint returns qty × last trade price |
 | No series price for a day after the first quote (for example no FX rate) | That position adds nothing to that day's series value |
 | Benchmark listing's prices or the inflation figures start after the first purchase | No benchmark line; the chart says why |
 | Historical FX unknown | A USD fallback amount can enter totals ([R4](../11-risks-and-technical-debt.md)) |
@@ -152,4 +158,4 @@ The first page includes the owner's total from 1 January through today (UTC), in
 
 Guest examples show the [desktop list](../concepts/screenshots/dividends-1440-light.png), [phone list](../concepts/screenshots/dividends-390-dark.png) and [edit form](../concepts/screenshots/dividends-edit-390-dark.png).
 
-The Assets page also displays investment value alongside capital and the configured benchmark, with an all-time unrealized gain measured against the pooled cost basis of the open positions as of the range end; the chip is neutral at zero and hidden when no position is open. The valuation API serves the investment-only capital series, which tracks the remaining cost basis and therefore falls when positions are sold, so bond contributions are excluded from this overlay. Net worth, assets history and distribution, Investments value and Holdings use the market quote for each valuation date. Before a listing has a quote, they include its remaining weighted-average purchase cost and mark it “Not priced”. A holding whose purchase cost cannot be converted at all is left out of the totals and reported as not converted instead. Buys include fees and use trade-date FX, falling back to the valuation date’s rate when the trade-date rate is missing, and sales remove the corresponding share of pooled cost. The unrealized gain of a priced holding uses the same remaining cost, so after a partial sale it no longer averages every buy, and a first quote changes only the current value. Holdings states per row whether a not-priced value is the purchase cost or the open units times the last trade price. The holdings response carries `valueBasis` (`InvestmentHoldingValueBasis`, serialized as an integer: 0 `Market`, 1 `PurchaseCost`, 2 `LastTradePrice`) in place of the former `isPriced` flag. Holdings displays the latest trade price separately and totals values per native currency. Both list cards size to their content on phones. `AssetsServiceInvestment.HasAssets` also counts recorded dividends, and the dividend card publishes `TransactionDataSynchronizationService.TransactionsChanged` after every create, edit and delete so cached state refreshes. The transaction existence check counts dividends too, so the Assets page keeps its cards, instead of its empty state, when only dividends remain.
+The Assets page also displays investment value alongside capital and the configured benchmark, with an all-time unrealized gain measured against the pooled cost basis of the open positions as of the range end; the chip is neutral at zero and hidden when no position is open. The valuation API serves the investment-only capital series, which tracks the remaining cost basis and therefore falls when positions are sold, so bond contributions are excluded from this overlay. Net worth, assets history and distribution, and Investments value use the market quote for each valuation date. Before a listing has a quote, they include its remaining weighted-average purchase cost and mark it “Not priced”. A holding whose purchase cost cannot be converted at all is left out of the totals and reported as not converted instead. Buys include fees and use trade-date FX, falling back to the valuation date’s rate when the trade-date rate is missing, and sales remove the corresponding share of pooled cost. The unrealized gain of a priced holding uses the same remaining cost, so after a partial sale it no longer averages every buy, and a first quote changes only the current value. `AssetsServiceInvestment.HasAssets` also counts recorded dividends, and the dividend card publishes `TransactionDataSynchronizationService.TransactionsChanged` after every create, edit and delete so cached state refreshes. The transaction existence check counts dividends too, so the Assets page keeps its cards, instead of its empty state, when only dividends remain.
