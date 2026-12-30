@@ -31,11 +31,8 @@ public sealed class StockPriceBackfillService(
         var end = DateTime.UtcNow.Date;
         var start = end.AddDays(-lookback);
 
-        // The wrapped service gathers every distinct held listing and runs each through
-        // EnsureQuotesAsync, which already skips already-covered listings, calls the provider at
-        // most once per listing, and upserts only missing dates — exactly the startup behaviour
-        // required here. It reports coverage per listing rather than row-level insert/skip counts,
-        // so those fields stay 0; inspected maps to listings and failures to uncovered listings.
+        // The wrapped service reports coverage per listing. Inspected maps to listings and
+        // failures to uncovered listings; provider and row-level counts are unavailable here.
         var result = await backfillService.BackfillAsync(start, end, cancellationToken);
 
         logger.LogInformation(

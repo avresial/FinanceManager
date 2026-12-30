@@ -21,6 +21,7 @@ public static class DashboardCardWidths
     public static readonly IReadOnlyList<DashboardCardWidth> HalfToFull =
         [DashboardCardWidth.Half, DashboardCardWidth.TwoThirds, DashboardCardWidth.Full];
 
-    /// <summary>A card with one good width, so the user has nothing to choose.</summary>
-    public static readonly IReadOnlyList<DashboardCardWidth> OnlyHalf = [DashboardCardWidth.Half];
+    /// <summary>A list that moves beside its totals at full width; two thirds has no layout of its own.</summary>
+    public static readonly IReadOnlyList<DashboardCardWidth> ThirdHalfOrFull =
+        [DashboardCardWidth.Third, DashboardCardWidth.Half, DashboardCardWidth.Full];
 }

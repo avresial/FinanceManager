@@ -96,12 +96,41 @@ public sealed class AdminUsersTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task List_WhileLoading_ShowsASkeleton_ThenTheUsers()
+    {
+        var answer = _api.Hold("GetUsers");
+        var page = _context.Render<AdminUsers>();
+
+        Assert.Equal("true", page.Find(".fm-users.fm-content-position .fm-users-list").GetAttribute("aria-busy"));
+        Assert.Equal("Loading the users", page.Find("[role=status]").TextContent);
+        Assert.Equal("true", page.Find(".fm-users-skeleton").GetAttribute("aria-hidden"));
+        Assert.Equal(10, page.FindAll(".fm-users-skeleton .fm-users-row").Count);
+        Assert.True(page.Find(".fm-users-search input").HasAttribute("disabled"));
+        Assert.True(page.Find(".fm-users-filter select").HasAttribute("disabled"));
+        Assert.Empty(page.FindAll("button.fm-users-row"));
+        Assert.Empty(_page.Invocations);
+        var wrapper = page.Find(".fm-users");
+
+        await page.InvokeAsync(answer.SetResult);
+
+        page.WaitForAssertion(() => Assert.Equal([1, 3, 2, 5, 4], Rows(page)));
+        Assert.Empty(page.FindAll(".fm-users-skeleton"));
+        Assert.Empty(page.FindAll("[role=status]"));
+        Assert.Equal("false", page.Find(".fm-users-list").GetAttribute("aria-busy"));
+        Assert.False(page.Find(".fm-users-search input").HasAttribute("disabled"));
+        Assert.False(page.Find(".fm-users-filter select").HasAttribute("disabled"));
+        Assert.Equal(wrapper.ClassName, page.Find(".fm-users").ClassName);
+        page.WaitForAssertion(() => Assert.Single(_context.JSInterop.Invocations["import"]));
+    }
+
+    [Fact]
     public async Task List_LoadFails_SaysSo_AndTriesAgain()
     {
         _api.Fail("GetUsers");
         var page = _context.Render<AdminUsers>();
         page.WaitForAssertion(() => Assert.Contains("Unable to load the users", page.Find(".mud-alert").TextContent));
         Assert.Null(_messages.Current);
+        Assert.Empty(page.FindAll(".fm-users-skeleton"));
 
         _api.Repair("GetUsers");
         await page.Find(".mud-alert button").ClickAsync(new());
@@ -176,6 +205,20 @@ public sealed class AdminUsersTests : IAsyncDisposable
         Assert.Contains("990", page.Find(".fm-user-use").TextContent);
         Assert.Equal(before, page.Find(".fm-users-list").TextContent);
         Assert.Equal([2, null, null], Last("placed"));
+    }
+
+    [Fact]
+    public async Task List_IsCentered_UntilTheCardFirstOpens()
+    {
+        var page = Render();
+        Assert.Contains("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await Row(page, 2).ClickAsync(new());
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await page.InvokeAsync(() => _context.Services.GetRequiredService<NavigationManager>().NavigateTo("Admin/Users"));
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".fm-users-panel--open")));
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
     }
 
     [Fact]

@@ -1,0 +1,13 @@
+namespace FinanceManager.Components.Shared.Helpers;
+
+/// <summary>Centers a page's list until its side card first opens. The list then stays beside the card's column.</summary>
+public sealed class SideCardPosition
+{
+    private bool _wasOpened;
+
+    public string? CssClass(bool isCardOpen)
+    {
+        _wasOpened |= isCardOpen;
+        return _wasOpened ? null : "fm-content-position--centered";
+    }
+}
