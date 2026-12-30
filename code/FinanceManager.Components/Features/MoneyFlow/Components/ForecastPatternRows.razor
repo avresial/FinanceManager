@@ -9,18 +9,25 @@
     {
         <i class="fm-fcrows-tick" style="@StartOf(month)"></i>
     }
-    @for (var i = 0; i < Timeline.Rows.Count; i++)
+    @for (var i = 0; i < Timeline.Rows.Count; i += _rowsPerGroup)
     {
-        var row = Timeline.Rows[i];
-        <div class="fm-fcrows-row @(IsChosen(row) ? "fm-fcrows-row--chosen" : null)" style="grid-row:@(i + 2)" aria-hidden="true">
-            <i>@row.Day</i>
-            <span>@row.Name@if (row.Note is not null) {@(" ")<small>@row.Note</small>}</span>
-            <b class="@(row.IsIncome ? "fm-fcrows-income" : null)">@MoneyFormatter.FormatSigned(row.Amount)</b>
-        </div>
+        var start = i;
+        var end = Math.Min(start + _rowsPerGroup, Timeline.Rows.Count);
+        <ForecastSelectionRegion Timeline="Timeline" SelectedOffset="SelectedRowOffset(start, end)">
+            @for (var index = start; index < end; index++)
+            {
+                var row = Timeline.Rows[index];
+                <div class="fm-fcrows-row @(IsChosen(row) ? "fm-fcrows-row--chosen" : null)" style="grid-row:@(index + 2)" aria-hidden="true">
+                    <i>@row.Day</i>
+                    <span>@row.Name@if (row.Note is not null) {@(" ")<small>@row.Note</small>}</span>
+                    <b class="@(row.IsIncome ? "fm-fcrows-income" : null)">@MoneyFormatter.FormatSigned(row.Amount)</b>
+                </div>
+            }
+        </ForecastSelectionRegion>
     }
     @foreach (var month in Timeline.Months)
     {
-        <div class="fm-fcrows-month">
+        <div class="fm-fcrows-month" @key="month.CalendarMonth">
             <h2 class="@(HasRoomForName(month) ? null : "visually-hidden")" style="@StartOf(month)">
                 <span aria-hidden="true">@MonthName(month)</span>
                 <span class="visually-hidden">@SpokenMonth(month)</span>
@@ -28,15 +35,24 @@
             @if (month.Payments.Count > 0)
             {
                 <ul role="list">
-                    @foreach (var payment in month.Payments)
+                    @foreach (var group in month.PaymentGroups(Timeline.Days))
                     {
-                        var texts = _texts[payment];
-                        <li @key="(payment.PatternId, payment.Date)">
-                            <button type="button" class="@MarkClass(payment)" data-tip="@texts.Tip"
-                                    style="@texts.Style"
-                                    aria-label="@texts.Name" aria-pressed="@(payment.Offset == Chosen?.Offset ? "true" : "false")"
-                                    @onclick="() => OnChoose.InvokeAsync(payment)"><i></i></button>
-                        </li>
+                        var offset = Chosen?.Offset ?? 0;
+                        var selectedOffset = offset >= month.Payments[group.Start].Offset && offset <= month.Payments[group.End - 1].Offset ? offset : 0;
+                        <ForecastSelectionRegion @key="group.FirstDate" Timeline="Timeline" SelectedOffset="selectedOffset">
+                            @for (var index = group.Start; index < group.End; index++)
+                            {
+                                var payment = month.Payments[index];
+                                var mark = _marks[payment];
+                                var isSelected = payment.Offset == selectedOffset;
+                                <li @key="(payment.PatternId, payment.Date)">
+                                    <button type="button" class="@MarkClass(payment, isSelected)" data-tip="@mark.Tip"
+                                            style="@mark.Style"
+                                            aria-label="@mark.Name" aria-pressed="@(isSelected ? "true" : "false")"
+                                            @onclick="mark.Choose"><i></i></button>
+                                </li>
+                            }
+                        </ForecastSelectionRegion>
                     }
                 </ul>
             }
@@ -49,8 +65,10 @@
     [Parameter] public ForecastDay? Chosen { get; set; }
     [Parameter] public EventCallback<ForecastPayment> OnChoose { get; set; }
 
-    // Worked out once per forecast, because the rows are drawn again at every step of the slider.
-    private Dictionary<ForecastPayment, (string Style, string Tip, string Name)> _texts = [];
+    private const int _rowsPerGroup = 24;
+
+    // Worked out once per forecast and reused when a group redraws.
+    private Dictionary<ForecastPayment, PaymentMark> _marks = [];
     private string _amountWidth = string.Empty;
     private (ForecastTimeline? Timeline, ForecastDay? Chosen) _shown;
     private bool _hasChanged;
@@ -61,12 +79,14 @@
         if (!ReferenceEquals(Timeline, _shown.Timeline))
         {
             _amountWidth = AmountWidth;
-            _texts = Timeline.Rows
-                .SelectMany((row, index) => row.Payments.Select(payment => (Payment: payment, Line: index + 2)))
-                .ToDictionary(mark => mark.Payment, mark => (
-                    $"grid-row:{mark.Line};{ForecastPosition.Middle(mark.Payment.Offset, Timeline.HorizonDays)}",
+            _marks = Timeline.Rows
+                .SelectMany((row, index) => row.Payments.Select(payment => (Payment: payment, Row: index)))
+                .ToDictionary(mark => mark.Payment, mark => new PaymentMark(
+                    mark.Row,
+                    $"grid-row:{mark.Row + 2};{ForecastPosition.Middle(mark.Payment.Offset, Timeline.HorizonDays)}",
                     Tip(mark.Payment),
-                    PaymentText.Spoken(mark.Payment, Timeline.Currency)));
+                    PaymentText.Spoken(mark.Payment, Timeline.Currency),
+                    () => OnChoose.InvokeAsync(mark.Payment)));
         }
 
         _shown = (Timeline, Chosen);
@@ -83,6 +103,17 @@
         1 + amount.Sum(character => character switch { '.' or ',' => 3.9, '-' => 4, _ => 8 });
 
     private bool IsChosen(ForecastRow row) => Chosen is ForecastDay day && row.Payments.Any(payment => payment.Offset == day.Offset);
+
+    private int SelectedRowOffset(int start, int end)
+    {
+        if (Chosen is not ForecastDay day) return 0;
+        foreach (var payment in day.Payments)
+        {
+            var row = _marks[payment].Row;
+            if (row >= start && row < end) return day.Offset;
+        }
+        return 0;
+    }
 
     private double WidthOf(ForecastMonth month) => month.DayCount * ForecastPlotLayout.Wide.DayWidth(Timeline.HorizonDays);
     private bool HasRoomForName(ForecastMonth month) => WidthOf(month) >= 40;
@@ -106,6 +137,8 @@
         $"{(payment.IsIncome ? "Income" : "Payment")} · {ForecastText.ShortDay(payment.Date)} · {MoneyFormatter.FormatSigned(payment.Amount, Timeline.Currency)}";
 
     // The tooltip of a mark near the right edge opens to the left.
-    private string MarkClass(ForecastPayment payment) =>
-        $"fm-fcrows-mark{(payment.IsIncome ? " fm-fcrows-mark--income" : null)}{(payment.Offset == Chosen?.Offset ? " fm-fcrows-mark--chosen" : null)}{(payment.Offset > Timeline.HorizonDays * .8 ? " fm-fcrows-mark--late" : null)}";
+    private string MarkClass(ForecastPayment payment, bool isSelected) =>
+        $"fm-fcrows-mark{(payment.IsIncome ? " fm-fcrows-mark--income" : null)}{(isSelected ? " fm-fcrows-mark--chosen" : null)}{(payment.Offset > Timeline.HorizonDays * .8 ? " fm-fcrows-mark--late" : null)}";
+
+    private readonly record struct PaymentMark(int Row, string Style, string Tip, string Name, Func<Task> Choose);
 }
