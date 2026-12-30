@@ -4,6 +4,7 @@ using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Identity.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Labels.Entities;
@@ -26,6 +27,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Moq;
 using OpenIddict.Abstractions;
+using OpenIddict.Server;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -49,6 +51,8 @@ public sealed class McpEndpointTests : IDisposable
     private readonly List<int> _bondHistoryTakes = [];
     private readonly List<CashLogEntry> _cashRows = [];
     private readonly List<BondLogEntry> _bondRows = [];
+
+    private Func<Task>? _beforeRefreshSignIn;
 
     public McpEndpointTests()
     {
@@ -124,6 +128,13 @@ public sealed class McpEndpointTests : IDisposable
             .Returns(new[] { new FinancialLabel { Id = 51, Name = "MCP category" } }.ToAsyncEnumerable());
         _app = new FinanceManagerApiTestApp(services =>
         {
+            services.AddOpenIddict().AddServer(server =>
+                server.AddEventHandler<OpenIddictServerEvents.ProcessSignInContext>(handler =>
+                    handler.SetOrder(int.MinValue + 1000).UseInlineHandler(async context =>
+                    {
+                        if (context.Request.IsRefreshTokenGrantType() && _beforeRefreshSignIn is not null)
+                            await _beforeRefreshSignIn();
+                    })));
             services.RemoveAll<IUserRepository>();
             services.AddSingleton(users.Object);
             services.RemoveAll<ICashTransactionReader>();
@@ -225,6 +236,79 @@ public sealed class McpEndpointTests : IDisposable
         var response = await client.SendAsync(request, cancellationToken);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Disconnect_EndsAccessAndRefreshEvenDuringRotation(bool race)
+    {
+        const string path = "/api/connected-apps";
+        var ct = TestContext.Current.CancellationToken;
+        using var client = CreateBrowser();
+        using var settings = CreateBrowser();
+        var tokens = await GetTokenResponse(client, ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await settings.GetAsync(path, ct)).StatusCode);
+        settings.DefaultRequestHeaders.Authorization = new("Bearer", IssueJwt());
+        var app = Assert.Single((await settings.GetFromJsonAsync<ConnectedApp[]>(path, ct))!);
+        Assert.Equal("Finance Manager MCP (Test)", app.Name);
+        Assert.Equal("127.0.0.1:6274", app.CallbackHost);
+        Assert.NotNull(app.ConnectedOn);
+        Assert.Null(app.LastUsed);
+        var target = $"{path}/{app.Id}";
+
+        using var other = CreateBrowser();
+        other.DefaultRequestHeaders.Authorization = new("Bearer", IssueJwt(userId: _userId + 1));
+        Assert.Empty((await other.GetFromJsonAsync<ConnectedApp[]>(path, ct))!);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync(target, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync($"{path}/missing", ct)).StatusCode);
+
+        async Task Disconnect() =>
+            Assert.Equal(HttpStatusCode.NoContent, (await settings.DeleteAsync(target, ct)).StatusCode);
+
+        Task<HttpResponseMessage> Refresh(JsonElement pair) =>
+            client.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["client_id"] = "finance-manager-mcp-test",
+                ["refresh_token"] = pair.GetProperty("refresh_token").GetString()!,
+                ["resource"] = "http://localhost/mcp"
+            }), ct);
+
+        async Task<HttpStatusCode> Access(JsonElement pair)
+        {
+            using var request = McpRequest("tools/list", 1, new { }, pair.GetProperty("access_token").GetString());
+            return (await client.SendAsync(request, ct)).StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, await Access(tokens));
+        if (race)
+        {
+            // Complete DELETE after refresh validation but before the replacement tokens are written.
+            _beforeRefreshSignIn = Disconnect;
+            var rotated = await Refresh(tokens);
+            _beforeRefreshSignIn = null;
+            if (rotated.IsSuccessStatusCode)
+            {
+                var replacement = await rotated.Content.ReadFromJsonAsync<JsonElement>(ct);
+                Assert.Equal(HttpStatusCode.Unauthorized, await Access(replacement));
+                Assert.Equal(HttpStatusCode.BadRequest, (await Refresh(replacement)).StatusCode);
+            }
+            else Assert.Equal(HttpStatusCode.BadRequest, rotated.StatusCode);
+        }
+        else
+        {
+            var refreshed = await Refresh(tokens);
+            refreshed.EnsureSuccessStatusCode();
+            tokens = await refreshed.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.NotNull(Assert.Single((await settings.GetFromJsonAsync<ConnectedApp[]>(path, ct))!).LastUsed);
+            await Disconnect();
+        }
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await Access(tokens));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Refresh(tokens)).StatusCode);
+        Assert.Empty((await settings.GetFromJsonAsync<ConnectedApp[]>(path, ct))!);
+        Assert.Equal(HttpStatusCode.NotFound, (await settings.DeleteAsync(target, ct)).StatusCode);
     }
 
     [Fact]
@@ -623,11 +707,11 @@ public sealed class McpEndpointTests : IDisposable
         return await tokenResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
     }
 
-    private string IssueJwt(FinanceManagerApiTestApp? app = null)
+    private string IssueJwt(FinanceManagerApiTestApp? app = null, int userId = _userId)
     {
         using var scope = (app ?? _app).Services.CreateScope();
         return scope.ServiceProvider.GetRequiredService<JwtTokenGenerator>()
-            .GenerateToken(_userLogin, _userId, UserRole.User, false)
+            .GenerateToken(_userLogin, userId, UserRole.User, false)
             .AccessToken;
     }
 

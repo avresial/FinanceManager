@@ -1,5 +1,6 @@
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.Identity.Commands;
+using FinanceManager.Domain.Identity.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Exceptions;
 using FinanceManager.Domain.Identity.Services;
@@ -11,6 +12,15 @@ namespace FinanceManager.Components.Features.Identity.HttpClients;
 
 public class UserHttpClient(HttpClient httpClient)
 {
+    public async Task<List<ConnectedApp>> GetConnectedAppsAsync() =>
+        await httpClient.GetFromJsonAsync<List<ConnectedApp>>("api/connected-apps") ?? throw new JsonException();
+
+    public async Task DisconnectAsync(string id)
+    {
+        using var response = await httpClient.DeleteAsync($"api/connected-apps/{Uri.EscapeDataString(id)}");
+        if (response.StatusCode != HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();
+    }
+
     public async Task<AddUserResult> AddUser(AddUser addUser)
     {
         using var response = await httpClient.PostAsJsonAsync($"{httpClient.BaseAddress}api/User/Add", addUser);

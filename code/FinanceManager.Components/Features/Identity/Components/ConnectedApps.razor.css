@@ -1,0 +1,48 @@
+.connections {
+    padding-block: 12px;
+    overflow-wrap: anywhere;
+}
+
+.connection {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding-top: 12px;
+}
+
+.connection + .connection {
+    margin-top: 12px;
+    border-top: 1px solid var(--mud-palette-divider);
+}
+
+small {
+    display: block;
+    color: var(--mud-palette-text-secondary);
+}
+
+button {
+    min-height: 44px;
+    margin-inline: -8px 8px;
+    padding-inline: 8px;
+    border-radius: 8px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+button:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+button:focus-visible {
+    outline: 2px solid var(--fm-primary-text);
+}
+
+.confirm {
+    color: var(--mud-palette-error);
+}
+
+.connection span {
+    display: block;
+}
