@@ -41,6 +41,19 @@ internal class FinancialLabelsRepository(AppDbContext context) : IFinancialLabel
     public IAsyncEnumerable<FinancialLabel> GetLabels(CancellationToken cancellationToken = default) =>
         context.FinancialLabels.AsNoTracking().Include(x => x.Classifications).AsAsyncEnumerable();
 
+    public async Task<List<FinancialLabel>> GetPage(int index, int count, CancellationToken cancellationToken = default)
+    {
+        if (count <= 0)
+            return [];
+
+        return await context.FinancialLabels.AsNoTracking()
+            .OrderBy(x => x.Id)
+            .Skip(Math.Max(index, 0))
+            .Take(count)
+            .Include(x => x.Classifications)
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<FinancialLabel> GetLabelsById(int id, CancellationToken cancellationToken = default) =>
         context.FinancialLabels.AsNoTracking().Include(x => x.Classifications).SingleAsync(x => x.Id == id, cancellationToken);
 

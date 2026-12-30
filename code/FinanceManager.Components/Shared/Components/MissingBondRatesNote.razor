@@ -1,0 +1,8 @@
+@if (!string.IsNullOrEmpty(BondNames))
+{
+    <div class="fm-unconverted-chip fm-missing-bond-rates" data-testid="missing-bond-rates">Incomplete total · No usable rate for @BondNames</div>
+}
+
+@code {
+    [Parameter] public string? BondNames { get; set; }
+}

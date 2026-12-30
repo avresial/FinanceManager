@@ -38,13 +38,21 @@
         }
         else if (Source is not null)
         {
+            <MissingBondRatesNote BondNames="@Source.MissingBondNames" />
             <div class="pc-hero">
-                <span class="pc-hero-num">@FormatMonthly(MonthlyPaycheck)</span>
-                <span class="pc-hero-cur">@Currency.ShortName</span>
-                <span class="pc-hero-per">/mo</span>
+                @if (HasValuedAssets)
+                {
+                    <span class="pc-hero-num">@FormatMonthly(MonthlyPaycheck)</span>
+                    <span class="pc-hero-cur">@Currency.ShortName</span>
+                    <span class="pc-hero-per">/mo</span>
+                }
+                else
+                {
+                    <span class="pc-hero-num">&mdash;</span>
+                }
             </div>
 
-            @if (Source.SalaryMonthsUsed > 0 && Source.AverageMonthlySalary is { } avgSalary)
+            @if (HasValuedAssets && Source.SalaryMonthsUsed > 0 && Source.AverageMonthlySalary is { } avgSalary)
             {
                 <div class="pc-vs">
                     Covers
@@ -54,7 +62,7 @@
                     of your average @FormatCurrency(avgSalary) salary.
                 </div>
             }
-            else
+            else if (Source.SalaryMonthsUsed == 0)
             {
                 <div class="pc-vs pc-vs--muted">
                     No salary history yet — replacement % will appear once income entries are recorded.
@@ -91,7 +99,7 @@
                 <MudTooltip Text="The total value of all investments currently owned by the user.">
                     <span class="pc-foot-label">Total investments value:</span>
                 </MudTooltip>
-                <span class="pc-foot-num">@FormatCurrency(Source.InvestableAssetsValue)</span>
+                <span class="pc-foot-num">@(HasValuedAssets ? FormatCurrency(Source.InvestableAssetsValue) : "—")</span>
             </span>
             @if (Source.SalaryMonthsUsed != Source.SalaryMonthsRequested)
             {
@@ -103,3 +111,7 @@
         }
     </MudCardContent>
 </MudCard>
+
+@code {
+    private bool HasValuedAssets => Source is null || Source.InvestableAssetsValue != 0m || string.IsNullOrEmpty(Source.MissingBondNames);
+}

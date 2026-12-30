@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Assets.Dtos;
 using Microsoft.AspNetCore.Components;
@@ -32,6 +33,7 @@ public sealed partial class AdminAssets : IAsyncDisposable
     private bool _isPanelPlaced;
     private bool _isAttaching;
     private bool _isDisposed;
+    private readonly SideCardPosition _sideCard = new();
     private ElementReference _root;
     private IJSObjectReference? _script;
 

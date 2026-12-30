@@ -86,20 +86,44 @@ public class AssetsServiceBondTests
     }
 
     [Theory]
-    [InlineData(null, typeof(InvalidOperationException))]
-    [InlineData("unreadable", typeof(FormatException))]
-    public async Task GetEndAssetsDistribution_PropagatesPricingErrors(string? dateValue, Type exceptionType)
+    [InlineData(null)]
+    [InlineData("unreadable")]
+    public async Task DistributionAndDailySeries_KeepHealthyBondWhenAnotherHasNoUsableRate(string? dateValue)
     {
         var details = CreateDetails(1);
         details.CalculationMethods = dateValue is null
             ? []
             : [new() { DateOperator = DateOperator.UntilDate, DateValue = dateValue, Rate = 0.05m }];
         _bondDetailsRepositoryMock.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([details]);
-        _ledger.Add(1, _day.AddDays(-5), 10m);
+            .ReturnsAsync([details, CreateDetails(2)]);
+        _ledger.Add(1, _day.AddDays(-5), 10m).Add(2, _day.AddDays(-5), 5m);
 
-        await Assert.ThrowsAsync(exceptionType,
-            () => _service.GetEndAssetsDistribution(1, DefaultCurrency.PLN, _day, TestContext.Current.CancellationToken));
+        var distribution = await _service.GetEndAssetsDistribution(1, DefaultCurrency.PLN, _day, TestContext.Current.CancellationToken);
+        Assert.Equal("Bond 2", Assert.Single(distribution.PerPosition).Name);
+        var total = Assert.Single(distribution.PerType);
+        Assert.Equal(5m, total.Value);
+        Assert.Equal(["Bond 1"], total.MissingBonds);
+
+        var series = await _service.GetAssetsTimeSeries(1, DefaultCurrency.PLN, _day, _day.AddDays(1));
+        Assert.All(series, point =>
+        {
+            Assert.Equal(5m, point.Value);
+            Assert.False(point.IsPriced);
+            Assert.Equal(["Bond 1"], point.MissingBonds);
+        });
+
+        var instruments = await _service.GetUnrealizedGainLossPerInstrument(1, DefaultCurrency.PLN, _day);
+        Assert.Equal(5m, Assert.Single(instruments, row => row.IsPriced).CurrentValue);
+        var missing = Assert.Single(instruments, row => !row.IsPriced);
+        Assert.True(missing.IsExcludedFromTotals);
+        Assert.Null(missing.CurrentValue);
+        Assert.Equal("Bond 1", missing.InstrumentName);
+
+        var gain = Assert.Single(await _service.GetUnrealizedGainLossPerGroup(1, DefaultCurrency.PLN, _day));
+        Assert.Equal(5m, gain.CurrentValue);
+        Assert.Equal(5m, gain.CostBasis);
+        Assert.Equal(1, gain.ExcludedInstrumentsCount);
+        Assert.Equal("Bond 1", gain.MissingBondNames);
     }
 
     [Fact]

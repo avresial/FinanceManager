@@ -7,7 +7,7 @@
     }
     else
     {
-        <AuthForm OnSubmit="Register" Validate="Validate" SubmitText="Create account" BusyText="Creating account…"
+        <AuthForm @ref="_form" OnSubmit="Register" Validate="Validate" SubmitText="Create account" BusyText="Creating account…"
                   SubmitId="register-submit" Error="@_error" ErrorId="register-error">
             <AuthField Id="register-email" Name="username" Label="Email" Type="email" Autocomplete="username"
                        autocapitalize="none" spellcheck="false" maxlength="256" />

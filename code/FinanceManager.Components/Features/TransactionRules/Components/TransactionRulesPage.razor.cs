@@ -2,6 +2,7 @@ using FinanceManager.Application.TransactionRules.Services;
 using FinanceManager.Components.Features.Labels.HttpClients;
 using FinanceManager.Components.Features.TransactionRules.HttpClients;
 using FinanceManager.Components.Features.TransactionRules.Models;
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.TransactionRules;
@@ -31,6 +32,7 @@ public partial class TransactionRulesPage : ComponentBase, IAsyncDisposable
     private const string _openedFromList = "opened-from-list";
     private static readonly TimeSpan _patience = TimeSpan.FromSeconds(30);
 
+    private readonly SideCardPosition _sideCard = new();
     private ElementReference _root;
     private DotNetObjectReference<TransactionRulesPage>? _self;
     private IJSObjectReference? _script;

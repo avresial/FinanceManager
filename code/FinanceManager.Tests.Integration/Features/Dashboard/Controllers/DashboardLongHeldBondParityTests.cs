@@ -136,6 +136,8 @@ public class DashboardLongHeldBondParityTests(OptionsProvider optionsProvider) :
 
     private sealed class ReferenceNetWorthService(NetWorthService inner, DashboardLongHeldBondParityTests owner) : INetWorthService
     {
+        public Task<TimeSeriesModel> GetNetWorthPoint(int userId, Currency currency, DateTime date) => inner.GetNetWorthPoint(userId, currency, date);
+
         public Task<decimal?> GetNetWorth(int userId, Currency currency, DateTime date) => inner.GetNetWorth(userId, currency, date);
 
         public async Task<Dictionary<DateTime, decimal>> GetNetWorth(int userId, Currency currency, DateTime start, DateTime end)

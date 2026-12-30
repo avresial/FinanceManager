@@ -2,6 +2,7 @@ using FinanceManager.Components.Features.Administration.Models;
 using FinanceManager.Components.Features.Administration.Services;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Administration.Users;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -30,7 +31,7 @@ public class AdminDashboardSnapshotStoreTests
             () =>
             {
                 fetchedAfterPaint = painted;
-                return Task.FromResult<decimal?>(5);
+                return Task.FromResult<TrackedMoneySummary?>(new(5, []));
             },
             model =>
             {
@@ -51,10 +52,10 @@ public class AdminDashboardSnapshotStoreTests
         var result = await CreateStore().RefreshTotalTrackedMoneyAsync(
             1,
             new RefreshVersionGate(),
-            () => Task.FromResult<decimal?>(7));
+            () => Task.FromResult<TrackedMoneySummary?>(new(7, ["Missing bond"])));
 
         Assert.Equal(SnapshotRefreshOutcome.Refreshed, result.Outcome);
-        _snapshots.Verify(x => x.SetAsync(key, It.Is<AdminTotalTrackedMoneySnapshot>(s => s.UserId == 1 && s.Amount == 7)), Times.Once);
+        _snapshots.Verify(x => x.SetAsync(key, It.Is<AdminTotalTrackedMoneySnapshot>(s => s.UserId == 1 && s.Amount == 7 && s.MissingBondNames == "Missing bond")), Times.Once);
     }
 
     [Fact]
@@ -68,7 +69,7 @@ public class AdminDashboardSnapshotStoreTests
         var result = await CreateStore().RefreshTotalTrackedMoneyAsync(
             1,
             new RefreshVersionGate(),
-            () => Task.FromResult<decimal?>(3),
+            () => Task.FromResult<TrackedMoneySummary?>(new(3, [])),
             _ =>
             {
                 painted = true;
@@ -106,7 +107,7 @@ public class AdminDashboardSnapshotStoreTests
         var result = await CreateStore().RefreshTotalTrackedMoneyAsync(
             1,
             new RefreshVersionGate(),
-            () => Task.FromResult<decimal?>(null));
+            () => Task.FromResult<TrackedMoneySummary?>(null));
 
         Assert.Equal(SnapshotRefreshOutcome.Empty, result.Outcome);
         Assert.Null(result.Model);
@@ -124,7 +125,7 @@ public class AdminDashboardSnapshotStoreTests
         var result = await CreateStore().RefreshTotalTrackedMoneyAsync(
             1,
             new RefreshVersionGate(),
-            () => Task.FromResult<decimal?>(0));
+            () => Task.FromResult<TrackedMoneySummary?>(new(0, [])));
 
         Assert.Equal(SnapshotRefreshOutcome.Refreshed, result.Outcome);
         Assert.Equal(0, result.Model!.Amount);
@@ -143,7 +144,7 @@ public class AdminDashboardSnapshotStoreTests
             () =>
             {
                 gate.Claim();
-                return Task.FromResult<decimal?>(4);
+                return Task.FromResult<TrackedMoneySummary?>(new(4, []));
             });
 
         Assert.Equal(SnapshotRefreshOutcome.Superseded, result.Outcome);
@@ -159,7 +160,7 @@ public class AdminDashboardSnapshotStoreTests
             .ReturnsAsync(new AdminTotalTrackedMoneySnapshot { UserId = 1, Amount = decimal.Parse(stored, System.Globalization.CultureInfo.InvariantCulture) });
         var repainted = false;
         var result = await CreateStore().RefreshTotalTrackedMoneyAsync(1, new RefreshVersionGate(),
-            () => Task.FromResult<decimal?>(decimal.Parse(fetched, System.Globalization.CultureInfo.InvariantCulture)),
+            () => Task.FromResult<TrackedMoneySummary?>(new(decimal.Parse(fetched, System.Globalization.CultureInfo.InvariantCulture), [])),
             onRefreshed: _ => { repainted = true; return Task.CompletedTask; });
         Assert.Equal(SnapshotRefreshOutcome.Unchanged, result.Outcome);
         Assert.False(repainted);
@@ -177,7 +178,7 @@ public class AdminDashboardSnapshotStoreTests
         else
             _snapshots.Setup(x => x.SetAsync(key, It.IsAny<AdminTotalTrackedMoneySnapshot>())).ThrowsAsync(new InvalidOperationException("Storage unavailable"));
         decimal? rendered = null;
-        var result = await CreateStore().RefreshTotalTrackedMoneyAsync(1, new RefreshVersionGate(), () => Task.FromResult<decimal?>(1.25m),
+        var result = await CreateStore().RefreshTotalTrackedMoneyAsync(1, new RefreshVersionGate(), () => Task.FromResult<TrackedMoneySummary?>(new(1.25m, [])),
             onRefreshed: model => { rendered = model.Amount; return Task.CompletedTask; });
         Assert.Equal(SnapshotRefreshOutcome.Refreshed, result.Outcome);
         Assert.Equal(1.25m, rendered);

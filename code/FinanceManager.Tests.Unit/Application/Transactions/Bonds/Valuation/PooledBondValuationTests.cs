@@ -18,13 +18,7 @@ public class PooledBondValuationTests
     private readonly BondDetails _details = CreateDetails(1, 100m, 0.05m);
     private readonly BondDashboardContext _context;
 
-    public PooledBondValuationTests()
-    {
-        var repository = new Mock<IBondDetailsRepository>();
-        repository.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<int> ids, CancellationToken _) => ids.Contains(1) ? [_details] : []);
-        _context = new BondDashboardContext(repository.Object);
-    }
+    public PooledBondValuationTests() => _context = new BondDashboardContext(MockRepository());
 
     private static OwnerLedgerPosition Position(decimal units, DateOnly anchor, int bondId = 1) =>
         new(bondId, units, anchor.ToDateTime(new TimeOnly(9, 30), DateTimeKind.Utc), anchor.ToDateTime(new TimeOnly(9, 30), DateTimeKind.Utc));
@@ -57,6 +51,23 @@ public class PooledBondValuationTests
 
         Assert.True(priced);
         Assert.Equal(BondEntry.GetPrice(_anchor, 3m, historyEnd, _details)[date], value);
+    }
+
+    [Fact]
+    public async Task TryValueOn_PreservesAnEarlierPriceWhenALaterRateIsUnreadable()
+    {
+        _details.CalculationMethods =
+        [
+            new() { DateOperator = DateOperator.UntilDate, DateValue = _anchor.AddDays(2).ToString("yyyy-MM-dd"), Rate = 0m },
+            new() { DateOperator = DateOperator.UntilDate, DateValue = "unreadable", Rate = 0.05m },
+        ];
+        var position = Position(2m, _anchor);
+        await PooledBondValuation.LoadDetailsAsync(_context, [position], TestContext.Current.CancellationToken);
+        var valuation = new PooledBondValuation(_context, _anchor.AddDays(4));
+
+        Assert.True(valuation.TryValueOn(position, _anchor.AddDays(1), out var value));
+        Assert.Equal(200m, value);
+        Assert.False(valuation.TryValueOn(position, _anchor.AddDays(3), out _));
     }
 
     [Fact]
@@ -132,6 +143,46 @@ public class PooledBondValuationTests
     }
 
     [Fact]
+    public async Task ValueOn_PreservesOpeningLotsAndPartialSaleAcrossRatePeriods()
+    {
+        _details.CalculationMethods.Insert(0,
+            new BondCalculationMethod { Id = -1, DateOperator = DateOperator.UntilDate, DateValue = "2024-02-01", Rate = 0.02m });
+        var topUp = _anchor.AddDays(10);
+        var sale = _anchor.AddDays(25).ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc);
+        var walk = OwnerLedgerWalk.ForBonds(new([Position(3m, _anchor)],
+            [new(1, 1, topUp.ToDateTime(TimeOnly.MinValue), 2m), new(1, 2, sale, -1.5m)]));
+        var remaining = Assert.Single(walk.At(sale));
+        await PooledBondValuation.LoadDetailsAsync(_context, walk, TestContext.Current.CancellationToken);
+
+        var saleDay = DateOnly.FromDateTime(sale);
+        var through = saleDay.AddDays(15);
+        var valuation = new PooledBondValuation(_context, through);
+        var historicalContext = new BondDashboardContext(MockRepository());
+        await PooledBondValuation.LoadDetailsAsync(historicalContext, walk, TestContext.Current.CancellationToken);
+        var historical = new PooledBondValuation(historicalContext, through);
+
+        foreach (var date in new[] { saleDay, through, through.AddDays(15), through.AddDays(1) })
+        {
+            var expected = BondEntry.GetPrice(_anchor, 1.5m, date, _details)[date]
+                + BondEntry.GetPrice(topUp, 2m, date, _details)[date];
+
+            Assert.True(valuation.TryValueOnDay(remaining, date, out var oneDay));
+            Assert.Equal(expected, oneDay);
+
+            Assert.Equal(expected, historical.ValueOn(remaining, date));
+            Assert.Equal(expected, valuation.ValueOn(remaining, date));
+        }
+    }
+
+    private IBondDetailsRepository MockRepository()
+    {
+        var repository = new Mock<IBondDetailsRepository>();
+        repository.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<int> ids, CancellationToken _) => ids.Contains(1) ? [_details] : []);
+        return repository.Object;
+    }
+
+    [Fact]
     public async Task ValueOn_ZeroUnitsNeverNeedsADefinition()
     {
         var valuation = new PooledBondValuation(_context, _anchor);
@@ -188,6 +239,34 @@ public class PooledBondValuationTests
 
         Assert.Equal(atMaturity, new PooledBondValuation(_context, matured).ValueOn(position, matured));
         Assert.Equal(atMaturity, _context.GetOrComputePrice(1, _anchor, 2m, matured.AddDays(1)));
+    }
+
+    [Fact]
+    public async Task ValueOn_CachedLotsDoNotAllocatePerLot()
+    {
+        const int lotCount = 100;
+        LedgerPurchase? purchases = null;
+        for (var i = 0; i < lotCount; i++)
+            purchases = new LedgerPurchase(_anchor, 1m, purchases);
+
+        var single = Position(1m, _anchor);
+        var many = Position(lotCount, _anchor) with { Purchases = purchases };
+        await PooledBondValuation.LoadDetailsAsync(_context, [single], TestContext.Current.CancellationToken);
+        var valuation = new PooledBondValuation(_context, _anchor);
+        Assert.Equal(100m, valuation.ValueOn(single, _anchor));
+        Assert.Equal(lotCount * 100m, valuation.ValueOn(many, _anchor));
+
+        var singleBytes = AllocatedBytes(single);
+        var manyBytes = AllocatedBytes(many);
+
+        Assert.True(manyBytes <= singleBytes + 256, $"One lot allocated {singleBytes} bytes and {lotCount} lots allocated {manyBytes} bytes.");
+
+        long AllocatedBytes(OwnerLedgerPosition position)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            valuation.ValueOn(position, _anchor);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
     }
 
     [Fact]

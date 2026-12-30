@@ -29,7 +29,7 @@ public class InvestmentPaycheckEstimatorService(
         if (salaryMonths <= 0)
             salaryMonths = 3;
 
-        decimal investableAssetsValue = await GetInvestableAssetsValue(userId, currency, asOfDate);
+        var (investableAssetsValue, missingBonds) = await GetInvestableAssetsValue(userId, currency, asOfDate);
         var (averageMonthlySalary, monthsUsed) = await GetAverageSalary(userId, asOfDate, salaryMonths);
 
         var sustainableMonthlyPaycheck = Math.Round(investableAssetsValue * annualWithdrawalRate / 12m, 2);
@@ -47,14 +47,16 @@ public class InvestmentPaycheckEstimatorService(
             SalaryMonthsUsed = monthsUsed,
             AverageMonthlySalary = averageMonthlySalary,
             IncomeReplacementRatio = incomeReplacementRatio,
+            MissingBonds = missingBonds,
         };
     }
 
     // Bonds stay in their own currency like before (no FX on this sum); investments are valued in the requested currency.
     // Both read the owner's pooled positions, so entries and trades not linked to an account count as well.
-    private async Task<decimal> GetInvestableAssetsValue(int userId, Currency currency, DateTime asOfDate)
+    private async Task<(decimal Value, IReadOnlyList<string> MissingBonds)> GetInvestableAssetsValue(int userId, Currency currency, DateTime asOfDate)
     {
         decimal result = 0;
+        List<string> missingBonds = [];
 
         var heldBonds = (await bondTransactionReader.GetPositions(userId, asOfDate)).Where(p => p.Value > 0m).ToList();
         if (heldBonds.Count > 0)
@@ -62,11 +64,18 @@ public class InvestmentPaycheckEstimatorService(
             await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, heldBonds);
             var date = DateOnly.FromDateTime(asOfDate);
             var valuation = new PooledBondValuation(bondDashboardContext, date);
-            result += heldBonds.Sum(position => valuation.ValueOn(position, date));
+            foreach (var position in heldBonds)
+            {
+                var details = bondDashboardContext.GetDetails(position.PartitionId);
+                if (valuation.TryValueOnDay(position, date, out var value))
+                    result += value;
+                else
+                    missingBonds.Add(details.Name);
+            }
         }
 
         result += (await investmentValuationService.GetUserValueByListingAsync(userId, currency, asOfDate)).Values.Sum();
-        return result;
+        return (result, missingBonds);
     }
 
     private async Task<(decimal? averageMonthlySalary, int monthsUsed)> GetAverageSalary(int userId, DateTime asOfDate, int salaryMonths)
