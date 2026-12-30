@@ -1,5 +1,4 @@
 using FinanceManager.Components.Features.Administration.HttpClients;
-using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
@@ -55,7 +54,6 @@ public partial class AdminServiceKeys : IAsyncDisposable
     [Inject] public IDialogService Dialogs { get; set; } = default!;
     [Inject] public IJSRuntime JS { get; set; } = default!;
 
-    private readonly SideCardPosition _sideCard = new();
     private ElementReference _root;
     private IJSObjectReference? _script;
     private bool _initialSelectionPending;
