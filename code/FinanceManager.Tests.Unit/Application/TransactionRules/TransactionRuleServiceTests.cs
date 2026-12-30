@@ -340,6 +340,7 @@ public sealed class TransactionRuleServiceTests
     public async Task LoadApplication_LabelRenamedBeforeTheCatalogRead_RetriesWithUpdatedActions()
     {
         var name = "Bills";
+        var ruleId = Guid.NewGuid();
         _labels.Setup(x => x.GetLabels(It.IsAny<CancellationToken>()))
             .Returns(() => new[] { new FinancialLabel { Id = 1, Name = name } }.ToAsyncEnumerable());
         var reads = 0;
@@ -350,7 +351,7 @@ public sealed class TransactionRuleServiceTests
                 var actionsJson = $$"""[{"type":"SetLabels","labels":["{{name}}"]}]""";
                 reads++;
                 name = "Utilities";
-                return [new TransactionRuleDefinition { UserId = 7, Name = "Rule", Order = 1, ActionsJson = actionsJson }];
+                return [new TransactionRuleDefinition { Id = ruleId, UserId = 7, Name = "Rule", Order = 1, ActionsJson = actionsJson }];
             });
         var entry = new CashEntry(3, DateTime.UtcNow, -20m) { Description = "Shop" };
 
