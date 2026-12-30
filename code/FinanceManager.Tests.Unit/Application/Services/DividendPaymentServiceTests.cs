@@ -40,21 +40,25 @@ public class DividendPaymentServiceTests
             new(new(2026, 1, 3), "USD", 10, 1),
             new(new(2026, 1, 3), "PLN", 9, 1),
             new(new(2026, 1, 3), "XYZ", 100, 1),
-            new(new(2026, 1, 3), "EUR", 100, 1)
+            new(new(2026, 1, 3), "EUR", 100, 1),
+            new(new(2026, 1, 3), "CHF", 100, 1)
         ]);
         _users.Setup(x => x.GetUser(1)).ReturnsAsync(new User { Login = "owner", CreationDate = first, PreferredCurrencyId = 42 });
         if (knownTarget) _currencies.Setup(x => x.GetCurrency(42, ct)).ReturnsAsync(DefaultCurrency.PLN);
         _currencies.Setup(x => x.GetByCode("PLN", ct)).ReturnsAsync(DefaultCurrency.PLN);
+        var franc = new Currency(3, "CHF", "CHF");
+        _currencies.Setup(x => x.GetByCode("CHF", ct)).ReturnsAsync(franc);
+        _exchange.Setup(x => x.GetExchangeRateAsync(franc, DefaultCurrency.PLN, first.AddDays(-7), first.AddDays(2), ct)).ReturnsAsync([]);
         var euro = new Currency(2, "EUR", "€");
         _currencies.Setup(x => x.GetByCode("EUR", ct)).ReturnsAsync(euro);
-        _exchange.Setup(x => x.GetExchangeRateAsync(euro, DefaultCurrency.PLN, first, first.AddDays(2), ct)).ThrowsAsync(new HttpRequestException());
-        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, first, first.AddDays(2), ct))
-            .ReturnsAsync([(first.AddDays(1), 4m), (first.AddDays(2), 5m)]);
+        _exchange.Setup(x => x.GetExchangeRateAsync(euro, DefaultCurrency.PLN, first.AddDays(-7), first.AddDays(2), ct)).ThrowsAsync(new HttpRequestException());
+        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, first.AddDays(-7), first.AddDays(2), ct))
+            .ReturnsAsync([(first.AddDays(-2), 3m), (first.AddDays(1), 4m), (first.AddDays(2), 5m)]);
 
         var result = await Service.GetHistory(1, 1, 1, ct);
 
-        Assert.Equal(knownTarget ? new DividendYearTotal(2026, 79, "PLN", 4) : new DividendYearTotal(2026, 0, null, 7), result.YearTotal);
-        _exchange.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, first, first.AddDays(2), ct), knownTarget ? Times.Once() : Times.Never());
+        Assert.Equal(knownTarget ? new DividendYearTotal(2026, 139, "PLN", 3) : new DividendYearTotal(2026, 0, null, 8), result.YearTotal);
+        _exchange.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, first.AddDays(-7), first.AddDays(2), ct), knownTarget ? Times.Once() : Times.Never());
     }
 
     public DividendPaymentServiceTests()

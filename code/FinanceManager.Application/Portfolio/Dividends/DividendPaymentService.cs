@@ -1,3 +1,4 @@
+using FinanceManager.Application.MoneyFlow;
 using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Identity.Repositories;
@@ -29,6 +30,8 @@ public sealed class DividendPaymentService(IDividendPaymentRepository payments,
         var target = user is null ? null : await currencies.GetCurrency(user.PreferredCurrencyId, ct);
         if (target is null) return new(today.Year, 0m, null, days.Sum(x => x.Count));
 
+        // The lead-in lets the last rate of December price payments made before the first rate of January.
+        var period = new RateCalculationPeriod(first.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), today.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
         var (to, targetScale) = MoneyFlowConversion.ToMajor(target);
         decimal total = 0;
         var excluded = 0;
@@ -46,8 +49,7 @@ public sealed class DividendPaymentService(IDividendPaymentRepository payments,
             try
             {
                 // A later quote cannot price an earlier payment. Carry only previously known rates.
-                series = await rates.GetAsync(from, to, first.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
-                    today.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), ct, fillBeforeFirstRate: false);
+                series = await rates.GetAsync(from, to, period.FxStart, period.End, ct, fillBeforeFirstRate: false);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
