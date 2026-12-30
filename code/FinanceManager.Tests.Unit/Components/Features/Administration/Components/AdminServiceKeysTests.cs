@@ -39,6 +39,20 @@ public sealed class AdminServiceKeysTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task List_IsCentered_UntilTheCardFirstOpens()
+    {
+        var page = Render();
+        Assert.Contains("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await page.Find("[data-service=AlphaVantage]").ClickAsync(new());
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await page.Find(".service-back").ClickAsync(new());
+        Assert.Empty(page.FindAll(".service-panel"));
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+    }
+
+    [Fact]
     public async Task EditingOnlyTheAddressKeepsTheStoredKeyAndUpdatesAfterSave()
     {
         var page = Render();

@@ -6,7 +6,7 @@
 <PageTitle>Logs - Admin</PageTitle>
 <PageHeader Title="Logs" />
 
-<div class="fm-logs fm-content-position fm-content-position--with-card" @ref="_root">
+<div class="fm-logs fm-content-position fm-content-position--with-card @_sideCard.CssClass(_selected is not null)" @ref="_root">
     <section class="fm-logs-list" aria-label="Application logs">
         <div class="fm-logs-bar" role="group" aria-label="Severity">
             <button type="button" class="fm-logs-filter" aria-pressed="@(_levelFilter == "all" ? "true" : "false")" aria-disabled="@(_loading ? "true" : "false")" @onclick='() => ChangeLevelAsync("all")'>All</button>

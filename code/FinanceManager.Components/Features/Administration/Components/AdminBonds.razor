@@ -9,7 +9,7 @@
 <PageHeader Title="Bonds" />
 <NavigationLock OnBeforeInternalNavigation="OnLeavingAsync" />
 
-<div @ref="_root" class="fm-bonds fm-content-position fm-content-position--with-card">
+<div @ref="_root" class="fm-bonds fm-content-position fm-content-position--with-card @_sideCard.CssClass(_openKey is not null)">
     <section class="fm-bonds-list" aria-label="Bonds">
         <BondList AllBonds="KnownBonds" Bonds="ListedBonds" Limit="_limit" Today="Today" HasLoadError="_hasLoadError" OpenBondId="_openId"
                   Search="@_search" SearchChanged="Find" OnClearSearch="ClearSearch" OnReload="LoadAsync" OnMore="ShowMore"

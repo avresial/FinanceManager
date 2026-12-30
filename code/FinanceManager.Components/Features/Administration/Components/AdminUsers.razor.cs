@@ -3,6 +3,7 @@ using FinanceManager.Components.Features.Administration.HttpClients;
 using FinanceManager.Components.Features.Administration.Models;
 using FinanceManager.Components.Features.Administration.Services;
 using FinanceManager.Components.Features.Identity.HttpClients;
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Identity.Entities;
@@ -37,6 +38,7 @@ public partial class AdminUsers : ComponentBase, IAsyncDisposable
     private const string _revokeNotConfirmed = "The server did not confirm this, so the code may still work. Check the Gift codes page if this stays so.";
     private const int _maxNoteLength = 200;
 
+    private readonly SideCardPosition _sideCard = new();
     private ElementReference _root;
     private DotNetObjectReference<AdminUsers>? _self;
     private IJSObjectReference? _script;

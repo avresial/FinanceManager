@@ -8,7 +8,7 @@
     <div class="fm-users-search">
         <MudIcon Icon="@Icons.Material.Filled.Search" />
         <input type="search" data-spot="search" value="@Search" placeholder="Search by address" aria-label="Search users by address"
-               autocomplete="off" spellcheck="false"
+               autocomplete="off" spellcheck="false" disabled="@IsLoading"
                @oninput="args => SearchChanged.InvokeAsync(args.Value?.ToString() ?? string.Empty)"
                @onkeydown="OnSearchKeyDownAsync" />
         @if (Search.Length > 0)
@@ -17,10 +17,10 @@
         }
     </div>
     <div class="fm-users-filter">
-        <select aria-label="Show" value="@Filter" @onchange="OnFilterChangedAsync">
+        <select aria-label="Show" value="@Filter" disabled="@IsLoading" @onchange="OnFilterChangedAsync">
             @foreach (var (filter, name) in _filters)
             {
-                <option value="@filter">@name (@AllUsers.Count(user => AdminUserList.IsIn(user, filter)))</option>
+                <option value="@filter">@name (@(IsLoading ? "…" : AllUsers.Count(user => AdminUserList.IsIn(user, filter)).ToString(CultureInfo.CurrentCulture)))</option>
             }
         </select>
         <MudIcon Icon="@Icons.Material.Filled.ExpandMore" />
@@ -28,7 +28,26 @@
     <div class="fm-users-heading" aria-hidden="true"><span>Address</span><span>Last sign-in</span></div>
 </div>
 
-@if (Users.Count == 0)
+@if (IsLoading)
+{
+    <span class="visually-hidden" role="status">Loading the users</span>
+    @* The same classes as a real row, so nothing moves when the users arrive. The zero-width space keeps the height of a line of text. *@
+    <ul class="fm-users-skeleton" aria-hidden="true">
+        @foreach (var (address, lastSignIn) in _skeletonRows)
+        {
+            <li>
+                <div class="fm-users-row">
+                    <span class="fm-users-name">&#8203;<span class="fm-users-bar" style="width: @address%"></span></span>
+                    <span class="fm-users-status">
+                        <span class="fm-users-day">&#8203;<span class="fm-users-bar" style="width: @(lastSignIn)px"></span></span>
+                        <span class="fm-users-sentence">&#8203;<span class="fm-users-bar" style="width: @(lastSignIn + 60)px"></span></span>
+                    </span>
+                </div>
+            </li>
+        }
+    </ul>
+}
+else if (Users.Count == 0)
 {
     <p class="fm-users-none" role="status">
         @(AllUsers.Count == 0 ? "There are no users." : Search.Trim().Length > 0 ? $"No user matches “{Search.Trim()}”." : "Nobody here.")
@@ -83,6 +102,13 @@ else
         (UserListFilter.NearLimit, "Near the limit"),
         (UserListFilter.NeverSignedIn, "Never signed in"),
     ];
+
+    // Width of the address in percent and of the last sign-in in pixels.
+    private static readonly (int Address, int LastSignIn)[] _skeletonRows =
+        [(46, 72), (62, 56), (38, 84), (54, 64), (70, 48), (42, 76), (58, 60), (34, 88), (66, 52), (50, 68)];
+
+    /// <summary>The users are still on their way: the tools are disabled and placeholders stand for the rows.</summary>
+    [Parameter] public bool IsLoading { get; set; }
 
     [Parameter, EditorRequired] public IReadOnlyList<UserDetails> AllUsers { get; set; } = [];
     /// <summary>The users that match the search and the filter, in their order.</summary>

@@ -28,7 +28,7 @@ public partial class TimeSeriesValueCard
     // ask the live chart to redraw when the series content actually changed
     // (e.g. the dashboard reloading all cards after a date-range change).
     private ApexChart<TimeSeriesModel>? _drawnChart;
-    private List<(string Name, string Color, DateTime DateTime, decimal Value)> _drawnPoints = [];
+    private List<(string Name, string Color, DateTime DateTime, decimal Value, bool IsMissing)> _drawnPoints = [];
 
     // What the card shows: the headline, the chart series, the axis and the tooltip all read this one
     // series, so they cannot disagree on sign. Debt is stored as a negative balance and is shown owed (positive).
@@ -204,8 +204,8 @@ public partial class TimeSeriesValueCard
         if (State != LoadState.Ready || _chart is null) return;
 
         // Compare lazily and only materialize the points when they are actually stored.
-        var points = _plotted.Select(p => (Title, ChartAccent, p.DateTime, p.Value))
-            .Concat(Overlays.SelectMany(s => s.Data.Select(p => (s.Name, s.Color, p.DateTime, p.Value))));
+        var points = _plotted.Select(p => (Title, ChartAccent, p.DateTime, p.Value, IsMissing: p.MissingBonds.Count > 0))
+            .Concat(Overlays.SelectMany(s => s.Data.Select(p => (s.Name, s.Color, p.DateTime, p.Value, IsMissing: false))));
         if (!ReferenceEquals(_chart, _drawnChart))
         {
             // A freshly created chart instance (first render, or remounted after a
