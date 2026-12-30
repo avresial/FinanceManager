@@ -50,7 +50,7 @@ public sealed class InvestmentPaycheckEstimatorCardSnapshotTests
         await WaitFor(handler.Completed.Task);
         await WaitFor(context.Services.GetRequiredService<TrackingSnapshotRefreshCoordinator>().WaitCompleted(1));
         var view = cut.FindComponent<InvestmentPaycheckEstimatorView>().Instance;
-        cut.Find("input[value='5']").Change("5");
+        await cut.InvokeAsync(() => cut.Find("input[value='5']").Change("5"));
         Assert.Equal(500m, view.MonthlyPaycheck);
 
         snapshots.Verify(service => service.GetAsync<InvestmentPaycheckSourceSnapshot>(_key), Times.Once);
@@ -184,7 +184,8 @@ public sealed class InvestmentPaycheckEstimatorCardSnapshotTests
         handler.Fail(1);
         cut.WaitForAssertion(() => Assert.Contains("Try again", cut.Markup));
         handler.Complete(2, Estimate(120_000m, 3, 5_000m));
-        cut.Find("[role=alert] button").Click();
+        // The failed load can still be rendering, so find and click in one dispatch.
+        await cut.InvokeAsync(() => cut.Find("[role=alert] button").Click());
         cut.WaitForAssertion(() => Assert.Contains("400.00", cut.Markup));
         handler.VerifyStartedCount(2);
     }
