@@ -120,7 +120,7 @@ label:hover .bar {
 }
 
 input:checked + .plot .bar {
-    background: var(--mud-palette-warning);
+    background: var(--mud-palette-primary);
 }
 
 input:checked ~ span, .state strong {
