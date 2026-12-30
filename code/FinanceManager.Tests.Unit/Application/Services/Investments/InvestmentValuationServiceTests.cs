@@ -155,6 +155,11 @@ public class InvestmentValuationServiceTests
 
         Assert.Equal(mixed ? 130m : 100m, Assert.Single(chart).Value);
         Assert.True(chart.ContainsKey(start));
+
+        // The Assets total keeps what could be valued and says the day is incomplete.
+        var assets = await new AssetsServiceInvestment(valuation, _transactionRepository.Object, CreateCapitalSut(), Mock.Of<IDividendPaymentRepository>())
+            .GetAssetsTimeSeries(_userId, _usd, start, end);
+        Assert.Equal([(start, mixed ? 130m : 100m, true), (end, mixed ? 30m : 0m, false)], assets.Select(p => (p.DateTime, p.Value, p.IsPriced)));
     }
 
     [Theory]

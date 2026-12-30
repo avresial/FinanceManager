@@ -111,11 +111,11 @@ internal class InvestmentValuationService(
         DateTime start,
         DateTime end,
         CancellationToken ct = default)
-        => (await GetUserValuationSeriesAsync(userId, targetCurrency, start, end, ct)).ToDictionary(p => p.Key, p => p.Value.Value);
+        => (await GetSeriesAsync(userId, targetCurrency, start, end, useBalanceRates: false, null, listingIds: null, ct, omitIncompleteDays: true)).ToDictionary(p => p.Key, p => p.Value.Value);
 
     public async Task<IReadOnlyDictionary<DateTime, decimal>> GetUserValueSeriesAsync(
         int userId, Currency targetCurrency, DateTime start, DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct) =>
-        (await GetSeriesAsync(userId, targetCurrency, start, end, useBalanceRates: false, null, listingIds, ct)).ToDictionary(p => p.Key, p => p.Value.Value);
+        (await GetSeriesAsync(userId, targetCurrency, start, end, useBalanceRates: false, null, listingIds, ct, omitIncompleteDays: true)).ToDictionary(p => p.Key, p => p.Value.Value);
 
     public Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserValuationSeriesAsync(
         int userId, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default) =>
@@ -127,7 +127,7 @@ internal class InvestmentValuationService(
 
     private async Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetSeriesAsync(
         int userId, Currency targetCurrency, DateTime start, DateTime end, bool useBalanceRates, ISet<string>? skippedCurrencies,
-        IReadOnlySet<long>? listingIds, CancellationToken ct)
+        IReadOnlySet<long>? listingIds, CancellationToken ct, bool omitIncompleteDays = false)
     {
         if (start == default || end == default || end < start) return new Dictionary<DateTime, TimeSeriesModel>();
 
@@ -193,13 +193,14 @@ internal class InvestmentValuationService(
                 }
                 else if (!useBalanceRates)
                 {
-                    // A previously quoted holding without a conversion makes the entire chart point unavailable.
-                    // Keep walking the other trades so subsequent holdings remain correct.
+                    // A previously quoted holding without a conversion makes the day incomplete: plain values omit it, because
+                    // they cannot say so, and models mark it. Keep walking the other trades so subsequent holdings remain correct.
                     complete = false;
+                    isPriced = false;
                 }
             }
 
-            if (!complete) continue;
+            if (!complete && omitIncompleteDays) continue;
             if (dayValue != 0m || !isPriced || date == endDate)
                 result[date] = new TimeSeriesModel(date, dayValue) { IsPriced = isPriced };
         }

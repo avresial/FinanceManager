@@ -52,7 +52,7 @@ public interface IInvestmentValuationService
     Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserBalanceSeriesAsync(int userId, Currency targetCurrency,
         DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken ct = default);
 
-    /// <summary>Daily market values or remaining cost before the first quote, including whether each daily total uses an estimate.</summary>
+    /// <summary>Daily market values or remaining cost before the first quote, including whether each daily total uses an estimate or leaves out a holding that cannot be converted.</summary>
     Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserValuationSeriesAsync(int userId, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default);
 
     /// <summary>
