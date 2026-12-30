@@ -59,7 +59,20 @@ public class AdminBondRatesTests
     [InlineData("0.5", null)]
     [InlineData("0", null)]
     [InlineData("4", null)]
-    public void GetFractionHint_AsksAboutFractions(string text, string? expected) => Assert.Equal(expected, AdminBondRates.GetFractionHint(text));
+    [InlineData("25", null)]
+    [InlineData("25.01", "25.01% is unusually high.")]
+    [InlineData("53000", "53,000.00% is unusually high.")]
+    [InlineData("four", null)]
+    public void GetHint_AsksAboutUnusualRates(string text, string? expected) => Assert.Equal(expected, AdminBondRates.GetHint(text));
+
+    [Theory]
+    [InlineData("0.053", "0.053% a year is unusually low.")]
+    [InlineData("0.5", null)]
+    [InlineData("5.3", null)]
+    [InlineData("25", null)]
+    [InlineData("530", "530.00% a year is unusually high.")]
+    public void GetWarning_IsOnlyForUnusualRates(string text, string? expected) =>
+        Assert.Equal(expected, AdminBondRates.GetWarning(AdminBondRates.ParsePercent(text)!.Value));
 
     private static BondDetails Bond(params (int Id, string LastDay)[] rates) =>
         new("Larch 38", "Alder Basin", new(2025, 3, 1), new(2025, 3, 31), [.. rates.Select(rate => new BondCalculationMethod { Id = rate.Id, DateValue = rate.LastDay, Rate = 0.05m })]);

@@ -3,6 +3,7 @@ using Bunit;
 using Bunit.TestDoubles;
 using FinanceManager.Components.Features.Administration.Components;
 using FinanceManager.Components.Features.Administration.Components.Bonds;
+using FinanceManager.Components.Features.Administration.Services;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Shared.Services;
@@ -302,6 +303,50 @@ public sealed class AdminBondsTests : IAsyncDisposable
 
         Assert.Equal(expected, page.Find(".fm-bond-editor .fm-bond-error").TextContent);
         Assert.Empty(_api.Changes);
+    }
+
+    [Theory]
+    [InlineData("53000", "53,000.00% a year is unusually high.")]
+    [InlineData("0.053", "0.053% a year is unusually low.")]
+    public async Task Rate_Unusual_IsSavedOnlyOnceConfirmed(string percent, string expected)
+    {
+        var page = Render("?bond=2");
+        var dialogs = _context.Render<MudDialogProvider>();
+        await EditRate(page, 22, percent);
+
+        var saving = Enter(Percent(page));
+        dialogs.WaitForAssertion(() => Assert.Contains(expected, dialogs.Markup));
+        await Enter(Percent(page));
+        Assert.Single(dialogs.FindAll(".mud-dialog"));
+        await Answer(dialogs, "Keep editing");
+        await saving;
+        Assert.Empty(_api.Changes);
+        Assert.Equal(percent, Percent(page).GetAttribute("value"));
+        Assert.StartsWith("percent-", LastFocus()?.ToString());
+
+        saving = Enter(Percent(page));
+        await Answer(dialogs, "Save anyway");
+        await saving;
+        Assert.Equal("PUT /api/BondDetails/2/calculation-methods/22", Assert.Single(_api.Changes));
+        Assert.Equal(AdminBondRates.ParsePercent(percent) / 100, StoredRate(22).Rate);
+    }
+
+    [Fact]
+    public async Task Rate_UnusualAndConfirmed_IsNotAskedAboutAgain_WhenTriedAgain()
+    {
+        var page = Render("?bond=2");
+        var dialogs = _context.Render<MudDialogProvider>();
+        await EditRate(page, 22, "30");
+        _api.Refusal = (HttpStatusCode.TooManyRequests, "Details for nobody.");
+        var saving = Enter(Percent(page));
+        await Answer(dialogs, "Save anyway");
+        await saving;
+        Assert.Equal("Not saved.", Message(page));
+
+        _api.Refusal = null;
+        await page.InvokeAsync(_messages.PressAsync);
+
+        Assert.Equal(0.3m, StoredRate(22).Rate);
     }
 
     // ---- Refused and lost
@@ -858,6 +903,23 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.Equal("Hazel 35", Names(page)[0]);
         Assert.EndsWith("?bond=4", Navigation.Uri);
         Assert.Equal("true", Row(page, 4).GetAttribute("aria-expanded"));
+    }
+
+    [Fact]
+    public async Task Add_WithAnUnusualRate_AsksBeforeTheBondIsCreated()
+    {
+        var page = await StartAdding();
+        var dialogs = _context.Render<MudDialogProvider>();
+        FillIn(page, "Hazel 35");
+        Percent(page).Input("530");
+
+        var saving = Button(page, "Create bond").ClickAsync(new());
+        dialogs.WaitForAssertion(() => Assert.Contains("530.00% a year is unusually high.", dialogs.Markup));
+        Assert.Empty(_api.Changes);
+        await Answer(dialogs, "Save anyway");
+        await saving;
+
+        Assert.Equal(5.3m, Assert.Single(Stored(4).CalculationMethods).Rate);
     }
 
     [Fact]

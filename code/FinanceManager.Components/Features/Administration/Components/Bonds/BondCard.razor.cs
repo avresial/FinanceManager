@@ -51,6 +51,8 @@ public partial class BondCard : ComponentBase, IDisposable
     private bool _isGone;
     private bool _isDiscarded;
     private bool _isAsking;
+    // Unusual rates the user has confirmed for this input, so trying again does not ask again.
+    private readonly HashSet<decimal> _confirmedPercents = [];
 
     /// <summary>The bond to open; null to add one. Read once: the card then keeps the version the API answered with.</summary>
     [Parameter] public BondDetails? Bond { get; set; }
@@ -317,6 +319,7 @@ public partial class BondCard : ComponentBase, IDisposable
         _draft = draft;
         _untouched = draft.ToText();
         _isDiscarded = false;
+        _confirmedPercents.Clear();
         _errors.Clear();
         ClearFeedback();
         Script("focus", [spot]);
@@ -449,17 +452,48 @@ public partial class BondCard : ComponentBase, IDisposable
     // Enter in the fields of a new bond must not create it half filled in.
     private Task SaveDetailsAsync() => _view == BondCardView.Details ? SaveAsync() : Task.CompletedTask;
 
-    private Task SaveAsync(bool opensNext = false)
+    private async Task SaveAsync(bool opensNext = false)
     {
-        if (IsLocked || !Validate()) return Task.CompletedTask;
-        return _view switch
+        // A second Enter must not ask again while the question is on its way or open.
+        if (IsLocked || _isAsking || !Validate() || !await MaySaveRatesAsync()) return;
+        await (_view switch
         {
             BondCardView.Add => CreateAsync(),
             BondCardView.Details => ChangeDetailsAsync(new(_bond!.Id, _draft.Name.Trim(), _draft.Issuer.Trim(), AdminBondRates.ParseNumber(_draft.UnitValue)!.Value),
                 () => SaveAsync()),
             _ when _rateId is int id => ChangeRateAsync(id, ToRate(_draft.Rates[0]), () => SaveAsync()),
             _ => AddRateAsync(ToRate(_draft.Rates[0]), () => SaveAsync(opensNext), opensNext),
-        };
+        });
+    }
+
+    // A rate values the bond for everyone who holds it, so one that was probably typed wrong is asked about first.
+    private async Task<bool> MaySaveRatesAsync()
+    {
+        if (_view == BondCardView.Details) return true;
+        var unusual = _draft.Rates.Where(rate => !IsIgnored(rate))
+            .Select(rate => (rate.PercentSpot, Percent: AdminBondRates.ParsePercent(rate.Percent)!.Value))
+            .Where(rate => !_confirmedPercents.Contains(rate.Percent) && AdminBondRates.GetWarning(rate.Percent) is not null)
+            .ToList();
+        if (unusual.Count == 0) return true;
+
+        _isAsking = true;
+        try
+        {
+            DialogParameters<UnusualRatesDialog> parameters = new() { { x => x.Warnings, [.. unusual.Select(rate => AdminBondRates.GetWarning(rate.Percent)!).Distinct()] } };
+            var dialog = await Dialogs.ShowAsync<UnusualRatesDialog>(string.Empty, parameters, new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.ExtraSmall });
+            if (await dialog.Result is { Canceled: false })
+            {
+                _confirmedPercents.UnionWith(unusual.Select(rate => rate.Percent));
+                return true;
+            }
+        }
+        finally
+        {
+            _isAsking = false;
+        }
+
+        if (!_isDisposed) Script("focus", [unusual[0].PercentSpot]);
+        return false;
     }
 
     private static BondCalculationMethod ToRate(BondRateDraft draft) =>
