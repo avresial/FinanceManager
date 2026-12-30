@@ -199,8 +199,8 @@ public sealed class TransactionRuleService(
         return new([], []);
     }
 
-    private static IEnumerable<string> EnabledActions(IEnumerable<TransactionRuleDefinition> definitions) =>
-        definitions.Where(rule => rule.IsEnabled).Select(rule => rule.ActionsJson);
+    private static IEnumerable<(Guid Id, string ActionsJson)> EnabledActions(IEnumerable<TransactionRuleDefinition> definitions) =>
+        definitions.Where(rule => rule.IsEnabled).Select(rule => (rule.Id, rule.ActionsJson));
 
     public async Task<TransactionRuleApplyResultDto> ApplyRetroactivelyAsync(int userId, ApplyTransactionRules command, CancellationToken cancellationToken = default)
     {
