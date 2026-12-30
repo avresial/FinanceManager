@@ -15,7 +15,7 @@ namespace FinanceManager.Tests.Unit.Components.Features.Administration.Component
 public sealed class AdminLogsPageTests
 {
     [Fact]
-    public async Task List_IsCentered_UntilTheCardFirstOpens()
+    public async Task List_StaysBesideTheCard_BeforeAndAfterItOpens()
     {
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -26,7 +26,7 @@ public sealed class AdminLogsPageTests
         context.Services.AddSingleton(new AdminLogsHttpClient(http));
         var page = context.Render<AdminLogsPage>();
         page.WaitForElement("[data-log-row]", TimeSpan.FromSeconds(30));
-        Assert.Contains("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
 
         await page.Find("[data-log-row]").ClickAsync(new());
         Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
