@@ -210,6 +210,25 @@ public class OpenFigiClientTests
             () => client.MapByTickerAsync("AAPL", "US", TestContext.Current.CancellationToken));
     }
 
+    [Theory]
+    [InlineData("""[{"warning":"No identifier found."}]""")]
+    [InlineData("""[{"error":"No identifier found."}]""")]
+    public async Task MapByTickerAsync_WhenProviderReportsNoMatch_ReturnsEmpty(string response)
+    {
+        var client = CreateClient(new MockHttpMessageHandler(response: response));
+
+        Assert.Empty(await client.MapByTickerAsync("ABC", null, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task MapByTickerAsync_WhenMappingJobFails_Throws()
+    {
+        var client = CreateClient(new MockHttpMessageHandler(response: """[{"error":"Unable to process job"}]"""));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            client.MapByTickerAsync("ABC", null, TestContext.Current.CancellationToken));
+    }
+
     private sealed class StubExternalServiceConfigService(ExternalServiceConfiguration config) : IExternalServiceConfigService
     {
         public ValueTask<ExternalServiceConfiguration> GetServiceAsync(string serviceName, CancellationToken ct = default) =>

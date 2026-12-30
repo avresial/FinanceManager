@@ -105,6 +105,16 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         if (query.NormalizedLabels() is { Count: > 0 } labelNames)
             entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.Trim().ToUpper())));
 
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToUpperInvariant();
+            // Match bond IDs before joining the metadata used for the result.
+            entries = entries.Where(e => e.Description.ToUpper().Contains(term) ||
+                context.Bonds.Where(b => b.Name != null && b.Name.ToUpper().Contains(term))
+                    .Select(b => b.Id).Contains(e.BondDetailsId) ||
+                e.Labels.Any(l => l.Name.ToUpper().Contains(term)));
+        }
+
         // A bond definition that is missing keeps its entry visible, just without a currency or name.
         var rows = from e in entries
                    join b in context.Bonds on e.BondDetailsId equals b.Id into bonds
@@ -118,13 +128,6 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
                    };
         if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
             rows = rows.Where(x => x.Currency != null && currencies.Contains(x.Currency.ToUpper()));
-        if (!string.IsNullOrWhiteSpace(query.Search))
-        {
-            var term = query.Search.Trim().ToUpperInvariant();
-            rows = rows.Where(x => x.Entry.Description.ToUpper().Contains(term) ||
-                x.BondName != null && x.BondName.ToUpper().Contains(term) ||
-                x.Entry.Labels.Any(l => l.Name.ToUpper().Contains(term)));
-        }
         return rows;
     }
 
@@ -179,13 +182,16 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
     public Task<IReadOnlyDictionary<long, decimal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
-        return OwnerRunningTotals.After(OwnerEntries(userId).Select(e => new OwnerRunningTotals.Row
+        var ledger = OwnerEntries(userId).Select(e => new OwnerRunningTotals.Row
         {
             PartitionId = e.BondDetailsId,
             EntryId = e.EntryId,
             PostingDate = e.PostingDate,
             ValueChange = e.ValueChange
-        }), entryIds, ct);
+        });
+        return context.Database.IsNpgsql()
+            ? PostgreSqlOwnerRunningTotals.After(context, PostgreSqlOwnerRunningTotals.Ledger.Bond, userId, ledger, entryIds, ct)
+            : OwnerRunningTotals.After(ledger, entryIds, ct);
     }
 
     public async Task<bool> HasAnyEntries(int userId, CancellationToken ct = default)

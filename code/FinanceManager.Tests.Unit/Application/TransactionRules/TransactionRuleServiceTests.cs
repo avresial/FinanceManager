@@ -128,6 +128,45 @@ public sealed class TransactionRuleServiceTests
     }
 
     [Fact]
+    public async Task Test_NumericDraftUsesCandidateHistoryAndStillChecksTheFullRule()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var command = UnsavedAcmeRule() with
+        {
+            Conditions = [new() { Type = "Amount", Direction = TransactionDirection.Expense, Threshold = 9m }, new() { Type = "Contractor", Pattern = "ACME" }]
+        };
+        _cash.Setup(reader => reader.GetHistory(7, It.IsAny<CashRulePreviewQuery>(), ct))
+            .ReturnsAsync([Cash(1, contractor: "other"), Cash(2, change: -9m), Cash(3)]);
+
+        var result = Assert.Single(await _service.TestAsync(7, command, ct));
+
+        Assert.Equal(3, result.TransactionId);
+        _cash.Verify(reader => reader.GetHistory(7, It.Is<CashRulePreviewQuery>(query =>
+            query.Take == 200 && query.IncludeDetails && query.Boundary == null &&
+            query.Conditions.Contains(new AmountCondition(TransactionDirection.Expense, 9m))), ct), Times.Once);
+    }
+
+    [Fact]
+    public async Task Test_NumericOnlyDraftStartsWithFiveCandidatesAndCanContinueWithFullPages()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var command = UnsavedAcmeRule() with
+        {
+            Conditions = [new() { Type = "Amount", Direction = TransactionDirection.Expense, Threshold = 9.001m }]
+        };
+        var firstPage = Enumerable.Range(1, 5).Select(id => Cash(id, change: -9m)).ToArray();
+        _cash.Setup(reader => reader.GetHistory(7, It.Is<CashRulePreviewQuery>(query => query.Take == 5 && query.Boundary == null), ct))
+            .ReturnsAsync(firstPage);
+        _cash.Setup(reader => reader.GetHistory(7, It.Is<CashRulePreviewQuery>(query => query.Take == 200 &&
+                query.Boundary == new OwnerHistoryBoundary(firstPage[4].PostingDate, firstPage[4].EntryId, IncludeEqualId: false)), ct))
+            .ReturnsAsync([Cash(6)]);
+
+        var result = Assert.Single(await _service.TestAsync(7, command, ct));
+
+        Assert.Equal(6, result.TransactionId);
+    }
+
+    [Fact]
     public async Task Test_NegativeGuestUser_ReadsTheGuestsOwnHistory()
     {
         SetupHistory(-4, Cash(1));
