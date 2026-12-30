@@ -38,6 +38,9 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - name: Test deployment guard
+        run: dotnet run scripts/CheckDeployment.cs -- --test
+
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }}
 
@@ -361,6 +364,9 @@ jobs:
   deploy:
     name: Deploy to Azure Web App (production)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     concurrency:
       group: deploy-production
       queue: max
@@ -374,32 +380,52 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          # Check out the SHA directly so a rerun keeps the current remote branch tip.
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - &deployment-guard
+        name: Check for newer migrations
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" "origin/$GITHUB_REF_NAME"
+          git rev-list --ancestry-path "$GITHUB_SHA..origin/$GITHUB_REF_NAME" > "$RUNNER_TEMP/descendants"
+          dotnet run scripts/CheckDeployment.cs -- "$RUNNER_TEMP/descendants"
+
       - name: Restore dependencies
+        if: steps.guard.outputs.deploy == 'true'
         run: dotnet restore ${{ env.API_PROJECT_PATH }}
 
       - name: Install EF Core CLI
+        if: steps.guard.outputs.deploy == 'true'
         run: |
           dotnet tool install --global dotnet-ef --version 10.* --allow-roll-forward
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
       - name: Apply EF migrations
+        if: steps.guard.outputs.deploy == 'true'
         run: dotnet ef database update -s code/FinanceManager.Api/FinanceManager.Api.csproj
         env:
           ConnectionStrings__DefaultConnection: ${{ secrets.PROD_CONNECTION_STRING }}
 
       - name: Download publish artifact
+        if: steps.guard.outputs.deploy == 'true'
         uses: actions/download-artifact@v8
         with:
           name: finance-manager-api
           path: ${{ env.AZURE_WEBAPP_PACKAGE_PATH }}
 
       - name: Deploy to Azure Web App
+        if: steps.guard.outputs.deploy == 'true'
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ env.AZURE_WEBAPP_NAME }}
@@ -409,6 +435,9 @@ jobs:
   deploy-dev:
     name: Deploy to Azure Web App (develop)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     concurrency:
       group: deploy-development
       queue: max
@@ -422,32 +451,44 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          # Check out the SHA directly so a rerun keeps the current remote branch tip.
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - *deployment-guard
+
       - name: Restore dependencies
+        if: steps.guard.outputs.deploy == 'true'
         run: dotnet restore ${{ env.API_PROJECT_PATH }}
 
       - name: Install EF Core CLI
+        if: steps.guard.outputs.deploy == 'true'
         run: |
           dotnet tool install --global dotnet-ef --version 10.* --allow-roll-forward
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
       - name: Apply EF migrations
+        if: steps.guard.outputs.deploy == 'true'
         run: dotnet ef database update -s code/FinanceManager.Api/FinanceManager.Api.csproj
         env:
           ConnectionStrings__DefaultConnection: ${{ secrets.DEV_CONNECTION_STRING }}
 
       - name: Download publish artifact
+        if: steps.guard.outputs.deploy == 'true'
         uses: actions/download-artifact@v8
         with:
           name: finance-manager-api
           path: ${{ env.AZURE_WEBAPP_PACKAGE_PATH }}
 
       - name: Deploy to Azure Web App (dev)
+        if: steps.guard.outputs.deploy == 'true'
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ env.AZURE_WEBAPP_NAME_DEV }}
