@@ -10,7 +10,7 @@ public sealed class McpOAuthConsentStore(TimeProvider timeProvider) : IDisposabl
     private static readonly TimeSpan _lifetime = TimeSpan.FromMinutes(5);
     private readonly MemoryCache _pending = new(new MemoryCacheOptions { SizeLimit = 4096 });
 
-    public string Create(int userId, string sessionId, string redirectUri, KeyValuePair<string, StringValues>[] parameters)
+    public string? Create(int userId, string sessionId, string redirectUri, KeyValuePair<string, StringValues>[] parameters)
     {
         var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var pending = new PendingConsent(userId, sessionId, redirectUri, Fingerprint(parameters), timeProvider.GetUtcNow() + _lifetime);
@@ -19,7 +19,7 @@ public sealed class McpOAuthConsentStore(TimeProvider timeProvider) : IDisposabl
             Size = 1,
             AbsoluteExpirationRelativeToNow = _lifetime
         });
-        return nonce;
+        return _pending.TryGetValue(nonce, out _) ? nonce : null;
     }
 
     public bool TryConsume(string nonce, int userId, string sessionId, string redirectUri, KeyValuePair<string, StringValues>[] parameters)

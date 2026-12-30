@@ -167,6 +167,11 @@
             </div>
         </section>
 
+        <section id="connected-apps" aria-labelledby="connections-heading">
+            <h2 id="connections-heading">Connected apps</h2>
+            <ConnectedApps />
+        </section>
+
         <button type="button" class="setting-action delete-account" disabled="@IsSaving" @onclick="OpenDeleteConfirmation">Delete account</button>
     }
     else if (_isLoadingPage)

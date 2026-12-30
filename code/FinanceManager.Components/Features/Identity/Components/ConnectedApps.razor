@@ -1,0 +1,107 @@
+@using FinanceManager.Components.Features.Identity.HttpClients
+@using FinanceManager.Domain.Identity.Dtos
+@using System.Text.Json
+
+<div class="connections" aria-live="polite">
+    @if (_loadFailed)
+    {
+        <span>Couldn’t load connected apps.</span>
+        <button type="button" @onclick="LoadAsync">Try again</button>
+    }
+    else if (_apps is null)
+    {
+        <span>Loading connected apps…</span>
+    }
+    else if (_apps.Count == 0)
+    {
+        <span>No apps connected.</span>
+    }
+    else
+    {
+        <small>Names are supplied by the apps.</small>
+        @foreach (var app in _apps)
+        {
+            <div class="connection" @key="app.Id">
+                <div>
+                    <bdi>@app.Name</bdi>
+                    <div>Returns to <bdi>@(app.CallbackHost ?? "unknown host")</bdi></div>
+                    <small>Connected on @(app.ConnectedOn?.ToLocalTime().ToString("g") ?? "unknown date")</small>
+                    @if (app.LastUsed is DateTimeOffset last)
+                    {
+                        <small>Last used (refresh) @last.ToLocalTime().ToString("g")</small>
+                    }
+                </div>
+                @if (_pending == app)
+                {
+                    <div>
+                        <span>End access immediately?</span>
+                        <button type="button" disabled="@_saving" @onclick="Cancel">Cancel</button>
+                        <button type="button" class="confirm" disabled="@_saving" @onclick="() => DisconnectAsync(app)">@(_saving ? "Disconnecting…" : "Yes, disconnect")</button>
+                        @if (_failed)
+                        {
+                            <div role="alert">Couldn’t disconnect. Try again.</div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <button type="button" disabled="@_saving" @onclick="() => Confirm(app)">Disconnect</button>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Inject] private UserHttpClient Client { get; set; } = default!;
+
+    private List<ConnectedApp>? _apps;
+    private ConnectedApp? _pending;
+    private bool _saving;
+    private bool _loadFailed;
+    private bool _failed;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loadFailed = false;
+        try
+        {
+            _apps = await Client.GetConnectedAppsAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
+        {
+            _loadFailed = true;
+        }
+    }
+
+    private void Confirm(ConnectedApp app)
+    {
+        _failed = false;
+        _pending = app;
+    }
+
+    private void Cancel() => _pending = null;
+
+    private async Task DisconnectAsync(ConnectedApp app)
+    {
+        if (_saving || _pending != app) return;
+        _saving = true;
+        _failed = false;
+        try
+        {
+            await Client.DisconnectAsync(app.Id);
+            _apps!.Remove(app);
+            Cancel();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            _failed = true;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

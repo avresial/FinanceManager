@@ -85,7 +85,7 @@ The current configuration supports one active signing certificate and one active
 5. Verify discovery, complete a new OAuth connection, refresh it once, and call `who_am_i` before restoring traffic.
 6. Retain the old certificates only for the audited recovery period, then destroy them through the secret store. Never commit either certificate or password to the repository.
 
-Because old encrypted refresh tokens cannot be used after the key change, connected MCP clients must authorize again. Normal Finance Manager logout ends the browser/SPA session but does not revoke an independent MCP grant; users disconnect in their AI client, while operators revoke compromised MCP grants in the OpenIddict store.
+Because old encrypted refresh tokens cannot be used after the key change, connected MCP clients must authorize again. Normal Finance Manager logout ends the browser/SPA session but does not revoke an independent MCP grant; users can end individual grants under User settings → Connected apps, while operators revoke compromised MCP grants in the OpenIddict store.
 
 ## Health probes
 

@@ -70,6 +70,7 @@ Browser static hosting, fallback routing, controllers, middleware, and hub route
 | Browser authentication | Login plus `/api/Auth/csrf-token`, `/api/Auth/refresh`, `/api/Auth/logout` | Bearer access JWT and rotating HttpOnly refresh cookie; antiforgery required for cookie-based refresh/logout |
 | Import progress | SignalR `/hubs/currency-import` plus status HTTP endpoint | User-checked job group join; import status polling complements notifications |
 | Label progress / admin logs | SignalR `/hubs/label-setter-progress`, `/hubs/admin-logs` | Hub-specific authorization; mapped and bearer query-token handling limited to these hub paths |
+| Connected apps | `GET /api/connected-apps`, `DELETE /api/connected-apps/{id}` | Browser authentication. Only the owner can list and revoke grants, including when MCP is disabled. See [controller](../../code/FinanceManager.Api/Features/Mcp/Controllers/ConnectedAppsController.cs). |
 | MCP / OAuth | `/mcp`, discovery routes, `/connect/authorize`, `/connect/token` | Enabled only by configuration; separate MCP OAuth authorization policy; [runtime](06-runtime-view.md#65-oauth-authorized-mcp-tool-call) |
 | Health / telemetry | `/alive`, `/health`, `/health/detail`, optional OTLP | Detailed health requires Admin; [ServiceDefaults](../../code/ServiceDefaults/Extensions.cs) |
 | Persistence | EF Core SQL Server or Npgsql, plus guest/test InMemory contexts | Provider and connection selection at startup; [database configuration](02-architecture-constraints.md#23-configuration-and-runtime-constraints) |
