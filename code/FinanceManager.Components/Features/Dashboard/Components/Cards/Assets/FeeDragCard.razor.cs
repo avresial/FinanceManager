@@ -37,15 +37,18 @@ public partial class FeeDragCard : IDisposable
 
     private bool ShowsFunds => _model is { Funds.Count: > 0 };
 
-    private bool HasKnownFee => _model!.Funds.Any(fund => fund.ExpenseRatio is not null);
+    private bool HasKnownFee => _model!.Funds.Any(fund => fund.HasKnownCost);
 
     private string Note
     {
         get
         {
-            var unknown = _model!.Funds.Count(fund => fund.ExpenseRatio is null);
+            var unpriced = _model!.Funds.Count(fund => fund.PriceMissing);
+            var unknown = _model.Funds.Count(fund => !fund.PriceMissing && fund.ExpenseRatio is null);
             var note = HasKnownFee ? $"At a fixed {FeeDragCardModel.YearlyGrowth * 100m:0}% growth a year." : string.Empty;
-            if (unknown > 0 && HasKnownFee)
+            if (unpriced > 0)
+                note += $" Leaves out {unpriced} fund{(unpriced == 1 ? "" : "s")} with no price.";
+            if (unknown > 0 && (HasKnownFee || unpriced > 0))
                 note += $" Leaves out {unknown} fund{(unknown == 1 ? "" : "s")} with no known fee.";
 
             return $"{note} Broker fees are not counted.".TrimStart();
@@ -92,7 +95,7 @@ public partial class FeeDragCard : IDisposable
             _currency = currency;
             var result = await Coordinator.RunAsync(new SnapshotRefreshRequest<FeeDragSnapshot, FeeDragCardModel>
             {
-                Key = $"fee-drag:v2:{user.UserId}:{currency.Id}",
+                Key = $"fee-drag:v3:{user.UserId}:{currency.Id}",
                 Gate = _gate,
                 ClaimedVersion = version,
                 // The as-of date is metadata: never show an old analysis under a different date.
