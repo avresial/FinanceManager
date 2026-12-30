@@ -44,7 +44,8 @@ public class InvestmentPaycheckEstimatorService(
         var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, new RateCalculationPeriod(start, day).FxStart, day, rateCache, logger,
             skipped, fillBeforeFirstRate: false);
         converted.Remove(day, out var bonds);
-        var investments = await investmentValuationService.GetUserBalanceSeriesAsync(userId, currency, day, day, skipped);
+        // The lead-in lets the last known rate value foreign holdings until today's rate is published.
+        var investments = await investmentValuationService.GetUserBalanceSeriesAsync(userId, currency, new RateCalculationPeriod(day, day).FxStart, day, skipped);
         var investableAssetsValue = Math.Round(bonds + (investments.GetValueOrDefault(day)?.Value ?? 0m), 2);
         var monthsUsed = converted.Keys.Select(date => (date.Year, date.Month)).Distinct().Count();
         decimal? averageMonthlySalary = monthsUsed == 0 ? null : Math.Round(converted.Values.Sum() / monthsUsed, 2);

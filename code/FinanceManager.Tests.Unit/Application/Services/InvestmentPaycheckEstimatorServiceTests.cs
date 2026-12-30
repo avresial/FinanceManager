@@ -33,7 +33,7 @@ public class InvestmentPaycheckEstimatorServiceTests
     public InvestmentPaycheckEstimatorServiceTests()
     {
         _investmentValuationServiceMock
-            .Setup(x => x.GetUserBalanceSeriesAsync(It.IsAny<int>(), It.IsAny<Currency>(), _asOfDate, _asOfDate, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetUserBalanceSeriesAsync(It.IsAny<int>(), It.IsAny<Currency>(), _asOfDate.AddDays(-7), _asOfDate, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel>());
         _bondDetailsRepositoryMock
             .Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
@@ -67,8 +67,8 @@ public class InvestmentPaycheckEstimatorServiceTests
             .Returns(new[] { salaryLabel }.ToAsyncEnumerable());
         // Pooled holdings: the owner's value counts regardless of which account (or none) a trade was booked in.
         _investmentValuationServiceMock
-            .Setup(x => x.GetUserBalanceSeriesAsync(userId, DefaultCurrency.PLN, _asOfDate, _asOfDate, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel> { [_asOfDate] = new(_asOfDate, 1000m) });
+            .Setup(x => x.GetUserBalanceSeriesAsync(userId, DefaultCurrency.PLN, _asOfDate.AddDays(-7), _asOfDate, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel> { [_asOfDate.AddDays(-1)] = new(_asOfDate.AddDays(-1), 900m), [_asOfDate] = new(_asOfDate, 1000m) });
 
         var result = await _service.GetEstimate(userId, DefaultCurrency.PLN, _asOfDate, 0.05m, 3);
 
