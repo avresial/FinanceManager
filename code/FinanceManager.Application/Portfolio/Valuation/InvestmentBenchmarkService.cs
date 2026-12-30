@@ -143,8 +143,10 @@ internal class InvestmentBenchmarkService(
             while (last + 1 < known.Count && (known[last + 1] - known[last]).Days <= _closedDays + 1) last++;
             if (last == first && known[first] < rangeStart) continue;
 
-            for (var day = known[first]; day <= known[last]; day = day.AddDays(1)) published[day] = null;
-            foreach (var (date, value) in await currencyExchangeService.GetExchangeRateAsync(from, to, known[first], known[last], ct))
+            // The closed days before a purchase belong to the read: a provider that fails on every day of it is not asked again for a while.
+            var start = known[first] < rangeStart ? known[first].AddDays(-_closedDays) : known[first];
+            for (var day = start; day <= known[last]; day = day.AddDays(1)) published[day] = null;
+            foreach (var (date, value) in await currencyExchangeService.GetExchangeRateAsync(from, to, start, known[last], ct))
                 published[date.Date] = value;
         }
 

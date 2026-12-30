@@ -249,7 +249,7 @@ public sealed class InvestmentBenchmarkServiceTests : IDisposable
         var series = await ReadAsync(_benchmarkId, "2024-06-03", "2024-06-30");
 
         Assert.All(series.Values, value => Assert.Equal(4_400m, value, 6));
-        VerifyRange("2024-01-05", "2024-01-21");
+        VerifyRange("2023-12-29", "2024-01-21"); // From a week before the first of them.
         VerifyRange("2024-06-03", "2024-06-30");
         _exchange.Verify(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), Date("2024-01-30"), It.IsAny<CancellationToken>()), Times.Once);
         _exchange.VerifyNoOtherCalls();
