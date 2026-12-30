@@ -1,5 +1,6 @@
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Domain.MoneyFlow.Entities;
+using FinanceManager.Domain.Shared;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
@@ -7,68 +8,36 @@ namespace FinanceManager.Components.Features.Dashboard.Components.Cards;
 
 public partial class FinancialLabelsListCardView
 {
-    private List<NameValueResult> _income = [];
-    private List<NameValueResult> _spending = [];
-    private decimal _totalIn;
-    private decimal _totalOut;
-    private decimal _net;
-    private decimal _maxIn = 1m;
-    private decimal _maxOut = 1m;
+    private List<LabelSpending> _rows = [];
+    private decimal _total;
 
+    [Inject] public required IDialogService Dialogs { get; set; }
     [Parameter] public string Height { get; set; } = "300px";
     [Parameter] public bool IsLoading { get; set; }
     [Parameter] public bool HasError { get; set; }
     [Parameter] public string CurrencyShortName { get; set; } = "PLN";
-    [Parameter] public List<NameValueResult> Data { get; set; } = [];
-    [Parameter] public DateTime StartDateTime { get; set; }
+    [Parameter] public int CurrencyId { get; set; }
+    [Parameter] public List<LabelSpending> Data { get; set; } = [];
+    [Parameter] public List<string> SkippedCurrencies { get; set; } = [];
     [Parameter] public DateTime EndDateTime { get; set; } = DateTime.UtcNow;
     [Parameter] public EventCallback OnRetry { get; set; }
 
-    // Same range text as the dashboard date picker and every other card subtitle.
-    private string PeriodLabel => StartDateTime == default
-        ? DateFormatter.Format(EndDateTime)
-        : DateFormatter.FormatRange(StartDateTime, EndDateTime);
+    private string PeriodLabel => "Month to date · " + DateFormatter.FormatRange(CalendarMonth.Of(EndDateTime).Start(), EndDateTime);
+    private string Headline => FormattableString.Invariant($"{100 * _rows[0].Value / _total:F1}% went to {_rows[0].Name}");
+    private string BarWidth(LabelSpending row) => FormattableString.Invariant($"width:{100 * row.Value / _rows[0].Value:F2}%");
 
-    protected override void OnParametersSet() => BuildGroups();
-
-    private void BuildGroups()
+    protected override void OnParametersSet()
     {
-        _income = Data.Where(x => x.Value > 0).OrderByDescending(x => x.Value).ToList();
-        _spending = Data.Where(x => x.Value < 0).OrderByDescending(x => Math.Abs(x.Value)).ToList();
-        _totalIn = _income.Sum(x => x.Value);
-        _totalOut = _spending.Sum(x => Math.Abs(x.Value));
-        _net = _totalIn - _totalOut;
-        _maxIn = _income.Count > 0 ? _income.Max(x => x.Value) : 1m;
-        _maxOut = _spending.Count > 0 ? _spending.Max(x => Math.Abs(x.Value)) : 1m;
+        _rows = [.. Data.Where(x => x.Value > 0).OrderByDescending(x => x.Value)];
+        _total = _rows.Sum(x => x.Value);
     }
 
-    // Money via the shared formatter; tabular figures are applied in markup.
-    private string Fmt(decimal value, bool showPlus = false)
-    {
-        return showPlus
-            ? MoneyFormatter.FormatSigned(value, CurrencyShortName)
-            : MoneyFormatter.Format(value, CurrencyShortName);
-    }
-
-    private static double BarPercentage(decimal value, decimal groupMax) =>
-        groupMax == 0 ? 0 : (double)(Math.Abs(value) / groupMax * 100);
-
-    private static int SharePercentage(decimal value, decimal groupTotal) =>
-        groupTotal == 0 ? 0 : (int)Math.Round(Math.Abs(value) / groupTotal * 100);
-
-    private string GetCategoryIcon(string categoryName) => (categoryName ?? string.Empty).ToLowerInvariant() switch
-    {
-        var n when n.Contains("salary") => Icons.Material.Filled.Paid,
-        var n when n.Contains("freelance") => Icons.Material.Filled.Work,
-        var n when n.Contains("income") => Icons.Material.Filled.TrendingUp,
-        var n when n.Contains("dining") || n.Contains("restaurant") || n.Contains("food") => Icons.Material.Filled.Restaurant,
-        var n when n.Contains("grocery") || n.Contains("groceries") => Icons.Material.Filled.ShoppingCart,
-        var n when n.Contains("healthcare") || n.Contains("health") || n.Contains("medical") => Icons.Material.Filled.LocalHospital,
-        var n when n.Contains("utilities") || n.Contains("electric") || n.Contains("water") => Icons.Material.Filled.Bolt,
-        var n when n.Contains("transport") || n.Contains("gas") || n.Contains("taxi") || n.Contains("car") => Icons.Material.Filled.DirectionsCar,
-        var n when n.Contains("entertainment") || n.Contains("movie") || n.Contains("game") => Icons.Material.Filled.Movie,
-        var n when n.Contains("travel") || n.Contains("hotel") || n.Contains("flight") => Icons.Material.Filled.Flight,
-        var n when n.Contains("shopping") || n.Contains("clothes") => Icons.Material.Filled.ShoppingBag,
-        _ => Icons.Material.Filled.Label
-    };
+    private Task OpenPayments(LabelSpending label) =>
+        Dialogs.ShowAsync<LabelPaymentsDialog>(label.Name, new DialogParameters<LabelPaymentsDialog>
+        {
+            { x => x.LabelId, label.LabelId },
+            { x => x.End, EndDateTime },
+            { x => x.CurrencyId, CurrencyId },
+            { x => x.CurrencyCode, CurrencyShortName },
+        }, new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Small, CloseOnEscapeKey = true });
 }

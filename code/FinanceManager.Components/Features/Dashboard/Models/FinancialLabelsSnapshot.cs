@@ -9,5 +9,6 @@ public sealed class FinancialLabelsSnapshot : SnapshotBase
     public int CurrencyId { get; set; }
     public DateTime StartDate { get; set; }
     public DateTime EndDate { get; set; }
-    public List<NameValueResult> Items { get; set; } = [];
+    public List<string> SkippedCurrencies { get; set; } = [];
+    public List<LabelSpending> Items { get; set; } = [];
 }

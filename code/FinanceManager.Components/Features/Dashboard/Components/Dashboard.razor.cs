@@ -29,7 +29,7 @@ public partial class Dashboard : ComponentBase
         Card(DashboardCards.SavingsRate, _half, _half, DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Bars),
         Card(DashboardCards.CashFlowForecast, _third, _half, DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Area),
         Card(DashboardCards.ClosingBalance, _half, _full, DashboardCardWidths.HalfToFull, DashboardCardPreview.Area),
-        Card(DashboardCards.Labels, _third, _half, DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List),
+        Card(DashboardCards.Labels, _third, _half, DashboardCardWidths.ThirdHalfOrFull, DashboardCardPreview.List),
         Card(DashboardCards.Assets, _third, _half, DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Donut),
         Card(DashboardCards.Liabilities, _third, _half, DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Donut),
         Card(DashboardCards.Expenses, _third, _half, DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Donut),
@@ -113,7 +113,7 @@ public partial class Dashboard : ComponentBase
     private TimeSeriesCardModel? NetCashFlowModel { get; set; }
     private TimeSeriesCardModel? ClosingBalanceModel { get; set; }
     private DistributionCardModel? LiabilitiesModel { get; set; }
-    private NameValueListCardModel? LabelsModel { get; set; }
+    private LabelSpendingModel? LabelsModel { get; set; }
     private DistributionCardModel? AssetsModel { get; set; }
     private NameValueListCardModel? ExpenseModel { get; set; }
 
@@ -253,7 +253,7 @@ public partial class Dashboard : ComponentBase
             SkippedCurrencies = overview.ClosingBalanceSkippedCurrencies,
         };
         LiabilitiesModel = overview is null ? null : new(overview.LiabilitiesPerType, overview.LiabilitiesPerPosition);
-        LabelsModel = overview is null ? null : new(overview.LabelsValue);
+        LabelsModel = overview is null ? null : new(overview.LabelsValue, overview.LabelsSkippedCurrencies);
         AssetsModel = overview is null ? null : new(overview.AssetsPerType, overview.AssetsPerPosition);
         ExpenseModel = overview is null ? null : new(overview.ExpenseDistribution);
     }
@@ -276,6 +276,6 @@ public partial class Dashboard : ComponentBase
     // Per-user key with no date component, so a single snapshot per user is overwritten each save.
     // The key is currency-scoped so a snapshot saved before a preferred-currency change is never
     // painted with the new currency's labels.
-    private static string BuildSnapshotKey(int userId, int currencyId) => $"dashboard-overview:v4:{userId}:{currencyId}";
+    private static string BuildSnapshotKey(int userId, int currencyId) => $"dashboard-overview:v5:{userId}:{currencyId}";
 
 }

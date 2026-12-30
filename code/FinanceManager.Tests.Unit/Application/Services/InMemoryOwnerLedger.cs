@@ -76,7 +76,7 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
             .Where(r => !outflowsOnly || r.ValueChange < 0)
             .Where(r => labelId is not int label || r.LabelIds.Contains(label))
             .OrderBy(r => r.PostingDate).ThenBy(r => r.EntryId)
-            .Select(r => new LabeledCashEntry(r.PartitionId, r.PostingDate, r.ValueChange, r.LabelIds))];
+            .Select(r => new LabeledCashEntry(r.PartitionId, r.PostingDate, r.ValueChange, r.LabelIds, r.EntryId))];
         return Task.FromResult(entries);
     }
 

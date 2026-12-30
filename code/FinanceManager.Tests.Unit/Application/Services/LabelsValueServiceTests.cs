@@ -1,4 +1,8 @@
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.MoneyFlow.LabelsValue;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
 using Moq;
@@ -9,45 +13,78 @@ namespace FinanceManager.Tests.Unit.Application.Services;
 [Trait("Category", "Unit")]
 public class LabelsValueServiceTests
 {
-    private readonly DateTime _startDate = new(DateTime.UtcNow.Year - 1, 1, 1);
-    private readonly DateTime _endDate = DateTime.UtcNow;
-
+    private static readonly DateTime _start = new(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime _end = _start.AddDays(10).AddHours(12);
     private readonly InMemoryOwnerLedger _ledger = new();
-    private readonly Mock<IFinancialLabelsRepository> _financialLabelsRepositoryMock = new();
-    private readonly LabelsValueService _labelsValueService;
+    private readonly Mock<ICurrencyExchangeService> _exchange = new(MockBehavior.Strict);
+    private readonly LabelsValueService _service;
 
     public LabelsValueServiceTests()
     {
-        _labelsValueService = new LabelsValueService(_ledger, _financialLabelsRepositoryMock.Object);
+        FinancialLabel[] labels = [
+            new() { Id = 1, Name = "Rent" },
+            new() { Id = 2, Name = "Home" },
+            new() { Id = 3, Name = "Food" },
+            new() { Id = 4, Name = "Broker", Classifications = [new FinancialLabelClassification
+            {
+                Kind = FinancialLabelClassificationCatalog.SpendingNecessityKind,
+                Value = FinancialLabelClassificationCatalog.InvestmentValue
+            }] }
+        ];
+        var catalog = new Mock<IFinancialLabelsRepository>();
+        catalog.Setup(x => x.GetLabels(It.IsAny<CancellationToken>())).Returns(labels.ToAsyncEnumerable());
+        var currencies = new Mock<ICurrencyRepository>();
+        currencies.Setup(x => x.GetCurrencies(It.IsAny<CancellationToken>()))
+            .Returns(new[] { DefaultCurrency.PLN, DefaultCurrency.USD }.ToAsyncEnumerable());
+        _service = new(_ledger, catalog.Object, currencies.Object, new MoneyFlowRateCache(_exchange.Object));
     }
 
     [Fact]
-    public async Task GetLabelsValue_ReturnsLabelsValue()
+    public async Task MonthToDate_OnlySpending_IncludesUnlabelled_ExcludesInvestmentAndIncome()
     {
-        var label = new FinancialLabel { Id = 1, Name = "Salary" };
-        _financialLabelsRepositoryMock.Setup(repo => repo.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { label }.ToAsyncEnumerable());
-        _ledger.Add(0, _startDate, 500, [label.Id]);
+        _ledger.Add(0, _start.AddTicks(-1), -100)
+            .Add(0, _start, -50, [1])
+            .Add(0, _start, 1000, [1])
+            .Add(1, _start, -80, [4])
+            .Add(0, _end, -60)
+            .Add(0, _end.AddTicks(1), -200);
 
-        var result = await _labelsValueService.GetLabelsValue(1, _startDate, _endDate, TestContext.Current.CancellationToken);
+        var rows = await _service.GetLabelsValue(-3, DefaultCurrency.PLN, _end, new HashSet<string>(), TestContext.Current.CancellationToken);
 
-        Assert.Equal(500, result.First(x => x.Name == label.Name).Value);
+        Assert.Equal(["Unlabelled", "Rent"], rows.Select(x => x.Name));
+        Assert.Null(rows[0].LabelId);
+        Assert.Equal([60m, 50m], rows.Select(x => x.Value));
     }
 
     [Fact]
-    public async Task GetLabelsValue_ListsEveryLabelOrderedByValue_AndCountsMultiLabelEntriesForEach()
+    public async Task SplitOnce_ExtraCentsGoToLowestDistinctIds_RegardlessOfInputOrder()
     {
-        var salary = new FinancialLabel { Id = 1, Name = "Salary" };
-        var rent = new FinancialLabel { Id = 2, Name = "Rent" };
-        var unused = new FinancialLabel { Id = 3, Name = "Unused" };
-        _financialLabelsRepositoryMock.Setup(repo => repo.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { unused, rent, salary }.ToAsyncEnumerable());
-        _ledger.Add(0, _startDate, 5000, [salary.Id])
-            .Add(0, _startDate.AddDays(1), -1000, [rent.Id, salary.Id])
-            .Add(0, _startDate.AddDays(2), -50)
-            .Add(0, _endDate.AddYears(1), 9999, [salary.Id]);
+        _ledger.Add(0, _start, -10.01m, [3, 1, 2, 1]).Add(0, _end, -0.01m, [2, 1]);
+        var rows = await _service.GetLabelsValue(1, DefaultCurrency.PLN, _end, new HashSet<string>(), TestContext.Current.CancellationToken);
+        Assert.Equal([1, 2, 3], rows.Select(x => x.LabelId));
+        Assert.Equal([3.35m, 3.34m, 3.33m], rows.Select(x => x.Value));
+        Assert.Equal(10.02m, rows.Sum(x => x.Value));
+    }
 
-        var result = await _labelsValueService.GetLabelsValue(-3, _startDate, _endDate, TestContext.Current.CancellationToken);
+    [Fact]
+    public async Task ConvertsBeforeSplitting_UsesOneBoundedSeries_CarriesOnlyPastRates_ReportsSkippedCurrency()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _ledger.Add(1, _start, -100, [1]).Add(1, _start.AddDays(1), -1.005m, [2, 1])
+            .Add(1, _start.AddDays(2), -2).Add(1, _end, -5, [3]);
+        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, _start.AddDays(-7), _end.Date, ct))
+            .ReturnsAsync([(_start.AddDays(1), 3m), (_end.Date, 4m)]);
+        HashSet<string> skipped = [];
+        var rows = await _service.GetLabelsValue(1, DefaultCurrency.PLN, _end, skipped, ct);
+        Assert.Equal(["USD"], skipped);
+        Assert.Equal([20m, 6m, 1.51m, 1.51m], rows.Select(x => x.Value));
+        Assert.Single(_exchange.Invocations);
+    }
 
-        Assert.Equal(["Salary", "Unused", "Rent"], result.Select(x => x.Name));
-        Assert.Equal([4000m, 0m, -1000m], result.Select(x => x.Value));
+    [Fact]
+    public async Task CancelledRequest_StopsBeforeReading()
+    {
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            _service.GetLabelsValue(1, DefaultCurrency.PLN, _end, new HashSet<string>(), new CancellationToken(true)));
     }
 }

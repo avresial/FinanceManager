@@ -62,11 +62,11 @@ public class DashboardCardVisibilityRulesTests
     }
 
     [Fact]
-    public void Expenses_And_Labels_WithNoData_AreAutoHidden()
+    public void EmptyExpensesCollapse_LabelsKeepTheirEmptyState()
     {
         var overview = new DashboardOverviewDto();
 
         Assert.True(DashboardCardVisibilityRules.IsAutoHiddenWhenEmpty(DashboardCards.Expenses, overview));
-        Assert.True(DashboardCardVisibilityRules.IsAutoHiddenWhenEmpty(DashboardCards.Labels, overview));
+        Assert.False(DashboardCardVisibilityRules.IsAutoHiddenWhenEmpty(DashboardCards.Labels, overview));
     }
 }

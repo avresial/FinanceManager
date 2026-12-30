@@ -1,6 +1,8 @@
 using FinanceManager.Application.MoneyFlow.Assets;
 using FinanceManager.Application.MoneyFlow.Balances;
+using FinanceManager.Application.MoneyFlow.LabelsValue;
 using FinanceManager.Application.MoneyFlow.NetWorth;
+using FinanceManager.Application.MoneyFlow.Spending;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
@@ -51,6 +53,7 @@ public class DashboardQueryService(
             LiabilitiesPerType = overview.LiabilitiesPerType,
             LiabilitiesPerPosition = overview.LiabilitiesPerPosition,
             LabelsValue = overview.LabelsValue,
+            LabelsSkippedCurrencies = overview.LabelsSkippedCurrencies,
             AssetsPerType = assets.PerType,
             AssetsPerPosition = assets.PerPosition,
             ExpenseDistribution = overview.ExpenseDistribution,
@@ -81,11 +84,17 @@ public class DashboardQueryService(
             ?? liabilitiesService.GetEndLiabilitiesPerType(userId, start, end)).ToListAsync(cancellationToken);
         var liabilitiesPerPosition = await (liabilitiesCalculator?.GetEndLiabilitiesPerPosition(userId, end, cashReads)
             ?? liabilitiesService.GetEndLiabilitiesPerPosition(userId, start, end)).ToListAsync(cancellationToken);
-        var labelsValue = await labelsValueService.GetLabelsValue(userId, start, end, cancellationToken);
+        var expenseDistribution = await (expenseDistributionService is ExpenseDistributionService expenses
+            ? expenses.GetExpenseDistribution(userId, currency, start, end, cancellationToken, cashReads)
+            : expenseDistributionService.GetExpenseDistribution(userId, currency, start, end, cancellationToken));
+        HashSet<string> skippedLabels = new(StringComparer.OrdinalIgnoreCase);
+        var labelsValue = await (labelsValueService is LabelsValueService labels
+            ? labels.GetLabelsValue(userId, currency, end, skippedLabels, cancellationToken, cashReads)
+            : labelsValueService.GetLabelsValue(userId, currency, end, skippedLabels, cancellationToken));
         var assets = await (assetsService is AssetsService assetsCalculator
             ? assetsCalculator.GetEndAssetsDistribution(userId, currency, end, cancellationToken, cashReads)
             : assetsService.GetEndAssetsDistribution(userId, currency, end, cancellationToken));
-        var expenseDistribution = await expenseDistributionService.GetExpenseDistribution(userId, currency, start, end, cancellationToken);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         return new DashboardOverviewDto
@@ -103,6 +112,7 @@ public class DashboardQueryService(
             LiabilitiesPerType = liabilitiesPerType,
             LiabilitiesPerPosition = liabilitiesPerPosition,
             LabelsValue = labelsValue,
+            LabelsSkippedCurrencies = [.. skippedLabels.Order(StringComparer.OrdinalIgnoreCase)],
             AssetsPerType = assets.PerType,
             AssetsPerPosition = assets.PerPosition,
             ExpenseDistribution = expenseDistribution,

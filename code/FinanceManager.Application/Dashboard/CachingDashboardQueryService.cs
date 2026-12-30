@@ -16,7 +16,7 @@ public class CachingDashboardQueryService(
         int userId, int currencyId, DateTime start, DateTime end,
         CancellationToken cancellationToken = default)
     {
-        var key = $"dash:u{userId}:c{currencyId}:{start:O}:{end:O}";
+        var key = $"dash:v2:u{userId}:c{currencyId}:{start:O}:{end:O}";
         var fillScopeFactory = scopeFactory;
         var guestUserId = guestSessionAccessor?.GuestUserId;
         var loaded = false;

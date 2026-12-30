@@ -48,7 +48,7 @@ public class MoneyFlowBenchmarks : ApiBenchmark
 
     [Benchmark(Description = "GET api/MoneyFlow/GetLabelsValue")]
     public Task<long> LabelsValue() =>
-        Get($"api/MoneyFlow/GetLabelsValue?userId={Scenario.UserId}&start={IsoQuery(Scenario.Start)}&end={IsoQuery(Scenario.End)}");
+        Get($"api/MoneyFlow/GetLabelsValue?userId={Scenario.UserId}&currencyId={Scenario.CurrencyId}&end={IsoQuery(Scenario.End)}");
 
     [Benchmark(Description = "GET api/MoneyFlow/GetInvestmentRate")]
     public Task<long> InvestmentRate() =>

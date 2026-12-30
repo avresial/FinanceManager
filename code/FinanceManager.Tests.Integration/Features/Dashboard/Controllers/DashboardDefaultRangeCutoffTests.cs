@@ -106,7 +106,7 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
         var endOfDayInOffset = new DateTimeOffset(end).ToOffset(TimeSpan.FromHours(2)).ToString("O");
         var endOfDay = await Read((start.ToString("O"), endOfDayInOffset));
         Assert.Equal(1250m - 350m * _eurToPlnRate, endOfDay.NetWorthSeries[^1].Value);
-        Assert.Equal(-50m, Assert.Single(endOfDay.LabelsValue, row => row.Name == label.Name).Value);
+        Assert.Equal(100m, Assert.Single(endOfDay.LabelsValue, row => row.Name == label.Name).Value);
 
         // The date-only response is labelled with the UTC midnight start and the inclusive last-tick end.
         Assert.Equal(start, overview.StartDate.ToUniversalTime());
@@ -122,8 +122,8 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
         Assert.Equal(-350m, Assert.Single(overview.LiabilitiesPerType).Value);
         Assert.Equal(1250m, Assert.Single(overview.AssetsPerPosition).Value);
         Assert.Equal(1250m, Assert.Single(overview.AssetsPerType).Value);
-        Assert.Equal(-50m, Assert.Single(overview.LabelsValue, row => row.Name == label.Name).Value);
-        Assert.Equal(0m, Assert.Single(exact.LabelsValue, row => row.Name == label.Name).Value);
+        Assert.Equal(100m, Assert.Single(overview.LabelsValue, row => row.Name == label.Name).Value);
+        Assert.DoesNotContain(exact.LabelsValue, row => row.Name == label.Name);
         var essential = FinancialLabelClassificationCatalog.EssentialValue;
         Assert.Equal(50m, Assert.Single(overview.ExpenseDistribution, row => row.Name == essential).Value);
         Assert.DoesNotContain(exact.ExpenseDistribution, row => row.Name == essential);
