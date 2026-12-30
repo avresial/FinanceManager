@@ -161,6 +161,6 @@ After they are repaired, the key can be validated with `ALTER TABLE "BondEntries
 
 ## Bond revisions (#1412)
 
-[AddBondRevision](../../../code/FinanceManager.Api/Migrations/20261230175737_AddBondRevision.cs) adds a required `bigint` column, `Bonds.Revision`, with default zero on PostgreSQL and SQL Server. Existing bonds keep their initial version until their next edit. Apply the migration before replacing the API. Complete the API rollout before resuming bond edits because older writers do not advance the revision. Administrators using an older client should reload it if a save returns a conflict.
+[AddBondRevision](../../../code/FinanceManager.Api/Migrations/20261230175737_AddBondRevision.cs) adds a required `bigint` column, `Bonds.Revision`, with default zero on PostgreSQL and SQL Server. The new API gives every bond a new version, so it refuses requests made before the rollout with `409`, and an administrator with the Bonds page open must reload it. Apply the migration before replacing the API. Complete the API rollout before resuming bond edits because older writers do not advance the revision.
 
 Rolling back the API can leave the column in place. Dropping it loses the revision history and can make old requests valid again.

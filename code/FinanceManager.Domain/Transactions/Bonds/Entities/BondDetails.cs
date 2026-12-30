@@ -31,13 +31,11 @@ public class BondDetails
         {
             IEnumerable<object?> content =
             [
-                Id, Name, Issuer, StartEmissionDate.DayNumber, EndEmissionDate.DayNumber, (int)Type, Currency?.Id, ToText(UnitValue),
+                Id, Revision, Name, Issuer, StartEmissionDate.DayNumber, EndEmissionDate.DayNumber, (int)Type, Currency?.Id, ToText(UnitValue),
                 .. CalculationMethods.OrderBy(rate => rate.Id).SelectMany(rate => new object?[] { rate.Id, (int)rate.DateOperator, rate.DateValue, ToText(rate.Rate) }),
             ];
             // With its length before it, no text can look like the end of one part and the start of the next.
             var text = string.Concat(content.Select(part => Convert.ToString(part, CultureInfo.InvariantCulture) ?? string.Empty).Select(part => $"{part.Length}:{part}"));
-            // Preserve versions issued before the migration until the first write.
-            if (Revision != 0) text += ":" + Revision.ToString(CultureInfo.InvariantCulture);
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
             // A database column fills up the decimals: 100 and 100.0000 are the same.
