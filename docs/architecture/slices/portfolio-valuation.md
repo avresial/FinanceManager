@@ -22,7 +22,7 @@ flowchart LR
     VAL --> MWR & ATT
     T & BO --> TF["TWR flow builder<br/>(own, not the period ledger)"] --> TWR["TWR"]
     DV["PortfolioDailyValuation<br/>investment + bond value per day"] --> TWR
-    H --> FD["Fee drag<br/>positive ETF holdings,<br/>priced on their own"]
+    H --> FD["Fee drag<br/>positive ETF holdings,<br/>including unpriced funds"]
     H & BO & CA[("Owner cash")] --> DI["Diversification<br/>names of positive holdings<br/>per class"]
     DIV[("Dividend payments<br/>separate record: no effect on<br/>holdings, cost, value or returns")]
 ```
@@ -106,7 +106,7 @@ The Transactions [value hero read](../../../code/FinanceManager.Application/Dash
 | P1 | Historical purchase values convert from the trade's recorded currency; later listing enrichment never re-denominates a trade | [InvestmentTransactionValuationService.cs](../../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentTransactionValuationService.cs) |
 | P2 | The period ledger only normalizes movements: no valuation, no FX, no return signs | [PortfolioPeriodLedger.cs](../../../code/FinanceManager.Application/Portfolio/Performance/PortfolioPeriodLedger.cs) |
 | P3 | Minor-unit trade amounts (GBX) convert to the major currency with a fixed 0.01 factor | period ledger |
-| P4 | Return measures (MWR, TWR, attribution) read the authenticated owner's pooled trades and bond entries; diversification also reads cash, fee drag only ETF trades | performance services |
+| P4 | Return measures (MWR, TWR, attribution) read the authenticated owner's pooled trades and bond entries; diversification also reads cash, fee drag lists positive ETF holdings, including those without a price (null value). Only priced funds with a known expense ratio contribute to weighted fees and projections | performance services |
 | P5 | Return services report a missing price, FX rate or bond definition they detect as `Unavailable`/`InsufficientData`, never as a zero return. Scalar price wrappers and the USD fallback can still mask an FX gap upstream ([8.1](../08-crosscutting-concepts.md#81-domain-and-financial-semantics)) | return result types |
 | P6 | Dividends never change quantities, valuations, returns, cash entries or the paycheck estimate | [DividendPaymentService.cs](../../../code/FinanceManager.Application/Portfolio/Dividends/DividendPaymentService.cs) |
 | P7 | When any listing is held in the window, the valuation series writes the range-end day (even at zero), non-zero days and days valued partly at cost (`IsPriced = false`); a day whose only holding lacks a series price after its first quote can be missing. The Assets chart fills every missing day with zero, so a position sold mid-range drops to zero instead of being carried forward by bucketing | [InvestmentValuationService.cs](../../../code/FinanceManager.Application/Portfolio/Valuation/InvestmentValuationService.cs), [AssetsServiceInvestment.cs](../../../code/FinanceManager.Application/MoneyFlow/Assets/AssetsServiceInvestment.cs) |
@@ -142,7 +142,7 @@ The Transactions [value hero read](../../../code/FinanceManager.Application/Dash
 - Performance: `PortfolioPeriodLedgerTests`, `PortfolioMoneyWeightedReturnServiceTests`, `PortfolioTimeWeightedReturnServiceTests`, `PortfolioReturnAttributionServiceTests`, `PortfolioReturnConsistencyTests`, `XirrCalculatorTests`, `TimeWeightedReturnCalculatorTests`.
 - Valuation: `InvestmentValuationServiceTests`, `InvestmentBenchmarkServiceTests`, `InvestmentTransactionValuationServiceTests`, `InvestmentValuationControllerTests`, `InvestmentCapitalSeriesRegressionTests`, `PooledBondValuationTests`, `PooledBondSalesTests`.
 - Transactions value hero: `TransactionHoldingsValueServiceTests`, `HoldingsValueTimelineTests`, `TransactionHoldingsValueTests`, `TransactionHoldingsValueHeroTests`, `TransactionHoldingsValueChartTests`.
-- Other measures: `FeeDragServiceTests`, `DiversificationServiceTests`, `DividendPaymentServiceTests`, `OwnerDividendsControllerTests`.
+- Other measures: `FeeDragServiceTests`, `FeeDragCardTests`, `DiversificationServiceTests`, `DividendPaymentServiceTests`, `OwnerDividendsControllerTests`.
 
 ## Detailed rules
 

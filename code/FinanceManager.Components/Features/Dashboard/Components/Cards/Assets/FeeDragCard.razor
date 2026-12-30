@@ -26,7 +26,7 @@
                     }
                     else
                     {
-                        <div class="fees-unknown" data-testid="fee-drag-unknown">No fund has a known fee</div>
+                        <div class="fees-unknown" data-testid="fee-drag-unknown">Yearly fees unavailable</div>
                     }
                 }
             </div>
@@ -46,9 +46,9 @@
                                 <span class="fees-name" title="@fund.Name">@fund.Name</span>
                                 <small>@Describe(fund)</small>
                             </span>
-                            @if (fund.ExpenseRatio is null)
+                            @if (!fund.HasKnownCost)
                             {
-                                <span class="fees-missing">Fee unknown</span>
+                                <span class="fees-missing">@(fund.PriceMissing ? "Price missing" : "Fee unknown")</span>
                             }
                             else
                             {

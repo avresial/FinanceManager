@@ -75,6 +75,41 @@ public sealed class FeeDragCardTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task OnePriceMissing_ListsFundAfterKnownCostsAndExplainsTotals()
+    {
+        var cut = await RenderAnalysis(new FeeDragAnalysisResult
+        {
+            AnnualFeeCost = 20m,
+            Holdings = [Holding(1, "Absent", null, 0.01m), Holding(2, "Known", 10_000m, 0.002m), Holding(3, "Free", 100m, 0m)],
+        });
+
+        var rows = cut.FindAll("[data-testid='fee-drag-fund']");
+        Assert.Contains("Known", rows[0].TextContent);
+        Assert.Contains("Free", rows[1].TextContent);
+        Assert.Contains("Absent", rows[2].TextContent);
+        Assert.Contains("Price missing", rows[2].TextContent);
+        Assert.Contains("Leaves out 1 fund with no price.", cut.Find("[data-testid='fee-drag-note']").TextContent);
+        Assert.Equal(20m, cut.Instance.Model!.AnnualFee);
+        Assert.Equal(4_154.86m, cut.Instance.Model.MissingAfterYears);
+    }
+
+    [Fact]
+    public async Task AllPricesMissing_ListsFundsWithoutTotals()
+    {
+        var cut = await RenderAnalysis(new FeeDragAnalysisResult
+        {
+            Holdings = [Holding(1, "Alpha", null, 0.01m), Holding(2, "Beta", null, null)],
+        });
+
+        var rows = cut.FindAll("[data-testid='fee-drag-fund']");
+        Assert.Contains("Alpha", rows[0].TextContent);
+        Assert.Contains("Beta", rows[1].TextContent);
+        Assert.All(rows, row => Assert.Contains("Price missing", row.TextContent));
+        Assert.Empty(cut.FindAll("[data-testid='fee-drag-empty'], [data-testid='fee-drag-annual-fee'], [data-testid='fee-drag-long-term']"));
+        Assert.Contains("no price", cut.Find("[data-testid='fee-drag-note']").TextContent);
+    }
+
+    [Fact]
     public async Task NoKnownFee_ShowsNoTotals()
     {
         var cut = await RenderAnalysis(new FeeDragAnalysisResult { Holdings = [Holding(1, "Mystery", 5_000m, null)] });
@@ -164,6 +199,26 @@ public sealed class FeeDragCardTests : IAsyncDisposable
         Assert.Equal(100m, second.Instance.Model?.AnnualFee);
         handler.Complete(1, Analysis(100m));
         await Drain(second);
+    }
+
+    [Fact]
+    public async Task OlderSnapshotWithoutPriceFlag_ShowsKnownFeeWhileRefreshing()
+    {
+        var snapshot = System.Text.Json.JsonSerializer.Deserialize<FeeDragSnapshot>("""
+            {"UserId":1,"AsOfDate":"2026-09-15","Model":{"AnnualFee":20,"MissingAfterYears":4154.86,
+            "Funds":[{"ListingId":1,"Ticker":"OLD","Name":"Stored fund","ExpenseRatio":0.002,"AnnualFee":20}]}}
+            """)!;
+        snapshot.CurrencyId = DefaultCurrency.PLN.Id;
+        _snapshots.Setup(x => x.GetAsync<FeeDragSnapshot>(_key)).ReturnsAsync(snapshot);
+        var handler = new FeeDragHandler();
+        await using var context = CreateContext(handler, User());
+
+        var cut = Render(context);
+        cut.WaitForAssertion(() => Assert.Contains("Stored fund", cut.Find("[data-testid='fee-drag-fund']").TextContent), _timeout);
+        Assert.Contains("20.00", cut.Find("[data-testid='fee-drag-annual-fee']").TextContent);
+        Assert.DoesNotContain("Price missing", cut.Markup);
+        handler.Complete(0, Analysis(20m));
+        await Drain(cut);
     }
 
     [Fact]
@@ -347,14 +402,14 @@ public sealed class FeeDragCardTests : IAsyncDisposable
         Holdings = [new FeeDragHolding { ListingId = 1, Ticker = "VWCE", Name = "World", Value = 10_000m, ExpenseRatio = 0.002m, AnnualFeeCost = annualFeeCost }],
     };
 
-    private static FeeDragHolding Holding(long id, string name, decimal value, decimal? ratio) => new()
+    private static FeeDragHolding Holding(long id, string name, decimal? value, decimal? ratio) => new()
     {
         ListingId = id,
         Ticker = name,
         Name = name,
         Value = value,
         ExpenseRatio = ratio,
-        AnnualFeeCost = value * (ratio ?? 0m),
+        AnnualFeeCost = (value ?? 0m) * (ratio ?? 0m),
     };
 
     private async Task<IRenderedComponent<FeeDragCard>> RenderAnalysis(FeeDragAnalysisResult analysis)

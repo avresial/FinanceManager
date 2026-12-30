@@ -45,7 +45,7 @@ public class FeeDragServiceTests
     }
 
     [Fact]
-    public async Task GetAnalysis_SkipsOversoldHoldingsAndHoldingsWithoutPrices()
+    public async Task GetAnalysis_AllPricesMissing_KeepsOnlyPositiveHoldings()
     {
         var oversoldListing = CreateListing(201, "ZERO", 0.004m, AssetType.ETF);
         var noPriceListing = CreateListing(202, "NO-PRICE", 0.004m, AssetType.ETF);
@@ -55,10 +55,35 @@ public class FeeDragServiceTests
         var result = await CreateService().GetAnalysisAsync(1, DefaultCurrency.USD, DateTime.UtcNow, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(0m, result.TotalHoldingsValue);
-        Assert.Empty(result.Holdings);
-        Assert.Equal(0, result.TotalHoldingsCount);
+        var holding = Assert.Single(result.Holdings);
+        Assert.Equal("NO-PRICE ETF", holding.Name);
+        Assert.Null(holding.Value);
+        Assert.Equal(1, result.TotalHoldingsCount);
+        Assert.Equal(0m, result.WeightedExpenseRatio);
+        Assert.Equal(0m, result.AnnualFeeCost);
+        Assert.All(result.Projections, projection => Assert.Equal(0m, projection.GrossFutureValue));
         _priceProvider.Verify();
         _priceProvider.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetAnalysis_OnePriceMissing_WeightsOnlyPricedFunds()
+    {
+        SetupHoldings(1, (CreateListing(1, "A", 0.01m, AssetType.ETF), 3m),
+            (CreateListing(2, "B", 0.002m, AssetType.ETF), 100m));
+        SetupPrices(DefaultCurrency.PLN, [1, 2], new Dictionary<long, decimal> { [1] = -1m, [2] = 100m });
+
+        var result = await CreateService().GetAnalysisAsync(1, DefaultCurrency.PLN, DateTime.UtcNow, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.TotalHoldingsCount);
+        var missing = result.Holdings.Single(holding => holding.Name == "A ETF");
+        Assert.Null(missing.Value);
+        Assert.Equal(0.01m, missing.ExpenseRatio);
+        Assert.Equal(0, result.MissingTerCount);
+        Assert.Equal(10_000m, result.TotalHoldingsValue);
+        Assert.Equal(20m, result.AnnualFeeCost);
+        Assert.Equal(0.002m, result.WeightedExpenseRatio);
+        Assert.Equal(4_154.86m, result.Projections.Last().CumulativeFeeCost);
     }
 
     [Fact]
