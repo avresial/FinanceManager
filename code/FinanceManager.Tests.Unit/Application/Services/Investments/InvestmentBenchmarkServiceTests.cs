@@ -239,6 +239,26 @@ public sealed class InvestmentBenchmarkServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RatesOfPurchasesCloseTogether_AreReadInOneGo()
+    {
+        // Eight days apart, the closed days before each purchase touch the one before; nine days apart they do not.
+        Trades(Buy(1, "2024-01-05", 10m, 100m), Buy(1, "2024-01-13", 10m, 100m), Buy(1, "2024-01-21", 10m, 100m), Buy(1, "2024-01-30", 10m, 100m));
+        Prices("PLN", new(2024, 1, 2), _ => 40m);
+        Rates(day => day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? null : day < Date("2024-06-01") ? 0.20m : 0.22m);
+
+        var series = await ReadAsync(_benchmarkId, "2024-06-03", "2024-06-30");
+
+        Assert.All(series.Values, value => Assert.Equal(4_400m, value, 6));
+        VerifyRange("2024-01-05", "2024-01-21");
+        VerifyRange("2024-06-03", "2024-06-30");
+        _exchange.Verify(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), Date("2024-01-30"), It.IsAny<CancellationToken>()), Times.Once);
+        _exchange.VerifyNoOtherCalls();
+
+        void VerifyRange(string start, string end) => _exchange.Verify(
+            x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), Date(start), Date(end), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task AnInstrumentWithoutAnExchangeRateOnThePurchaseDate_SaysSo()
     {
         Trades(Buy(1, "2024-01-05", 10m, 100m));
