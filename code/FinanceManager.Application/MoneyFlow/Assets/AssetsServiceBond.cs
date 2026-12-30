@@ -26,11 +26,12 @@ public class AssetsServiceBond(
     private const string _bondTypeName = "Bond";
     private const string _bondsGroupName = "Bonds";
 
-    public Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end) =>
-        GetDailyValue(userId, start, end, bondDetailsIds: null);
+    public async Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end) =>
+        [.. (await GetDailyValue(userId, start, end, bondDetailsIds: null)).Select(day => day.Value)];
 
     /// <summary>The value at the end of every day of the range, in the bonds' own currency, of the given bond definitions or of all of them.</summary>
-    internal async Task<List<TimeSeriesModel>> GetDailyValue(int userId, DateTime start, DateTime end, IReadOnlySet<int>? bondDetailsIds)
+    internal async Task<List<(TimeSeriesModel Value, decimal Principal)>> GetDailyValue(
+        int userId, DateTime start, DateTime end, IReadOnlySet<int>? bondDetailsIds)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
         if (start == new DateTime()) return [];
@@ -43,13 +44,14 @@ public class AssetsServiceBond(
         var valuation = new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end));
 
         // Every day carries an explicit value so a bond sold to zero does not keep yesterday's asset value.
-        List<TimeSeriesModel> series = [];
+        List<(TimeSeriesModel Value, decimal Principal)> series = [];
         List<MoneyFlowAmount> amounts = [];
         foreach (var (day, positions) in walk.EachDayEnd(start, end))
         {
             amounts.Clear();
-            var missingBonds = HeldBalanceAmounts.AddBonds(amounts, day, positions.Where(p => p.Value > 0m), bondDashboardContext, valuation);
-            series.Add(new(day, amounts.Sum(amount => amount.Amount)) { IsPriced = missingBonds.Count == 0, MissingBonds = missingBonds });
+            var missingBonds = HeldBalanceAmounts.AddBonds(amounts, day, positions.Where(p => p.Value > 0m), bondDashboardContext, valuation, out var principal);
+            var value = new TimeSeriesModel(day, amounts.Sum(amount => amount.Amount)) { IsPriced = missingBonds.Count == 0, MissingBonds = missingBonds };
+            series.Add((value, principal));
         }
 
         return series;

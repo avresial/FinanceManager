@@ -136,6 +136,7 @@ public class PortfolioReturnAttributionCardTests
     private static readonly string _key = $"portfolio-return-attribution:1:{DefaultCurrency.PLN.Id}";
 
     [Theory]
+    [InlineData("missing bond")]
     [InlineData("equal")]
     [InlineData("changed")]
     [InlineData("failure")]
@@ -153,6 +154,7 @@ public class PortfolioReturnAttributionCardTests
         if (outcome == "failure") handler.Fail(0);
         else handler.Complete(0, outcome switch
         {
+            "missing bond" => Available(150m) with { MissingBonds = ["Missing rate"] },
             "changed" => Available(250m),
             "empty" => PortfolioReturnAttributionResult.InsufficientData(_start, _end),
             "unavailable" => PortfolioReturnAttributionResult.Unavailable(_start, _end),
@@ -160,9 +162,10 @@ public class PortfolioReturnAttributionCardTests
             _ => Available(150m) with { StartDate = _start.AddHours(1) },
         });
         cut.WaitForState(() => cut.RenderCount > renders);
-        var changed = outcome is "changed" or "empty" or "unavailable";
+        var changed = outcome is "missing bond" or "changed" or "empty" or "unavailable";
         cut.WaitForAssertion(() => Assert.Contains(outcome switch
         {
+            "missing bond" => "No usable rate for Missing rate",
             "changed" => Amount(250m),
             "empty" => "Insufficient data",
             "unavailable" => "Attribution unavailable",

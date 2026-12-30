@@ -40,12 +40,21 @@ public class PortfolioReturnAttributionService(
         if (userId == 0 || start == default || end == default || endDate < startDate)
             return PortfolioReturnAttributionResult.InsufficientData(startDate, endDate);
 
+        var bonds = await PortfolioBondInputs.LoadAsync(
+            bondTransactionReader, bondDashboardContext, userId, startDate, endDate, cancellationToken);
+        var result = await CalculateAsync(userId, currency, startDate, endDate, bonds, cancellationToken);
+        return bonds.MissingBonds.Count == 0 ? result : result with { MissingBonds = bonds.MissingBonds };
+    }
+
+    private async Task<PortfolioReturnAttributionResult> CalculateAsync(int userId, Currency currency, DateTime startDate,
+        DateTime endDate, PortfolioBondInputs bonds, CancellationToken cancellationToken)
+    {
         var transactionFlows = await investmentTransactionRepository.GetCapitalFlowInputsByUser(
             userId,
             DateOnly.FromDateTime(endDate),
             cancellationToken);
-        var bonds = await PortfolioBondInputs.LoadAsync(
-            bondTransactionReader, bondDashboardContext, userId, startDate, endDate, cancellationToken);
+        if (transactionFlows.Count == 0 && bonds.MissingBonds.Count > 0 && bonds.IsEmpty)
+            return PortfolioReturnAttributionResult.Unavailable(startDate, endDate);
         if (transactionFlows.Count == 0 && bonds.IsEmpty)
             return PortfolioReturnAttributionResult.InsufficientData(startDate, endDate);
 
