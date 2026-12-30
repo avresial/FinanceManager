@@ -119,6 +119,9 @@ public sealed class McpOAuthController(
 
             var appName = await applications.GetDisplayNameAsync(client, cancellationToken);
             var nonce = consent.Create(userId, sessionId, redirectUri.OriginalString, oauthParameters);
+            if (nonce is null)
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, "We can’t handle this connection request right now. Try again in a few minutes.");
+
             Response.Headers["X-Frame-Options"] = "DENY";
             var tokens = antiforgery.GetAndStoreTokens(HttpContext);
             Response.Headers["Content-Security-Policy"] =
@@ -157,7 +160,7 @@ public sealed class McpOAuthController(
 
         // Every token of this connection hangs on this authorization, so a later password reset or change that revokes it ends them all.
         var authorizationId = await grants.TryCreateAsync(
-            identity, userId, request.ClientId!, principal.GetScopes(), issuedAt, cancellationToken);
+            identity, userId, request.ClientId!, principal.GetScopes(), issuedAt, cancellationToken, redirectUri);
         if (authorizationId is null)
         {
             await HttpContext.SignOutAsync(McpOAuthAuthentication.SessionScheme);

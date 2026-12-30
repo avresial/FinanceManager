@@ -184,6 +184,7 @@ public static class ServiceCollectionExtension
         services.AddScoped<McpOAuthConfigurationReconciler>();
         services.AddScoped<McpOAuthGrantRevoker>();
         services.AddScoped<McpOAuthGrantIssuer>();
+        services.AddScoped<McpConnections>();
 
         // The cleanup service builds standalone AppDbContexts to drop expired guest sandboxes; without a shared
         // root, EF Core's InMemory provider uses a per-internal-provider singleton, so the standalone context
