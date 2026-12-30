@@ -46,7 +46,10 @@ public class AdministrationUsersService(ICashTransactionReader cashTransactionRe
         for (DateTime i = start; i <= end; i = i.AddDays(1))
             yield return new(i, users.Count(x => x.CreationDate.Date == i.Date));
     }
-    public async Task<decimal?> GetTotalTrackedMoney(CancellationToken cancellationToken = default)
+    public async Task<decimal?> GetTotalTrackedMoney(CancellationToken cancellationToken = default) =>
+        (await GetTrackedMoneySummary(cancellationToken)).Amount;
+
+    public async Task<TrackedMoneySummary> GetTrackedMoneySummary(CancellationToken cancellationToken = default)
     {
         var now = DateTime.UtcNow;
         var pln = await currencyRepository.GetByCode("PLN", cancellationToken)
@@ -54,6 +57,7 @@ public class AdministrationUsersService(ICashTransactionReader cashTransactionRe
         var bondDetails = await bondDetailsRepository.GetAllAsync(cancellationToken).ToDictionaryAsync(x => x.Id, cancellationToken: cancellationToken);
         var currencies = new Dictionary<int, Currency>();
         decimal total = 0;
+        HashSet<string> missingBonds = [];
 
         // Queries share a scoped DbContext, so enumerate users sequentially. Each user's pooled positions
         // (entries linked to an account or not) are valued as of the same instant.
@@ -76,13 +80,15 @@ public class AdministrationUsersService(ICashTransactionReader cashTransactionRe
             {
                 if (!bondDetails.TryGetValue(position.PartitionId, out var details))
                     throw new InvalidOperationException($"Bond valuation requires details for bond id {position.PartitionId}.");
-                var price = PooledBondValuation.ValueWithDetails(position, DateOnly.FromDateTime(now), details);
-                total += await ConvertToPln(price, details.Currency);
+                if (PooledBondValuation.TryValueWithDetails(position, DateOnly.FromDateTime(now), details, out var value))
+                    total += await ConvertToPln(value, details.Currency);
+                else
+                    missingBonds.Add(details.Name);
             }
 
             total += (await investmentValuationService.GetUserValueByListingAsync(userId, pln, now, cancellationToken)).Values.Sum();
         }
-        return total;
+        return new(total, [.. missingBonds.Order(StringComparer.Ordinal)]);
 
         async Task<decimal> ConvertToPln(decimal value, Currency currency)
         {

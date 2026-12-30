@@ -25,6 +25,11 @@ public class AdministrationUsersController(IAdministrationUsersService administr
     public async Task<IActionResult> GetDailyActiveUsers() =>
         Ok(await administrationUsersService.GetDailyActiveUsers().ToListAsync());
 
+    [HttpGet(nameof(GetTrackedMoneySummary))]
+    [ProducesResponseType<TrackedMoneySummary>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetTrackedMoneySummary(CancellationToken cancellationToken) =>
+        Ok(await administrationUsersService.GetTrackedMoneySummary(cancellationToken));
+
     [HttpGet(nameof(GetTotalTrackedMoney))]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(decimal))]
     public async Task<IActionResult> GetTotalTrackedMoney(CancellationToken cancellationToken) =>

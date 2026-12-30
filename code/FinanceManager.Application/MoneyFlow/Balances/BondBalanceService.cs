@@ -120,19 +120,18 @@ internal class BondBalanceService(
         var valuation = new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end));
 
         List<MoneyFlowAmount> balances = [];
-        List<DateTime> days = [];
+        Dictionary<DateTime, IReadOnlyList<string>> days = [];
         foreach (var (day, positions) in walk.EachDayEnd(start, end))
-        {
-            days.Add(day);
-            HeldBalanceAmounts.AddBonds(balances, day, positions, bondDashboardContext, valuation);
-        }
+            days.Add(day, HeldBalanceAmounts.AddBonds(balances, day, positions, bondDashboardContext, valuation));
 
         // Include explicit zero days so a fully redeemed holding cannot carry into the next bucket.
         var converted = await MoneyFlowConversion.SumByDayAsync(balances, currency, start, end, rateCache, logger, skippedCurrencies, cancellationToken);
-        var prices = days.Select(day => (day, converted.GetValueOrDefault(day)));
-        return TimeBucketService.Get(prices)
-                                 .Select(bucket => new TimeSeriesModel(bucket.Date, bucket.Objects.Last()))
-                                 .ToList();
+        var prices = days.Select(day => (day.Key, (Value: converted.GetValueOrDefault(day.Key), MissingBonds: day.Value)));
+        return TimeBucketService.Get(prices).Select(bucket =>
+        {
+            var closing = bucket.Objects[^1];
+            return new TimeSeriesModel(bucket.Date, closing.Value) { IsPriced = closing.MissingBonds.Count == 0, MissingBonds = closing.MissingBonds };
+        }).ToList();
     }
 
     private async Task<List<TimeSeriesModel>> AggregateByDay(int userId, Currency currency, DateTime start, DateTime end,
