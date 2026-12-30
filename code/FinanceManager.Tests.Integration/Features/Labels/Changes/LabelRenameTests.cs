@@ -132,6 +132,21 @@ public sealed class LabelRenameTests
         Assert.False((await database.Rule(rule, ct)).IsEnabled);
     }
 
+    [Theory]
+    [InlineData("PostgreSql")]
+    [InlineData("SqlServer")]
+    public async Task RequestedLabelLookup_SupportsMoreThanTwoThousandDistinctIds(string provider)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await Database.Create(provider, ct);
+        var id = await database.AddLabel("Requested label", ct);
+        await using var context = database.NewContext();
+        var repository = new FinancialLabelsRepository(context);
+        int[] requested = [id, .. Enumerable.Range(10_000, 3_000)];
+
+        Assert.Equal(id, Assert.Single(await repository.GetLabelsByIds(requested, ct)).Id);
+    }
+
     private static LabelChangeService Service(AppDbContext context, ITransactionRuleRepository? rules = null) =>
         new(new FinancialLabelsRepository(context), rules ?? new TransactionRuleRepository(context), new EfAtomicOperation(context));
 

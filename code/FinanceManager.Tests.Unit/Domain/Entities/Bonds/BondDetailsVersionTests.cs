@@ -12,6 +12,7 @@ public class BondDetailsVersionTests
     {
         var bond = Create();
         var stored = Create();
+        bond.Revision = stored.Revision = 2;
         // A database fills up the decimals and gives the rates in any order.
         stored.UnitValue = 100.0000m;
         stored.CalculationMethods[0].Rate = 0.010000m;
@@ -28,6 +29,7 @@ public class BondDetailsVersionTests
         Action<BondDetails>[] changes =
         [
             _ => { },
+            bond => bond.Revision++,
             bond => bond.Id = 8,
             bond => bond.Name = "Larch 39",
             bond => bond.Issuer = "Elm Works",
