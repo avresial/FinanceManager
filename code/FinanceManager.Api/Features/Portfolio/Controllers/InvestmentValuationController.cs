@@ -29,6 +29,18 @@ public class InvestmentValuationController(
     /// <summary>The most trades one valuation request may name; the largest caller page is 100.</summary>
     public const int MaxTransactionValuationIds = 200;
 
+    [HttpGet("HoldingPrices/{currencyId:int}/{date}")]
+    [ProducesResponseType<PortfolioPricesDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetHoldingPrices(int currencyId, DateOnly date,
+        [FromServices] HoldingPricesService prices, CancellationToken cancellationToken)
+    {
+        if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var userId)) return Forbid();
+        if (date.Year < 2) return BadRequest();
+        var currency = await currencyRepository.GetCurrency(currencyId, cancellationToken);
+        if (currency is null) return NotFound();
+        return Ok(await prices.GetAsync(userId, currency, date, cancellationToken));
+    }
+
     [HttpGet("Value/{currencyId:int}/{date:DateTime}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(decimal))]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

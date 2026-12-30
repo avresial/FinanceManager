@@ -1,9 +1,11 @@
 using Bunit;
 using Bunit.TestDoubles;
+using FinanceManager.Components.Features.Dashboard.Components;
 using FinanceManager.Components.Features.Dashboard.Components.Cards.Assets;
 using FinanceManager.Components.Features.Dashboard.Components.Pages;
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Dashboard.Services;
+using FinanceManager.Components.Features.Portfolio.Components;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Tests.Unit.Components.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +17,25 @@ namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components.Pag
 [Trait("Category", "Unit")]
 public class AssetsPageSavedLayoutTests
 {
+    [Fact]
+    public async Task Holdings_KeepsSavedPositionAndTwoThirdsWidth()
+    {
+        var snapshots = new JsonSnapshotService();
+        await snapshots.SetAsync("dashboard-card-visibility:assets:0", new DashboardCardVisibilitySnapshot
+        {
+            CardOrder = ["dividends", "holdings", "assets-history"],
+            CardWidths = new() { ["holdings"] = DashboardCardWidth.TwoThirds }
+        });
+        await using var context = OverviewPagesInitialRangeTests.CreateContext();
+        var visibility = new DashboardCardVisibilityService(snapshots, Mock.Of<ILoginService>(), NullLogger<DashboardCardVisibilityService>.Instance);
+        context.Services.AddSingleton(visibility);
+        var cut = context.Render<AssetsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<Stub<InvestmentHoldingsCardContainer>>()));
+        var card = Assert.Single(cut.FindComponent<DashboardCardGrid>().Instance.Cards, c => c.Id == "holdings");
+        Assert.Equal(DashboardCardWidth.TwoThirds, visibility.GetWidth(card, "assets"));
+        Assert.Equal(["dividends", "holdings", "assets-history"], visibility.GetOrder(["assets-history", "holdings", "dividends"], "assets"));
+    }
+
     // A layout saved while the page still had the Portfolio return card, which What you earned replaced; Return attribution keeps its own place. #1383 #1556
     [Fact]
     public async Task LayoutWithTheReplacedCard_ShowsWhatYouEarnedInItsPlaceAndKeepsReturnAttribution()
