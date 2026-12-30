@@ -1,11 +1,18 @@
+using FinanceManager.Application.Dashboard;
+using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Portfolio.Dividends.Repositories;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Cash.Entities;
+using FinanceManager.Domain.Transactions.Cash.Repositories;
+using FinanceManager.Domain.Transactions.Investments.Repositories;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Infrastructure.Features.Transactions.Bonds.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Cash.Repositories;
 using FinanceManager.Infrastructure.Features.Transactions.Shared;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Moq;
 using Npgsql;
 using System.Data.Common;
 using Xunit;
@@ -23,6 +30,58 @@ public class OwnerRunningTotalsTests
     private const int _owner = 5;
     private const int _other = 6;
     private static readonly DateTime _day = new(2026, 10, 20, 0, 0, 0, DateTimeKind.Utc);
+
+    [Theory]
+    [InlineData("InMemory", 0)]
+    [InlineData("Sqlite", 0)]
+    [InlineData("PostgreSql", 0)]
+    [InlineData("PostgreSql", 257)]
+    [InlineData("SqlServer", 0)]
+    public async Task ItemsPage_OmitsOnlyTotalsWhoseEntryChangedBetweenReads(string provider, int hiddenRows)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var commands = new HistoryCommands();
+        await using var database = await RunningTotalsDatabase.Create(provider, commands);
+        var context = database.Context;
+        var date = _day.AddTicks(1234567);
+        var cashRows = Enumerable.Range(1, 5).Select(id => Cash(id, _owner, 0, date.AddHours(id), id)).ToArray();
+        var bondRows = Enumerable.Range(1, 5).Select(id => Bond(id, _owner, 7, date.AddHours(id), id)).ToArray();
+        foreach (var row in cashRows) row.Description = "visible";
+        foreach (var row in bondRows) row.Description = "visible";
+        context.CurrencyEntries.AddRange(cashRows);
+        context.BondEntries.AddRange(bondRows);
+        for (var i = 0; i < hiddenRows; i++)
+        {
+            context.CurrencyEntries.Add(Cash(100 + i, _owner, 0, date.AddHours(2), 1));
+            context.BondEntries.Add(Bond(100 + i, _owner, 7, date.AddHours(2), 1));
+        }
+        await context.SaveChangesAsync(ct);
+
+        var repository = new CashTransactionRepository(context);
+        var cash = new Mock<ICashTransactionReader>(MockBehavior.Strict);
+        cash.Setup(r => r.GetHistory(_owner, It.IsAny<OwnerHistoryQuery>(), ct))
+            .Returns((int owner, OwnerHistoryQuery query, CancellationToken token) => repository.GetHistory(owner, query, token));
+        // Both page projections are materialized before the first total is requested.
+        cash.Setup(r => r.GetBalancesAfter(_owner, It.IsAny<IReadOnlyCollection<long>>(), ct))
+            .Returns(async (int owner, IReadOnlyCollection<long> ids, CancellationToken token) =>
+            {
+                cashRows[1].PostingDate = bondRows[1].PostingDate = date.AddMinutes(210);
+                cashRows[2].CurrencyId = 1;
+                bondRows[2].BondDetailsId = 8;
+                cashRows[3].ValueChange = bondRows[3].ValueChange = -4;
+                await context.SaveChangesAsync(token);
+                return await repository.GetBalancesAfter(owner, ids, token);
+            });
+        var service = new TransactionLogService(cash.Object, new BondTransactionRepository(context),
+            Mock.Of<IInvestmentTransactionRepository>(), Mock.Of<IDividendPaymentRepository>());
+        var query = new TransactionLogQuery(_day, _day.AddDays(1), Kinds: [TransactionKind.Cash, TransactionKind.Bond], Search: "visible");
+        var page = await service.GetItemsPage(_owner, query with { IncludeRunningTotals = true }, ct);
+
+        Assert.Equal(hiddenRows > 0 ? 2 : 0, commands.OverflowCount);
+        decimal?[] expected = [4 + hiddenRows, null, null, null, 1];
+        Assert.Equal(expected, page.Items.OfType<CurrencyTransactionLogItem>().Select(row => row.BalanceAfter));
+        Assert.Equal(expected, page.Items.OfType<BondTransactionLogItem>().Select(row => row.PositionAfter));
+    }
 
     [Theory]
     [InlineData("InMemory")]
@@ -47,10 +106,11 @@ public class OwnerRunningTotalsTests
         var balances = await new CashTransactionRepository(context).GetBalancesAfter(_owner, [5, 3, 2, 4, 6, 404, 3], ct);
 
         // Entry 6 belongs to someone else and 404 does not exist, so neither is answered; duplicates count once.
-        Assert.Equal(new Dictionary<long, decimal> { [2] = 70, [3] = 75, [4] = 7, [5] = 55 }, balances.OrderBy(x => x.Key).ToDictionary());
+        Assert.Equal(new Dictionary<long, decimal> { [2] = 70, [3] = 75, [4] = 7, [5] = 55 }, balances.OrderBy(x => x.Key).ToDictionary(x => x.Key, x => x.Value.Total));
         Assert.Empty(await new CashTransactionRepository(context).GetBalancesAfter(_owner, [], ct));
         // Entries 2 and 5 are not adjacent: entry 3 between them is walked but not answered.
-        Assert.Equal(new Dictionary<long, decimal> { [2] = 70, [5] = 55 }, (await new CashTransactionRepository(context).GetBalancesAfter(_owner, [5, 2], ct)).OrderBy(x => x.Key).ToDictionary());
+        var sparse = await new CashTransactionRepository(context).GetBalancesAfter(_owner, [5, 2], ct);
+        Assert.Equal(new Dictionary<long, decimal> { [2] = 70, [5] = 55 }, sparse.OrderBy(x => x.Key).ToDictionary(x => x.Key, x => x.Value.Total));
     }
 
     [Theory]
@@ -76,9 +136,11 @@ public class OwnerRunningTotalsTests
 
         var positions = await new BondTransactionRepository(context).GetPositionsAfter(_owner, [1, 2, 3, 4, 5], ct);
 
-        Assert.Equal(new Dictionary<long, decimal> { [1] = 15, [2] = 18, [3] = 13, [4] = 40 }, positions.OrderBy(x => x.Key).ToDictionary());
+        Assert.Equal(new Dictionary<long, decimal> { [1] = 15, [2] = 18, [3] = 13, [4] = 40 }, positions.OrderBy(x => x.Key).ToDictionary(x => x.Key, x => x.Value.Total));
         // Alone on the page, entry 3 still counts entry 2, which shares its posting date and has the lower id.
-        Assert.Equal(new Dictionary<long, decimal> { [3] = 13 }, await new BondTransactionRepository(context).GetPositionsAfter(_owner, [3], ct));
+        var single = await new BondTransactionRepository(context).GetPositionsAfter(_owner, [3], ct);
+        Assert.Equal(new OwnerRunningTotal(7, _day.AddHours(2), -5, 13), Assert.Single(single).Value);
+        Assert.True(single.ContainsKey(3));
     }
 
     [Theory]
@@ -115,15 +177,15 @@ public class OwnerRunningTotalsTests
         var bonds = await new BondTransactionRepository(context).GetPositionsAfter(_owner, targets, ct);
         const decimal opening = 10_000_000_000_000_000m;
         Assert.Equal(4, cash.Count);
-        Assert.Equal(opening - 0.07m, cash[first]);
-        Assert.Equal(opening - 129 * 0.07m, cash[middle]);
-        Assert.Equal(opening - count * 0.07m, cash[last]);
-        Assert.Equal(10.11m, cash[last + 3]);
+        Assert.Equal(opening - 0.07m, cash[first].Total);
+        Assert.Equal(opening - 129 * 0.07m, cash[middle].Total);
+        Assert.Equal(opening - count * 0.07m, cash[last].Total);
+        Assert.Equal(10.11m, cash[last + 3].Total);
         Assert.Equal(4, bonds.Count);
-        Assert.Equal(0.02m, bonds[first]);
-        Assert.Equal(129 * 0.03m - 0.01m, bonds[middle]);
-        Assert.Equal(count * 0.03m - 0.01m, bonds[last]);
-        Assert.Equal(-10.11m, bonds[last + 3]);
+        Assert.Equal(0.02m, bonds[first].Total);
+        Assert.Equal(129 * 0.03m - 0.01m, bonds[middle].Total);
+        Assert.Equal(count * 0.03m - 0.01m, bonds[last].Total);
+        Assert.Equal(-10.11m, bonds[last + 3].Total);
         Assert.Equal(4, commands.SpanCount);
         Assert.Equal(overflows ? 2 : 0, commands.OverflowCount);
     }
@@ -169,11 +231,11 @@ public class OwnerRunningTotalsTests
         // Overflow re-reads both targets and gaps after the probe. A statement that had already
         // started uses its original snapshot for every part of the calculation.
         var seesWrite = overflow && !pauseOverflow;
-        Assert.Equal(seesWrite ? 12.06m : 9.03m, current[2]);
-        Assert.Equal(oldLast + (seesWrite ? 11.02m : 0m), current[300]);
+        Assert.Equal(seesWrite ? 12.06m : 9.03m, current[2].Total);
+        Assert.Equal(oldLast + (seesWrite ? 11.02m : 0m), current[300].Total);
         var refreshed = await repository.GetBalancesAfter(_owner, [2, 300], ct);
-        Assert.Equal(12.06m, refreshed[2]);
-        Assert.Equal(oldLast + 11.02m, refreshed[300]);
+        Assert.Equal(12.06m, refreshed[2].Total);
+        Assert.Equal(oldLast + 11.02m, refreshed[300].Total);
     }
 
     [Theory]
@@ -221,6 +283,7 @@ public class OwnerRunningTotalsTests
                 ValueChange = row.ValueChange
             }), targets, ct);
         Assert.Equal(hours == 1, legacy.ContainsKey(2));
+        if (hours == 1) Assert.Equal(_day.AddHours(1), legacy[2].PostingDate);
 
         await MoveTarget(0, 0, ct);
         commands.AfterDiscovery(token => MoveTarget(hours, currency, token));
@@ -260,8 +323,8 @@ public class OwnerRunningTotalsTests
         await transaction.RollbackAsync(ct);
 
         var recovered = await repository.GetBalancesAfter(_owner, [2, 300], ct);
-        Assert.Equal(9.03m, recovered[2]);
-        Assert.Equal(pauseOverflow ? 269.07m : 15.07m, recovered[300]);
+        Assert.Equal(9.03m, recovered[2].Total);
+        Assert.Equal(pauseOverflow ? 269.07m : 15.07m, recovered[300].Total);
     }
 
     private static async Task SeedConcurrentCash(AppDbContext context, bool overflow, CancellationToken ct)

@@ -89,10 +89,10 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
         return Task.FromResult(candidates);
     }
 
-    public Task<IReadOnlyDictionary<long, decimal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default) =>
+    public Task<IReadOnlyDictionary<long, OwnerRunningTotal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default) =>
         Task.FromResult(RunningTotalsAfter(userId, entryIds));
 
-    public Task<IReadOnlyDictionary<long, decimal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default) =>
+    public Task<IReadOnlyDictionary<long, OwnerRunningTotal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default) =>
         Task.FromResult(RunningTotalsAfter(userId, entryIds));
 
     Task<IReadOnlyList<CashLogEntry>> ICashTransactionReader.GetByIds(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct) =>
@@ -133,12 +133,12 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
         throw new NotSupportedException();
 
     // The partition's sum over every row ordered at or before the entry (posting date, then entry id), as the readers compute it.
-    private IReadOnlyDictionary<long, decimal> RunningTotalsAfter(int userId, IReadOnlyCollection<long> entryIds)
+    private IReadOnlyDictionary<long, OwnerRunningTotal> RunningTotalsAfter(int userId, IReadOnlyCollection<long> entryIds)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
-        return _rows.Where(r => entryIds.Contains(r.EntryId)).ToDictionary(r => r.EntryId, r => _rows
+        return _rows.Where(r => entryIds.Contains(r.EntryId)).ToDictionary(r => r.EntryId, r => new OwnerRunningTotal(r.PartitionId, r.PostingDate, r.ValueChange, _rows
             .Where(o => o.PartitionId == r.PartitionId && (o.PostingDate < r.PostingDate || o.PostingDate == r.PostingDate && o.EntryId <= r.EntryId))
-            .Sum(o => o.ValueChange));
+            .Sum(o => o.ValueChange)));
     }
 
     private static IReadOnlyList<OwnerLedgerPosition> Positions(IEnumerable<Row> rows) =>

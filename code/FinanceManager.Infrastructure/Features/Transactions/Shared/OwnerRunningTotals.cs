@@ -1,3 +1,4 @@
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.EntityFrameworkCore;
 
 namespace FinanceManager.Infrastructure.Features.Transactions.Shared;
@@ -22,9 +23,9 @@ internal static class OwnerRunningTotals
     /// missing ids are omitted. Per partition on the page it runs one seed sum before the oldest requested entry and one ordered read from the
     /// oldest to the newest, then walks that span in memory, so the cost does not grow with one correlated sum per row.
     /// </summary>
-    public static async Task<IReadOnlyDictionary<long, decimal>> After(IQueryable<Row> ownerLedger, IReadOnlyCollection<long> entryIds, CancellationToken ct)
+    public static async Task<IReadOnlyDictionary<long, OwnerRunningTotal>> After(IQueryable<Row> ownerLedger, IReadOnlyCollection<long> entryIds, CancellationToken ct)
     {
-        Dictionary<long, decimal> totals = [];
+        Dictionary<long, OwnerRunningTotal> totals = [];
         var ids = entryIds.Distinct().ToArray();
         if (ids.Length == 0) return totals;
 
@@ -46,13 +47,14 @@ internal static class OwnerRunningTotals
                 .Where(r => r.PostingDate > oldestDate || r.PostingDate == oldestDate && r.EntryId >= oldestId)
                 .Where(r => r.PostingDate < newestDate || r.PostingDate == newestDate && r.EntryId <= newestId)
                 .OrderBy(r => r.PostingDate).ThenBy(r => r.EntryId)
-                .Select(r => new { r.EntryId, r.ValueChange }).ToListAsync(ct);
+                .Select(r => new { r.EntryId, r.PostingDate, r.ValueChange }).ToListAsync(ct);
 
             var wanted = partition.Select(t => t.EntryId).ToHashSet();
             foreach (var row in span)
             {
                 total += row.ValueChange;
-                if (wanted.Contains(row.EntryId)) totals[row.EntryId] = total;
+                if (wanted.Contains(row.EntryId))
+                    totals[row.EntryId] = new(partitionId, row.PostingDate, row.ValueChange, total);
             }
         }
         return totals;

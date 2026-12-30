@@ -1,3 +1,4 @@
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -13,11 +14,11 @@ internal static class PostgreSqlOwnerRunningTotals
         Bond
     }
 
-    internal static async Task<IReadOnlyDictionary<long, decimal>> After(
+    internal static async Task<IReadOnlyDictionary<long, OwnerRunningTotal>> After(
         DbContext context, Ledger ledger, int ownerId, IQueryable<OwnerRunningTotals.Row> ownerLedger,
         IReadOnlyCollection<long> entryIds, CancellationToken ct)
     {
-        Dictionary<long, decimal> totals = [];
+        Dictionary<long, OwnerRunningTotal> totals = [];
         var ids = entryIds.Distinct().ToArray();
         if (ids.Length == 0) return totals;
 
@@ -52,7 +53,7 @@ internal static class PostgreSqlOwnerRunningTotals
                         AND ("PostingDate", "EntryId") < (@oldestDate, @oldestId)
                 ) END AS "OpeningTotal"
             )
-            SELECT span."EntryId", span."ValueChange", prefix."OpeningTotal"
+            SELECT span."EntryId", span."PostingDate", span."ValueChange", prefix."OpeningTotal"
             FROM span CROSS JOIN prefix
             ORDER BY span."PostingDate", span."EntryId"
             """;
@@ -84,14 +85,15 @@ internal static class PostgreSqlOwnerRunningTotals
             foreach (var row in span)
             {
                 total += row.ValueChange;
-                if (wanted.Contains(row.EntryId)) totals[row.EntryId] = total;
+                if (wanted.Contains(row.EntryId))
+                    totals[row.EntryId] = new(group.Key, row.PostingDate, row.ValueChange, total);
             }
         }
 
         if (overflowingTargets.Count > 0)
         {
             foreach (var row in await AggregateGaps(context, table, partition, ownerId, overflowingTargets, ct))
-                totals.Add(row.EntryId, row.Total);
+                totals.Add(row.EntryId, new(row.PartitionId, row.PostingDate, row.ValueChange, row.Total));
         }
         return totals;
     }
@@ -107,7 +109,7 @@ internal static class PostgreSqlOwnerRunningTotals
         var sql = $$"""
             /* history-probe window */
             WITH targets AS (
-                SELECT e."EntryId", e."PostingDate", requested.partition_id,
+                SELECT e."EntryId", e."PostingDate", e."ValueChange", requested.partition_id,
                     LAG(e."PostingDate", 1, '-infinity'::timestamptz) OVER ordered_targets AS previous_date,
                     LAG(e."EntryId") OVER ordered_targets AS previous_id
                 FROM unnest(@ids, @partitions, @oldestDates, @oldestIds, @newestDates, @newestIds)
@@ -119,7 +121,7 @@ internal static class PostgreSqlOwnerRunningTotals
                 WINDOW ordered_targets AS (PARTITION BY requested.partition_id ORDER BY e."PostingDate", e."EntryId")
             ),
             deltas AS (
-                SELECT t."EntryId", t."PostingDate", t.partition_id,
+                SELECT t."EntryId", t."PostingDate", t."ValueChange", t.partition_id,
                     CASE WHEN t.previous_id IS NOT NULL AND t.previous_date = t."PostingDate" THEN (
                         SELECT SUM(e."ValueChange")
                         FROM "{{table}}" AS e
@@ -136,7 +138,7 @@ internal static class PostgreSqlOwnerRunningTotals
                     ) END AS delta
                 FROM targets AS t
             )
-            SELECT "EntryId", SUM(delta) OVER (
+            SELECT "EntryId", partition_id AS "PartitionId", "PostingDate", "ValueChange", SUM(delta) OVER (
                 PARTITION BY partition_id ORDER BY "PostingDate", "EntryId" ROWS UNBOUNDED PRECEDING) AS "Total"
             FROM deltas
             """;
@@ -152,7 +154,7 @@ internal static class PostgreSqlOwnerRunningTotals
             .ToListAsync(ct);
     }
 
-    private sealed record SpanRow(long EntryId, decimal ValueChange, decimal? OpeningTotal);
+    private sealed record SpanRow(long EntryId, DateTime PostingDate, decimal ValueChange, decimal? OpeningTotal);
     private sealed record OverflowTarget(long EntryId, int PartitionId, DateTime OldestDate, long OldestId, DateTime NewestDate, long NewestId);
-    private sealed record DatabaseTotal(long EntryId, decimal Total);
+    private sealed record DatabaseTotal(long EntryId, int PartitionId, DateTime PostingDate, decimal ValueChange, decimal Total);
 }
