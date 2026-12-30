@@ -27,13 +27,14 @@ public class InvestmentRateCardTests
     [Fact]
     public async Task VisitFetchesAllTwelveMonths_AndPersistsRenderedValuesWithExactAsOfMetadata()
     {
-        var handler = new InvestmentRateHandler(_ => Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 25m }]));
+        var handler = new InvestmentRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m)));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
 
-        Assert.Equal(12, handler.Count);
-        Assert.Equal(new DateTime(2025, 8, 1, 0, 0, 0, DateTimeKind.Utc), handler.StartDates.Min());
-        Assert.Equal(_asOf, handler.EndDates.Max());
+        Assert.Equal(1, handler.Count);
+        Assert.Contains("GetMonthlyInvestmentRate", handler.RequestPaths.Single(), StringComparison.Ordinal);
+        Assert.Equal(new DateTime(2025, 8, 1, 0, 0, 0, DateTimeKind.Utc), handler.StartDates.Single());
+        Assert.Equal(_asOf, handler.EndDates.Single());
         _snapshots.Verify(x => x.SetAsync(_key, It.Is<InvestmentRateCardSnapshot>(snapshot =>
             snapshot.UserId == 1 && snapshot.CurrencyId == DefaultCurrency.PLN.Id
             && snapshot.HorizonMonths == 12 && snapshot.AsOfMonth == new DateOnly(2026, 7, 1)
@@ -45,43 +46,44 @@ public class InvestmentRateCardTests
     public async Task NewAuthenticatedMount_PaintsSnapshotBeforeFreshRequestsAndRefreshesAgainOnNextVisit()
     {
         var asOfMonth = new DateOnly(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+        var firstMonth = asOfMonth.AddMonths(-11);
         StoredForMonth(25m, asOfMonth);
-        var firstHandler = new InvestmentRateHandler(_ => Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 25m }]), defer: true);
+        var firstHandler = new InvestmentRateHandler(_ => Response(UniformMonths(firstMonth, 100m, 25m)), defer: true);
         await using var firstContext = CreateContext(firstHandler);
         var first = RenderAuthenticated(firstContext);
-        await firstHandler.WaitForPendingAsync(12);
-        Assert.Equal(12, firstHandler.PendingCount);
+        await firstHandler.WaitForPendingAsync(1);
+        Assert.Equal(1, firstHandler.PendingCount);
         Assert.Equal(25m, first.Instance.MonthlyInvestmentRates[^1].InvestmentsChange);
 
         firstHandler.CompleteAll();
         first.WaitForAssertion(() => Assert.False(first.Instance.IsLoading));
         await firstContext.DisposeComponentsAsync();
 
-        var secondHandler = new InvestmentRateHandler(_ => Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 25m }]));
+        var secondHandler = new InvestmentRateHandler(_ => Response(UniformMonths(firstMonth, 100m, 25m)));
         await using var secondContext = CreateContext(secondHandler);
         var second = RenderAuthenticated(secondContext);
         second.WaitForAssertion(() => Assert.False(second.Instance.IsLoading));
-        Assert.Equal(12, secondHandler.Count);
+        Assert.Equal(1, secondHandler.Count);
     }
 
     [Fact]
     public async Task EqualRenderedMonths_DoNotWriteWhenCaptureClockAndDecimalScaleDiffer()
     {
         Stored(25.000m);
-        var handler = new InvestmentRateHandler(_ => Response([new InvestmentRate { Salary = 100.00m, InvestmentsChange = 25.00m }]), defer: true);
+        var handler = new InvestmentRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100.00m, 25.00m)), defer: true);
         await using var context = CreateContext(handler);
         var card = Render(context);
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var refresh = card.InvokeAsync(() => card.Instance.LoadInvestmentRatesAsync());
-        await handler.WaitForPendingAsync(12);
-        Assert.Equal(12, handler.PendingCount);
+        await handler.WaitForPendingAsync(1);
+        Assert.Equal(1, handler.PendingCount);
         var paintedChart = card.FindComponent<ApexChart<InvestmentRateCard.MonthBar>>().Instance;
 
         handler.CompleteAll();
         await refresh;
 
-        Assert.Equal(12, handler.Count);
+        Assert.Equal(1, handler.Count);
         Assert.Same(paintedChart, card.FindComponent<ApexChart<InvestmentRateCard.MonthBar>>().Instance);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<InvestmentRateCardSnapshot>()), Times.Never);
         Assert.Equal(0.25m, card.Instance.CurrentMonthPercentage);
@@ -91,10 +93,9 @@ public class InvestmentRateCardTests
     public async Task ChangedRenderedMonth_WritesSnapshot()
     {
         Stored(25m);
-        var handler = new InvestmentRateHandler(request =>
-            ParseStart(request).Month == 7
-                ? Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 30m }])
-                : Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 25m }]));
+        var months = UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m);
+        months[^1].InvestmentsChange = 30m;
+        var handler = new InvestmentRateHandler(_ => Response(months));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
 
@@ -110,7 +111,7 @@ public class InvestmentRateCardTests
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
 
-        Assert.Equal(12, handler.Count);
+        Assert.Equal(1, handler.Count);
         Assert.All(card.Instance.MonthlyInvestmentRates, rate =>
         {
             Assert.Equal(0m, rate.Salary);
@@ -124,13 +125,11 @@ public class InvestmentRateCardTests
     public async Task FailedMonthPreservesPaintedSnapshotAndDoesNotWritePartialValues()
     {
         Stored(25m);
-        var handler = new InvestmentRateHandler((_, index) => index == 0
-            ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
-            : Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 30m }]));
+        var handler = new InvestmentRateHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
 
-        Assert.Equal(12, handler.Count);
+        Assert.Equal(1, handler.Count);
         Assert.Equal(25m, card.Instance.MonthlyInvestmentRates[^1].InvestmentsChange);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<InvestmentRateCardSnapshot>()), Times.Never);
     }
@@ -159,14 +158,14 @@ public class InvestmentRateCardTests
             case "schema": snapshot.SchemaVersion++; break;
         }
         _snapshots.Setup(x => x.GetAsync<InvestmentRateCardSnapshot>(_key)).ReturnsAsync(snapshot);
-        var handler = new InvestmentRateHandler(_ => Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 30m }]), defer: true);
+        var handler = new InvestmentRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 30m)), defer: true);
         await using var context = CreateContext(handler);
         var card = Render(context);
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var refresh = card.InvokeAsync(() => card.Instance.LoadInvestmentRatesAsync());
-        await handler.WaitForPendingAsync(12);
-        Assert.Equal(12, handler.PendingCount);
+        await handler.WaitForPendingAsync(1);
+        Assert.Equal(1, handler.PendingCount);
 
         Assert.Empty(card.Instance.MonthlyInvestmentRates);
         handler.CompleteAll();
@@ -178,8 +177,8 @@ public class InvestmentRateCardTests
     [Fact]
     public async Task SameScopeSnapshotReadFailureAndFreshFailureRetainsMountedValues()
     {
-        var handler = new InvestmentRateHandler((_, index) => index < 12
-            ? Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 25m }])
+        var handler = new InvestmentRateHandler((_, index) => index == 0
+            ? Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m))
             : new HttpResponseMessage(HttpStatusCode.InternalServerError));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
@@ -197,7 +196,7 @@ public class InvestmentRateCardTests
     [Fact]
     public async Task NewUserSettingsFailure_ClearsPreviouslyMountedUserData()
     {
-        var handler = new InvestmentRateHandler(_ => Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 25m }]));
+        var handler = new InvestmentRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m)));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
         Mock.Get(context.Services.GetRequiredService<ILoginService>())
@@ -216,8 +215,8 @@ public class InvestmentRateCardTests
     [Fact]
     public async Task CurrencyChange_ClearsOldViewBeforeSnapshotReadCompletes()
     {
-        var handler = new InvestmentRateHandler((_, index) => index < 12
-            ? Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 25m }])
+        var handler = new InvestmentRateHandler((_, index) => index == 0
+            ? Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m))
             : new HttpResponseMessage(HttpStatusCode.InternalServerError));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
@@ -247,7 +246,7 @@ public class InvestmentRateCardTests
     [Fact]
     public async Task SnapshotWriteFailure_LeavesFreshValuesVisible()
     {
-        var handler = new InvestmentRateHandler(_ => Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 30m }]));
+        var handler = new InvestmentRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 30m)));
         await using var context = CreateContext(handler);
         _snapshots.Setup(x => x.SetAsync(_key, It.IsAny<InvestmentRateCardSnapshot>()))
             .ThrowsAsync(new InvalidOperationException("storage unavailable"));
@@ -261,26 +260,26 @@ public class InvestmentRateCardTests
     [Fact]
     public async Task SupersededMonthBatch_CannotPaintOrWriteAfterNewerBatch()
     {
-        var handler = new InvestmentRateHandler((_, index) => Response([
-            new InvestmentRate { Salary = 100m, InvestmentsChange = index < 12 ? 25m : 40m },
-        ]), defer: true);
+        var handler = new InvestmentRateHandler((_, index) => Response(UniformMonths(
+            new DateOnly(2025, 8, 1), 100m, index == 0 ? 25m : 40m)), defer: true);
         await using var context = CreateContext(handler);
         var card = Render(context);
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var olderRefresh = card.InvokeAsync(() => card.Instance.LoadInvestmentRatesAsync());
-        await handler.WaitForPendingAsync(12);
-        Assert.Equal(12, handler.PendingCount);
+        await handler.WaitForPendingAsync(1);
+        Assert.Equal(1, handler.PendingCount);
         var newerRefresh = card.InvokeAsync(() => card.Instance.LoadInvestmentRatesAsync());
-        await handler.WaitForPendingAsync(24);
-        Assert.Equal(24, handler.PendingCount);
+        await handler.WaitForPendingAsync(2);
+        Assert.Equal(2, handler.PendingCount);
+        Assert.True(handler.Tokens[0].IsCancellationRequested);
 
-        handler.CompleteRange(12, 24);
+        handler.CompleteRange(1, 2);
         await newerRefresh;
         Assert.Equal(40m, card.Instance.MonthlyInvestmentRates[^1].InvestmentsChange);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<InvestmentRateCardSnapshot>()), Times.Once);
 
-        handler.CompleteRange(0, 12);
+        handler.CompleteRange(0, 1);
         await olderRefresh;
 
         Assert.Equal(40m, card.Instance.MonthlyInvestmentRates[^1].InvestmentsChange);
@@ -290,9 +289,8 @@ public class InvestmentRateCardTests
     [Fact]
     public async Task NullBodyIsFailureRatherThanAnEmptyMonth()
     {
-        var handler = new InvestmentRateHandler((_, index) => index == 0
-            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null", System.Text.Encoding.UTF8, "application/json") }
-            : Response([]));
+        var handler = new InvestmentRateHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null", System.Text.Encoding.UTF8, "application/json") });
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
 
@@ -305,14 +303,14 @@ public class InvestmentRateCardTests
     public async Task SelectedMonthSurvivesSnapshotToFreshReconcile()
     {
         Stored(25m);
-        var handler = new InvestmentRateHandler(_ => Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 30m }]), defer: true);
+        var handler = new InvestmentRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 30m)), defer: true);
         await using var context = CreateContext(handler);
         var card = Render(context);
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var refresh = card.InvokeAsync(() => card.Instance.LoadInvestmentRatesAsync());
-        await handler.WaitForPendingAsync(12);
-        Assert.Equal(12, handler.PendingCount);
+        await handler.WaitForPendingAsync(1);
+        Assert.Equal(1, handler.PendingCount);
         card.WaitForAssertion(() => Assert.Equal(12, card.Instance.MonthlyInvestmentRates.Count));
         Assert.True(card.Instance.SelectMonth(4));
         var selectedMonth = (card.Instance.SelectedMonthRate!.Start.Year, card.Instance.SelectedMonthRate.Start.Month);
@@ -329,18 +327,19 @@ public class InvestmentRateCardTests
     }
 
     [Fact]
-    public async Task DisposeDuringRefresh_PreventsLatePaintAndSnapshotWrite()
+    public async Task DisposeDuringRefresh_CancelsRequestAndPreventsLatePaintAndSnapshotWrite()
     {
-        var handler = new InvestmentRateHandler(_ => Response([new InvestmentRate { Salary = 100m, InvestmentsChange = 25m }]), defer: true);
+        var handler = new InvestmentRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m)), defer: true);
         await using var context = CreateContext(handler);
         var card = Render(context);
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var refresh = card.InvokeAsync(() => card.Instance.LoadInvestmentRatesAsync());
-        await handler.WaitForPendingAsync(12);
-        Assert.Equal(12, handler.PendingCount);
+        await handler.WaitForPendingAsync(1);
+        Assert.Equal(1, handler.PendingCount);
 
         await context.DisposeComponentsAsync();
+        Assert.True(handler.Tokens[0].IsCancellationRequested);
         handler.CompleteAll();
         await refresh;
 
@@ -448,13 +447,25 @@ public class InvestmentRateCardTests
         };
     }
 
+    private static List<InvestmentRate> UniformMonths(DateOnly firstMonth, decimal salary, decimal investmentsChange) =>
+        [.. Enumerable.Range(0, 12).Select(offset =>
+        {
+            var m = firstMonth.AddMonths(offset);
+            return new InvestmentRate
+            {
+                Start = new DateTime(m.Year, m.Month, 1, 0, 0, 0, DateTimeKind.Utc),
+                Salary = salary,
+                InvestmentsChange = investmentsChange,
+            };
+        })];
+
     private async Task<IRenderedComponent<InvestmentRateCard>> RenderAndStartRefresh(BunitContext context)
     {
         var card = Render(context);
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         await card.InvokeAsync(() => card.Instance.LoadInvestmentRatesAsync());
-        Assert.Equal(12, context.Services.GetRequiredService<InvestmentRateHandler>().Count);
+        Assert.Equal(1, context.Services.GetRequiredService<InvestmentRateHandler>().Count);
         return card;
     }
 
@@ -511,6 +522,8 @@ public class InvestmentRateCardTests
         public int PendingCount { get { lock (_sync) return _pending.Count; } }
         public List<DateTime> StartDates { get; } = [];
         public List<DateTime> EndDates { get; } = [];
+        public List<string> RequestPaths { get; } = [];
+        public List<CancellationToken> Tokens { get; } = [];
 
         public InvestmentRateHandler(Func<HttpRequestMessage, HttpResponseMessage> response, bool defer = false)
             : this((request, _) => response(request), defer) { }
@@ -546,6 +559,8 @@ public class InvestmentRateCardTests
             {
                 StartDates.Add(ParseStart(request));
                 EndDates.Add(DateTime.Parse(Uri.UnescapeDataString(end), null, System.Globalization.DateTimeStyles.RoundtripKind));
+                RequestPaths.Add(request.RequestUri!.AbsolutePath);
+                Tokens.Add(cancellationToken);
             }
             if (!defer) return Task.FromResult(responseMessage);
 

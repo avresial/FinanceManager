@@ -105,6 +105,16 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         if (query.NormalizedLabels() is { Count: > 0 } labelNames)
             entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.Trim().ToUpper())));
 
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToUpperInvariant();
+            // Match bond IDs before joining the metadata used for the result.
+            entries = entries.Where(e => e.Description.ToUpper().Contains(term) ||
+                context.Bonds.Where(b => b.Name != null && b.Name.ToUpper().Contains(term))
+                    .Select(b => b.Id).Contains(e.BondDetailsId) ||
+                e.Labels.Any(l => l.Name.ToUpper().Contains(term)));
+        }
+
         // A bond definition that is missing keeps its entry visible, just without a currency or name.
         var rows = from e in entries
                    join b in context.Bonds on e.BondDetailsId equals b.Id into bonds
@@ -118,13 +128,6 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
                    };
         if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
             rows = rows.Where(x => x.Currency != null && currencies.Contains(x.Currency.ToUpper()));
-        if (!string.IsNullOrWhiteSpace(query.Search))
-        {
-            var term = query.Search.Trim().ToUpperInvariant();
-            rows = rows.Where(x => x.Entry.Description.ToUpper().Contains(term) ||
-                x.BondName != null && x.BondName.ToUpper().Contains(term) ||
-                x.Entry.Labels.Any(l => l.Name.ToUpper().Contains(term)));
-        }
         return rows;
     }
 

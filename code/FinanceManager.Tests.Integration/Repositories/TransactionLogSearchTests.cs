@@ -109,6 +109,96 @@ public class TransactionLogSearchTests
         Assert.Equal(new long[] { 1L }, await Page(context, "Currency", 10, null, "%_sale[one]"));
     }
 
+    [Theory]
+    [InlineData("InMemory")]
+    [InlineData("Sqlite")]
+    [InlineData("PostgreSql")]
+    [InlineData("SqlServer")]
+    public async Task CashSearchMatchesSelectedCurrencyCodesAndKeepsMissingCurrencyWithoutFilter(string provider)
+    {
+        await using var database = await SearchDatabase.Create(provider);
+        var context = database.Context;
+        var ct = TestContext.Current.CancellationToken;
+        context.Currencies.AddRange(DefaultCurrency.USD, new Currency(10, "eur", "€"), new Currency(11, "GBP", "£"));
+        context.CurrencyEntries.AddRange(
+            new CashEntry(1, _day, 1) { UserId = 1, CurrencyId = 10, ContractorDetails = "ACME%_shop" },
+            new CashEntry(2, _day, 2) { UserId = 1, CurrencyId = 1, Description = "ACME%_shop" },
+            new CashEntry(3, _day, 3) { UserId = 1, CurrencyId = 99, Description = "ACME%_shop" },
+            new CashEntry(4, _day, 4) { UserId = 1, CurrencyId = 11, Description = "ACME%_shop" },
+            new CashEntry(5, _day, 5) { UserId = 2, CurrencyId = 10, ContractorDetails = "ACME%_shop" });
+        await context.SaveChangesAsync(ct);
+
+        var repository = new CashTransactionRepository(context);
+        var query = new OwnerHistoryQuery(_day, _day, 10, Currencies: [" eur ", "USD", "EUR"], Search: "%_shop");
+        var selected = await repository.GetHistory(1, query, ct);
+        Assert.Equal([(2L, "USD"), (1L, "eur")], selected.Select(x => (x.EntryId, x.Currency)));
+        Assert.Equal("ACME%_shop", selected[1].ContractorDetails);
+        Assert.Empty(await repository.GetHistory(1, query with { Currencies = ["NOK"] }, ct));
+        var unfiltered = await repository.GetHistory(1, query with { Currencies = null }, ct);
+        Assert.Equal([(4L, "GBP"), (3L, null), (2L, "USD"), (1L, "eur")], unfiltered.Select(x => (x.EntryId, x.Currency)));
+        Assert.Equal([new OwnerRangeTotal("USD", 2m, 1), new OwnerRangeTotal("eur", 1m, 1)],
+            (await repository.GetRangeTotals(1, query, ct)).OrderBy(x => x.Currency, StringComparer.Ordinal));
+        Assert.Equal([DateOnly.FromDateTime(_day)], await repository.GetDays(1, query, ct));
+        Assert.Equal([2L, 1L], (await repository.GetTopMovers(1, query, 10, ct)).Select(x => x.EntryId).OrderDescending());
+    }
+
+    [Theory]
+    [InlineData("InMemory")]
+    [InlineData("Sqlite")]
+    [InlineData("PostgreSql")]
+    [InlineData("SqlServer")]
+    public async Task BondSearchMatchesLiteralNamesAndKeepsEntriesThatMatchWithoutABond(string provider)
+    {
+        await using var database = await SearchDatabase.Create(provider);
+        var context = database.Context;
+        var ct = TestContext.Current.CancellationToken;
+        var pln = DefaultCurrency.PLN;
+        context.Bonds.AddRange(
+            new BondDetails("Treasury%_[A]", "Issuer", new(2026, 1, 1), new(2036, 1, 1), [], pln) { Id = 1 },
+            new BondDetails("TreasuryxxA", "Issuer", new(2026, 1, 1), new(2036, 1, 1), [], pln) { Id = 2 });
+        context.BondEntries.AddRange(
+            new BondEntry(1, _day, 1, 1) { UserId = 1, Description = "Treasury%_[A]" },
+            new BondEntry(2, _day, 2, 1) { UserId = 1 },
+            new BondEntry(3, _day, 3, 99) { UserId = 1, Description = "Treasury%_[A]" },
+            new BondEntry(4, _day, 4, 2) { UserId = 1 },
+            new BondEntry(5, _day, 5, 1) { UserId = 2 });
+        await context.SaveChangesAsync(ct);
+
+        var repository = new BondTransactionRepository(context);
+        var query = new OwnerHistoryQuery(_day, _day, 10, Search: " %_[a] ");
+        var selected = await repository.GetHistory(1, query, ct);
+        Assert.Equal([(3L, null, null), (2L, "Treasury%_[A]", "PLN"), (1L, "Treasury%_[A]", "PLN")],
+            selected.Select(x => (x.EntryId, x.BondName, x.Currency)));
+        query = query with { Currencies = ["pln"] };
+        Assert.Equal([2L, 1L], (await repository.GetHistory(1, query, ct)).Select(x => x.EntryId));
+        Assert.Equal([new OwnerRangeTotal("PLN", 3m, 2)], await repository.GetRangeTotals(1, query, ct));
+        Assert.Equal([DateOnly.FromDateTime(_day)], await repository.GetDays(1, query, ct));
+        Assert.Equal([2L, 1L], (await repository.GetTopMovers(1, query, 10, ct)).Select(x => x.EntryId));
+    }
+
+    [Fact]
+    public async Task NullMetadataTextDoesNotMatchInMemory()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString(), builder => builder.EnableNullChecks(false)).Options;
+        await using var context = new SearchContext(options);
+        var ct = TestContext.Current.CancellationToken;
+        context.Currencies.Add(new Currency(10, null!, "¤"));
+        context.CurrencyEntries.Add(new CashEntry(1, _day, 1) { UserId = 1, CurrencyId = 10, Description = "match" });
+        context.Bonds.Add(new BondDetails(null!, "Issuer", new(2026, 1, 1), new(2036, 1, 1), []) { Id = 1 });
+        context.BondEntries.AddRange(new BondEntry(1, _day, 1, 1) { UserId = 1, Description = "match" },
+            new BondEntry(2, _day, 1, 1) { UserId = 1 });
+        await context.SaveChangesAsync(ct);
+
+        var query = new OwnerHistoryQuery(_day, _day, 10, Search: "match");
+        var cash = new CashTransactionRepository(context);
+        Assert.Empty(await cash.GetHistory(1, query with { Currencies = ["USD"] }, ct));
+        Assert.Null(Assert.Single(await cash.GetHistory(1, query, ct)).Currency);
+        var bond = Assert.Single(await new BondTransactionRepository(context).GetHistory(1, query, ct));
+        Assert.Equal(1L, bond.EntryId);
+        Assert.Null(bond.BondName);
+    }
+
     // Every entry gets its own label rows: a bond entry owns its labels (one-to-many), so rows cannot be shared across
     // streams or entries. Names repeat with different casing to prove the match is by name, case-insensitively; " Rent " is
     // stored padded, as the label catalog accepts it, and still matches the trimmed name the filter offers.
