@@ -85,6 +85,7 @@ public class PortfolioReturnConsistencyTests
         var result = await fixture.Attribution.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
 
         Assert.Equal(PortfolioReturnAttributionStatus.Unavailable, result.Status);
+        Assert.Empty(result.MissingBonds);
     }
 
     [Theory]

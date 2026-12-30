@@ -47,7 +47,6 @@ internal sealed record PortfolioBondInputs(
         var walk = OwnerLedgerWalk.ForBonds(range);
         var loaded = await bondDashboardContext.LoadReferencedDetailsAsync(walk.PartitionIds, cancellationToken);
         var details = new Dictionary<int, BondDetails>();
-        var missing = new SortedSet<string>(StringComparer.Ordinal);
         HashSet<int> omitted = [];
         var endDay = DateOnly.FromDateTime(endDate);
 
@@ -62,10 +61,7 @@ internal sealed record PortfolioBondInputs(
             var heldAtEnd = ending is { Value: > 0m };
             var sold = lastSales.TryGetValue(id, out var sale);
             if ((heldAtEnd || sold) && !new BondRateSchedule(bond).CanPriceThrough(heldAtEnd ? endDay : DateOnly.FromDateTime(sale)))
-            {
                 omitted.Add(id);
-                missing.Add(bond.Name);
-            }
             else
                 details.Add(id, bond);
         }
@@ -88,7 +84,8 @@ internal sealed record PortfolioBondInputs(
             range = range.For(walk.PartitionIds.Except(omitted).ToHashSet());
             walk = OwnerLedgerWalk.ForBonds(range);
         }
-        return new(range, walk, details, new PooledBondValuation(bondDashboardContext, endDay), endInstant, missing.ToArray());
+        return new(range, walk, details, new PooledBondValuation(bondDashboardContext, endDay), endInstant,
+            [.. omitted.Select(id => loaded[id].Name).Distinct().Order(StringComparer.Ordinal)]);
     }
 
     /// <summary>
