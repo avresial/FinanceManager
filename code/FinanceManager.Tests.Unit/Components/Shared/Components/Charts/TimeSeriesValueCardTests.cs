@@ -106,12 +106,12 @@ public class TimeSeriesValueCardTests
     }
 
     [Fact]
-    public async Task XAxis_LabelsAreLiftedIntoTheClippedRow()
+    public async Task XAxis_LabelsKeepTheirOwnRowBelowThePlot()
     {
         var options = await RenderedOptionsAsync(Points(1, 2, 3), "250px");
 
         var labels = Assert.IsType<XAxisLabels>(options.Xaxis!.Labels);
-        Assert.Equal(-16, labels.OffsetY);
+        Assert.Null(labels.OffsetY);
     }
 
     [Theory]
@@ -180,7 +180,6 @@ public class TimeSeriesValueCardTests
 
         var axis = options.Yaxis!.Single();
         Assert.Equal(0d, Convert.ToDouble(axis.Min));
-        Assert.Contains("if(v<0) return ''", Assert.IsType<YAxisLabels>(axis.Labels).Formatter);
     }
 
     [Fact]

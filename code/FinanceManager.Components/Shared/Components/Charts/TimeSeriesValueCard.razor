@@ -63,7 +63,7 @@
             }
         </MudAlert>
     }
-    @* ---------- Body: chart / loading / empty / error. Chart fills remaining space edge-to-edge. ---------- *@
+    @* ---------- Body: chart / loading / empty / error. The chart fills the remaining space. ---------- *@
     <div style="flex:1;min-height:0;position:relative;">
         @switch (State)
         {
@@ -92,10 +92,7 @@
                 break;
 
             case LoadState.Ready:
-                @* Full-bleed area chart. The inner div extends 30px below the card so
-                   ApexCharts' reserved x-axis label row is pushed out of view; the card's
-                   overflow:hidden clips it, leaving the gradient flush with the bottom border. *@
-                <div style="position:absolute;top:0;left:0;right:0;bottom:-30px;">
+                <div style="position:absolute;inset:0;">
                     <ApexChart @key="ChartAccent" @ref="_chart" TItem="TimeSeriesModel" Options="_options" Height="@("100%")"
                               >
                         <ApexPointSeries TItem="TimeSeriesModel"

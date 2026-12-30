@@ -105,13 +105,6 @@ public static class ChartHelper
     }
 
     /// <summary>
-    /// <see cref="GetYAxisTickFormatter"/> for series that never go below zero: ticks under zero belong to the empty label
-    /// gutter of <see cref="GetYScaleWithLabelGutter"/>, so they are left blank instead of reading as a negative value.
-    /// </summary>
-    public static string GetNonNegativeYAxisTickFormatter(double minimum, double maximum, int tickCount) =>
-        "function(v){ if(v<0) return ''; return (" + GetYAxisTickFormatter(minimum, maximum, tickCount) + ")(v); }";
-
-    /// <summary>
     /// ApexCharts tooltip formatter that renders money exactly like <see cref="MoneyFormatter.Format"/>:
     /// comma thousands grouping, two decimals and a regular space before the currency (<c>12,480.00 PLN</c>).
     /// The locale is fixed to en-US so the tooltip never depends on the browser locale.
@@ -148,8 +141,8 @@ public static class ChartHelper
 
     /// <summary>
     /// Number of value bands a time-series card's y-axis aims for. Short cards (up to 300px, which
-    /// includes the 250px default) get fewer bands so the tick labels, which float inside the plot,
-    /// do not crowd the series; taller cards keep the finer grid. A height that is not a plain
+    /// includes the 250px default) get fewer bands so the tick labels
+    /// do not crowd each other; taller cards keep the finer grid. A height that is not a plain
     /// pixel value (e.g. a percentage) falls back to the short-card setting.
     /// </summary>
     public static int GetYTargetBands(string? cardHeight)
@@ -168,40 +161,18 @@ public static class ChartHelper
     }
 
     /// <summary>
-    /// Y scale for charts whose x-axis labels overlay the bottom of the plot: the padded range is
-    /// snapped to round 1/2/5 tick steps, then one extra empty band is added below the data so the
-    /// overlaid date labels never sit on top of the series. The bottom tick of that band is the
-    /// gutter, not data, so its label is expected to be hidden.
-    /// </summary>
-    public static (double Min, double Max, int TickAmount) GetYScaleWithLabelGutter(double minimum, double maximum, int targetBands = 4)
-    {
-        var (low, high) = AddYRangePadding(minimum, maximum);
-        var step = GetNiceStep((high - low) / targetBands);
-        var niceLow = Math.Floor(low / step) * step;
-        var niceHigh = Math.Ceiling(high / step) * step;
-        // A series that never goes below zero must not get an axis below zero: clamp the low end at 0 and
-        // drop the label gutter when the scale already starts there, so no empty band sits under the 0 line.
-        if (minimum >= 0 && niceLow <= 0)
-        {
-            var zeroBasedBands = (int)Math.Round(niceHigh / step);
-            return (0, niceHigh, zeroBasedBands);
-        }
-
-        var bands = (int)Math.Round((niceHigh - niceLow) / step);
-
-        return (niceLow - step, niceHigh, bands + 1);
-    }
-
-    /// <summary>
     /// Y scale with round, evenly spaced ticks: the padded range is snapped outwards to a 1/2/5
     /// step so every gridline lands on a round value. <paramref name="targetBands"/> is the
-    /// approximate number of bands; the returned tick amount is the exact band count.
+    /// approximate number of bands; the returned tick amount is the exact band count. A series that
+    /// never goes below zero gets no ticks below zero.
     /// </summary>
     public static (double Min, double Max, int TickAmount) GetNiceYScale(double minimum, double maximum, int targetBands = 4)
     {
         var (low, high) = AddYRangePadding(minimum, maximum);
         var step = GetNiceStep((high - low) / targetBands);
         var niceLow = Math.Floor(low / step) * step;
+        if (minimum >= 0)
+            niceLow = Math.Max(0, niceLow);
         var niceHigh = Math.Ceiling(high / step) * step;
         return (niceLow, niceHigh, (int)Math.Round((niceHigh - niceLow) / step));
     }
