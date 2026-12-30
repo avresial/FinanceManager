@@ -61,7 +61,9 @@ The [CI workflow](../../.github/workflows/ci.yml) defines two Azure App Service 
 flowchart TB
     pr["Pull request"] --> checks["Build, format/analyzers, security, unit, integration, architecture checks"]
     branches["Push to main or develop"] --> checks
-    checks -->|"All required jobs succeed; push event only"| package["Publish FinanceManager.Api artifact"]
+    branches --> publish["Publish FinanceManager.Api artifact"]
+    checks --> package["All checks and publish passed, push only, deployment guard allows revision"]
+    publish --> package
     package -->|"main"| prodMigration["EF migration: PROD_CONNECTION_STRING"]
     package -->|"develop"| devMigration["EF migration: DEV_CONNECTION_STRING"]
     prodMigration --> prod["Azure Web App: FinanceManagerApi"]
@@ -75,7 +77,7 @@ flowchart TB
     dev --> external
 ```
 
-Pull requests run checks but do not deploy. A qualifying push first passes the six validation jobs, then publishes; the branch-specific deploy job applies migrations before deploying the artifact. The architecture job uses Debug because its dependency checks inspect compiled IL. Environment-specific database separation is an operator requirement; the two secret names alone do not prove the databases differ.
+Pull requests run checks but do not deploy. On pushes, publish runs alongside validation. After both succeed, the branch-specific job checks for newer migrations under the environment lock before applying migrations and deploying the artifact. The architecture job uses Debug because its dependency checks inspect compiled IL. Environment-specific database separation is an operator requirement; the two secret names alone do not prove the databases differ.
 
 The `development` GitHub environment identifies the deployment destination. It does **not** automatically set `ASPNETCORE_ENVIRONMENT=Development`; the runbook recommends hosted settings independent of local Development configuration. The workflow comments describe F1 constraints and recommend `WEBSITE_RUN_FROM_PACKAGE=1`, but the workflow does not set this host setting. Its actual value, Azure tier, operating system/RID, preview-slot availability, capacity and sleep behavior must be verified on the deployed resource. Feature-branch previews remain unimplemented in the repository's deployment design.
 

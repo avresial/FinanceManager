@@ -24,6 +24,7 @@ public partial class SavingsRateCard : IDisposable
     private bool _hasError;
     private Currency _currency = DefaultCurrency.PLN;
     private readonly RefreshVersionGate _gate = new();
+    private CancellationTokenSource? _loadCts;
     private (int UserId, int CurrencyId, int Year, int Month)? _scope;
     private bool _hasDisplayedModel;
 
@@ -51,6 +52,10 @@ public partial class SavingsRateCard : IDisposable
     internal async Task LoadSavingsRatesAsync()
     {
         var version = _gate.Claim();
+        CancelActiveLoad();
+        var loadCts = new CancellationTokenSource();
+        _loadCts = loadCts;
+        var loadToken = loadCts.Token;
         var asOf = AsOfDate;
         var month = CalendarMonth.Of(asOf).FirstDay;
         _isLoading = !_hasDisplayedModel;
@@ -107,7 +112,7 @@ public partial class SavingsRateCard : IDisposable
                     && snapshot.HorizonMonths == _horizonMonths && snapshot.AsOfMonth == month
                     && IsExpectedMonths(snapshot.Model, firstMonth)
                     ? snapshot.Model : null,
-                FetchAsync = async () => await FetchMonthlyRatesAsync(userId, currency, asOf, firstMonth),
+                FetchAsync = async () => await FetchMonthlyRatesAsync(userId, currency, asOf, firstMonth, loadToken),
                 ToSnapshot = model => new SavingsRateCardSnapshot
                 {
                     SchemaVersion = SnapshotBase.CurrentSchemaVersion,
@@ -140,6 +145,10 @@ public partial class SavingsRateCard : IDisposable
             }
             StateHasChanged();
         }
+        catch (OperationCanceledException) when (!_gate.IsCurrent(version))
+        {
+            return;
+        }
         catch (Exception ex)
         {
             if (!_gate.IsCurrent(version)) return;
@@ -150,22 +159,25 @@ public partial class SavingsRateCard : IDisposable
         }
     }
 
-    private async Task<SavingsRateCardModel> FetchMonthlyRatesAsync(int userId, Currency currency, DateTime asOf, DateOnly firstMonth)
+    private async Task<SavingsRateCardModel> FetchMonthlyRatesAsync(int userId, Currency currency, DateTime asOf, DateOnly firstMonth, CancellationToken cancellationToken)
     {
-        var requests = Enumerable.Range(0, _horizonMonths).Select(async offset =>
+        var rangeStart = CalendarMonth.Of(firstMonth).Start();
+        var lastMonthEnd = CalendarMonth.Of(firstMonth.AddMonths(_horizonMonths - 1)).EndInclusive();
+        var rangeEnd = lastMonthEnd > asOf ? asOf : lastMonthEnd;
+        var results = await MoneyFlowHttpClient.GetMonthlySavingsRate(userId, currency, rangeStart, rangeEnd, cancellationToken);
+        var byMonth = results
+            .GroupBy(rate => CalendarMonth.Of(rate.Start).FirstDay)
+            .ToDictionary(group => group.Key, group => group.First());
+
+        var months = Enumerable.Range(0, _horizonMonths).Select(offset =>
         {
             var month = firstMonth.AddMonths(offset);
-            var calendarMonth = CalendarMonth.Of(month);
-            var start = calendarMonth.Start();
-            var end = calendarMonth.EndInclusive();
-            if (offset == _horizonMonths - 1 && end > asOf) end = asOf;
-            var results = await MoneyFlowHttpClient.GetSavingsRate(userId, currency, start, end).ToListAsync();
-            var rate = results.FirstOrDefault();
+            byMonth.TryGetValue(month, out var rate);
             // Rounded here, so the shown parts always add up to the shown salary.
             return new SavingsRateMonthModel(month, Round(rate?.Salary), Round(rate?.Spending), Round(rate?.Invested));
-        });
+        }).ToArray();
 
-        return new SavingsRateCardModel(await Task.WhenAll(requests));
+        return new SavingsRateCardModel(months);
     }
 
     private static bool IsExpectedMonths(SavingsRateCardModel? model, DateOnly firstMonth) =>
@@ -208,9 +220,18 @@ public partial class SavingsRateCard : IDisposable
         _isLoading = true;
     }
 
+    private void CancelActiveLoad()
+    {
+        var previous = Interlocked.Exchange(ref _loadCts, null);
+        if (previous is null) return;
+        previous.Cancel();
+        previous.Dispose();
+    }
+
     public void Dispose()
     {
         _gate.Claim();
+        CancelActiveLoad();
     }
 
     private sealed class SavingsRateCardModelComparer : IEqualityComparer<SavingsRateCardModel>
