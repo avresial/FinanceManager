@@ -1,5 +1,6 @@
 using FinanceManager.Application.MoneyFlow.Assets;
 using FinanceManager.Application.MoneyFlow.Balances;
+using FinanceManager.Application.MoneyFlow.InvestmentPaycheck;
 using FinanceManager.Application.MoneyFlow.NetWorth;
 using FinanceManager.Application.Portfolio.Valuation;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
@@ -7,7 +8,10 @@ using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
+using FinanceManager.Domain.Labels.Entities;
+using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Repositories;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
@@ -126,6 +130,30 @@ public class InvestmentValuationServiceTests
 
         Assert.Equal((200m, 200m, 1), (estimate.CostBasis, estimate.CurrentValue, estimate.UnpricedInstrumentsCount));
         Assert.Equal((200m, 225m, 0), (market.CostBasis, market.CurrentValue, market.UnpricedInstrumentsCount));
+    }
+
+    [Fact]
+    public async Task PaycheckEstimate_ValuesForeignHoldingAtFridaysRate_WhenSaturdayHasNone()
+    {
+        var saturday = new DateTime(2024, 6, 15, 0, 0, 0, DateTimeKind.Utc);
+        SetupTransactions(Tx(10, InvestmentTransactionType.Buy, 2m, new DateOnly(2024, 1, 10)));
+        _priceProvider.Setup(x => x.GetNativePriceSeriesAsync(10, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, PriceQuote> { [saturday] = new() { Currency = "USD", Price = 50m } });
+        // Answers like the exchange service: only the published days inside the requested range.
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), DefaultCurrency.PLN, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .ReturnsAsync((Currency _, Currency _, DateTime from, DateTime _) => from < saturday ? [(saturday.AddDays(-1), 4m)] : []);
+        var labels = new Mock<IFinancialLabelsRepository>();
+        labels.Setup(x => x.GetLabels(It.IsAny<CancellationToken>())).Returns(AsyncEnumerable.Empty<FinancialLabel>());
+        var ledger = new InMemoryOwnerLedger();
+        var paycheck = new InvestmentPaycheckEstimatorService(ledger, labels.Object, CreateSut(), ledger,
+            new BondDashboardContext(Mock.Of<IBondDetailsRepository>()), Mock.Of<ICurrencyRepository>(),
+            new MoneyFlowRateCache(_currencyExchangeService.Object), NullLogger<InvestmentPaycheckEstimatorService>.Instance);
+
+        var estimate = await paycheck.GetEstimate(_userId, DefaultCurrency.PLN, saturday, 0.06m);
+
+        Assert.Equal(400m, estimate.InvestableAssetsValue);
+        Assert.Equal(2m, estimate.SustainableMonthlyPaycheck);
+        Assert.Empty(estimate.MissingCurrencies);
     }
 
     [Fact]
