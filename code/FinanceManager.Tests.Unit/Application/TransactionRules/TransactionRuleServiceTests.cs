@@ -285,6 +285,7 @@ public sealed class TransactionRuleServiceTests
         Assert.Single(entry.Labels);
         Assert.Equal("Bills", entry.Labels.Single().Name);
         Assert.Equal(1, entry.Labels.Single().Id);
+        _labels.Verify(x => x.GetLabels(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
