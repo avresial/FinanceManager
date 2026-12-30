@@ -33,9 +33,13 @@ public class CurrencyBalanceService(
         return BucketToSeries(result);
     }
 
-    public async Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default)
+    public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default) =>
+        GetNetCashFlow(userId, currency, start, end, skippedCurrencies, cancellationToken, null);
+
+    internal async Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end,
+        ISet<string>? skippedCurrencies, CancellationToken cancellationToken, DashboardCashReads? cashReads)
     {
-        var result = await AggregateByDay(userId, currency, start, end, _ => true, skippedCurrencies, cancellationToken);
+        var result = await AggregateByDay(userId, currency, start, end, _ => true, skippedCurrencies, cancellationToken, cashReads);
         return BucketToSeries(result);
     }
 
@@ -44,21 +48,27 @@ public class CurrencyBalanceService(
     public Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end) =>
         Task.FromResult(new List<TimeSeriesModel>());
 
-    public async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default)
+    public Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default) =>
+        GetClosingBalance(userId, currency, start, end, skippedCurrencies, cancellationToken, null);
+
+    internal async Task<List<TimeSeriesModel>> GetClosingBalance(int userId, Currency currency, DateTime start, DateTime end,
+        ISet<string>? skippedCurrencies, CancellationToken cancellationToken, DashboardCashReads? cashReads)
     {
-        var result = await AggregateClosingBalanceByDay(userId, currency, start, end, skippedCurrencies, cancellationToken);
+        var result = await AggregateClosingBalanceByDay(userId, currency, start, end, skippedCurrencies, cancellationToken, cashReads);
         return BucketToClosingBalanceSeries(result);
     }
 
     // Each entry is converted at its posting-date rate, as the bond leg is (see MoneyFlowConversion).
     private async Task<Dictionary<DateTime, decimal>> AggregateByDay(int userId, Currency currency, DateTime start, DateTime end,
-        Func<decimal, bool> predicate, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default)
+        Func<decimal, bool> predicate, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default,
+        DashboardCashReads? cashReads = null)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
 
         cancellationToken.ThrowIfCancellationRequested();
         var result = InitializeDailyResult(start, end);
-        var points = (await cashTransactionReader.GetValueRange(userId, start, end, cancellationToken)).Points
+        var points = (await (cashReads?.GetValueRange(cashTransactionReader, userId, start, end, cancellationToken)
+            ?? cashTransactionReader.GetValueRange(userId, start, end, cancellationToken))).Points
             .Where(point => point.PostingDate.Date >= start.Date && point.PostingDate.Date <= end.Date && predicate(point.ValueChange))
             .ToList();
 
@@ -78,11 +88,13 @@ public class CurrencyBalanceService(
     }
 
     private async Task<Dictionary<DateTime, decimal>> AggregateClosingBalanceByDay(
-        int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies, CancellationToken cancellationToken)
+        int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies, CancellationToken cancellationToken,
+        DashboardCashReads? cashReads)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
         var result = InitializeDailyResult(start, end);
-        var walk = new OwnerLedgerWalk(await cashTransactionReader.GetValueRange(userId, start, end, cancellationToken));
+        var walk = new OwnerLedgerWalk(await (cashReads?.GetValueRange(cashTransactionReader, userId, start, end, cancellationToken)
+            ?? cashTransactionReader.GetValueRange(userId, start, end, cancellationToken)));
         if (walk.IsEmpty) return result;
 
         var currencies = await HeldBalanceAmounts.ResolveCurrenciesAsync(walk.PartitionIds, currencyRepository, logger);
