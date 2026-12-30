@@ -50,6 +50,7 @@
                 }
             </div>
 
+            <MissingBondRatesNote BondNames="@Model?.MissingBondNames" />
             @if (IsLoading)
             {
                 <div class="earnings-list"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="210px" Class="rounded" /></div>

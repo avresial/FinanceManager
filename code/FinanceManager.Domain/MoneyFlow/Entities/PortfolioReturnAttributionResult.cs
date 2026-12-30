@@ -11,6 +11,8 @@ public sealed record PortfolioReturnAttributionResult(
     DateTime EndDate,
     List<PortfolioReturnAttributionRow> Rows)
 {
+    public IReadOnlyList<string> MissingBonds { get; init; } = [];
+
     public bool IsAvailable => Status == PortfolioReturnAttributionStatus.Available;
 
     public decimal? TotalChange => Total(row => row.ExternalCashMovement + row.MarketEffect + row.FeeEffect + row.FxEffect);

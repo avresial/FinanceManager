@@ -14,6 +14,7 @@
                 <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" OnClick="Retry" AriaLabel="Retry return attribution">Retry</MudButton>
             </MudAlert>
         }
+        <MissingBondRatesNote BondNames="@Model?.MissingBondNames" />
         @if (IsLoading)
         {
             <MudText Typo="Typo.h3" Class="text-muted"><StringSpinner CharactersCount="6" /></MudText>

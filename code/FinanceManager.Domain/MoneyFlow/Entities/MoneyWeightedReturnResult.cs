@@ -7,5 +7,7 @@ public sealed record MoneyWeightedReturnResult(
     DateTime StartDate,
     DateTime EndDate)
 {
+    public IReadOnlyList<string> MissingBonds { get; init; } = [];
+
     public bool IsAvailable => Status == MoneyWeightedReturnStatus.Available && AnnualizedReturn.HasValue;
 }

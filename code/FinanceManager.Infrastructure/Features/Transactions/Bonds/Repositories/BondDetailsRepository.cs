@@ -35,6 +35,7 @@ internal class BondDetailsRepository(AppDbContext context) : IBondDetailsReposit
     public async Task<int> AddAsync(BondDetails bond, CancellationToken cancellationToken = default)
     {
         NormalizeCurrencyTracking(bond);
+        bond.Revision = 0;
         context.Bonds.Add(bond);
         await context.SaveChangesAsync(cancellationToken);
         return bond.Id;
@@ -109,6 +110,7 @@ internal class BondDetailsRepository(AppDbContext context) : IBondDetailsReposit
     public async Task<bool> UpdateAsync(BondDetails bond, CancellationToken cancellationToken = default)
     {
         NormalizeCurrencyTracking(bond);
+        bond.Revision++;
         context.Update(bond);
 
         await context.SaveChangesAsync(cancellationToken);

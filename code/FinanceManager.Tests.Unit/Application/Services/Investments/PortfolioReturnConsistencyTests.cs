@@ -29,6 +29,104 @@ public class PortfolioReturnConsistencyTests
     private static readonly DateTime _start = new(2023, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime _end = new(2023, 1, 5, 0, 0, 0, DateTimeKind.Utc);
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unreadable")]
+    public async Task Returns_ExcludeTheEntireBondWithNoUsableRate(string? rateDate)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var missing = AccruingBond(_end.AddYears(1));
+        missing.Id = 6;
+        missing.Currency = DefaultCurrency.USD;
+        missing.Name = "Unavailable bond";
+        missing.CalculationMethods = rateDate is null ? [] :
+            [new() { DateOperator = DateOperator.UntilDate, DateValue = rateDate, Rate = .05m }];
+
+        Fixture Portfolio(bool includeMissing)
+        {
+            var ledger = new InMemoryOwnerLedger().Add(5, _start.AddDays(-10), 2m);
+            if (includeMissing)
+                ledger.Add(6, _start.AddDays(-5), 1m).Add(6, _start.AddDays(1), 2m).Add(6, _start.AddDays(2), -1m);
+            return CreateFixture([Flow(1, _start.AddDays(-1), InvestmentTransactionType.Buy, 10m, 100m)],
+                10m, 10m, [(0, 100m), (4, 101m)], bonds: ledger,
+                bondDetails: AccruingBond(_end.AddYears(1)), extraBond: includeMissing ? missing : null);
+        }
+
+        var baseline = Portfolio(false);
+        var mixed = Portfolio(true);
+        var expected = await baseline.Attribution.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+        var actual = await mixed.Attribution.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+        var twr = await mixed.TimeWeighted.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+        var mwr = await mixed.MoneyWeighted.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+        var expectedTwr = await baseline.TimeWeighted.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+        var expectedMwr = await baseline.MoneyWeighted.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+        Assert.True(expected.IsAvailable && expectedTwr.IsAvailable && expectedMwr.IsAvailable);
+        Assert.Equal(2, expected.Rows.Count);
+        Assert.Multiple(
+            () => Assert.Equal(expected.Status, actual.Status),
+            () => Assert.Equal(expected.Rows, actual.Rows),
+            () => Assert.Equal(expectedTwr.TotalReturn, twr.TotalReturn),
+            () => Assert.Equal(expectedMwr.AnnualizedReturn, mwr.AnnualizedReturn));
+        Assert.True(twr.IsAvailable && mwr.IsAvailable);
+        Assert.Equal([missing.Name], actual.MissingBonds);
+        Assert.Equal(actual.MissingBonds, twr.MissingBonds);
+        Assert.Equal(actual.MissingBonds, mwr.MissingBonds);
+    }
+
+    [Fact]
+    public async Task MissingRate_DoesNotConcealAnUncoveredSale()
+    {
+        var bond = AccruingBond(_end.AddYears(1));
+        bond.CalculationMethods = [];
+        var ledger = new InMemoryOwnerLedger().Add(5, _start, -1m).Add(5, _start.AddHours(1), 2m);
+        var fixture = CreateFixture([Flow(1, _start.AddDays(-1), InvestmentTransactionType.Buy, 10m, 100m)],
+            10m, 10m, [(0, 100m), (4, 101m)], bonds: ledger, bondDetails: bond);
+
+        var result = await fixture.Attribution.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PortfolioReturnAttributionStatus.Unavailable, result.Status);
+        Assert.Empty(result.MissingBonds);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(3, false)]
+    public async Task Returns_RequireReadableRatesOnlyThroughTheSaleDay(int saleDay, bool included)
+    {
+        var bond = AccruingBond(_end.AddYears(1));
+        bond.CalculationMethods = [
+            new() { DateValue = "2023-01-02", Rate = .05m },
+            new() { DateValue = "unreadable", Rate = .05m },
+        ];
+        var ledger = new InMemoryOwnerLedger().Add(5, _start.AddDays(-5), 1m).Add(5, _start.AddDays(saleDay), -1m);
+        var fixture = CreateFixture([], 0m, 0m, [(0, 1m)], bonds: ledger, bondDetails: bond);
+
+        var result = await fixture.Attribution.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(included, result.IsAvailable);
+        if (included) Assert.Empty(result.MissingBonds);
+        else Assert.Equal([bond.Name], result.MissingBonds);
+    }
+
+    [Fact]
+    public async Task Returns_NameTheOnlyBondWhenItHasNoRates()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var missing = AccruingBond(_end.AddYears(1));
+        missing.Id = 6;
+        missing.CalculationMethods = [];
+        var only = CreateFixture([], 0m, 0m, [(0, 1m)], bonds: new InMemoryOwnerLedger().Add(6, _start, 1m), bondDetails: missing);
+        var attributionOnly = await only.Attribution.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+        var twrOnly = await only.TimeWeighted.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+        var mwrOnly = await only.MoneyWeighted.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, ct);
+        Assert.False(attributionOnly.IsAvailable);
+        Assert.False(twrOnly.IsAvailable);
+        Assert.False(mwrOnly.IsAvailable);
+        Assert.Equal([missing.Name], attributionOnly.MissingBonds);
+        Assert.Equal([missing.Name], twrOnly.MissingBonds);
+        Assert.Equal([missing.Name], mwrOnly.MissingBonds);
+    }
+
     [Fact]
     public async Task GetAsync_AllReturnServicesAgreeAcrossLossContributionGainAndWithdrawal()
     {
@@ -410,7 +508,8 @@ public class PortfolioReturnConsistencyTests
         (int Day, decimal Value)[] prices,
         DateTime? end = null,
         IBondTransactionReader? bonds = null,
-        BondDetails? bondDetails = null)
+        BondDetails? bondDetails = null,
+        BondDetails? extraBond = null)
     {
         var rangeEnd = end ?? _end;
         var bondReader = new Mock<IBondTransactionReader>();
@@ -459,7 +558,7 @@ public class PortfolioReturnConsistencyTests
         bondDetailsRepository
             .Setup(repository => repository.GetByIdsAsync(
                 It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bondDetails is null ? [] : [bondDetails]);
+            .ReturnsAsync(bondDetails is null ? [] : extraBond is null ? [bondDetails] : [bondDetails, extraBond]);
         currencyExchange
             .Setup(service => service.GetExchangeRateAsync(
                 It.IsAny<Currency>(),
