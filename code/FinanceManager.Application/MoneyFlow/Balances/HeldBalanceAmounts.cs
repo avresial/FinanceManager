@@ -37,16 +37,21 @@ internal static class HeldBalanceAmounts
                 amounts.Add(new MoneyFlowAmount(date.Date, position.Value, currency));
     }
 
-    public static void AddBonds(List<MoneyFlowAmount> amounts, DateTime date, IEnumerable<OwnerLedgerPosition> positions,
+    public static IReadOnlyList<string> AddBonds(List<MoneyFlowAmount> amounts, DateTime date, IEnumerable<OwnerLedgerPosition> positions,
         BondDashboardContext context, PooledBondValuation valuation)
     {
+        List<string> missingBonds = [];
         var day = DateOnly.FromDateTime(date);
         foreach (var position in positions)
         {
             if (position.Value == 0m) continue;
-            var value = valuation.ValueOn(position, day);
-            if (value != 0m)
-                amounts.Add(new MoneyFlowAmount(date.Date, value, context.GetDetails(position.PartitionId).Currency));
+            var details = context.GetDetails(position.PartitionId);
+            if (!valuation.TryValueOn(position, day, out var value))
+                missingBonds.Add(details.Name);
+            else if (value != 0m)
+                amounts.Add(new MoneyFlowAmount(date.Date, value, details.Currency));
         }
+
+        return missingBonds;
     }
 }

@@ -1,4 +1,5 @@
 using FinanceManager.Application.Dashboard;
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
@@ -42,9 +43,16 @@ public class AssetsServiceBond(
         var valuation = new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end));
 
         // Every day carries an explicit value so a bond sold to zero does not keep yesterday's asset value.
-        return [.. walk.EachDayEnd(start, end).Select(day => new TimeSeriesModel(
-            day.Day,
-            day.Positions.Where(p => p.Value > 0m).Sum(p => valuation.ValueOn(p, DateOnly.FromDateTime(day.Day)))))];
+        List<TimeSeriesModel> series = [];
+        List<MoneyFlowAmount> amounts = [];
+        foreach (var (day, positions) in walk.EachDayEnd(start, end))
+        {
+            amounts.Clear();
+            var missingBonds = HeldBalanceAmounts.AddBonds(amounts, day, positions.Where(p => p.Value > 0m), bondDashboardContext, valuation);
+            series.Add(new(day, amounts.Sum(amount => amount.Amount)) { IsPriced = missingBonds.Count == 0, MissingBonds = missingBonds });
+        }
+
+        return series;
     }
 
     public Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end, InvestmentType investmentType) =>
@@ -59,16 +67,21 @@ public class AssetsServiceBond(
         await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, held, cancellationToken);
         var date = DateOnly.FromDateTime(asOfDate);
         var valuation = new PooledBondValuation(bondDashboardContext, date);
-        var perBond = held
-            .Select(p => new NameValueResult(bondDashboardContext.GetDetails(p.PartitionId).Name, valuation.ValueOnDay(p, date))
-            {
-                Kind = _bondTypeName,
-                CurrencyCode = bondDashboardContext.GetDetails(p.PartitionId).Currency.ShortName,
-            })
-            .Where(r => r.Value > 0m)
-            .ToList();
+        List<NameValueResult> perBond = [];
+        List<string> missingBonds = [];
+        foreach (var position in held)
+        {
+            var details = bondDashboardContext.GetDetails(position.PartitionId);
+            if (!valuation.TryValueOnDay(position, date, out var value))
+                missingBonds.Add(details.Name);
+            else if (value > 0m)
+                perBond.Add(new(details.Name, value) { Kind = _bondTypeName, CurrencyCode = details.Currency.ShortName });
+        }
 
-        return new(perBond.Count == 0 ? [] : [new(_bondTypeName, perBond.Sum(r => r.Value))], perBond);
+        return new(perBond.Count == 0 && missingBonds.Count == 0
+            ? []
+            : [new(_bondTypeName, perBond.Sum(row => row.Value)) { IsPriced = missingBonds.Count == 0, MissingBonds = missingBonds }],
+            perBond);
     }
 
     public async IAsyncEnumerable<NameValueResult> GetEndAssetsPerPosition(int userId, Currency currency, DateTime asOfDate)
@@ -94,7 +107,7 @@ public class AssetsServiceBond(
         // Pooled bonds belong to the owner, not to an account: one aggregate row without an account id.
         var included = instruments.Where(x => !x.IsExcludedFromTotals).ToList();
         var costBasis = included.Sum(x => x.CostBasis);
-        var currentValue = included.Sum(x => x.CurrentValue);
+        var currentValue = included.Sum(x => x.CurrentValue ?? 0m);
         var gainLoss = new GainLoss(costBasis, currentValue);
 
         return [new UnrealizedGainLossResult(
@@ -104,7 +117,10 @@ public class AssetsServiceBond(
             gainLoss.Amount,
             gainLoss.Percent,
             asOfDate,
-            instruments.Count - included.Count)];
+            instruments.Count - included.Count)
+        {
+            MissingBondNames = string.Join(", ", instruments.Where(row => !row.IsPriced).Select(row => row.InstrumentName).Distinct().Order(StringComparer.Ordinal)),
+        }];
     }
 
     public async Task<List<UnrealizedGainLossInstrumentResult>> GetUnrealizedGainLossPerInstrument(int userId, Currency currency, DateTime asOfDate)

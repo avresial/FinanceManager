@@ -150,6 +150,35 @@ public class BondBalanceServiceTests
         Assert.Equal("Bond valuation requires details for bond id 1.", error.Message);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unreadable")]
+    public async Task ClosingBalance_IncludesCashAndHealthyBondsWhenABondHasNoUsableRate(string? dateValue)
+    {
+        DateTime date = new(2024, 1, 10, 0, 0, 0, DateTimeKind.Utc);
+        var missing = CreateDetails(date.AddDays(-5), date, DefaultCurrency.PLN);
+        missing.Name = "Unavailable bond";
+        missing.CalculationMethods = dateValue is null
+            ? []
+            : [new() { DateOperator = DateOperator.UntilDate, DateValue = dateValue, Rate = 0.05m }];
+        var healthy = CreateDetails(date.AddDays(-5), date, DefaultCurrency.PLN);
+        healthy.Id = 2;
+        SetupDetails(missing, healthy);
+        _ledger.Add(1, date.AddDays(-5), 1m).Add(2, date.AddDays(-5), 2m);
+        var cash = new InMemoryOwnerLedger().Add(DefaultCurrency.PLN.Id, date.AddDays(-5), 50m);
+        var closing = new BalanceService([CreateCashService(cash), _service]);
+
+        var series = await closing.GetClosingBalance(1, DefaultCurrency.PLN, date, date.AddDays(1), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.All(series, point =>
+        {
+            Assert.Equal(250m, point.Value);
+            Assert.False(point.IsPriced);
+            Assert.Equal(["Unavailable bond"], point.MissingBonds);
+        });
+        Assert.Equal(2, series.Count);
+    }
+
     private CurrencyBalanceService CreateCashService(InMemoryOwnerLedger cash) =>
         new(cash, CurrencyBalanceServiceTests.CreateCurrencyRepository(DefaultCurrency.PLN, DefaultCurrency.USD),
             _rateCache, NullLogger<CurrencyBalanceService>.Instance);

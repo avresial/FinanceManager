@@ -127,6 +127,29 @@ public class InvestmentPaycheckEstimatorServiceTests
         Assert.Equal(6000m, result.InvestableAssetsValue);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unreadable")]
+    public async Task GetEstimate_ReportsMissingBondAndValuesTheHealthyBond(string? dateValue)
+    {
+        var missing = CreateBondDetails(1);
+        missing.Name = "Unavailable bond";
+        missing.CalculationMethods = dateValue is null
+            ? []
+            : [new() { DateOperator = DateOperator.UntilDate, DateValue = dateValue, Rate = 0.05m }];
+        _bondLedger.Add(1, _asOfDate.AddDays(-5), 1200m).Add(2, _asOfDate.AddDays(-5), 2400m);
+        _bondDetailsRepositoryMock.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([missing, CreateBondDetails(2)]);
+        _financialLabelsRepositoryMock.Setup(x => x.GetLabels(It.IsAny<CancellationToken>()))
+            .Returns(AsyncEnumerable.Empty<FinancialLabel>());
+
+        var estimate = await _service.GetEstimate(1, DefaultCurrency.PLN, _asOfDate);
+
+        Assert.Equal(2400m, estimate.InvestableAssetsValue);
+        Assert.Equal(10m, estimate.SustainableMonthlyPaycheck);
+        Assert.Equal(["Unavailable bond"], estimate.MissingBonds);
+    }
+
     private static BondDetails CreateBondDetails(int id) => new(
         "Bond",
         "Issuer",

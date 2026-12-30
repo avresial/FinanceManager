@@ -7,11 +7,13 @@ public sealed record InvestmentPaycheckSourceModel(
     decimal InvestableAssetsValue,
     int SalaryMonthsRequested,
     int SalaryMonthsUsed,
-    decimal? AverageMonthlySalary)
+    decimal? AverageMonthlySalary,
+    string? MissingBondNames = null)
 {
     public static InvestmentPaycheckSourceModel FromEstimate(InvestmentPaycheckEstimate estimate) => new(
         estimate.InvestableAssetsValue,
         estimate.SalaryMonthsRequested,
         estimate.SalaryMonthsUsed,
-        estimate.AverageMonthlySalary);
+        estimate.AverageMonthlySalary,
+        estimate.MissingBonds.Count == 0 ? null : string.Join(", ", estimate.MissingBonds.Distinct().Order(StringComparer.Ordinal)));
 }
