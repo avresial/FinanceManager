@@ -42,11 +42,12 @@ public class TransactionsExportDialogTests
     [Fact]
     public async Task CashExport_RequestsTheLocalDaysAsUtc_AndDownloadsTheFile()
     {
-        var csv = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("a;b"u8.ToArray()) };
+        var bytes = "\uFEFFa;café"u8.ToArray();
+        var csv = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
         csv.Content.Headers.ContentDisposition = new("attachment") { FileName = "cash-usd.csv" };
         var handler = CreateHandler(csv);
         await using var context = CreateContext(handler);
-        var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
+        var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBytes", _ => true);
         var cut = Open(context, TransactionKind.Cash, "USD");
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-submit]").HasAttribute("disabled")));
 
@@ -58,16 +59,20 @@ public class TransactionsExportDialogTests
         Assert.Contains(Uri.EscapeDataString(startUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", System.Globalization.CultureInfo.InvariantCulture)), request.PathAndQuery);
         Assert.Contains(Uri.EscapeDataString(endUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", System.Globalization.CultureInfo.InvariantCulture)), request.PathAndQuery);
         // Named from the days the user picked, not from the UTC bounds the server used.
-        Assert.Equal("cash-usd-20260301-20260315.csv", Assert.Single(download.Invocations).Arguments[0]);
+        var arguments = Assert.Single(download.Invocations).Arguments;
+        Assert.Equal("cash-usd-20260301-20260315.csv", arguments[0]);
+        Assert.Equal("text/csv", arguments[1]);
+        Assert.Equal(bytes, Assert.IsType<byte[]>(arguments[2]));
     }
 
     [Fact]
     public async Task BondExport_RequestsTheBondRoute_AndNamesTheFileFromThePickedDays()
     {
-        var csv = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("a;b"u8.ToArray()) };
+        var bytes = "a;café"u8.ToArray();
+        var csv = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
         var handler = CreateHandler(csv, [Bond(5)]);
         await using var context = CreateContext(handler);
-        var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
+        var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBytes", _ => true);
         var cut = Open(context, TransactionKind.Bond, null);
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-submit]").HasAttribute("disabled")));
 
@@ -75,7 +80,10 @@ public class TransactionsExportDialogTests
 
         var request = Assert.Single(handler.Requests, r => r.PathAndQuery.StartsWith("/api/transactions/bonds/export?", StringComparison.Ordinal));
         Assert.Contains("bondDetailsId=5", request.PathAndQuery);
-        Assert.Equal("bond-5-20260301-20260315.csv", Assert.Single(download.Invocations).Arguments[0]);
+        var arguments = Assert.Single(download.Invocations).Arguments;
+        Assert.Equal("bond-5-20260301-20260315.csv", arguments[0]);
+        Assert.Equal("text/csv", arguments[1]);
+        Assert.Equal(bytes, Assert.IsType<byte[]>(arguments[2]));
     }
 
     [Fact]
@@ -83,7 +91,7 @@ public class TransactionsExportDialogTests
     {
         var csv = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("a;b"u8.ToArray()) };
         await using var context = CreateContext(csv);
-        context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true).SetException(new InvalidOperationException("js interop internals"));
+        context.JSInterop.SetupVoid("financeManager.downloadFileFromBytes", _ => true).SetException(new InvalidOperationException("js interop internals"));
         var cut = Open(context, TransactionKind.Cash, null);
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-submit]").HasAttribute("disabled")));
 
@@ -103,7 +111,7 @@ public class TransactionsExportDialogTests
         await cut.InvokeAsync(() => cut.Find("[data-testid=export-submit]").ClickAsync());
 
         Assert.Contains("Nothing to export", cut.Find("[data-testid=export-message]").TextContent);
-        Assert.DoesNotContain(context.JSInterop.Invocations, call => call.Identifier == "financeManager.downloadFileFromBase64");
+        Assert.DoesNotContain(context.JSInterop.Invocations, call => call.Identifier == "financeManager.downloadFileFromBytes");
     }
 
     [Fact]
@@ -172,7 +180,7 @@ public class TransactionsExportDialogTests
         var csv = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("a;b"u8.ToArray()) };
         var handler = CreateHandler(csv, range: _ => _wideRange);
         await using var context = CreateContext(handler);
-        var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
+        var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBytes", _ => true);
         var cut = Open(context, TransactionKind.Cash, "USD");
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-all]").HasAttribute("disabled")));
 
@@ -325,7 +333,7 @@ public class TransactionsExportDialogTests
         var csv = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("a;b"u8.ToArray()) };
         var handler = CreateHandler(csv, range: _ => range);
         await using var context = CreateContext(handler);
-        context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
+        context.JSInterop.SetupVoid("financeManager.downloadFileFromBytes", _ => true);
         var cut = Open(context, TransactionKind.Cash, null);
         cut.WaitForAssertion(() => Assert.False(cut.Find("[data-testid=export-all]").HasAttribute("disabled")));
 
@@ -349,7 +357,7 @@ public class TransactionsExportDialogTests
             await exportGate.Task;
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("a;b"u8.ToArray()) };
         }).CreateClient());
-        var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
+        var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBytes", _ => true);
         var cut = Open(context, TransactionKind.Cash, "PLN");
         cut.WaitForElement("[data-testid=export-available-range]");
 
@@ -376,7 +384,7 @@ public class TransactionsExportDialogTests
             await exportGate.Task;
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("a;b"u8.ToArray()) };
         }).CreateClient());
-        var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBase64", _ => true);
+        var download = context.JSInterop.SetupVoid("financeManager.downloadFileFromBytes", _ => true);
         var closed = 0;
         var cut = Open(context, TransactionKind.Cash, "PLN", onClose: () => closed++);
         cut.WaitForElement("[data-testid=export-available-range]");

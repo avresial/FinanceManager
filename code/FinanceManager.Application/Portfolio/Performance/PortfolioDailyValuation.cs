@@ -34,16 +34,12 @@ internal static class PortfolioDailyValuation
             .Concat(tradesByDate.Values.SelectMany(day => day.Keys))
             .Distinct()
             .ToList();
-        var priceSeries = new Dictionary<long, IReadOnlyDictionary<DateTime, decimal>>();
-        foreach (var listingId in listingIds)
-        {
-            priceSeries[listingId] = await investmentPriceProvider.GetPricePerUnitSeriesAsync(
-                listingId,
-                targetCurrency,
-                startDate,
-                endDate,
-                cancellationToken);
-        }
+        var priceSeries = await investmentPriceProvider.GetPricePerUnitSeriesAsync(
+            listingIds,
+            targetCurrency,
+            startDate,
+            endDate,
+            cancellationToken);
 
         decimal openingValue = 0m;
         foreach (var (listingId, quantity) in openingHoldings)

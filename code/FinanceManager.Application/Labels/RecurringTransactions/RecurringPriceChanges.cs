@@ -84,9 +84,10 @@ internal static class RecurringPriceChanges
         for (var index = 0; index < cluster.Occurrences.Count; index++)
         {
             var price = new Price(cluster, start, index);
-            // Only a series that is trusted on its own can be continued.
+            // Only a series that is trusted on its own can be continued. A price slice already contains
+            // whole days in date order, so its entries do not need to be grouped by date again.
             var expectedCadence = cadence
-                ?? (RecurringGroup.Create(EntriesOf(price.Occurrences)) is { HasSteadyAmount: true, IsOnSchedule: true } steady ? steady.Cadence : null);
+                ?? (RecurringGroup.Create(EntriesOf(price.Occurrences), price.Occurrences) is { HasSteadyAmount: true, IsOnSchedule: true } steady ? steady.Cadence : null);
             if (expectedCadence is not RecurringCadence known || FindNext([.. prices, price], known, others) is not (RecurringCluster, int) change)
                 continue;
 

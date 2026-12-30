@@ -8,7 +8,7 @@
 <PageHeader Title="Service Keys" />
 <NavigationLock OnBeforeInternalNavigation="OnLeavingAsync" ConfirmExternalNavigation="@(HasUnsavedWork || _busy)" />
 
-<div @ref="_root" class="fm-content-position fm-content-position--with-card" @onkeydown="HandleKeyAsync">
+<div @ref="_root" class="fm-content-position fm-content-position--with-card @_sideCard.CssClass(PanelOpen)" @onkeydown="HandleKeyAsync">
     <section class="service-register" aria-label="Service keys">
         @if (_isLoading)
         {

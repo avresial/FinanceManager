@@ -37,11 +37,34 @@ internal static class RecurringPatternDetector
             .Select(cluster => new RecurringCluster(cluster))
             .ToList();
         var groups = clusters.Select(x => x.Group).OfType<RecurringGroup>().ToList();
+        var reportedByGroup = new Dictionary<RecurringGroup, bool>(ReferenceEqualityComparer.Instance);
+        // Build the purchase index only if a group needs merchant-wide evidence.
+        var purchasesByMerchant = new Lazy<SimilarMerchantLookup<RecurringEntry>>(() =>
+        {
+            var lookup = new SimilarMerchantLookup<RecurringEntry>(merchants);
+            foreach (var entry in allEntries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                lookup.AddByExactKey(entry.Merchant, entry);
+            }
+
+            return lookup;
+        });
+        var scheduledEntries = isIncome ? null : groups
+            .Where(group => group.IsOnSchedule)
+            .SelectMany(group => group.Entries)
+            .ToHashSet<RecurringEntry>(ReferenceEqualityComparer.Instance);
+        var ownEntries = new HashSet<RecurringEntry>(ReferenceEqualityComparer.Instance);
         // Judged against the groups as they are before any join, so a price change never alters another series.
         bool IsReported(RecurringGroup group)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return isIncome || HasEnoughEvidence(group, groups, allEntries, merchants);
+            if (isIncome) return true;
+            if (reportedByGroup.TryGetValue(group, out var reported)) return reported;
+
+            reported = HasEnoughEvidence(group, groups, purchasesByMerchant, scheduledEntries!, ownEntries);
+            reportedByGroup.Add(group, reported);
+            return reported;
         }
 
         // Income has no price: a changed salary is not a changed subscription.
@@ -98,15 +121,16 @@ internal static class RecurringPatternDetector
     private static bool HasEnoughEvidence(
         RecurringGroup group,
         List<RecurringGroup> groups,
-        List<RecurringEntry> allEntries,
-        SimilarMerchants merchants)
+        Lazy<SimilarMerchantLookup<RecurringEntry>> purchasesByMerchant,
+        HashSet<RecurringEntry> scheduledEntries,
+        HashSet<RecurringEntry> ownEntries)
     {
         if (!group.IsOnSchedule)
-            return group.HasSteadyAmount && IsMostlyRegularMerchant(group, groups, allEntries, merchants);
+            return group.HasSteadyAmount && IsMostlyRegularMerchant(group, groups, purchasesByMerchant, scheduledEntries, ownEntries);
 
         return group.HasSteadyAmount
             || group.Occurrences.Count >= RecurringCadenceRules.MinimumOccurrences(group.Cadence) * 2
-            || IsMostlyRegularMerchant(group, groups, allEntries, merchants);
+            || IsMostlyRegularMerchant(group, groups, purchasesByMerchant, scheduledEntries, ownEntries);
     }
 
     // At least 75% of the merchant's purchases belong to this group or to another scheduled group,
@@ -114,18 +138,34 @@ internal static class RecurringPatternDetector
     private static bool IsMostlyRegularMerchant(
         RecurringGroup group,
         List<RecurringGroup> groups,
-        List<RecurringEntry> allEntries,
-        SimilarMerchants merchants)
+        Lazy<SimilarMerchantLookup<RecurringEntry>> purchasesByMerchant,
+        HashSet<RecurringEntry> scheduledEntries,
+        HashSet<RecurringEntry> ownEntries)
     {
         var merchant = group.Entries[0].Merchant;
-        var purchases = allEntries.Where(x => merchants.AreSame(merchant, x.Merchant)).ToList();
-        var regularEntries = groups
-            .Where(x => x == group || x.IsOnSchedule)
-            .SelectMany(x => x.Entries)
-            .ToHashSet(ReferenceEqualityComparer.Instance);
-        if (purchases.Count(regularEntries.Contains) * 4 >= purchases.Count * 3) return true;
+        var purchaseBuckets = purchasesByMerchant.Value.FindSimilarBuckets(merchant);
+        // A joined group was absent from the original evidence. Its entries count only if
+        // they already belonged to a scheduled group before the join.
+        ownEntries.Clear();
+        if (!group.IsOnSchedule && groups.Contains(group))
+            ownEntries.UnionWith(group.Entries);
 
-        var dates = purchases.Select(x => x.Date.Date).Distinct().Order().ToList();
+        var purchaseCount = 0;
+        var regularCount = 0;
+        foreach (var bucket in purchaseBuckets)
+        {
+            purchaseCount += bucket.Count;
+            foreach (var purchase in bucket)
+            {
+                if (scheduledEntries.Contains(purchase) || ownEntries.Contains(purchase))
+                    regularCount++;
+            }
+        }
+
+        if (regularCount * 4 >= purchaseCount * 3) return true;
+
+        var dates = purchaseBuckets
+            .SelectMany(bucket => bucket).Select(x => x.Date.Date).Distinct().Order().ToList();
         return RecurringCadenceRules.DetectFromDates(dates) == group.Cadence
             && RecurringCadenceRules.IsOnSchedule(dates, group.Cadence, hasSteadyAmount: false);
     }

@@ -373,7 +373,7 @@ public class PortfolioReturnConsistencyTests
 
         var attribution = await fixture.Attribution.GetAsync(
             _userId, DefaultCurrency.PLN, _start, _end, TestContext.Current.CancellationToken);
-        var netCashFlow = await balances.GetNetCashFlow(_userId, DefaultCurrency.PLN, _start, _end);
+        var netCashFlow = await balances.GetNetCashFlow(_userId, DefaultCurrency.PLN, _start, _end, cancellationToken: TestContext.Current.CancellationToken);
         var capital = await balances.GetCapital(_userId, DefaultCurrency.PLN, _start, _end);
 
         Assert.Equal(-110m, attribution.ExternalCashMovement);
@@ -470,12 +470,12 @@ public class PortfolioReturnConsistencyTests
             .ReturnsAsync([]);
         priceProvider
             .Setup(provider => provider.GetPricePerUnitSeriesAsync(
-                _listingId,
+                It.Is<IReadOnlyList<long>>(ids => ids.Count == 1 && ids[0] == _listingId),
                 DefaultCurrency.PLN,
                 _start,
                 rangeEnd,
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyDictionary<DateTime, decimal>)priceSeries);
+            .ReturnsAsync(new Dictionary<long, IReadOnlyDictionary<DateTime, decimal>> { [_listingId] = priceSeries });
         priceProvider
             .Setup(provider => provider.GetPricePerUnitAsync(
                 _listingId,
