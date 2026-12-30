@@ -46,7 +46,7 @@ public class NetWorthService(
         List<MoneyFlowAmount> amounts = [];
         HeldBalanceAmounts.AddCash(amounts, date, cash, currencies);
         var missingBonds = HeldBalanceAmounts.AddBonds(amounts, date, bondPositions, bondDashboardContext, bondValuation);
-        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, date, date, rateCache, logger);
+        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, new RateCalculationPeriod(date, date).FxStart, date, rateCache, logger);
 
         var investments = await investmentValuationService.GetUserBalanceSeriesAsync(userId, currency, date.Date, date.Date);
 
@@ -88,7 +88,8 @@ public class NetWorthService(
             days.Add(instant.Date, HeldBalanceAmounts.AddBonds(amounts, instant, bondWalk.At(instant), bondDashboardContext, bondValuation));
         }
 
-        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, start, end, rateCache, logger, skippedCurrencies, cancellationToken);
+        var fxStart = start.Date == end.Date ? new RateCalculationPeriod(start, end).FxStart : start;
+        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, fxStart, end, rateCache, logger, skippedCurrencies, cancellationToken);
         List<TimeSeriesModel> result = [];
         foreach (var (day, missingBonds) in days)
             result.Add(BuildPoint(day, converted.GetValueOrDefault(day), investmentValues.GetValueOrDefault(day), missingBonds));

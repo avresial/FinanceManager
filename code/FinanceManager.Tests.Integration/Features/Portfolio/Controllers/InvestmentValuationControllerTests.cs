@@ -193,7 +193,8 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
     [InlineData(9, false)]
     [InlineData(10, false)]
     [InlineData(10, true)]
-    public async Task GetValueSeries_ClosingValueMatchesPointAndAssetsDistribution(int endDay, bool pending)
+    [InlineData(10, true, true)]
+    public async Task GetValueSeries_CarriesPendingFxWithoutChangingPointOrDistribution(int endDay, bool pending, bool mixed = false)
     {
         await SeedHoldingsWithPrice();
         var context = _testDatabase!.Context;
@@ -209,6 +210,37 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
                 PriceTime = new DateTimeOffset(date, TimeSpan.Zero),
                 QuoteType = PriceQuoteType.EndOfDay
             });
+        if (mixed)
+        {
+            context.AssetListings.Add(new AssetListing
+            {
+                Id = _listingId + 1,
+                AssetId = 1,
+                Ticker = "LOCAL",
+                TradingCurrency = "PLN",
+                PriceMultiplier = 1m,
+                IsActive = true
+            });
+            context.InvestmentTransactions.Add(new InvestmentTransaction
+            {
+                UserId = _testUserId,
+                AssetListingId = _listingId + 1,
+                Type = InvestmentTransactionType.Buy,
+                Quantity = 2m,
+                UnitPrice = 15m,
+                Currency = "PLN",
+                TradeDate = DateOnly.FromDateTime(friday)
+            });
+            foreach (var date in new[] { friday, end })
+                context.PriceQuotes.Add(new PriceQuote
+                {
+                    AssetListingId = _listingId + 1,
+                    Price = 15m,
+                    Currency = "PLN",
+                    PriceTime = new DateTimeOffset(date, TimeSpan.Zero),
+                    QuoteType = PriceQuoteType.EndOfDay
+                });
+        }
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         _currencyExchangeService
             .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -227,11 +259,12 @@ public class InvestmentValuationControllerTests(OptionsProvider optionsProvider)
         var distribution = await assets.GetEndAssetsPerType(_testUserId, currency, end);
         var history = await assets.GetAssetsTimeSeries(_testUserId, currency, friday, end);
 
-        if (pending) Assert.Empty(distribution);
-        Assert.Equal(pending ? 0m : 1200m, point);
-        Assert.Equal(point, series[end]);
+        var domestic = mixed ? 30m : 0m;
+        if (pending && !mixed) Assert.Empty(distribution);
+        Assert.Equal(domestic + (pending ? 0m : 1200m), point);
+        Assert.Equal(domestic + (pending ? 900m : 1200m), series[end]);
         Assert.Equal(point, distribution.Sum(x => x.Value));
-        Assert.Equal(point, history.MaxBy(x => x.DateTime)!.Value);
+        Assert.Equal(series[end], history.MaxBy(x => x.DateTime)!.Value);
     }
 
     [Fact]

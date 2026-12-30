@@ -52,12 +52,13 @@ public interface IInvestmentValuationService
     Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserBalanceSeriesAsync(int userId, Currency targetCurrency,
         DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken ct = default);
 
-    /// <summary>Daily market values or remaining cost before the first quote, including whether each daily total uses an estimate.</summary>
+    /// <summary>Daily market values or remaining cost before the first quote, including whether each daily total uses an estimate or leaves out a holding that cannot be converted.</summary>
     Task<IReadOnlyDictionary<DateTime, TimeSeriesModel>> GetUserValuationSeriesAsync(int userId, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default);
 
     /// <summary>
     /// Daily value of the owner's pooled holdings in <paramref name="targetCurrency"/> over [<paramref name="start"/>, <paramref name="end"/>], using each listing’s market price or its remaining cost before the first quote
-    /// (holdings are carried forward on days without a trade) with an explicit zero on the last day.
+    /// (holdings are carried forward on days without a trade). A final sale produces an explicit closing zero.
+    /// A day with an open, previously quoted holding that cannot be valued is omitted.
     /// Empty when the owner has no holding or trade in the window.
     /// </summary>
     Task<IReadOnlyDictionary<DateTime, decimal>> GetUserValueSeriesAsync(int userId, Currency targetCurrency, DateTime start, DateTime end, CancellationToken ct = default);
