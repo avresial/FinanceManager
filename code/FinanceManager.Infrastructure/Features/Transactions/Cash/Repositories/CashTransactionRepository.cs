@@ -91,14 +91,16 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         // Stored names are trimmed too: a label saved as " Rent " is offered (and selected) as "Rent".
         if (query.NormalizedLabels() is { Count: > 0 } labelNames)
             entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.Trim().ToUpper())));
+        if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
+            entries = entries.Where(e => context.Currencies
+                .Where(c => c.ShortName != null && currencies.Contains(c.ShortName.ToUpper()))
+                .Select(c => c.Id).Contains(e.CurrencyId));
 
         var rows = entries.Select(e => new HistoryRow
         {
             Entry = e,
             Currency = context.Currencies.Where(c => c.Id == e.CurrencyId).Select(c => c.ShortName).FirstOrDefault()
         });
-        if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
-            rows = rows.Where(x => x.Currency != null && currencies.Contains(x.Currency.ToUpper()));
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var term = query.Search.Trim().ToUpperInvariant();
