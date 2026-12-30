@@ -1,216 +1,169 @@
-.pc-card {
-    width: 100%;
-}
-
-.pc-card-content {
-    padding: 16px 18px;
-    gap: 4px;
-}
-
-.pc-hero {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    margin: 12px 0 4px;
-    font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1;
-    line-height: 1;
-}
-
-.pc-hero-num {
-    font: 300 40px/1 var(--mud-typography-default-family, "Roboto", "Helvetica", "Arial", sans-serif);
-    color: var(--fm-primary-text);
-    letter-spacing: -0.5px;
-    font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1;
-}
-
-.pc-hero-num--loading {
-    color: var(--mud-palette-text-secondary);
-}
-
-.pc-hero-cur {
-    font: 400 20px/1 var(--mud-typography-default-family, "Roboto", "Helvetica", "Arial", sans-serif);
-    color: var(--fm-primary-text);
-    margin-left: 2px;
-}
-
-.pc-hero-per {
-    font-size: 13px;
-    color: var(--mud-palette-text-secondary);
-    margin-left: 4px;
-    align-self: baseline;
-}
-
-.pc-vs {
-    font-size: 13px;
-    line-height: 1.55;
-    color: var(--mud-palette-text-secondary);
-    margin: 0 0 10px;
-}
-
-.pc-vs--muted {
-    font-style: italic;
-    opacity: 0.85;
-}
-
-.pc-vs-pill {
-    border: 0;
-    background: color-mix(in srgb, var(--mud-palette-primary) 16%, transparent);
-    color: var(--fm-primary-text);
-    padding: 2px 8px;
-    border-radius: 12px;
-    font-weight: 500;
-    font-size: 13px;
-    line-height: 1.4;
-    font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.pc-slider-block {
+.paycheck {
+    container-type: inline-size;
+    position: relative;
+    height: 100%;
     display: flex;
     flex-direction: column;
-    flex: 1 1 auto;
-    gap: 6px;
-    margin-top: 4px;
-}
-
-.pc-slider-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-}
-
-.pc-slider-label {
-    font-size: 11px;
-    color: var(--mud-palette-text-secondary);
-}
-
-.pc-slider-val {
-    font-weight: 500;
-    font-size: 13px;
+    font-variant-numeric: tabular-nums;
     color: var(--mud-palette-text-primary);
-    font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1;
+    font-size: 13px;
 }
 
-.pc-slider {
-    margin: 0;
+.summary, .chart {
+    min-width: 0;
 }
 
-.pc-named-chips {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-    margin-top: 4px;
-    /* The presets absorb the card's spare height instead of leaving a gap above the footer. */
-    flex: 1 1 auto;
+.answer, .ends, .levels, .notes, .state {
+    color: var(--mud-palette-text-secondary);
 }
 
-.pc-named-chip {
+.answer, .ends {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    padding: 6px 10px;
-    /* Tinted from the text colour so the tile shows on both card surfaces (white-alpha vanished in light mode). */
-    background: color-mix(in srgb, var(--mud-palette-text-primary) 6%, transparent);
-    border: 1px solid var(--mud-palette-lines-default);
-    border-radius: 6px;
-    cursor: pointer;
-    text-align: left;
-    transition: background 120ms ease, border-color 120ms ease;
-    color: inherit;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
 }
 
-.pc-named-chip:hover {
-    background: color-mix(in srgb, var(--mud-palette-text-primary) 12%, transparent);
+.answer > span {
+    flex: none;
+    max-width: 100%;
 }
 
-.pc-named-chip:focus-visible {
-    outline: 2px solid var(--mud-palette-primary);
-    outline-offset: 2px;
+.answer, .notes {
+    margin-inline: 16px;
+    overflow-wrap: anywhere;
 }
 
-.pc-named-chip-label {
+.answer strong {
+    display: inline-block;
+    max-width: 100%;
+    color: var(--mud-palette-text-primary);
+    font-size: clamp(24px, 7cqi, 32px);
     font-weight: 500;
-    font-size: 12px;
     line-height: 1.2;
-    color: var(--mud-palette-text-primary);
 }
 
-.pc-named-chip-rate {
-    font-size: 10px;
-    line-height: 1;
-    color: var(--mud-palette-text-secondary);
-    letter-spacing: 0.04em;
-    margin-top: 2px;
-    font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1;
+.notes {
+    max-height: 64px;
+    overflow: auto;
 }
 
-.pc-named-chip--on {
-    background: color-mix(in srgb, var(--mud-palette-primary) 18%, transparent);
-    border-color: color-mix(in srgb, var(--mud-palette-primary) 45%, transparent);
-}
-
-.pc-named-chip--on .pc-named-chip-label,
-.pc-named-chip--on .pc-named-chip-rate {
-    color: var(--fm-primary-text);
-}
-
-.pc-foot {
+.chart, .state {
+    flex: 1;
+    min-height: 0;
     display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    margin-top: auto;
-    padding-top: 10px;
-    border-top: 1px solid var(--mud-palette-divider);
-    font-size: 12px;
-    color: var(--mud-palette-text-secondary);
+    flex-direction: column;
+    padding: 14px 16px;
 }
 
-.pc-foot-label {
-    text-decoration: underline dotted;
-    text-underline-offset: 2px;
-    cursor: help;
+.state {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 8px;
 }
 
-.pc-foot-num {
+.levels {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: clamp(4px, 1.5cqi, 18px);
+    flex: 1;
+}
+
+label {
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    cursor: pointer;
+    position: relative;
+}
+
+input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 1;
+}
+
+label:has(:focus-visible) {
+    outline: 2px solid var(--mud-palette-text-primary);
+    outline-offset: 1px;
+    border-radius: 4px;
+}
+
+.plot {
+    position: relative;
+    flex: 1;
+    border-bottom: 1px solid var(--mud-palette-divider);
+}
+
+.bar {
+    position: absolute;
+    inset: auto max(0px, 50% - 32px) 0;
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 30%, transparent);
+    border-radius: 4px 4px 0 0;
+}
+
+.bar span {
+    position: absolute;
+    bottom: calc(100% + 3px);
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: clamp(10px, 3cqi, 12px);
+}
+
+label:hover .bar {
+    background: var(--mud-palette-text-secondary);
+}
+
+input:checked + .plot .bar {
+    background: var(--mud-palette-warning);
+}
+
+input:checked ~ span, .state strong {
     color: var(--mud-palette-text-primary);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1;
+    font-weight: 600;
 }
 
-.pc-foot-meta {
-    color: var(--mud-palette-text-disabled);
+.rate, .ends {
+    margin-top: 6px;
 }
 
-.pc-foot-meta--warn {
-    color: var(--mud-palette-warning);
+.ends {
+    text-align: center;
 }
 
-/* Fixed-height desktop cards have room for larger preset text; smaller screens keep the compact size. */
-@media (min-width: 960px) {
-    .pc-slider-block {
-        margin-bottom: 12px;
+@container (max-width: 355px) {
+    .answer {
+        flex-direction: column;
+        gap: 2px;
     }
 
-    .pc-named-chip-label {
-        font-size: 13px;
-    }
-
-    .pc-named-chip-rate {
+    .ends {
         font-size: 12px;
     }
 }
 
-@media (max-width: 600px) {
-    .pc-foot {
-        margin-top: 10px;
+@container (min-width: 900px) {
+    .summary {
+        position: absolute;
+        width: 30%;
+    }
+
+    .answer {
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .answer strong {
+        font-size: 40px;
+    }
+
+    .chart, .state {
+        margin-left: 30%;
+        padding: 22px;
     }
 }

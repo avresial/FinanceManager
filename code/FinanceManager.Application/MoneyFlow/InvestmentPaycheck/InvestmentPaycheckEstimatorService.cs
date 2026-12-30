@@ -1,13 +1,14 @@
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Currencies.Entities;
-using FinanceManager.Domain.Identity.Repositories;
-using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
+using Microsoft.Extensions.Logging;
 
 namespace FinanceManager.Application.MoneyFlow.InvestmentPaycheck;
 
@@ -16,7 +17,10 @@ public class InvestmentPaycheckEstimatorService(
     IFinancialLabelsRepository financialLabelsRepository,
     IInvestmentValuationService investmentValuationService,
     IBondTransactionReader bondTransactionReader,
-    BondDashboardContext bondDashboardContext) : IInvestmentPaycheckEstimatorService
+    BondDashboardContext bondDashboardContext,
+    ICurrencyRepository currencyRepository,
+    MoneyFlowRateCache rateCache,
+    ILogger<InvestmentPaycheckEstimatorService> logger) : IInvestmentPaycheckEstimatorService
 {
     public async Task<InvestmentPaycheckEstimate> GetEstimate(int userId, Currency currency, DateTime asOfDate, decimal annualWithdrawalRate = 0.05m, int salaryMonths = 3)
     {
@@ -26,81 +30,80 @@ public class InvestmentPaycheckEstimatorService(
         if (annualWithdrawalRate <= 0)
             annualWithdrawalRate = 0.05m;
 
-        if (salaryMonths <= 0)
-            salaryMonths = 3;
+        // Bound the daily FX series even for direct API callers.
+        salaryMonths = salaryMonths <= 0 ? 3 : Math.Min(salaryMonths, 120);
+        var month = new DateTime(asOfDate.Year, asOfDate.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var start = month.AddMonths(-Math.Min(salaryMonths, (month.Year - 1) * 12 + month.Month - 1));
+        var day = asOfDate.Date;
+        HashSet<string> skipped = [];
+        List<MoneyFlowAmount> amounts = [];
+        var missingBonds = await AddBonds(userId, asOfDate, amounts);
+        await AddSalaries(userId, start, month, amounts, skipped);
 
-        var (investableAssetsValue, missingBonds) = await GetInvestableAssetsValue(userId, currency, asOfDate);
-        var (averageMonthlySalary, monthsUsed) = await GetAverageSalary(userId, asOfDate, salaryMonths);
+        // Only bonds are dated today. Salary always comes from earlier, completed months.
+        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, new RateCalculationPeriod(start, day).FxStart, day, rateCache, logger,
+            skipped, fillBeforeFirstRate: false);
+        converted.Remove(day, out var bonds);
+        var investments = await investmentValuationService.GetUserBalanceSeriesAsync(userId, currency, day, day, skipped);
+        var investableAssetsValue = Math.Round(bonds + (investments.GetValueOrDefault(day)?.Value ?? 0m), 2);
+        var monthsUsed = converted.Keys.Select(date => (date.Year, date.Month)).Distinct().Count();
+        decimal? averageMonthlySalary = monthsUsed == 0 ? null : Math.Round(converted.Values.Sum() / monthsUsed, 2);
 
         var sustainableMonthlyPaycheck = Math.Round(investableAssetsValue * annualWithdrawalRate / 12m, 2);
         decimal? incomeReplacementRatio = null;
-        if (averageMonthlySalary.HasValue && averageMonthlySalary.Value != 0)
+        if (averageMonthlySalary is > 0)
             incomeReplacementRatio = Math.Round(sustainableMonthlyPaycheck / averageMonthlySalary.Value, 4);
 
         return new InvestmentPaycheckEstimate
         {
             AsOfDate = asOfDate,
             AnnualWithdrawalRate = annualWithdrawalRate,
-            InvestableAssetsValue = Math.Round(investableAssetsValue, 2),
+            InvestableAssetsValue = investableAssetsValue,
             SustainableMonthlyPaycheck = sustainableMonthlyPaycheck,
             SalaryMonthsRequested = salaryMonths,
             SalaryMonthsUsed = monthsUsed,
             AverageMonthlySalary = averageMonthlySalary,
             IncomeReplacementRatio = incomeReplacementRatio,
             MissingBonds = missingBonds,
+            MissingCurrencies = [.. skipped.Order(StringComparer.Ordinal)],
         };
     }
 
-    // Bonds stay in their own currency like before (no FX on this sum); investments are valued in the requested currency.
-    // Both read the owner's pooled positions, so entries and trades not linked to an account count as well.
-    private async Task<(decimal Value, IReadOnlyList<string> MissingBonds)> GetInvestableAssetsValue(int userId, Currency currency, DateTime asOfDate)
+    private async Task<List<string>> AddBonds(int userId, DateTime asOfDate, List<MoneyFlowAmount> amounts)
     {
-        decimal result = 0;
         List<string> missingBonds = [];
-
         var heldBonds = (await bondTransactionReader.GetPositions(userId, asOfDate)).Where(p => p.Value > 0m).ToList();
-        if (heldBonds.Count > 0)
-        {
-            await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, heldBonds);
-            var date = DateOnly.FromDateTime(asOfDate);
-            var valuation = new PooledBondValuation(bondDashboardContext, date);
-            foreach (var position in heldBonds)
-            {
-                var details = bondDashboardContext.GetDetails(position.PartitionId);
-                if (valuation.TryValueOnDay(position, date, out var value))
-                    result += value;
-                else
-                    missingBonds.Add(details.Name);
-            }
-        }
+        if (heldBonds.Count == 0) return missingBonds;
 
-        result += (await investmentValuationService.GetUserValueByListingAsync(userId, currency, asOfDate)).Values.Sum();
-        return (result, missingBonds);
+        await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, heldBonds);
+        var date = DateOnly.FromDateTime(asOfDate);
+        var valuation = new PooledBondValuation(bondDashboardContext, date);
+        foreach (var position in heldBonds)
+        {
+            var details = bondDashboardContext.GetDetails(position.PartitionId);
+            if (valuation.TryValueOnDay(position, date, out var value))
+                amounts.Add(new(asOfDate, value, details.Currency));
+            else
+                missingBonds.Add(details.Name);
+        }
+        return missingBonds;
     }
 
-    private async Task<(decimal? averageMonthlySalary, int monthsUsed)> GetAverageSalary(int userId, DateTime asOfDate, int salaryMonths)
+    private async Task AddSalaries(int userId, DateTime start, DateTime endExclusive, List<MoneyFlowAmount> amounts, ISet<string> skipped)
     {
-        var salaryLabel = await financialLabelsRepository
-            .GetLabels()
-            .FirstOrDefaultAsync(x => x.Name.ToLower() == "salary");
+        var salaryLabel = await financialLabelsRepository.GetLabels().FirstOrDefaultAsync(x => x.Name.ToLower() == "salary");
+        if (salaryLabel is null) return;
 
-        if (salaryLabel is null)
-            return (null, 0);
+        var entries = await cashTransactionReader.GetLabeledEntries(userId, start, endExclusive, labelId: salaryLabel.Id);
+        if (entries.Count == 0) return;
 
-        DateTime firstDayOfCurrentMonth = new(asOfDate.Year, asOfDate.Month, 1, 0, 0, 0, asOfDate.Kind == DateTimeKind.Unspecified ? DateTimeKind.Utc : asOfDate.Kind);
-        DateTime start = firstDayOfCurrentMonth.AddMonths(-salaryMonths);
-        DateTime endExclusive = firstDayOfCurrentMonth;
-
-        var salaryEntries = await cashTransactionReader.GetLabeledEntries(userId, start, endExclusive, labelId: salaryLabel.Id);
-        if (salaryEntries.Count == 0)
-            return (null, 0);
-
-        // The salary is summed as stored (no FX), like before; a month counts once however many paychecks landed in it.
-        var salary = salaryEntries.Sum(entry => entry.ValueChange);
-        var salaryMonthsUsed = salaryEntries.Select(entry => (entry.PostingDate.Year, entry.PostingDate.Month)).Distinct().ToList();
-
-        var monthsUsed = salaryMonthsUsed.Count;
-        var averageMonthlySalary = Math.Round(salary / monthsUsed, 2);
-        return (averageMonthlySalary, monthsUsed);
+        var currencies = await currencyRepository.GetCurrencies().ToDictionaryAsync(c => c.Id);
+        foreach (var entry in entries)
+        {
+            if (currencies.TryGetValue(entry.CurrencyId, out var source))
+                amounts.Add(new(entry.PostingDate, entry.ValueChange, source));
+            else
+                skipped.Add($"Unknown currency #{entry.CurrencyId}");
+        }
     }
 }

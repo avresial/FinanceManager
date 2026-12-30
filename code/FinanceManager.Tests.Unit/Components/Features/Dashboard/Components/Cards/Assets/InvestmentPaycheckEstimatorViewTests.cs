@@ -26,7 +26,7 @@ public sealed class InvestmentPaycheckEstimatorViewTests
         var cut = context.Render<InvestmentPaycheckEstimatorView>(parameters => parameters
             .Add(view => view.Source, Source(assets))
             .Add(view => view.Currency, DefaultCurrency.PLN));
-        cut.Instance.OnRateChanged(rate);
+        cut.Find($"input[value='{(int)(rate * 100)}']").Change((int)(rate * 100));
 
         Assert.Equal(expected, cut.Instance.MonthlyPaycheck);
     }
@@ -38,31 +38,34 @@ public sealed class InvestmentPaycheckEstimatorViewTests
         var cut = context.Render<InvestmentPaycheckEstimatorView>(parameters => parameters
             .Add(view => view.Source, Source(120_000m, averageSalary: 800m))
             .Add(view => view.Currency, DefaultCurrency.PLN));
-        cut.Instance.OnPresetSelected(0.08m);
+        Assert.Equal(7, cut.FindAll("input[type=radio]").Count);
+        Assert.Equal("4", cut.Find("input[checked]").GetAttribute("value"));
+        cut.Find("input[value='8']").Change("8");
+        Assert.Contains("100% of salary", cut.Markup);
         await cut.InvokeAsync(() => cut.Instance.SetParametersAsync(
             Microsoft.AspNetCore.Components.ParameterView.FromDictionary(new Dictionary<string, object?>
             {
                 [nameof(InvestmentPaycheckEstimatorView.Source)] = Source(240_000m, averageSalary: 800m),
             })));
 
-        Assert.Equal(0.08m, cut.Instance._annualWithdrawalRate);
+        Assert.Equal("8", cut.Find("input[checked]").GetAttribute("value"));
         Assert.Equal(1_600m, cut.Instance.MonthlyPaycheck);
         Assert.Equal(2m, cut.Instance.ReplacementRatio);
-        Assert.Contains("Aggressive", cut.Markup);
+        Assert.Contains("200% of salary", cut.Markup);
     }
 
     [Fact]
-    public async Task EmptySalarySource_IsARealZeroEstimateAndUnavailableRatiosStayHidden()
+    public async Task NoSalary_ShowsPayoutAndMissingCurrenciesWithoutRatio()
     {
         await using var context = CreateContext();
         var cut = context.Render<InvestmentPaycheckEstimatorView>(parameters => parameters
-            .Add(view => view.Source, Source(0m))
+            .Add(view => view.Source, Source(120_000m) with { MissingCurrencies = "USD, Unknown currency #77" })
             .Add(view => view.Currency, DefaultCurrency.PLN));
 
-        Assert.Equal(0m, cut.Instance.MonthlyPaycheck);
+        Assert.Equal(400m, cut.Instance.MonthlyPaycheck);
         Assert.Null(cut.Instance.ReplacementRatio);
-        Assert.Contains("No salary history yet", cut.Markup);
-        Assert.Contains("0.00 PLN", cut.Markup);
+        Assert.Contains("No salary found", cut.Markup);
+        Assert.Contains("USD, Unknown currency #77", cut.Markup);
     }
 
     private static InvestmentPaycheckSourceModel Source(decimal assets, decimal? averageSalary = null) => new(
