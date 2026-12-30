@@ -254,7 +254,7 @@ public sealed class TransactionRuleService(
         }
 
         if (updated > 0)
-            await financialAlertService.EvaluateAlertsAsync(userId, cancellationToken);
+            await financialAlertService.CheckAfterWriteAsync(userId, cancellationToken);
 
         return new(examined, updated);
     }

@@ -123,10 +123,10 @@ public class FinancialAlertService(
 
             return outcomes;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(ex, "Failed to evaluate financial alerts for user {UserId}", userId);
-            return [];
+            throw;
         }
     }
 
@@ -150,10 +150,10 @@ public class FinancialAlertService(
             await RecordOutcomeAsync(alert, outcome, cancellationToken);
             return outcome;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(ex, "Failed to evaluate financial alert {AlertId} for user {UserId}", alertId, userId);
-            return null;
+            throw;
         }
     }
 

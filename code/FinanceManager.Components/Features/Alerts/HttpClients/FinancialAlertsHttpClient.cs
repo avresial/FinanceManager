@@ -48,6 +48,14 @@ public sealed class FinancialAlertsHttpClient(HttpClient httpClient)
         return AlertSaveResult.From(response.StatusCode);
     }
 
+    public async Task<List<AlertLimit>> GetLimitsAsync(int currencyId, CancellationToken cancellationToken)
+    {
+        using var response = await httpClient.PostAsync($"{_endpoint}/limits/{currencyId}", null, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<AlertLimit>>(cancellationToken)
+            ?? throw new InvalidDataException("Alert limits response was empty.");
+    }
+
     public async Task<List<AlertEvaluationOutcome>> EvaluateAsync(CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.PostAsync($"{_endpoint}/evaluate", content: null, cancellationToken);

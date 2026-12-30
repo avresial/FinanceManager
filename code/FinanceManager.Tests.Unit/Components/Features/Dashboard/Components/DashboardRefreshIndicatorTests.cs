@@ -43,7 +43,7 @@ public class DashboardRefreshIndicatorTests
 
     private static readonly string[] _rangeIndependentCards =
     [
-        DashboardCards.CashFlowForecast, DashboardCards.Insights, DashboardCards.FinancialAlerts,
+        DashboardCards.CashFlowForecast, DashboardCards.WorthALook,
         DashboardCards.RecurringTransactions, DashboardCards.TransactionLog,
     ];
 
@@ -424,8 +424,7 @@ public class DashboardRefreshIndicatorTests
         AddCardStub<AssetsDistributionOverviewCard>(context, DashboardCards.Assets);
         AddCardStub<LiabilitiesDistributionOverviewCard>(context, DashboardCards.Liabilities);
         AddCardStub<ExpenseDistributionOverviewCard>(context, DashboardCards.Expenses);
-        AddCardStub<FinancialInsightsCarousel>(context, DashboardCards.Insights);
-        AddCardStub<FinancialAlertsCard>(context, DashboardCards.FinancialAlerts);
+        AddCardStub<WorthALookCard>(context, DashboardCards.WorthALook);
         AddCardStub<RecurringTransactionDetectorCard>(context, DashboardCards.RecurringTransactions);
         AddCardStub<TransactionLogCard>(context, DashboardCards.TransactionLog);
         context.ComponentFactories.AddStub<DashboardDatePicker>();

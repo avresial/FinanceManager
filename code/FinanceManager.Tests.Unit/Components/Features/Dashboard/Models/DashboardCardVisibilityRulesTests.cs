@@ -52,7 +52,7 @@ public class DashboardCardVisibilityRulesTests
     [InlineData(DashboardCards.NetWorth)]
     [InlineData(DashboardCards.NetCashFlow)]
     [InlineData(DashboardCards.ClosingBalance)]
-    [InlineData(DashboardCards.Insights)]
+    [InlineData(DashboardCards.WorthALook)]
     [InlineData(DashboardCards.RecurringTransactions)]
     public void NonDataBackedCards_AreNeverAutoHidden(string cardId)
     {

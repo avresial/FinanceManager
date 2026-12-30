@@ -12,39 +12,6 @@ public static class AlertPresentation
     /// <summary>What an alert is called in <see cref="StatusMessages"/>, so every page leaves out one that was deleted.</summary>
     public static object KeyOf(Guid alertId) => ("alert", alertId);
 
-    public static int OccurrenceCount(AlertEvaluationOutcome outcome) =>
-        outcome.OccurrenceCount > 0
-            ? outcome.OccurrenceCount
-            : outcome.MatchingTransactionCount > 0
-                ? outcome.MatchingTransactionCount
-                : outcome.MatchingTransactions?.Count ?? 0;
-
-    public static string OccurrenceLabel(AlertEvaluationOutcome outcome)
-    {
-        var count = OccurrenceCount(outcome);
-        return $"{count} {(count == 1 ? "match" : "matches")}";
-    }
-
-    /// <summary>Observed value and threshold, each with the alert's currency code so alerts in different currencies read apart.</summary>
-    public static string ComparisonDetail(AlertEvaluationOutcome outcome)
-    {
-        var code = outcome.Context is not null && outcome.Context.TryGetValue("CurrencyCode", out var value) && !string.IsNullOrWhiteSpace(value)
-            ? $" {value}"
-            : string.Empty;
-        return $"{MoneyFormatter.FormatNumber(outcome.CurrentValue)}{code} {ComparisonSymbol(outcome.ComparisonOperator)} {MoneyFormatter.FormatNumber(outcome.Threshold)}{code}";
-    }
-
-    public static string ComparisonSymbol(AlertComparisonOperator comparison) => comparison switch
-    {
-        AlertComparisonOperator.GreaterThan => ">",
-        AlertComparisonOperator.GreaterThanOrEqual => ">=",
-        AlertComparisonOperator.LessThan => "<",
-        AlertComparisonOperator.LessThanOrEqual => "<=",
-        AlertComparisonOperator.Equal => "=",
-        AlertComparisonOperator.NotEqual => "!=",
-        _ => comparison.ToString()
-    };
-
     // Presets of the transaction log's range menu, from the shortest to the longest window they can open on.
     private static readonly string[] _logRangePresets = ["Month", "1M", "3M", "6M", "YTD"];
 
@@ -113,7 +80,7 @@ public static class AlertPresentation
         _ => type.ToString()
     };
 
-    /// <summary>Typographic operator for the alert list; <see cref="ComparisonSymbol"/> is the ASCII form used in evaluation details.</summary>
+    /// <summary>Typographic operator for the alert list.</summary>
     public static string ComparisonLabel(AlertComparisonOperator comparison) => comparison switch
     {
         AlertComparisonOperator.GreaterThan => ">",

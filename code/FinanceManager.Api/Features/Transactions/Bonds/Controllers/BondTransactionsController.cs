@@ -79,7 +79,7 @@ public class BondTransactionsController(
         if (!await review.ConfirmAsync(ownerId, entryId, request, cancellationToken))
             return Conflict("The position no longer matches this correction. Reload the report and review the current sale.");
 
-        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
         return NoContent();
     }
 
@@ -116,7 +116,7 @@ public class BondTransactionsController(
             return BadRequest(ex.Message);
         }
 
-        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
         return await Persisted(ownerId, entry.EntryId, cancellationToken);
     }
 
@@ -162,7 +162,7 @@ public class BondTransactionsController(
             return BadRequest(ex.Message);
         }
 
-        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
         return await Persisted(ownerId, entryId, cancellationToken);
     }
 
@@ -174,7 +174,7 @@ public class BondTransactionsController(
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
         if (!await entryRepository.DeleteByOwner(ownerId, entryId, cancellationToken)) return NotFound();
 
-        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
         return NoContent();
     }
 
@@ -193,7 +193,7 @@ public class BondTransactionsController(
         try
         {
             var result = await importService.ImportOwnerEntries(ownerId, ToImports(entries), cancellationToken);
-            await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+            await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
             return Ok(result);
         }
         catch (InvalidOperationException ex)
@@ -228,7 +228,7 @@ public class BondTransactionsController(
             var result = await importService.ReplaceOwnerDays(ownerId, ToImports(acceptedEntries), request.ReviewedDays, cancellationToken);
             if (result.Conflicts.Count != 0) return Conflict(result);
 
-            await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+            await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
             return Ok(result);
         }
         catch (InvalidOperationException ex)

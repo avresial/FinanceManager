@@ -6,6 +6,7 @@ public static class DashboardCardReplacements
     // Replaced card ids by the id of their replacement. #1383
     private static readonly Dictionary<string, string[]> _replacedIds = new()
     {
+        [DashboardCards.WorthALook] = ["insights", "financial-alerts"],
         ["investment-earnings"] = ["portfolio-return"],
     };
 
