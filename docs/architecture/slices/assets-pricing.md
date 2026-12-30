@@ -71,11 +71,10 @@ flowchart TB
 ```mermaid
 flowchart LR
     R["GetPricePerUnitSeriesAsync(listing, currency, range)"] --> QS["Quotes in range<br/>(ingest once if a price is missing)<br/>+ seed quote before the range"]
-    QS --> FXP["Per source currency other than the target:<br/>one range FX request"]
-    FXP --> FILL["Carry each rate forward<br/>(not onto today) · backfill leading<br/>days with the earliest rate"]
-    FXP -->|"no rate anywhere in range"| ONE["One whole-range conversion at the end date<br/>(may use the USD fallback)"]
-    FILL & ONE --> DAY["Each day: latest known quote × that day's rate<br/>day skipped when no quote or rate"]
-    DAY -->|"a quote was found by the range end"| END["Range end re-priced through the point path<br/>(GetPricePerUnitAsync; written as 0<br/>when NotFound or NotYetPublished)"]
+    QS --> FXP["Per source currency other than the target:<br/>one range FX request with a seven-day lead-in"]
+    FXP --> FILL["Carry each rate forward<br/>and backfill leading days with the earliest rate"]
+    FILL --> DAY["Each day: latest known quote × that day's rate<br/>day skipped when no quote or rate"]
+    DAY -->|"a quote was found by the range end"| END["Closing market quote × exact FX<br/>or a rate up to seven days old if publication is pending.<br/>Skip if unavailable. No USD substitution."]
 ```
 
 Chart series never resolve FX per day, because a per-day fallback multiplied the provider chain by the range length and pushed chart requests past the client timeout.
@@ -187,7 +186,7 @@ Portfolio valuation reads stored closing quotes and bounded batches of quote his
 | Neither symbol nor listing names a currency | That symbol is skipped with a warning |
 | Provider returns nothing / errors / times out | Error recorded on the symbol; next symbol by priority |
 | As-of date is Saturday or Sunday | Priced from the last market day; weekend-only windows never fetch |
-| Today's FX rate not yet published | `NotYetPublished` with a retry time; totals omit the position |
+| Today's FX rate not yet published | Exact points return `NotYetPublished` with a retry time. The series can use a prior rate without caching that conversion |
 | Historical FX missing | USD fallback amount through `GetPricePerUnitAsync`; the quote→USD lookup can itself be `NotYetPublished` or `NotFound` ([R4](../11-risks-and-technical-debt.md)) |
 | GBX listing | Multiplier 0.01 stores GBP prices; manual prices are stored in GBP too. A manual price saved as GBX before #1415 has no exchange rate and must be saved again |
 | Manual price removed on a day without a saved market price | The day is empty again and can be fetched under the usual rules (A11); until then the last known price is carried |

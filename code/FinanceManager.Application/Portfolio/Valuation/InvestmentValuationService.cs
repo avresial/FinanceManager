@@ -1,3 +1,4 @@
+using FinanceManager.Application.MoneyFlow;
 using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
@@ -147,7 +148,7 @@ internal class InvestmentValuationService(
         HashSet<long> missing;
         if (useBalanceRates)
         {
-            // Portfolio prices may include a USD fallback. Balances need the actual quote currency.
+            // Balances report skipped currencies and share rates with cash and bonds.
             nativeQuotes = await priceProvider.GetNativePriceSeriesAsync(listings, start, end, ct);
             missing = nativeQuotes.Where(p => p.Value.Count < days || p.Value.Values.Any(q => q.Price <= 0m))
                 .Select(p => p.Key).ToHashSet();
@@ -168,6 +169,7 @@ internal class InvestmentValuationService(
             ct.ThrowIfCancellationRequested();
             decimal dayValue = 0m;
             var isPriced = true;
+            var complete = true;
             foreach (var id in listings)
             {
                 var units = holdings.GetValueOrDefault(id) + dailyDeltas.GetValueOrDefault((id, date));
@@ -189,15 +191,23 @@ internal class InvestmentValuationService(
                     isPriced &= price > 0m;
                     dayValue += Value(units, price, costs, id, date) ?? 0m;
                 }
+                else if (!useBalanceRates)
+                {
+                    // A previously quoted holding without a conversion makes the entire chart point unavailable.
+                    // Keep walking the other trades so subsequent holdings remain correct.
+                    complete = false;
+                }
             }
 
+            if (!complete) continue;
             if (dayValue != 0m || !isPriced || date == endDate)
                 result[date] = new TimeSeriesModel(date, dayValue) { IsPriced = isPriced };
         }
 
         if (amounts.Count > 0)
         {
-            var converted = await MoneyFlowConversion.SumByDayAsync(amounts, targetCurrency, start, end, rateCache, logger, skippedCurrencies, ct);
+            var fxStart = startDate == endDate ? new RateCalculationPeriod(start, end).FxStart : start;
+            var converted = await MoneyFlowConversion.SumByDayAsync(amounts, targetCurrency, fxStart, end, rateCache, logger, skippedCurrencies, ct);
             foreach (var (date, value) in converted)
             {
                 if (result.TryGetValue(date, out var point)) point.Value += value;
