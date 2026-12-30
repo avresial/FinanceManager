@@ -891,9 +891,17 @@ public class InvestmentInstrumentDiscoveryServiceTests : IDisposable
             {
                 if (Interlocked.Increment(ref attempts) == 1)
                 {
-                    using var registration = token.Register(() => cancelled.TrySetResult());
                     started.SetResult();
-                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // A token registration could be disposed before its callback runs, losing the signal.
+                        cancelled.TrySetResult();
+                        throw;
+                    }
                 }
 
                 return [new(null, "ABC", "Test stock", "US", Figi: "FIGIABC")];
