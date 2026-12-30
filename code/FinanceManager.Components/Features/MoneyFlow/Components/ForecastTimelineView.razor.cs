@@ -29,7 +29,15 @@ public partial class ForecastTimelineView : ComponentBase
     [Parameter, EditorRequired] public required ForecastTimeline? Timeline { get; set; }
 
     // Kept as a date, so a refresh that starts on a later day does not move it.
-    private ForecastDay? Chosen => _chosenDate is DateOnly date ? Timeline?.Days.FirstOrDefault(day => day.Offset > 0 && day.Date == date) : null;
+    private ForecastDay? Chosen
+    {
+        get
+        {
+            if (Timeline is not ForecastTimeline timeline || _chosenDate is not DateOnly date) return null;
+            var offset = date.DayNumber - timeline.Start.Date.DayNumber;
+            return offset > 0 && offset <= timeline.HorizonDays ? timeline.Days[offset] : null;
+        }
+    }
     private int ChosenOffset => Chosen?.Offset ?? 0;
 
     protected override void OnParametersSet()

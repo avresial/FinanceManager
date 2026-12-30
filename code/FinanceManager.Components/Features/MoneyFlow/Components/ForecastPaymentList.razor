@@ -5,7 +5,7 @@
 @* The narrow layout: every payment by date, under its month with the balance the month closes with. *@
 @foreach (var month in Timeline.Months.Where(month => month.Payments.Count > 0))
 {
-    <section class="fm-fclist-month">
+    <section class="fm-fclist-month" @key="month.CalendarMonth">
         <h2>
             <b>@month.First.Date.ToString("MMMM", DateFormatter.Culture)</b>
             <span class="@(month.Last.Balance < 0m ? "fm-fclist-negative" : null)">
@@ -13,18 +13,27 @@
             </span>
         </h2>
         <ul role="list">
-            @for (var i = 0; i < month.Payments.Count; i++)
+            @foreach (var group in month.PaymentGroups(Timeline.Days))
             {
-                var payment = month.Payments[i];
-                var isFirstOfDay = i == 0 || month.Payments[i - 1].Offset != payment.Offset;
-                <li @key="(payment.PatternId, payment.Date)">
-                    <button type="button" class="@RowClass(payment)" aria-label="@_names[payment]"
-                            aria-pressed="@(payment.Offset == Chosen?.Offset ? "true" : "false")" @onclick="() => OnChoose.InvokeAsync(payment)">
-                        <i>@(isFirstOfDay ? payment.Date.Day : null)</i>
-                        <span>@payment.Name@if (payment.Cadence != RecurringCadence.Monthly) {@(" ")<small>@payment.Cadence</small>}</span>
-                        <b class="@(payment.IsIncome ? "fm-fclist-income" : null)">@MoneyFormatter.FormatSigned(payment.Amount)</b>
-                    </button>
-                </li>
+                var offset = Chosen?.Offset ?? 0;
+                var selectedOffset = offset >= month.Payments[group.Start].Offset && offset <= month.Payments[group.End - 1].Offset ? offset : 0;
+                <ForecastSelectionRegion @key="group.FirstDate" Timeline="Timeline" SelectedOffset="selectedOffset">
+                    @for (var index = group.Start; index < group.End; index++)
+                    {
+                        var payment = month.Payments[index];
+                        var button = _buttons[payment];
+                        var isSelected = payment.Offset == selectedOffset;
+                        var isFirstOfDay = index == 0 || month.Payments[index - 1].Offset != payment.Offset;
+                        <li @key="(payment.PatternId, payment.Date)">
+                            <button type="button" class="@RowClass(payment, isSelected)" aria-label="@button.Name"
+                                    aria-pressed="@(isSelected ? "true" : "false")" @onclick="button.Choose">
+                                <i>@(isFirstOfDay ? payment.Date.Day : null)</i>
+                                <span>@payment.Name@if (payment.Cadence != RecurringCadence.Monthly) {@(" ")<small>@payment.Cadence</small>}</span>
+                                <b class="@(payment.IsIncome ? "fm-fclist-income" : null)">@button.Amount</b>
+                            </button>
+                        </li>
+                    }
+                </ForecastSelectionRegion>
             }
         </ul>
     </section>
@@ -37,19 +46,24 @@
 
     private (ForecastTimeline? Timeline, ForecastDay? Chosen) _shown;
     private bool _hasChanged;
-    private Dictionary<ForecastPayment, string> _names = [];
+    private Dictionary<ForecastPayment, PaymentButton> _buttons = [];
 
     protected override void OnParametersSet()
     {
         _hasChanged = !ReferenceEquals(Timeline, _shown.Timeline) || !ReferenceEquals(Chosen, _shown.Chosen);
         if (!ReferenceEquals(Timeline, _shown.Timeline))
-            _names = Timeline.Payments.ToDictionary(payment => payment, payment => PaymentText.Spoken(payment, Timeline.Currency));
+            _buttons = Timeline.Payments.ToDictionary(payment => payment, payment => new PaymentButton(
+                PaymentText.Spoken(payment, Timeline.Currency),
+                MoneyFormatter.FormatSigned(payment.Amount),
+                () => OnChoose.InvokeAsync(payment)));
         _shown = (Timeline, Chosen);
     }
 
     // Every key press renders the page several times; the list only changes with the chosen day.
     protected override bool ShouldRender() => _hasChanged;
 
-    private string RowClass(ForecastPayment payment) =>
-        $"fm-fclist-row{(payment.IsRepeat ? " fm-fclist-row--repeat" : null)}{(payment.Offset == Chosen?.Offset ? " fm-fclist-row--chosen" : null)}";
+    private static string RowClass(ForecastPayment payment, bool isSelected) =>
+        $"fm-fclist-row{(payment.IsRepeat ? " fm-fclist-row--repeat" : null)}{(isSelected ? " fm-fclist-row--chosen" : null)}";
+
+    private readonly record struct PaymentButton(string Name, string Amount, Func<Task> Choose);
 }
