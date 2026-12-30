@@ -181,9 +181,11 @@ public class InvestmentEarningsCardTests
         WaitForTotal(visit, "+150.00 PLN");
         Assert.Equal(1, snapshots.WritesFor(_key));
 
-        answer.SetResult(await Ok(Earned(250m)));
+        Assert.Empty(visit.FindAll("[data-testid=missing-bond-rates]"));
+        answer.SetResult(await Ok(Earned(250m) with { MissingBonds = ["Missing rate"] }));
 
         WaitForTotal(visit, "+250.00 PLN");
+        Assert.Contains("No usable rate for Missing rate", visit.Find("[data-testid=missing-bond-rates]").TextContent);
         visit.WaitForAssertion(() => Assert.Equal(2, snapshots.WritesFor(_key)), _waitTimeout);
     }
 

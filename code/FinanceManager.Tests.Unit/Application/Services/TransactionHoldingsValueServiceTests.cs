@@ -282,7 +282,7 @@ public class TransactionHoldingsValueServiceTests
         CreateService().GetAsync(_owner, TransactionKind.Investment,
             new TransactionLogQuery(_start, _end, Kinds: [TransactionKind.Investment], Currencies: currencies), CancellationToken.None);
 
-    private TransactionHoldingsValueService CreateService() => new(_appreciation.Object, [], [], Mock.Of<IBondTransactionReader>(),
+    private TransactionHoldingsValueService CreateService() => new(_appreciation.Object, [], Mock.Of<IBondTransactionReader>(),
         new BondDashboardContext(Mock.Of<IBondDetailsRepository>()), _trades.Object, _valuation.Object, _capital.Object,
         _benchmark.Object, _currencies.Object, _users.Object, _listings.Object);
 }

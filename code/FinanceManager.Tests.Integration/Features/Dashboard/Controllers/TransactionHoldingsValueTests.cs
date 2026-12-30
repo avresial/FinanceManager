@@ -114,6 +114,8 @@ public class TransactionHoldingsValueTests(OptionsProvider optionsProvider) : Co
         var series = Assert.Single(result.Series);
         Assert.Equal(missing.Name, series.MissingBondNames);
         Assert.Null(series.Points[0].Value);
+        Assert.Null(series.Points[0].Capital);
+        Assert.Equal(group.CapitalValue, series.Points[^1].Capital);
         Assert.Equal(group.CurrentValue, series.Points[^1].Value);
     }
 
