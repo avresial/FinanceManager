@@ -191,6 +191,36 @@ public class InvestmentPriceProvider(
         return prices;
     }
 
+    // One read per day that takes only the latest quote of each listing: one read over all days would load every quote between them.
+    public async Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> GetStoredPricesInTargetCurrencyAsync(
+        IReadOnlyCollection<(long ListingId, DateTime Date)> requests,
+        Currency targetCurrency,
+        CancellationToken ct = default)
+    {
+        Dictionary<(long ListingId, DateTime Date), decimal> prices = [];
+        foreach (var day in requests.Where(request => request.ListingId > 0).GroupBy(request => request.Date))
+        {
+            ct.ThrowIfCancellationRequested();
+            Dictionary<long, string> missing = [];
+            foreach (var (listingId, date) in day)
+            {
+                var cacheKey = CacheKey(listingId, targetCurrency, date);
+                if (cache.TryGetValue(cacheKey, out decimal cached)) prices[(listingId, date)] = cached;
+                else missing[listingId] = cacheKey;
+            }
+            if (missing.Count == 0) continue;
+
+            var quotes = await priceQuoteRepository.GetLatestOnOrBefore(missing.Keys, DayEnd(MarketCalendar.LastMarketDay(day.Key)), ct);
+            foreach (var (listingId, quote) in quotes)
+            {
+                if (quote.Price <= 0m || !string.Equals(quote.Currency, targetCurrency.ShortName, StringComparison.OrdinalIgnoreCase)) continue;
+                prices[(listingId, day.Key)] = quote.Price;
+                cache.Set(missing[listingId], quote.Price, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = _cacheTtl });
+            }
+        }
+        return prices;
+    }
+
     // Guest databases reuse listing ids but contain independently seeded quotes.
     private string CacheKey(long assetListingId, Currency targetCurrency, DateTime asOf)
     {
