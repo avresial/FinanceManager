@@ -313,8 +313,12 @@ public class TransactionLogService(ICashTransactionReader cash, IBondTransaction
         var positions = bondIds.Length > 0 ? await bonds.GetPositionsAfter(userId, bondIds, token) : null;
         return [.. items.Select(item => item switch
         {
-            CurrencyTransactionLogItem row when balances is not null && balances.TryGetValue(row.Entry.EntryId, out var balance) => row with { BalanceAfter = balance },
-            BondTransactionLogItem row when positions is not null && positions.TryGetValue(row.Entry.EntryId, out var position) => row with { PositionAfter = position },
+            CurrencyTransactionLogItem row when balances is not null && balances.TryGetValue(row.Entry.EntryId, out var balance)
+                && balance.Matches(row.Entry.CurrencyId, row.Entry.PostingDate, row.Entry.ValueChange) =>
+                row with { BalanceAfter = balance.Total },
+            BondTransactionLogItem row when positions is not null && positions.TryGetValue(row.Entry.EntryId, out var position)
+                && position.Matches(row.Entry.BondDetailsId, row.Entry.PostingDate, row.Entry.ValueChange) =>
+                row with { PositionAfter = position.Total },
             _ => item
         })];
     }

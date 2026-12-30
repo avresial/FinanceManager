@@ -64,8 +64,9 @@ public interface ICashTransactionReader
     /// The running balance after each of the owner's entries with these ids: the sum of <c>ValueChange</c> over every entry of the owner in
     /// the same currency ordered at or before it (posting date, then entry id). Filters never apply, so it is the pooled ledger balance.
     /// Ids that are missing or belong to someone else are omitted.
+    /// Each total includes the entry values used to compute it so callers can detect concurrent edits.
     /// </summary>
-    Task<IReadOnlyDictionary<long, decimal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<long, OwnerRunningTotal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default);
 
     /// <summary>True when the user has at least one cash entry, linked to an account or not.</summary>
     Task<bool> HasAnyEntries(int userId, CancellationToken ct = default);

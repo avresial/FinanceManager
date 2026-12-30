@@ -179,7 +179,7 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         return new OwnerLedgerRange(opening, points);
     }
 
-    public Task<IReadOnlyDictionary<long, decimal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
+    public Task<IReadOnlyDictionary<long, OwnerRunningTotal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         var ledger = OwnerEntries(userId).Select(e => new OwnerRunningTotals.Row

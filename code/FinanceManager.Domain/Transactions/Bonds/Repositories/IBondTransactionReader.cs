@@ -52,8 +52,9 @@ public interface IBondTransactionReader
     /// <summary>
     /// The pooled units held after each of the owner's entries with these ids: the sum of <c>ValueChange</c> over every entry of the owner in
     /// the same bond definition ordered at or before it (posting date, then entry id). Ids that are missing or belong to someone else are omitted.
+    /// Each total includes the entry values used to compute it so callers can detect concurrent edits.
     /// </summary>
-    Task<IReadOnlyDictionary<long, decimal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<long, OwnerRunningTotal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default);
 
     /// <summary>True when the user has at least one bond entry, linked to an account or not.</summary>
     Task<bool> HasAnyEntries(int userId, CancellationToken ct = default);

@@ -239,7 +239,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         return new OwnerLedgerRange(opening, points);
     }
 
-    public Task<IReadOnlyDictionary<long, decimal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
+    public Task<IReadOnlyDictionary<long, OwnerRunningTotal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
         var ledger = OwnerEntries(userId).Select(e => new OwnerRunningTotals.Row
