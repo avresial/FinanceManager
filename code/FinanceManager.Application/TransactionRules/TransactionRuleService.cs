@@ -5,11 +5,13 @@ using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.TransactionRules;
 using FinanceManager.Domain.TransactionRules.Actions;
 using FinanceManager.Domain.TransactionRules.Commands;
+using FinanceManager.Domain.TransactionRules.Conditions;
 using FinanceManager.Domain.TransactionRules.Dtos;
 using FinanceManager.Domain.TransactionRules.Entities;
 using FinanceManager.Domain.TransactionRules.Models;
 using FinanceManager.Domain.TransactionRules.Repositories;
 using FinanceManager.Domain.TransactionRules.Services;
+using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
@@ -93,14 +95,21 @@ public sealed class TransactionRuleService(
 
         var application = new TransactionRuleApplication([rule], await LoadLabelsAsync(cancellationToken));
         var results = new List<TransactionRuleTestResultDto>(_maxTestResults);
+        var numericConditionCount = rule.Conditions.Count(condition => condition is AmountCondition or DirectionCondition);
+        // A numeric-only draft normally gets all five matches in one read. If a provider leaves an
+        // amount comparison to the rule engine, resume with full pages to avoid many small reads.
+        var pageSize = numericConditionCount > 0 && numericConditionCount == rule.Conditions.Count
+            ? _maxTestResults : _historyPageSize;
 
         // Newest first, one bounded page at a time, until enough matches are found or the history ends.
         OwnerHistoryBoundary? boundary = null;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var page = await cashTransactionReader.GetHistory(userId,
-                new OwnerHistoryQuery(null, null, _historyPageSize, boundary, IncludeDetails: true), cancellationToken);
+            OwnerHistoryQuery query = numericConditionCount > 0
+                ? new CashRulePreviewQuery(pageSize, boundary, rule.Conditions)
+                : new OwnerHistoryQuery(null, null, pageSize, boundary, IncludeDetails: true);
+            var page = await cashTransactionReader.GetHistory(userId, query, cancellationToken);
             foreach (var entry in page)
             {
                 var before = TransactionRuleApplication.ToFacts(entry);
@@ -116,11 +125,12 @@ public sealed class TransactionRuleService(
                     return results;
             }
 
-            if (page.Count < _historyPageSize)
+            if (page.Count < pageSize)
                 return results;
 
             var last = page[^1];
             boundary = new OwnerHistoryBoundary(last.PostingDate, last.EntryId, IncludeEqualId: false);
+            pageSize = _historyPageSize;
         }
     }
 
