@@ -43,6 +43,12 @@ public interface IInvestmentPriceProvider
         Currency targetCurrency,
         CancellationToken ct = default);
 
+    /// <summary>Cached target prices or stored quotes already in the requested currency. Never fetches quotes or rates.</summary>
+    Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> GetStoredPricesInTargetCurrencyAsync(
+        IReadOnlyCollection<(long ListingId, DateTime Date)> requests,
+        Currency targetCurrency,
+        CancellationToken ct = default);
+
     /// <summary>Price in the requested currency only. Returns zero if the quote or its exchange rate is unavailable.</summary>
     Task<decimal> GetPriceInTargetCurrencyAsync(long assetListingId, Currency targetCurrency, DateTime asOf, CancellationToken ct = default);
 

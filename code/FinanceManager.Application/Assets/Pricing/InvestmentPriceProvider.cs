@@ -140,10 +140,23 @@ public class InvestmentPriceProvider(
         public Dictionary<string, Currency> Currencies { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
-    public async Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> GetStoredPricesPerUnitAsync(
+    public Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> GetStoredPricesPerUnitAsync(
         IReadOnlyCollection<(long ListingId, DateTime Date)> requests,
         Currency targetCurrency,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        ReadStoredPricesAsync(requests, targetCurrency, nativeOnly: false, ct);
+
+    public Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> GetStoredPricesInTargetCurrencyAsync(
+        IReadOnlyCollection<(long ListingId, DateTime Date)> requests,
+        Currency targetCurrency,
+        CancellationToken ct = default) =>
+        ReadStoredPricesAsync(requests, targetCurrency, nativeOnly: true, ct);
+
+    private async Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> ReadStoredPricesAsync(
+        IReadOnlyCollection<(long ListingId, DateTime Date)> requests,
+        Currency targetCurrency,
+        bool nativeOnly,
+        CancellationToken ct)
     {
         Dictionary<(long ListingId, DateTime Date), decimal> prices = [];
         List<(long ListingId, DateTime AsOf, DateTime PriceDate, string CacheKey)> pending = [];
@@ -167,21 +180,26 @@ public class InvestmentPriceProvider(
                 ct))
             .ToLookup(quote => quote.AssetListingId);
 
-        Dictionary<long, PriceQuote?> olderQuotes = [];
+        var matches = pending.Select(request => (request, Quote: quotes[request.ListingId]
+            .FirstOrDefault(quote => quote.PriceTime <= DayEnd(request.PriceDate)))).ToList();
+        // Every miss for a listing has the same latest quote before the loaded range.
+        var missing = matches.Where(x => x.Quote is null).Select(x => x.request.ListingId).Distinct().ToArray();
+        var olderQuotes = missing.Length == 0 ? null
+            : await priceQuoteRepository.GetLatestOnOrBefore(missing, start.AddTicks(-1), ct);
+
         Dictionary<string, Currency> currencies = new(StringComparer.OrdinalIgnoreCase);
-        foreach (var (listingId, asOf, priceDate, cacheKey) in pending)
+        foreach (var ((listingId, asOf, _, cacheKey), match) in matches)
         {
             // Cached currencies and rates answer without looking at the token.
             ct.ThrowIfCancellationRequested();
-            var quote = quotes[listingId].FirstOrDefault(quote => quote.PriceTime <= DayEnd(priceDate));
-            // Nothing in the loaded range means the latest quote is older than it, the same one for every such day.
-            if (quote is null && !olderQuotes.TryGetValue(listingId, out quote))
-                olderQuotes[listingId] = quote = await priceQuoteRepository.GetLatestOnOrBefore(listingId, start.AddTicks(-1), cancellationToken: ct);
-
+            var quote = match ?? olderQuotes?.GetValueOrDefault(listingId);
             if (quote is null) continue;
 
+            if (nativeOnly && (quote.Price <= 0m || !string.Equals(quote.Currency, targetCurrency.ShortName, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
             // A day without any price makes the whole valuation unavailable, so converting the rest would be wasted.
-            if (await ConvertAndCacheAsync(quote, targetCurrency, asOf, cacheKey, ct, allowUsdFallback: true, currencies)
+            if (await ConvertAndCacheAsync(quote, targetCurrency, asOf, cacheKey, ct, allowUsdFallback: !nativeOnly, currencies)
                 is not InvestmentPriceResult.Success(var price))
                 break;
 
